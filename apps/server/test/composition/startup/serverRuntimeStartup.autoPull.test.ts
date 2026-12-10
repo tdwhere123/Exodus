@@ -27,7 +27,7 @@ import * as ThreadLaunch from "../../../src/execution/engine/threads/ThreadLaunc
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ExternalLauncher from "../../../src/platform/process/externalLauncher.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
-import * as AgentAwarenessRelay from "../../../src/host/connection/relay/AgentAwarenessRelay.ts";
+import * as RelayTransportPort from "../../../src/host/connection/relay/RelayTransportPort.ts";
 import { ServerActivation } from "../../../src/platform/lifecycle/serverActivation.ts";
 import * as ServerLifecycleEvents from "../../../src/platform/lifecycle/serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "../../../src/composition/startup/serverRuntimeStartup.ts";
@@ -109,7 +109,7 @@ it.effect("parks automatic pull until activation without delaying command readin
       }),
       Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
       Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
-      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({ start: () => Effect.void }),
+      RelayTransportPort.layerDisabled,
       Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
       Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({
         publish: (event) => Effect.succeed({ ...event, sequence: 1 }),

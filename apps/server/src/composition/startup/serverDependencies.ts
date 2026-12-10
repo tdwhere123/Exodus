@@ -5,7 +5,6 @@ import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLa
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as NetService from "@exodus/shared/Net";
-import * as RelayClient from "@exodus/shared/relayClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SecretCheck from "../../access/secrets/SecretCheck.ts";
@@ -46,8 +45,6 @@ import * as ProviderInstanceRegistryHydration from "../../execution/provider/reg
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
 import * as TextGeneration from "../../execution/provider/text-generation/TextGeneration.ts";
 import * as UsageService from "../../execution/usage/UsageService.ts";
-import * as CloudCliTokenManager from "../../host/connection/auth/CliTokenManager.ts";
-import * as EnvironmentKeys from "../../host/connection/auth/environmentKeys.ts";
 import * as DirectEndpoints from "../../host/connection/endpoints/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../host/connection/endpoints/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
@@ -61,10 +58,7 @@ import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "../../host/connection/peer/PeerThreadRelay.ts";
 import * as RemoteDelegation from "../../host/connection/peer/RemoteDelegation.ts";
-import * as AgentAwarenessRelay from "../../host/connection/relay/AgentAwarenessRelay.ts";
-import * as HeldHooksWaker from "../../host/connection/relay/HeldHooksWaker.ts";
-import * as CloudManagedEndpointRuntime from "../../host/connection/relay/ManagedEndpointRuntime.ts";
-import * as RelayClientLedger from "../../host/connection/relay/RelayClientLedger.ts";
+import * as RelayTransportPort from "../../host/connection/relay/RelayTransportPort.ts";
 import * as ServerSelfUpdate from "../../host/connection/update/selfUpdate.ts";
 import * as ProcessDiagnostics from "../../host/diagnostics/ProcessDiagnostics.ts";
 import * as LocalPiProcessResources from "../../host/diagnostics/LocalPiProcessResources.ts";
@@ -84,7 +78,6 @@ import * as ServerOwnership from "../../host/connection/service/serverOwnership.
 import * as EnvironmentTheme from "../../host/settings/environmentTheme.ts";
 import * as Keybindings from "../../host/settings/keybindings.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
-import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as ServerLifecycleEvents from "../../platform/lifecycle/serverLifecycleEvents.ts";
 import * as ExternalLauncher from "../../platform/process/externalLauncher.ts";
 import * as ProcessRunner from "../../platform/process/processRunner.ts";
@@ -249,13 +242,6 @@ const layerResourceDiagnostics = Layer.mergeAll(
   ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),
   ProcessResourceMonitor.layer.pipe(Layer.provide(layerResourceTelemetry)),
   ProcessGroupMetrics.layer.pipe(Layer.provide(layerResourceTelemetry)),
-);
-
-const layerRelayClient = Layer.unwrap(
-  Effect.gen(function* () {
-    const config = yield* ServerConfig.ServerConfig;
-    return RelayClient.layerCloudflared({ baseDir: config.baseDir });
-  }),
 );
 
 const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer));
@@ -440,22 +426,6 @@ const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
 );
 
-const layerCloudManagedEndpointRuntime = Layer.mergeAll(
-  layerRelayClient,
-  CloudManagedEndpointRuntime.layer.pipe(
-    Layer.provide(ServerSecretStore.layer),
-    Layer.provide(layerRelayClient),
-    Layer.provide(
-      Layer.unwrap(
-        Effect.gen(function* () {
-          const config = yield* ServerConfig.ServerConfig;
-          return RelayClientLedger.layer({ stateDir: config.stateDir });
-        }),
-      ),
-    ),
-  ),
-);
-
 const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -516,8 +486,7 @@ export const makeRuntimeDependencies = (input: {
   );
 
   const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-    AgentAwarenessRelay.layer.pipe(Layer.provide(AccessHostPorts.layerAgentAwarenessRuntimePort)),
-    HeldHooksWaker.layer,
+    RelayTransportPort.layerDisabled,
     layerThreadSettlementWorker,
     layerIdleCompactionWorker,
     StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
@@ -609,19 +578,12 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(layerRepositoryIdentityResolver),
     Layer.provideMerge(layerServerEnvironment),
     Layer.provideMerge(layerAuth),
-    Layer.provideMerge(
-      Layer.mergeAll(AssetSigner.layer, EnvironmentKeys.layer, WorkspacePreviewRevisions.layer),
-    ),
+    Layer.provideMerge(Layer.mergeAll(AssetSigner.layer, WorkspacePreviewRevisions.layer)),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(
       Layer.mergeAll(
         GoogleProfileAuth.layer().pipe(Layer.provide(ServerSecretStore.layer)),
         layerExternalAccounts.pipe(Layer.provide(ServerSecretStore.layer)),
-        CloudCliTokenManager.layer.pipe(
-          Layer.provide(ServerSecretStore.layer),
-          Layer.provide(ExternalLauncher.layer),
-        ),
-        layerCloudManagedEndpointRuntime,
       ),
     ),
   );

@@ -441,9 +441,6 @@ importers:
       electron:
         specifier: 44.10.1
         version: 44.10.1(supports-color@8.1.1)
-      electron-store:
-        specifier: ^8.2.0
-        version: 8.2.0
       electron-updater:
         specifier: 6.8.9
         version: 6.8.9(patch_hash=91b5648a7eed42761523ef542ebb7e548b037eda41d66533c8152ac65ac72155)(supports-color@8.1.1)
@@ -978,15 +975,6 @@ importers:
       '@betteroffice/xlsx':
         specifier: 0.5.1
         version: 0.5.1
-      '@clerk/clerk-js':
-        specifier: 6.42.3
-        version: 6.42.3(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@clerk/electron':
-        specifier: 0.1.10
-        version: 0.1.10(@clerk/electron-passkeys@0.0.3)(electron-store@8.2.0)(electron@44.10.1(supports-color@8.1.1))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
-      '@clerk/react':
-        specifier: 6.18.6
-        version: 6.18.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@codemirror/commands':
         specifier: ^6.11.2
         version: 6.11.2
@@ -17318,7 +17306,8 @@ snapshots:
 
   atomic-sleep@1.0.0: {}
 
-  atomically@1.7.0: {}
+  atomically@1.7.0:
+    optional: true
 
   await-lock@2.2.2: {}
 
@@ -17751,6 +17740,7 @@ snapshots:
       onetime: 5.1.2
       pkg-up: 3.1.0
       semver: 7.8.5
+    optional: true
 
   connect@3.7.0(supports-color@8.1.1):
     dependencies:
@@ -17848,6 +17838,7 @@ snapshots:
   debounce-fn@4.0.0:
     dependencies:
       mimic-fn: 3.1.0
+    optional: true
 
   debug@2.6.9(supports-color@8.1.1):
     dependencies:
@@ -17978,6 +17969,7 @@ snapshots:
   dot-prop@6.0.1:
     dependencies:
       is-obj: 2.0.0
+    optional: true
 
   dotenv-expand@11.0.7:
     dependencies:
@@ -18090,6 +18082,7 @@ snapshots:
     dependencies:
       conf: 10.2.0
       type-fest: 2.19.0
+    optional: true
 
   electron-to-chromium@1.5.430: {}
 
@@ -18805,6 +18798,7 @@ snapshots:
   find-up@3.0.0:
     dependencies:
       locate-path: 3.0.0
+    optional: true
 
   flatted@3.4.4: {}
 
@@ -19378,7 +19372,8 @@ snapshots:
 
   is-number@7.0.0: {}
 
-  is-obj@2.0.0: {}
+  is-obj@2.0.0:
+    optional: true
 
   is-plain-obj@4.1.0: {}
 
@@ -19513,7 +19508,8 @@ snapshots:
 
   json-schema-traverse@1.0.0: {}
 
-  json-schema-typed@7.0.3: {}
+  json-schema-typed@7.0.3:
+    optional: true
 
   json-schema@0.4.0: {}
 
@@ -19690,6 +19686,7 @@ snapshots:
     dependencies:
       p-locate: 3.0.0
       path-exists: 3.0.0
+    optional: true
 
   lodash.debounce@4.0.8: {}
 
@@ -20468,9 +20465,11 @@ snapshots:
 
   mimic-fn@1.2.0: {}
 
-  mimic-fn@2.1.0: {}
+  mimic-fn@2.1.0:
+    optional: true
 
-  mimic-fn@3.1.0: {}
+  mimic-fn@3.1.0:
+    optional: true
 
   mimic-function@5.0.1: {}
 
@@ -20673,6 +20672,7 @@ snapshots:
   onetime@5.1.2:
     dependencies:
       mimic-fn: 2.1.0
+    optional: true
 
   onetime@7.0.0:
     dependencies:
@@ -20938,6 +20938,7 @@ snapshots:
   p-limit@2.3.0:
     dependencies:
       p-try: 2.2.0
+    optional: true
 
   p-limit@3.1.0:
     dependencies:
@@ -20946,13 +20947,15 @@ snapshots:
   p-locate@3.0.0:
     dependencies:
       p-limit: 2.3.0
+    optional: true
 
   p-retry@4.6.2:
     dependencies:
       '@types/retry': 0.12.0
       retry: 0.13.1
 
-  p-try@2.2.0: {}
+  p-try@2.2.0:
+    optional: true
 
   package-manager-detector@1.8.0: {}
 
@@ -20986,7 +20989,8 @@ snapshots:
 
   path-browserify@1.0.1: {}
 
-  path-exists@3.0.0: {}
+  path-exists@3.0.0:
+    optional: true
 
   path-expression-matcher@1.6.2: {}
 
@@ -21110,6 +21114,7 @@ snapshots:
   pkg-up@3.1.0:
     dependencies:
       find-up: 3.0.0
+    optional: true
 
   pkijs@3.4.0:
     dependencies:
@@ -22243,7 +22248,8 @@ snapshots:
 
   type-fest@0.7.1: {}
 
-  type-fest@2.19.0: {}
+  type-fest@2.19.0:
+    optional: true
 
   type-fest@5.7.0:
     dependencies:

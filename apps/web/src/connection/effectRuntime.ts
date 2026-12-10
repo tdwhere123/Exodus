@@ -3,44 +3,28 @@ import type * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";
 
+import { DpopProof, RelayTransportPort } from "@exodus/client-runtime/host/connection";
 import { layerRemoteHttpClient } from "@exodus/client-runtime/transport/rpc";
-import * as RelayTracing from "@exodus/shared/relayTracing";
 import * as PrimaryEnvironmentHttpClient from "../environments/primary/httpClient";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 
-import * as Dpop from "../cloud/dpop";
-import * as ManagedRelayLayer from "../cloud/managedRelayLayer";
-import {
-  relayTelemetryEnabled,
-  resolveCloudPublicConfig,
-  resolveRelayTracingConfig,
-} from "../cloud/publicConfig";
+import * as Dpop from "./dpop";
 import * as ClientTracer from "../observability/clientTracer";
 
-function configuredRelayUrl(): string {
-  return resolveCloudPublicConfig().relayUrl ?? "http://relay.invalid";
-}
-
 const layerHttpClient = layerRemoteHttpClient((input, init) => globalThis.fetch(input, init));
-const layerRelayTracing = RelayTracing.layer(
-  resolveRelayTracingConfig(),
-  {
-    serviceName: "t3code-web",
-    serviceVersion: import.meta.env.APP_VERSION,
-    runtime: "browser",
-    serviceInstanceId: ClientTracer.serviceInstanceId,
-    client: typeof window !== "undefined" && window.desktopBridge ? "desktop" : "web",
-  },
-  { isEnabled: () => relayTelemetryEnabled() === true },
-).pipe(Layer.provide(layerHttpClient));
+
+const layerBrowserDpopSigner = DpopProof.layerSigner({
+  keyStore: "indexed-db",
+  loadOrCreateKey: Dpop.loadOrCreateProofKey(),
+}).pipe(Layer.provide(Dpop.layer));
 
 type RuntimeLayerSource =
   | typeof layerHttpClient
   | typeof Dpop.layer
+  | typeof layerBrowserDpopSigner
   | typeof Socket.layerWebSocketConstructorGlobal
-  | typeof layerRelayTracing
   | typeof ClientTracer.layer
-  | ReturnType<typeof ManagedRelayLayer.layer>;
+  | typeof RelayTransportPort.layerDisabledCapabilities;
 
 const primaryHttpRuntime = ManagedRuntime.make(
   PrimaryEnvironmentHttpClient.layer.pipe(Layer.provide(PrimaryEnvironmentHttpLayer.layer)),
@@ -66,12 +50,10 @@ export function __setPrimaryHttpRunnerForTests(runner?: PrimaryHttpEffectRunner)
 const layerRuntime = Layer.mergeAll(
   layerHttpClient,
   Dpop.layer,
+  layerBrowserDpopSigner,
   Socket.layerWebSocketConstructorGlobal,
   ClientTracer.layer,
-  layerRelayTracing,
-  ManagedRelayLayer.layer(configuredRelayUrl()).pipe(
-    Layer.provide(Layer.mergeAll(layerHttpClient, Dpop.layer)),
-  ),
+  RelayTransportPort.layerDisabledCapabilities,
 );
 
 export const runtime: ManagedRuntime.ManagedRuntime<

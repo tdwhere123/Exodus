@@ -6,6 +6,7 @@ import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import packageJson from "../../../../package.json" with { type: "json" };
@@ -15,9 +16,8 @@ import {
   ServerEnvironmentIdentity,
   layerIdentity,
 } from "../../../platform/identity/ServerEnvironmentTag.ts";
-import * as ServerSecretStore from "../../../platform/secrets/ServerSecretStoreTag.ts";
 import { resolveServerInstallation } from "../../../platform/lifecycle/invocation.ts";
-import { readAgentActivityPublishingActive } from "../relay/config/config.ts";
+import * as RelayTransportPort from "../relay/RelayTransportPort.ts";
 import { resolveServerSelfUpdateCapability } from "../update/selfUpdate.ts";
 import { resolveServiceLauncherMode } from "../service/launcher/serviceLauncherClient.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
@@ -68,8 +68,8 @@ function platformArch(
 export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
   const identity = yield* ServerEnvironmentIdentity;
+  const relayTransport = yield* Effect.serviceOption(RelayTransportPort.RelayTransportPort);
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
   const hostLibc = hostPlatform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
@@ -193,7 +193,10 @@ export const make = Effect.gen(function* () {
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     // Publishing opt-in and relay links change at runtime; read the capability per request.
-    getDescriptor: readAgentActivityPublishingActive(secrets).pipe(
+    getDescriptor: Option.match(relayTransport, {
+      onNone: () => Effect.succeed(false),
+      onSome: (transport) => transport.isAgentActivityPublishingActive,
+    }).pipe(
       Effect.map((agentActivityPublishing) => ({
         ...descriptor,
         capabilities: { ...descriptor.capabilities, agentActivityPublishing },

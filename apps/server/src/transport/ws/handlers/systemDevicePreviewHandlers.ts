@@ -8,7 +8,6 @@ import { RpcClientId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
-import * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -72,7 +71,6 @@ import {
   subscribeServerConfigStream,
   subscribeServerLifecycleStream,
 } from "../streams/serverSubscriptions.ts";
-import { streamRelayClientInstall } from "../streams/subscriptionBridges.ts";
 import {
   makeWorkspacePreviewHandlers,
   workspaceConversionHandlers,
@@ -164,7 +162,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
     const hostResources = yield* HostResources.HostResources;
     const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
     const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
-    const relayClient = yield* RelayClient.RelayClient;
     const loadServerConfig = makeServerConfigLoader({
       config,
       keybindings,
@@ -309,8 +306,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
             ),
           ),
         ),
-      [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
-      [WS_METHODS.cloudInstallRelayClient]: (_input) => streamRelayClientInstall(relayClient),
       ...workspacePreviewHandlers,
       [WS_METHODS.subscribeServerConfig]: (input) =>
         subscribeServerConfigStream(input, {

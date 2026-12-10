@@ -12,7 +12,6 @@ import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStor
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
-import { CloudManagedEndpointRuntime } from "../../../src/host/connection/relay/ManagedEndpointRuntime.ts";
 import { PeerForwarding } from "../../../src/host/connection/peer/PeerForwarding.ts";
 import { PeerLinkRequests } from "../../../src/host/connection/peer/PeerLinkRequests.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
@@ -48,7 +47,6 @@ const dependencies = Layer.mergeAll(
   ModelManifest.layerTest,
   ProjectStore.layer,
   Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
-  Layer.mock(CloudManagedEndpointRuntime)({}),
   Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(PeerForwarding)({}),

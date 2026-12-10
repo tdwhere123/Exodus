@@ -13,9 +13,8 @@ import {
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { CloudAccountProvider, useCloudAccount } from "~/cloud/clerk/cloudAccountContext";
 import { AppearanceSection } from "~/domains/settings/AppearanceSection";
 import { GeneralSettingsSection } from "~/domains/settings/GeneralSettingsSection";
 import { PersonalCenterSection } from "~/domains/settings/PersonalCenterSection";
@@ -54,49 +53,7 @@ function renderEn(node: ReactNode): string {
   );
 }
 
-function CloudAccountProbe() {
-  const account = useCloudAccount();
-  return (
-    <div
-      data-available={String(account.available)}
-      data-signed-in={String(account.signedIn)}
-      data-email={account.email ?? ""}
-      data-has-signin={String(typeof account.signInWithGoogle === "function")}
-    />
-  );
-}
-
-describe("CloudAccountContext and Personal Center Google Sign-In bridge", () => {
-  it("defaults cleanly in cloudless local-first mode and surfaces Clerk state when provided", () => {
-    const cloudlessHtml = renderEn(<CloudAccountProbe />);
-    expect(cloudlessHtml).toContain('data-available="false"');
-    expect(cloudlessHtml).toContain('data-signed-in="false"');
-    expect(cloudlessHtml).toContain('data-has-signin="false"');
-
-    const signIn = vi.fn();
-    const signOut = vi.fn(async () => {});
-    const cloudHtml = renderEn(
-      <CloudAccountProvider
-        value={{
-          available: true,
-          isLoaded: true,
-          signedIn: true,
-          email: "ada@example.com",
-          displayName: "Ada Lovelace",
-          photoUrl: "https://example.invalid/ada.png",
-          signInWithGoogle: signIn,
-          signOut,
-        }}
-      >
-        <CloudAccountProbe />
-      </CloudAccountProvider>,
-    );
-    expect(cloudHtml).toContain('data-available="true"');
-    expect(cloudHtml).toContain('data-signed-in="true"');
-    expect(cloudHtml).toContain('data-email="ada@example.com"');
-    expect(cloudHtml).toContain('data-has-signin="true"');
-  });
-
+describe("Personal Center local Google Sign-In", () => {
   it("renders honest usage window label, avatar upload feedback/error, and LocalGoogleSignInDialog", () => {
     const profileHtml = renderEn(
       <PersonalCenterSection

@@ -1,11 +1,7 @@
 import type { Plugin, ViteDevServer } from "vite-plus";
 
-// What the first page load pulls in: the app, the managed-auth shell, and the root workspace route.
-const STARTUP_LAZY_ENTRIES = [
-  "src/main.tsx",
-  "src/cloud/clerk/BrowserManagedAuthShell.tsx",
-  "src/routes/index.tsx",
-];
+// What the first page load pulls in: the app and the root workspace route.
+const STARTUP_LAZY_ENTRIES = ["src/main.tsx", "src/routes/index.tsx"];
 
 const WARMUP_CLIENT_ID = "t3code-startup-warmup";
 

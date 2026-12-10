@@ -23,7 +23,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Schema from "effect/Schema";
 
-import * as CloudLink from "../../../../src/host/connection/relay/CloudLink.ts";
+import * as RelayTransportPort from "../../../../src/host/connection/relay/RelayTransportPort.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import { makeDpopKey } from "../../../access/session/crypto/dpop.testkit.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
@@ -70,7 +70,24 @@ const makeLayerRoutes = (
           Layer.provide(McpOAuth.layer),
           Layer.provide(ServerSettings.layerTest({ linkedEnvironmentsEnabled })),
           Layer.provide(
-            Layer.mock(CloudLink.CloudLink)({ linkState: () => Effect.succeed(linkState) }),
+            Layer.mock(RelayTransportPort.RelayTransportPort)({
+              ...RelayTransportPort.makeDisabledRelayTransport(),
+              resolveHostedApprovalUrl: ({ issuer, search, environmentId }) => {
+                const hostedAppUrl = env?.EXODUS_HOSTED_APP_URL;
+                if (
+                  !hostedAppUrl ||
+                  !linkState.linked ||
+                  linkState.linkRevoked ||
+                  linkState.tunnelHostname !== new URL(issuer).hostname
+                ) {
+                  return Effect.succeedNone;
+                }
+                const url = new URL("/approve-agent", hostedAppUrl);
+                url.search = search;
+                url.searchParams.set("environment", environmentId);
+                return Effect.succeedSome(url.toString());
+              },
+            }),
           ),
         ),
       ),

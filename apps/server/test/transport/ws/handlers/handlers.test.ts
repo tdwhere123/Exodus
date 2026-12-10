@@ -30,7 +30,6 @@ import {
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import * as RelayClient from "@exodus/shared/relayClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -262,7 +261,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(HostResources.HostResources)({}),
   Layer.mock(ProcessResourceMonitor.ProcessResourceMonitor)({}),
   Layer.mock(ResourceTelemetry.ResourceTelemetry)({}),
-  Layer.mock(RelayClient.RelayClient)({}),
 );
 
 const layerRuntimeInfra = Layer.mergeAll(

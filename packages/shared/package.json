@@ -327,10 +327,6 @@
       "types": "./src/host/terminal/terminalLabels.ts",
       "import": "./src/host/terminal/terminalLabels.ts"
     },
-    "./relayClient": {
-      "types": "./src/relay/relayClient.ts",
-      "import": "./src/relay/relayClient.ts"
-    },
     "./relayTracing": {
       "types": "./src/relay/relayTracing.ts",
       "import": "./src/relay/relayTracing.ts"

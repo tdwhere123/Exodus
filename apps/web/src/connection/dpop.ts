@@ -22,6 +22,7 @@ export class BrowserDpopError extends Schema.TaggedError<BrowserDpopError>()("Br
 
 const isBrowserDpopError = Schema.is(BrowserDpopError);
 
+// Keep the existing IndexedDB key database name so browser DPoP sessions survive reload.
 const DPOP_DATABASE_NAME = "exodus:cloud-auth";
 const DPOP_DATABASE_VERSION = 1;
 const DPOP_KEY_STORE_NAME = "keys";

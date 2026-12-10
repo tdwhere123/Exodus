@@ -16,15 +16,13 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
-import * as CloudLink from "../../../host/connection/relay/CloudLink.ts";
-import { agentApprovalAppUrlConfig } from "../../../host/connection/relay/config/publicConfig.ts";
+import * as RelayTransportPort from "../../../host/connection/relay/RelayTransportPort.ts";
 import * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import * as McpOAuth from "./McpOAuth.ts";
 import { renderErrorPage } from "./mcpOAuthHtml.ts";
 
 const APPROVAL_PAGE_PATH = "/connect-agent";
-const HOSTED_APPROVAL_PATH = "/approve-agent";
 
 const PAGE_HEADERS = {
   "content-security-policy":
@@ -76,29 +74,20 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const oauth = yield* McpOAuth.McpOAuth;
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
-    const cloudLink = yield* CloudLink.CloudLink;
+    const relayTransport = yield* Effect.serviceOption(RelayTransportPort.RelayTransportPort);
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-    const hostedAppUrl = yield* agentApprovalAppUrlConfig.pipe(Effect.orElseSucceed(() => ""));
     // A configured Connect host can send the owner to the hosted app to approve.
     const hostedApprovalUrl = (issuer: string, search: string) =>
-      cloudLink.linkState().pipe(
-        Effect.flatMap((state) =>
-          hostedAppUrl &&
-          state.linked &&
-          !state.linkRevoked &&
-          state.tunnelHostname === new URL(issuer).hostname
-            ? serverEnvironment.getEnvironmentId.pipe(
-                Effect.map((environmentId) => {
-                  const url = new URL(HOSTED_APPROVAL_PATH, hostedAppUrl);
-                  url.search = search;
-                  url.searchParams.set("environment", environmentId);
-                  return Option.some(url.toString());
-                }),
-              )
-            : Effect.succeedNone,
-        ),
-        Effect.orElseSucceed(Option.none),
-      );
+      Option.match(relayTransport, {
+        onNone: () => Effect.succeedNone,
+        onSome: (transport) =>
+          serverEnvironment.getEnvironmentId.pipe(
+            Effect.flatMap((environmentId) =>
+              transport.resolveHostedApprovalUrl({ issuer, search, environmentId }),
+            ),
+            Effect.orElseSucceed(Option.none),
+          ),
+      });
     const protectedResource = () =>
       requestUrls.pipe(Effect.map(McpOAuth.protectedResourceMetadata));
 

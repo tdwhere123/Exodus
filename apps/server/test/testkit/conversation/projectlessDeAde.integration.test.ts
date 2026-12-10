@@ -40,7 +40,6 @@ import * as DocumentText from "../../../src/content/attachment/DocumentText.ts";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../../../src/host/perception/BackgroundPolicy.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
-import { CloudManagedEndpointRuntime } from "../../../src/host/connection/relay/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Device from "../../../src/workspace/device/service/DeviceService.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
@@ -170,7 +169,6 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
       shouldRunOpportunisticWork: Effect.succeed(true),
     }),
     Layer.succeed(ServerActivation.ServerActivation, Effect.void),
-    Layer.mock(CloudManagedEndpointRuntime)({}),
     Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
     Layer.mock(DocumentText.DocumentText)({}),
     Layer.mock(Preview.PreviewManager)({}),

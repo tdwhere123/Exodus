@@ -96,7 +96,7 @@ export interface GoogleAccountState {
   readonly email?: string | null;
   readonly displayName?: string | null;
   readonly photoUrl?: string | null;
-  readonly source?: "clerk" | "local" | undefined;
+  readonly source?: "local" | undefined;
 }
 
 export interface PersonalStats {

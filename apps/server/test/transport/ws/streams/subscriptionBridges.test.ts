@@ -6,7 +6,6 @@ import {
   type TerminalMetadataStreamEvent,
 } from "@exodus/contracts/workspace";
 import type { ResourceTelemetrySnapshot, ServerLifecycleStreamEvent } from "@exodus/contracts/host";
-import * as RelayClient from "@exodus/shared/relayClient";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -22,7 +21,6 @@ import {
 } from "../../../../src/transport/ws/streams/serverSubscriptions.ts";
 import {
   streamGitStackedAction,
-  streamRelayClientInstall,
   subscribeDiscoveredLocalServersStream,
   subscribeTerminalMetadataStream,
 } from "../../../../src/transport/ws/streams/subscriptionBridges.ts";
@@ -185,58 +183,6 @@ it.effect(
           { servers: [updatedServer], configuredUrlProbing: true },
         ],
       );
-    }),
-);
-
-it.effect("streamRelayClientInstall emits progress events then completion status", () =>
-  Effect.gen(function* () {
-    const status = {
-      status: "available" as const,
-      executablePath: "/usr/local/bin/cloudflared",
-      source: "managed" as const,
-      version: "2026.1.0",
-    };
-    const items = yield* streamRelayClientInstall({
-      installWithProgress: (onProgress) =>
-        onProgress({ type: "progress", stage: "downloading" }).pipe(
-          Effect.andThen(onProgress({ type: "progress", stage: "activating" })),
-          Effect.as(status),
-        ),
-    }).pipe(Stream.runCollect);
-
-    assert.deepEqual(Array.from(items), [
-      { type: "progress", stage: "downloading" },
-      { type: "progress", stage: "activating" },
-      { type: "complete", status },
-    ]);
-  }),
-);
-
-it.effect(
-  "streamRelayClientInstall maps RelayClientInstallError to RelayClientInstallFailedError",
-  () =>
-    Effect.gen(function* () {
-      const exit = yield* streamRelayClientInstall({
-        installWithProgress: () =>
-          Effect.fail(
-            new RelayClient.RelayClientInstallError({
-              reason: "download_failed",
-              message: "Network timeout",
-            }),
-          ),
-      }).pipe(Stream.runCollect, Effect.exit);
-
-      assert.isTrue(Exit.isFailure(exit));
-      if (Exit.isFailure(exit)) {
-        const error = Cause.squash(exit.cause) as {
-          readonly _tag?: string;
-          readonly reason?: string;
-          readonly message?: string;
-        };
-        assert.equal(error._tag, "RelayClientInstallFailedError");
-        assert.equal(error.reason, "download_failed");
-        assert.equal(error.message, "Network timeout");
-      }
     }),
 );
 

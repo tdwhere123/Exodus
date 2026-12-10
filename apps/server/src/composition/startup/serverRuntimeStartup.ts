@@ -51,7 +51,7 @@ import * as ThreadManagement from "../../execution/engine/threads/ThreadManageme
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
-import * as AgentAwarenessRelay from "../../host/connection/relay/AgentAwarenessRelay.ts";
+import * as RelayTransportPort from "../../host/connection/relay/RelayTransportPort.ts";
 import * as ServerLifecycleEvents from "../../platform/lifecycle/serverLifecycleEvents.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import { forkParked, forkParkedFiber } from "../../platform/lifecycle/serverActivation.ts";
@@ -409,7 +409,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* <E, R>(
   const keybindings = yield* Keybindings.Keybindings;
   const providerRuntimeRecovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-  const agentAwarenessRelay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
+  const relayTransport = yield* RelayTransportPort.RelayTransportPort;
   const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
@@ -503,7 +503,12 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* <E, R>(
       "orchestration-v2.effect-worker.start",
       startEffectWorkerWithRelay({
         runWorker: EffectWorker.runDaemon,
-        startRelay: agentAwarenessRelay.start(),
+        startRelay: relayTransport.startRelayAgent.pipe(
+          Effect.catchTags({
+            RelayTransportError: (error) =>
+              Effect.logWarning("Relay transport agent failed to start.", { error }),
+          }),
+        ),
         workerFiberRef: effectWorkerFiber,
       }),
     );

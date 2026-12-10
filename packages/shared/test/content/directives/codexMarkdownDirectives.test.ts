@@ -3,8 +3,6 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 
 import {
-  remarkCodexDirectives,
-  renderCodexDirectivesForCopy,
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
 } from "../../../src/content/directives/codexMarkdownDirectives.ts";
@@ -12,16 +10,7 @@ import { parseMarkdownFileLink } from "../../../src/content/markdown/markdownLin
 
 interface TestNode {
   readonly type: string;
-  readonly value?: string;
   readonly url?: string;
-  readonly position?: {
-    readonly start: { readonly offset?: number };
-    readonly end: { readonly offset?: number };
-  };
-  readonly data?: {
-    readonly hName?: string;
-    readonly hProperties?: Readonly<Record<string, unknown>>;
-  };
   readonly children?: readonly TestNode[];
 }
 
@@ -31,69 +20,11 @@ const FOLLOW_UP =
 const ARTIFACT_TEMPLATE =
   '::artifact-template{skill_name="artifact-template-hello-world" skill_directory="/Users/test/.codex/skills/artifact-template-hello-world" display_name="Hello World" artifact_kind="document"}';
 
-function parse(markdown: string): TestNode {
-  const processor = unified().use(remarkParse).use(remarkCodexDirectives);
-  return processor.runSync(processor.parse(markdown), { value: markdown }) as TestNode;
-}
-
 function parseOrdinaryMarkdown(markdown: string): TestNode {
   return unified().use(remarkParse).parse(markdown) as TestNode;
 }
 
-describe("remarkCodexDirectives", () => {
-  it("renders a file citation as a link without changing its source position", () => {
-    const markdown = `Created ${FILE_CITATION}.`;
-    const link = parse(markdown).children?.[0]?.children?.[1];
-
-    expect(link).toMatchObject({
-      type: "link",
-      url: "outputs/report.xlsx",
-      children: [{ type: "text", value: "report.xlsx" }],
-      position: {
-        start: { offset: markdown.indexOf(FILE_CITATION) },
-        end: { offset: markdown.indexOf(FILE_CITATION) + FILE_CITATION.length },
-      },
-    });
-  });
-
-  it("renders an artifact template as semantic block metadata", () => {
-    expect(parse(ARTIFACT_TEMPLATE).children?.[0]).toMatchObject({
-      type: "paragraph",
-      children: [],
-      data: {
-        hName: "div",
-        hProperties: {
-          dataCodexArtifactTemplate: "true",
-          dataArtifactKind: "document",
-          dataDisplayName: "Hello World",
-          dataSkillName: "artifact-template-hello-world",
-        },
-      },
-    });
-  });
-
-  it.each([
-    "Meeting at 10:30",
-    ":::note\ncontent\n:::",
-    ':codex-file-citation-extra{path="outputs/report.xlsx"}',
-    ':codex-followup-extra[Label]{prompt="Prompt"}',
-  ])("does not change unrelated colon syntax: %s", (markdown) => {
-    expect(parse(markdown)).toEqual(parseOrdinaryMarkdown(markdown));
-  });
-
-  it.each([
-    ':codex-file-citation{purpose="output"}',
-    ":codex-followup[Prepare print version]",
-    ':codex-followup[ ]{prompt="Prepare the document for printing."}',
-  ])("keeps malformed supported directives literal: %s", (markdown) => {
-    expect(parse(markdown)).toEqual(parseOrdinaryMarkdown(markdown));
-  });
-});
-
-describe.each([
-  { name: "renderCodexDirectivesForCopy", render: renderCodexDirectivesForCopy },
-  { name: "renderCodexInlineDirectivesAsMarkdown", render: renderCodexInlineDirectivesAsMarkdown },
-])("$name file citation round trips", ({ render }) => {
+describe("renderCodexInlineDirectivesAsMarkdown file citation round trips", () => {
   // regression: #12243 copied Codex citations keep their backslashes
   it.each([
     ["C:\\Users\\test\\[draft]\\report.md", "C:\\Users\\test\\[draft]\\report.md"],
@@ -103,7 +34,9 @@ describe.each([
     ["reports/100% #1? draft.md", "./reports/100% #1? draft.md"],
     ["./reports/draft.md", "./reports/draft.md"],
   ])("preserves the literal path and line: %s", (path, linkPath) => {
-    const markdown = render(`:codex-file-citation{path="${path}" line_range_start="7"}`);
+    const markdown = renderCodexInlineDirectivesAsMarkdown(
+      `:codex-file-citation{path="${path}" line_range_start="7"}`,
+    );
     const link = parseOrdinaryMarkdown(markdown).children?.[0]?.children?.[0];
 
     expect(link?.type).toBe("link");
@@ -111,7 +44,7 @@ describe.each([
   });
 
   it("keeps an entity-like ampersand in the path literal", () => {
-    const markdown = render(
+    const markdown = renderCodexInlineDirectivesAsMarkdown(
       ':codex-file-citation{path="/tmp/a&amp;copy;.txt" line_range_start="7"}',
     );
     const link = parseOrdinaryMarkdown(markdown).children?.[0]?.children?.[0];
@@ -168,17 +101,5 @@ describe("native Markdown adapters", () => {
     expect(splitCodexArtifactTemplateMarkdown(code)).toEqual([
       { kind: "markdown", markdown: code, sourceOffset: 0 },
     ]);
-  });
-});
-
-describe("directive copy adapter", () => {
-  it("copies the Markdown representations shown by citation chips and template cards", () => {
-    expect(
-      renderCodexDirectivesForCopy(
-        `Created ${FILE_CITATION}.\n\n${ARTIFACT_TEMPLATE}\n\n- ${FOLLOW_UP}`,
-      ),
-    ).toBe(
-      "Created [report.xlsx](<outputs/report.xlsx>).\n\nHello World (Document template)\n\n- Prepare print version",
-    );
   });
 });

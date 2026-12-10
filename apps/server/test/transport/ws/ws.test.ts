@@ -141,7 +141,6 @@ import * as ThreadIssueService from "../../../src/execution/engine/threads/Threa
 import * as IssueTrackerConnections from "../../../src/workspace/source-control/issue/IssueTrackerConnections.ts";
 import * as PullRequestService from "../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as PullRequestSyncReactor from "../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
-import * as RelayClient from "@exodus/shared/relayClient";
 import * as RemoteOpenTargets from "../../../src/host/connection/endpoints/RemoteOpenTargets.ts";
 import * as RepositoryIdentityResolver from "../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import * as ResourceTelemetry from "../../../src/host/perception/telemetry/ResourceTelemetry.ts";
@@ -912,7 +911,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
   Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
-  Layer.mock(RelayClient.RelayClient)({}),
   Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
   Layer.mock(ResourceTelemetry.ResourceTelemetry)({}),
   Layer.mock(ReviewService.ReviewService)({}),

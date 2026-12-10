@@ -19,7 +19,6 @@ import {
   removePersistedCustomExodusTheme,
   type AppearanceRuntimeSnapshot,
 } from "~/appearance/themeRuntime";
-import { useCloudAccount } from "~/cloud/clerk/cloudAccountContext";
 import { readLocalApi } from "~/host/localApi";
 import { serverEnvironment } from "~/state/server";
 import {
@@ -97,7 +96,6 @@ function googleProfileToAccountState(profile: GoogleProfile | null): GoogleAccou
 
 export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
   const gt = useGT();
-  const cloudAccount = useCloudAccount();
   const updateEnvironmentSettings = useUpdateEnvironmentSettings(options.resolvedEnvId);
   const [localGoogleDialogOpen, setLocalGoogleDialogOpen] = useState(false);
   const [hostGoogleProfile, setHostGoogleProfile] = useState<GoogleProfile | null>(null);
@@ -136,7 +134,7 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
 
   const loadHostGoogleProfile = useEffectEvent(
     (envId: EnvironmentId, isCancelled: () => boolean) => {
-      if (options.localGoogleAuth !== undefined || cloudAccount.available) return;
+      if (options.localGoogleAuth !== undefined) return;
       // A profile poll is not the browser flow. An unsigned result is normal until Google redirects back.
       const waitPoll = awaitingGoogleCallbackRef.current;
       if (!waitPoll) {
@@ -460,29 +458,16 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
       ? options.localGoogleAuth.account
       : googleProfileToAccountState(hostGoogleProfile);
 
-  const googleAccount: GoogleAccountState =
-    cloudAccount.available && cloudAccount.signedIn
-      ? {
-          signedIn: true,
-          email: cloudAccount.email,
-          displayName: cloudAccount.displayName,
-          photoUrl: cloudAccount.photoUrl,
-          source: "clerk",
-        }
-      : resolvedLocalAccount?.signedIn
-        ? {
-            ...resolvedLocalAccount,
-            source: "local",
-          }
-        : { signedIn: false };
+  const googleAccount: GoogleAccountState = resolvedLocalAccount?.signedIn
+    ? {
+        ...resolvedLocalAccount,
+        source: "local",
+      }
+    : { signedIn: false };
 
   const handleSignInGoogle = () => {
     if (reservedGooglePopup.current) return;
     setGoogleSignInNotice(null);
-    if (cloudAccount.available && cloudAccount.signInWithGoogle) {
-      cloudAccount.signInWithGoogle();
-      return;
-    }
     if (options.localGoogleAuth?.startSignIn) {
       applyGoogleFeedback({ phase: "waiting", notice: null });
       void Promise.resolve(options.localGoogleAuth.startSignIn()).then((outcome) => {
@@ -558,12 +543,6 @@ export function useSettingsPreferences(options: UseSettingsPreferencesOptions) {
   };
 
   const handleSignOutGoogle = () => {
-    if (googleAccount.source === "clerk" && cloudAccount.signOut) {
-      void cloudAccount.signOut().catch(() => {
-        options.markError(gt("Could not sign out of Google account."));
-      });
-      return;
-    }
     if (options.localGoogleAuth?.signOut) {
       void Promise.resolve(options.localGoogleAuth.signOut()).catch(() => {
         options.markError(gt("Could not sign out of Google account."));

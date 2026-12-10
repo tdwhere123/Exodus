@@ -42,6 +42,7 @@ export * from "./relay/errorPresentation.ts";
 export * as ManagedRelay from "./relay/managedRelay.ts";
 export * from "./relay/managedRelayState.ts";
 export * from "./relay/relayDiscovery.ts";
+export * as RelayTransportPort from "./relay/RelayTransportPort.ts";
 export * from "./peer/linkBatch.ts";
 export * from "./peer/linkRequest.ts";
 export * from "./peer/linkedThread.ts";

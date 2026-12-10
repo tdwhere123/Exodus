@@ -24,7 +24,6 @@ import {
   remarkEnableLeadingWhitespace,
   remarkKeepLeadingWhitespace,
 } from "./syntax/markdownLeadingWhitespace.ts";
-import { remarkCodexDirectives } from "../directives/codexMarkdownDirectives.ts";
 import { absoluteFilePathMatches } from "./markdownLinks.ts";
 import { isWindowsAbsolutePath } from "../../host/path.ts";
 import {
@@ -104,7 +103,6 @@ export const CHAT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
   remarkGithubAlerts,
   remarkKeepOrderedListNumbers,
   remarkNormalizeListItemIndentation,
-  remarkCodexDirectives,
   remarkBreakAroundImageLines,
   remarkPreserveCodeMeta,
   remarkNormalizeLinksAndTagInlineCode,
@@ -121,7 +119,6 @@ export const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = [
   remarkGithubAlerts,
   remarkKeepOrderedListNumbers,
   remarkNormalizeListItemIndentation,
-  remarkCodexDirectives,
   remarkBreakAroundImageLines,
   remarkBreaks,
   remarkPreserveCodeMeta,
