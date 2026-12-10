@@ -3,7 +3,10 @@ import type { CustomModelSetting } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import type { PiSettings } from "../../settings.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { WINDOWS_PI_CAPABILITY_NOTE } from "../protocol/mcpExtensionSource.ts";
+import {
+  MACOS_PI_CAPABILITY_NOTE,
+  WINDOWS_PI_CAPABILITY_NOTE,
+} from "../protocol/mcpExtensionSource.ts";
 import { causeErrorTag } from "@exodus/shared/observability";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import { isCommandMissingCause, spawnAndCollect } from "@exodus/shared/spawnAndCollect";
@@ -509,25 +512,27 @@ type PiResultDetails = Omit<
 >;
 
 type PiStatusProbe = Parameters<typeof buildServerProvider>[0]["probe"];
-function withWindowsCapabilityNote(
+function withNativeCapabilityNote(
   probe: PiStatusProbe,
   piSettings: PiSettings,
   platform: NodeJS.Platform,
   architecture: string,
 ): PiStatusProbe {
-  return platform === "win32" &&
-    architecture === "x64" &&
+  const darwin = platform === "darwin" && (architecture === "arm64" || architecture === "x64");
+  return ((platform === "win32" && architecture === "x64") || darwin) &&
     probe.installed &&
     probe.status !== "error"
     ? {
         ...probe,
         message: [
           probe.message,
-          WINDOWS_PI_CAPABILITY_NOTE,
+          darwin ? MACOS_PI_CAPABILITY_NOTE : WINDOWS_PI_CAPABILITY_NOTE,
           ...(piSettings.launchArgs.trim() !== "" ||
           (piSettings.binaryPath !== "" && piSettings.binaryPath !== "pi")
             ? [
-                "Select the bundled Pi runtime and clear custom launch arguments to start protected chat on Windows.",
+                darwin
+                  ? "Select the bundled Pi runtime and clear custom launch arguments to start protected chat on macOS."
+                  : "Select the bundled Pi runtime and clear custom launch arguments to start protected chat on Windows.",
               ]
             : []),
         ]
@@ -548,7 +553,7 @@ const makeResultFactory = (
     makePiStatusDraft({
       enabled: piSettings.enabled,
       checkedAt,
-      probe: withWindowsCapabilityNote(probe, piSettings, platform, architecture),
+      probe: withNativeCapabilityNote(probe, piSettings, platform, architecture),
       ...details,
     });
 };

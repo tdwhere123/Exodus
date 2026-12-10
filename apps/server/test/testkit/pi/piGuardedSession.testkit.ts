@@ -49,6 +49,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   replies: readonly ModelReply[],
   options: NonNullable<Parameters<typeof makeExecutionHttp>[1]> & {
     readonly cacheWarmer?: boolean;
+    readonly bundledDefaults?: boolean;
     readonly trackLocalPiRoot?: NonNullable<
       Parameters<typeof makePiTestHarness>[0]
     >["trackLocalPiRoot"];
@@ -69,6 +70,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   } = {},
 ) {
   const harness = yield* makePiTestHarness({
+    ...(options.bundledDefaults ? { bundledDefaults: true } : {}),
     replies,
     ...(options.trackLocalPiRoot === undefined
       ? {}

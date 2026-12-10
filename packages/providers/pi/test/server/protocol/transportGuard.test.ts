@@ -74,7 +74,12 @@ it.effect("rejects custom and unpinned targets on Windows before reading the exe
 it.effect("keeps other unavailable guard contexts closed and unclassified", () =>
   Effect.gen(function* () {
     const { execution: _execution, ...withoutRun } = session;
-    for (const result of [yield* attempt("win32", withoutRun), yield* attempt("darwin", session)]) {
+    for (const result of [
+      yield* attempt("win32", withoutRun),
+      yield* attempt("darwin", withoutRun),
+      yield* attempt("darwin", session, "/custom/pi"),
+      yield* attempt("darwin", session, "pi", "arm"),
+    ]) {
       if (result._tag !== "Failure" || result.failure._tag !== "PiTransportGuardUnavailable") {
         return assert.fail("Expected PiTransportGuardUnavailable");
       }
@@ -178,5 +183,36 @@ it.effect("prepares only the verified Windows conversation runtime without ambie
     assert.equal(launch.command, server);
     assert.equal(launch.args[1], "file:///C:/Exodus%20Test/guard.mjs");
     assert.isFalse("Node_Options" in launch.env || "Node_Path" in launch.env);
+  }).pipe(Effect.provide(Path.layer), Effect.scoped),
+);
+
+it.effect("uses the host interpreter and pinned guard for both macOS desktop architectures", () =>
+  Effect.gen(function* () {
+    for (const arch of ["x64", "arm64"] as const) {
+      const plan = yield* preparePiTransportGuard({
+        binary: "pi",
+        bridge: "bridge.ts",
+        session,
+        model: "test/local",
+        effort: "off",
+        skillPaths: [],
+      }).pipe(
+        Effect.provide(
+          FileSystem.layerNoop({
+            realPath: (file) => Effect.succeed(file),
+            makeTempDirectoryScoped: () => Effect.succeed("/test dir"),
+            writeFileString: () => Effect.void,
+          }),
+        ),
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.Architecture, arch),
+        Effect.provideService(HostProcess.IsExecutable, false),
+        Effect.provideService(HostProcess.ExecutablePath, "/test/Exodus"),
+      );
+      const launch = plan({ args: ["--mode", "rpc"], env: { NODE_PATH: "discard" } });
+      assert.equal(launch.command, "/test/Exodus");
+      assert.deepEqual(launch.args.slice(0, 2), ["--import", "file:///test%20dir/guard.mjs"]);
+      assert.isUndefined(launch.env.NODE_PATH);
+    }
   }).pipe(Effect.provide(Path.layer), Effect.scoped),
 );

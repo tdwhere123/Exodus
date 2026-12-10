@@ -2,6 +2,7 @@
 // Launches a packaged desktop app against a seeded Exodus home, opens a thread, and checks its
 // messages render. Release jobs run it so a build whose backend or bundle cannot start fails
 // before it is published.
+import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -9,6 +10,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 import { _electron, type ElectronApplication } from "playwright-core";
+import type { startLocalModelEndpoint } from "../../apps/server/test/testkit/model/localModelEndpoint.ts";
 
 // A synthetic release-format database with one project and two independent native thread histories.
 // Preview-profile rejection is tested separately; this smoke exercises packaged launch/navigation.
@@ -17,6 +19,9 @@ const HOME_BOT_NAME = "Release home";
 const BOT_NAME = "Release launch check";
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
+const SMOKE_MODEL = "exodus-smoke/desktop";
+const SMOKE_PROMPT = "Acknowledge this packaged desktop prompt.";
+const SMOKE_REPLY = "The packaged Exodus backend reached its loopback model.";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -24,18 +29,30 @@ const { values } = NodeUtil.parseArgs({
     // An unpackaged app directory for a plain Electron executable, as PR CI runs it.
     app: { type: "string" },
     "artifacts-dir": { type: "string" },
+    "macos-bundled-conversation": { type: "boolean", default: false },
   },
 });
 const executable = values.executable;
 if (!executable)
   throw new Error(
-    "Usage: smoke-desktop-app.ts --executable <app> [--app <dir>] [--artifacts-dir <dir>]",
+    "Usage: smoke-desktop-app.ts --executable <app> [--app <dir>] [--artifacts-dir <dir>] [--macos-bundled-conversation]",
   );
+const checkBundledConversation = values["macos-bundled-conversation"];
+if (checkBundledConversation && (process.platform !== "darwin" || values.app !== undefined))
+  throw new Error("Bundled conversation validation expects a packaged macOS executable.");
 const artifactsDir = NodePath.resolve(values["artifacts-dir"] ?? "desktop-launch-check");
 
 const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-desktop-launch-"));
 const exodusHome = NodePath.join(home, "exodus");
 const databasePath = NodePath.join(exodusHome, "userdata/statev2.sqlite");
+const interruptedPersona = NodePath.join(
+  exodusHome,
+  "userdata",
+  "persona",
+  "user",
+  "about_me",
+  ".persona-tmp-native-smoke",
+);
 
 // Only the temporary copy receives contacts/bindings. The fixture already has the two distinct
 // native thread histories; leave them untouched so navigation is tested against persisted data.
@@ -68,7 +85,15 @@ function seedBotHistory() {
       const botId = `bot-${thread}`;
       const mainId = `main-${thread}`;
       const bindingId = `binding-${thread}`;
-      bot.run(botId, name, isMain, at, at);
+      bot.run(
+        botId,
+        name,
+        isMain,
+        checkBundledConversation ? "pi" : null,
+        checkBundledConversation ? SMOKE_MODEL : null,
+        at,
+        at,
+      );
       main.run(mainId, botId, at, at);
       binding.run(bindingId, mainId, botId, exodusHome, thread, at, at);
       current.run(bindingId, mainId, botId, at);
@@ -81,17 +106,57 @@ function seedBotHistory() {
 
 let step = "preparing the seeded Bot conversations";
 let app: ElectronApplication | undefined;
+let endpoint: Awaited<ReturnType<typeof startLocalModelEndpoint>> | undefined;
 try {
   seedBotHistory();
+  if (checkBundledConversation) {
+    step = "configuring a loopback-only model in the disposable profile";
+    const model = await import("../../apps/server/test/testkit/model/localModelEndpoint.ts");
+    endpoint = await model.startLocalModelEndpoint({ chunks: [{ text: SMOKE_REPLY }] });
+    NodeFS.mkdirSync(NodePath.dirname(interruptedPersona), { recursive: true, mode: 0o700 });
+    NodeFS.writeFileSync(interruptedPersona, "interrupted synthetic Persona publication", {
+      mode: 0o600,
+    });
+    const agentDir = NodePath.join(exodusHome, "pi", "agent");
+    NodeFS.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+    NodeFS.writeFileSync(
+      NodePath.join(agentDir, "models.json"),
+      JSON.stringify({
+        providers: {
+          "exodus-smoke": {
+            baseUrl: endpoint.baseUrl,
+            api: "openai-completions",
+            apiKey: "fixture-only",
+            models: [
+              { id: "desktop", name: "Exodus smoke", contextWindow: 32_768, maxTokens: 4096 },
+            ],
+          },
+        },
+      }),
+      { mode: 0o600 },
+    );
+  }
   step = "launching the app";
   app = await _electron.launch({
     executablePath: executable,
-    // Linux CI runners do not allow the Chromium sandbox's user namespaces.
-    args: [...(values.app ? [NodePath.resolve(values.app)] : []), "--no-sandbox"],
+    // Use Playwright's Linux runner default, but never pass --no-sandbox to the native Mac check.
+    chromiumSandbox: process.platform === "darwin",
+    args: [
+      ...(values.app ? [NodePath.resolve(values.app)] : []),
+      ...(checkBundledConversation ? ["--lang=en-US"] : []),
+    ],
     // HOME stays real: on macOS a fake HOME has no login keychain, and safeStorage blocks the
     // main process on a keychain dialog. macOS keeps its Electron profile in the runner's HOME.
     env: {
-      ...process.env,
+      // The dedicated native check runs in an account-free hosted runner; don't pass through provider
+      // keys, Electron/Node options or CI tokens. HOME remains the runner's disposable keychain HOME.
+      ...(checkBundledConversation
+        ? {
+            HOME: process.env.HOME ?? home,
+            PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+            LANG: "en_US.UTF-8",
+          }
+        : process.env),
       XDG_CONFIG_HOME: NodePath.join(home, ".config"),
       XDG_DATA_HOME: NodePath.join(home, ".local/share"),
       EXODUS_HOME: exodusHome,
@@ -120,6 +185,21 @@ try {
       .click({ timeout: STEP_TIMEOUT_MS });
     step = "reading the seeded conversation message";
     await messages.getByText(THREAD_MESSAGE, { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+    if (checkBundledConversation) {
+      NodeAssert.ok(endpoint, "The isolated model fixture must be running.");
+      step = "checking packaged startup recovered the interrupted Persona publication";
+      NodeAssert.equal(NodeFS.existsSync(interruptedPersona), false);
+      step = "sending the first message through the packaged Host and bundled Pi";
+      const input = page.locator('[data-slot="composer-input"]');
+      await input.fill(SMOKE_PROMPT, { timeout: STEP_TIMEOUT_MS });
+      await input.press("Enter", { timeout: STEP_TIMEOUT_MS });
+      await messages.getByText(SMOKE_REPLY, { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+      NodeAssert.equal(endpoint.requestCount, 1);
+      NodeAssert.ok(endpoint.requests[0]?.rawBody.includes(SMOKE_PROMPT));
+      console.log(
+        "Packaged Host and bundled Pi completed one dialog turn on the native architecture.",
+      );
+    }
   } catch (error) {
     NodeFS.mkdirSync(artifactsDir, { recursive: true });
     await page
@@ -151,5 +231,6 @@ try {
     await Promise.race([closed, NodeTimersPromises.setTimeout(10_000, undefined, { ref: false })]);
     child.kill("SIGKILL");
   }
+  await endpoint?.[Symbol.asyncDispose]();
   NodeFS.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 }

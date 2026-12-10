@@ -309,25 +309,28 @@ describe("materializePiExodusMcpExtension", () => {
   );
 });
 
-it("takes the intersection of Windows conversation tools and the Run ceiling, with no automatic WSL backend", () => {
-  const input = {
-    launchArgs: [],
-    environment: {},
-    mcpSession,
-    extensionPath: "bridge.ts",
-    requireAuthorizedContext: true,
-    requireTransportGuard: true,
-    toolCeiling: { allowedToolIds: ["mcp__exodus__exodus_ui", "bash"] },
-  };
-  const launch = buildPiRpcLaunch(input, "win32");
-  expect(launch.args).toContain("--no-builtin-tools");
-  expect(launch.args).toContain("--no-mcp");
-  expect(launch.args).not.toContain("bash");
-  expect(launch.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe('["mcp__exodus__exodus_ui"]');
-  expect(
-    buildPiRpcLaunch({ ...input, toolCeiling: { allowedToolIds: ["bash"] } }, "win32").args,
-  ).toContain("--no-tools");
-  expect(() => buildPiRpcLaunch({ ...input, launchArgs: ["--offline"] }, "win32")).toThrow(
-    /default launch arguments/,
-  );
-});
+it.each(["win32", "darwin"] as const)(
+  "takes the intersection of host conversation tools and the Run ceiling on %s",
+  (platform) => {
+    const input = {
+      launchArgs: [],
+      environment: {},
+      mcpSession,
+      extensionPath: "bridge.ts",
+      requireAuthorizedContext: true,
+      requireTransportGuard: true,
+      toolCeiling: { allowedToolIds: ["mcp__exodus__exodus_ui", "bash"] },
+    };
+    const launch = buildPiRpcLaunch(input, platform);
+    expect(launch.args).toContain("--no-builtin-tools");
+    expect(launch.args).toContain("--no-mcp");
+    expect(launch.args).not.toContain("bash");
+    expect(launch.env[EXODUS_PI_TOOL_CEILING_ENV]).toBe('["mcp__exodus__exodus_ui"]');
+    expect(
+      buildPiRpcLaunch({ ...input, toolCeiling: { allowedToolIds: ["bash"] } }, platform).args,
+    ).toContain("--no-tools");
+    expect(() => buildPiRpcLaunch({ ...input, launchArgs: ["--offline"] }, platform)).toThrow(
+      /default launch arguments/,
+    );
+  },
+);

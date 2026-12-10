@@ -536,6 +536,24 @@ describe("PiProvider", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect.each(["arm64", "x64"] as const)(
+    "describes unavailable capabilities in the native macOS %s conversation tier",
+    (architecture) =>
+      Effect.gen(function* () {
+        const spawner = yield* piDiscoverySpawner({
+          models: [{ provider: "demo", id: "demo-model" }],
+        });
+        const snapshot = yield* checkPiProviderStatus(settings).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(HostProcess.Architecture, architecture),
+        );
+        assert.include(snapshot.message ?? "", "Native macOS supports protected chat");
+        assert.include(snapshot.message ?? "", "Pi Skills and custom extensions are unavailable");
+        assert.notInclude(snapshot.message ?? "", "WSL2");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("preserves normal discovery when the extension-free model listing times out", () =>
     Effect.gen(function* () {
       const modelRequested = yield* Deferred.make<void>();

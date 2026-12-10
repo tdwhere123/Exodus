@@ -73,7 +73,10 @@ const isBundledNodeUnavailable = Schema.is(PiBundledNodeUnavailable);
 
 // Like bundled Pi entry resolution, this must also work in status probes and restored
 // sessions where the capability contract does not provide FileSystem or Path services.
-export const resolveArchivePiNode = (serverExecutable: string, platform: "linux" | "win32") =>
+export const resolveArchivePiNode = (
+  serverExecutable: string,
+  platform: "linux" | "win32" | "darwin",
+) =>
   Effect.try({
     try: () => {
       const server = NodeFS.realpathSync(serverExecutable);
@@ -100,7 +103,7 @@ const resolvePiNodeLauncher = Effect.gen(function* () {
   const executable = yield* HostProcess.ExecutablePath;
   const platform = yield* HostProcess.Platform;
   const command = isExecutable
-    ? platform === "linux" || platform === "win32"
+    ? platform === "linux" || platform === "win32" || platform === "darwin"
       ? yield* resolveArchivePiNode(executable, platform)
       : "node"
     : executable;
@@ -141,11 +144,15 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   if (execution === undefined) return yield* new PiTransportGuardUnavailable();
-  // The same npm package contains these JS bytes on both targets. Native Windows
-  // additionally requires the bundled entry and the restricted Host-bridge catalog.
+  // The package JS bytes are shared. The native desktop tier must use the bundled
+  // entry, the restricted Host-bridge catalog, and the same signed-off hash set.
   const windows =
     platform === "win32" && architecture === "x64" && usesPinnedPiRuntime(input.binary);
-  if (!windows && (platform !== piPin.platform || architecture !== piPin.arch)) {
+  const darwin =
+    platform === "darwin" &&
+    (architecture === "arm64" || architecture === "x64") &&
+    usesPinnedPiRuntime(input.binary);
+  if (!windows && !darwin && (platform !== piPin.platform || architecture !== piPin.arch)) {
     return yield* new PiTransportGuardUnavailable(
       platform === "win32" ? { reason: "native_windows" } : {},
     );
@@ -166,7 +173,7 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     mcpToken: input.session.authorizationHeader.replace(/^Bearer\s+/, ""),
     model: input.model,
     effort: input.effort,
-    skillPaths: windows ? [] : input.skillPaths,
+    skillPaths: windows || darwin ? [] : input.skillPaths,
     bridge: input.bridge,
     entry,
     entryHash: piPin.sha256,
