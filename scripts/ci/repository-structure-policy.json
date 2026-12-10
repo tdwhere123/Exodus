@@ -1168,7 +1168,6 @@
       "packages/client-runtime/src/host/settings/server/server.ts": 1321,
       "packages/client-runtime/src/workspace/device/stream/stream.ts": 1493,
       "packages/client-runtime/src/workspace/source-control/pull-request/state/pullRequests.ts": 1535,
-      "packages/providers/core/src/server/adapter/ProviderAdapter.ts": 865,
       "packages/source-control/core/src/shared/definition.ts": 972,
       "packages/source-control/github/src/server/forge/GitHubSourceControlProvider.ts": 1237,
       "packages/source-control/github/src/server/pull-request/GitHubPullRequestApi.ts": 3308,

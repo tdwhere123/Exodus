@@ -81,7 +81,7 @@ import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driv
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "../../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const projectId = ProjectId.make("project:launch-test");
 const otherProjectId = ProjectId.make("project:launch-other");
@@ -122,7 +122,7 @@ const adapter = {
   getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderRuntimeEntry;
 
 const alternateModelSelection = {
   instanceId: ProviderInstanceId.make("pi-work"),
@@ -131,7 +131,7 @@ const alternateModelSelection = {
 
 interface HarnessOptions {
   readonly closeTerminal?: TerminalManager.TerminalManager["Service"]["close"];
-  readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]>;
+  readonly adapters?: ReadonlyArray<ProviderRuntimeEntry>;
   readonly managedFolders?: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>;
   /** Defaults to a project that tracks no repository, so worktrees are single checkouts. */
   readonly taskFolders?: Layer.Layer<TaskFolders.TaskFolders>;

@@ -4,7 +4,7 @@ import {
 } from "@exodus/contracts/host";
 import type { ProviderThreadId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { ExecutionSnapshotId, OrchestrationV2Run } from "@exodus/contracts/execution";
-import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
+import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/maintenanceCompaction";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -34,9 +34,11 @@ import {
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import { ExecutionCallerContext } from "@exodus/contracts/access";
 import { RichActionId, RichComponentId, RichViewId } from "@exodus/contracts/content";
 import type { SourceResourceMetadata } from "@exodus/contracts/source";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as DateTime from "effect/DateTime";
@@ -501,22 +503,28 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
       runtimeMode: "full-access",
       interactionMode: "default",
     } as const;
-    const runtime = yield* harness.adapter.openSession({
-      threadId: turnInput.caller.threadId,
-      providerSessionId: ProviderSessionId.make(
-        `local-pi-${turnInput.caller.threadId}-${turnInput.ordinal}`,
-      ),
-      modelSelection,
-      runtimePolicy,
-      execution: {
-        identity: {
-          runId,
-          bindingId: snapshot.bindingId,
-          bindingGeneration: snapshot.bindingGeneration,
+    const runtime = yield* openAgentRuntimeSession({
+      driver: harness.instance.driverKind,
+      instanceId: harness.instanceId,
+      runtimeDriver: harness.runtimeDriver,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      openInput: {
+        threadId: turnInput.caller.threadId,
+        providerSessionId: ProviderSessionId.make(
+          `local-pi-${turnInput.caller.threadId}-${turnInput.ordinal}`,
+        ),
+        modelSelection,
+        runtimePolicy,
+        execution: {
+          identity: {
+            runId,
+            bindingId: snapshot.bindingId,
+            bindingGeneration: snapshot.bindingGeneration,
+          },
+          projectId: turnInput.caller.projectId,
+          allowedToolIds: snapshot.allowedToolIds,
+          skills: [],
         },
-        projectId: turnInput.caller.projectId,
-        allowedToolIds: snapshot.allowedToolIds,
-        skills: [],
       },
     });
     const thread = yield* runtime.ensureThread({

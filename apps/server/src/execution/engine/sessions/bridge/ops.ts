@@ -1,8 +1,6 @@
 /**
- * Thread and turn operation builders for the temporary `LegacyProviderAdapterBridge`.
- *
- * Removal gate: delete alongside `LegacyProviderAdapterBridge.ts` once
- * `apps/server/src/execution/engine` is removed.
+ * Thread and turn operation builders adapting `AgentRuntimeSession` into the
+ * server execution-engine session runtime.
  */
 import type {
   OrchestrationV2ProviderThread,
@@ -18,27 +16,51 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { AgentRuntimeForkInput, AgentRuntimeSession } from "../../AgentRuntimeProtocol.ts";
-import type * as IdAllocator from "../IdAllocator.ts";
-import * as ProviderAdapter from "../ProviderAdapter.ts";
+import type {
+  AgentRuntimeForkInput,
+  AgentRuntimeSession,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import {
+  ProviderAdapterEnsureThreadError,
+  ProviderAdapterForkThreadError,
+  ProviderAdapterInterruptError,
+  ProviderAdapterOpenSessionError,
+  ProviderAdapterProtocolError,
+  ProviderAdapterResumeThreadError,
+  ProviderAdapterRuntimeRequestResponseError,
+  ProviderAdapterSteerRunError,
+  ProviderAdapterTurnStartError,
+} from "../../policy/runtime/providerRuntimeErrors.ts";
+import type {
+  ProviderAdapterV2EnsureThreadInput,
+  ProviderAdapterV2ForkThreadInput,
+  ProviderAdapterV2InterruptInput,
+  ProviderAdapterV2OpenSessionInput,
+  ProviderAdapterV2RuntimeRequestResponseInput,
+  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterV2SteerClear,
+  ProviderAdapterV2SteerInput,
+  ProviderAdapterV2TurnInput,
+} from "../../policy/runtime/providerRuntimeTypes.ts";
 import { type BridgeMutableState, type EmitEvent, publishSessionStatus } from "./types.ts";
 
 interface BridgeThreadOpsCtx {
   readonly driver: ProviderDriverKind;
   readonly instanceId: ProviderInstanceId;
-  readonly openInput: ProviderAdapter.ProviderAdapterV2OpenSessionInput;
+  readonly openInput: ProviderAdapterV2OpenSessionInput;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly emit: EmitEvent;
   readonly state: BridgeMutableState;
   readonly openUnderlying: (
     threadId: ThreadId,
     resumeNativeId?: string,
-  ) => Effect.Effect<AgentRuntimeSession, ProviderAdapter.ProviderAdapterOpenSessionError>;
+  ) => Effect.Effect<AgentRuntimeSession, ProviderAdapterOpenSessionError>;
 }
 
 const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
-  Effect.fn("LegacyBridge.ensureThread")(function* (
-    ensureInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
+  Effect.fn("AgentRuntimeBridge.ensureThread")(function* (
+    ensureInput: ProviderAdapterV2EnsureThreadInput,
   ) {
     const { driver, instanceId, openInput, idAllocator, emit, state, openUnderlying } = ctx;
     const existingNativeId = ensureInput.existingProviderThread?.nativeThreadRef?.nativeId;
@@ -55,7 +77,7 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
       ).pipe(
         Effect.mapError(
           (cause) =>
-            new ProviderAdapter.ProviderAdapterEnsureThreadError({
+            new ProviderAdapterEnsureThreadError({
               driver,
               threadId: ensureInput.threadId,
               cause,
@@ -100,7 +122,7 @@ const makeEnsureThreadOp = (ctx: BridgeThreadOpsCtx) =>
   });
 
 const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
-  Effect.fn("LegacyBridge.resumeThread")(function* (resumeInput: {
+  Effect.fn("AgentRuntimeBridge.resumeThread")(function* (resumeInput: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly threadId?: ThreadId;
   }) {
@@ -114,7 +136,7 @@ const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
           ).pipe(
             Effect.mapError(
               (cause) =>
-                new ProviderAdapter.ProviderAdapterResumeThreadError({
+                new ProviderAdapterResumeThreadError({
                   driver,
                   providerSessionId: openInput.providerSessionId,
                   providerThreadId: resumeInput.providerThread.id,
@@ -137,8 +159,8 @@ const makeResumeThreadOp = (ctx: BridgeThreadOpsCtx) =>
   });
 
 const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
-  Effect.fn("LegacyBridge.forkThread")(function* (
-    forkInput: ProviderAdapter.ProviderAdapterV2ForkThreadInput,
+  Effect.fn("AgentRuntimeBridge.forkThread")(function* (
+    forkInput: ProviderAdapterV2ForkThreadInput,
   ) {
     const { driver, instanceId, openInput, idAllocator, emit, state, openUnderlying } = ctx;
     const sourceSessionId = forkInput.sourceProviderThread.nativeThreadRef?.nativeId ?? undefined;
@@ -174,7 +196,7 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
     const forked = yield* state.currentRuntime!.session.forkSession(forkReq).pipe(
       Effect.mapError(
         (cause) =>
-          new ProviderAdapter.ProviderAdapterForkThreadError({
+          new ProviderAdapterForkThreadError({
             driver,
             providerThreadId: forkInput.sourceProviderThread.id,
             cause,
@@ -184,7 +206,7 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
     const reopened = yield* openUnderlying(forkInput.targetThreadId, forked.sessionId).pipe(
       Effect.mapError(
         (cause) =>
-          new ProviderAdapter.ProviderAdapterForkThreadError({
+          new ProviderAdapterForkThreadError({
             driver,
             providerThreadId: forkInput.sourceProviderThread.id,
             cause,
@@ -235,16 +257,14 @@ export function makeBridgeThreadOps(ctx: BridgeThreadOpsCtx) {
 
 interface BridgeTurnOpsCtx {
   readonly driver: ProviderDriverKind;
-  readonly openInput: ProviderAdapter.ProviderAdapterV2OpenSessionInput;
+  readonly openInput: ProviderAdapterV2OpenSessionInput;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly emit: EmitEvent;
   readonly state: BridgeMutableState;
 }
 
 const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx) =>
-  Effect.fn("LegacyBridge.startTurn")(function* (
-    turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
-  ) {
+  Effect.fn("AgentRuntimeBridge.startTurn")(function* (turnInput: ProviderAdapterV2TurnInput) {
     const turnIdStr = idAllocator.derive.providerTurn({
       driver,
       nativeTurnId: `${turnInput.runId}:${turnInput.providerTurnOrdinal}`,
@@ -301,7 +321,7 @@ const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx)
       .pipe(
         Effect.mapError(
           (cause) =>
-            new ProviderAdapter.ProviderAdapterTurnStartError({
+            new ProviderAdapterTurnStartError({
               driver,
               threadId: turnInput.threadId,
               providerThreadId: turnInput.providerThread.id,
@@ -313,7 +333,7 @@ const makeStartTurnOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx)
   });
 
 const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => ({
-  steerTurn: (steerInput: ProviderAdapter.ProviderAdapterV2SteerInput) =>
+  steerTurn: (steerInput: ProviderAdapterV2SteerInput) =>
     state
       .currentRuntime!.session.steer({
         turnId: steerInput.providerTurnId,
@@ -327,7 +347,7 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
       .pipe(
         Effect.mapError(
           (cause) =>
-            new ProviderAdapter.ProviderAdapterSteerRunError({
+            new ProviderAdapterSteerRunError({
               driver,
               providerThreadId: steerInput.providerThread.id,
               providerTurnId: steerInput.providerTurnId,
@@ -336,7 +356,7 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
         ),
         Effect.asVoid,
       ),
-  interruptTurn: (i: ProviderAdapter.ProviderAdapterV2InterruptInput) =>
+  interruptTurn: (i: ProviderAdapterV2InterruptInput) =>
     state
       .currentRuntime!.session.abort({
         turnId: i.providerTurnId,
@@ -358,7 +378,7 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
               )
             : Effect.void,
         ),
-        Effect.map((res): ProviderAdapter.ProviderAdapterV2SteerClear =>
+        Effect.map((res): ProviderAdapterV2SteerClear =>
           res && res.status === "cleared"
             ? {
                 status: "cleared",
@@ -368,7 +388,7 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
         ),
         Effect.mapError(
           (cause) =>
-            new ProviderAdapter.ProviderAdapterInterruptError({
+            new ProviderAdapterInterruptError({
               driver,
               providerThreadId: i.providerThread.id,
               providerTurnId: i.providerTurnId,
@@ -379,8 +399,8 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
 });
 
 const makeRespondToRuntimeRequestOp = ({ driver, state }: BridgeTurnOpsCtx) =>
-  Effect.fn("LegacyBridge.respondToRuntimeRequest")(function* (
-    respInput: ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput,
+  Effect.fn("AgentRuntimeBridge.respondToRuntimeRequest")(function* (
+    respInput: ProviderAdapterV2RuntimeRequestResponseInput,
   ) {
     const entry = [...state.pendingRequests.entries()].find(
       ([, v]) => v.runtimeRequestId === respInput.requestId,
@@ -403,7 +423,7 @@ const makeRespondToRuntimeRequestOp = ({ driver, state }: BridgeTurnOpsCtx) =>
       .pipe(
         Effect.mapError(
           (cause) =>
-            new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({
+            new ProviderAdapterRuntimeRequestResponseError({
               driver,
               requestId: respInput.requestId,
               cause,
@@ -413,9 +433,7 @@ const makeRespondToRuntimeRequestOp = ({ driver, state }: BridgeTurnOpsCtx) =>
   });
 
 const makeCompactThreadOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx) =>
-  Effect.fn("LegacyBridge.compactThread")(function* (
-    c: ProviderAdapter.ProviderAdapterV2TurnInput,
-  ) {
+  Effect.fn("AgentRuntimeBridge.compactThread")(function* (c: ProviderAdapterV2TurnInput) {
     const turnIdStr = idAllocator.derive.providerTurn({
       driver,
       nativeTurnId: `compact:${c.runId}:${c.providerTurnOrdinal}`,
@@ -451,7 +469,7 @@ const makeCompactThreadOp = ({ driver, idAllocator, emit, state }: BridgeTurnOps
     const result = yield* state.currentRuntime!.session.compact().pipe(
       Effect.mapError(
         (cause) =>
-          new ProviderAdapter.ProviderAdapterTurnStartError({
+          new ProviderAdapterTurnStartError({
             driver,
             threadId: c.threadId,
             providerThreadId: c.providerThread.id,
@@ -496,7 +514,7 @@ const makeObserveAndIdleCompactOps = ({ driver, openInput, state }: BridgeTurnOp
       })),
       Effect.mapError(
         (cause) =>
-          new ProviderAdapter.ProviderAdapterProtocolError({
+          new ProviderAdapterProtocolError({
             driver,
             detail: String(cause),
             cause,
@@ -507,9 +525,7 @@ const makeObserveAndIdleCompactOps = ({ driver, openInput, state }: BridgeTurnOp
   ...(driver === "pi"
     ? {
         compactIdle: (
-          candidate: Parameters<
-            NonNullable<ProviderAdapter.ProviderAdapterV2SessionRuntime["compactIdle"]>
-          >[0],
+          candidate: Parameters<NonNullable<ProviderAdapterV2SessionRuntime["compactIdle"]>>[0],
         ) =>
           state
             .currentRuntime!.session.compact({

@@ -23,10 +23,7 @@ import type {
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts/content";
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import { notificationTurnItem } from "@exodus/provider-core/server/notification";
-import type {
-  ProviderAdapterV2,
-  ProviderAdapterV2Error,
-} from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Error } from "../../policy/runtime/providerRuntimeErrors.ts";
 import { expandAssistantCitationsForProvider } from "@exodus/shared/assistantCitations";
 import { isSlashCommand } from "@exodus/shared/composerTrigger";
 import { modelSelectionsEqual } from "@exodus/shared/model";
@@ -41,7 +38,10 @@ import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import { modelSwitchSince } from "../../policy/modelSwitch.ts";
-import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type {
+  ProviderAdapterRegistryV2,
+  ProviderRuntimeEntry,
+} from "../../sessions/ProviderAdapterRegistry.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
 import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
@@ -172,7 +172,7 @@ export function makeSteerDispatch({
     runIds?: ReadonlyArray<RunId | null>,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, OrchestratorProjectionError>;
   readonly providerSessionIdFor: (input: {
-    readonly adapter: ProviderAdapterV2["Service"];
+    readonly adapter: ProviderRuntimeEntry;
     readonly providerInstanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
   }) => Effect.Effect<ProviderSessionId, IdAllocatorV2Error | ProviderAdapterV2Error>;

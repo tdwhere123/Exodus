@@ -14,7 +14,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
-import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
@@ -84,7 +84,7 @@ const nativeLayer = Layer.merge(
         getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: () => Effect.die("Room queue control must not open a provider session"),
-      } as ProviderAdapterV2["Service"],
+      } as ProviderRuntimeEntry,
     ]),
     { databaseLayer: Sqlite.layerMemory, runEffectWorker: false },
   ),

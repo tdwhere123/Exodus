@@ -13,7 +13,10 @@ import {
 import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import { ClaudeProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterEnsureThreadError } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { ProviderAdapterV2TurnInput } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -56,10 +59,10 @@ const runDelegation = (input: {
     const cwd = yield* checkpointWorkspace(input.name);
     let armed = false;
     const turns: Array<{
-      readonly turn: ProviderAdapter.ProviderAdapterV2TurnInput;
-      readonly events: Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>;
+      readonly turn: ProviderAdapterV2TurnInput;
+      readonly events: Queue.Queue<ProviderAdapterV2Event>;
     }> = [];
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderRuntimeEntry = {
       instanceId,
       driver,
       getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
@@ -67,7 +70,7 @@ const runDelegation = (input: {
       openSession: (session) =>
         Effect.gen(function* () {
           const now = yield* DateTime.now;
-          const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+          const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
           return {
             instanceId,
             driver,
@@ -88,7 +91,7 @@ const runDelegation = (input: {
             ensureThread: ({ threadId }) =>
               IdAllocator.isDelegatedTaskThread(threadId)
                 ? Effect.fail(
-                    new ProviderAdapter.ProviderAdapterEnsureThreadError({
+                    new ProviderAdapterEnsureThreadError({
                       driver,
                       threadId,
                       cause: new Error(childError),
@@ -364,8 +367,8 @@ it.effect("stopping a delegated child with a queued message does not report the 
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("delegated-stop-race");
     const turns: Array<{
-      readonly turn: ProviderAdapter.ProviderAdapterV2TurnInput;
-      readonly events: Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>;
+      readonly turn: ProviderAdapterV2TurnInput;
+      readonly events: Queue.Queue<ProviderAdapterV2Event>;
     }> = [];
     const terminal = (entry: (typeof turns)[number], status: "completed" | "interrupted") =>
       Effect.gen(function* () {
@@ -397,7 +400,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
           threadDisposition: "reusable",
         });
       });
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderRuntimeEntry = {
       instanceId,
       driver,
       getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
@@ -405,7 +408,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       openSession: (session) =>
         Effect.gen(function* () {
           const now = yield* DateTime.now;
-          const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+          const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
           return {
             instanceId,
             driver,

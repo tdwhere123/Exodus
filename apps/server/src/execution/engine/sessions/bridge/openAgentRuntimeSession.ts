@@ -1,9 +1,7 @@
 /**
- * Temporary V2 adapter bridge adapting `AgentRuntimeDriver` (`AgentRuntimeProtocol`)
- * to `ProviderAdapterV2` for `apps/server/src/execution/engine`.
- *
- * Consumer: `apps/server/src/execution/engine` and `packages/providers/pi` adapter exports.
- * Removal gate: delete alongside `ProviderAdapter.ts` once `apps/server/src/execution/engine` is removed.
+ * Opens an `AgentRuntimeSession` directly from an `AgentRuntimeDriver`
+ * (`AgentRuntimeProtocol`) and adapts its event stream and lifecycle operations
+ * for the server execution engine.
  */
 import type {
   OrchestrationV2ProviderCapabilities,
@@ -24,29 +22,35 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import type { AgentRuntimeDriver, AgentRuntimeSession } from "../AgentRuntimeProtocol.ts";
-import type * as IdAllocator from "./IdAllocator.ts";
-import * as ProviderAdapter from "./ProviderAdapter.ts";
-import { translateRuntimeEvent } from "./legacyBridge/events.ts";
-import { makeBridgeThreadOps, makeBridgeTurnOps } from "./legacyBridge/ops.ts";
+import type {
+  AgentRuntimeDriver,
+  AgentRuntimeSession,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import { PI_PROVIDER_CAPABILITIES } from "../../policy/runtime/piCapabilities.ts";
 import {
-  type BridgeMutableState,
-  DEFAULT_CAPABILITIES,
-  type EmitEvent,
-  publishSessionStatus,
-} from "./legacyBridge/types.ts";
-import { turnScopedSelectionTransition } from "./selectionTransition.ts";
+  type ProviderAdapterV2Error,
+  ProviderAdapterOpenSessionError,
+  ProviderAdapterProtocolError,
+  ProviderAdapterReadThreadSnapshotError,
+  ProviderAdapterRollbackThreadError,
+} from "../../policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type {
+  ProviderAdapterV2OpenSessionInput,
+  ProviderAdapterV2SessionRuntime,
+} from "../../policy/runtime/providerRuntimeTypes.ts";
+import { translateRuntimeEvent } from "./events.ts";
+import { makeBridgeThreadOps, makeBridgeTurnOps } from "./ops.ts";
+import { type BridgeMutableState, type EmitEvent, publishSessionStatus } from "./types.ts";
 
 const makeOpenUnderlyingSession = (input: {
   readonly driver: ProviderDriverKind;
   readonly instanceId: ProviderInstanceId;
   readonly runtimeDriver: AgentRuntimeDriver;
-  readonly openInput: ProviderAdapter.ProviderAdapterV2OpenSessionInput;
+  readonly openInput: ProviderAdapterV2OpenSessionInput;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly events: Queue.Queue<
-    ProviderAdapter.ProviderAdapterV2Event,
-    ProviderAdapter.ProviderAdapterV2Error
-  >;
+  readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error>;
   readonly emit: EmitEvent;
   readonly outerScope: Scope.Scope;
   readonly state: BridgeMutableState;
@@ -62,10 +66,10 @@ const makeOpenUnderlyingSession = (input: {
     outerScope,
     state,
   } = input;
-  return Effect.fn("LegacyBridge.openUnderlying")(function* (
+  return Effect.fn("AgentRuntimeBridge.openUnderlying")(function* (
     threadId: ThreadId,
     resumeNativeId?: string,
-  ): Effect.fn.Return<AgentRuntimeSession, ProviderAdapter.ProviderAdapterOpenSessionError> {
+  ): Effect.fn.Return<AgentRuntimeSession, ProviderAdapterOpenSessionError> {
     const replacing = state.currentRuntime !== null;
     if (state.currentRuntime !== null) {
       yield* Fiber.interrupt(state.currentRuntime.forwarder).pipe(Effect.ignore);
@@ -110,7 +114,7 @@ const makeOpenUnderlyingSession = (input: {
         Effect.provideService(Scope.Scope, childScope),
         Effect.mapError(
           (cause) =>
-            new ProviderAdapter.ProviderAdapterOpenSessionError({
+            new ProviderAdapterOpenSessionError({
               driver,
               providerSessionId: openInput.providerSessionId,
               cause,
@@ -148,9 +152,7 @@ const makeOpenUnderlyingSession = (input: {
 };
 
 const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutableState) => ({
-  readThreadSnapshot: (
-    r: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["readThreadSnapshot"]>[0],
-  ) =>
+  readThreadSnapshot: (r: Parameters<ProviderAdapterV2SessionRuntime["readThreadSnapshot"]>[0]) =>
     state.currentRuntime!.session.readTranscript().pipe(
       Effect.map((tr) => ({
         providerThread: r.providerThread,
@@ -161,16 +163,14 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
       })),
       Effect.mapError(
         (cause) =>
-          new ProviderAdapter.ProviderAdapterReadThreadSnapshotError({
+          new ProviderAdapterReadThreadSnapshotError({
             driver,
             providerThreadId: r.providerThread.id,
             cause,
           }),
       ),
     ),
-  rollbackThread: (
-    r: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["rollbackThread"]>[0],
-  ) => {
+  rollbackThread: (r: Parameters<ProviderAdapterV2SessionRuntime["rollbackThread"]>[0]) => {
     const entryId =
       r.target.type === "provider_turn"
         ? (r.target.providerTurn.nativeTurnRef?.nativeId ?? undefined)
@@ -187,7 +187,7 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
       })),
       Effect.mapError(
         (cause) =>
-          new ProviderAdapter.ProviderAdapterRollbackThreadError({
+          new ProviderAdapterRollbackThreadError({
             driver,
             providerThreadId: r.providerThread.id,
             cause,
@@ -196,14 +196,12 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
     );
   },
   applyModelSelection: (
-    s: Parameters<
-      NonNullable<ProviderAdapter.ProviderAdapterV2SessionRuntime["applyModelSelection"]>
-    >[0],
+    s: Parameters<NonNullable<ProviderAdapterV2SessionRuntime["applyModelSelection"]>>[0],
   ) =>
     state.currentRuntime!.session.setModel({ modelSelection: s.modelSelection }).pipe(
       Effect.mapError(
         (cause) =>
-          new ProviderAdapter.ProviderAdapterProtocolError({
+          new ProviderAdapterProtocolError({
             driver,
             detail: String(cause),
             cause,
@@ -213,31 +211,25 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
     ),
 });
 
-const createBridgeSessionRuntime = Effect.fn("LegacyBridge.createSessionRuntime")(
+const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRuntime")(
   function* (input: {
     readonly driver: ProviderDriverKind;
     readonly instanceId: ProviderInstanceId;
     readonly runtimeDriver: AgentRuntimeDriver;
-    readonly openInput: ProviderAdapter.ProviderAdapterV2OpenSessionInput;
+    readonly openInput: ProviderAdapterV2OpenSessionInput;
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly events: Queue.Queue<
-      ProviderAdapter.ProviderAdapterV2Event,
-      ProviderAdapter.ProviderAdapterV2Error
-    >;
+    readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error>;
     readonly emit: EmitEvent;
     readonly initialSessionEntity: OrchestrationV2ProviderSession;
     readonly sessionEntityRef: Ref.Ref<OrchestrationV2ProviderSession>;
     readonly outerScope: Scope.Scope;
     readonly getModelContextWindow?:
-      | ProviderAdapter.ProviderAdapterV2SessionRuntime["getModelContextWindow"]
+      | ProviderAdapterV2SessionRuntime["getModelContextWindow"]
       | undefined;
     readonly normalizeThreadLoadModelSelection?:
-      | ProviderAdapter.ProviderAdapterV2SessionRuntime["normalizeThreadLoadModelSelection"]
+      | ProviderAdapterV2SessionRuntime["normalizeThreadLoadModelSelection"]
       | undefined;
-  }): Effect.fn.Return<
-    ProviderAdapter.ProviderAdapterV2SessionRuntime,
-    ProviderAdapter.ProviderAdapterV2Error
-  > {
+  }): Effect.fn.Return<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error> {
     const { driver, instanceId, openInput, idAllocator, events, emit, outerScope } = input;
     const state: BridgeMutableState = {
       fallbackAppThreadId: openInput.threadId,
@@ -296,61 +288,52 @@ const createBridgeSessionRuntime = Effect.fn("LegacyBridge.createSessionRuntime"
   },
 );
 
-export const makeLegacyProviderAdapterBridge = (input: {
-  readonly driver: ProviderDriverKind;
-  readonly instanceId: ProviderInstanceId;
-  readonly runtimeDriver: AgentRuntimeDriver;
-  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly capabilities?: Partial<OrchestrationV2ProviderCapabilities>;
-  readonly getModelContextWindow?: ProviderAdapter.ProviderAdapterV2SessionRuntime["getModelContextWindow"];
-  readonly normalizeThreadLoadModelSelection?: ProviderAdapter.ProviderAdapterV2SessionRuntime["normalizeThreadLoadModelSelection"];
-}): ProviderAdapter.ProviderAdapterV2["Service"] => {
-  const capabilities: OrchestrationV2ProviderCapabilities = {
-    ...DEFAULT_CAPABILITIES,
-    ...input.capabilities,
-  };
-  return {
-    instanceId: input.instanceId,
-    driver: input.driver,
-    getCapabilities: () => Effect.succeed(capabilities),
-    planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
-    openSession: Effect.fn("LegacyBridge.openSession")(function* (openInput) {
-      const outerScope = yield* Effect.scope;
-      const events = yield* Queue.unbounded<
-        ProviderAdapter.ProviderAdapterV2Event,
-        ProviderAdapter.ProviderAdapterV2Error
-      >();
-      const emit: EmitEvent = (ev) => Queue.offer(events, ev).pipe(Effect.asVoid);
-      const now = yield* DateTime.now;
-      const initial: OrchestrationV2ProviderSession = {
-        id: openInput.providerSessionId,
-        driver: input.driver,
-        providerInstanceId: input.instanceId,
-        status: "ready",
-        cwd: openInput.runtimePolicy.cwd?.trim() || ".",
-        model: openInput.modelSelection.model,
-        capabilities,
-        extensionStatuses: [],
-        createdAt: now,
-        updatedAt: now,
-        lastError: null,
-      };
-      const sessionEntityRef = yield* Ref.make(initial);
-      yield* Effect.addFinalizer(() => Queue.shutdown(events).pipe(Effect.ignore));
-      return yield* createBridgeSessionRuntime({
-        driver: input.driver,
-        instanceId: input.instanceId,
-        runtimeDriver: input.runtimeDriver,
-        openInput,
-        idAllocator: input.idAllocator,
-        events,
-        emit,
-        initialSessionEntity: initial,
-        sessionEntityRef,
-        outerScope,
-        getModelContextWindow: input.getModelContextWindow,
-        normalizeThreadLoadModelSelection: input.normalizeThreadLoadModelSelection,
-      });
-    }),
-  };
-};
+export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession")(
+  function* (input: {
+    readonly driver: ProviderDriverKind;
+    readonly instanceId: ProviderInstanceId;
+    readonly runtimeDriver: AgentRuntimeDriver;
+    readonly openInput: ProviderAdapterV2OpenSessionInput;
+    readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+    readonly capabilities?: OrchestrationV2ProviderCapabilities;
+    readonly getModelContextWindow?: ProviderAdapterV2SessionRuntime["getModelContextWindow"];
+    readonly normalizeThreadLoadModelSelection?: ProviderAdapterV2SessionRuntime["normalizeThreadLoadModelSelection"];
+  }): Effect.fn.Return<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error, Scope.Scope> {
+    const capabilities: OrchestrationV2ProviderCapabilities =
+      input.capabilities ?? PI_PROVIDER_CAPABILITIES;
+    const { openInput } = input;
+    const outerScope = yield* Effect.scope;
+    const events = yield* Queue.unbounded<ProviderAdapterV2Event, ProviderAdapterV2Error>();
+    const emit: EmitEvent = (ev) => Queue.offer(events, ev).pipe(Effect.asVoid);
+    const now = yield* DateTime.now;
+    const initial: OrchestrationV2ProviderSession = {
+      id: openInput.providerSessionId,
+      driver: input.driver,
+      providerInstanceId: input.instanceId,
+      status: "ready",
+      cwd: openInput.runtimePolicy.cwd?.trim() || ".",
+      model: openInput.modelSelection.model,
+      capabilities,
+      extensionStatuses: [],
+      createdAt: now,
+      updatedAt: now,
+      lastError: null,
+    };
+    const sessionEntityRef = yield* Ref.make(initial);
+    yield* Effect.addFinalizer(() => Queue.shutdown(events).pipe(Effect.ignore));
+    return yield* createBridgeSessionRuntime({
+      driver: input.driver,
+      instanceId: input.instanceId,
+      runtimeDriver: input.runtimeDriver,
+      openInput,
+      idAllocator: input.idAllocator,
+      events,
+      emit,
+      initialSessionEntity: initial,
+      sessionEntityRef,
+      outerScope,
+      getModelContextWindow: input.getModelContextWindow,
+      normalizeThreadLoadModelSelection: input.normalizeThreadLoadModelSelection,
+    });
+  },
+);

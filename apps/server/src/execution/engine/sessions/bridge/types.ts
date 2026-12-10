@@ -1,12 +1,8 @@
 /**
- * Shared internal state types, capabilities, and status helpers for the temporary
- * `LegacyProviderAdapterBridge`.
- *
- * Removal gate: delete alongside `LegacyProviderAdapterBridge.ts` once
- * `apps/server/src/execution/engine` is removed.
+ * Shared internal state types and status helpers for the engine-local
+ * `AgentRuntimeSession` bridge.
  */
 import type {
-  OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
@@ -30,8 +26,11 @@ import type * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 
-import type { AgentRuntimeSession } from "../../AgentRuntimeProtocol.ts";
-import type * as ProviderAdapter from "../ProviderAdapter.ts";
+import type {
+  AgentRuntimeSession,
+  AgentRuntimeSessionError,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 
 export interface TrackedTool {
   readonly itemId: TurnItemId;
@@ -101,12 +100,12 @@ export interface BridgeMutableState {
   } | null;
 }
 
-export type EmitEvent = (ev: ProviderAdapter.ProviderAdapterV2Event) => Effect.Effect<void>;
+export type EmitEvent = (ev: ProviderAdapterV2Event) => Effect.Effect<void>;
 
 export const isRecord = (u: unknown): u is Record<string, unknown> =>
   typeof u === "object" && u !== null && !Array.isArray(u);
 
-export const publishSessionStatus = Effect.fn("LegacyBridge.publishSessionStatus")(function* (
+export const publishSessionStatus = Effect.fn("AgentRuntimeBridge.publishSessionStatus")(function* (
   driver: ProviderDriverKind,
   state: BridgeMutableState,
   emit: EmitEvent,
@@ -136,95 +135,4 @@ export const applyBridgeExtensionStatus = (
     : statuses.map((s, i) => (i === index ? { key, text } : s));
 };
 
-export const DEFAULT_CAPABILITIES: OrchestrationV2ProviderCapabilities = {
-  runtimePolicy: { enforcement: "client-boundary" },
-  sessions: {
-    supportsMultipleProviderThreadsPerSession: false,
-    supportsModelSwitchInSession: true,
-    supportsProviderSwitchingViaHandoff: true,
-    supportsRuntimeModeSwitchInSession: false,
-    pendingRequestsSurviveRestart: false,
-  },
-  threads: {
-    canCreateEmptyThread: true,
-    canReadThreadSnapshot: true,
-    canRollbackThread: true,
-    canForkThread: true,
-    canForkFromTurn: true,
-    canForkFromSubagentThread: false,
-    exposesNativeThreadId: true,
-  },
-  turns: {
-    exposesNativeTurnId: false,
-    emitsTurnStarted: true,
-    emitsTurnCompleted: true,
-    supportsInterrupt: true,
-    supportsNativeResume: false,
-    supportsActiveSteering: true,
-    supportsSteeringByInterruptRestart: false,
-    supportsQueuedMessages: true,
-    terminalStatusQuality: "strong",
-  },
-  streaming: {
-    streamsAssistantText: true,
-    streamsReasoning: true,
-    streamsToolOutput: true,
-    streamsPlanText: false,
-    emitsMessageCompleted: true,
-  },
-  tools: {
-    exposesToolItemIds: true,
-    emitsToolStarted: true,
-    emitsToolCompleted: true,
-    emitsToolOutput: true,
-    supportsMcpTools: true,
-    supportsDynamicToolCallbacks: false,
-  },
-  approvals: {
-    supportsCommandApproval: true,
-    supportsFileReadApproval: false,
-    supportsFileChangeApproval: true,
-    supportsApplyPatchApproval: false,
-    approvalsHaveNativeRequestIds: true,
-    approvalCallbacksAreLiveOnly: true,
-    approvalsCanOriginateFromSubagents: false,
-  },
-  planning: {
-    emitsPlanUpdated: false,
-    emitsTodoList: false,
-    emitsProposedPlan: false,
-    supportsStructuredQuestions: true,
-    planDeltasHaveItemIds: false,
-  },
-  subagents: {
-    supportsSubagents: true,
-    exposesSubagentThreadIds: false,
-    emitsSubagentLifecycle: true,
-    canWaitForSubagents: false,
-    canCloseSubagents: false,
-    canForkSubagentThread: false,
-  },
-  context: {
-    acceptsSystemContext: false,
-    acceptsDeveloperContext: false,
-    acceptsSyntheticUserContext: true,
-    canGenerateSummaries: false,
-    canConsumeHandoffSummaries: true,
-    supportsDeltaHandoff: true,
-    supportsFullThreadHandoff: true,
-    maxRecommendedHandoffChars: null,
-  },
-  checkpointing: {
-    appCanCheckpointFilesystem: true,
-    supportsNestedCheckpointScopes: false,
-    providerCanRollbackConversation: true,
-    providerRollbackReturnsSnapshot: true,
-    providerCanReadConversationSnapshot: true,
-  },
-  identity: {
-    nativeThreadIds: "strong",
-    nativeTurnIds: "weak",
-    nativeItemIds: "strong",
-    nativeRequestIds: "strong",
-  },
-};
+export type { AgentRuntimeSessionError };

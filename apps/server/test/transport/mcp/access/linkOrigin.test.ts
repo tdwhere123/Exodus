@@ -24,7 +24,7 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { makeSubagentChildThread } from "@exodus/provider-core/server/subagentProjection";
 import * as ThreadForkService from "../../../../src/execution/engine/continuity/ThreadForkService.ts";
@@ -61,7 +61,7 @@ const adapter = {
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for these commands"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderRuntimeEntry;
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerOrchestrator = Layer.mergeAll(
   layerDatabase,

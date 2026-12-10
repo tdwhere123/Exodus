@@ -1,5 +1,5 @@
 import { MessageId, ProviderDriverKind, ThreadId } from "@exodus/contracts/protocol/identity";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import * as DateTime from "effect/DateTime";
 import { assert, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -63,8 +63,8 @@ const snapshot = (id: string, text: string, streaming: boolean) =>
       createdAt,
       updatedAt: createdAt,
     },
-  }) satisfies ProviderAdapter.ProviderAdapterV2Event;
-const shown = (event: ProviderAdapter.ProviderAdapterV2Event | null) =>
+  }) satisfies ProviderAdapterV2Event;
+const shown = (event: ProviderAdapterV2Event | null) =>
   event?.type === "message.updated" ? event.message.text : null;
 
 it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: ReadonlyArray<Step> }>([

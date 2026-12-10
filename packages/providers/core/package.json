@@ -15,14 +15,6 @@
       "types": "./src/server/AgentRuntimeProtocol.ts",
       "import": "./src/server/AgentRuntimeProtocol.ts"
     },
-    "./server/LegacyProviderAdapterBridge": {
-      "types": "./src/server/adapter/LegacyProviderAdapterBridge.ts",
-      "import": "./src/server/adapter/LegacyProviderAdapterBridge.ts"
-    },
-    "./server/adapterDriver": {
-      "types": "./src/server/adapter/adapterDriver.ts",
-      "import": "./src/server/adapter/adapterDriver.ts"
-    },
     "./server/attachmentPrompt": {
       "types": "./src/server/sessions/attachmentPrompt.ts",
       "import": "./src/server/sessions/attachmentPrompt.ts"
@@ -54,6 +46,10 @@
     "./server/IdAllocator": {
       "types": "./src/server/adapter/IdAllocator.ts",
       "import": "./src/server/adapter/IdAllocator.ts"
+    },
+    "./server/maintenanceCompaction": {
+      "types": "./src/server/adapter/maintenanceCompaction.ts",
+      "import": "./src/server/adapter/maintenanceCompaction.ts"
     },
     "./server/instanceEnvironment": {
       "types": "./src/server/runtime/instanceEnvironment.ts",
@@ -91,10 +87,6 @@
       "types": "./src/server/runtime/processGroup.ts",
       "import": "./src/server/runtime/processGroup.ts"
     },
-    "./server/ProviderAdapter": {
-      "types": "./src/server/adapter/ProviderAdapter.ts",
-      "import": "./src/server/adapter/ProviderAdapter.ts"
-    },
     "./server/ProviderContinuationRequests": {
       "types": "./src/server/sessions/ProviderContinuationRequests.ts",
       "import": "./src/server/sessions/ProviderContinuationRequests.ts"
@@ -118,10 +110,6 @@
     "./server/runtimeInstructions": {
       "types": "./src/server/sessions/runtimeInstructions.ts",
       "import": "./src/server/sessions/runtimeInstructions.ts"
-    },
-    "./server/selectionTransition": {
-      "types": "./src/server/adapter/selectionTransition.ts",
-      "import": "./src/server/adapter/selectionTransition.ts"
     },
     "./server/snapshot": {
       "types": "./src/server/catalog/snapshot.ts",

@@ -20,11 +20,11 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
-import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { ProviderAdapterDriverCreateError } from "@exodus/provider-core/server/adapterDriver";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import type { OrchestratorV2ProviderReplayHarness } from "./ProviderReplayHarness.ts";
-import { PI_PROVIDER, PiAdapterV2Driver } from "@exodus/provider-pi/server";
+import { PI_PROVIDER, PiDriver } from "@exodus/provider-pi/server";
 
 export const PI_RPC_REPLAY_PROTOCOL = "pi.rpc-jsonl";
 export const PI_REPLAY_ANY = "<any>";
@@ -92,7 +92,7 @@ function entryLabel(entry: ProviderReplayEntryType | undefined): string | undefi
 
 const PiOrchestratorReplayHarnessError = Schema.Union([
   PiReplayTranscriptDecodeError,
-  ProviderAdapterDriverCreateError,
+  ProviderDriverError,
 ]);
 type PiOrchestratorReplayHarnessError = typeof PiOrchestratorReplayHarnessError.Type;
 
@@ -424,25 +424,25 @@ export function layer<E, R>(input: {
             };
           }),
         ).pipe(Layer.provideMerge(NodeServices.layer));
-  return ProviderAdapterRegistry.layerFromAdaptersEffect(
-    PiAdapterV2Driver.create({
+  return ProviderAdapterRegistry.layerFromRuntimeDriversEffect(
+    PiDriver.create({
       instanceId: ProviderInstanceId.make(PI_PROVIDER),
       environment: input.environment ?? [],
       displayName: undefined,
       enabled: true,
       config: {
-        ...PiAdapterV2Driver.defaultConfig(),
+        ...PiDriver.defaultConfig(),
         binaryPath: input.binaryPath,
         launchArgs: input.launchArgs,
       },
-    }).pipe(Effect.map((adapter) => [adapter])),
+    }).pipe(Effect.map((instance) => [instance.runtimeDriver])),
   ).pipe(
     Layer.provide(input.spawner),
     Layer.provide(
       Layer.mergeAll(
         TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
         replayFsLayer,
-        IdAllocator.layer,
+        McpProviderSessions.layer,
       ),
     ),
   );

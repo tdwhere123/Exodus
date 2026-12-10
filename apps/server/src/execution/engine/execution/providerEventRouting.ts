@@ -11,7 +11,7 @@ import type {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
 
 export interface ProviderEventRoutingState {
   readonly ownedThreadIds: ReadonlySet<ThreadId>;
@@ -78,7 +78,7 @@ export function selectInheritedBackgroundTurnItems(input: {
   );
 }
 
-export function streamedThreadId(event: ProviderAdapter.ProviderAdapterV2Event): ThreadId | null {
+export function streamedThreadId(event: ProviderAdapterV2Event): ThreadId | null {
   if (event.type === "message.updated") return event.message.threadId;
   if (event.type === "turn_item.updated") return event.turnItem.threadId;
   return null;
@@ -128,7 +128,7 @@ function runEventOwnership(input: ProviderEventRouteIdentity, state: ProviderEve
 }
 
 function routeThreadCreated(
-  event: Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "app_thread.created" }>,
+  event: Extract<ProviderAdapterV2Event, { type: "app_thread.created" }>,
   input: ProviderEventRouteIdentity,
   state: ProviderEventRoutingState,
 ): readonly [boolean, ProviderEventRoutingState] {
@@ -155,7 +155,7 @@ function routeThreadCreated(
 }
 
 function routeSubagentUpdate(
-  event: Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "subagent.updated" }>,
+  event: Extract<ProviderAdapterV2Event, { type: "subagent.updated" }>,
   input: ProviderEventRouteIdentity,
   state: ProviderEventRoutingState,
   { ownsThread, ownsChildThread, ownsRun }: ReturnType<typeof runEventOwnership>,
@@ -211,7 +211,7 @@ function routeSubagentUpdate(
 }
 
 function routeTurnItemUpdate(
-  event: Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "turn_item.updated" }>,
+  event: Extract<ProviderAdapterV2Event, { type: "turn_item.updated" }>,
   input: ProviderEventRouteIdentity,
   state: ProviderEventRoutingState,
   { ownsChildThread, ownsRun, adoptsEarlierPlan }: ReturnType<typeof runEventOwnership>,
@@ -242,7 +242,7 @@ function routeTurnItemUpdate(
 }
 
 export function routeProviderEvent(
-  event: ProviderAdapter.ProviderAdapterV2Event,
+  event: ProviderAdapterV2Event,
   input: ProviderEventRouteIdentity,
   state: ProviderEventRoutingState,
 ): readonly [boolean, ProviderEventRoutingState] {

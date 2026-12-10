@@ -18,6 +18,7 @@ import {
 import { SourceControlProviderKind, type PullRequestListEntry } from "@exodus/contracts/workspace";
 import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -42,6 +43,7 @@ import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { PreviewAutomationBroker } from "../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import { ProviderAdapterRegistryV2 } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
 import { ThreadIssueService } from "../../../src/execution/engine/threads/ThreadIssueService.ts";
@@ -324,22 +326,28 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
       runtimeMode: "full-access",
       interactionMode: "default",
     } as const;
-    const runtime = yield* harness.adapter.openSession({
-      threadId: turnInput.caller.threadId,
-      providerSessionId: ProviderSessionId.make(
-        `local-pi-${turnInput.caller.threadId}-${turnInput.ordinal}`,
-      ),
-      modelSelection,
-      runtimePolicy,
-      execution: {
-        identity: {
-          runId,
-          bindingId: snapshot.bindingId,
-          bindingGeneration: snapshot.bindingGeneration,
+    const runtime = yield* openAgentRuntimeSession({
+      driver: harness.instance.driverKind,
+      instanceId: harness.instanceId,
+      runtimeDriver: harness.runtimeDriver,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      openInput: {
+        threadId: turnInput.caller.threadId,
+        providerSessionId: ProviderSessionId.make(
+          `local-pi-${turnInput.caller.threadId}-${turnInput.ordinal}`,
+        ),
+        modelSelection,
+        runtimePolicy,
+        execution: {
+          identity: {
+            runId,
+            bindingId: snapshot.bindingId,
+            bindingGeneration: snapshot.bindingGeneration,
+          },
+          projectId: turnInput.caller.projectId,
+          allowedToolIds: snapshot.allowedToolIds,
+          skills: [],
         },
-        projectId: turnInput.caller.projectId,
-        allowedToolIds: snapshot.allowedToolIds,
-        skills: [],
       },
     });
     const thread = yield* runtime.ensureThread({

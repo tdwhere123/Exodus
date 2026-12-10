@@ -62,7 +62,12 @@ import * as ProviderSessionManager from "../../../../../src/execution/engine/ses
 import * as ThreadManagementService from "../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type {
+  ProviderAdapterV2InterruptInput,
+  ProviderAdapterV2TurnInput,
+} from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const instanceId = ProviderInstanceId.make("pi");
 const modelSelection = { instanceId, model: "pi-local" };
@@ -72,7 +77,7 @@ const adapter = {
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("Runs here never reach a provider"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderRuntimeEntry;
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = ThreadManagementService.layer.pipe(
   Layer.provideMerge(
@@ -2184,12 +2189,9 @@ it.effect.each([
       const cwd = yield* checkpointWorkspace("thread-stop-force-stop-follow-up");
       const driver = adapter.driver;
       const otherInstanceId = ProviderInstanceId.make("pi-other");
-      const eventQueues = new Map<
-        ProviderSessionId,
-        Queue.Queue<ProviderAdapter.ProviderAdapterV2Event>
-      >();
-      const started: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
-      const interrupted: Array<ProviderAdapter.ProviderAdapterV2InterruptInput> = [];
+      const eventQueues = new Map<ProviderSessionId, Queue.Queue<ProviderAdapterV2Event>>();
+      const started: Array<ProviderAdapterV2TurnInput> = [];
+      const interrupted: Array<ProviderAdapterV2InterruptInput> = [];
       let opened = 0;
       // Fresh context on a one-thread-per-session provider puts the follow-up on its own session.
       // The session itself reports shared threads so fresh-context cleanup leaves the stopped
@@ -2203,9 +2205,7 @@ it.effect.each([
             },
           }
         : CodexProviderCapabilitiesV2;
-      const liveAdapter = (
-        instanceId: ProviderInstanceId,
-      ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+      const liveAdapter = (instanceId: ProviderInstanceId): ProviderRuntimeEntry => ({
         ...adapter,
         instanceId,
         getCapabilities: () => Effect.succeed(adapterCapabilities),
@@ -2213,7 +2213,7 @@ it.effect.each([
           Effect.gen(function* () {
             opened += 1;
             const now = yield* DateTime.now;
-            const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+            const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
             eventQueues.set(input.providerSessionId, events);
             return {
               instanceId,

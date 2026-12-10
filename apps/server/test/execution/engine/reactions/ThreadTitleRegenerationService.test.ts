@@ -36,7 +36,7 @@ import * as ThreadManagement from "../../../../src/execution/engine/threads/Thre
 import * as ThreadTitleRegeneration from "../../../../src/execution/engine/reactions/ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
 import { placeholderThreadTitle } from "../../../../src/execution/engine/policy/messages/placeholderThreadTitle.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const projectId = ProjectId.make("project:title-regeneration");
 const modelSelection = {
@@ -50,7 +50,7 @@ const adapter = {
   getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in title regeneration tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderRuntimeEntry;
 
 function makeHarness(
   options: {

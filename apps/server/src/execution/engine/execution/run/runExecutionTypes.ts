@@ -18,7 +18,12 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterEventStreamError } from "../../policy/runtime/providerRuntimeErrors.ts";
+import type {
+  ProviderAdapterV2RuntimePolicy,
+  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterV2TurnMessage,
+} from "../../policy/runtime/providerRuntimeTypes.ts";
 import type { ProjectionStoreV2Error } from "../../projection/ProjectionStore.ts";
 import type { InheritedBackgroundTurnItemRoute } from "../providerEventRouting.ts";
 import type { UnsettledWork } from "../childRunLifecycle.ts";
@@ -36,9 +41,7 @@ export class RunExecutionStartError extends Schema.TaggedError<RunExecutionStart
   }
 }
 
-export const isProviderEventStreamError = Schema.is(
-  ProviderAdapter.ProviderAdapterEventStreamError,
-);
+export const isProviderEventStreamError = Schema.is(ProviderAdapterEventStreamError);
 
 export class RunExecutionIngestError extends Schema.TaggedError<RunExecutionIngestError>()(
   "RunExecutionIngestError",
@@ -63,7 +66,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly commandId: CommandId;
   readonly appThread: OrchestrationV2AppThread;
   readonly providerSessionId: ProviderSessionId;
-  readonly session: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  readonly session: ProviderAdapterV2SessionRuntime;
   readonly run: OrchestrationV2Run;
   readonly rootNode: OrchestrationV2ExecutionNode;
   readonly checkpointScope: OrchestrationV2CheckpointScope;
@@ -99,9 +102,9 @@ export interface RunExecutionServiceV2StartRootRunInput {
     threadId: ThreadId,
     nodeIds: ReadonlyArray<NodeId>,
   ) => Effect.Effect<UnsettledWork, ProjectionStoreV2Error>;
-  readonly message: ProviderAdapter.ProviderAdapterV2TurnMessage;
+  readonly message: ProviderAdapterV2TurnMessage;
   readonly modelSelection: ModelSelection;
-  readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
 }
 
 export type RunBaselineInput = Pick<

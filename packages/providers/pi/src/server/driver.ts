@@ -1,7 +1,6 @@
 import { ProviderDriverKind, type ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
-import { makeLegacyProviderAdapterBridge } from "@exodus/provider-core/server/LegacyProviderAdapterBridge";
 import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import { makeManagedSnapshot } from "@exodus/provider-core/server/snapshot";
@@ -11,7 +10,6 @@ import {
 } from "@exodus/provider-core/server/snapshotProbe";
 import type { ProviderDriver, ProviderInstance } from "@exodus/provider-core/server/driver";
 import { defaultProviderContinuationIdentity } from "@exodus/provider-core/server/driver";
-import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -42,12 +40,13 @@ const PINNED_MAINTENANCE = makeManualOnlyProviderMaintenanceCapabilities({
   packageName: null,
 });
 
+export const PI_PROVIDER = DRIVER_KIND;
+
 export type PiDriverEnv =
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
   | FileSystem.FileSystem
   | Path.Path
-  | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions;
 
 const withInstanceIdentity =
@@ -273,7 +272,6 @@ const createPiInstance = Effect.fn("PiDriver.create")(function* ({
         .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
     auth,
   });
-  const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const runtimeDriver = {
     ...baseRuntimeDriver,
     openSession: (openInput: Parameters<typeof baseRuntimeDriver.openSession>[0]) =>
@@ -299,12 +297,6 @@ const createPiInstance = Effect.fn("PiDriver.create")(function* ({
       spawner,
     }),
     runtimeDriver,
-    orchestrationAdapter: makeLegacyProviderAdapterBridge({
-      driver: DRIVER_KIND,
-      instanceId,
-      runtimeDriver,
-      idAllocator,
-    }),
     textGeneration,
     auth,
   } satisfies ProviderInstance;

@@ -11,7 +11,8 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import { providerSessionsTotal, withMetrics } from "../../../../platform/observability/Metrics.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Error } from "../../policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../../policy/runtime/providerRuntimeTypes.ts";
 import * as Pool from "../idleSessionPool.ts";
 import { cancelIdleFiber, sessionKey } from "../IdleCompactionSession.ts";
 import type { LiveSessionEntry } from "../liveSessionEntry.ts";
@@ -201,7 +202,7 @@ export const makeProviderSessionRelease = ({
   const revokeUnusedMcpCredential = (input: {
     readonly threadId: ThreadId;
     readonly mcpCredentialId: string | undefined;
-    readonly excludeRuntime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    readonly excludeRuntime: ProviderAdapterV2SessionRuntime;
   }) =>
     Ref.get(sessions).pipe(
       Effect.flatMap((current) => {
@@ -231,7 +232,7 @@ export const makeProviderSessionRelease = ({
     readonly keepIfBusyOtherThan?: OwnBusyTurns;
     readonly keepIf?: Effect.Effect<boolean>;
     readonly gracefulSubscribers?: boolean;
-    readonly eventStreamCause?: Cause.Cause<ProviderAdapter.ProviderAdapterV2Error>;
+    readonly eventStreamCause?: Cause.Cause<ProviderAdapterV2Error>;
   }) =>
     Effect.acquireUseRelease(
       removeLiveEntry(input),

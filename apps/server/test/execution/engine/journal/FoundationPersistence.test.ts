@@ -30,7 +30,7 @@ import type {
 } from "@exodus/contracts/execution";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Queue from "effect/Queue";
 import * as Arr from "effect/Array";
@@ -202,7 +202,7 @@ const seedCompaction = Effect.fnUntraced(function* () {
   ON CONFLICT(projection_name) DO UPDATE SET last_sequence = excluded.last_sequence`;
 });
 
-it.effect("discovers on the reader worker and deletes on the writer", () =>
+it.effect("discovers on the in-process read-only pool and deletes on the writer worker", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -210,19 +210,24 @@ it.effect("discovers on the reader worker and deletes on the writer", () =>
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* seedCompaction();
-      // Establish the reader before recording statements.
+      // Establish the read-only pool before recording writer worker statements.
       yield* sql`SELECT 1`.pipe(NodeSqliteClient.readOnly);
       workerStatements.length = 0;
       const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
       const result = yield* maintenance.pruneEventStore();
       assert.equal(result.deletedEventCount, 150);
       const writer = workerStatements.filter((statement) => !statement.readOnly);
-      // Only the in-transaction check for rows appended during the pass reads on the writer.
+      // With 1-worker SQLite (`readOnlyPool: true`), zero read-only worker threads are spawned.
+      assert.deepEqual(
+        workerStatements.filter((statement) => statement.readOnly),
+        [],
+      );
+      // Only the in-transaction check for rows appended during the pass reads on the writer;
+      // discovery SELECTs stay off the writer worker on the in-process read-only pool.
       assert.deepEqual(
         writer.filter(({ sql }) => /\bSELECT\b/.test(sql) && !sql.includes("AS prompt_sequence")),
         [],
       );
-      assert(workerStatements.some(({ readOnly, sql }) => readOnly && /\bSELECT\b/.test(sql)));
       assert(writer.some(({ sql }) => sql.includes("DELETE FROM orchestration_events")));
     }).pipe(
       Effect.provide(
@@ -681,7 +686,7 @@ it.effect.each(
       const pulled = yield* Deferred.make<void>();
       let arrivals = 0;
       const inputs = yield* Effect.forEach(threads, () =>
-        Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event, Cause.Done>(),
+        Queue.unbounded<ProviderAdapterV2Event, Cause.Done>(),
       );
       const consumers = yield* Effect.forEach(inputs, (input, index) =>
         sink

@@ -1,4 +1,4 @@
 export { setFileToolPhaseListener } from "./server/execution/fileToolPhase.ts";
-export { PiDriver, type PiDriverEnv } from "./server/driver.ts";
-export { PI_PROVIDER, PiAdapterV2Driver, type PiAdapterV2DriverEnv } from "./server/adapter.ts";
+export { PI_PROVIDER, PiDriver, type PiDriverEnv } from "./server/driver.ts";
+export { provePiStrictForkCut } from "./server/session/sessionTree.ts";
 export { makePiTextGeneration } from "./server/session/textGeneration.ts";

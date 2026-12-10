@@ -1,8 +1,6 @@
 /**
- * Event translation helpers for the temporary `LegacyProviderAdapterBridge`.
- *
- * Removal gate: delete alongside `LegacyProviderAdapterBridge.ts` once
- * `apps/server/src/execution/engine` is removed.
+ * Event translation helpers mapping `AgentRuntimeEvent` (`AgentRuntimeProtocol`)
+ * into server execution-engine ingestion events.
  */
 import type {
   OrchestrationV2ConversationMessage,
@@ -27,10 +25,10 @@ import { isWorkspaceImagePreviewPath } from "@exodus/shared/filePreview";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { AgentRuntimeEvent } from "../../AgentRuntimeProtocol.ts";
-import { mcpToolPresentation } from "../../sessions/mcpToolPresentation.ts";
-import { makeProviderFailure } from "../failure.ts";
-import type * as IdAllocator from "../IdAllocator.ts";
+import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import { mcpToolPresentation } from "@exodus/provider-core/server/mcpToolPresentation";
+import { makeProviderFailure } from "@exodus/provider-core/server/failure";
+import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import {
   applyBridgeExtensionStatus,
   type BridgeMutableState,
@@ -147,7 +145,7 @@ function buildToolTurnItem(input: {
   };
 }
 
-const translateContentEvent = Effect.fn("LegacyBridge.translateContentEvent")(function* (
+const translateContentEvent = Effect.fn("AgentRuntimeBridge.translateContentEvent")(function* (
   driver: ProviderDriverKind,
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
   turn: BridgeTurnContext,
@@ -226,7 +224,7 @@ const translateContentEvent = Effect.fn("LegacyBridge.translateContentEvent")(fu
   });
 });
 
-const translateToolEvent = Effect.fn("LegacyBridge.translateToolEvent")(function* (
+const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(function* (
   driver: ProviderDriverKind,
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
   turn: BridgeTurnContext,
@@ -311,7 +309,7 @@ const translateToolEvent = Effect.fn("LegacyBridge.translateToolEvent")(function
   });
 });
 
-const translateInteractionRequested = Effect.fn("LegacyBridge.translateInteractionRequested")(
+const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInteractionRequested")(
   function* (
     driver: ProviderDriverKind,
     idAllocator: IdAllocator.IdAllocatorV2["Service"],
@@ -419,68 +417,72 @@ const translateInteractionRequested = Effect.fn("LegacyBridge.translateInteracti
   },
 );
 
-const translateCompactionEvent = Effect.fn("LegacyBridge.translateCompactionEvent")(function* (
-  driver: ProviderDriverKind,
-  idAllocator: IdAllocator.IdAllocatorV2["Service"],
-  turn: BridgeTurnContext,
-  thread: OrchestrationV2ProviderThread,
-  event: Extract<
-    AgentRuntimeEvent,
-    { readonly type: "compaction.started" | "compaction.completed" }
-  >,
-  emit: EmitEvent,
-) {
-  const nativeId = `${turn.providerTurn.id}:compact:${turn.nextItemOrdinal}`;
-  const info =
-    event.type === "compaction.started" || !turn.compactionItem
-      ? {
-          itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
-          nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
-          ordinal: turn.nextItemOrdinal++,
-          startedAt: event.timestamp,
-        }
-      : turn.compactionItem;
-  if (event.type === "compaction.started") turn.compactionItem = info;
-  yield* emit({
-    type: "turn_item.updated",
-    driver,
-    turnItem: {
-      id: info.itemId,
-      threadId: turn.threadId,
-      runId: turn.runId,
-      nodeId: info.nodeId,
-      providerThreadId: thread.id,
-      providerTurnId: turn.providerTurn.id,
-      nativeItemRef: {
-        driver,
-        nativeId: event.type === "compaction.started" ? nativeId : info.itemId,
-        strength: "strong",
-      },
-      parentItemId: null,
-      ordinal: info.ordinal,
-      status:
-        event.type === "compaction.started"
-          ? "running"
-          : event.aborted
-            ? "cancelled"
-            : event.errorMessage
-              ? "failed"
-              : "completed",
-      title: "Compact context",
-      startedAt: info.startedAt,
-      completedAt: event.type === "compaction.started" ? null : event.timestamp,
-      updatedAt: event.timestamp,
-      type: "compaction",
+const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompactionEvent")(
+  function* (
+    driver: ProviderDriverKind,
+    idAllocator: IdAllocator.IdAllocatorV2["Service"],
+    turn: BridgeTurnContext,
+    thread: OrchestrationV2ProviderThread,
+    event: Extract<
+      AgentRuntimeEvent,
+      { readonly type: "compaction.started" | "compaction.completed" }
+    >,
+    emit: EmitEvent,
+  ) {
+    const nativeId = `${turn.providerTurn.id}:compact:${turn.nextItemOrdinal}`;
+    const info =
+      event.type === "compaction.started" || !turn.compactionItem
+        ? {
+            itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
+            nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
+            ordinal: turn.nextItemOrdinal++,
+            startedAt: event.timestamp,
+          }
+        : turn.compactionItem;
+    if (event.type === "compaction.started") turn.compactionItem = info;
+    yield* emit({
+      type: "turn_item.updated",
       driver,
-      ...(event.type === "compaction.completed" && event.summary ? { summary: event.summary } : {}),
-      ...(event.type === "compaction.completed" && event.tokensBefore !== undefined
-        ? { beforeTokenCount: event.tokensBefore }
-        : {}),
-    },
-  });
-});
+      turnItem: {
+        id: info.itemId,
+        threadId: turn.threadId,
+        runId: turn.runId,
+        nodeId: info.nodeId,
+        providerThreadId: thread.id,
+        providerTurnId: turn.providerTurn.id,
+        nativeItemRef: {
+          driver,
+          nativeId: event.type === "compaction.started" ? nativeId : info.itemId,
+          strength: "strong",
+        },
+        parentItemId: null,
+        ordinal: info.ordinal,
+        status:
+          event.type === "compaction.started"
+            ? "running"
+            : event.aborted
+              ? "cancelled"
+              : event.errorMessage
+                ? "failed"
+                : "completed",
+        title: "Compact context",
+        startedAt: info.startedAt,
+        completedAt: event.type === "compaction.started" ? null : event.timestamp,
+        updatedAt: event.timestamp,
+        type: "compaction",
+        driver,
+        ...(event.type === "compaction.completed" && event.summary
+          ? { summary: event.summary }
+          : {}),
+        ...(event.type === "compaction.completed" && event.tokensBefore !== undefined
+          ? { beforeTokenCount: event.tokensBefore }
+          : {}),
+      },
+    });
+  },
+);
 
-const translateTurnSettled = Effect.fn("LegacyBridge.translateTurnSettled")(function* (
+const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled")(function* (
   driver: ProviderDriverKind,
   state: BridgeMutableState,
   turn: BridgeTurnContext,
@@ -591,7 +593,7 @@ const translateTurnSettled = Effect.fn("LegacyBridge.translateTurnSettled")(func
   );
 });
 
-export const translateRuntimeEvent = Effect.fn("LegacyBridge.translateRuntimeEvent")(
+export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRuntimeEvent")(
   function* (input: {
     readonly driver: ProviderDriverKind;
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];

@@ -276,6 +276,7 @@ it.live(
             CreateBotsToolName,
             ListBotModelsToolName,
             ...BotHistoryToolNames,
+            "request_secret",
             "update_self_agreement",
             "update_self_habits",
           ].sort(),

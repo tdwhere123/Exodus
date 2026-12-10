@@ -1,13 +1,20 @@
-import { PiAdapterV2Driver, PiDriver, type PiDriverEnv } from "@exodus/provider-pi/server";
+import {
+  PI_PROVIDER,
+  PiDriver,
+  provePiStrictForkCut,
+  type PiDriverEnv,
+} from "@exodus/provider-pi/server";
 import { resolvePiAgentDirectories } from "@exodus/provider-pi/server/usage";
 import type {
   AnyProviderDriver,
   ProviderUsageReaderEnv,
 } from "@exodus/provider-core/server/driver";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
 
 import { StrictForkCutProvider } from "../../execution/engine/continuity/StrictForkCutProvider.ts";
+import { ProviderAdapterProtocolError } from "../../execution/engine/policy/runtime/providerRuntimeErrors.ts";
 import {
   ProviderDriversRef,
   UsageDriversRef,
@@ -55,5 +62,18 @@ export function resolveManagedProviderSessionDirectories(
 }
 
 export const layerStrictForkCutProvider = Layer.succeed(StrictForkCutProvider, {
-  proveStrictForkCut: PiAdapterV2Driver.proveStrictForkCut,
+  proveStrictForkCut: Effect.fn("StrictForkCutProvider.proveStrictForkCut")(
+    function* (target, turns) {
+      return yield* provePiStrictForkCut(target, turns).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderAdapterProtocolError({
+              driver: PI_PROVIDER,
+              detail: cause.message,
+              cause,
+            }),
+        ),
+      );
+    },
+  ),
 });

@@ -4,7 +4,12 @@ import type {
   ExecutionSnapshot,
 } from "@exodus/contracts/execution";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterTurnStartError } from "../policy/runtime/providerRuntimeErrors.ts";
+import type {
+  ProviderAdapterV2HistoricalContext,
+  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterV2TurnInput,
+} from "../policy/runtime/providerRuntimeTypes.ts";
 import { ContextHandoffBudgetError } from "@exodus/provider-core/server/failure";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -24,10 +29,10 @@ export function protectedSegmentDelivery(
   snapshot:
     | (ExecutionSnapshot & { readonly explicitSources?: ReadonlyArray<SourceRevisionRef> })
     | undefined,
-  { threadId, runId }: Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "threadId" | "runId">,
+  { threadId, runId }: Pick<ProviderAdapterV2TurnInput, "threadId" | "runId">,
   handoffPort: ContextHandoffPort["Service"] | undefined,
 ) {
-  type Session = ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  type Session = ProviderAdapterV2SessionRuntime;
   const bind = (
     session: Session,
     delivery: { readonly protectedReferences: ReadonlyArray<ContextReferenceMaterial> },
@@ -53,7 +58,7 @@ export function protectedSegmentDelivery(
       Effect.fn("SegmentHandoff.guardReplay")(function* (turn: Parameters<typeof start>[0]) {
         if (turn.assembledContext !== undefined) {
           const startError = (cause: unknown) =>
-            new ProviderAdapter.ProviderAdapterTurnStartError({
+            new ProviderAdapterTurnStartError({
               driver: session.driver,
               threadId,
               providerThreadId: turn.providerThread.id,
@@ -126,7 +131,7 @@ interface HandoffDeliveryInput<InjectError, PersistError, BudgetError, Authoriza
   >;
   readonly alreadyDeliveredItemIds: ReadonlySet<string>;
   readonly inject?: (
-    history: ProviderAdapter.ProviderAdapterV2HistoricalContext,
+    history: ProviderAdapterV2HistoricalContext,
   ) => Effect.Effect<boolean, InjectError>;
   readonly persist: (handoff: OrchestrationV2ContextHandoff) => Effect.Effect<void, PersistError>;
 }

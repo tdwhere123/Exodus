@@ -1,4 +1,16 @@
-import type { ProviderAdapterV2RuntimePolicy } from "../adapter/ProviderAdapter.ts";
+export interface RuntimeInstructionPolicy {
+  readonly cwd: string | null;
+  readonly workspace?:
+    | {
+        readonly folders: ReadonlyArray<{
+          readonly name: string;
+          readonly path: string;
+          readonly isGitRepository: boolean;
+        }>;
+        readonly extraRoots?: ReadonlyArray<string>;
+      }
+    | undefined;
+}
 
 /** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
 export const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
@@ -15,7 +27,7 @@ export function buildRuntimeInstructions(runtime: {
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  readonly runtimePolicy?: RuntimeInstructionPolicy | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -63,9 +75,7 @@ const folderPath = (value: string) =>
   value.replaceAll(LINE_BREAKING, "?").replaceAll("<", "‹").replaceAll(">", "›");
 
 /** Lists a multi-folder thread's folders. Empty for single-folder threads, so their text is unchanged. */
-function buildWorkspaceInstructions(
-  runtimePolicy: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace">,
-): string {
+function buildWorkspaceInstructions(runtimePolicy: RuntimeInstructionPolicy): string {
   const workspace = runtimePolicy.workspace;
   if (workspace === undefined || workspace.folders.length === 0) return "";
   const head = [

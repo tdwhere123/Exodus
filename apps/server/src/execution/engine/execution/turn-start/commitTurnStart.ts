@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { recordProviderExecutionAdoption } from "../../../binding/executionAdoption.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderResumeUnsupportedError } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type { captureTurnStartDependencies } from "./turnStartDependencies.ts";
 import type { freezeTurnStartInput } from "./freezeTurnStartInput.ts";
 import type { makeTurnStartSettlement } from "./turnStartSettlement.ts";
@@ -113,7 +113,7 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     yield* settleStartFailure({
       signal: "resume-unsupported",
       title: "Native resume is unavailable",
-      error: new ProviderAdapter.ProviderResumeUnsupportedError({
+      error: new ProviderResumeUnsupportedError({
         driver: session.driver,
         providerThreadId: providerThread.id,
       }),

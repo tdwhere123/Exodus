@@ -6,7 +6,11 @@ import * as Effect from "effect/Effect";
 import { canForkBusySourceNatively, isActiveRun } from "../../policy/CommandPolicy.ts";
 import * as ThreadForkService from "../../continuity/ThreadForkService.ts";
 import { deliverContextHandoffs } from "../../continuity/ContextHandoffDelivery.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  type ProviderAdapterV2Error,
+  ProviderAdapterProtocolError,
+  ProviderAdapterTurnStartError,
+} from "../../policy/runtime/providerRuntimeErrors.ts";
 import {
   ContextHandoffBackgroundWorkError,
   makeProviderFailure,
@@ -80,7 +84,7 @@ type NativeForkFallback = {
 
 const loadFromProvider = Effect.fn("ProviderTurnStartService.loadFromProvider")(function* (
   ctx: TurnStartLoadArgs,
-  load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterV2Error>,
+  load: Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>,
 ) {
   const loaded = yield* Effect.result(load);
   if (loaded._tag === "Success") return loaded.success;
@@ -312,7 +316,7 @@ const ensureFreshNativeThread = Effect.fnUntraced(function* (ctx: TurnStartLoadA
 type ResumeRecover = {
   readonly resumed:
     | { readonly _tag: "Success"; readonly success: OrchestrationV2ProviderThread }
-    | { readonly _tag: "Failure"; readonly failure: ProviderAdapter.ProviderAdapterV2Error };
+    | { readonly _tag: "Failure"; readonly failure: ProviderAdapterV2Error };
   readonly uncertainDelivery: boolean;
   readonly nativeSessionLacksKeptTurns: boolean;
 };
@@ -332,7 +336,7 @@ const tryResumeProviderThread = Effect.fnUntraced(function* (ctx: TurnStartLoadA
   const failForPendingWork = loadFromProvider(
     ctx,
     Effect.fail(
-      new ProviderAdapter.ProviderAdapterTurnStartError({
+      new ProviderAdapterTurnStartError({
         driver: ctx.session.driver,
         threadId: ctx.projection.thread.id,
         providerThreadId: ctx.providerThread.id,
@@ -348,7 +352,7 @@ const tryResumeProviderThread = Effect.fnUntraced(function* (ctx: TurnStartLoadA
   const resumed = yield* Effect.result(
     uncertainDelivery || nativeSessionLacksKeptTurns
       ? Effect.fail(
-          new ProviderAdapter.ProviderAdapterTurnStartError({
+          new ProviderAdapterTurnStartError({
             driver: ctx.session.driver,
             threadId: ctx.projection.thread.id,
             providerThreadId: ctx.providerThread.id,
@@ -472,7 +476,7 @@ const replaceBrokenNativeSession = Effect.fnUntraced(function* (
     yield* ctx.settleStartFailure({
       signal: "provider-thread-load-failure",
       title: "Provider turn failed to start",
-      error: new ProviderAdapter.ProviderAdapterProtocolError({
+      error: new ProviderAdapterProtocolError({
         driver: ctx.session.driver,
         detail:
           "the provider returned its existing session when asked for a fresh one, so the conversation context could not be moved to a new session",

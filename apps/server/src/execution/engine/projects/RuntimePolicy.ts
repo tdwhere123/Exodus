@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInstanceRegistry.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterV2RuntimePolicy } from "../policy/runtime/providerRuntimeTypes.ts";
 import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
 import {
   DispatchExecutionSnapshot,
@@ -72,7 +72,7 @@ type WorkspaceResolution = {
   readonly multiRootDegraded: boolean;
 };
 
-type ResolvedRuntimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy & {
+type ResolvedRuntimePolicy = ProviderAdapterV2RuntimePolicy & {
   readonly workspaceResolution?: WorkspaceResolution;
 };
 
@@ -280,7 +280,7 @@ export const layerFromProjectStore: Layer.Layer<
                 ),
               );
         return {
-          ...ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          ...ProviderAdapterV2RuntimePolicy.make({
             runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
             interactionMode: input.thread.interactionMode,
             cwd,
@@ -312,7 +312,7 @@ export function layerWithOverride(
         resolve: (input) =>
           base.resolve(input).pipe(
             Effect.map((policy) => ({
-              ...ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              ...ProviderAdapterV2RuntimePolicy.make({
                 ...policy,
                 ...(override.cwd === undefined ? {} : { cwd: override.cwd }),
                 ...(override.approvalPolicy === undefined

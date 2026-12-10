@@ -7,7 +7,7 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2SessionRuntime } from "../../policy/runtime/providerRuntimeTypes.ts";
 import * as Pool from "../idleSessionPool.ts";
 import { cancelIdleFiber, sessionKey } from "../IdleCompactionSession.ts";
 import { writeProviderSessionEvents } from "../sessionReleaseReconciliation.ts";
@@ -82,7 +82,7 @@ export const makeProviderThreadAttachment = ({
   const removeThreadAttachment = (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly threadId: ThreadId;
-    readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    readonly runtime: ProviderAdapterV2SessionRuntime;
   }) =>
     updateSessionEntry(input.providerSessionId, (entry) =>
       entry.runtime !== input.runtime || !entry.attachedThreadIds.has(input.threadId)
@@ -107,7 +107,7 @@ export const makeProviderThreadAttachment = ({
   const forgetProviderThreadLoaded = (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly threadId: ThreadId;
-    readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    readonly runtime: ProviderAdapterV2SessionRuntime;
   }) =>
     updateSessionEntry(input.providerSessionId, (entry) =>
       entry.runtime !== input.runtime || !entry.loadedProviderThreadKeyByThread.has(input.threadId)
@@ -164,7 +164,7 @@ export const makeProviderThreadAttachment = ({
     readonly providerInstanceId: ProviderInstanceId;
   }) =>
     Effect.suspend(() => {
-      let attachedTo: ProviderAdapter.ProviderAdapterV2SessionRuntime | undefined;
+      let attachedTo: ProviderAdapterV2SessionRuntime | undefined;
       let preparedForCleanup: PreparedMcpCredential | undefined;
       const dropReservation = makeMcpReservationDropper(
         input.threadId,
@@ -233,7 +233,7 @@ export const makeProviderThreadAttachment = ({
   const markBusy = (
     providerSessionId: ProviderSessionId,
     turnKey: string,
-    runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    runtime: ProviderAdapterV2SessionRuntime,
     threadId?: ThreadId,
     idleClass?: Pool.SessionIdleClass,
   ) =>

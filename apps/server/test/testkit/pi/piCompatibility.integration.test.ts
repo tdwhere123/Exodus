@@ -13,7 +13,9 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2ProviderThread,
 } from "@exodus/contracts/execution";
-import type { ProviderAdapterV2SessionRuntime } from "@exodus/provider-core/server/ProviderAdapter";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import type { ProviderAdapterV2SessionRuntime } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -49,12 +51,19 @@ const openPiThread = Effect.fn("PiCompatibility.openThread")(function* (
     runtimeMode: "full-access",
     interactionMode: "default",
   } as const;
-  const runtime = yield* harness.adapter.openSession({
-    threadId: id,
-    providerSessionId: ProviderSessionId.make(`local-pi-session-${id}`),
-    modelSelection,
-    runtimePolicy,
-    ...(existing && { initialNativeThreadId: nativeSessionFile(existing) }),
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const runtime = yield* openAgentRuntimeSession({
+    driver: harness.instance.driverKind,
+    instanceId: harness.instanceId,
+    runtimeDriver: harness.runtimeDriver,
+    idAllocator,
+    openInput: {
+      threadId: id,
+      providerSessionId: ProviderSessionId.make(`local-pi-session-${id}`),
+      modelSelection,
+      runtimePolicy,
+      ...(existing && { initialNativeThreadId: nativeSessionFile(existing) }),
+    },
   });
   const thread = existing
     ? yield* runtime.resumeThread({ providerThread: existing })

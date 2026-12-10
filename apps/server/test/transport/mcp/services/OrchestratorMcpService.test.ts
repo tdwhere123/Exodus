@@ -65,7 +65,8 @@ import {
 } from "../access/McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "../../../../src/protocol/command/delegatedTaskModes.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const layerOrchestratorService = OrchestratorMcpService.layer;
 
@@ -1417,7 +1418,7 @@ describe("OrchestratorMcpService thread stop", () => {
   };
 
   // A provider whose turns run until they are interrupted.
-  const liveAdapter = (cwd: string): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+  const liveAdapter = (cwd: string): ProviderRuntimeEntry => ({
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
@@ -1425,7 +1426,7 @@ describe("OrchestratorMcpService thread stop", () => {
     openSession: (input) =>
       Effect.gen(function* () {
         const now = yield* DateTime.now;
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
         return {
           instanceId,
           driver,

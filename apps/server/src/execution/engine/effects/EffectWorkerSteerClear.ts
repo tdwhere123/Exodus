@@ -1,4 +1,4 @@
-import type { ProviderAdapterV2SteerClear } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2SteerClear } from "../policy/runtime/providerRuntimeTypes.ts";
 import * as Effect from "effect/Effect";
 
 import type { OrchestratorV2 } from "../commands/router/Orchestrator.ts";

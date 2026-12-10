@@ -31,7 +31,12 @@ import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/se
 import * as ProviderSessionManager from "../../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type {
+  ProviderAdapterV2InterruptInput,
+  ProviderAdapterV2TurnInput,
+} from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const instanceId = ProviderInstanceId.make("codex");
@@ -56,11 +61,11 @@ const stopEarlierBackgroundWork = ({
 }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("background-work-stop");
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-    const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
-    const interrupts: ProviderAdapter.ProviderAdapterV2InterruptInput[] = [];
+    const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
+    const started: ProviderAdapterV2TurnInput[] = [];
+    const interrupts: ProviderAdapterV2InterruptInput[] = [];
     const interruptCalls = yield* Queue.unbounded<void>();
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderRuntimeEntry = {
       instanceId,
       driver,
       getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),

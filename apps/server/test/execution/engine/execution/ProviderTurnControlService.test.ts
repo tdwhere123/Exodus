@@ -27,7 +27,7 @@ import * as Stream from "effect/Stream";
 
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "../../../../src/execution/engine/execution/ProviderTurnControlService.ts";
 
@@ -200,10 +200,7 @@ function layerProjectionStore(
   );
 }
 
-function layerSessions(
-  liveSessionId: ProviderSessionId,
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
-) {
+function layerSessions(liveSessionId: ProviderSessionId, runtime: ProviderAdapterV2SessionRuntime) {
   return Layer.succeed(
     ProviderSessionManager.ProviderSessionManagerV2,
     ProviderSessionManager.ProviderSessionManagerV2.of({
@@ -277,7 +274,7 @@ it.effect(
         updatedAt: now,
         lastError: null,
       };
-      const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+      const runtime: ProviderAdapterV2SessionRuntime = {
         instanceId: providerInstanceId,
         driver,
         providerSessionId: oldSessionId,

@@ -21,7 +21,7 @@ import {
   MainPromoteQueuedItemToSteerCommand,
   MainSendCommand,
 } from "@exodus/contracts/conversation";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -681,7 +681,7 @@ describe("main runtime unit and control contracts", () => {
               close: Effect.void,
               events: Stream.empty,
             } as never),
-        } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
+        } as unknown as ProviderRuntimeEntry;
 
         const replayRuntime = ProviderReplayHarness.layerWithRegistry(
           { name: "main-queue-crash-replay" },

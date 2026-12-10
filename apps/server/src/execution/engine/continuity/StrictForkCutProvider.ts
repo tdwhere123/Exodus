@@ -1,5 +1,5 @@
 import type { OrchestrationV2ProviderTurn } from "@exodus/contracts/execution";
-import type { ProviderAdapterProtocolError } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterProtocolError } from "../policy/runtime/providerRuntimeErrors.ts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";

@@ -135,7 +135,7 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
             streamChanges: Stream.empty,
             applyUsageLimits: () => Effect.void,
           },
-          orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+          runtimeDriver: {} as ProviderInstance["runtimeDriver"],
           textGeneration: {} as ProviderInstance["textGeneration"],
         } satisfies ProviderInstance;
       }),

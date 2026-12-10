@@ -44,7 +44,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 import { GIT_INDEX_LOCKED_DETAIL } from "../../../workspace/source-control/git/driver/VcsProcess.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2RollbackTarget } from "../policy/runtime/providerRuntimeTypes.ts";
 import { ProviderSessionManagerV2 } from "../sessions/ProviderSessionManager.ts";
 import { RuntimePolicyV2 } from "../projects/RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
@@ -348,7 +348,7 @@ export const layer: Layer.Layer<
       }
 
       const targetOrdinal = checkpoint.appRunOrdinal ?? 0;
-      const rollbackTarget: ProviderAdapter.ProviderAdapterV2RollbackTarget =
+      const rollbackTarget: ProviderAdapterV2RollbackTarget =
         targetOrdinal === 0
           ? {
               type: "thread_start",

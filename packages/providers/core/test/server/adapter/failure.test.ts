@@ -15,6 +15,10 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import {
+  PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE,
+  ProviderAdapterOpenSessionError,
+} from "../../../src/server/adapter/errors.ts";
+import {
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
@@ -23,7 +27,6 @@ import {
   ContextHandoffBackgroundWorkError,
 } from "../../../src/server/adapter/failure.ts";
 import * as IdAllocator from "../../../src/server/adapter/IdAllocator.ts";
-import * as ProviderAdapter from "../../../src/server/adapter/ProviderAdapter.ts";
 
 it("redacts credentials and URL secrets from provider failures", () => {
   const failure = makeProviderFailure({
@@ -122,38 +125,41 @@ it("preserves actionable errors wrapped by turn startup", () => {
       operation: "runtime",
       detail: "Pi 0.84.2 does not work with this Exodus release.",
     }),
-    new ProviderAdapter.ProviderCompactionUnsupportedError({
-      driver: ProviderDriverKind.make("pi"),
-      providerThreadId: ProviderThreadId.make("provider-thread:handoff-error"),
-    }),
+    {
+      _tag: "ProviderCompactionUnsupportedError",
+      message:
+        "This provider does not support /compact. Start a new thread to continue with a fresh context.",
+    },
   ]) {
-    const cause = new ProviderAdapter.ProviderAdapterTurnStartError({
+    const cause = {
+      _tag: "ProviderAdapterTurnStartError",
       driver: ProviderDriverKind.make("pi"),
       threadId: ThreadId.make("thread:handoff-error"),
       providerThreadId: ProviderThreadId.make("provider-thread:handoff-error"),
       runId: RunId.make("run:handoff-error"),
       cause: error,
-    });
+    };
     assert.equal(knownProviderFailureMessage(Cause.fail(cause)), error.message);
     assert.equal(makeProviderFailure({ cause: Cause.fail(cause) }).message, error.message);
   }
 });
 
 it("explains the native Windows Pi launch limitation without exposing session details", () => {
-  const open = new ProviderAdapter.ProviderAdapterOpenSessionError({
+  const open = new ProviderAdapterOpenSessionError({
     driver: ProviderDriverKind.make("pi"),
     providerSessionId: ProviderSessionId.make("provider-session:private"),
     unavailableReason: "pi_native_windows",
     cause: new Error("api_key=private-test-value"),
   });
-  const cause = new ProviderAdapter.ProviderAdapterTurnStartError({
+  const cause = {
+    _tag: "ProviderAdapterTurnStartError",
     driver: ProviderDriverKind.make("pi"),
     threadId: ThreadId.make("thread:guard-error"),
     providerThreadId: ProviderThreadId.make("provider-thread:guard-error"),
     runId: RunId.make("run:guard-error"),
     cause: open,
-  });
-  const message = ProviderAdapter.PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE;
+  };
+  const message = PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE;
   assert.equal(open.message, message);
   assert.equal(knownProviderFailureMessage(Cause.fail(cause)), message);
   assert.equal(makeProviderFailure({ cause: Cause.fail(cause) }).message, message);
@@ -197,19 +203,22 @@ it("uses the innermost category without carrying an outer reason into it", () =>
 });
 
 it("explains a native thread another client is writing to", () => {
-  const inUse = new ProviderAdapter.ProviderAdapterThreadInUseError({
+  const inUse = {
+    _tag: "ProviderAdapterThreadInUseError",
     driver: ProviderDriverKind.make("pi"),
     providerThreadId: ProviderThreadId.make("provider-thread:in-use"),
     detail: "This conversation is open in another Pi client.",
+    message: "This conversation is open in another Pi client.",
     cause: new Error("thread provider-thread:in-use already has an active writer"),
-  });
-  const cause = new ProviderAdapter.ProviderAdapterTurnStartError({
+  };
+  const cause = {
+    _tag: "ProviderAdapterTurnStartError",
     driver: ProviderDriverKind.make("pi"),
     threadId: ThreadId.make("thread:in-use"),
     providerThreadId: ProviderThreadId.make("provider-thread:in-use"),
     runId: RunId.make("run:in-use"),
     cause: inUse,
-  });
+  };
   assert.equal(makeProviderFailure({ cause: Cause.fail(cause) }).message, inUse.message);
 });
 

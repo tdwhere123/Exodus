@@ -317,7 +317,7 @@ effectIt.live("hydrates and reloads a provider with a credential from a configur
                 ),
               applyUsageLimits: () => Effect.void,
             },
-            orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+            runtimeDriver: {} as ProviderInstance["runtimeDriver"],
             textGeneration: {} as ProviderInstance["textGeneration"],
           };
         }),

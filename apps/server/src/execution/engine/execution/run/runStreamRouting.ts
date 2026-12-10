@@ -7,7 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { streamedThreadId, routeProviderEvent } from "../providerEventRouting.ts";
 import { isTerminalProviderTurnStatus } from "../childRunLifecycle.ts";
 import type { captureRunExecutionDependencies } from "./runExecutionDependencies.ts";
@@ -77,7 +77,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   // as a dev server keep this consumer alive afterwards and must not pin preview focus.
   const endPreviewActivity = yield* previewAgentActivity.begin(input.run.threadId);
   // Per-event routing and lifecycle bookkeeping share the run's tracing boundary.
-  const routeEvent = Effect.fnUntraced(function* (event: ProviderAdapter.ProviderAdapterV2Event) {
+  const routeEvent = Effect.fnUntraced(function* (event: ProviderAdapterV2Event) {
     const previous = yield* Ref.get(eventRouting);
     const [accepted, routing] = routeProviderEvent(event, routeIdentity, previous);
     yield* Ref.set(eventRouting, routing);
@@ -151,8 +151,8 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
   });
   // Per-event ingestion avoids adding a span for every provider snapshot.
   const ingestDelivered = Effect.fnUntraced(function* (
-    event: ProviderAdapter.ProviderAdapterV2Event,
-    deliveredEvent: ProviderAdapter.ProviderAdapterV2Event,
+    event: ProviderAdapterV2Event,
+    deliveredEvent: ProviderAdapterV2Event,
   ) {
     const rootTerminalAlreadySeen = yield* Ref.get(rootTerminalSeen);
     const isRootProviderThreadUpdate =
@@ -247,7 +247,7 @@ export const makeRunStreamRouting = Effect.fnUntraced(function* ({
     event,
     accepted,
   }: {
-    event: ProviderAdapter.ProviderAdapterV2Event;
+    event: ProviderAdapterV2Event;
     accepted: boolean;
   }) {
     if (!accepted) return;

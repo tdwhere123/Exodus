@@ -2,7 +2,10 @@ import { RunId, RunAttemptId, NodeId, type ThreadId } from "@exodus/contracts/pr
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterOpenSessionError,
+  ProviderAdapterTurnStartError,
+} from "../../policy/runtime/providerRuntimeErrors.ts";
 import { knownProviderFailureMessage } from "@exodus/provider-core/server/failure";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
@@ -16,9 +19,7 @@ export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStart
 ) {}
 
 export const isProviderTurnStartError = Schema.is(ProviderTurnStartError);
-export const isProviderAdapterOpenSessionError = Schema.is(
-  ProviderAdapter.ProviderAdapterOpenSessionError,
-);
+export const isProviderAdapterOpenSessionError = Schema.is(ProviderAdapterOpenSessionError);
 
 /**
  * Exodus refuses these before it reads the prompt: launch preparation that cannot complete.
@@ -30,7 +31,7 @@ export const refusedBeforePrompt = (error: unknown): boolean =>
   PROMPT_REFUSAL_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
   (Predicate.hasProperty(error, "cause") && refusedBeforePrompt(error.cause));
 
-export const isAdapterTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
+export const isAdapterTurnStartError = Schema.is(ProviderAdapterTurnStartError);
 
 /** Missing execution records cannot be repaired by retrying a start. */
 export class ProviderTurnStartRunStateMissingError extends Schema.TaggedError<ProviderTurnStartRunStateMissingError>()(

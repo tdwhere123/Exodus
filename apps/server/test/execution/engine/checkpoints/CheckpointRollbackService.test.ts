@@ -47,7 +47,8 @@ import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterRollbackThreadError } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2RollbackThreadInput } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
 import { layerNoTaskFolders } from "../../../testkit/execution/ProviderTurnStartService.testkit.ts";
@@ -70,9 +71,7 @@ const countTerminalTurnsAfterBoundary = (
   ).length;
 };
 
-const resolveCodexRollbackTurnCount = (
-  input: ProviderAdapter.ProviderAdapterV2RollbackThreadInput,
-) =>
+const resolveCodexRollbackTurnCount = (input: ProviderAdapterV2RollbackThreadInput) =>
   Effect.gen(function* () {
     const providerTurns = input.providerThreadTurns;
     switch (input.target.type) {
@@ -80,7 +79,7 @@ const resolveCodexRollbackTurnCount = (
         return providerTurns.filter(isTerminalProviderTurn).length;
       case "provider_turn": {
         if (input.target.providerTurn.providerThreadId !== input.providerThread.id) {
-          return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
+          return yield* new ProviderAdapterRollbackThreadError({
             driver: ProviderDriverKind.make("codex"),
             providerThreadId: input.providerThread.id,
             cause: `Cannot roll back thread ${input.providerThread.id} to provider turn ${input.target.providerTurn.id}: target turn belongs to provider thread ${input.target.providerTurn.providerThreadId}.`,
@@ -91,7 +90,7 @@ const resolveCodexRollbackTurnCount = (
           input.target.providerTurn.id,
         );
         if (rollbackTurnCount === null) {
-          return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
+          return yield* new ProviderAdapterRollbackThreadError({
             driver: ProviderDriverKind.make("codex"),
             providerThreadId: input.providerThread.id,
             cause: `Cannot roll back thread ${input.providerThread.id} to provider turn ${input.target.providerTurn.id}: target turn was not found in durable provider turn history.`,
@@ -890,7 +889,7 @@ const seedRollbackHistory = Effect.gen(function* () {
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open: () =>
             Effect.succeed({
-              rollbackThread: (input: ProviderAdapter.ProviderAdapterV2RollbackThreadInput) =>
+              rollbackThread: (input: ProviderAdapterV2RollbackThreadInput) =>
                 Effect.gen(function* () {
                   rollbackCounts.push(yield* resolveCodexRollbackTurnCount(input));
                   return { providerThread: input.providerThread };

@@ -11,7 +11,7 @@ import {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
-import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/ProviderAdapter";
+import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/maintenanceCompaction";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

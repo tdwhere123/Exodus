@@ -15,12 +15,11 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { AgentRuntimeDriver } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 
 import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as SourceControlProviderRegistry from "../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
-import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
 import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as GitWorkflow from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
@@ -100,13 +99,13 @@ const layerProjectServiceTest = Layer.mock(ProjectService.ProjectService)({
 });
 
 export const driver = ProviderDriverKind.make("pi");
-const orchestrationAdapter = {
-  instanceId: modelSelection.instanceId,
-  driver,
-  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
-  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+const makeTestRuntimeDriver = (instanceId: ProviderInstanceId): AgentRuntimeDriver => ({
+  driverKind: driver,
+  instanceId,
   openSession: () => Effect.die("sessions are not used by lifecycle tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+  listCatalog: () => Effect.die("catalog is not used by lifecycle tests"),
+  completeText: () => Effect.die("text generation is not used by lifecycle tests"),
+});
 const providerInstance = {
   instanceId: modelSelection.instanceId,
   driverKind: driver,
@@ -117,7 +116,7 @@ const providerInstance = {
   displayName: "Pi test",
   enabled: true,
   snapshot: { getSnapshot: Effect.succeed({}) } as unknown as ProviderInstance["snapshot"],
-  orchestrationAdapter,
+  runtimeDriver: makeTestRuntimeDriver(modelSelection.instanceId),
   textGeneration: {} as ProviderInstance["textGeneration"],
 } satisfies ProviderInstance;
 const alternateProviderInstance = {
@@ -128,10 +127,7 @@ const alternateProviderInstance = {
     continuationKey: "pi:test:alternate",
   },
   displayName: "Pi alternate test",
-  orchestrationAdapter: {
-    ...orchestrationAdapter,
-    instanceId: alternateInstanceId,
-  },
+  runtimeDriver: makeTestRuntimeDriver(alternateInstanceId),
 } satisfies ProviderInstance;
 
 const layerTestProviderInstanceRegistry = Layer.merge(

@@ -7,7 +7,12 @@ import type * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 import type * as Semaphore from "effect/Semaphore";
 import type { ExecutionRunIdentity } from "@exodus/provider-core/server/mcpSession";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Error } from "../policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
+import type {
+  ProviderAdapterV2RuntimePolicy,
+  ProviderAdapterV2SessionRuntime,
+} from "../policy/runtime/providerRuntimeTypes.ts";
 import type * as Pool from "./idleSessionPool.ts";
 
 export interface LiveSessionEntry extends Pool.IdleSessionEntryState {
@@ -20,8 +25,8 @@ export interface LiveSessionEntry extends Pool.IdleSessionEntryState {
   /** Scope revocation to recorded credential ids so superseded sessions cannot revoke replacements opened before detach. */
   readonly mcpCredentialIdByThread: ReadonlyMap<ThreadId, string>;
   readonly supportsMultipleProviderThreads: boolean;
-  readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
-  readonly exposedRuntime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  readonly runtime: ProviderAdapterV2SessionRuntime;
+  readonly exposedRuntime: ProviderAdapterV2SessionRuntime;
   readonly eventSubscribers: Ref.Ref<
     ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
   >;
@@ -43,16 +48,14 @@ export interface IdleThreadUnload {
 }
 
 export type ProviderSessionEventSignal =
-  | { readonly type: "event"; readonly event: ProviderAdapter.ProviderAdapterV2Event }
+  | { readonly type: "event"; readonly event: ProviderAdapterV2Event }
   | {
       readonly type: "failure";
-      readonly cause: Cause.Cause<ProviderAdapter.ProviderAdapterV2Error>;
+      readonly cause: Cause.Cause<ProviderAdapterV2Error>;
     };
 
 function providerThreadRuntimeKey(
-  providerThread: Parameters<
-    ProviderAdapter.ProviderAdapterV2SessionRuntime["resumeThread"]
-  >[0]["providerThread"],
+  providerThread: Parameters<ProviderAdapterV2SessionRuntime["resumeThread"]>[0]["providerThread"],
 ): string {
   const nativeThreadRef = providerThread.nativeThreadRef;
   return nativeThreadRef === null
@@ -72,12 +75,12 @@ export function isLoadKeyFor(
 }
 
 export function providerThreadLoadKey(input: {
-  readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  readonly runtime: ProviderAdapterV2SessionRuntime;
   readonly providerThread: Parameters<
-    ProviderAdapter.ProviderAdapterV2SessionRuntime["resumeThread"]
+    ProviderAdapterV2SessionRuntime["resumeThread"]
   >[0]["providerThread"];
   readonly modelSelection?: ModelSelection;
-  readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
 }): string {
   const modelSelection =
     input.modelSelection === undefined

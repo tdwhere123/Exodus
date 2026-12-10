@@ -35,7 +35,16 @@ import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterCapabilitiesError,
+  ProviderAdapterForkThreadError,
+  ProviderAdapterOpenSessionError,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
+import type {
+  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterV2TurnInput,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const forkCases = (
   [
@@ -46,7 +55,7 @@ const forkCases = (
   const driver = ProviderDriverKind.make(driverName);
   const instanceId = ProviderInstanceId.make(driver);
   const modelSelection = { instanceId, model: "test-model" };
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
     getCapabilities: () =>
@@ -315,13 +324,13 @@ it.effect.each([
         openSession: (input) =>
           Effect.sync(() => opened.push(instanceId)).pipe(
             Effect.andThen(
-              new ProviderAdapter.ProviderAdapterOpenSessionError({
+              new ProviderAdapterOpenSessionError({
                 driver,
                 providerSessionId: input.providerSessionId,
               }),
             ),
           ),
-      } satisfies ProviderAdapter.ProviderAdapterV2["Service"];
+      } satisfies ProviderRuntimeEntry;
     };
     const claude = adapter("claudeAgent");
     const target = execution === "portable_context" ? adapter("codex") : claude;
@@ -1579,13 +1588,13 @@ const queuedMergeBackCapture = (
   control: { failCapabilities: boolean } = { failCapabilities: false },
 ) => {
   const { driver, instanceId, modelSelection } = forkCases[0]!;
-  const started = Deferred.makeUnsafe<ProviderAdapter.ProviderAdapterV2TurnInput>();
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const started = Deferred.makeUnsafe<ProviderAdapterV2TurnInput>();
+  const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
     getCapabilities: () =>
       control.failCapabilities
-        ? Effect.fail(new ProviderAdapter.ProviderAdapterCapabilitiesError({ driver }))
+        ? Effect.fail(new ProviderAdapterCapabilitiesError({ driver }))
         : Effect.succeed(CodexProviderCapabilitiesV2),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (input) =>
@@ -1624,7 +1633,7 @@ const queuedMergeBackCapture = (
           readThreadSnapshot: () => Effect.die("unused"),
           rollbackThread: () => Effect.die("unused"),
           forkThread: () => Effect.die("unused"),
-        } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+        } satisfies ProviderAdapterV2SessionRuntime;
       }),
   };
   return {
@@ -2398,9 +2407,9 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
   const driver = ProviderDriverKind.make("claudeAgent");
   const instanceId = ProviderInstanceId.make("claudeAgent");
   const modelSelection = { instanceId, model: "test-model" };
-  const started = Deferred.makeUnsafe<ProviderAdapter.ProviderAdapterV2TurnInput>();
+  const started = Deferred.makeUnsafe<ProviderAdapterV2TurnInput>();
   let forkCalls = 0;
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
@@ -2443,7 +2452,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
           forkThread: ({ sourceProviderThread, targetThreadId }) =>
             ++forkCalls <= forkFailures
               ? Effect.fail(
-                  new ProviderAdapter.ProviderAdapterForkThreadError({
+                  new ProviderAdapterForkThreadError({
                     driver,
                     providerThreadId: sourceProviderThread.id,
                     cause:
@@ -2456,7 +2465,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
                   nativeThreadRef: { driver, nativeId: "native-forked", strength: "strong" },
                   updatedAt: now,
                 }),
-        } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+        } satisfies ProviderAdapterV2SessionRuntime;
       }),
   };
   return Effect.gen(function* () {

@@ -11,7 +11,6 @@ import {
 } from "@exodus/contracts/execution";
 import type { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -22,7 +21,10 @@ import {
   readInheritedHandoffItems,
 } from "../../continuity/ContextHandoffService.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type {
+  ProviderAdapterRegistryV2,
+  ProviderRuntimeEntry,
+} from "../../sessions/ProviderAdapterRegistry.ts";
 import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
 import {
   appendContextHandoffId,
@@ -98,7 +100,7 @@ const makeGoalDriverFor = (providerAdapters: ProviderAdapterRegistryV2["Service"
 const makeProviderSessionIdFor =
   (idAllocator: IdAllocatorV2["Service"]) =>
   (input: {
-    readonly adapter: ProviderAdapterV2["Service"];
+    readonly adapter: ProviderRuntimeEntry;
     readonly providerInstanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
   }) =>

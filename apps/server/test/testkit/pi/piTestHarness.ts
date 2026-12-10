@@ -257,7 +257,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
 
   return {
     instance,
-    adapter: instance.orchestrationAdapter,
+    runtimeDriver: instance.runtimeDriver,
     driver,
     cwd,
     home,

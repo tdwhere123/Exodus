@@ -35,7 +35,7 @@ import * as ProviderInstanceRegistry from "../../provider/registry/ProviderInsta
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
 import { makeProviderFailureTurnItem } from "@exodus/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { stripUnservedToolOutputImageBytes } from "../policy/messages/toolOutputImageBytes.ts";
@@ -199,7 +199,7 @@ export interface ProviderEventIngestInput {
   readonly runId?: RunId;
   readonly nodeId?: NodeId;
   readonly rawEventId?: RawEventId;
-  readonly event: ProviderAdapter.ProviderAdapterV2Event;
+  readonly event: ProviderAdapterV2Event;
 }
 
 export interface ProviderEventIngestorV2Shape {

@@ -1,7 +1,7 @@
 import { PERSONA_DOCUMENT_MAX_BYTES } from "@exodus/contracts/bot";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { PersonaVersionRefs, ToolId } from "@exodus/contracts/execution";
-import type { ProviderAdapterV2TurnInput } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2TurnInput } from "../engine/policy/runtime/providerRuntimeTypes.ts";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

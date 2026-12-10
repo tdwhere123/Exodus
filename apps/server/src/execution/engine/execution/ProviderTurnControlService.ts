@@ -21,7 +21,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Error } from "../policy/runtime/providerRuntimeErrors.ts";
+import type {
+  ProviderAdapterV2SteerClear,
+  ProviderAdapterV2SubagentOutcome,
+} from "../policy/runtime/providerRuntimeTypes.ts";
 import * as EventSink from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
@@ -66,9 +70,7 @@ export interface ProviderTurnControlServiceV2Shape {
     readonly providerTurnId: ProviderTurnId;
     readonly interruptCommandId?: CommandId;
   }) => Effect.Effect<
-    | void
-    | ProviderAdapter.ProviderAdapterV2SubagentOutcome
-    | ProviderAdapter.ProviderAdapterV2SteerClear,
+    void | ProviderAdapterV2SubagentOutcome | ProviderAdapterV2SteerClear,
     ProviderTurnControlError
   >;
   readonly steer: (input: {
@@ -89,7 +91,7 @@ export interface ProviderTurnControlServiceV2Shape {
     void,
     | ProjectionStore.ProjectionStoreV2Error
     | ProviderSessionManager.ProviderSessionManagerV2Error
-    | ProviderAdapter.ProviderAdapterV2Error
+    | ProviderAdapterV2Error
   >;
   /** Best effort: a provider thread that is no longer live picks the title up when its next turn starts. */
   readonly applyThreadTitle: (input: {
@@ -99,7 +101,7 @@ export interface ProviderTurnControlServiceV2Shape {
     void,
     | ProjectionStore.ProjectionStoreV2Error
     | ProviderSessionManager.ProviderSessionManagerV2Error
-    | ProviderAdapter.ProviderAdapterV2Error
+    | ProviderAdapterV2Error
   >;
   readonly interruptAndAwaitTerminal: (input: {
     readonly threadId: ThreadId;

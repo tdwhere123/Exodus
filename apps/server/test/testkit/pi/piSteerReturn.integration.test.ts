@@ -101,7 +101,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       });
       const runtime = yield* ProviderReplayHarness.layerWithRegistry(
         { name: "native-steer-return" },
-        ProviderAdapterRegistry.layerFromAdapters([pi.adapter]),
+        ProviderAdapterRegistry.layerFromRuntimeDrivers([pi.runtimeDriver]),
         {
           databaseLayer: database,
           runEffectWorker: false,
