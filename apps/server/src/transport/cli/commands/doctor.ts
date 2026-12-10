@@ -4,7 +4,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import { Command, Flag, Prompt } from "effect/cli";
 
 import * as BootService from "../../../host/connection/service/launcher/bootService.ts";
 import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
@@ -14,7 +14,7 @@ import {
   isProcessAlive,
   readPersistedServerRuntimeState,
 } from "../../../platform/lifecycle/serverRuntimeState.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
+import { projectLocationFlags, resolveCliConfig } from "../runtime/config.ts";
 import * as CliService from "../service/service.ts";
 
 // Pick the unit after rounding, so a size just under 1 GiB reads "1.00 GiB", not "1024.0 MiB".
@@ -176,8 +176,7 @@ export const doctorCommand = Command.make("doctor", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      const logLevel = yield* GlobalFlag.LogLevel;
-      const config = yield* resolveCliAuthConfig(flags, logLevel);
+      const config = yield* resolveCliConfig(flags);
       const loadMaintenanceLayer = yield* CliDatabaseMaintenanceLayer;
       const maintenanceLayer = yield* loadMaintenanceLayer();
       yield* runDoctor(config, { fix: flags.fix, dryRun: flags.dryRun }).pipe(

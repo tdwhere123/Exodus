@@ -13,14 +13,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 
-import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
 import { projectMutationOperation } from "../../../workspace/project/store/ProjectMutation.ts";
 import {
@@ -31,8 +29,9 @@ import * as WorkspacePaths from "../../../workspace/files/fs/WorkspacePaths.ts";
 import { CliProjectServiceLayer } from "../runtime/cliCompositionPorts.ts";
 import {
   type CliAuthLocationFlags,
+  cliServerConfigLayer,
   projectLocationFlags,
-  resolveCliAuthConfig,
+  resolveCliConfig,
 } from "../runtime/config.ts";
 import * as RunningServer from "../server/runningServer.ts";
 
@@ -293,9 +292,7 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
     | WorkspacePaths.WorkspacePaths
   >,
 ) {
-  const logLevel = yield* GlobalFlag.LogLevel;
-  const config = yield* resolveCliAuthConfig(flags, logLevel);
-  const minimumLogLevel = config.logLevel;
+  const config = yield* resolveCliConfig(flags);
 
   return yield* Effect.gen(function* () {
     const loadProjectServiceLayer = yield* CliProjectServiceLayer;
@@ -329,8 +326,7 @@ const runProjectMutation = Effect.fn("runProjectMutation")(function* (
     Effect.provide(
       Layer.mergeAll(EnvironmentAuth.layerRuntime, WorkspacePaths.layer).pipe(
         Layer.provideMerge(FetchHttpClient.layer),
-        Layer.provideMerge(ServerConfig.layer(config)),
-        Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
+        Layer.provideMerge(cliServerConfigLayer(config)),
       ),
     ),
   );

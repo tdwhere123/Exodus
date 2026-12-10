@@ -13,8 +13,10 @@ import {
 } from "@exodus/shared/backgroundActivitySettings";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 
 import * as ServerSettings from "../settings/serverSettings.ts";
@@ -211,6 +213,9 @@ export const make = Effect.fn("background.policy.make")(function* () {
     return computeSnapshot({ hostPower, leases, now, settings, updatedAt: now });
   });
 
+  const wakes = yield* Queue.sliding<void>(1);
+  const wakeCleanup = Queue.offer(wakes, undefined).pipe(Effect.asVoid);
+
   const reportClientActivity: BackgroundPolicy["Service"]["reportClientActivity"] = Effect.fn(
     "BackgroundPolicy.reportClientActivity",
   )(function* (sessionId, rpcClientId, input) {
@@ -232,6 +237,7 @@ export const make = Effect.fn("background.policy.make")(function* () {
       expiresAt,
     };
     yield* Ref.update(leasesRef, (leases) => upsertClientActivityLease(leases, lease, now));
+    yield* wakeCleanup;
   });
 
   const removeRpcClient: BackgroundPolicy["Service"]["removeRpcClient"] = (
@@ -246,7 +252,7 @@ export const make = Effect.fn("background.policy.make")(function* () {
         }
       }
       return next;
-    });
+    }).pipe(Effect.andThen(wakeCleanup));
 
   const shouldRunScopeWork: BackgroundPolicy["Service"]["shouldRunScopeWork"] = Effect.fn(
     "BackgroundPolicy.shouldRunScopeWork",
@@ -266,22 +272,41 @@ export const make = Effect.fn("background.policy.make")(function* () {
   );
 
   yield* Effect.forever(
-    Effect.sleep("15 seconds").pipe(
-      Effect.andThen(
-        Effect.gen(function* () {
-          const now = yield* DateTime.now;
-          yield* Ref.update(leasesRef, (leases) => {
-            const next = new Map(leases);
-            for (const [key, lease] of next) {
-              if (!isLeaseActive(lease, now)) {
-                next.delete(key);
-              }
-            }
-            return next;
-          });
-        }),
-      ),
-    ),
+    Effect.gen(function* () {
+      const current = yield* Ref.get(leasesRef);
+      if (current.size === 0) {
+        yield* Queue.take(wakes);
+        return;
+      }
+      const now = yield* DateTime.now;
+      const nowMs = DateTime.toEpochMillis(now);
+      let earliestExpiresAtMs = Number.POSITIVE_INFINITY;
+      let hasExpired = false;
+      for (const lease of current.values()) {
+        if (!isLeaseActive(lease, now)) {
+          hasExpired = true;
+          break;
+        }
+        earliestExpiresAtMs = Math.min(
+          earliestExpiresAtMs,
+          DateTime.toEpochMillis(lease.expiresAt),
+        );
+      }
+      if (!hasExpired && Number.isFinite(earliestExpiresAtMs)) {
+        const waitMs = Math.max(100, earliestExpiresAtMs - nowMs);
+        yield* Queue.take(wakes).pipe(Effect.timeoutOption(Duration.millis(waitMs)), Effect.asVoid);
+      }
+      const pruneNow = yield* DateTime.now;
+      yield* Ref.update(leasesRef, (leases) => {
+        const next = new Map(leases);
+        for (const [key, lease] of next) {
+          if (!isLeaseActive(lease, pruneNow)) {
+            next.delete(key);
+          }
+        }
+        return next;
+      });
+    }),
   ).pipe(Effect.forkScoped);
 
   return BackgroundPolicy.of({

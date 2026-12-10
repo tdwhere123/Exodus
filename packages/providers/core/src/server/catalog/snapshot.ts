@@ -62,13 +62,11 @@ export const makeManagedSnapshot = Effect.fn("snapshot.makeManagedSnapshot")(fun
     ),
   );
 
-  // Trigger initial probe when host startup readiness signal completes.
-  if (host.awaitServerReady) {
-    yield* host.awaitServerReady.pipe(
-      Effect.andThen(refresh.pipe(Effect.ignore)),
-      Effect.forkIn(scope),
-    );
-  }
+  // Trigger initial probe once host startup readiness completes (or immediately when no gate is configured).
+  yield* (host.awaitServerReady ?? Effect.void).pipe(
+    Effect.andThen(refresh.pipe(Effect.ignore)),
+    Effect.forkIn(scope),
+  );
 
   return {
     resolveMaintenance: input.resolveMaintenance,

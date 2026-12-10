@@ -9,7 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import { Command, Flag, Prompt } from "effect/cli";
 
 import * as BootService from "../../../../host/connection/service/launcher/bootService.ts";
 import {
@@ -20,7 +20,7 @@ import {
   readPosixLauncherTarget,
   resolveLauncherPath,
 } from "../../../../platform/lifecycle/pinnedRuntime.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "../../runtime/config.ts";
+import { projectLocationFlags, resolveCliConfig } from "../../runtime/config.ts";
 import * as CliService from "../../service/service.ts";
 import { awaitDetachedSpawn } from "../../../../platform/process/windowsVerbatimSpawn.ts";
 import { findWindowsShim } from "./update.ts";
@@ -182,8 +182,7 @@ export const uninstallCommand = Command.make("uninstall", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      const logLevel = yield* GlobalFlag.LogLevel;
-      const config = yield* resolveCliAuthConfig(flags, logLevel);
+      const config = yield* resolveCliConfig(flags);
       return yield* runUninstall({ baseDir: config.baseDir, assumeYes: flags.yes }).pipe(
         Effect.provide(CliService.layer(config)),
       );

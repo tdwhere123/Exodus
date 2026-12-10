@@ -447,7 +447,9 @@ const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
     title: "Question project",
     commandId: CommandId.make("create-question-project"),
   });
-  yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
+  yield* runDaemonWithOptions({ concurrency: 8, livenessPollIntervalMs: 100 }).pipe(
+    Effect.forkScoped,
+  );
   const orchestration = yield* OrchestratorV2;
   const parent = yield* startBot(pi, "Origin");
   const parentState = orchestration.getThreadProjection(parent.threadId);

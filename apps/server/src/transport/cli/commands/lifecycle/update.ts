@@ -15,7 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import { Argument, Command, Flag, Prompt } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import packageJson from "../../../../../package.json" with { type: "json" };
@@ -46,7 +46,7 @@ import {
   isProcessAlive,
   readPersistedServerRuntimeState,
 } from "../../../../platform/lifecycle/serverRuntimeState.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "../../runtime/config.ts";
+import { projectLocationFlags, resolveCliConfig } from "../../runtime/config.ts";
 import { createUpdateProgress } from "../../runtime/updateProgress.ts";
 import * as CliService from "../../service/service.ts";
 
@@ -259,8 +259,7 @@ export const updateCommand = Command.make("update", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      const logLevel = yield* GlobalFlag.LogLevel;
-      const config = yield* resolveCliAuthConfig(flags, logLevel);
+      const config = yield* resolveCliConfig(flags);
       return yield* runUpdate({
         baseDir: config.baseDir,
         logsDir: config.logsDir,

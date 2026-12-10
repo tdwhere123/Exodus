@@ -6,7 +6,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as References from "effect/References";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
@@ -15,16 +14,20 @@ import * as Argument from "effect/cli/Argument";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
-import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as ServerSecretStore from "../../../access/secrets/ServerSecretStore.ts";
-import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";
 import * as PeerLinks from "../../../host/connection/peer/PeerLinks.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../platform/sqlite/Sqlite.ts";
-import { authLocationFlags, type CliAuthLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import {
+  authLocationFlags,
+  type CliAuthLocationFlags,
+  cliServerConfigLayer,
+  jsonFlag,
+  resolveCliConfig,
+} from "./config.ts";
 
 /**
  * Links live in this environment's database and secret store, so these
@@ -35,8 +38,7 @@ const runWithPeerLinks = Effect.fn("environment.runWithPeerLinks")(function* <A,
   run: (links: PeerLinks.PeerLinks["Service"]) => Effect.Effect<A, E>,
   options?: { readonly quietLogs?: boolean },
 ) {
-  const logLevel = yield* GlobalFlag.LogLevel;
-  const config = yield* resolveCliAuthConfig(flags, logLevel, options);
+  const config = yield* resolveCliConfig(flags, options);
   return yield* PeerLinks.PeerLinks.pipe(
     Effect.flatMap(run),
     // A refused or unreachable link is an expected outcome: print its message, not a stack.
@@ -60,19 +62,11 @@ const runWithPeerLinks = Effect.fn("environment.runWithPeerLinks")(function* <A,
             ),
           ),
         ),
-        Layer.provide(ServerConfig.layer(config)),
-        Layer.provide(
-          Layer.succeed(References.MinimumLogLevel, options?.quietLogs ? "Error" : config.logLevel),
-        ),
+        Layer.provide(cliServerConfigLayer(config, options)),
       ),
     ),
   );
 });
-
-const jsonFlag = Flag.Boolean("json").pipe(
-  Flag.withDescription("Emit JSON instead of human-readable output."),
-  Flag.withDefault(false),
-);
 
 const encodeLinks = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(Schema.toEncoded(Schema.Unknown))),

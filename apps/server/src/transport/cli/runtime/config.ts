@@ -10,9 +10,11 @@ import { DesktopBackendBootstrap } from "@exodus/contracts/host";
 import { PortSchema } from "@exodus/contracts/protocol/identity";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as LogLevel from "effect/LogLevel";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -21,7 +23,7 @@ import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { Argument, Flag } from "effect/cli";
+import { Argument, Flag, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import { readBootstrapEnvelope } from "../../../platform/lifecycle/bootstrap.ts";
@@ -559,10 +561,10 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   return config;
 });
 
-export const resolveCliAuthConfig = (
+const resolveCliAuthConfig = (
   flags: CliAuthLocationFlags,
   cliLogLevel: Option.Option<LogLevel.LogLevel>,
-  options?: { readonly quietLogs?: boolean },
+  options?: { readonly quietLogs?: boolean | undefined },
 ) => {
   const resolved = resolveServerConfig(
     {
@@ -588,6 +590,32 @@ export const resolveCliAuthConfig = (
     ? resolved.pipe(Effect.provideService(References.MinimumLogLevel, "Error"))
     : resolved;
 };
+
+export const jsonFlag = Flag.Boolean("json").pipe(
+  Flag.withDescription("Emit JSON instead of human-readable output."),
+  Flag.withDefault(false),
+);
+
+const encodeCliJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+export const printJson = (value: unknown) => Console.log(encodeCliJson(value));
+
+export const resolveCliConfig = Effect.fn("cli.resolveCliConfig")(function* (
+  flags: CliAuthLocationFlags,
+  options?: { readonly quietLogs?: boolean | undefined },
+) {
+  const logLevel = yield* GlobalFlag.LogLevel;
+  return yield* resolveCliAuthConfig(flags, logLevel, options);
+});
+
+export const cliServerConfigLayer = (
+  config: ServerConfig.ServerConfig["Service"],
+  options?: { readonly quietLogs?: boolean | undefined },
+) =>
+  Layer.mergeAll(
+    ServerConfig.layer(config),
+    Layer.succeed(References.MinimumLogLevel, options?.quietLogs ? "Error" : config.logLevel),
+  );
 
 const DurationShorthandPattern = /^(?<value>\d+)(?<unit>ms|s|m|h|d|w)$/i;
 

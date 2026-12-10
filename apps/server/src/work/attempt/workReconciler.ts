@@ -10,6 +10,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -43,9 +44,14 @@ import {
 } from "../result/workResultPublication.ts";
 import { workerStopCommand } from "../item/workService.ts";
 import {
+  registerIdleSweep,
+  sweepCancelledAttempts,
+  sweepUnresolvedAttempts,
+} from "./workReconcilerSweeps.ts";
+import {
   confirmedWorkerFollowUpText,
   flushOwedOriginConfirmation,
-  pollOwedOriginConfirmations,
+  flushOwedOriginConfirmations,
   settleObservedOriginNoticeInTx,
 } from "./originConfirmation.ts";
 
@@ -675,46 +681,19 @@ const make = Effect.gen(function* () {
 
   const afterSequence = yield* events.latestApplicationSequence.pipe(Effect.orDie);
   yield* Effect.forkScoped(
-    Effect.gen(function* () {
-      // Native recovery must downgrade durable questions before terminal Runs settle.
-      yield* awaitStartupRecovery;
-      const unresolved = yield* sql<{ readonly threadId: ThreadId }>`
-      SELECT snapshot.thread_id AS threadId
-      FROM exodus_work_attempts attempt
-      JOIN exodus_execution_snapshots snapshot ON snapshot.snapshot_id = attempt.execution_snapshot_id
-      WHERE attempt.phase <> 'result_committed' AND snapshot.run_id IS NOT NULL
-    `;
-      for (const row of unresolved) {
-        yield* settle(row.threadId).pipe(
-          Effect.catch((cause) => Effect.logWarning("Worker Run reconciliation failed", cause)),
-        );
-      }
-    }).pipe(Effect.retry(Schedule.spaced("1 second"))),
+    sweepUnresolvedAttempts(settle).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.retry(Schedule.spaced("1 second")),
+    ),
   );
   // A cancel whose stop fails, and whose run then emits nothing, is invisible to the event
-  // stream. Keep asking until the attempt is terminal.
-  yield* Effect.forkScoped(
-    Effect.gen(function* () {
-      yield* awaitStartupRecovery;
-      const pending = yield* sql<{ readonly threadId: ThreadId }>`
-        SELECT snapshot.thread_id AS threadId
-        FROM exodus_work_attempts attempt
-        JOIN exodus_work_items item ON item.work_item_id = attempt.work_item_id
-        JOIN exodus_execution_snapshots snapshot
-          ON snapshot.snapshot_id = attempt.execution_snapshot_id
-        WHERE item.status = 'cancelled'
-          AND attempt.phase <> 'result_committed'
-          AND snapshot.run_id IS NOT NULL
-      `;
-      for (const row of pending) {
-        yield* settle(row.threadId).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Cancelled worker stop will be retried", cause),
-          ),
-        );
-      }
-    }).pipe(Effect.repeat(Schedule.spaced("1 second"))),
-  );
+  // stream. Keep asking until the attempt is terminal, then park until woken.
+  const wakeCancelled = yield* registerIdleSweep({
+    name: "workReconciler.cancelledStop",
+    intervalMs: 1_000,
+    errorMessage: "Cancelled worker stop will be retried",
+    sweep: sweepCancelledAttempts(settle).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+  });
   // Full host startup repairs all terminal obligations before opening its barrier.
   // A standalone reconciler has no such owner and performs that repair once on open.
   const startup = yield* Effect.serviceOption(StartupBarrierRegistry);
@@ -726,29 +705,47 @@ const make = Effect.gen(function* () {
         ),
         Effect.retry(Schedule.spaced("1 second")),
       );
-  yield* Effect.forkScoped(
-    ready.pipe(Effect.andThen(pollOwedOriginConfirmations(threads.dispatch))),
-  );
-  yield* Effect.forkScoped(
-    Effect.forever(
-      Effect.sleep("2 seconds").pipe(
-        Effect.andThen(
-          reconcileRemoteWorkers().pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Remote worker reconciliation failed", cause),
-            ),
-          ),
-        ),
-      ),
-    ),
+  let originReadyDone = false;
+  const wakeOrigin = yield* registerIdleSweep({
+    name: "workReconciler.originConfirmation",
+    intervalMs: 1_000,
+    errorMessage: "Worker origin confirmation retry failed",
+    delayOnWake: true,
+    sweep: Effect.gen(function* () {
+      if (!originReadyDone) {
+        yield* ready.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+        originReadyDone = true;
+      }
+      return yield* flushOwedOriginConfirmations(threads.dispatch).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+    }),
+  });
+  const wakeRemote = yield* registerIdleSweep({
+    name: "workReconciler.remoteWorkers",
+    intervalMs: 2_000,
+    errorMessage: "Remote worker reconciliation failed",
+    sweep: Effect.gen(function* () {
+      yield* awaitStartupRecovery;
+      return yield* reconcileRemoteWorkers().pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    }),
+  });
+  const wakeIdleSweeps = Effect.all([wakeCancelled, wakeOrigin, wakeRemote], {
+    concurrency: "unbounded",
+    discard: true,
+  });
+  const commits = yield* events.subscribeExodusCommits;
+  yield* Effect.forever(PubSub.take(commits.commits).pipe(Effect.andThen(wakeIdleSweeps))).pipe(
+    Effect.forkScoped,
   );
   yield* events.streamApplicationEvents({ afterSequence }).pipe(
     Stream.runForEach((stored) => {
       if (!("event" in stored)) return Effect.void;
       const event = stored.event;
+      const wakeRelevant = wakeCancelled.pipe(Effect.andThen(wakeOrigin));
       const reconcile =
         event.type === "run.updated" || event.type === "run.created"
-          ? settle(event.threadId)
+          ? settle(event.threadId).pipe(Effect.andThen(wakeRelevant))
           : event.type === "runtime-request.updated" ||
               (event.type === "subagent.updated" &&
                 event.payload.origin === "app_owned" &&
@@ -762,7 +759,7 @@ const make = Effect.gen(function* () {
                 if (childThreadId === null) return;
                 const attempt = yield* readWorkAttemptByChildThreadInTx(childThreadId);
                 if (attempt !== undefined) yield* settleConfirmed(attempt);
-              }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.andThen(wakeRelevant))
             : Effect.void;
       return reconcile.pipe(
         Effect.tapError((cause) => Effect.logWarning("Worker Run reconciliation failed", cause)),

@@ -5,15 +5,19 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as References from "effect/References";
-import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import { Command, Flag, Prompt } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import packageJson from "../../../../package.json" with { type: "json" };
 import * as BootService from "../../../host/connection/service/launcher/bootService.ts";
 import { compareExactServiceVersions } from "../../../host/connection/service/launcher/serviceProtocol.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
+import {
+  cliServerConfigLayer,
+  jsonFlag,
+  projectLocationFlags,
+  resolveCliConfig,
+} from "../runtime/config.ts";
 import { resolveHostCliCommand } from "../../../platform/lifecycle/invocation.ts";
 import * as CliService from "../service/service.ts";
 
@@ -160,18 +164,16 @@ const formatNextSteps = (routes: Routes, serviceInstalled: boolean, hints: Hints
 const interactiveTerminal = () => Boolean(process.stdin.isTTY && process.stdout.isTTY);
 
 const runUpCliCommand = Effect.fn("cli.up.runCommand")(function* <A, E, R>(
-  flags: { readonly quietLogs?: boolean } & Parameters<typeof resolveCliAuthConfig>[0],
+  flags: { readonly quietLogs?: boolean } & Parameters<typeof resolveCliConfig>[0],
   program: Effect.Effect<A, E, R>,
 ) {
-  const config = yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel, {
+  const config = yield* resolveCliConfig(flags, {
     quietLogs: flags.quietLogs ?? false,
   });
-  const minimumLogLevel = flags.quietLogs ? "Error" : config.logLevel;
   return yield* program.pipe(
     Effect.provide(
       CliService.layer(config).pipe(
-        Layer.provideMerge(ServerConfig.layer(config)),
-        Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
+        Layer.provideMerge(cliServerConfigLayer(config, { quietLogs: flags.quietLogs })),
       ),
     ),
   );
@@ -400,9 +402,8 @@ const setupJson = (setup: Setup) =>
 
 export const statusCommand = Command.make("status", {
   ...projectLocationFlags,
-  json: Flag.Boolean("json").pipe(
+  json: jsonFlag.pipe(
     Flag.withDescription("Print the settings as JSON. Does not test connections."),
-    Flag.withDefault(false),
   ),
 }).pipe(
   Command.withDescription("Show service setup and remote access settings."),

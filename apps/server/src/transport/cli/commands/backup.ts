@@ -1,5 +1,5 @@
 import { BackupError } from "@exodus/contracts/host";
-import { Command, Flag, GlobalFlag } from "effect/cli";
+import { Command, Flag } from "effect/cli";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -11,7 +11,7 @@ import {
   restoreBackup,
   verifyBackup,
 } from "../../../platform/sqlite/backup/BackupRestore.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
+import { projectLocationFlags, resolveCliConfig } from "../runtime/config.ts";
 
 const isBackupError = Schema.is(BackupError);
 
@@ -111,8 +111,7 @@ const createBackupCommand = (buildMigrationHead: number) =>
     ),
     Command.withHandler((flags) =>
       Effect.gen(function* () {
-        const logLevel = yield* GlobalFlag.LogLevel;
-        const config = yield* resolveCliAuthConfig(flags, logLevel);
+        const config = yield* resolveCliConfig(flags);
         const passphrase = flags.passphraseStdin ? yield* readPassphrase : undefined;
         const created = yield* createBackup({
           baseDir: config.baseDir,
@@ -176,8 +175,7 @@ const restoreBackupCommand = (buildMigrationHead: number) =>
           Effect.catch((error) => printExpectedBackupError(error).pipe(Effect.as(undefined))),
         );
         if (remaps === undefined) return;
-        const logLevel = yield* GlobalFlag.LogLevel;
-        const config = yield* resolveCliAuthConfig(flags, logLevel);
+        const config = yield* resolveCliConfig(flags);
         const passphrase = flags.passphraseStdin ? yield* readPassphrase : undefined;
         const restored = yield* restoreBackup({
           baseDir: config.baseDir,
