@@ -859,6 +859,79 @@ describe("Frontend clean-architecture performance baseline", () => {
           "[EXODUS_KEEPALIVE_SCROLL_DIAGNOSTIC] " +
             JSON.stringify({ browser: navigator.userAgent, checkpoints }),
         );
+        // Diagnose the actual resize/capture/paint order only after the normal
+        // performance path fails. Do not instrument or slow timed switches.
+        const diagnosticViewport = visiblePrimaryViewport();
+        const trial: unknown[] = [];
+        if (
+          diagnosticViewport &&
+          !import.meta.env.VITE_EXODUS_BENCH &&
+          import.meta.env.VITE_PERF_BASELINE_LOG !== "1"
+        ) {
+          const property = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+          const scrollTo = diagnosticViewport.scrollTo;
+          let phase = "seed";
+          const painted = () =>
+            diagnosticViewport.isConnected && diagnosticViewport.closest("[inert]") === null;
+          const readTop = () => property.get!.call(diagnosticViewport) as number;
+          const record = (operation: string, value: unknown) => {
+            if (!painted() || trial.length >= 40) return;
+            trial.push({
+              phase,
+              operation,
+              value,
+              source: new Error().stack?.split("\n").slice(2, 5),
+            });
+          };
+          const onScroll = () => {
+            if (painted()) record("native-scroll", readTop());
+          };
+          try {
+            Object.defineProperty(diagnosticViewport, "scrollTop", {
+              configurable: true,
+              get(this: HTMLElement) {
+                const value = property.get!.call(this);
+                if (phase === "park") record("capture-read", value);
+                return value;
+              },
+              set(this: HTMLElement, value: number) {
+                property.set!.call(this, value);
+                if (painted()) record("write/readback", [value, readTop()]);
+              },
+            });
+            Object.defineProperty(diagnosticViewport, "scrollTo", {
+              configurable: true,
+              value(this: HTMLElement, ...args: [ScrollToOptions?] | [number, number]) {
+                record("scrollTo", args);
+                Reflect.apply(scrollTo, this, args);
+              },
+            });
+            diagnosticViewport.addEventListener("scroll", onScroll);
+            await act(() => spaceStore.setResourcesCollapsed(true));
+            await nextAnimationFrame();
+            diagnosticViewport.scrollTop = 2400;
+            await nextAnimationFrame();
+            await nextAnimationFrame();
+            if (painted()) record("seeded", readTop());
+            phase = "park";
+            await act(() => spaceStore.activateView("activity", activityTargets[3]!));
+            await nextAnimationFrame();
+            phase = "empty-space";
+            await act(() => spaceStore.switchSpace(secondSpace.id));
+            if (painted()) record("after-commit", readTop());
+            await nextAnimationFrame();
+            if (painted()) record("first-frame", readTop());
+            await nextAnimationFrame();
+            if (painted()) record("second-frame", readTop());
+          } catch (trialError) {
+            trial.push({ phase, error: String(trialError) });
+          } finally {
+            Reflect.deleteProperty(diagnosticViewport, "scrollTop");
+            Reflect.deleteProperty(diagnosticViewport, "scrollTo");
+            diagnosticViewport.removeEventListener("scroll", onScroll);
+            console.info("[EXODUS_KEEPALIVE_HANDOFF_TRIAL] " + JSON.stringify(trial));
+          }
+        }
         throw error;
       }
       const restoredScrollTop = visiblePrimaryViewport()!.scrollTop;

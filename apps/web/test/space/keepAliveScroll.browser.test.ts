@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { createKeepAliveController } from "~/space/KeepAliveViewHost";
 import { resetKeepAliveScroll } from "~/space/layout/keepAliveScroll";
@@ -9,17 +7,29 @@ const VIEW = "scrollers";
 
 function setup() {
   const controller = createKeepAliveController();
+  const host = document.createElement("div");
   const outlet = document.createElement("div");
   const parking = document.createElement("div");
   const portal = document.createElement("div");
-  document.body.append(outlet, parking);
-  vi.spyOn(outlet, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 320, 240));
+  outlet.style.cssText = "width: 320px; height: 240px;";
+  host.append(outlet, parking);
+  document.body.append(host);
   controller.setParkingHost(parking);
   const mount = (el: HTMLDivElement) => {
     controller.registerPortal(VIEW, el);
     controller.moveToOutlet(VIEW, outlet);
   };
-  return { controller, portal, outlet, mount };
+  return {
+    controller,
+    host,
+    portal,
+    outlet,
+    mount,
+    [Symbol.dispose]() {
+      controller.unregisterPortal(VIEW);
+      host.remove();
+    },
+  };
 }
 
 function makeScroller(key?: string) {
@@ -27,29 +37,21 @@ function makeScroller(key?: string) {
   el.dataset.slot = "scroll-area-viewport";
   el.dataset.testid = "repeated";
   if (key !== undefined) el.dataset.exScrollKey = key;
-  let height = 500;
-  Object.defineProperties(el, {
-    scrollHeight: { get: () => height },
-    clientHeight: { value: 100 },
-    scrollWidth: { value: 100 },
-    clientWidth: { value: 100 },
-  });
+  el.style.cssText = "width: 100px; height: 100px; overflow: auto; overflow-anchor: none;";
+  const content = document.createElement("div");
+  content.style.height = "500px";
+  el.append(content);
   return {
     el,
     resizeTo: (next: number) => {
-      height = next;
-      el.append(document.createElement("span"));
+      content.style.height = `${next}px`;
     },
   };
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  document.body.replaceChildren();
-});
-
 it("retains ambiguous scrollers by element while warm but does not persist them across a reorder", () => {
-  const { controller, portal, outlet, mount } = setup();
+  using fixture = setup();
+  const { controller, portal, outlet, mount } = fixture;
   const first = makeScroller().el;
   const second = makeScroller().el;
   portal.append(first, second);
@@ -75,7 +77,8 @@ it("retains ambiguous scrollers by element while warm but does not persist them 
 });
 
 it("restores keyed scrollers in a different order and retains a pending layout-clamped zero", async () => {
-  const { controller, portal, mount } = setup();
+  using fixture = setup();
+  const { controller, portal, mount } = fixture;
   const left = makeScroller("left").el;
   const right = makeScroller("right").el;
   portal.append(left, right);
@@ -99,7 +102,8 @@ it("restores keyed scrollers in a different order and retains a pending layout-c
 });
 
 it("explicit zero reset or scrolling input supersedes only its own pending restore", async () => {
-  const { controller, portal, mount } = setup();
+  using fixture = setup();
+  const { controller, portal, mount } = fixture;
   const keys = ["reset", "wheel", "untouched"];
   const scrollers = keys.map(makeScroller);
   portal.append(...scrollers.map(({ el }) => el));
