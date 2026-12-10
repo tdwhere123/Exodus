@@ -3,13 +3,8 @@ import {
   DeviceId,
   DeviceHostUnavailableError,
   DeviceOperationError,
-  DeviceEasAccountError,
-  DeviceSimlockIdentityError,
   LOCAL_DEVICE_HOST_ID,
   LOCAL_DEVICE_HOST_LABEL,
-  type DeviceHostConfig,
-  type EasDeviceHostConfig,
-  type SimlockDeviceHostConfig,
   type SshDeviceHostConfig,
 } from "@exodus/contracts/workspace";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@exodus/shared/nodeRuntime";
@@ -29,19 +24,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as Scope from "effect/Scope";
-import * as HttpClient from "effect/http/HttpClient";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { isLocalSshDeviceHost, remoteSshDeviceHosts } from "../hosts/localSshDeviceHost.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
-import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
-import * as SecretResolverLayer from "../../../access/secrets/SecretResolver.ts";
-import { requireSettingsSecret } from "../../../access/secrets/settingsSecretValue.ts";
 import * as DeviceHost from "../hosts/DeviceHost.ts";
 import * as SshDeviceHost from "../hosts/SshDeviceHost.ts";
-import * as EasDeviceHost from "../hosts/EasDeviceHost.ts";
-import * as SimlockDeviceHost from "../hosts/SimlockDeviceHost.ts";
-import * as HostProcess from "@exodus/shared/HostProcess";
-import { makeExpoApi } from "../expo/ExpoApi.ts";
 import * as Exit from "effect/Exit";
 import * as LocalDeviceHost from "../hosts/LocalDeviceHost.ts";
 import {
@@ -62,7 +49,6 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner.ProcessRunner;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const secrets = yield* SecretResolver.SecretResolver;
   const scope = yield* Scope.Scope;
   const hosts = new Map<DeviceHostId, DeviceHost.DeviceHost["Service"]>([
     [localHost.id, localHost],
@@ -221,43 +207,22 @@ export const make = Effect.gen(function* () {
   );
   const hostContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof SshDeviceHost.make>>>();
-  const easContext =
-    yield* Effect.context<Effect.Services<ReturnType<typeof EasDeviceHost.make>>>();
-  const simlockContext =
-    yield* Effect.context<Effect.Services<ReturnType<typeof SimlockDeviceHost.make>>>();
-  const simlockAgentCli = Effect.fn("DeviceService.simlockAgentCli")(
-    function* (hostId: string) {
-      const nodePath = yield* resolveNodeExecutable("Device automation");
-      const tool = yield* ensureAgentDevice(config.baseDir).pipe(
-        Effect.mapError(
-          (cause) =>
-            new DeviceHost.DeviceHostError({ hostId, step: "installing agent tools", cause }),
-        ),
-      );
-      return { nodePath, entryPath: tool.entryPath };
-    },
-    Effect.provideService(FileSystem.FileSystem, fs),
-    Effect.provideService(Path.Path, path),
-    Effect.provideService(ProcessRunner.ProcessRunner, runner),
-  );
-  const configured = new Map<string, { config: DeviceHostConfig; scope: Scope.Closeable }>();
+  const configured = new Map<string, { config: SshDeviceHostConfig; scope: Scope.Closeable }>();
   const registerHost = (
-    host: DeviceHostConfig,
+    host: SshDeviceHostConfig,
     instance: DeviceHost.DeviceHost["Service"],
     hostScope: Scope.Closeable,
   ) => {
     hosts.set(host.id, instance);
     configured.set(host.id, { config: host, scope: hostScope });
   };
-  const unchanged = (current: DeviceHostConfig, previous: DeviceHostConfig) =>
-    current.kind === "ssh" && previous.kind === "ssh"
-      ? current.label === previous.label &&
-        current.target === previous.target &&
-        current.port === previous.port &&
-        current.identityFile === previous.identityFile
-      : JSON.stringify(current) === JSON.stringify(previous);
+  const unchanged = (current: SshDeviceHostConfig, previous: SshDeviceHostConfig) =>
+    current.label === previous.label &&
+    current.target === previous.target &&
+    current.port === previous.port &&
+    current.identityFile === previous.identityFile;
   const reconcile = Effect.fn("DeviceService.reconcile")(function* (
-    configuredHosts: ReadonlyArray<DeviceHostConfig>,
+    configuredHosts: ReadonlyArray<SshDeviceHostConfig>,
   ) {
     const next = yield* remoteSshDeviceHosts(configuredHosts).pipe(
       Effect.provide(localTargetContext),
@@ -292,33 +257,6 @@ export const make = Effect.gen(function* () {
           if (configured.has(host.id)) continue;
           added = true;
           const hostScope = yield* Scope.fork(scope);
-          if (host.kind === "simlock") {
-            // Closing this scope releases the host's leases back to the pool.
-            const instance = yield* SimlockDeviceHost.make(host, simlockAgentCli(host.id)).pipe(
-              Effect.provideService(Scope.Scope, hostScope),
-              Effect.provide(simlockContext),
-            );
-            registerHost(host, instance, hostScope);
-            // Ask the gateway now, so a refused token shows in Settings before anyone opens a device.
-            if ((yield* settings.getSettings).enableDeviceSupport)
-              yield* instance
-                .platformAvailability("ios")
-                .pipe(
-                  Effect.andThen(service.withLifecycleLock(service.refreshHosts)),
-                  Effect.forkIn(hostScope),
-                );
-            continue;
-          }
-          if (host.kind === "eas") {
-            // Closing this scope stops the host's running sessions, so a changed
-            // limit or token never leaves a billed session behind.
-            const instance = yield* EasDeviceHost.make(host).pipe(
-              Effect.provideService(Scope.Scope, hostScope),
-              Effect.provide(easContext),
-            );
-            registerHost(host, instance, hostScope);
-            continue;
-          }
           const instance = yield* SshDeviceHost.make(
             host,
             (ready) =>
@@ -348,25 +286,9 @@ export const make = Effect.gen(function* () {
     );
   });
   const changes = yield* settings.subscribeChanges;
-  // Each kind has its own settings list; an id two lists share stays the first one's.
-  const configuredHosts = (value: {
-    readonly deviceHosts: ReadonlyArray<SshDeviceHostConfig>;
-    readonly easDeviceHosts: ReadonlyArray<EasDeviceHostConfig>;
-    readonly simlockDeviceHosts: ReadonlyArray<SimlockDeviceHostConfig>;
-    readonly simlockDeviceHostsEnabled: boolean;
-  }): ReadonlyArray<DeviceHostConfig> => {
-    const hosts: Array<DeviceHostConfig> = [...value.deviceHosts];
-    for (const host of [
-      ...value.easDeviceHosts,
-      ...(value.simlockDeviceHostsEnabled ? value.simlockDeviceHosts : []),
-    ]) {
-      if (!hosts.some((existing) => existing.id === host.id)) hosts.push(host);
-    }
-    return hosts;
-  };
-  yield* reconcile(configuredHosts(yield* settings.getSettings));
+  yield* reconcile((yield* settings.getSettings).deviceHosts);
   yield* changes.pipe(
-    Stream.runForEach((value) => reconcile(configuredHosts(value))),
+    Stream.runForEach((value) => reconcile(value.deviceHosts)),
     Effect.forkIn(scope),
   );
   yield* Effect.addFinalizer(() =>
@@ -375,103 +297,8 @@ export const make = Effect.gen(function* () {
       concurrency: 4,
     }),
   );
-  const easAccount: DeviceService["Service"]["easAccount"] = Effect.fn("DeviceService.easAccount")(
-    function* (input) {
-      const saved =
-        input.hostId === undefined
-          ? ""
-          : ((yield* settings.getSettings).easDeviceHosts.find((host) => host.id === input.hostId)
-              ?.accessToken ?? "");
-      const credential = yield* EasDeviceHost.resolveSavedExpoCredential(
-        secrets,
-        input.accessToken ?? saved,
-      );
-      const viewer = yield* makeExpoApi(yield* HttpClient.HttpClient, credential).viewer;
-      return { signedInAs: viewer.name, credentialSource: credential.source, apps: viewer.apps };
-    },
-    Effect.provide(easContext),
-    // Only bounded text reaches the browser: the credential errors' own
-    // guidance, or a category for what Expo answered, never Expo's text.
-    Effect.mapError(
-      (cause) =>
-        new DeviceEasAccountError({
-          reason:
-            cause._tag === "ExpoApiError"
-              ? cause.status === 401 || cause.status === 403
-                ? `Expo rejected the credential (HTTP ${cause.status}).`
-                : cause.rejected
-                  ? "Expo refused the account check."
-                  : "Could not complete the Expo account check."
-              : cause.message,
-        }),
-    ),
-  );
 
-  const simlockIdentity: DeviceService["Service"]["simlockIdentity"] = Effect.fn(
-    "DeviceService.simlockIdentity",
-  )(
-    function* (input) {
-      const environment = yield* HostProcess.Environment;
-      const gatewayUrl = (
-        input.gatewayUrl || SimlockDeviceHost.machineSimlockToken(environment)?.gatewayUrl
-      )?.replace(/\/$/, "");
-      if (!gatewayUrl)
-        return yield* new DeviceSimlockIdentityError({
-          reason: "This machine's agent-device does not point at a Simlock gateway.",
-        });
-      const savedHost =
-        input.hostId === undefined
-          ? undefined
-          : (yield* settings.getSettings).simlockDeviceHosts.find(
-              (host) => host.id === input.hostId,
-            );
-      const token = input.agentToken
-        ? {
-            agentToken: yield* requireSettingsSecret(secrets, input.agentToken),
-            source: "entered" as const,
-          }
-        : yield* SimlockDeviceHost.resolveSimlockToken(secrets, gatewayUrl, savedHost, environment);
-      if (!token)
-        return yield* new DeviceSimlockIdentityError({
-          reason: savedHost?.agentToken
-            ? "The saved token is for another gateway. Enter one for this gateway."
-            : "No agent token for this gateway on this machine.",
-        });
-      const identity = yield* SimlockDeviceHost.simlockIdentity(gatewayUrl, token.agentToken).pipe(
-        Effect.mapError(
-          (cause) =>
-            new DeviceSimlockIdentityError({
-              reason: SimlockDeviceHost.describeGatewayFailure(
-                cause,
-                gatewayUrl,
-                token.source === "env" ? "this machine" : "this environment",
-              ),
-            }),
-        ),
-      );
-      if (identity.role !== "agent")
-        return yield* new DeviceSimlockIdentityError({
-          reason: `That is a ${identity.role} token. Create one with --role agent.`,
-        });
-      return { gatewayUrl, signedInAs: identity.name, tokenSource: token.source };
-    },
-    Effect.catchTags({
-      ServerSettingsError: () =>
-        Effect.fail(new DeviceSimlockIdentityError({ reason: "Could not read the saved token." })),
-      SettingsSecretUnresolvedError: (error) =>
-        Effect.fail(new DeviceSimlockIdentityError({ reason: error.message })),
-    }),
-    Effect.provide(simlockContext),
-  );
-
-  return {
-    ...service,
-    easAccount,
-    simlockIdentity,
-  };
+  return service;
 });
 
-export const layer = Layer.effect(DeviceService, make).pipe(
-  Layer.provide(LocalDeviceHost.layer),
-  Layer.provide(SecretResolverLayer.layer),
-);
+export const layer = Layer.effect(DeviceService, make).pipe(Layer.provide(LocalDeviceHost.layer));

@@ -489,11 +489,6 @@ function DeviceControls({
           <T>Open a conversation with an active runtime before starting a device session.</T>
         </p>
       )}
-      {host?.kind === "eas" && !session && (
-        <p>
-          <T>Expo simulator sessions may incur charges on the Expo account.</T>
-        </p>
-      )}
       {operation.pending && (
         <p role="status">
           <T>Waiting for the device host…</T>
@@ -517,7 +512,7 @@ function DeviceControls({
           session={session}
           hubBasePath={state.hubBasePath}
           canOperate={canOperate}
-          serveSimOnly={host?.kind === "simlock"}
+          serveSimOnly={false}
           {...(canOperate ? { onHumanIntent: requestControl } : {})}
         />
       )}

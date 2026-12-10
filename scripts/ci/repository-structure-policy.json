@@ -1130,7 +1130,6 @@
       "apps/server/src/workflow/run/WorkflowEngine.ts": 1000,
       "apps/server/src/workflow/run/WorkflowRuntime.ts": 962,
       "apps/server/src/workflow/run/WorkflowStore.ts": 1136,
-      "apps/server/src/workspace/device/hosts/EasDeviceHost.ts": 942,
       "apps/server/src/workspace/device/hosts/LocalDeviceHost.ts": 965,
       "apps/server/src/workspace/files/fs/TaskFolders.ts": 1452,
       "apps/server/src/workspace/files/fs/WorkspaceSearchIndex.ts": 1434,

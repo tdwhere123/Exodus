@@ -31,8 +31,8 @@ import { removeSpeechFillerWords } from "../lexicon/fillerWords.ts";
 import {
   DEFAULT_SPEECH_MODEL_ID,
   effectiveSpeechLanguage,
-  getSpeechModel,
-  SPEECH_MODELS,
+  findSpeechModel,
+  loadSpeechModels,
   type SpeechModel,
 } from "./model.ts";
 import { listNativeSpeechGpuDevices, loadNativeSpeechModel } from "./native.ts";
@@ -84,6 +84,8 @@ const UNLOAD_MILLISECONDS: Record<Exclude<SpeechModelUnloadTimeout, "never">, nu
 };
 
 const make = Effect.gen(function* () {
+  const speechModels = yield* Effect.promise(() => loadSpeechModels());
+  const getModel = (modelId: string) => findSpeechModel(speechModels, modelId);
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -195,7 +197,7 @@ const make = Effect.gen(function* () {
   >;
 
   const selectedModel = (settings: SettingsSnapshot): SpeechModel =>
-    getSpeechModel(settings.speechModelId) ?? getSpeechModel(DEFAULT_SPEECH_MODEL_ID)!;
+    getModel(settings.speechModelId) ?? getModel(DEFAULT_SPEECH_MODEL_ID)!;
 
   let silenceRetryAt = 0;
   const acquireSilenceModel = Effect.fn("SpeechService.acquireSilenceModel")(function* (
@@ -216,7 +218,7 @@ const make = Effect.gen(function* () {
 
   // Publish the reservation before forking: a cached transfer can finish before forkIn returns.
   const downloadFiber = Effect.fn("SpeechService.downloadFiber")(function* (modelId: string) {
-    const definition = getSpeechModel(modelId);
+    const definition = getModel(modelId);
     if (!definition) return yield* new SpeechModelNotFoundError({ modelId });
     if (closing || activeOperation || (downloading && downloading.modelId !== modelId))
       return yield* new SpeechBusyError({ operation: "model download" });
@@ -407,7 +409,7 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<SpeechModels> {
     const selected = selectedModel(settings);
     const models = yield* Effect.forEach(
-      SPEECH_MODELS,
+      speechModels,
       (definition) =>
         Effect.all([store.isReady(definition), store.linkedFrom(definition)]).pipe(
           Effect.map(([ready, linkedFrom]): EnvironmentSpeechModel => {
@@ -827,7 +829,7 @@ const make = Effect.gen(function* () {
       exclusive(
         "model selection",
         Effect.gen(function* () {
-          const definition = getSpeechModel(modelId);
+          const definition = getModel(modelId);
           if (!definition || !(yield* store.isReady(definition)))
             return yield* new SpeechModelNotFoundError({ modelId });
           yield* attempt("model selection", () => disposeModel());
@@ -847,7 +849,7 @@ const make = Effect.gen(function* () {
         "model removal",
         Effect.gen(function* () {
           const settings = yield* readSettings("model removal");
-          const definition = getSpeechModel(modelId);
+          const definition = getModel(modelId);
           if (!definition) return yield* new SpeechModelNotFoundError({ modelId });
           yield* attempt("model removal", async () => {
             await loading?.catch(() => undefined);
@@ -858,7 +860,7 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError((cause) => speechError("model removal", cause)));
           if (selectedModel(settings).id !== modelId) return;
           const candidates = yield* Effect.forEach(
-            SPEECH_MODELS.filter((candidate) => candidate.id !== modelId),
+            speechModels.filter((candidate) => candidate.id !== modelId),
             (candidate) =>
               store.isReady(candidate).pipe(Effect.map((ready) => ({ candidate, ready }))),
             { concurrency: "unbounded" },
@@ -874,7 +876,7 @@ const make = Effect.gen(function* () {
       const linked = yield* exclusive(
         "model linking",
         store
-          .link(SPEECH_MODELS, source)
+          .link(speechModels, source)
           .pipe(Effect.mapError((cause) => speechError("model linking", cause))),
       );
       const first = linked[0];

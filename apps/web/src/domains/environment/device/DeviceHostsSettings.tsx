@@ -3,9 +3,9 @@ import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@exodus/c
 import type { ServerSettings } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
-  DeviceHostConfig,
   DeviceHostId,
   DeviceServiceState,
+  SshDeviceHostConfig,
 } from "@exodus/contracts/workspace";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
@@ -25,33 +25,21 @@ import { Button } from "~/ui/primitives/button";
 import { Switch } from "~/ui/primitives/switch";
 import { DeviceHostEditor } from "./DeviceHostEditor";
 
-type Editor = { readonly kind: DeviceHostConfig["kind"]; readonly host: DeviceHostConfig | null };
+type Editor = { readonly host: SshDeviceHostConfig | null };
 const quiet = { reportFailure: false };
 
-function updateHosts<A extends DeviceHostConfig>(
-  hosts: readonly A[],
+function updateHosts(
+  hosts: readonly SshDeviceHostConfig[],
   id: DeviceHostId,
-  replacement?: A,
+  replacement?: SshDeviceHostConfig,
 ) {
   const found = hosts.some((host) => host.id === id);
   if (replacement && !found) return [...hosts, replacement];
   return hosts.flatMap((host) => (host.id !== id ? [host] : replacement ? [replacement] : []));
 }
 
-function hostSettingsPatch(settings: ServerSettings, host: DeviceHostConfig, remove: boolean) {
-  return host.kind === "ssh"
-    ? { deviceHosts: updateHosts(settings.deviceHosts, host.id, remove ? undefined : host) }
-    : host.kind === "eas"
-      ? {
-          easDeviceHosts: updateHosts(settings.easDeviceHosts, host.id, remove ? undefined : host),
-        }
-      : {
-          simlockDeviceHosts: updateHosts(
-            settings.simlockDeviceHosts,
-            host.id,
-            remove ? undefined : host,
-          ),
-        };
+function hostSettingsPatch(settings: ServerSettings, host: SshDeviceHostConfig, remove: boolean) {
+  return { deviceHosts: updateHosts(settings.deviceHosts, host.id, remove ? undefined : host) };
 }
 
 function DeviceSupportControls({
@@ -155,18 +143,16 @@ function DeviceSupportControls({
 
 function ConfiguredDeviceHosts({
   hosts,
-  state,
   canWrite,
   canEdit,
   setEditor,
   onRemove,
 }: {
-  readonly hosts: readonly DeviceHostConfig[];
-  readonly state: DeviceServiceState | null;
+  readonly hosts: readonly SshDeviceHostConfig[];
   readonly canWrite: boolean;
   readonly canEdit: boolean;
   readonly setEditor: (editor: Editor) => void;
-  readonly onRemove: (host: DeviceHostConfig) => void;
+  readonly onRemove: (host: SshDeviceHostConfig) => void;
 }) {
   return (
     <>
@@ -183,7 +169,7 @@ function ConfiguredDeviceHosts({
                     size="xs"
                     variant="secondary"
                     disabled={!canEdit}
-                    onClick={() => setEditor({ kind: host.kind, host })}
+                    onClick={() => setEditor({ host })}
                   >
                     <T>Edit</T>
                   </Button>
@@ -207,30 +193,10 @@ function ConfiguredDeviceHosts({
             size="sm"
             variant="secondary"
             disabled={!canEdit}
-            onClick={() => setEditor({ kind: "ssh", host: null })}
+            onClick={() => setEditor({ host: null })}
           >
             <T>Add SSH host</T>
           </Button>
-          {state?.supportsEasHosts && (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!canEdit}
-              onClick={() => setEditor({ kind: "eas", host: null })}
-            >
-              <T>Add Expo host</T>
-            </Button>
-          )}
-          {state?.supportsSimlockHosts && (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!canEdit}
-              onClick={() => setEditor({ kind: "simlock", host: null })}
-            >
-              <T>Add Simlock host</T>
-            </Button>
-          )}
         </div>
       )}
     </>
@@ -246,14 +212,12 @@ function useDeviceHostSettings(environmentId: EnvironmentId) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [editor, setEditor] = useState<Editor | null>(null);
   const list = useAtomCommand(deviceEnvironment.list, quiet);
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, quiet);
   const operation = useDeviceOperation();
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, quiet);
   const disabled = !connected || operation.pending;
   const canEdit = !disabled && canWrite && settings !== null;
-  const hosts = settings
-    ? [...settings.deviceHosts, ...settings.easDeviceHosts, ...settings.simlockDeviceHosts]
-    : [];
-  const patchHost = async (host: DeviceHostConfig, remove = false) => {
+  const hosts = settings ? settings.deviceHosts : [];
+  const patchHost = async (host: SshDeviceHostConfig, remove = false) => {
     if (!settings || !canEdit) return;
     await operation.run(
       async () => {
@@ -290,7 +254,6 @@ function useDeviceHostSettings(environmentId: EnvironmentId) {
     editor,
     setEditor,
     list,
-    updateSettings,
     operation,
     disabled,
     canEdit,
@@ -321,14 +284,12 @@ export default function DeviceHostsSettings({
     editor,
     setEditor,
     list,
-    updateSettings,
     operation,
     disabled,
     canEdit,
     hosts,
     patchHost,
   } = useDeviceHostSettings(environmentId);
-  const simlockSwitch = useId();
   return (
     <div className="space-y-3">
       <DeviceStateNotice
@@ -374,41 +335,16 @@ export default function DeviceHostsSettings({
       {settings && (
         <ConfiguredDeviceHosts
           hosts={hosts}
-          state={state}
           canWrite={canWrite}
           canEdit={canEdit}
           setEditor={setEditor}
           onRemove={(host) => void patchHost(host, true)}
         />
       )}
-      {settings && state?.supportsSimlockHosts && (
-        <InsetGroup>
-          <FormRow
-            label={<T>Enable Simlock hosts</T>}
-            htmlFor={simlockSwitch}
-            control={
-              <Switch
-                id={simlockSwitch}
-                checked={settings.simlockDeviceHostsEnabled}
-                disabled={!canEdit}
-                onCheckedChange={(enabled) =>
-                  void operation.run(() =>
-                    updateSettings({
-                      environmentId,
-                      input: { patch: { simlockDeviceHostsEnabled: enabled } },
-                    }),
-                  )
-                }
-              />
-            }
-          />
-        </InsetGroup>
-      )}
       {editor && (
         <DeviceHostEditor
-          key={`${editor.kind}:${editor.host?.id ?? ""}`}
+          key={editor.host?.id ?? ""}
           environmentId={environmentId}
-          kind={editor.kind}
           saved={editor.host}
           disabled={!canEdit}
           onSave={patchHost}

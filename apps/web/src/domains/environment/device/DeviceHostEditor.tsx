@@ -1,10 +1,5 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import {
-  EasDeviceHostConfig,
-  SimlockDeviceHostConfig,
-  SshDeviceHostConfig,
-  type DeviceHostConfig,
-} from "@exodus/contracts/workspace";
+import { SshDeviceHostConfig } from "@exodus/contracts/workspace";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
@@ -16,11 +11,8 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 
-type HostKind = DeviceHostConfig["kind"];
 const quiet = { reportFailure: false };
 const decodeSshHost = Schema.decodeSync(SshDeviceHostConfig);
-const decodeEasHost = Schema.decodeSync(EasDeviceHostConfig);
-const decodeSimlockHost = Schema.decodeSync(SimlockDeviceHostConfig);
 
 function Field({ label, ...input }: ComponentProps<typeof Input> & { readonly label: string }) {
   return (
@@ -31,60 +23,30 @@ function Field({ label, ...input }: ComponentProps<typeof Input> & { readonly la
   );
 }
 
-function hostDraft(
-  kind: HostKind,
-  values: FormData,
-  original: DeviceHostConfig | null,
-): DeviceHostConfig {
+function sshHostDraft(values: FormData, original: SshDeviceHostConfig | null): SshDeviceHostConfig {
   const text = (name: string) => String(values.get(name) ?? "").trim();
   const id = original?.id ?? text("id");
   const label = text("label");
-  if (kind === "ssh") {
-    return decodeSshHost({
-      kind,
-      id,
-      label,
-      target: text("target"),
-      identityFile: text("identityFile") || undefined,
-      port: text("port") ? Number(text("port")) : undefined,
-    });
-  }
-  if (kind === "eas") {
-    return decodeEasHost({
-      ...(original?.kind === "eas" ? original : {}),
-      kind,
-      id,
-      label,
-      appId: text("appId") || undefined,
-      accessToken: text("credential") || (original?.kind === "eas" ? original.accessToken : ""),
-    });
-  }
-  return decodeSimlockHost({
-    ...(original?.kind === "simlock" ? original : {}),
-    kind,
+  return decodeSshHost({
+    kind: "ssh",
     id,
     label,
-    gatewayUrl: text("gatewayUrl"),
-    agentToken: text("credential") || (original?.kind === "simlock" ? original.agentToken : ""),
+    target: text("target"),
+    identityFile: text("identityFile") || undefined,
+    port: text("port") ? Number(text("port")) : undefined,
   });
 }
 
-function HostFields({
-  kind,
-  saved,
-}: {
-  readonly kind: HostKind;
-  readonly saved: DeviceHostConfig | null;
-}) {
+function SshHostFields({ saved }: { readonly saved: SshDeviceHostConfig | null }) {
   const gt = useGT();
-  return kind === "ssh" ? (
+  return (
     <>
       <Field
         label={gt("SSH target")}
         name="target"
         required
         placeholder="user@hostname"
-        defaultValue={saved?.kind === "ssh" ? saved.target : ""}
+        defaultValue={saved?.target ?? ""}
       />
       <Field
         label={gt("SSH port")}
@@ -92,132 +54,48 @@ function HostFields({
         type="number"
         min={1}
         max={65535}
-        defaultValue={saved?.kind === "ssh" ? saved.port : undefined}
+        defaultValue={saved?.port}
       />
       <Field
         label={gt("Identity file on the environment host")}
         name="identityFile"
-        defaultValue={saved?.kind === "ssh" ? saved.identityFile : ""}
+        defaultValue={saved?.identityFile ?? ""}
       />
-    </>
-  ) : (
-    <>
-      {kind === "eas" ? (
-        <Field
-          label={gt("Expo project ID")}
-          name="appId"
-          defaultValue={saved?.kind === "eas" ? saved.appId : ""}
-        />
-      ) : (
-        <Field
-          label={gt("Simlock gateway origin")}
-          name="gatewayUrl"
-          type="url"
-          required
-          defaultValue={saved?.kind === "simlock" ? saved.gatewayUrl : ""}
-        />
-      )}
-      <Field
-        label={kind === "eas" ? gt("Expo access token") : gt("Simlock agent token")}
-        name="credential"
-        type="password"
-        autoComplete="new-password"
-      />
-      <p className="text-sm text-muted-foreground">
-        <T>Leave the token empty to keep the saved credential or use the host credential.</T>
-      </p>
     </>
   );
 }
 
-function useDeviceHostTest(environmentId: EnvironmentId, saved: DeviceHostConfig | null) {
-  const gt = useGT();
+function useDeviceHostTest(environmentId: EnvironmentId) {
   const operation = useDeviceOperation();
-
   const testHost = useAtomCommand(deviceEnvironment.testHost, quiet);
-  const easAccount = useAtomCommand(deviceEnvironment.easAccount, quiet);
-  const simlockIdentity = useAtomCommand(deviceEnvironment.simlockIdentity, quiet);
-
   const [checked, setChecked] = useState<React.ReactNode>(null);
-  function test(draft: DeviceHostConfig, token: string) {
-    const present = <A, E>(
-      result: AsyncResult.AsyncResult<A, E>,
-      render: (value: A) => React.ReactNode,
-    ) => {
-      if (AsyncResult.isSuccess(result)) setChecked(render(result.value));
-      return result;
-    };
 
+  function test(draft: SshDeviceHostConfig) {
     void operation.run<unknown, unknown>(async () => {
-      if (draft.kind === "ssh") {
-        return present(await testHost({ environmentId, input: draft }), (host) => (
-          <DeviceHostReadiness host={host} />
-        ));
-      }
-      if (draft.kind === "eas") {
-        return present(
-          await easAccount({
-            environmentId,
-            input: token ? { accessToken: token } : saved ? { hostId: saved.id } : {},
-          }),
-          (account) => (
-            <div role="status">
-              <p>{gt("Signed in as {name}", { name: account.signedInAs })}</p>
-              <ul>
-                {account.apps.map((app) => (
-                  <li key={app.id}>
-                    {app.fullName} · {app.id}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ),
-        );
-      }
-      return present(
-        await simlockIdentity({
-          environmentId,
-          input: {
-            gatewayUrl: draft.gatewayUrl,
-            ...(token
-              ? { agentToken: token }
-              : saved?.kind === "simlock" &&
-                  new URL(saved.gatewayUrl).origin === new URL(draft.gatewayUrl).origin
-                ? { hostId: saved.id }
-                : {}),
-          },
-        }),
-        (identity) => (
-          <p role="status">
-            {gt("Signed in as {name} on {gateway}", {
-              name: identity.signedInAs,
-              gateway: identity.gatewayUrl,
-            })}
-          </p>
-        ),
-      );
+      const result = await testHost({ environmentId, input: draft });
+      if (AsyncResult.isSuccess(result)) setChecked(<DeviceHostReadiness host={result.value} />);
+      return result;
     });
   }
+
   return { ...operation, test, checked, clear: () => setChecked(null) };
 }
 
 export function DeviceHostEditor({
   environmentId,
-  kind,
   saved,
   disabled,
   onSave,
   onCancel,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly kind: HostKind;
-  readonly saved: DeviceHostConfig | null;
+  readonly saved: SshDeviceHostConfig | null;
   readonly disabled: boolean;
-  readonly onSave: (host: DeviceHostConfig) => Promise<void>;
+  readonly onSave: (host: SshDeviceHostConfig) => Promise<void>;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
-  const test = useDeviceHostTest(environmentId, saved);
+  const test = useDeviceHostTest(environmentId);
   const [invalid, setInvalid] = useState(false);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -226,16 +104,15 @@ export function DeviceHostEditor({
     test.clear();
     setInvalid(false);
     const values = new FormData(event.currentTarget);
-    const token = String(values.get("credential") ?? "").trim();
     const testing = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "test";
-    let draft: DeviceHostConfig;
+    let draft: SshDeviceHostConfig;
     try {
-      draft = hostDraft(kind, values, saved);
+      draft = sshHostDraft(values, saved);
     } catch {
       setInvalid(true);
       return;
     }
-    if (testing) test.test(draft, token);
+    if (testing) test.test(draft);
     else void onSave(draft);
   };
 
@@ -253,16 +130,10 @@ export function DeviceHostEditor({
           <Field label={gt("Host ID")} name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_\\-]*" />
         )}
         <Field label={gt("Host name")} name="label" required defaultValue={saved?.label} />
-        <HostFields kind={kind} saved={saved} />
+        <SshHostFields saved={saved} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" value="test" size="sm" variant="secondary">
-            {kind === "ssh" ? (
-              <T>Test SSH host</T>
-            ) : kind === "eas" ? (
-              <T>Check Expo account</T>
-            ) : (
-              <T>Check Simlock identity</T>
-            )}
+            <T>Test SSH host</T>
           </Button>
           <Button type="submit" size="sm">
             <T>Save host</T>

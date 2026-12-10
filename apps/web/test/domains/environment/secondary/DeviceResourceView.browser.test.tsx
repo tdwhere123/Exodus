@@ -19,8 +19,6 @@ const controls = vi.hoisted(() => ({
   confirm: vi.fn(),
   configure: vi.fn(),
   testHost: vi.fn(),
-  easAccount: vi.fn(),
-  simlockIdentity: vi.fn(),
   list: vi.fn(),
   open: vi.fn(),
   close: vi.fn(),
@@ -173,8 +171,8 @@ const inventory = {
   sessions: [],
   onboardingCompleted: true,
   agentAccessEnabled: false,
-  supportsEasHosts: true,
-  supportsSimlockHosts: true,
+  supportsEasHosts: false,
+  supportsSimlockHosts: false,
   hubBasePath: "/api/device-hub",
   revision: 1,
 } satisfies DeviceServiceState;
@@ -373,19 +371,9 @@ it("surfaces denied commands, drops input on operate revocation, and stops media
   expect(controls.client.stop).toHaveBeenCalledTimes(2);
 });
 
-it("configures device support, tests and saves SSH hosts, and reports cloud credential results", async () => {
+it("configures device support and tests and saves SSH hosts", async () => {
   resetDeviceFixture();
   controls.testHost.mockResolvedValue(AsyncResult.success({ ...host, kind: "ssh" }));
-  controls.easAccount.mockResolvedValue(
-    AsyncResult.fail(new Error("No Expo credential is configured")),
-  );
-  controls.simlockIdentity.mockResolvedValue(
-    AsyncResult.success({
-      signedInAs: "test-agent",
-      gatewayUrl: "https://simlock.invalid",
-      tokenSource: "env",
-    }),
-  );
   await using screen = await render(
     <DeviceHostsSettings
       environmentId={environmentId}
@@ -417,23 +405,6 @@ it("configures device support, tests and saves SSH hosts, and reports cloud cred
       },
     },
   });
-  await screen.getByRole("button", { name: "Add Expo host" }).click();
-  await screen.getByLabelText("Host ID").fill("expo");
-  await screen.getByLabelText("Host name").fill("Expo");
-  await screen.getByRole("button", { name: "Check Expo account" }).click();
-  await expect
-    .element(screen.getByRole("alert"))
-    .toHaveTextContent("No Expo credential is configured");
-  await screen.getByRole("button", { name: "Add Simlock host" }).click();
-  await screen.getByLabelText("Host ID").fill("simlock");
-  await screen.getByLabelText("Host name").fill("Simlock");
-  await screen.getByLabelText("Simlock gateway origin").fill("https://simlock.invalid");
-  await screen.getByRole("button", { name: "Check Simlock identity" }).click();
-  expect(controls.simlockIdentity).toHaveBeenCalledWith({
-    environmentId,
-    input: { gatewayUrl: "https://simlock.invalid" },
-  });
-  await expect.element(screen.getByText(/Signed in as test-agent/)).toBeVisible();
 });
 
 it("keeps a listed device unavailable when the host reports missing platform tools", async () => {
