@@ -3,10 +3,12 @@
  * `AgentRuntimeSession` bridge.
  */
 import type {
+  OrchestrationV2ExecutionNode,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
   OrchestrationV2ProviderTurn,
   OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import type {
   MessageId,
@@ -60,6 +62,8 @@ export interface TrackedRequest {
   readonly kind: OrchestrationV2RuntimeRequest["kind"];
   readonly ordinal: number;
   readonly createdAt: DateTime.Utc;
+  readonly node: OrchestrationV2ExecutionNode;
+  readonly turnItem?: OrchestrationV2TurnItem | undefined;
 }
 
 export interface BridgeTurnContext {
@@ -75,12 +79,14 @@ export interface BridgeTurnContext {
   readonly contentItems: Map<number, TrackedContent>;
   readonly requests: Map<string, TrackedRequest>;
   nextItemOrdinal: number;
+  abortRequested?: boolean | undefined;
   compactionItem?:
     | {
         readonly itemId: TurnItemId;
         readonly nodeId: NodeId;
         readonly ordinal: number;
         readonly startedAt: DateTime.Utc;
+        turnItem?: Extract<OrchestrationV2TurnItem, { readonly type: "compaction" }> | undefined;
       }
     | undefined;
 }
@@ -90,6 +96,8 @@ export interface BridgeMutableState {
   readonly fallbackSessionId: ProviderSessionId;
   activeThread: OrchestrationV2ProviderThread | null;
   activeTurn: BridgeTurnContext | null;
+  stopRequested: boolean;
+  readonly endEvents?: (() => Effect.Effect<void>) | undefined;
   sessionEntity: OrchestrationV2ProviderSession;
   readonly sessionEntityRef: Ref.Ref<OrchestrationV2ProviderSession>;
   readonly pendingRequests: Map<string, TrackedRequest>;

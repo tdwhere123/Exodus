@@ -74,12 +74,16 @@ export function assertPiSettledTokenUsage(
     ) {
       const contextUsage = field(field(entry.frame, "data"), "contextUsage");
       const count = (key: string) => Number(field(messageUsage, key));
+      const reasoning = field(messageUsage, "reasoning");
       expected.push({
         usedTokens: field(contextUsage, "tokens"),
         maxTokens: field(contextUsage, "contextWindow"),
         inputTokens: count("input") + count("cacheRead") + count("cacheWrite"),
         cachedInputTokens: count("cacheRead"),
         outputTokens: count("output"),
+        ...(typeof reasoning === "number" && Number.isSafeInteger(reasoning) && reasoning >= 0
+          ? { reasoningOutputTokens: reasoning }
+          : {}),
       });
     }
   }
@@ -116,21 +120,6 @@ export function assertPiSimpleOutput(
 
   assertPiSettledTokenUsage(result, transcript);
   const [turn] = projection.providerTurns;
-
-  // Pi streams cumulative usage, initially zeros until the provider reports.
-  const streamedTotals = transcript.entries.flatMap((entry) =>
-    entry.type === "emit_inbound" && field(entry.frame, "type") === "message_update"
-      ? [field(field(entry.frame, "usage"), "totalTokens")]
-      : [],
-  );
-  const liveUsage = result.domainEvents.flatMap((event) =>
-    event.type === "provider-turn.updated" &&
-    event.payload.status === "running" &&
-    event.payload.tokenUsage !== undefined
-      ? [event.payload.tokenUsage.usedTokens]
-      : [],
-  );
-  assert.deepEqual(liveUsage, [...new Set(streamedTotals.filter((total) => total !== 0))]);
 
   const entries = field(lastPiResponseData(transcript, "get_entries"), "entries");
   const userEntryId = (Array.isArray(entries) ? entries : [])

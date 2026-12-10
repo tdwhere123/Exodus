@@ -46,15 +46,7 @@ export class ProviderAdapterRegistryLookupError extends Schema.TaggedError<Provi
   }
 }
 
-export class ProviderAdapterRegistryMetadataError extends Schema.TaggedError<ProviderAdapterRegistryMetadataError>()(
-  "ProviderAdapterRegistryMetadataError",
-  { instanceId: ProviderInstanceId, cause: Schema.Defect() },
-) {}
-
-export const ProviderAdapterRegistryV2Error = Schema.Union([
-  ProviderAdapterRegistryLookupError,
-  ProviderAdapterRegistryMetadataError,
-]);
+export const ProviderAdapterRegistryV2Error = Schema.Union([ProviderAdapterRegistryLookupError]);
 export type ProviderAdapterRegistryV2Error = typeof ProviderAdapterRegistryV2Error.Type;
 
 export interface ProviderRuntimeEntry {

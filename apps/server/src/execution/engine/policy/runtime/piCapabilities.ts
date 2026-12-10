@@ -7,8 +7,6 @@ import { modelSelectionsEqual } from "@exodus/shared/model";
 export interface ProviderSelectionTransitionInput {
   readonly current: ModelSelection;
   readonly target: ModelSelection;
-  readonly currentCapabilities?: OrchestrationV2ProviderCapabilities | undefined;
-  readonly targetCapabilities?: OrchestrationV2ProviderCapabilities | undefined;
   readonly sessionCapabilities: OrchestrationV2ProviderCapabilities;
 }
 

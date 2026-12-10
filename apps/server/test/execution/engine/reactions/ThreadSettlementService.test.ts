@@ -1865,11 +1865,8 @@ describe("ThreadSettlementServiceV2 worker", () => {
         yield* startHarness(reactor, fixture.activation, fixture.snapshotReads);
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 1);
 
-        for (let minute = 0; minute < 4; minute++) {
-          yield* TestClock.adjust("1 minute");
-          yield* Queue.take(fixture.snapshotReads);
-          yield* reactor.drain;
-        }
+        yield* TestClock.adjust("4 minutes");
+        yield* reactor.drain;
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 1);
 
         yield* TestClock.adjust("1 minute");
@@ -1942,7 +1939,32 @@ describe("ThreadSettlementServiceV2 worker", () => {
           yield* reactor.drain;
 
           yield* Ref.set(fixture.snapshots, makeSnapshot([thread]));
-          yield* TestClock.adjust("1 minute");
+          yield* fixture.publishEvent({
+            type: "run.updated",
+            id: EventId.make("event:busy-branch:done"),
+            threadId: thread.id,
+            occurredAt: DateTime.makeUnsafe(NOW),
+            payload: {
+              id: RunId.make("run:busy-branch"),
+              threadId: thread.id,
+              ordinal: 1,
+              providerInstanceId: ProviderInstanceId.make("pi"),
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("pi"),
+                model: "claude-sonnet-4-5",
+              },
+              providerThreadId: null,
+              userMessageId: MessageId.make("msg:busy-branch"),
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "completed",
+              requestedAt: DateTime.makeUnsafe(NOW),
+              startedAt: DateTime.makeUnsafe(NOW),
+              completedAt: DateTime.makeUnsafe(NOW),
+              checkpointId: null,
+              contextHandoffId: null,
+            },
+          });
           yield* Queue.take(fixture.snapshotReads);
           yield* reactor.drain;
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
@@ -1969,11 +1991,8 @@ describe("ThreadSettlementServiceV2 worker", () => {
       yield* Effect.gen(function* () {
         const reactor = yield* ThreadSettlementService.ThreadSettlementServiceV2;
         yield* startHarness(reactor, fixture.activation, fixture.snapshotReads);
-        for (let minute = 1; minute <= 29; minute += 1) {
-          yield* TestClock.adjust("1 minute");
-          yield* Queue.take(fixture.snapshotReads);
-          yield* reactor.drain;
-        }
+        yield* TestClock.adjust("29 minutes");
+        yield* reactor.drain;
         assert.deepStrictEqual(yield* branches, ["old-feature", "recent-feature"]);
 
         yield* TestClock.adjust("1 minute");
@@ -2022,13 +2041,15 @@ describe("ThreadSettlementServiceV2 worker", () => {
       yield* Effect.gen(function* () {
         const reactor = yield* ThreadSettlementService.ThreadSettlementServiceV2;
         yield* startHarness(reactor, fixture.activation, fixture.snapshotReads);
-        // The most recently active first, then the rest in turn, each once.
+        // The most recently active first, then the rest in turn, each once (4 + 4 + 2 = 10 over 2m).
         assert.deepStrictEqual(yield* branches, ["idle-0", "idle-1", "idle-2", "idle-3"]);
-        for (let minute = 1; minute <= 5; minute += 1) {
+        for (let minute = 1; minute <= 2; minute += 1) {
           yield* TestClock.adjust("1 minute");
           yield* Queue.take(fixture.snapshotReads);
           yield* reactor.drain;
         }
+        yield* TestClock.adjust("3 minutes");
+        yield* reactor.drain;
         assert.deepStrictEqual(
           yield* branches,
           threads.map((thread) => thread.branch),

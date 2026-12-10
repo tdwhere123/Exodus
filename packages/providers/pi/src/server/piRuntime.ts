@@ -111,9 +111,6 @@ const initializePiSessionState = Effect.fn("PiRuntimeDriver.initSelection")(func
         piSessionErr("openSession", "Failed to initialize Pi state", cause),
       ),
     );
-  const baselineEntries = yield* connection
-    .request({ type: "get_entries" }, PI_REQUEST_TIMEOUT_MS)
-    .pipe(Effect.orElseSucceed(() => undefined));
   const selectionState = createPiSelectionState();
   yield* captureSelectionBaseline(
     (rec) => connection.request(rec, PI_REQUEST_TIMEOUT_MS),
@@ -126,6 +123,9 @@ const initializePiSessionState = Effect.fn("PiRuntimeDriver.initSelection")(func
         : piSessionErr("openSession", "Failed to query Pi models", cause),
     ),
   );
+  const baselineEntries = yield* connection
+    .request({ type: "get_entries" }, PI_REQUEST_TIMEOUT_MS)
+    .pipe(Effect.orElseSucceed(() => undefined));
   let initialActiveModel = modelSelection.model;
   if (modelSelection.model !== "default" || modelSelection.options !== undefined) {
     yield* applySelection(

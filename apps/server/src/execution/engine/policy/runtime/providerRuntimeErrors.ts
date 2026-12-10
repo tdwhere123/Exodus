@@ -33,19 +33,6 @@ export class ProviderAdapterCapabilitiesError extends Schema.TaggedError<Provide
   }
 }
 
-export class ProviderAdapterCloseSessionError extends Schema.TaggedError<ProviderAdapterCloseSessionError>()(
-  "ProviderAdapterCloseSessionError",
-  {
-    driver: ProviderDriverKind,
-    providerSessionId: ProviderSessionId,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Failed to close ${this.driver} provider session ${this.providerSessionId}.`;
-  }
-}
-
 export class ProviderAdapterResumeThreadError extends Schema.TaggedError<ProviderAdapterResumeThreadError>()(
   "ProviderAdapterResumeThreadError",
   {
@@ -168,18 +155,6 @@ export class ProviderAdapterTurnStartError extends Schema.TaggedError<ProviderAd
   }
 }
 
-export class ProviderAdapterSteerRunUnsupportedError extends Schema.TaggedError<ProviderAdapterSteerRunUnsupportedError>()(
-  "ProviderAdapterSteerRunUnsupportedError",
-  {
-    driver: ProviderDriverKind,
-    providerThreadId: ProviderThreadId,
-  },
-) {
-  override get message(): string {
-    return `${this.driver} provider thread ${this.providerThreadId} does not support active-run steering.`;
-  }
-}
-
 export class ProviderAdapterSteerDeclinedError extends Schema.TaggedError<ProviderAdapterSteerDeclinedError>()(
   "ProviderAdapterSteerDeclinedError",
   {
@@ -277,19 +252,9 @@ export class ProviderAdapterProtocolError extends Schema.TaggedError<ProviderAda
   }
 }
 
-export class ProviderAdapterSessionStoppedError extends Schema.TaggedError<ProviderAdapterSessionStoppedError>()(
-  "ProviderAdapterSessionStoppedError",
-  { driver: ProviderDriverKind },
-) {
-  override get message(): string {
-    return `No running ${this.driver} session owns this thread.`;
-  }
-}
-
 export const ProviderAdapterV2Error = Schema.Union([
   ProviderAdapterCapabilitiesError,
   ProviderAdapterOpenSessionError,
-  ProviderAdapterCloseSessionError,
   ProviderAdapterResumeThreadError,
   ProviderAdapterThreadInUseError,
   ProviderAdapterEnsureThreadError,
@@ -298,7 +263,6 @@ export const ProviderAdapterV2Error = Schema.Union([
   ProviderAdapterForkThreadError,
   ProviderAdapterTurnStartError,
   ProviderResumeUnsupportedError,
-  ProviderAdapterSteerRunUnsupportedError,
   ProviderAdapterSteerRunError,
   ProviderAdapterSteerDeclinedError,
   ProviderAdapterInterruptError,
@@ -306,7 +270,6 @@ export const ProviderAdapterV2Error = Schema.Union([
   ProviderAdapterRuntimeRequestResponseError,
   ProviderAdapterEventStreamError,
   ProviderAdapterProtocolError,
-  ProviderAdapterSessionStoppedError,
 ]);
 export type ProviderAdapterV2Error = typeof ProviderAdapterV2Error.Type;
 

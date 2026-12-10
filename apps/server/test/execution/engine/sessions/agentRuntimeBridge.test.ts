@@ -155,7 +155,6 @@ describe("AgentRuntimeBridge", () => {
               },
             });
             assert.isTrue(runtime.backgroundTasksEndWithProcess);
-            assert.isTrue(runtime.canResumeAfterRestart);
 
             const adapted: Array<ProviderAdapterV2Event> = [];
             const sawPreReq = yield* Deferred.make<void>();

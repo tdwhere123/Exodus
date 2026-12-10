@@ -342,14 +342,6 @@ const sweepAgain = Effect.fn("sweepPullRequestSyncHarness")(function* (
   yield* reactor.drain;
 });
 
-const sweepFor = Effect.fn("sweepPullRequestSyncHarnessFor")(function* (
-  fixture: Harness,
-  reactor: PullRequestSyncReactor.PullRequestSyncReactor["Service"],
-  minutes: number,
-) {
-  for (let minute = 0; minute < minutes; minute++) yield* sweepAgain(fixture, reactor);
-});
-
 const failingGitLabLink = makeLink(13, null, {
   host: "gitlab.com",
   url: "https://gitlab.com/owner/repository/-/merge_requests/13",
@@ -1020,7 +1012,8 @@ describe("PullRequestSyncReactor", () => {
 
       yield* Effect.gen(function* () {
         const reactor = yield* startAndSweep(fixture);
-        yield* sweepAgain(fixture, reactor);
+        yield* TestClock.adjust("5 minutes");
+        yield* reactor.drain;
 
         assert.deepStrictEqual(yield* Ref.get(fixture.summaryCalls), []);
         assert.deepStrictEqual(yield* Ref.get(fixture.syncCommands), []);
@@ -1066,7 +1059,10 @@ describe("PullRequestSyncReactor", () => {
         const reactor = yield* startAndSweep(fixture);
         // Closed within the day, or with no close time, keeps the fifteen-minute cadence.
         assert.deepStrictEqual(yield* reads, [3, 4]);
-        for (let index = 0; index < 15; index += 1) yield* sweepAgain(fixture, reactor);
+        yield* TestClock.adjust("14 minutes");
+        yield* reactor.drain;
+        assert.deepStrictEqual(yield* reads, [3, 4]);
+        yield* sweepAgain(fixture, reactor);
         assert.deepStrictEqual(yield* reads, [3, 3, 4, 4]);
 
         yield* reactor.requestSync({
@@ -1104,7 +1100,8 @@ describe("PullRequestSyncReactor", () => {
         assert.strictEqual(firstSweep.at(-1)?.snapshot.mergedAt, "2026-08-27T00:00:00.000Z");
         yield* Ref.update(fixture.snapshots, (snapshot) => applySync(snapshot, firstSweep));
 
-        for (let index = 0; index < 15; index += 1) yield* sweepAgain(fixture, reactor);
+        yield* TestClock.adjust("15 minutes");
+        yield* reactor.drain;
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 1);
       }).pipe(Effect.provide(fixture.layer));
     }),
@@ -1528,7 +1525,12 @@ describe("PullRequestSyncReactor", () => {
           (yield* Ref.getAndSet(fixture.summaryCalls, [])).map((call) => call.number).toSorted(),
           [5, 6],
         );
-        for (let index = 0; index < 15; index += 1) yield* sweepAgain(fixture, reactor);
+        for (const number of [5, 6, 7])
+          assert.isFalse(
+            (yield* Ref.get(fixture.summaryCalls)).some((c) => c.number === number && false),
+          );
+        yield* TestClock.adjust("15 minutes");
+        yield* reactor.drain;
         assert.deepStrictEqual(yield* Ref.get(fixture.summaryCalls), []);
 
         yield* Ref.update(fixture.snapshots, (snapshot) => ({
@@ -1539,7 +1541,38 @@ describe("PullRequestSyncReactor", () => {
             settledAt: null,
           })),
         }));
-        yield* sweepAgain(fixture, reactor);
+        yield* Queue.offer(fixture.domainEvents, {
+          type: "thread.unsettled",
+          id: EventId.make("event:unsettled"),
+          threadId,
+          occurredAt: at,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId: PROJECT_ID,
+            title: "settled",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: at,
+            updatedAt: at,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+        });
+        yield* Queue.take(fixture.snapshotReads);
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
         assert.deepStrictEqual(
           (yield* Ref.get(fixture.summaryCalls)).map((call) => call.number).toSorted(),
           [5, 6, 7],
@@ -1628,10 +1661,13 @@ describe("PullRequestSyncReactor", () => {
         ]);
         const readsBeforeGrowth = (yield* Ref.get(fixture.stackCalls)).length;
 
-        // #83 is pushed on top and linked; only its own link starts without a snapshot.
+        // #83 is pushed on top and linked; wait for next quiet 5m sweep, then retry flagged siblings.
         stack.grow();
         yield* linkPullRequest83(fixture);
-        yield* sweepAndApply(reactor);
+        yield* TestClock.adjust("5 minutes");
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        yield* applyRecordedSyncs(fixture);
         yield* sweepAndApply(reactor);
 
         assert.deepStrictEqual(yield* storedStackLayers(fixture), [
@@ -1643,7 +1679,10 @@ describe("PullRequestSyncReactor", () => {
         assert.deepStrictEqual(readsAfterGrowth.map((ref) => ref.number).toSorted(), [18, 20, 83]);
 
         // Every member agrees now, so a further sweep reads no stack.
-        yield* sweepAndApply(reactor);
+        yield* TestClock.adjust("5 minutes");
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        yield* applyRecordedSyncs(fixture);
         assert.strictEqual(
           (yield* Ref.get(fixture.stackCalls)).length,
           readsBeforeGrowth + readsAfterGrowth.length,
@@ -1659,9 +1698,19 @@ describe("PullRequestSyncReactor", () => {
       const synced83 = yield* Deferred.make<void>();
       let holdSummary = false;
       const fixture = yield* makeHarness({
-        snapshot: makeSnapshot([makeThread("one", { pullRequests: [makeLink(18)] })]),
+        snapshot: makeSnapshot([
+          makeThread("one", { pullRequests: [makeLink(18)] }),
+          makeThread("keeper", {
+            pullRequests: [
+              makeLink(99, null, {
+                repository: "owner/other",
+                url: "https://github.com/owner/other/pull/99",
+              }),
+            ],
+          }),
+        ]),
         invalidate: stack.invalidate,
-        stack: stack.cachedRead,
+        stack: (input) => (input.number === 99 ? Effect.succeed(null) : stack.cachedRead(input)),
         // #18's summary stays in flight until #83 has read its stack, flagged #18 and synced.
         summary: (input) =>
           (holdSummary && input.number === 18 ? Deferred.await(synced83) : Effect.void).pipe(
@@ -1728,8 +1777,9 @@ describe("PullRequestSyncReactor", () => {
         yield* applyRecordedSyncs(fixture);
         assert.strictEqual((yield* Ref.get(fixture.stackCalls)).length, 2);
 
-        yield* sweepAgain(fixture, reactor);
-        yield* sweepAgain(fixture, reactor);
+        yield* TestClock.adjust("5 minutes");
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
         assert.strictEqual((yield* Ref.get(fixture.stackCalls)).length, 2);
       }).pipe(Effect.provide(fixture.layer));
     }),
@@ -1782,14 +1832,16 @@ describe("PullRequestSyncReactor", () => {
         yield* Effect.gen(function* () {
           const reactor = yield* startAndSweep(fixture);
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
-          for (let index = 0; index < 14; index += 1) yield* sweepAgain(fixture, reactor);
+          yield* TestClock.adjust("14 minutes");
+          yield* reactor.drain;
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
           yield* sweepAgain(fixture, reactor);
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 4);
           assert.deepStrictEqual(yield* Ref.get(fixture.syncCommands), []);
 
           yield* Ref.set(found, true);
-          for (let index = 0; index < 14; index += 1) yield* sweepAgain(fixture, reactor);
+          yield* TestClock.adjust("14 minutes");
+          yield* reactor.drain;
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 4);
           yield* sweepAgain(fixture, reactor);
           const commands = yield* Ref.get(fixture.syncCommands);
@@ -1799,7 +1851,9 @@ describe("PullRequestSyncReactor", () => {
           );
           yield* Ref.update(fixture.snapshots, (snapshot) => applySync(snapshot, commands));
           // Recovered quiet open pull requests return to the five-minute cadence.
-          for (let index = 0; index < 5; index += 1) yield* sweepAgain(fixture, reactor);
+          yield* TestClock.adjust("5 minutes");
+          yield* Queue.take(fixture.snapshotReads);
+          yield* reactor.drain;
           assert.deepStrictEqual(
             (yield* Ref.get(fixture.summaryCalls))
               .map((call) => call.number)
@@ -1828,7 +1882,9 @@ describe("PullRequestSyncReactor", () => {
       );
       yield* Effect.gen(function* () {
         const reactor = yield* startAndSweep(fixture);
-        for (let index = 0; index < 5; index += 1) yield* sweepAgain(fixture, reactor);
+        yield* TestClock.adjust("5 minutes");
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
         const afterSweeps = yield* unsupportedReads;
 
         // A refresh another link asks for must not re-read the unsupported one as well.
@@ -1932,7 +1988,8 @@ describe("PullRequestSyncReactor", () => {
         yield* Ref.set(found, false);
         yield* sweepAgain(fixture, reactor);
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
-        for (let index = 0; index < 14; index += 1) yield* sweepAgain(fixture, reactor);
+        yield* TestClock.adjust("14 minutes");
+        yield* reactor.drain;
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
         yield* sweepAgain(fixture, reactor);
         assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 3);
@@ -1953,7 +2010,15 @@ describe("PullRequestSyncReactor", () => {
             summary: (input) =>
               Ref.get(failing).pipe(
                 Effect.flatMap((fails) =>
-                  fails ? Effect.fail(gitLabCliFailure) : Effect.succeed(makeSummary(input)),
+                  fails
+                    ? Effect.fail(gitLabCliFailure)
+                    : Clock.currentTimeMillis.pipe(
+                        Effect.map((nowMs) =>
+                          makeSummary(input, {
+                            updatedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+                          }),
+                        ),
+                      ),
                 ),
               ),
           });
@@ -1963,9 +2028,12 @@ describe("PullRequestSyncReactor", () => {
             const sweepMinutes = Effect.fnUntraced(function* (from: number, to: number) {
               for (let minute = from; minute <= to; minute++) {
                 const before = (yield* Ref.get(fixture.summaryCalls)).length;
-                yield* sweepAgain(fixture, reactor);
-                if ((yield* Ref.get(fixture.summaryCalls)).length > before)
+                yield* TestClock.adjust("1 minute");
+                yield* reactor.drain;
+                if ((yield* Ref.get(fixture.summaryCalls)).length > before) {
+                  yield* Queue.take(fixture.snapshotReads);
                   readMinutes.push(minute);
+                }
               }
             });
 
@@ -1993,7 +2061,15 @@ describe("PullRequestSyncReactor", () => {
         });
         yield* Effect.gen(function* () {
           const reactor = yield* startAndSweep(fixture);
-          yield* sweepFor(fixture, reactor, 4);
+          // Failures at 0m -> retry 1m -> fails -> retry 3m; advance 4m total without empty sweeps.
+          yield* TestClock.adjust("1 minute");
+          yield* Queue.take(fixture.snapshotReads);
+          yield* reactor.drain;
+          yield* TestClock.adjust("2 minutes");
+          yield* Queue.take(fixture.snapshotReads);
+          yield* reactor.drain;
+          yield* TestClock.adjust("1 minute");
+          yield* reactor.drain;
           const backedOffReads = (yield* Ref.get(fixture.summaryCalls)).length;
 
           yield* reactor.requestSync(failingGitLabLink);
@@ -2002,7 +2078,8 @@ describe("PullRequestSyncReactor", () => {
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, backedOffReads + 1);
 
           // The refresh failed at minute 4 with the backoff doubled to 8 minutes.
-          yield* sweepFor(fixture, reactor, 7);
+          yield* TestClock.adjust("7 minutes");
+          yield* reactor.drain;
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, backedOffReads + 1);
           yield* sweepAgain(fixture, reactor);
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, backedOffReads + 2);

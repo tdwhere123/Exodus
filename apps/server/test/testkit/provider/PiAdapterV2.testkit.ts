@@ -21,6 +21,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
 import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import type { OrchestratorV2ProviderReplayHarness } from "./ProviderReplayHarness.ts";
@@ -352,6 +353,21 @@ function makePiReplaySpawner(
 ): ChildProcessSpawner.ChildProcessSpawner["Service"] {
   return ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
+      if (ChildProcess.isStandardCommand(command) && command.args.includes("--version")) {
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(REPLAY_PID),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: Stream.succeed(new TextEncoder().encode("1.9.0\n")),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }
       if (ChildProcess.isStandardCommand(command) && typeof command.options.cwd === "string") {
         onSpawnCwd?.(command.options.cwd);
       }
@@ -440,7 +456,16 @@ export function layer<E, R>(input: {
     Layer.provide(input.spawner),
     Layer.provide(
       Layer.mergeAll(
-        TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
+        Layer.effect(
+          ProviderHost.ProviderHost,
+          Effect.gen(function* () {
+            const host = yield* ProviderHost.ProviderHost;
+            return {
+              ...host,
+              awaitServerReady: Effect.never,
+            };
+          }),
+        ).pipe(Layer.provide(TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)))),
         replayFsLayer,
         McpProviderSessions.layer,
       ),

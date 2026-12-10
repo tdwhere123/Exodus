@@ -11,7 +11,6 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { StartWorkerResult } from "@exodus/contracts/work";
-import { subagentResultForRun } from "@exodus/provider-core/server/subagentProjection";
 import * as Digest from "effect/crypto/Digest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -27,7 +26,7 @@ import { WorkService } from "../../work/item/workService.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { authorizeWorkflowWorkerContinuationInTx } from "../../execution/binding/continuation/workflowWorkerContinuation.ts";
-import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
+import * as WorkflowThreadPort from "../../execution/engine/threads/WorkflowThreadPort.ts";
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
 import { isProjectPath } from "../definition/options.ts";
@@ -54,7 +53,7 @@ const failed = (reason: string) => (cause: unknown) =>
   });
 
 const make = Effect.gen(function* () {
-  const threads = yield* ThreadManagement.ThreadManagementService;
+  const threads = yield* WorkflowThreadPort.WorkflowThreadPort;
   const projects = yield* ProjectService.ProjectService;
   const digest = yield* Digest.Digest;
   const linked = yield* WorkflowAgentLinks.make;
@@ -414,7 +413,7 @@ const make = Effect.gen(function* () {
           candidate.output === undefined;
         while (owes(run)) {
           if (quiet === undefined) break;
-          const owed: ThreadManagement.ThreadManagementWaitResult = yield* threads
+          const owed: WorkflowThreadPort.WorkflowThreadWaitResult = yield* threads
             .waitForThread({
               projectId: shell.projectId,
               threadId,
@@ -444,13 +443,13 @@ const make = Effect.gen(function* () {
           const ending = run.status === "failed" ? ("failed" as const) : ("stopped" as const);
           return { ending, detail: run.status, reply: "" };
         }
-        const records = yield* threads
-          .getThreadRecords(threadId, ["messages", "turnItems", "providerTurns"])
+        const reply = yield* threads
+          .readTurnReply(threadId, run)
           .pipe(Effect.mapError(failed("Could not read the turn's reply")));
         return {
           ending: "completed" as const,
           detail: "",
-          reply: subagentResultForRun(records, run).text,
+          reply,
           ...(run.output === undefined ? {} : { output: run.output.value }),
         };
       }

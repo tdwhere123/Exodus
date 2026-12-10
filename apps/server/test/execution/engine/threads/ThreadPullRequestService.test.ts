@@ -777,11 +777,8 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         // is reread after half an hour, not on every sweep.
         yield* Queue.take(sweeps);
         yield* service.drain;
-        for (let minute = 1; minute <= 29; minute += 1) {
-          yield* TestClock.adjust("1 minute");
-          yield* Queue.take(sweeps);
-          yield* service.drain;
-        }
+        yield* TestClock.adjust("29 minutes");
+        yield* service.drain;
         expect(lookups.map((lookup) => lookup.branch)).toEqual([parent.branch]);
         yield* TestClock.adjust("1 minute");
         yield* Queue.take(sweeps);

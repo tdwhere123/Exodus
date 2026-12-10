@@ -356,36 +356,35 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
         ),
         Effect.asVoid,
       ),
-  interruptTurn: (i: ProviderAdapterV2InterruptInput) =>
-    state
-      .currentRuntime!.session.abort({
+  interruptTurn: Effect.fn("AgentRuntimeBridge.interruptTurn")(
+    function* (i: ProviderAdapterV2InterruptInput) {
+      if (state.activeTurn) state.activeTurn.abortRequested = true;
+      if (i.requestRuntimeRestart) state.stopRequested = true;
+      const hadActiveTurn = state.activeTurn !== null;
+      const res = yield* state.currentRuntime!.session.abort({
         turnId: i.providerTurnId,
         reason: i.requestRuntimeRestart ? "shutdown" : "interrupt",
         ...(i.interruptCommandId ? { commandId: i.interruptCommandId } : {}),
-      })
-      .pipe(
-        Effect.tap(() =>
-          i.requestRuntimeRestart
-            ? DateTime.now.pipe(
-                Effect.flatMap((ts) =>
-                  publishSessionStatus(driver, state, emit, (c) => ({
-                    ...c,
-                    extensionStatuses: [],
-                    status: "stopped",
-                    updatedAt: ts,
-                  })),
-                ),
-              )
-            : Effect.void,
-        ),
-        Effect.map((res): ProviderAdapterV2SteerClear =>
-          res && res.status === "cleared"
-            ? {
-                status: "cleared",
-                unreadMessageIds: (res.unconsumedMessageIds ?? []).map((id) => MessageId.make(id)),
-              }
-            : { status: "unknown" },
-        ),
+      });
+      if (i.requestRuntimeRestart && (!hadActiveTurn || state.activeTurn === null)) {
+        const ts = yield* DateTime.now;
+        yield* publishSessionStatus(driver, state, emit, (c) => ({
+          ...c,
+          extensionStatuses: [],
+          status: "stopped",
+          updatedAt: ts,
+        }));
+        if (state.endEvents) yield* state.endEvents();
+      }
+      return res && res.status === "cleared"
+        ? ({
+            status: "cleared",
+            unreadMessageIds: (res.unconsumedMessageIds ?? []).map((id) => MessageId.make(id)),
+          } satisfies ProviderAdapterV2SteerClear)
+        : ({ status: "unknown" } satisfies ProviderAdapterV2SteerClear);
+    },
+    (effect, i) =>
+      effect.pipe(
         Effect.mapError(
           (cause) =>
             new ProviderAdapterInterruptError({
@@ -396,6 +395,7 @@ const makeSteerAndInterruptOps = ({ driver, emit, state }: BridgeTurnOpsCtx) => 
             }),
         ),
       ),
+  ),
 });
 
 const makeRespondToRuntimeRequestOp = ({ driver, state }: BridgeTurnOpsCtx) =>
@@ -432,96 +432,45 @@ const makeRespondToRuntimeRequestOp = ({ driver, state }: BridgeTurnOpsCtx) =>
       );
   });
 
-const makeCompactThreadOp = ({ driver, idAllocator, emit, state }: BridgeTurnOpsCtx) =>
+const normalizeCompactTurnInput = (c: ProviderAdapterV2TurnInput): ProviderAdapterV2TurnInput => {
+  const trimmed = c.message.text.trim();
+  if (/^\/compact(?:\s|$)/iu.test(trimmed)) return c;
+  return {
+    ...c,
+    message: {
+      ...c.message,
+      text: trimmed.length > 0 ? `/compact ${trimmed}` : "/compact",
+    },
+  };
+};
+
+const makeCompactThreadOp = (startTurn: ReturnType<typeof makeStartTurnOp>) =>
   Effect.fn("AgentRuntimeBridge.compactThread")(function* (c: ProviderAdapterV2TurnInput) {
-    const turnIdStr = idAllocator.derive.providerTurn({
-      driver,
-      nativeTurnId: `compact:${c.runId}:${c.providerTurnOrdinal}`,
-    });
-    const t = yield* DateTime.now;
-    const providerTurn: OrchestrationV2ProviderTurn = {
-      id: turnIdStr,
-      providerThreadId: c.providerThread.id,
-      nodeId: c.rootNodeId,
-      runAttemptId: c.attemptId,
-      nativeTurnRef: null,
-      ordinal: PositiveInt.make(Math.max(1, c.providerTurnOrdinal)),
-      status: "running",
-      startedAt: t,
-      completedAt: null,
-    };
-    state.activeThread = c.providerThread;
-    state.activeTurn = {
-      threadId: c.threadId,
-      runId: c.runId,
-      runOrdinal: c.runOrdinal,
-      attemptId: c.attemptId,
-      rootNodeId: c.rootNodeId,
-      providerThread: c.providerThread,
-      providerTurn,
-      startedAt: t,
-      toolItems: new Map(),
-      contentItems: new Map(),
-      requests: new Map(),
-      nextItemOrdinal: 1,
-    };
-    yield* emit({ type: "provider_turn.updated", driver, threadId: c.threadId, providerTurn });
-    const result = yield* state.currentRuntime!.session.compact().pipe(
-      Effect.mapError(
-        (cause) =>
-          new ProviderAdapterTurnStartError({
-            driver,
-            threadId: c.threadId,
-            providerThreadId: c.providerThread.id,
-            runId: c.runId,
-            cause,
-          }),
-      ),
-    );
-    yield* emit({
-      type: "provider_turn.updated",
-      driver,
-      threadId: c.threadId,
-      providerTurn: {
-        ...providerTurn,
-        status: "completed",
-        completedAt: yield* DateTime.now,
-        nativeTurnRef: result.firstKeptEntryId
-          ? { driver, nativeId: result.firstKeptEntryId, strength: "strong" }
-          : null,
-      },
-    });
-    yield* emit({
-      type: "turn.terminal",
-      driver,
-      providerThreadId: c.providerThread.id,
-      providerTurnId: turnIdStr,
-      runOrdinal: PositiveInt.make(Math.max(1, c.runOrdinal)),
-      status: "completed",
-      failure: null,
-      threadDisposition: "reusable",
-    });
-    state.activeTurn = null;
+    return yield* startTurn(normalizeCompactTurnInput(c));
   });
 
 const makeObserveAndIdleCompactOps = ({ driver, openInput, state }: BridgeTurnOpsCtx) => ({
-  observeExecution: Effect.suspend(() =>
-    state.currentRuntime!.session.readTranscript({ includeSkills: true }).pipe(
-      Effect.map((tr) => ({
-        model: tr.activeModel ?? openInput.modelSelection.model,
-        effort: tr.thinkingLevel ?? "",
-        skills: tr.skills ?? [],
-      })),
-      Effect.mapError(
-        (cause) =>
-          new ProviderAdapterProtocolError({
-            driver,
-            detail: String(cause),
-            cause,
-          }),
-      ),
-    ),
-  ),
+  ...(openInput.execution !== undefined
+    ? {
+        observeExecution: Effect.suspend(() =>
+          state.currentRuntime!.session.readTranscript({ includeSkills: true }).pipe(
+            Effect.map((tr) => ({
+              model: tr.activeModel ?? openInput.modelSelection.model,
+              effort: tr.thinkingLevel ?? "",
+              skills: tr.skills ?? [],
+            })),
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterProtocolError({
+                  driver,
+                  detail: String(cause),
+                  cause,
+                }),
+            ),
+          ),
+        ),
+      }
+    : {}),
   ...(driver === "pi"
     ? {
         compactIdle: (
@@ -554,11 +503,12 @@ const makeObserveAndIdleCompactOps = ({ driver, openInput, state }: BridgeTurnOp
 });
 
 export function makeBridgeTurnOps(ctx: BridgeTurnOpsCtx) {
+  const startTurn = makeStartTurnOp(ctx);
   return {
-    startTurn: makeStartTurnOp(ctx),
+    startTurn,
     ...makeSteerAndInterruptOps(ctx),
     respondToRuntimeRequest: makeRespondToRuntimeRequestOp(ctx),
-    compactThread: makeCompactThreadOp(ctx),
+    compactThread: makeCompactThreadOp(startTurn),
     ...makeObserveAndIdleCompactOps(ctx),
   };
 }

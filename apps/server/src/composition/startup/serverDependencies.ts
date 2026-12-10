@@ -31,6 +31,7 @@ import * as OrchestrationMilestones from "../../execution/engine/milestones/Orch
 import * as ProjectionMaintenance from "../../execution/engine/projection/ProjectionMaintenance.ts";
 import * as ProjectionStoreV2 from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as PeerThreadReadPort from "../../execution/engine/threads/PeerThreadReadPort.ts";
 import * as ThreadIssueService from "../../execution/engine/threads/ThreadIssueService.ts";
 import * as ThreadSearch from "../../execution/engine/streams/ThreadSearch.ts";
 import * as IdleCompactionService from "../../execution/engine/reactions/IdleCompactionService.ts";
@@ -486,6 +487,7 @@ export const makeRuntimeDependencies = (input: {
   ).pipe(Layer.provide(layerOrchestrationV2Runtime));
 
   const layerOrchestrationApplication = CheckpointDiffQuery.layer.pipe(
+    Layer.provideMerge(PeerThreadReadPort.layer),
     Layer.provideMerge(
       GitTurnCheckpointService.layer.pipe(Layer.provideMerge(layerGitTurnCheckpoints)),
     ),

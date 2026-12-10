@@ -45,6 +45,35 @@ export function makeNoPullRequestRechecks() {
       }
       return selected;
     },
+    nextDueAtMs: (
+      nowMs: number,
+      branches: ReadonlyArray<{ readonly key: string; readonly activityAtMs: number }>,
+    ): number => {
+      let earliest = Number.POSITIVE_INFINITY;
+      for (const branch of branches) {
+        const read = reads.get(branch.key);
+        if (read === undefined) {
+          earliest = Math.min(earliest, nowMs + 60_000);
+          continue;
+        }
+        if (read.found) {
+          earliest = Math.min(earliest, Math.max(nowMs, read.readAtMs + 60_000));
+          continue;
+        }
+        const dueAt = Math.ceil(
+          Math.min(
+            Math.max(
+              read.readAtMs + RECHECK_MIN_MS,
+              (RECHECK_IDLE_DIVISOR * read.readAtMs - branch.activityAtMs) /
+                (RECHECK_IDLE_DIVISOR - 1),
+            ),
+            read.readAtMs + RECHECK_MAX_MS,
+          ),
+        );
+        earliest = Math.min(earliest, Math.max(nowMs, dueAt));
+      }
+      return earliest;
+    },
     record: (key: string, nowMs: number, found: boolean): void => {
       reads.set(key, { readAtMs: nowMs, found });
     },

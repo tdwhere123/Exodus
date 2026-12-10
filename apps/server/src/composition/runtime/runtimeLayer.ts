@@ -105,6 +105,7 @@ import * as RunFinalizationService from "../../execution/engine/execution/RunFin
 import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
 import * as RuntimeRequestService from "../../execution/engine/execution/RuntimeRequestService.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
+import * as WorkflowThreadPort from "../../execution/engine/threads/WorkflowThreadPort.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
@@ -152,19 +153,16 @@ export const layerEventInfrastructure = Layer.mergeAll(
 const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
   Layer.provide(Layer.merge(ProjectStore.layer, TaskFolderStore.layer)),
 );
-
 const layerRuntimePolicyProvided = RuntimePolicy.layerFromProjectStore.pipe(
   Layer.provide(layerWorkspaceFoldersProvided),
   Layer.provide(ProjectStore.layer),
 );
-
 const layerEventStoreProvided = EventStore.layerFromOrchestrationEventStore.pipe(
   Layer.provide(layerEventInfrastructure),
 );
 const layerCommandReceiptStoreProvided = CommandReceiptStore.layerFromApplicationReceipts.pipe(
   Layer.provide(layerEventInfrastructure),
 );
-
 const layerStores = Layer.mergeAll(
   layerEventInfrastructure,
   layerEventStoreProvided,
@@ -205,14 +203,12 @@ export const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pi
   Layer.provide(layerProjectService),
 );
 export const layerPersonaDocuments = PersonaDocuments.initializedLayer;
-
 const layerCommandAdmission = CommandAdmission.layer.pipe(
   Layer.provide(layerStores),
   Layer.provide(
     RuntimePorts.layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments)),
   ),
 );
-
 export const layerSourceAccessLookupPortProvided = AccessHostPorts.layerSourceAccessLookupPort.pipe(
   Layer.provide(Layer.merge(layerCommandAdmission, layerManagedProjectFoldersProvided)),
 );
@@ -627,9 +623,13 @@ const layerExodusMain = MainService.layer.pipe(
   Layer.provide(layerCommandDispatcher),
 );
 
+export const layerWorkflowThreadPort = WorkflowThreadPort.layer.pipe(
+  Layer.provide(layerThreadManagementProvided),
+);
+
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(layerThreadManagementProvided, layerWorkService, layerCommandAdmission).pipe(
+    Layer.mergeAll(layerWorkflowThreadPort, layerWorkService, layerCommandAdmission).pipe(
       Layer.provideMerge(layerProjectService),
     ),
   ),
@@ -770,6 +770,7 @@ export const layerProduction = Layer.merge(
     ),
     layerThreadLaunchProvided,
     layerThreadManagementProvided,
+    layerWorkflowThreadPort,
     layerWorkflowsProvided,
     layerSecretRequestsProvided,
     // Both PR reactors and the mutation coordinator receive this production context.

@@ -26,6 +26,7 @@ import type {
   AgentRuntimeDriver,
   AgentRuntimeSession,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type * as Cause from "effect/Cause";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { PI_PROVIDER_CAPABILITIES } from "../../policy/runtime/piCapabilities.ts";
 import {
@@ -50,7 +51,7 @@ const makeOpenUnderlyingSession = (input: {
   readonly runtimeDriver: AgentRuntimeDriver;
   readonly openInput: ProviderAdapterV2OpenSessionInput;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error>;
+  readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error | Cause.Done>;
   readonly emit: EmitEvent;
   readonly outerScope: Scope.Scope;
   readonly state: BridgeMutableState;
@@ -170,12 +171,32 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
           }),
       ),
     ),
-  rollbackThread: (r: Parameters<ProviderAdapterV2SessionRuntime["rollbackThread"]>[0]) => {
+  rollbackThread: Effect.fn("AgentRuntimeBridge.rollbackThread")(function* (
+    r: Parameters<ProviderAdapterV2SessionRuntime["rollbackThread"]>[0],
+  ) {
+    const targetOrdinal = r.target.type === "provider_turn" ? r.target.providerTurn.ordinal : 0;
+    const sessionFile = r.providerThread.nativeThreadRef?.nativeId;
+    const boundary = [...r.providerThreadTurns]
+      .filter(
+        (turn) =>
+          turn.ordinal > targetOrdinal &&
+          turn.nativeTurnRef !== null &&
+          (sessionFile == null || turn.nativeThreadRef?.nativeId === sessionFile),
+      )
+      .toSorted((a, b) => a.ordinal - b.ordinal)[0];
     const entryId =
-      r.target.type === "provider_turn"
-        ? (r.target.providerTurn.nativeTurnRef?.nativeId ?? undefined)
+      boundary?.nativeTurnRef?.strength === "strong"
+        ? (boundary.nativeTurnRef.nativeId ?? undefined)
         : undefined;
-    return state.currentRuntime!.session.forkSession(entryId ? { entryId } : {}).pipe(
+    if (r.target.type === "provider_turn" && entryId === undefined) {
+      return {
+        providerThread: r.providerThread,
+        providerTurns: [],
+        messages: [],
+        runtimeRequests: [],
+      };
+    }
+    return yield* state.currentRuntime!.session.forkSession(entryId ? { entryId } : {}).pipe(
       Effect.map((f) => ({
         providerThread: {
           ...r.providerThread,
@@ -194,7 +215,7 @@ const makeBridgeTranscriptOps = (driver: ProviderDriverKind, state: BridgeMutabl
           }),
       ),
     );
-  },
+  }),
   applyModelSelection: (
     s: Parameters<NonNullable<ProviderAdapterV2SessionRuntime["applyModelSelection"]>>[0],
   ) =>
@@ -218,7 +239,7 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
     readonly runtimeDriver: AgentRuntimeDriver;
     readonly openInput: ProviderAdapterV2OpenSessionInput;
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error>;
+    readonly events: Queue.Queue<ProviderAdapterV2Event, ProviderAdapterV2Error | Cause.Done>;
     readonly emit: EmitEvent;
     readonly initialSessionEntity: OrchestrationV2ProviderSession;
     readonly sessionEntityRef: Ref.Ref<OrchestrationV2ProviderSession>;
@@ -236,6 +257,8 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
       fallbackSessionId: openInput.providerSessionId,
       activeThread: null,
       activeTurn: null,
+      stopRequested: false,
+      endEvents: () => Queue.end(events).pipe(Effect.asVoid, Effect.ignore),
       sessionEntity: input.initialSessionEntity,
       sessionEntityRef: input.sessionEntityRef,
       pendingRequests: new Map(),
@@ -264,7 +287,6 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
       get providerSession() {
         return state.sessionEntity;
       },
-      canResumeAfterRestart: true,
       backgroundTasksEndWithProcess: true,
       events: Stream.fromQueue(events),
       getModelContextWindow: (selection) =>
@@ -303,7 +325,10 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
       input.capabilities ?? PI_PROVIDER_CAPABILITIES;
     const { openInput } = input;
     const outerScope = yield* Effect.scope;
-    const events = yield* Queue.unbounded<ProviderAdapterV2Event, ProviderAdapterV2Error>();
+    const events = yield* Queue.unbounded<
+      ProviderAdapterV2Event,
+      ProviderAdapterV2Error | Cause.Done
+    >();
     const emit: EmitEvent = (ev) => Queue.offer(events, ev).pipe(Effect.asVoid);
     const now = yield* DateTime.now;
     const initial: OrchestrationV2ProviderSession = {
