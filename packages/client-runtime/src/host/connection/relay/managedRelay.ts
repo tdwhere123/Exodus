@@ -537,39 +537,36 @@ function bearerHeaders(clerkToken: string) {
   return { authorization: `Bearer ${clerkToken}` };
 }
 
-function dpopHeaders(authorization: ManagedRelayAuthorization) {
-  return {
-    authorization: `DPoP ${authorization.accessToken}`,
-    dpop: authorization.proof,
-  };
-}
+const dpopHeaders = (authorization: ManagedRelayAuthorization) => ({
+  authorization: `DPoP ${authorization.accessToken}`,
+  dpop: authorization.proof,
+});
 
 export function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Service"] {
-  const unavailable = (spanName: string) =>
-    Effect.fn(spanName)(function* () {
-      return yield* new ManagedRelayUrlInvalidError({ relayUrl });
-    });
+  const unavailable = (op: string) => () =>
+    Effect.withSpan(`clientRuntime.managedRelay.${op}`)(
+      Effect.fail(new ManagedRelayUrlInvalidError({ relayUrl })),
+    );
+  const resetTokenCache = Effect.withSpan("clientRuntime.managedRelay.resetTokenCache")(
+    Effect.void,
+  );
   return ManagedRelayClient.of({
     relayUrl,
-    listEnvironments: unavailable("clientRuntime.managedRelay.listEnvironments"),
-    listDevices: unavailable("clientRuntime.managedRelay.listDevices"),
-    createEnvironmentLinkChallenge: unavailable(
-      "clientRuntime.managedRelay.createEnvironmentLinkChallenge",
-    ),
-    linkEnvironment: unavailable("clientRuntime.managedRelay.linkEnvironment"),
-    unlinkEnvironment: unavailable("clientRuntime.managedRelay.unlinkEnvironment"),
-    getT3ChatLink: unavailable("clientRuntime.managedRelay.getT3ChatLink"),
-    createT3ChatLinkRequest: unavailable("clientRuntime.managedRelay.createT3ChatLinkRequest"),
-    unlinkT3Chat: unavailable("clientRuntime.managedRelay.unlinkT3Chat"),
-    getEnvironmentStatus: unavailable("clientRuntime.managedRelay.getEnvironmentStatus"),
-    connectEnvironment: unavailable("clientRuntime.managedRelay.connectEnvironment"),
-    registerDevice: unavailable("clientRuntime.managedRelay.registerDevice"),
-    unregisterDevice: unavailable("clientRuntime.managedRelay.unregisterDevice"),
-    registerLiveActivity: unavailable("clientRuntime.managedRelay.registerLiveActivity"),
-    getAgentActivitySnapshot: unavailable("clientRuntime.managedRelay.getAgentActivitySnapshot"),
-    resetTokenCache: Effect.void.pipe(
-      Effect.withSpan("clientRuntime.managedRelay.resetTokenCache"),
-    ),
+    listEnvironments: unavailable("listEnvironments"),
+    listDevices: unavailable("listDevices"),
+    createEnvironmentLinkChallenge: unavailable("createEnvironmentLinkChallenge"),
+    linkEnvironment: unavailable("linkEnvironment"),
+    unlinkEnvironment: unavailable("unlinkEnvironment"),
+    getT3ChatLink: unavailable("getT3ChatLink"),
+    createT3ChatLinkRequest: unavailable("createT3ChatLinkRequest"),
+    unlinkT3Chat: unavailable("unlinkT3Chat"),
+    getEnvironmentStatus: unavailable("getEnvironmentStatus"),
+    connectEnvironment: unavailable("connectEnvironment"),
+    registerDevice: unavailable("registerDevice"),
+    unregisterDevice: unavailable("unregisterDevice"),
+    registerLiveActivity: unavailable("registerLiveActivity"),
+    getAgentActivitySnapshot: unavailable("getAgentActivitySnapshot"),
+    resetTokenCache,
   });
 }
 

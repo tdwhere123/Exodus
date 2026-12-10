@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Types from "effect/Types";
-import { McpProtocol, McpSchema } from "effect/ai";
+import { McpProtocol } from "effect/ai";
 import {
   HttpBody,
   HttpEffect,
@@ -36,6 +36,13 @@ import { requestUrl } from "../../../platform/http/requestUrl.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../server/McpSessionRegistry.ts";
+
+class InvalidToolCeilingError extends Schema.TaggedError<
+  InvalidToolCeilingError,
+  { readonly brand: unique symbol }
+>()("InvalidToolCeilingError", {
+  cause: Schema.Defect(),
+}) {}
 
 const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
   requestUrl(request).pipe(
@@ -245,16 +252,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   // Auth runs once per request, so a response that streams on ends when the outside client's
-  // session is revoked or expires. `events/stream` ends itself first with
-  // `notifications/events/terminated`, which cutting the body here would lose.
+  // session is revoked or expires.
   const endWithSession = (
     response: HttpServerResponse.HttpServerResponse,
-    request: HttpServerRequest.HttpServerRequest,
     client: McpInvocationContext.McpClientCaller | undefined,
   ) => {
     const body = response.body;
     if (client === undefined || Option.isNone(sessions) || body._tag !== "Stream") return response;
-    if (request.headers["mcp-method"] === "events/stream") return response;
     const invalidated = sessions.value
       .awaitInvalidation(AuthSessionId.make(client.sessionId))
       .pipe(Effect.ignore);
@@ -326,9 +330,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
               ? Effect.undefined
               : Effect.try({
                   try: () => resolveToolCeiling({ allowedToolIds }),
-                  catch: () =>
-                    new McpSchema.Forbidden({ message: "Invalid frozen MCP tool ceiling." }),
-                }),
+                  catch: (cause) => new InvalidToolCeilingError({ cause }),
+                }).pipe(
+                  Effect.tapError((cause) =>
+                    Effect.logWarning("Rejected MCP request with invalid frozen tool ceiling.", {
+                      cause,
+                    }),
+                  ),
+                ),
           ),
           Effect.orElseSucceed(() => undefined),
         );
@@ -411,7 +420,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             })
           : Effect.void,
       ),
-      Effect.map((response) => endWithSession(response, request, admitted.client)),
+      Effect.map((response) => endWithSession(response, admitted.client)),
       Effect.map((response) =>
         linkExpiresAt === undefined
           ? response

@@ -8,8 +8,6 @@ import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as Stream from "effect/Stream";
-import * as Schema from "effect/Schema";
-import { McpServer } from "effect/ai";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeFS from "node:fs";
@@ -436,18 +434,7 @@ it.live("rejects custom connection routes on the Run MCP endpoint", () =>
 
 it.live("keeps authenticated MCP fetches on loopback with Request and global dispatchers", () =>
   Effect.gen(function* () {
-    const streamEnded = yield* Deferred.make<void>();
-    const pi = yield* fixture([], {
-      mcpTools: McpServer.event({
-        name: "fixture.stream",
-        payload: Schema.Struct({}),
-        stream: () =>
-          Effect.succeed({
-            cursor: null,
-            items: Stream.never.pipe(Stream.onExit(() => Deferred.succeed(streamEnded, undefined))),
-          }),
-      }),
-    });
+    const pi = yield* fixture([]);
     const session = yield* launch(pi);
     const { config } = yield* pi.http.issue(session.runId, pi.harness.instanceId);
     const probe = yield* spawnProbe(
@@ -493,12 +480,12 @@ it.live("keeps authenticated MCP fetches on loopback with Request and global dis
       const controller = new AbortController();
       const streamed = await fetch(url, {
         ...options, signal: controller.signal,
-        headers: { ...options.headers, "mcp-protocol-version": "2026-07-28", "mcp-method": "events/stream", "mcp-name": "fixture.stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", method: "events/stream", id: 2, params: {
-          name: "fixture.stream",
+        headers: { ...options.headers, "mcp-protocol-version": "2026-07-28", "mcp-method": "subscriptions/listen" },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "subscriptions/listen", id: 2, params: {
+          notifications: {},
           _meta: {
             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities": { extensions: { "io.modelcontextprotocol/events": {} } },
+            "io.modelcontextprotocol/clientCapabilities": {},
             "io.modelcontextprotocol/clientInfo": { name: "probe", version: "1" },
           },
         } }),
@@ -507,7 +494,7 @@ it.live("keeps authenticated MCP fetches on loopback with Request and global dis
       assert.ok(streamed.headers.get("content-type")?.includes("text/event-stream"));
       const reader = streamed.body.getReader();
       const first = await reader.read();
-      assert.ok(new TextDecoder().decode(first.value).includes("notifications/events/active"));
+      assert.ok(new TextDecoder().decode(first.value).includes("notifications/subscriptions/acknowledged"));
       controller.abort();
       await assert.rejects(reader.closed);
       assert.equal(attempts, 0);
@@ -515,7 +502,6 @@ it.live("keeps authenticated MCP fetches on loopback with Request and global dis
     );
     const diagnostic = yield* probe.stderr.pipe(Stream.decodeText(), Stream.mkString);
     expect(yield* probe.exitCode, diagnostic).toBe(0);
-    yield* Deferred.await(streamEnded);
     expect(pi.harness.endpoint.requestCount).toBe(0);
   }).pipe(Effect.provide(layer)),
 );
