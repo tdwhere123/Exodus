@@ -45,7 +45,6 @@ describe("shouldBundleCliDependency", () => {
       "node-pty",
       "ffi-rs",
       "@yuuang/ffi-rs-win32-x64-msvc",
-      "@ff-labs/fff-node",
       "@napi-rs/keyring",
       "transcribe-cpp",
       "@transcribe-cpp/win32-x64-cpu-vulkan",
@@ -230,19 +229,19 @@ var x = 1;
 describe("findEsmImportsOfExternalPackages", () => {
   it("flags static and dynamic imports of file-backed packages", () => {
     const source = [
-      'import { FileFinder } from "@ff-labs/fff-node";',
+      'import { open } from "ffi-rs";',
       'import * as fs from "fs";',
       'import { createRequire } from "node:module";',
       'const pty = () => import("node-pty");',
-      'const data = () => import("@ff-labs/fff-bin-linux-x64-gnu", { with: { type: "json" } });',
-      'const lazy = () => import(/* @vite-ignore */ "ffi-rs");',
+      'const data = () => import("@yuuang/ffi-rs-linux-x64-gnu", { with: { type: "json" } });',
+      'const lazy = () => import(/* @vite-ignore */ "koffi");',
       'const local = () => import("./chunk-abc.mjs");',
     ].join("\n");
 
     assert.deepStrictEqual(findEsmImportsOfExternalPackages(source), [
-      "@ff-labs/fff-bin-linux-x64-gnu",
-      "@ff-labs/fff-node",
+      "@yuuang/ffi-rs-linux-x64-gnu",
       "ffi-rs",
+      "koffi",
       "node-pty",
     ]);
   });
@@ -277,7 +276,7 @@ describe("findEsmImportsOfExternalPackages", () => {
   });
 
   it("does not mistake createRequire calls for imports", () => {
-    const source = 'const { FileFinder } = createRequire(import.meta.url)("@ff-labs/fff-node");';
+    const source = 'const { open } = createRequire(import.meta.url)("ffi-rs");';
     assert.deepStrictEqual(findEsmImportsOfExternalPackages(source), []);
   });
 });

@@ -1,11 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { FileFinder } from "@ff-labs/fff-node";
 import { it, afterEach, describe, expect } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as LayerMap from "effect/LayerMap";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as TestClock from "effect/testing/TestClock";
@@ -16,6 +16,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as WorkspaceEntries from "../../../../src/workspace/files/fs/WorkspaceEntries.ts";
 import * as WorkspacePaths from "../../../../src/workspace/files/fs/WorkspacePaths.ts";
+import * as WorkspaceSearchIndex from "../../../../src/workspace/files/fs/WorkspaceSearchIndex.ts";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -720,34 +721,55 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         yield* writeTextFile(cwd, "src/index.ts");
         let rescans = 0;
         let destroyed = 0;
-        const createFinder = FileFinder.create.bind(FileFinder);
-        vi.spyOn(FileFinder, "create").mockImplementation((options) => {
-          const created = createFinder(options);
-          if (created.ok) {
-            const finder = created.value;
-            const scanFilesAsync = finder.scanFilesAsync.bind(finder);
-            finder.scanFilesAsync = () => {
-              rescans += 1;
-              return scanFilesAsync();
-            };
-            const destroy = finder.destroy.bind(finder);
-            finder.destroy = () => {
-              destroyed += 1;
-              destroy();
-            };
+        const spiedEntriesLayer = Layer.effect(
+          WorkspaceEntries.WorkspaceEntries,
+          WorkspaceEntries.make,
+        ).pipe(
+          Layer.provide(
+            Layer.effect(
+              WorkspaceSearchIndex.WorkspaceSearchIndexMap,
+              LayerMap.make(
+                (key: string) => {
+                  const sep = key.indexOf("\n");
+                  return Layer.effect(
+                    WorkspaceSearchIndex.WorkspaceSearchIndex,
+                    Effect.gen(function* () {
+                      const base = yield* WorkspaceSearchIndex.make(
+                        key.slice(sep + 1),
+                        key.slice(0, sep) as WorkspaceSearchIndex.WorkspaceSearchIndexVariant,
+                      );
+                      yield* Effect.addFinalizer(() =>
+                        Effect.sync(() => {
+                          destroyed += 1;
+                        }),
+                      );
+                      return WorkspaceSearchIndex.WorkspaceSearchIndex.of({
+                        ...base,
+                        refresh: () =>
+                          Effect.sync(() => {
+                            rescans += 1;
+                          }).pipe(Effect.andThen(base.refresh())),
+                      });
+                    }),
+                  );
+                },
+                { idleTimeToLive: WorkspaceSearchIndex.WORKSPACE_INDEX_IDLE_TTL },
+              ),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          yield* TestClock.adjust("1 hour");
+          yield* workspaceEntries.search({ cwd, query: "index", limit: 10 });
+
+          for (let run = 0; run < 3; run++) {
+            yield* TestClock.adjust("6 minutes");
+            yield* workspaceEntries.refresh(cwd);
           }
-          return created;
-        });
-        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
-        yield* TestClock.adjust("1 hour");
-        yield* searchWorkspaceEntries({ cwd, query: "index", limit: 10 });
 
-        for (let run = 0; run < 3; run++) {
-          yield* TestClock.adjust("6 minutes");
-          yield* workspaceEntries.refresh(cwd);
-        }
-
-        expect({ rescans, destroyed }).toEqual({ rescans: 2, destroyed: 1 });
+          expect({ rescans, destroyed }).toEqual({ rescans: 2, destroyed: 1 });
+        }).pipe(Effect.provide(spiedEntriesLayer));
       }).pipe(Effect.provide(TestClock.layer())),
     );
   });
@@ -1027,120 +1049,151 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
-    it.effect("keeps answering from the live index when a refresh outlasts the scan wait", () =>
+    it.effect("reuses the live index across searchContents and refresh calls", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTempDir({ prefix: "t3code-workspace-content-refresh-" });
         yield* writeTextFile(cwd, "src/notes.ts", "const needle = 1;\n");
-        let scansOutlastWait = false;
-        let finders = 0;
+        let created = 0;
         let rescans = 0;
-        const createFinder = FileFinder.create.bind(FileFinder);
-        vi.spyOn(FileFinder, "create").mockImplementation((options) => {
-          const created = createFinder(options);
-          if (created.ok) {
-            const finder = created.value;
-            finders += 1;
-            // The synchronous rescan and grep wait on fff's picker lock on the event loop.
-            finder.scanFiles = () => {
-              throw new Error("refresh must not rescan on the JS thread");
-            };
-            finder.grep = () => {
-              throw new Error("search must not grep on the JS thread");
-            };
-            const scanFilesAsync = finder.scanFilesAsync.bind(finder);
-            finder.scanFilesAsync = () => {
-              rescans += 1;
-              return scanFilesAsync();
-            };
-            const waitForIndexReady = finder.waitForIndexReady.bind(finder);
-            finder.waitForIndexReady = (timeoutMs) =>
-              scansOutlastWait
-                ? Promise.resolve({ ok: true, value: false })
-                : waitForIndexReady(timeoutMs);
-          }
-          return created;
-        });
-        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
-        const searchNeedle = workspaceEntries.searchContents({
-          cwd,
-          query: "needle",
-          limit: 100,
-          caseSensitive: true,
-          wholeWord: false,
-          useRegex: false,
-        });
-        yield* searchNeedle;
-
-        scansOutlastWait = true;
-        yield* workspaceEntries.refresh(cwd);
-        const result = yield* searchNeedle;
-
-        expect(result.matches.map((match) => match.path)).toEqual(["src/notes.ts"]);
-        // The second search ran on the rescanned live finder, not a rebuild.
-        expect({ finders, rescans }).toEqual({ finders: 1, rescans: 1 });
-      }),
-    );
-
-    it.effect("serves content search once a first scan that outlasted the wait finishes", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir({ prefix: "t3code-workspace-content-slow-scan-" });
-        yield* writeTextFile(cwd, "src/notes.ts", "const needle = 1;\n");
-        // Real finders; only the initial wait and the progress it reads report a scan still running.
-        let scanning = true;
-        let finders = 0;
-        let settle = (): Promise<unknown> => Promise.resolve();
-        const createFinder = FileFinder.create.bind(FileFinder);
-        vi.spyOn(FileFinder, "create").mockImplementation((options) => {
-          const created = createFinder(options);
-          if (!created.ok) return created;
-          const finder = created.value;
-          finders += 1;
-          const waitForIndexReady = finder.waitForIndexReady.bind(finder);
-          settle = () => waitForIndexReady(15_000);
-          finder.waitForIndexReady = (timeoutMs) =>
-            scanning ? Promise.resolve({ ok: true, value: false }) : waitForIndexReady(timeoutMs);
-          const getScanProgress = finder.getScanProgressAsync.bind(finder);
-          finder.getScanProgressAsync = async () => {
-            const progress = await getScanProgress();
-            return scanning && progress.ok
-              ? {
-                  ok: true,
-                  value: { ...progress.value, isScanning: true, isWarmupComplete: false },
-                }
-              : progress;
-          };
-          return created;
-        });
-        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
-        const searchNeedle = workspaceEntries
-          .searchContents({
+        const spiedEntriesLayer = Layer.effect(
+          WorkspaceEntries.WorkspaceEntries,
+          WorkspaceEntries.make,
+        ).pipe(
+          Layer.provide(
+            Layer.effect(
+              WorkspaceSearchIndex.WorkspaceSearchIndexMap,
+              LayerMap.make(
+                (key: string) => {
+                  const sep = key.indexOf("\n");
+                  return Layer.effect(
+                    WorkspaceSearchIndex.WorkspaceSearchIndex,
+                    Effect.gen(function* () {
+                      created += 1;
+                      const base = yield* WorkspaceSearchIndex.make(
+                        key.slice(sep + 1),
+                        key.slice(0, sep) as WorkspaceSearchIndex.WorkspaceSearchIndexVariant,
+                      );
+                      return WorkspaceSearchIndex.WorkspaceSearchIndex.of({
+                        ...base,
+                        refresh: () =>
+                          Effect.sync(() => {
+                            rescans += 1;
+                          }).pipe(Effect.andThen(base.refresh())),
+                      });
+                    }),
+                  );
+                },
+                { idleTimeToLive: WorkspaceSearchIndex.WORKSPACE_INDEX_IDLE_TTL },
+              ),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const searchNeedle = workspaceEntries.searchContents({
             cwd,
             query: "needle",
             limit: 100,
             caseSensitive: true,
             wholeWord: false,
             useRegex: false,
-          })
-          .pipe(
-            Effect.map((result): unknown => result.matches.map((match) => match.path)),
-            Effect.catchTags({
-              WorkspaceSearchIndexScanTimedOut: (error) => Effect.succeed<unknown>(error._tag),
-            }),
-          );
+          });
+          expect((yield* searchNeedle).matches.map((match) => match.path)).toEqual([
+            "src/notes.ts",
+          ]);
 
-        const whileScanning = yield* Effect.all([searchNeedle, searchNeedle], {
-          concurrency: "unbounded",
-        });
-        scanning = false;
-        yield* Effect.promise(() => settle());
-        const afterScan = yield* searchNeedle;
+          yield* writeTextFile(cwd, "src/more.ts", "const needle = 2;\n");
+          yield* workspaceEntries.refresh(cwd);
+          const result = yield* searchNeedle;
 
-        expect({ whileScanning, afterScan, finders }).toEqual({
-          whileScanning: ["WorkspaceSearchIndexScanTimedOut", "WorkspaceSearchIndexScanTimedOut"],
-          afterScan: ["src/notes.ts"],
-          finders: 1,
-        });
+          expect(result.matches.map((match) => match.path).toSorted()).toEqual([
+            "src/more.ts",
+            "src/notes.ts",
+          ]);
+          expect({ created, rescans }).toEqual({ created: 1, rescans: 1 });
+        }).pipe(Effect.provide(spiedEntriesLayer));
       }),
+    );
+
+    it.effect(
+      "propagates WorkspaceSearchIndexScanTimedOut while timed out and serves once ready",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTempDir({ prefix: "t3code-workspace-content-slow-scan-" });
+          yield* writeTextFile(cwd, "src/notes.ts", "const needle = 1;\n");
+          let scanning = true;
+          let created = 0;
+          const spiedEntriesLayer = Layer.effect(
+            WorkspaceEntries.WorkspaceEntries,
+            WorkspaceEntries.make,
+          ).pipe(
+            Layer.provide(
+              Layer.effect(
+                WorkspaceSearchIndex.WorkspaceSearchIndexMap,
+                LayerMap.make(
+                  (key: string) => {
+                    const sep = key.indexOf("\n");
+                    return Layer.effect(
+                      WorkspaceSearchIndex.WorkspaceSearchIndex,
+                      Effect.gen(function* () {
+                        created += 1;
+                        const variant = key.slice(
+                          0,
+                          sep,
+                        ) as WorkspaceSearchIndex.WorkspaceSearchIndexVariant;
+                        const base = yield* WorkspaceSearchIndex.make(key.slice(sep + 1), variant);
+                        return WorkspaceSearchIndex.WorkspaceSearchIndex.of({
+                          ...base,
+                          searchContents: (input) =>
+                            scanning
+                              ? new WorkspaceSearchIndex.WorkspaceSearchIndexScanTimedOut({
+                                  cwd,
+                                  timeout: "15 seconds",
+                                })
+                              : base.searchContents(input),
+                        });
+                      }),
+                    );
+                  },
+                  { idleTimeToLive: WorkspaceSearchIndex.WORKSPACE_INDEX_IDLE_TTL },
+                ),
+              ),
+            ),
+          );
+          yield* Effect.gen(function* () {
+            const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+            const searchNeedle = workspaceEntries
+              .searchContents({
+                cwd,
+                query: "needle",
+                limit: 100,
+                caseSensitive: true,
+                wholeWord: false,
+                useRegex: false,
+              })
+              .pipe(
+                Effect.map((result): unknown => result.matches.map((match) => match.path)),
+                Effect.catchTags({
+                  WorkspaceSearchIndexScanTimedOut: (error) => Effect.succeed<unknown>(error._tag),
+                }),
+              );
+
+            const whileScanning = yield* Effect.all([searchNeedle, searchNeedle], {
+              concurrency: "unbounded",
+            });
+            scanning = false;
+            const afterScan = yield* searchNeedle;
+
+            expect({ whileScanning, afterScan, created }).toEqual({
+              whileScanning: [
+                "WorkspaceSearchIndexScanTimedOut",
+                "WorkspaceSearchIndexScanTimedOut",
+              ],
+              afterScan: ["src/notes.ts"],
+              created: 1,
+            });
+          }).pipe(Effect.provide(spiedEntriesLayer));
+        }),
     );
   });
 

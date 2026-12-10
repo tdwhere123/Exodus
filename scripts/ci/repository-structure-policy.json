@@ -1174,7 +1174,7 @@
       "packages/shared/src/host/node/shell.ts": 1299,
       "packages/shared/src/host/terminal/terminalOutput.ts": 967,
       "packages/shared/src/appearance/themePalettes.ts": 927,
-      "scripts/distribution/build-desktop-artifact.ts": 4268,
+      "scripts/distribution/build-desktop-artifact.ts": 4120,
       "scripts/dev/dev-runner.ts": 1053,
       "scripts/mobile/mobile-native-client.ts": 951
     }

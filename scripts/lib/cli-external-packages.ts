@@ -7,7 +7,6 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "node-pty",
   "ffi-rs",
   "@yuuang/",
-  "@ff-labs/",
   "transcribe-cpp",
   "@transcribe-cpp/",
   "koffi",
