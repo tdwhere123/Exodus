@@ -1,3 +1,4 @@
+import type { Root as HastRoot } from "hast";
 import type {
   Heading,
   Link,
@@ -19,7 +20,10 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { remarkGithubAlerts } from "./syntax/markdownGithubAlerts.ts";
 import { remarkNormalizeListItemIndentation } from "./syntax/markdownListIndentation.ts";
-import { remarkKeepOrderedListNumbers } from "./syntax/markdownOrderedListNumbers.ts";
+import {
+  remarkEnableOrderedListNumbers,
+  remarkKeepOrderedListNumbers,
+} from "./syntax/markdownOrderedListNumbers.ts";
 import {
   remarkEnableLeadingWhitespace,
   remarkKeepLeadingWhitespace,
@@ -36,7 +40,7 @@ import {
 
 export { chatMarkdownImageSource, type ChatMarkdownImageProperties };
 
-export { remarkEnableOrderedListNumbers } from "./syntax/markdownOrderedListNumbers.ts";
+export { remarkEnableOrderedListNumbers };
 
 type MarkdownImageHastNode = {
   type?: string;
@@ -94,36 +98,51 @@ function rehypePreserveBareAnchorPlaceholders() {
   };
 }
 
-export const CHAT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
-  remarkGfm,
-  remarkEndAutolinksAtScriptPunctuation,
-  remarkKeepAutolinkSuffixes,
-  remarkLinkAbsoluteFilePaths,
-  remarkKeepWindowsPaths,
-  remarkGithubAlerts,
-  remarkKeepOrderedListNumbers,
-  remarkNormalizeListItemIndentation,
-  remarkBreakAroundImageLines,
-  remarkPreserveCodeMeta,
-  remarkNormalizeLinksAndTagInlineCode,
-];
+export interface ChatMarkdownRemarkPluginOptions {
+  readonly singleTilde?: boolean | undefined;
+  readonly breaks?: boolean | undefined;
+  readonly leadingWhitespace?: boolean | undefined;
+  readonly enableLeadingWhitespace?: boolean | undefined;
+  readonly orderedListNumbers?: boolean | undefined;
+  readonly insights?: boolean | undefined;
+  readonly beforeTransforms?: PluggableList | undefined;
+  readonly afterListRecovery?: PluggableList | undefined;
+  readonly afterNormalize?: PluggableList | undefined;
+}
+
+export function chatMarkdownRemarkPlugins(
+  options: ChatMarkdownRemarkPluginOptions = {},
+): PluggableList {
+  return [
+    options.singleTilde === false ? [remarkGfm, { singleTilde: false }] : remarkGfm,
+    ...(options.beforeTransforms ?? []),
+    ...(options.insights ? [remarkAssistantInsights] : []),
+    remarkEndAutolinksAtScriptPunctuation,
+    remarkKeepAutolinkSuffixes,
+    ...(options.enableLeadingWhitespace ? [remarkEnableLeadingWhitespace] : []),
+    ...(options.leadingWhitespace ? [remarkKeepLeadingWhitespace] : []),
+    remarkLinkAbsoluteFilePaths,
+    remarkKeepWindowsPaths,
+    remarkGithubAlerts,
+    ...(options.orderedListNumbers ? [remarkEnableOrderedListNumbers] : []),
+    remarkKeepOrderedListNumbers,
+    remarkNormalizeListItemIndentation,
+    ...(options.afterListRecovery ?? []),
+    remarkBreakAroundImageLines,
+    ...(options.breaks ? [remarkBreaks] : []),
+    remarkPreserveCodeMeta,
+    remarkNormalizeLinksAndTagInlineCode,
+    ...(options.afterNormalize ?? []),
+  ];
+}
+
+export const CHAT_MARKDOWN_REMARK_PLUGINS: PluggableList = chatMarkdownRemarkPlugins();
 
 // Leading whitespace is kept only where each line renders as a line.
-export const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = [
-  remarkGfm,
-  remarkEndAutolinksAtScriptPunctuation,
-  remarkKeepAutolinkSuffixes,
-  remarkKeepLeadingWhitespace,
-  remarkLinkAbsoluteFilePaths,
-  remarkKeepWindowsPaths,
-  remarkGithubAlerts,
-  remarkKeepOrderedListNumbers,
-  remarkNormalizeListItemIndentation,
-  remarkBreakAroundImageLines,
-  remarkBreaks,
-  remarkPreserveCodeMeta,
-  remarkNormalizeLinksAndTagInlineCode,
-];
+export const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = chatMarkdownRemarkPlugins({
+  breaks: true,
+  leadingWhitespace: true,
+});
 
 // Users type paths like ~/a and (~/b, which GFM's single-tilde strikethrough hides as <del>.
 // Appended after the base list, this reconfigures its remark-gfm entry; ~~double~~ still strikes.
@@ -194,22 +213,31 @@ function needsHtmlParser(node: MarkdownImageHastNode, scope: HtmlScope): boolean
 const TOP_SCOPE: HtmlScope = { anchor: false, paragraph: false, heading: false };
 
 /** rehype-raw reparses the whole tree through an HTML parser, which most trees can skip. */
-function rehypeRawWhenPresent(this: Processor) {
+export function rehypeRawWhenPresent(this: Processor) {
   const transform = rehypeRaw.call(this) as unknown as (
-    tree: MarkdownImageHastNode,
+    tree: HastRoot,
     file: unknown,
-  ) => unknown;
-  return (tree: MarkdownImageHastNode, file: unknown) =>
-    needsHtmlParser(tree, TOP_SCOPE) ? transform(tree, file) : undefined;
+  ) => HastRoot | undefined;
+  return (tree: HastRoot, file: unknown): HastRoot | undefined =>
+    needsHtmlParser(tree as unknown as MarkdownImageHastNode, TOP_SCOPE)
+      ? transform(tree, file)
+      : undefined;
 }
 
-export const CHAT_MARKDOWN_REHYPE_PLUGINS: PluggableList = [
-  rehypePreserveBareAnchorPlaceholders,
-  rehypeRawWhenPresent,
-  rehypePreserveImageSourceMeta,
-  rehypeNormalizeLocalEditorLinks,
-  [rehypeSanitize, CHAT_MARKDOWN_SANITIZE_SCHEMA],
-];
+export function chatMarkdownRehypePlugins(
+  options: { readonly beforeSanitize?: PluggableList | undefined } = {},
+): PluggableList {
+  return [
+    rehypePreserveBareAnchorPlaceholders,
+    rehypeRawWhenPresent,
+    rehypePreserveImageSourceMeta,
+    ...(options.beforeSanitize ?? []),
+    rehypeNormalizeLocalEditorLinks,
+    [rehypeSanitize, CHAT_MARKDOWN_SANITIZE_SCHEMA],
+  ];
+}
+
+export const CHAT_MARKDOWN_REHYPE_PLUGINS: PluggableList = chatMarkdownRehypePlugins();
 
 const isImageNode = (node: PhrasingContent | undefined): boolean =>
   node?.type === "image" ||

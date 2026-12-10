@@ -1,4 +1,5 @@
 @import "../../../ui/surfaces/codeblock.css";
+@import "katex/dist/katex.min.css";
 /* Standalone conversation Markdown styles derived strictly from --ex-* semantic tokens. */
 
 .chat-markdown {
@@ -21,6 +22,7 @@
 .chat-markdown ul,
 .chat-markdown ol,
 .chat-markdown pre,
+.chat-markdown .chat-markdown-math-display,
 .chat-markdown .chat-markdown-table-container {
   margin: 0.65rem 0;
 }
@@ -487,12 +489,30 @@ button[data-slot="markdown-history-chip"]:focus-visible,
 }
 
 .chat-markdown [data-markdown-math] {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.1875rem 0.125rem;
   font-weight: normal;
   font-style: normal;
 }
 
-.chat-markdown [data-markdown-math] > svg {
-  font-size: 1.21em;
+.chat-markdown [data-markdown-math="inline"] {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.chat-markdown [data-markdown-math="display"] {
+  display: block;
+}
+
+.chat-markdown [data-markdown-math] .katex-display {
+  margin: 0;
+}
+
+.chat-markdown .chat-markdown-table-container [data-markdown-math] {
+  max-width: none;
+  overflow: visible;
 }
 
 .chat-markdown :is(th, td):has([data-markdown-math]) {

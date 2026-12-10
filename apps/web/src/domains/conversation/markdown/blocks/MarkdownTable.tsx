@@ -49,7 +49,7 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   return (
     <div
       ref={containerRef}
-      // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css and wordsHast.ts
+      // oxlint-disable-next-line shadcn/no-unknown-classes -- semantic hook styled in markdown.css and markdownHast.ts
       className="chat-markdown-table-container"
     >
       <ScrollArea radius="none" chainVerticalScroll scrollFade className="w-full max-w-full">

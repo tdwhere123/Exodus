@@ -3,6 +3,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 
 import {
+  codexDirectiveSources,
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
 } from "../../../src/content/directives/codexMarkdownDirectives.ts";
@@ -100,6 +101,71 @@ describe("native Markdown adapters", () => {
     ]);
     expect(splitCodexArtifactTemplateMarkdown(code)).toEqual([
       { kind: "markdown", markdown: code, sourceOffset: 0 },
+    ]);
+  });
+});
+
+describe("codexDirectiveSources", () => {
+  it("reads nested-bracket follow-up labels as written and tracks Markdown and raw HTML link ancestry", () => {
+    const markdown = [
+      ':codex-followup[pick {a} or [b]]{prompt="go"}',
+      `:codex-file-citation[out.ts]{path="src/out.ts" line_range_start="4"}`,
+      `[see :codex-file-citation[m.ts]{path="m.ts"}](https://example.com)`,
+      `<a href="https://example.com">:codex-file-citation[h.ts]{path="h.ts"}</a>`,
+      ARTIFACT_TEMPLATE,
+      `\`${FILE_CITATION}\``,
+    ].join("\n\n");
+
+    const directives = codexDirectiveSources(markdown);
+    expect(
+      directives.map((d) => ({
+        name: d.name,
+        label: d.label,
+        inLink: d.inLink,
+        sliced: markdown.slice(d.start, d.end),
+        attributes: d.attributes,
+      })),
+    ).toEqual([
+      {
+        name: "codex-followup",
+        label: "pick {a} or [b]",
+        inLink: false,
+        sliced: ':codex-followup[pick {a} or [b]]{prompt="go"}',
+        attributes: { prompt: "go" },
+      },
+      {
+        name: "codex-file-citation",
+        label: "out.ts",
+        inLink: false,
+        sliced: ':codex-file-citation[out.ts]{path="src/out.ts" line_range_start="4"}',
+        attributes: { path: "src/out.ts", line_range_start: "4" },
+      },
+      {
+        name: "codex-file-citation",
+        label: "m.ts",
+        inLink: true,
+        sliced: ':codex-file-citation[m.ts]{path="m.ts"}',
+        attributes: { path: "m.ts" },
+      },
+      {
+        name: "codex-file-citation",
+        label: "h.ts",
+        inLink: true,
+        sliced: ':codex-file-citation[h.ts]{path="h.ts"}',
+        attributes: { path: "h.ts" },
+      },
+      {
+        name: "artifact-template",
+        label: "",
+        inLink: false,
+        sliced: ARTIFACT_TEMPLATE,
+        attributes: {
+          skill_name: "artifact-template-hello-world",
+          skill_directory: "/Users/test/.codex/skills/artifact-template-hello-world",
+          display_name: "Hello World",
+          artifact_kind: "document",
+        },
+      },
     ]);
   });
 });

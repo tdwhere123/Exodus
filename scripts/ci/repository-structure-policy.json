@@ -1163,7 +1163,6 @@
       "apps/server/src/workspace/source-control/issue/IssueService.ts": 900,
       "apps/web/src/connection/platform.ts": 842,
       "apps/web/src/connection/storage.ts": 1153,
-      "apps/web/src/domains/conversation/markdown/syntax/wordsHast.ts": 1298,
       "packages/client-runtime/src/content/media/voice/controller.ts": 803,
       "packages/client-runtime/src/execution/engine/work-log/commandLabel.ts": 1455,
       "packages/client-runtime/src/execution/engine/work-log/presentation.ts": 851,

@@ -92,6 +92,7 @@ catalog:
   yaml: ^2.9.0
   # Markdown pipeline: the server counts find matches with the same parser the
   # web renders with, so both must resolve to one version.
+  katex: 0.16.47
   mdast-util-directive: 3.1.0
   micromark-extension-directive: 4.0.0
   micromark-util-character: 2.1.1

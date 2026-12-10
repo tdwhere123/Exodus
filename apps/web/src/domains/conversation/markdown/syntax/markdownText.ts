@@ -3,7 +3,10 @@ import {
   resolveCodexFileCitationLink,
 } from "@exodus/shared/codexFileCitations";
 
-import { codexDirectiveSources, type CodexDirectiveSource } from "./wordsHast";
+import {
+  codexDirectiveSources,
+  type CodexDirectiveSource,
+} from "@exodus/shared/codexMarkdownDirectives";
 
 const CODEX_DIRECTIVE = /:codex-file-citation|:codex-followup|::artifact-template/;
 

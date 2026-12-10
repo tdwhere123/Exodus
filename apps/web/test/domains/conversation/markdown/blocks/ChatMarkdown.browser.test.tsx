@@ -10,7 +10,7 @@ import {
   serializeRenderedMarkdownFragment,
 } from "~/domains/conversation/markdown/syntax/markdown-clipboard";
 import { setMarkdownTaskChecked } from "@exodus/shared/markdownTaskEdits";
-import type { MarkdownExtensions } from "~/domains/conversation/markdown/syntax/wordsHast";
+import type { MarkdownExtensions } from "~/domains/conversation/markdown/syntax/markdownHast";
 
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { splitMarkdownBlocks } from "~/domains/conversation/markdown/pipeline/markdownStreamBlocks";
@@ -56,13 +56,13 @@ vi.mock(import("~/domains/conversation/markdown/pipeline/markdownIslands"), asyn
 });
 
 const parsedSources = vi.hoisted(() => [] as string[]);
-vi.mock(import("~/domains/conversation/markdown/syntax/wordsHast"), async (original) => {
+vi.mock(import("~/domains/conversation/markdown/syntax/markdownHast"), async (original) => {
   const actual = await original();
   return {
     ...actual,
-    wordsHast: (source, options) => {
+    renderMarkdownHast: (source, options) => {
       parsedSources.push(source);
-      const tree = actual.wordsHast(source, options);
+      const tree = actual.renderMarkdownHast(source, options);
       if (streamBench.enabled) {
         streamBench.parses++;
         if (streamBench.closed.has(source)) streamBench.closedParses++;

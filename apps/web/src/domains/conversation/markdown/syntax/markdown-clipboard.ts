@@ -432,7 +432,7 @@ export function serializeTableElementToMarkdown(table: Element): string {
   return serializeTable(table).replaceAll(CODE_BOUNDARY, "").trim();
 }
 
-// The wrapper wordsHast puts on every formula it renders. The sanitizer drops
+// The wrapper compileChatMarkdownHast puts on every formula it renders. The sanitizer drops
 // the attribute from authored HTML.
 export const MATH_SELECTOR = "[data-markdown-math]";
 

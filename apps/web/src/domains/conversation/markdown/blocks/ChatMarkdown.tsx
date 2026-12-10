@@ -26,7 +26,7 @@ import {
   resolveMarkdownFileLinkMeta,
   type MarkdownFileLinkMeta,
 } from "../syntax/markdown-links";
-import type { MarkdownExtensions, WordsHastOptions } from "../syntax/wordsHast";
+import type { MarkdownExtensions, MarkdownHastOptions } from "../syntax/markdownHast";
 import { cn } from "~/ui/cn";
 import { resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { stackedThreadToast, toastManager } from "~/ui/layout/toast";
@@ -53,7 +53,7 @@ import {
   renderHastWithIslands,
   type MarkdownIslandOptions,
 } from "../pipeline/markdownIslands";
-import { getCachedMarkdownRenderer, resolveWordsOptions } from "../pipeline/markdownRenderer";
+import { getCachedMarkdownRenderer, resolveMarkdownOptions } from "../pipeline/markdownRenderer";
 import { splitMarkdownBlocks } from "../pipeline/markdownStreamBlocks";
 import { DefaultMarkdownImageDialog, MarkdownMediaElement } from "./ChatMarkdownMedia";
 import {
@@ -687,7 +687,7 @@ const MarkdownSource = memo(function MarkdownSource({
   cache,
 }: {
   text: string;
-  markdown: WordsHastOptions;
+  markdown: MarkdownHastOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
 }) {
@@ -741,7 +741,7 @@ function ChatMarkdown({
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
   };
-  const markdown = resolveWordsOptions(extensions, {
+  const markdown = resolveMarkdownOptions(extensions, {
     math: componentState.mathEnabled,
     breaks: lineBreaks,
     escapeHtml: !parseRawHtml,
