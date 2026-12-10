@@ -151,13 +151,23 @@ export const runLibreOffice = (binary: string, sourcePath: string, extension: st
     Effect.gen(function* () {
       const profile = path.join(cwd, "profile");
       yield* fs.makeDirectory(profile);
+      const profileUrl = yield* path.toFileUrl(profile).pipe(
+        Effect.mapError(
+          () =>
+            new FormatConversionError({
+              code: "CONVERSION_FAILED",
+              tool: "libreoffice",
+              detail: "The LibreOffice profile URL could not be prepared.",
+            }),
+        ),
+      );
       yield* runTool(
         "libreoffice",
         binary,
         [
           "--headless",
           "--norestore",
-          `--env:UserInstallation=file://${profile}`,
+          `-env:UserInstallation=${profileUrl.href}`,
           "--convert-to",
           extension,
           "--outdir",
