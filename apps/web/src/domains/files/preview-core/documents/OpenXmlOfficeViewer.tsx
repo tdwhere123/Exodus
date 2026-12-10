@@ -1,53 +1,23 @@
-import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import type { OfficePreviewKind } from "@exodus/shared/filePreview";
 import { msg, T, useGT } from "gt-react";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { m } from "~/i18n/messages";
-import {
-  FileSurfaceLoading,
-  FileSurfaceNotice,
-  FILE_SURFACE_SUBHEADER_CLASS,
-} from "~/domains/files/preview-core/fileSurfaceChrome";
-import { OFFICE_PREVIEW_MAX_BYTES, type OfficeWorkerResult } from "./officePreviewProtocol";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { FileSurfaceLoading } from "~/domains/files/preview-core/fileSurfaceChrome";
 import {
   previewErrorText,
   previewFailureText,
 } from "~/domains/files/preview-core/state/previewFailureMessages";
-const WordDocument = lazy(
-  () => import("~/domains/files/preview-core/documents/office/word/WordDocument"),
-);
-const Spreadsheet = lazy(
-  () => import("~/domains/files/preview-core/documents/office/sheets/Spreadsheet"),
-);
-const Presentation = lazy(
-  () => import("~/domains/files/preview-core/documents/office/slides/Presentation"),
-);
-async function readOfficeFile(src: string, signal: AbortSignal) {
-  const response = await fetch(src, { signal });
-  if (!response.ok)
-    throw new Error(m(msg("The file could not be loaded. Close it and try again.")));
-  if (Number(response.headers.get("content-length")) > OFFICE_PREVIEW_MAX_BYTES)
-    throw new Error(m(msg("Preview limited to files under 50 MB.")));
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error(m(msg("The file is unavailable.")));
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > OFFICE_PREVIEW_MAX_BYTES)
-        throw new Error(m(msg("Preview limited to files under 50 MB.")));
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-  return new Blob(chunks).arrayBuffer();
-}
+import { m } from "~/i18n/messages";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
+import { OFFICE_PREVIEW_MAX_BYTES, type OfficeWorkerResult } from "./officePreviewProtocol";
+import { readOfficeFile } from "./readBoundedDocument";
 
-export default function OfficeViewer(props: {
+const DocxHtmlPreview = lazy(() => import("./openxml/DocxHtmlPreview"));
+const XlsxTablePreview = lazy(() => import("./openxml/XlsxTablePreview"));
+const PptxDeckPreview = lazy(() => import("./openxml/PptxDeckPreview"));
+
+type OpenXmlResult = Extract<OfficeWorkerResult, { type: "docx" | "xlsx" | "pptx" }>;
+
+export default function OpenXmlOfficeViewer(props: {
   readonly src: string;
   readonly name: string;
   readonly kind: Extract<OfficePreviewKind, "docx" | "xlsx" | "pptx">;
@@ -55,12 +25,16 @@ export default function OfficeViewer(props: {
 }) {
   const gt = useGT();
   const [error, setError] = useState<string | null>(null);
-  const [prepared, setPrepared] = useState<Extract<OfficeWorkerResult, { bytes: ArrayBuffer }>>();
-  const [details, setDetails] = useState("");
+  const [prepared, setPrepared] = useState<OpenXmlResult>();
+  const [fileSize, setFileSize] = useState(props.sizeBytes);
+  const [sheetPages, setSheetPages] = useState(() => new Map<string, string[][]>());
+  const pendingPages = useRef(new Set<string>());
+  const workerRef = useRef<Worker | null>(null);
   const fail = useStableCallback((cause: unknown) =>
     setError(previewErrorText(cause, m(msg("Could not render this Office document.")))),
   );
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Own the Open XML fetch, preparation worker, and timeout for this source and release them on cleanup.
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Own the Open XML fetch, worker lifecycle, and timeout for this source and release them on cleanup.
   useEffect(() => {
     if ((props.sizeBytes ?? 0) > OFFICE_PREVIEW_MAX_BYTES) {
       // Metadata bounds are checked before fetching or starting an engine.
@@ -72,6 +46,7 @@ export default function OfficeViewer(props: {
     const worker = new Worker(new URL("./officePreview.worker.ts", import.meta.url), {
       type: "module",
     });
+    workerRef.current = worker;
     const failure = (cause: unknown) => {
       if (!controller.signal.aborted) fail(cause);
       controller.abort();
@@ -82,7 +57,7 @@ export default function OfficeViewer(props: {
         failure(
           new Error(m(msg("This document took too long to preview. Open it in another app."))),
         ),
-      30000,
+      30_000,
     );
     worker.addEventListener("error", () =>
       failure(new Error(m(msg("Could not load the Office viewer.")))),
@@ -92,26 +67,45 @@ export default function OfficeViewer(props: {
     );
     worker.addEventListener("message", (event: MessageEvent<OfficeWorkerResult>) => {
       if (controller.signal.aborted) return;
-      clearTimeout(timer);
-      if (event.data.type === "error") failure(new Error(previewFailureText(event.data)));
-      else if ("bytes" in event.data) {
-        setPrepared(event.data);
+      const result = event.data;
+      if (result.type === "error") {
+        clearTimeout(timer);
+        failure(new Error(previewFailureText(result)));
+      } else if (result.type === "docx" || result.type === "pptx") {
+        clearTimeout(timer);
+        setPrepared(result);
         worker.terminate();
+      } else if (result.type === "xlsx") {
+        clearTimeout(timer);
+        setPrepared(result);
+      } else if (result.type === "sheet-page") {
+        const key = `${result.sheet}:${result.index}`;
+        pendingPages.current.delete(key);
+        setSheetPages((old) => {
+          const next = new Map(old);
+          next.set(key, result.rows);
+          if (next.size > 12) next.delete(next.keys().next().value!);
+          return next;
+        });
       }
     });
-    void readOfficeFile(props.src, controller.signal)
+    void readOfficeFile(props.src, controller.signal, OFFICE_PREVIEW_MAX_BYTES)
       .then((bytes) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
+          setFileSize(bytes.byteLength);
           worker.postMessage({ type: "open", kind: props.kind, bytes }, [bytes]);
+        }
       })
       .catch(failure);
     return () => {
       controller.abort();
       worker.terminate();
+      workerRef.current = null;
       clearTimeout(timer);
     };
   }, [props.src, props.kind, props.sizeBytes, fail]);
-  if (error)
+
+  if (error) {
     return (
       <div
         role="alert"
@@ -125,35 +119,49 @@ export default function OfficeViewer(props: {
         </p>
       </div>
     );
+  }
+
   if (!prepared) return <FileSurfaceLoading />;
-  const Viewer = props.kind === "docx" ? WordDocument : Presentation;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {details ? (
-        <div className={FILE_SURFACE_SUBHEADER_CLASS}>
-          <span className="text-xs text-muted-foreground" aria-live="polite">
-            {details}
-            {props.kind !== "xlsx" ? ` · ${gt("Fit to width")}` : ""}
-          </span>
-        </div>
-      ) : null}
-      {prepared.truncated ? (
-        <FileSurfaceNotice>
-          <T>Preview limited. Save it or open it in another app to read the full document.</T>
-        </FileSurfaceNotice>
-      ) : null}
-      <Suspense fallback={<FileSurfaceLoading />}>
-        {prepared.view ? (
-          <Spreadsheet
-            bytes={prepared.bytes}
-            view={prepared.view}
-            onDetails={setDetails}
-            onError={fail}
-          />
-        ) : (
-          <Viewer bytes={prepared.bytes} onDetails={setDetails} onError={fail} />
-        )}
-      </Suspense>
-    </div>
+    <Suspense fallback={<FileSurfaceLoading />}>
+      {prepared.type === "docx" ? (
+        <DocxHtmlPreview
+          html={prepared.html}
+          name={props.name}
+          truncated={prepared.truncated}
+          sizeBytes={fileSize}
+        />
+      ) : prepared.type === "xlsx" ? (
+        <XlsxTablePreview
+          name={props.name}
+          sheets={prepared.sheets}
+          sizeBytes={fileSize}
+          getRows={(sheetIndex, pageIndex) =>
+            pageIndex === 0
+              ? prepared.sheets[sheetIndex]?.rows
+              : sheetPages.get(`${sheetIndex}:${pageIndex}`)
+          }
+          loadPage={(sheetIndex, pageIndex) => {
+            const key = `${sheetIndex}:${pageIndex}`;
+            if (pendingPages.current.has(key)) return;
+            pendingPages.current.add(key);
+            workerRef.current?.postMessage({
+              type: "sheet-page",
+              sheet: sheetIndex,
+              index: pageIndex,
+            });
+          }}
+        />
+      ) : (
+        <PptxDeckPreview
+          width={prepared.width}
+          height={prepared.height}
+          slides={prepared.slides}
+          truncated={prepared.truncated}
+          sizeBytes={fileSize}
+        />
+      )}
+    </Suspense>
   );
 }

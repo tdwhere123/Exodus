@@ -9,59 +9,29 @@ import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { observeResize } from "~/ui/dom/observeResize";
+import {
+  isSafeBase64ImageDataUrl,
+  isSafeInternalAnchorHref,
+  SAFE_DOCUMENT_HTML_ATTRS,
+  SAFE_DOCUMENT_HTML_TAGS,
+} from "./openxml/docxSanitizer";
 
 function sanitizeDocumentHtml(source: string): string {
   const fragment = DOMPurify.sanitize(source, {
     RETURN_DOM_FRAGMENT: true,
-    ALLOWED_TAGS: [
-      "p",
-      "h1",
-      "h2",
-      "h3",
-      "h4",
-      "h5",
-      "h6",
-      "div",
-      "span",
-      "strong",
-      "b",
-      "em",
-      "i",
-      "u",
-      "s",
-      "ul",
-      "ol",
-      "li",
-      "blockquote",
-      "pre",
-      "code",
-      "table",
-      "thead",
-      "tbody",
-      "tr",
-      "th",
-      "td",
-      "caption",
-      "figure",
-      "figcaption",
-      "br",
-      "hr",
-      "sub",
-      "sup",
-      "dl",
-      "dt",
-      "dd",
-      "img",
-    ],
-    ALLOWED_ATTR: ["src", "alt", "colspan", "rowspan", "data-odf-whitespace"],
+    ALLOWED_TAGS: [...SAFE_DOCUMENT_HTML_TAGS],
+    ALLOWED_ATTR: [...SAFE_DOCUMENT_HTML_ATTRS],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_UNKNOWN_PROTOCOLS: false,
+    SANITIZE_DOM: true,
+    SANITIZE_NAMED_PROPS: true,
   });
   for (const image of fragment.querySelectorAll("img")) {
-    if (
-      !/^data:image\/(png|jpeg|gif|webp);base64,[a-z\d+/]*={0,2}$/i.test(
-        image.getAttribute("src") ?? "",
-      )
-    )
-      image.remove();
+    if (!isSafeBase64ImageDataUrl(image.getAttribute("src") ?? "")) image.remove();
+  }
+  for (const anchor of fragment.querySelectorAll("a")) {
+    const href = anchor.getAttribute("href");
+    if (href !== null && !isSafeInternalAnchorHref(href)) anchor.removeAttribute("href");
   }
   const container = document.createElement("div");
   container.append(fragment);
@@ -83,7 +53,7 @@ export default function DocumentPages(props: {
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Disconnect the iframe body's resize observer when the document unmounts.
   useEffect(() => () => stopObserving.current?.(), []);
   const html = sanitizeDocumentHtml(props.html);
-  const srcDoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>:root{color-scheme:${theme.appearance}}html{background:${theme.canvas};color:${theme.ink};font:${15 * zoom}px/1.65 system-ui,sans-serif}body{box-sizing:border-box;margin:${props.output ? "0" : "20px auto"};padding:${props.output ? "16px" : "32px"};width:${props.output ? "100%" : "calc(100% - 40px)"};max-width:${860 * zoom}px;min-height:${props.output ? "0" : "calc(100vh - 40px)"};display:flow-root;background:${theme.paper};overflow-wrap:anywhere}h1,h2,h3{line-height:1.25}img{max-width:100%;height:auto}table{border-collapse:collapse;min-width:100%;max-width:100%}td,th{border:1px solid ${theme.border};padding:6px 12px;text-align:left}th{background:${theme.canvas}}tr:nth-child(even){background:${theme.canvas}}pre,span[data-odf-whitespace]{white-space:pre-wrap}*{scrollbar-width:thin}${props.output ? "" : "@media(max-width:420px){body{padding:20px;width:calc(100% - 24px);margin:12px auto}}"}</style></head><body>${html}</body></html>`;
+  const srcDoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>:root{color-scheme:${theme.appearance}}html{background:${theme.canvas};color:${theme.ink};font:${15 * zoom}px/1.65 system-ui,sans-serif}body{box-sizing:border-box;margin:${props.output ? "0" : "20px auto"};padding:${props.output ? "16px" : "32px"};width:${props.output ? "100%" : "calc(100% - 40px)"};max-width:${860 * zoom}px;min-height:${props.output ? "0" : "calc(100vh - 40px)"};display:flow-root;background:${theme.paper};overflow-wrap:anywhere}h1,h2,h3{line-height:1.25}a{color:inherit;text-decoration:underline;text-underline-offset:2px}a:not([href]){text-decoration:none}img{max-width:100%;height:auto}table{border-collapse:collapse;min-width:100%;max-width:100%}td,th{border:1px solid ${theme.border};padding:6px 12px;text-align:left}th{background:${theme.canvas}}tr:nth-child(even){background:${theme.canvas}}pre,span[data-odf-whitespace]{white-space:pre-wrap}*{scrollbar-width:thin}${props.output ? "" : "@media(max-width:420px){body{padding:20px;width:calc(100% - 24px);margin:12px auto}}"}</style></head><body>${html}</body></html>`;
   return (
     <>
       {!props.output ? (
