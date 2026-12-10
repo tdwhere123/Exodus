@@ -54,6 +54,10 @@ import { BotService } from "../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { formatRichViewWriteFailure } from "../../../content/rich/richContentValidation.ts";
 import {
+  collectRichUiNodes,
+  isRichUiContainerKind,
+} from "../../../content/rich/richPrimitiveValidation.ts";
+import {
   ExodusUiToolName,
   RichContentService,
   type CreateRichViewResult,
@@ -194,9 +198,13 @@ function buildUiViewReceipt(created: CreateRichViewResult): {
   readonly summary: string;
 } {
   const { view, degradedComponentIds } = created;
-  const totalCount = view.components.length;
-  const degradedCount = degradedComponentIds.length;
-  const activeCount = totalCount - degradedCount;
+  const allNodes = collectRichUiNodes(view.nodes);
+  const leafNodes = allNodes.filter((node) => !isRichUiContainerKind(node[0]));
+  const totalCount = leafNodes.length > 0 ? leafNodes.length : allNodes.length;
+  const invalidatedNodes = leafNodes.filter((node) => node[0] === "invalidated");
+  const blockedCount = degradedComponentIds.length + invalidatedNodes.length;
+  const activeCount = Math.max(0, totalCount - blockedCount);
+  const blockedIds = [...degradedComponentIds, ...invalidatedNodes.map((node) => node[1].id)];
   const baseReceipt = {
     viewId: view.viewId,
     status: view.status,
@@ -204,12 +212,11 @@ function buildUiViewReceipt(created: CreateRichViewResult): {
     summary: "",
   };
   let summary: string;
-  if (degradedCount === 0) {
+  if (blockedCount === 0) {
     summary = `${activeCount} ${activeCount === 1 ? "component" : "components"} ready`;
   } else {
-    const invalidatedCount = view.components.filter((c) => c.kind === "invalidated").length;
-    const label = invalidatedCount === degradedCount ? "invalidated" : "degraded";
-    summary = `${activeCount}/${totalCount} ready; ${label}: ${degradedComponentIds.join(",")}`;
+    const label = invalidatedNodes.length === blockedCount ? "invalidated" : "degraded";
+    summary = `${activeCount}/${totalCount} ready; ${label}: ${blockedIds.join(",")}`;
   }
   const receiptBytes = (text: string) =>
     utf8Encoder.encode(JSON.stringify({ ...baseReceipt, summary: text })).byteLength;
@@ -228,7 +235,11 @@ function buildUiViewReceipt(created: CreateRichViewResult): {
 
 const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
   readonly title: string | null;
-  readonly components: ReadonlyArray<unknown>;
+  readonly state?: unknown;
+  readonly nodes: ReadonlyArray<unknown>;
+  readonly savedName?: string | null;
+  readonly pinned?: boolean;
+  readonly reusable?: boolean;
 }) {
   const credential = yield* requireExecutionCredential(ExodusUiToolName, uiDenied);
   const rich = yield* Effect.serviceOption(RichContentService);
@@ -434,14 +445,21 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     }),
   ),
   [ExodusUiToolName]: McpToolAccess.actsAsCaller((input) =>
-    createUiView({ title: input.title ?? null, components: input.components }).pipe(
+    createUiView({
+      title: input.title ?? null,
+      ...(input.state === undefined ? {} : { state: input.state }),
+      nodes: input.nodes,
+      ...(input.savedName === undefined ? {} : { savedName: input.savedName }),
+      ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+      ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
+    }).pipe(
       Effect.mapError((error) => {
         if (isMcpFailure(error)) return error;
         if (error._tag === "permission_denied") return uiDenied;
         if (isCreateViewError(error) && error._tag === "invalid_view") {
           return new OrchestratorMcpFailure({
             code: "invalid_request",
-            message: formatRichViewWriteFailure(input.components, error.reason),
+            message: formatRichViewWriteFailure(input.nodes, error.reason),
           });
         }
         return failWrite("Structured view creation failed.");

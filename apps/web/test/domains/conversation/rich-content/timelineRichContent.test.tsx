@@ -175,15 +175,23 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
       projectId: PROJECT_ID,
       sourceVersion: EntityVersion.make(2),
       title: "Rollout Metrics",
-      components: [
-        {
-          kind: "metric_compare",
-          componentId: "metric-1" as RichReplayedView["components"][number]["componentId"],
-          items: [{ label: "P95 Latency", value: "18ms" }],
-        },
+      state: {},
+      nodes: [
+        [
+          "metric",
+          {
+            id: "metric-1" as RichReplayedView["nodes"][number][1]["id"],
+            label: "P95 Latency",
+            value: "18ms",
+          },
+        ],
       ],
       referencedSources: [],
       status: "active",
+      savedName: null,
+      pinned: false,
+      reusable: false,
+      savedAt: null,
       createdAt: ISO_NOW,
       updatedAt: ISO_NOW,
       deletedAt: null,
@@ -193,7 +201,7 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
         viewId: persistedView.viewId,
         version: 1,
         status: "active",
-        components: [{ kind: "metric_compare", componentId: "forged", items: [] }],
+        nodes: [["metric", { id: "forged", label: "Forged", value: "99" }]],
       },
       { toolName: "exodus_ui" },
     );
@@ -271,12 +279,15 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
         viewId: "view-unpersisted-1",
         version: 1,
         status: "active",
-        components: [
-          {
-            kind: "metric_compare",
-            componentId: "forged-metric",
-            items: [{ label: "Forged Metric", value: "999" }],
-          },
+        nodes: [
+          [
+            "metric",
+            {
+              id: "forged-metric",
+              label: "Forged Metric",
+              value: "999",
+            },
+          ],
         ],
       },
       "exodus_ui",

@@ -122,6 +122,91 @@ const resolveTimelineHandlers = Effect.fn("ws.handlers.timeline")(function* () {
     : TimelineQuery.makeTimelineRpcHandlers(timelineQuery);
 });
 
+const makeRichContentQueryHandlers = (
+  richContent: Context.Service.Shape<typeof RichContentService>,
+  deps?: { readonly currentSession?: EnvironmentAuth.AuthenticatedSession },
+) => ({
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: Effect.fn("ws.handlers.exodusQuery.richContentList")(
+    function* (input: {
+      readonly conversationId: Parameters<typeof richContent.listViews>[0]["conversationId"];
+    }) {
+      const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+      if (principal === undefined) return { views: [], actionReceipts: [] };
+      return yield* richContent.listViews({
+        conversationId: input.conversationId,
+        principal,
+      });
+    },
+  ),
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: Effect.fn(
+    "ws.handlers.exodusQuery.richContentReplay",
+  )(function* (input: Omit<Parameters<typeof richContent.replayView>[0], "principal">) {
+    const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+    if (principal === undefined) {
+      return {
+        kind: "invalidated",
+        viewId: input.viewId,
+        reason: "binding_invalidated",
+      } as const;
+    }
+    return yield* richContent.replayView({
+      viewId: input.viewId,
+      ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+      ...(input.excerptComponentId === undefined
+        ? {}
+        : { excerptComponentId: input.excerptComponentId }),
+      principal,
+    });
+  }),
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: Effect.fn(
+    "ws.handlers.exodusQuery.richContentListSaved",
+  )(function* (input: Omit<Parameters<typeof richContent.listSavedViews>[0], "principal">) {
+    const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+    if (principal === undefined) return { views: [], actionReceipts: [] };
+    return yield* richContent.listSavedViews({
+      ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+      ...(input.scope === undefined ? {} : { scope: input.scope }),
+      ...(input.pinnedOnly === undefined ? {} : { pinnedOnly: input.pinnedOnly }),
+      principal,
+    });
+  }),
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.save]: Effect.fn("ws.handlers.exodusQuery.richContentSave")(
+    function* (input: Omit<Parameters<typeof richContent.saveView>[0], "principal">) {
+      const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
+      if (principal === undefined) {
+        return { kind: "rejected", viewId: input.viewId, reason: "permission_denied" } as const;
+      }
+      return yield* richContent.saveView({
+        viewId: input.viewId,
+        ...(input.savedName === undefined ? {} : { savedName: input.savedName }),
+        ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+        ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
+        ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+        principal,
+      });
+    },
+  ),
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.reuse]: Effect.fn("ws.handlers.exodusQuery.richContentReuse")(
+    function* (input: Omit<Parameters<typeof richContent.reuseView>[0], "principal">) {
+      const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
+      if (principal === undefined) {
+        return {
+          kind: "rejected",
+          viewId: input.sourceViewId,
+          reason: "permission_denied",
+        } as const;
+      }
+      return yield* richContent.reuseView({
+        sourceViewId: input.sourceViewId,
+        conversationId: input.conversationId,
+        ...(input.savedName === undefined ? {} : { savedName: input.savedName }),
+        ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+        principal,
+      });
+    },
+  ),
+});
+
 export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(function* (deps?: {
   readonly currentSession?: EnvironmentAuth.AuthenticatedSession;
 }) {
@@ -147,35 +232,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     [EXODUS_PERSONA_QUERY_METHODS.current]: personaQuery.current,
     [EXODUS_PERSONA_QUERY_METHODS.history]: personaQuery.history,
     ...timelineHandlers,
-    [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: Effect.fn("ws.handlers.exodusQuery.richContentList")(
-      function* (input) {
-        const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
-        if (principal === undefined) {
-          return { views: [], actionReceipts: [] };
-        }
-        return yield* richContent.listViews({
-          conversationId: input.conversationId,
-          principal,
-        });
-      },
-    ),
-    [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: Effect.fn(
-      "ws.handlers.exodusQuery.richContentReplay",
-    )(function* (input) {
-      const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
-      if (principal === undefined) {
-        return {
-          kind: "invalidated",
-          viewId: input.viewId,
-          reason: "binding_invalidated",
-        } as const;
-      }
-      return yield* richContent.replayView({
-        viewId: input.viewId,
-        excerptComponentId: input.excerptComponentId,
-        principal,
-      });
-    }),
+    ...makeRichContentQueryHandlers(richContent, deps),
     ...observationHandlers,
     ...externalAccounts,
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),

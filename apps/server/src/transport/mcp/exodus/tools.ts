@@ -22,12 +22,10 @@ import {
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
 import {
-  RichUiInputComponent,
+  RICH_UI_COMPONENT_KINDS,
+  RichPrimitiveStateValue,
   RichViewId,
   RichViewStatus,
-  RICH_UI_MINIMAL_FORM,
-  RICH_UI_MINIMAL_OPTION_COMPARE,
-  RICH_UI_MINIMAL_TABLE,
 } from "@exodus/contracts/content";
 import {
   BotHistoryContextInput,
@@ -284,21 +282,44 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     enabledForExecution(StartWorkerToolName, { allowWorker: false }),
   );
 
-const richUiExamples = Schema.decodeSync(Schema.Array(Schema.Array(RichUiInputComponent)))([
-  [RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE],
-  [RICH_UI_MINIMAL_FORM],
+const EXODUS_UI_GRAMMAR = [
+  "Grammar: nodes=[[tag,props?,...children],...], state={key:val}.",
+  `Layout: stack({dir?:"v"|"h",gap?:"xs"|"sm"|"md",align?,wrap?}), grid({cols?:1|2|3|4|"auto",gap?}), card({title?,subtitle?,tone?}), tabs({bind?,defaultTab?,items:[{id,label}]}), divider({label?}).`,
+  'Display: text({text?,bind?,label?,variant?:"body"|"muted"|"caption"|"title"|"code",mono?,copyable?}), badge({label,tone?}), metric({label,value,unit?,delta?,trend?:"up"|"down"|"neutral",baseline?,ratio?}), table({columns:[{key,label,align?,sortable?,valueType?}],rows:[{rowId,cells}],sortKey?,sortDirKey?,filterKey?,filterable?}), chart({chartType:"line"|"area"|"bar"|"horizontal_bar"|"donut"|"sparkline",labels,series:[{name,values}],unit?}), steps({title?,steps:[{title,status:"done"|"active"|"waiting"|"failed",description?,meta?}]}), excerpt({sourceRef,author,snippet,title?,range?}), artifact({sourceRef,title?,summary?,previewMode?:"file"|"diff"|"table"}).',
+  'Interactive: field({name,label,fieldType:"text"|"textarea"|"number"|"select"|"checkbox"|"toggle"|"range",bind,required?,options?,min?,max?,step?}), choice({bind,mode:"single"|"multiple",layout?:"list"|"compare",options:[{optionId,label,badge?,description?,summary?,points?,recommended?,disabled?}],min?,max?}), button({label,variant?:"primary"|"secondary"|"ghost",action}).',
+  'Actions: ["@Set",k,v]|["@Toggle",k,item?]|["@Reset",k?] (local, 0 RPCs) | ["@Submit",{include?,actionKind?:"submit"|"continue"}] | ["@OpenArtifact",{targetId?,sourceRef?,previewMode?}] | ["@JumpSource",{targetId?,sourceRef?}].',
+  "Invalid views are rejected; fix the named field and retry.",
+].join(" ");
+
+const RichUiTupleElement = Schema.Union([
+  Schema.String,
+  Schema.Finite,
+  Schema.Boolean,
+  Schema.Null,
+  Schema.Record(Schema.String, Schema.Unknown),
+  Schema.Array(Schema.Unknown),
 ]);
 
 const ExodusUiTool = Tool.make(ExodusUiToolName, {
-  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION}`,
+  description: `Create a structured interactive view in this conversation using compact Tuple-JSON AST nodes. ${RICH_CONTENT_CHANNEL_SELECTION} ${EXODUS_UI_GRAMMAR}`,
   parameters: Schema.Struct({
     title: Schema.optional(Schema.NullOr(Schema.String)).annotate({
-      description: "Optional view title, at most 160 characters.",
+      description: "Optional view title (<=160 chars).",
     }),
-    components: Schema.Array(RichUiInputComponent).annotate({
-      description:
-        "Use the schema branch for each kind. A select needs options; a range needs min < max. Invalid views are rejected; fix the named field and retry.",
-      examples: richUiExamples,
+    state: Schema.optional(Schema.Record(Schema.String, RichPrimitiveStateValue)).annotate({
+      description: "Initial $state key-value map for fields, choices, tabs, and table filters.",
+    }),
+    nodes: Schema.Array(Schema.Array(RichUiTupleElement)).annotate({
+      description: `Tuple-JSON AST root nodes [tag, props?, ...children]. Tags: ${RICH_UI_COMPONENT_KINDS.join(", ")}.`,
+    }),
+    savedName: Schema.optional(Schema.NullOr(Schema.String)).annotate({
+      description: "Optional saved name (<=120 chars) for pinned/reusable lookup.",
+    }),
+    pinned: Schema.optional(Schema.Boolean).annotate({
+      description: "Pin this view in the conversation.",
+    }),
+    reusable: Schema.optional(Schema.Boolean).annotate({
+      description: "Allow cross-conversation reuse (live SourceAuthorization always enforced).",
     }),
   }),
   success: Schema.Struct({

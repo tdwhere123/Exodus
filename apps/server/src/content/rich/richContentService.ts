@@ -1,87 +1,83 @@
-import {
-  EntityVersion,
-  type ProjectId,
-  type BotId,
-  type ConversationId,
-  type RoomId,
-  type ThreadId,
-  type WorkItemId,
-  CommandId,
-} from "@exodus/contracts/protocol/identity";
-import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import {
   RichViewActionError,
   RichViewCreateError,
   RichViewId,
-  RichViewServerActionEnvelope,
   type RichComponentId,
-  type RichContinuationRequest,
+  type RichContentSaveResponse,
   type RichReplayedView,
+  type RichSavedViewsScope,
   type RichViewActionReceipt,
   type RichViewAuthor,
   type RichViewRecord,
   type RichViewReplayResult,
 } from "@exodus/contracts/content";
+import {
+  EntityVersion,
+  type BotId,
+  type ConversationId,
+  type ProjectId,
+  type RoomId,
+  type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { deleteThreadHtmlAttachments } from "../attachment/managedAttachment.ts";
-import { ServerConfig } from "../../platform/config/ServerConfig.ts";
+import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import {
   isVerifiedHumanOperatePrincipal,
   type VerifiedHumanPrincipal,
 } from "../../access/session/HumanPrincipal.ts";
-import { richContinuationEffectId } from "./richContinuationIdentity.ts";
-import { RichContentSources, type ToolExecutionCredential } from "./richContentSources.ts";
-import { readRichExcerptNavigation } from "./richExcerptNavigation.ts";
-import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import {
-  type BotCleanupDbResult,
-  computePayloadDigest,
+  cleanupAttachmentFiles,
+  runSubmitAction,
+  type AttachmentCleanupDeps,
+  type CleanupRichContentResult,
+  type SubmitRichActionInput,
+} from "./richContentActionService.ts";
+import {
   deletePrivateViewsForBotInTx,
   deleteViewsForConversationInTx,
-  findActionReceipt,
-  findHtmlRenderAttachmentIdsForThreads,
-  findProtectedAttachmentIdsForThreadSegments,
+  readBotViewContext,
+  readConversationState,
+  readLatestBindingForConversation,
+} from "./richContentLifecycleStore.ts";
+import { RichContentSources, type ToolExecutionCredential } from "./richContentSources.ts";
+import {
   findViewById,
   getContinuationDispatchStatus,
-  insertActionReceipt,
   insertView,
   listActionReceiptsForViews,
+  listSavedViews as listSavedViewRecords,
   listViewsByConversation,
-  readBotViewContext,
   updateViewRevision,
+  updateViewSaveMetadata,
   updateViewStatus,
 } from "./richContentStore.ts";
+import { validateRichViewWriteInput, validateSavedViewName } from "./richContentValidation.ts";
+import { readRichExcerptNavigation } from "./richExcerptNavigation.ts";
 import {
-  displayableSubmittedFormValues,
   extractDegradedRichComponentIds,
-  extractReferencedSourcesFromComponents,
+  extractReferencedSourcesFromNodes,
+  findRichUiNodeById,
   hasRenderableRichComponent,
-  validateRichViewActionContinuation,
-  validateRichViewWriteInput,
-} from "./richContentValidation.ts";
+} from "./richPrimitiveValidation.ts";
 import {
   checkLiveBotAuthorStatus,
   evaluateLiveView,
   listViewInvalidatedFallback,
-  scopeFailureToActionError,
-  verifyComponentsOnWrite,
   verifyLiveViewScope,
+  verifyNodesOnWrite,
 } from "./richViewAccess.ts";
 
-const decodeServerEnvelopeResult = Schema.decodeUnknownResult(RichViewServerActionEnvelope, {
-  onExcessProperty: "error",
-});
 const isRichViewActionError = Schema.is(RichViewActionError);
 const isRichViewCreateError = Schema.is(RichViewCreateError);
 
@@ -93,7 +89,11 @@ export const ExodusUiToolName = "exodus_ui";
 type CreateRichViewInput = {
   readonly viewId?: RichViewId;
   readonly title?: string | null;
-  readonly components: unknown;
+  readonly state?: unknown;
+  readonly nodes: unknown;
+  readonly savedName?: string | null;
+  readonly pinned?: boolean;
+  readonly reusable?: boolean;
 } & (
   | { readonly credential: ToolExecutionCredential }
   | {
@@ -105,22 +105,22 @@ type CreateRichViewInput = {
     }
 );
 
-type CreateViewFailure = RichViewCreateError | typeof createDenied;
+export type ReviseRichViewInput = {
+  readonly viewId: RichViewId;
+  readonly title?: string | null;
+  readonly state?: unknown;
+  readonly nodes: unknown;
+};
 
 export interface CreateRichViewResult {
   readonly view: RichViewRecord;
   readonly degradedComponentIds: ReadonlyArray<RichComponentId>;
 }
 
-export interface ReviseRichViewInput {
-  readonly viewId: RichViewId;
-  readonly title?: string | null;
-  readonly components: unknown;
-}
-
 export interface ReplayRichViewInput {
   readonly viewId: RichViewId;
-  readonly excerptComponentId?: RichComponentId | undefined;
+  readonly conversationId?: ConversationId;
+  readonly excerptComponentId?: RichComponentId;
   readonly caller?: ExecutionCallerContext;
   readonly principal?: VerifiedHumanPrincipal;
 }
@@ -131,116 +131,92 @@ export interface ListRichViewsInput {
   readonly principal?: VerifiedHumanPrincipal;
 }
 
-export interface SubmitRichActionInput {
-  readonly scheduleContinuation?: (effect: {
-    readonly id: string;
-    readonly commandId: CommandId;
-    readonly threadId: ThreadId;
-    readonly request: RichContinuationRequest;
-  }) => Effect.Effect<void, RichViewActionError>;
-  readonly envelope: unknown;
+export interface ListSavedRichViewsInput {
+  readonly conversationId?: ConversationId;
+  readonly scope?: RichSavedViewsScope;
+  readonly pinnedOnly?: boolean;
   readonly caller?: ExecutionCallerContext;
   readonly principal?: VerifiedHumanPrincipal;
 }
 
-export interface CleanupRichContentResult {
-  readonly deletedViewCount: number;
-  readonly deletedReceiptCount: number;
-  readonly cleanedThreadCount: number;
-  readonly deletedAttachmentThreadIds: ReadonlyArray<string>;
-  readonly deletedAttachmentIds: ReadonlyArray<string>;
+export interface SaveRichViewInput {
+  readonly viewId: RichViewId;
+  readonly savedName?: string | null;
+  readonly pinned?: boolean;
+  readonly reusable?: boolean;
+  readonly conversationId?: ConversationId;
+  readonly caller?: ExecutionCallerContext;
+  readonly principal?: VerifiedHumanPrincipal;
 }
 
-interface AttachmentCleanupDeps {
-  readonly serverConfig: Option.Option<Context.Service.Shape<typeof ServerConfig>>;
-  readonly fileSystem: Option.Option<FileSystem.FileSystem>;
-  readonly path: Option.Option<Path.Path>;
+export interface ReuseRichViewInput {
+  readonly sourceViewId: RichViewId;
+  readonly conversationId: ConversationId;
+  readonly savedName?: string | null;
+  readonly pinned?: boolean;
+  readonly caller?: ExecutionCallerContext;
+  readonly principal?: VerifiedHumanPrincipal;
 }
 
-function mapActionFailure(error: unknown): RichViewActionError {
-  return isRichViewActionError(error) ? error : internalFault;
-}
+type CreateViewFailure =
+  | RichViewCreateError
+  | { readonly _tag: "permission_denied" }
+  | { readonly _tag: "binding_invalidated" };
 
-function mapCreateFailure(error: unknown): RichViewCreateError {
-  return isRichViewCreateError(error) ? error : internalFault;
-}
-
-const cleanupAttachmentFiles = Effect.fn("RichContentService.cleanupAttachmentFiles")(function* (
-  dbResult: BotCleanupDbResult,
-  layerFsDeps: AttachmentCleanupDeps,
-) {
-  const attachmentIdsByThread = yield* findHtmlRenderAttachmentIdsForThreads(
-    dbResult.privateThreadIds,
-  );
-  const protectedAttachmentIds = yield* findProtectedAttachmentIdsForThreadSegments(
-    dbResult.privateThreadIds,
-  );
-  const deletedAttachmentThreadIds: Array<string> = [];
-  const deletedAttachmentIds: Array<string> = [];
-
-  const runtimeConfig = yield* Effect.serviceOption(ServerConfig);
-  const runtimeFs = yield* Effect.serviceOption(FileSystem.FileSystem);
-  const runtimePath = yield* Effect.serviceOption(Path.Path);
-
-  const resolvedConfig = Option.orElse(runtimeConfig, () => layerFsDeps.serverConfig);
-  const resolvedFs = Option.orElse(runtimeFs, () => layerFsDeps.fileSystem);
-  const resolvedPath = Option.orElse(runtimePath, () => layerFsDeps.path);
-
+function mapCreateFailure(error: unknown): CreateViewFailure {
+  if (isRichViewCreateError(error)) return error;
   if (
-    dbResult.privateThreadIds.length > 0 &&
-    Option.isSome(resolvedConfig) &&
-    Option.isSome(resolvedFs) &&
-    Option.isSome(resolvedPath)
+    typeof error === "object" &&
+    error !== null &&
+    "_tag" in error &&
+    (error._tag === "permission_denied" || error._tag === "binding_invalidated")
   ) {
-    for (const threadId of dbResult.privateThreadIds) {
-      const referencedIds = attachmentIdsByThread.get(threadId) ?? [];
-      const removed = yield* deleteThreadHtmlAttachments(
-        threadId,
-        referencedIds,
-        protectedAttachmentIds,
-      ).pipe(
-        Effect.provideService(ServerConfig, resolvedConfig.value),
-        Effect.provideService(FileSystem.FileSystem, resolvedFs.value),
-        Effect.provideService(Path.Path, resolvedPath.value),
-      );
-      deletedAttachmentIds.push(...removed.attachmentIds);
-      if (removed.deletedCount > 0 || referencedIds.length > 0) {
-        deletedAttachmentThreadIds.push(threadId);
-      }
-    }
+    return error as CreateViewFailure;
   }
+  return internalFault;
+}
 
-  return {
-    deletedViewCount: dbResult.deletedViewCount,
-    deletedReceiptCount: dbResult.deletedReceiptCount,
-    cleanedThreadCount:
-      deletedAttachmentThreadIds.length > 0
-        ? deletedAttachmentThreadIds.length
-        : attachmentIdsByThread.size,
-    deletedAttachmentThreadIds,
-    deletedAttachmentIds,
-  } satisfies CleanupRichContentResult;
-});
+const mapActionFailure = (error: unknown): RichViewActionError =>
+  isRichViewActionError(error) ? error : internalFault;
 
 const resolveViewAuthor = Effect.fn("RichContentService.resolveViewAuthor")(function* (
   input: CreateRichViewInput,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
 ) {
   if (!("credential" in input)) {
-    if (input.author.kind !== "system") return yield* Effect.fail(createDenied);
-    const { author, conversationId, projectId = null, roomId = null, workItemId = null } = input;
-    return { author, conversationId, projectId, roomId, workItemId };
+    const context = {
+      author: input.author,
+      conversationId: input.conversationId,
+      roomId: input.roomId ?? null,
+      workItemId: input.workItemId ?? null,
+      projectId: input.projectId ?? null,
+    };
+    const conversation = yield* readConversationState(context.conversationId);
+    if (conversation === undefined) return yield* Effect.fail<CreateViewFailure>(createDenied);
+    return context;
   }
-  const sources = yield* RichContentSources;
-  const caller = yield* sources.readToolExecutionCaller(
+  const decision = yield* sourceAuth.authorizeExecution(input.credential);
+  if (decision.decision === "deny") {
+    return yield* Effect.fail<CreateViewFailure>({ _tag: "binding_invalidated" });
+  }
+  const caller = yield* (yield* RichContentSources).readToolExecutionCaller(
     sourceAuth,
     input.credential,
     ExodusUiToolName,
   );
-  if (caller === undefined) return yield* Effect.fail(createDenied);
+  if (caller === undefined) return yield* Effect.fail<CreateViewFailure>(createDenied);
+  const botFailure = yield* checkLiveBotAuthorStatus({
+    kind: "bot",
+    botId: caller.botId,
+    originBindingId: caller.bindingId,
+  });
+  if (botFailure !== null) return yield* Effect.fail<CreateViewFailure>(createDenied);
   const context = yield* readBotViewContext(caller);
-  if (context === undefined || (yield* checkLiveBotAuthorStatus(context.author)) !== null) {
-    return yield* Effect.fail(createDenied);
+  if (context === undefined) return yield* Effect.fail<CreateViewFailure>(createDenied);
+  if (context.projectId !== null) {
+    const projectDecision = yield* sourceAuth.authorizeProjectAccess(caller, context.projectId);
+    if (projectDecision.decision === "deny")
+      return yield* Effect.fail<CreateViewFailure>(createDenied);
   }
   return context;
 });
@@ -252,25 +228,29 @@ const runCreateView = Effect.fn("RichContentService.createView")(function* (
   const validated = validateRichViewWriteInput(input);
   if (!validated.ok) return yield* Effect.fail<RichViewCreateError>(validated.error);
   const viewContext = yield* resolveViewAuthor(input, sourceAuth);
-  const verifiedComponents = yield* verifyComponentsOnWrite(
-    validated.components,
-    viewContext,
-    sourceAuth,
-  );
-  if (!hasRenderableRichComponent(verifiedComponents)) {
+  const verifiedNodes = yield* verifyNodesOnWrite(validated.nodes, viewContext, sourceAuth);
+  if (!hasRenderableRichComponent(verifiedNodes)) {
     return yield* Effect.fail<RichViewCreateError>({
       _tag: "invalid_view",
       reason: "no_renderable_component",
     });
   }
   const now = DateTime.formatIso(yield* DateTime.now);
+  const pinned = input.pinned ?? false;
+  const reusable = input.reusable ?? false;
+  const savedAt = validated.savedName !== null || pinned || reusable ? now : null;
   const view = yield* insertView({
     viewId: input.viewId ?? RichViewId.make(`view-${uuidV4Unsafe()}`),
     ...viewContext,
     sourceVersion: EntityVersion.make(1),
     title: validated.title,
-    components: verifiedComponents,
-    referencedSources: extractReferencedSourcesFromComponents(verifiedComponents),
+    state: validated.state,
+    nodes: verifiedNodes,
+    referencedSources: extractReferencedSourcesFromNodes(verifiedNodes),
+    savedName: validated.savedName,
+    pinned,
+    reusable,
+    savedAt,
     status: "active",
     createdAt: now,
     updatedAt: now,
@@ -278,7 +258,7 @@ const runCreateView = Effect.fn("RichContentService.createView")(function* (
   });
   return {
     view,
-    degradedComponentIds: extractDegradedRichComponentIds(verifiedComponents),
+    degradedComponentIds: extractDegradedRichComponentIds(verifiedNodes),
   } satisfies CreateRichViewResult;
 });
 
@@ -290,8 +270,8 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
   if (!validated.ok) return yield* Effect.fail<RichViewCreateError>(validated.error);
   const existing = yield* findViewById(input.viewId);
   if (existing === undefined || existing.status === "deleted") return undefined;
-  const verifiedComponents = yield* verifyComponentsOnWrite(
-    validated.components,
+  const verifiedNodes = yield* verifyNodesOnWrite(
+    validated.nodes,
     {
       author: existing.author,
       roomId: existing.roomId,
@@ -300,7 +280,7 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
     },
     sourceAuth,
   );
-  if (!hasRenderableRichComponent(verifiedComponents)) {
+  if (!hasRenderableRichComponent(verifiedNodes)) {
     return yield* Effect.fail<RichViewCreateError>({
       _tag: "invalid_view",
       reason: "no_renderable_component",
@@ -310,8 +290,9 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
   return yield* updateViewRevision({
     viewId: input.viewId,
     title: validated.title,
-    components: verifiedComponents,
-    referencedSources: extractReferencedSourcesFromComponents(verifiedComponents),
+    state: validated.state,
+    nodes: verifiedNodes,
+    referencedSources: extractReferencedSourcesFromNodes(verifiedNodes),
     updatedAt: now,
   });
 });
@@ -325,14 +306,36 @@ const runListConversationViews = Effect.fn("RichContentService.listConversationV
   const views = yield* listViewsByConversation(conversationId);
   const replayed: Array<RichReplayedView> = [];
   for (const view of views) {
-    const evaluated = yield* evaluateLiveView(view, caller, sourceAuth, principal);
-    if (evaluated.kind === "ready") {
-      replayed.push(evaluated.view);
-    } else if (evaluated.kind === "invalidated") {
-      replayed.push(listViewInvalidatedFallback(view));
-    }
+    const evaluated = yield* evaluateLiveView(view, caller, sourceAuth, principal, conversationId);
+    if (evaluated.kind === "ready") replayed.push(evaluated.view);
+    else if (evaluated.kind === "invalidated") replayed.push(listViewInvalidatedFallback(view));
   }
   return replayed;
+});
+
+const runListSavedViews = Effect.fn("RichContentService.listSavedViews")(function* (
+  input: ListSavedRichViewsInput,
+  sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
+) {
+  const rows = yield* listSavedViewRecords({
+    ...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
+    scope: input.scope ?? "all",
+    pinnedOnly: input.pinnedOnly ?? false,
+  });
+  const targetConversationId = input.conversationId ?? input.caller?.conversationId;
+  const views: Array<RichReplayedView> = [];
+  for (const view of rows) {
+    const evaluated = yield* evaluateLiveView(
+      view,
+      input.caller,
+      sourceAuth,
+      input.principal,
+      targetConversationId,
+    );
+    if (evaluated.kind === "ready") views.push(evaluated.view);
+  }
+  const actionReceipts = yield* listActionReceiptsForViews(views.map((view) => view.viewId));
+  return { views, actionReceipts };
 });
 
 const runReplayView = Effect.fn("RichContentService.replayView")(function* (
@@ -340,295 +343,260 @@ const runReplayView = Effect.fn("RichContentService.replayView")(function* (
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
 ) {
   const view = yield* findViewById(input.viewId);
-  if (view === undefined) {
+  if (view === undefined)
     return { kind: "not_found", viewId: input.viewId } satisfies RichViewReplayResult;
-  }
-  const replay = yield* evaluateLiveView(view, input.caller, sourceAuth, input.principal);
-  if (replay.kind !== "ready" || input.excerptComponentId === undefined) return replay;
-  const excerpt = replay.view.components.find(
-    (component) =>
-      component.kind === "excerpt" && component.componentId === input.excerptComponentId,
+  const replay = yield* evaluateLiveView(
+    view,
+    input.caller,
+    sourceAuth,
+    input.principal,
+    input.conversationId,
   );
-  if (excerpt?.kind !== "excerpt") return replay;
-  const sources = yield* RichContentSources;
-  const source = yield* sources.lookupFormalSource(excerpt.sourceRef.sourceId);
+  if (replay.kind !== "ready" || input.excerptComponentId === undefined) return replay;
+  const excerpt = findRichUiNodeById(replay.view.nodes, input.excerptComponentId);
+  if (excerpt?.[0] !== "excerpt") return replay;
+  const source = yield* (yield* RichContentSources).lookupFormalSource(
+    excerpt[1].sourceRef.sourceId,
+  );
   if (
     source === undefined ||
-    source.revision !== excerpt.sourceRef.revision ||
+    source.revision !== excerpt[1].sourceRef.revision ||
     source.deletedAt !== null ||
     source.publicationStatus !== "committed"
-  )
+  ) {
     return replay;
+  }
   const excerptTarget = yield* readRichExcerptNavigation(source);
   return excerptTarget === undefined ? replay : { ...replay, excerptTarget };
 });
 
-const authorizeActionSources = Effect.fn("RichContentService.authorizeActionSources")(function* (
-  latestView: RichViewRecord,
-  viewId: RichViewId,
-  caller: ExecutionCallerContext | undefined,
+const runSaveView = Effect.fn("RichContentService.saveView")(function* (
+  input: SaveRichViewInput,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
-  principal: VerifiedHumanPrincipal | undefined,
 ) {
-  const failAction = (error: RichViewActionError) => Effect.fail(error);
-  const sources = yield* RichContentSources;
-  for (const ref of latestView.referencedSources) {
-    const source = yield* sources.lookupFormalSource(ref.sourceId);
-    if (source !== undefined) {
-      if (caller !== undefined) {
-        const decision = yield* sourceAuth.authorizeSourceRead(caller, source);
-        if (decision.decision === "deny") {
-          return yield* failAction({
-            _tag: "permission_denied",
-            viewId,
-            reason: decision.reason,
-          });
-        }
-      } else if (principal !== undefined && sourceAuth.authorizeHumanSourceRead !== undefined) {
-        const decision = yield* sourceAuth.authorizeHumanSourceRead(principal, source);
-        if (decision.decision === "deny") {
-          return yield* failAction({
-            _tag: "permission_denied",
-            viewId,
-            reason: decision.reason,
-          });
-        }
-      } else {
-        return yield* failAction({
-          _tag: "permission_denied",
-          viewId,
-          reason: "source_scope_denied",
-        });
-      }
-    }
-    if (source === undefined || source.deletedAt !== null || source.revision !== ref.revision) {
-      return yield* failAction({
-        _tag: "permission_denied",
-        viewId,
-        reason: "source_scope_denied",
-      });
-    }
+  if (input.caller === undefined && !isVerifiedHumanOperatePrincipal(input.principal)) {
+    return {
+      kind: "rejected",
+      viewId: input.viewId,
+      reason: "permission_denied",
+    } satisfies RichContentSaveResponse;
   }
-});
-
-const buildActionReceipt = (
-  envelope: RichViewServerActionEnvelope,
-  latestView: RichViewRecord,
-  now: string,
-  continuation: RichViewActionReceipt["continuation"],
-): RichViewActionReceipt => {
-  const formComponent = latestView.components.find(
-    (component) => component.kind === "form" && component.componentId === envelope.componentId,
-  );
-  return {
-    actionId: envelope.actionId,
-    viewId: envelope.viewId,
-    componentId: envelope.componentId,
-    actionKind: envelope.actionKind,
-    sourceVersion: latestView.sourceVersion,
-    status: "committed",
-    acceptedAt: now as RichViewActionReceipt["acceptedAt"],
-    continuation,
-    ...(envelope.actionKind === "choice_submit"
-      ? { submittedSelection: envelope.payload.selectedOptionIds }
-      : {}),
-    ...(envelope.actionKind === "form_submit" && formComponent?.kind === "form"
-      ? {
-          submittedValues: displayableSubmittedFormValues(
-            formComponent.fields,
-            envelope.payload.values,
-          ),
-        }
-      : {}),
-  };
-};
-
-const commitActionReceiptInTx = Effect.fn("RichContentService.commitActionReceiptInTx")(function* (
-  envelope: RichViewServerActionEnvelope,
-  callerOverride: ExecutionCallerContext | undefined,
-  payloadDigest: string,
-  now: string,
-  sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
-  principal?: VerifiedHumanPrincipal,
-  scheduleContinuation?: SubmitRichActionInput["scheduleContinuation"],
-) {
-  const failAction = (error: RichViewActionError) => Effect.fail(error);
-  const latestView = yield* findViewById(envelope.viewId);
-  if (latestView === undefined) {
-    return yield* failAction({
-      _tag: "view_invalidated",
-      viewId: envelope.viewId,
+  const nameCheck = validateSavedViewName(input.savedName);
+  if (!nameCheck.ok) {
+    return {
+      kind: "rejected",
+      viewId: input.viewId,
+      reason: "invalid_saved_name",
+    } satisfies RichContentSaveResponse;
+  }
+  const existing = yield* findViewById(input.viewId);
+  if (existing === undefined || existing.status === "deleted") {
+    return {
+      kind: "rejected",
+      viewId: input.viewId,
       reason: "view_missing",
-    });
+    } satisfies RichContentSaveResponse;
   }
-  const scopeCheck = yield* verifyLiveViewScope(latestView, callerOverride, sourceAuth, {
-    enforceOriginBindingAlways: true,
-    ...(principal === undefined ? {} : { principal }),
+  const scopeCheck = yield* verifyLiveViewScope(existing, input.caller, sourceAuth, {
+    enforceOriginBindingAlways: false,
+    ...(input.principal === undefined ? {} : { principal: input.principal }),
+    ...(input.conversationId === undefined ? {} : { targetConversationId: input.conversationId }),
   });
   if (!scopeCheck.ok) {
-    return yield* failAction(scopeFailureToActionError(envelope.viewId, scopeCheck.failure));
+    return {
+      kind: "rejected",
+      viewId: input.viewId,
+      reason: scopeCheck.failure.reason,
+    } satisfies RichContentSaveResponse;
   }
-  yield* authorizeActionSources(
-    latestView,
-    envelope.viewId,
-    scopeCheck.callerState?.caller,
-    sourceAuth,
-    principal,
-  );
-
-  const existingReceipt = yield* findActionReceipt(envelope.actionId, payloadDigest);
-  if (existingReceipt !== undefined) {
-    if (
-      existingReceipt.viewId !== envelope.viewId ||
-      existingReceipt.receipt.componentId !== envelope.componentId ||
-      existingReceipt.sourceVersion !== envelope.sourceVersion ||
-      existingReceipt.actionKind !== envelope.actionKind ||
-      existingReceipt.payloadDigest !== payloadDigest
-    ) {
-      return yield* failAction({
-        _tag: "action_payload_conflict",
-        actionId: envelope.actionId,
-        viewId: envelope.viewId,
-      });
-    }
-    return existingReceipt.receipt;
-  }
-  if (envelope.sourceVersion !== latestView.sourceVersion) {
-    return yield* failAction({
-      _tag: "version_conflict",
-      viewId: envelope.viewId,
-      expectedVersion: latestView.sourceVersion,
-      actualVersion: envelope.sourceVersion,
-    });
-  }
-  const checked = validateRichViewActionContinuation(envelope, latestView.components);
-  if (!checked.ok) {
-    return yield* failAction({
-      _tag: "invalid_action",
-      viewId: envelope.viewId,
-      componentId: envelope.componentId,
-      reason: checked.reason,
-    });
-  }
-  const receipt = buildActionReceipt(envelope, latestView, now, checked.continuation);
-  if (scheduleContinuation !== undefined && receipt.continuation !== null) {
-    const caller = scopeCheck.callerState?.caller;
-    if (
-      caller === undefined ||
-      caller.bindingId !== latestView.author.originBindingId ||
-      caller.projectId !== latestView.projectId ||
-      latestView.workItemId !== null ||
-      caller.kind === "ephemeral_worker"
-    ) {
-      return yield* failAction({
-        _tag: "view_invalidated",
-        viewId: envelope.viewId,
-        reason: "binding_invalidated",
-      });
-    }
-    yield* scheduleContinuation({
-      id: richContinuationEffectId(receipt.actionId),
-      commandId: CommandId.make(richContinuationEffectId(receipt.actionId)),
-      threadId: caller.threadId,
-      request: {
-        type: "exodus.rich.continue",
-        actionId: receipt.actionId,
-        viewId: receipt.viewId,
-        sourceVersion: receipt.sourceVersion,
-        bindingId: caller.bindingId,
-        bindingGeneration: caller.generation,
-        text: receipt.continuation.summaryText,
-      },
-    });
-  }
-  return yield* insertActionReceipt({
-    receipt,
-    payloadDigest,
-    payload: envelope.payload,
-    createdAt: receipt.acceptedAt,
+  const nextSavedName = input.savedName === undefined ? existing.savedName : nameCheck.value;
+  const nextPinned = input.pinned ?? existing.pinned;
+  const nextReusable = input.reusable ?? existing.reusable;
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const nextSavedAt =
+    nextSavedName !== null || nextPinned || nextReusable ? (existing.savedAt ?? now) : null;
+  const updated = yield* updateViewSaveMetadata({
+    viewId: existing.viewId,
+    savedName: nextSavedName,
+    pinned: nextPinned,
+    reusable: nextReusable,
+    savedAt: nextSavedAt,
+    updatedAt: now,
   });
+  if (updated === undefined) {
+    return {
+      kind: "rejected",
+      viewId: input.viewId,
+      reason: "view_missing",
+    } satisfies RichContentSaveResponse;
+  }
+  const replayed = yield* evaluateLiveView(
+    updated,
+    input.caller,
+    sourceAuth,
+    input.principal,
+    input.conversationId,
+  );
+  if (replayed.kind !== "ready") {
+    return {
+      kind: "rejected",
+      viewId: input.viewId,
+      reason: replayed.kind === "invalidated" ? replayed.reason : "view_missing",
+    } satisfies RichContentSaveResponse;
+  }
+  return { kind: "saved", view: replayed.view } satisfies RichContentSaveResponse;
 });
 
-const runSubmitAction = Effect.fn("RichContentService.submitAction")(function* (
-  input: SubmitRichActionInput,
-  sql: SqlClient.SqlClient,
+const runReuseView = Effect.fn("RichContentService.reuseView")(function* (
+  input: ReuseRichViewInput,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
 ) {
-  const decoded = decodeServerEnvelopeResult(input.envelope);
-  if (Result.isFailure(decoded)) return yield* Effect.fail<RichViewActionError>(internalFault);
-  const envelope = decoded.success;
-  if (
-    input.scheduleContinuation !== undefined &&
-    envelope.actionKind === "continue_with_selection" &&
-    !isVerifiedHumanOperatePrincipal(input.principal)
-  ) {
-    return yield* Effect.fail<RichViewActionError>({
-      _tag: "permission_denied",
-      viewId: envelope.viewId,
-      reason: "source_scope_denied",
-    });
+  if (input.caller === undefined && !isVerifiedHumanOperatePrincipal(input.principal)) {
+    return {
+      kind: "rejected",
+      viewId: input.sourceViewId,
+      reason: "permission_denied",
+    } satisfies RichContentSaveResponse;
   }
-  const payloadDigest = computePayloadDigest({
-    viewId: envelope.viewId,
-    componentId: envelope.componentId,
-    sourceVersion: envelope.sourceVersion,
-    kind: envelope.actionKind,
-    payload: envelope.payload,
-  });
-  const now = DateTime.formatIso(yield* DateTime.now);
-  return yield* sql.withTransaction(
-    commitActionReceiptInTx(
-      envelope,
-      input.caller,
-      payloadDigest,
-      now,
-      sourceAuth,
-      input.principal,
-      input.scheduleContinuation,
-    ),
+  const nameCheck = validateSavedViewName(input.savedName);
+  if (!nameCheck.ok) {
+    return {
+      kind: "rejected",
+      viewId: input.sourceViewId,
+      reason: "invalid_saved_name",
+    } satisfies RichContentSaveResponse;
+  }
+  const sourceView = yield* findViewById(input.sourceViewId);
+  if (sourceView === undefined || sourceView.status === "deleted") {
+    return {
+      kind: "rejected",
+      viewId: input.sourceViewId,
+      reason: "view_missing",
+    } satisfies RichContentSaveResponse;
+  }
+  if (!sourceView.reusable && sourceView.conversationId !== input.conversationId) {
+    return {
+      kind: "rejected",
+      viewId: input.sourceViewId,
+      reason: "cross_conversation_denied",
+    } satisfies RichContentSaveResponse;
+  }
+  const targetConversation = yield* readConversationState(input.conversationId);
+  if (targetConversation === undefined) {
+    return {
+      kind: "rejected",
+      viewId: input.sourceViewId,
+      reason: "conversation_unreachable",
+    } satisfies RichContentSaveResponse;
+  }
+  const replayed = yield* evaluateLiveView(
+    sourceView,
+    input.caller,
+    sourceAuth,
+    input.principal,
+    input.conversationId,
   );
+  if (replayed.kind !== "ready") {
+    return {
+      kind: "rejected",
+      viewId: input.sourceViewId,
+      reason: replayed.kind === "invalidated" ? replayed.reason : "view_missing",
+    } satisfies RichContentSaveResponse;
+  }
+  const resolvedBinding =
+    input.caller !== undefined || targetConversation.botId === null
+      ? undefined
+      : yield* readLatestBindingForConversation(input.conversationId);
+  const targetBinding =
+    input.caller !== undefined
+      ? { kind: "bot" as const, botId: input.caller.botId, originBindingId: input.caller.bindingId }
+      : resolvedBinding !== undefined
+        ? {
+            kind: "bot" as const,
+            botId: resolvedBinding.caller.botId,
+            originBindingId: resolvedBinding.caller.bindingId,
+          }
+        : { kind: "system" as const, originBindingId: null };
+  const targetProjectId = input.caller?.projectId ?? resolvedBinding?.caller.projectId ?? null;
+  const now = DateTime.formatIso(yield* DateTime.now);
+  const nextSavedName = input.savedName === undefined ? sourceView.savedName : nameCheck.value;
+  const nextPinned = input.pinned ?? false;
+  const inserted = yield* insertView({
+    viewId: RichViewId.make(`view-${uuidV4Unsafe()}`),
+    author: targetBinding,
+    conversationId: input.conversationId,
+    roomId: targetConversation.roomId === null ? null : (targetConversation.roomId as RoomId),
+    workItemId: null,
+    projectId: targetProjectId,
+    sourceVersion: EntityVersion.make(1),
+    title: replayed.view.title,
+    state: replayed.view.state,
+    nodes: replayed.view.nodes,
+    referencedSources: extractReferencedSourcesFromNodes(replayed.view.nodes),
+    savedName: nextSavedName,
+    pinned: nextPinned,
+    reusable: false,
+    savedAt: nextSavedName !== null || nextPinned ? now : null,
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+  });
+  const verifiedNew = yield* evaluateLiveView(
+    inserted,
+    input.caller,
+    sourceAuth,
+    input.principal,
+    input.conversationId,
+  );
+  if (verifiedNew.kind !== "ready") {
+    return {
+      kind: "rejected",
+      viewId: inserted.viewId,
+      reason: verifiedNew.kind === "invalidated" ? verifiedNew.reason : "view_missing",
+    } satisfies RichContentSaveResponse;
+  }
+  return { kind: "saved", view: verifiedNew.view } satisfies RichContentSaveResponse;
 });
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const sourceAuth = yield* SourceAuthorization;
   const sources = yield* RichContentSources;
-  const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
-  const provideSources = Effect.provideService(RichContentSources, sources);
-  const mapFault = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
-    eff.pipe(
-      provideSql,
-      provideSources,
-      Effect.mapError(() => internalFault),
-    );
+  const sourceAuth = yield* SourceAuthorization;
+
   const fsDeps: AttachmentCleanupDeps = {
     serverConfig: yield* Effect.serviceOption(ServerConfig),
     fileSystem: yield* Effect.serviceOption(FileSystem.FileSystem),
     path: yield* Effect.serviceOption(Path.Path),
   };
+  const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const provideSources = Effect.provideService(RichContentSources, sources);
+  const mapFault = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient | RichContentSources>) =>
+    effect.pipe(
+      provideSql,
+      provideSources,
+      Effect.mapError(() => internalFault),
+    );
 
   return {
     createView: (input: CreateRichViewInput) =>
-      sql.withTransaction(runCreateView(input, sourceAuth)).pipe(
+      runCreateView(input, sourceAuth).pipe(
         provideSql,
         provideSources,
-        Effect.mapError((error): CreateViewFailure =>
-          error === createDenied ? createDenied : mapCreateFailure(error),
-        ),
+        Effect.mapError(mapCreateFailure),
       ),
     reviseView: (input: ReviseRichViewInput) =>
       runReviseView(input, sourceAuth).pipe(
         provideSql,
         provideSources,
-        Effect.mapError(mapCreateFailure),
+        Effect.mapError((error) => (isRichViewCreateError(error) ? error : internalFault)),
       ),
     invalidateView: (viewId: RichViewId) =>
       mapFault(
-        DateTime.now.pipe(
-          Effect.flatMap((now) =>
-            updateViewStatus({ viewId, status: "invalidated", now: DateTime.formatIso(now) }),
-          ),
-        ),
+        Effect.gen(function* () {
+          const now = DateTime.formatIso(yield* DateTime.now);
+          return yield* updateViewStatus({ viewId, status: "invalidated", now });
+        }),
       ),
     listConversationViews: (
       conversationId: ConversationId,
@@ -650,6 +618,10 @@ const make = Effect.gen(function* () {
           return { views, actionReceipts };
         }),
       ),
+    listSavedViews: (input: ListSavedRichViewsInput) =>
+      mapFault(runListSavedViews(input, sourceAuth)),
+    saveView: (input: SaveRichViewInput) => mapFault(runSaveView(input, sourceAuth)),
+    reuseView: (input: ReuseRichViewInput) => mapFault(runReuseView(input, sourceAuth)),
     replayView: (input: ReplayRichViewInput) => {
       const replay = runReplayView(input, sourceAuth);
       return mapFault(
@@ -705,6 +677,19 @@ export class RichContentService extends Context.Service<
       },
       { readonly _tag: "internal_fault" }
     >;
+    readonly listSavedViews: (input: ListSavedRichViewsInput) => Effect.Effect<
+      {
+        readonly views: ReadonlyArray<RichReplayedView>;
+        readonly actionReceipts: ReadonlyArray<RichViewActionReceipt>;
+      },
+      { readonly _tag: "internal_fault" }
+    >;
+    readonly saveView: (
+      input: SaveRichViewInput,
+    ) => Effect.Effect<RichContentSaveResponse, { readonly _tag: "internal_fault" }>;
+    readonly reuseView: (
+      input: ReuseRichViewInput,
+    ) => Effect.Effect<RichContentSaveResponse, { readonly _tag: "internal_fault" }>;
     readonly replayView: (
       input: ReplayRichViewInput,
     ) => Effect.Effect<RichViewReplayResult, { readonly _tag: "internal_fault" }>;

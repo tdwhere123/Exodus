@@ -2,18 +2,22 @@
 import * as NodeFS from "node:fs";
 import {
   INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
-  makeCollapseComponentEnvelope,
-  makeContinueWithSelectionEnvelope,
-  makeFilterTableEnvelope,
-  makeOpenArtifactPreviewEnvelope,
-  makeSortTableEnvelope,
-  makeZoomComponentEnvelope,
+  makeOpenArtifactEnvelope,
+  makeResetStateEnvelope,
+  makeSetStateEnvelope,
+  makeSubmitActionEnvelope,
+  makeToggleStateEnvelope,
+  routeRichViewAction,
+  selectActiveArtifactPreview,
+  selectRichViewStateValues,
+  upsertRichViewInLocalState,
   type RichAnyView,
 } from "@exodus/client-runtime/content";
 import {
   RichActionId,
   RichComponentId,
   RichViewId,
+  type RichExcerptProps,
   type RichReplayedView,
   type RichViewRecord,
 } from "@exodus/contracts/content";
@@ -31,20 +35,14 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  RichCitationsGroup,
-  RichExcerptCard,
-} from "~/domains/conversation/rich-content/display/RichExcerptCard";
+import { RichCitationsGroup } from "~/domains/conversation/rich-content/primitives/SourcePrimitives";
+import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import {
   RichComponentBoundary,
   RichContentHost,
   type RichL1CardBlock,
 } from "~/domains/conversation/rich-content/registry/RichContentHost";
-import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
-import {
-  createRichContentRegistry,
-  type RichL2RendererContext,
-} from "~/domains/conversation/rich-content/registry/richContentRegistry";
+import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 
 initializeGT({
   defaultLocale: "en",
@@ -67,7 +65,10 @@ function render(node: ReactNode) {
   );
 }
 
-function makeBaseView(components: RichAnyView["components"]): RichViewRecord {
+function makeBaseView(
+  nodes: RichAnyView["nodes"],
+  state: RichAnyView["state"] = {},
+): RichViewRecord {
   return {
     viewId: VIEW_ID,
     author: { kind: "bot", botId: BOT_ID, originBindingId: BINDING_ID },
@@ -77,9 +78,14 @@ function makeBaseView(components: RichAnyView["components"]): RichViewRecord {
     projectId: null,
     sourceVersion: VERSION,
     title: "Latency Summary",
-    components,
+    state,
+    nodes,
     referencedSources: [],
     status: "active",
+    savedName: null,
+    pinned: false,
+    reusable: false,
+    savedAt: null,
     createdAt: T0,
     updatedAt: T0,
     deletedAt: null,
@@ -87,91 +93,90 @@ function makeBaseView(components: RichAnyView["components"]): RichViewRecord {
 }
 
 describe("RichContentHost", () => {
-  it("isolates malformed or unsafe components in-place while preserving sibling components and order", () => {
+  it("isolates malformed or unsafe primitive tuples in-place while preserving sibling nodes and order", () => {
     const registry = createRichContentRegistry({ l3: null });
-    registry.registerL2Component({
-      kind: "metric_compare",
-      interactionChannel: "readonly",
-      render: ({ component }) => (
-        <div data-testid={`metric-${component.componentId}`}>{component.items[0]?.label}</div>
-      ),
-    });
-    registry.registerL2Component({
-      kind: "table",
-      interactionChannel: "local",
-      render: ({ component }) => (
-        <div data-testid={`table-${component.componentId}`}>{component.rows[0]?.cells.name}</div>
-      ),
-    });
+    registry.registerL2Component({ kind: "metric", interactionChannel: "readonly" });
+    registry.registerL2Component({ kind: "table", interactionChannel: "local" });
 
     const mixedView = {
       ...makeBaseView([]),
-      components: [
-        {
-          kind: "metric_compare",
-          componentId: RichComponentId.make("comp-first"),
-          items: [{ label: "First metric", value: 10 }],
-        },
-        {
-          kind: "table",
-          componentId: RichComponentId.make("comp-unsafe"),
-          columns: [{ key: "name", label: "Name" }],
-          rows: [{ cells: { name: "<script>alert(1)</script>" } }],
-        },
-        {
-          kind: "degraded",
-          componentId: RichComponentId.make("comp-degraded"),
-          originalKind: "excerpt",
-          reason: "unsupported_kind",
-        },
-        {
-          kind: "table",
-          componentId: RichComponentId.make("comp-third"),
-          columns: [{ key: "name", label: "Name" }],
-          rows: [{ cells: { name: "Third row intact" } }],
-        },
+      nodes: [
+        [
+          "metric",
+          {
+            id: RichComponentId.make("comp-first"),
+            label: "First metric",
+            value: 10,
+          },
+        ],
+        [
+          "table",
+          {
+            id: RichComponentId.make("comp-unsafe"),
+            columns: [{ key: "name", label: "Name" }],
+            rows: [{ rowId: "r1", cells: { name: "<script>alert(1)</script>" } }],
+          },
+        ],
+        [
+          "degraded",
+          {
+            id: RichComponentId.make("comp-degraded"),
+            originalKind: "excerpt",
+            reason: "unsupported_primitive",
+          },
+        ],
+        [
+          "table",
+          {
+            id: RichComponentId.make("comp-third"),
+            columns: [{ key: "name", label: "Name" }],
+            rows: [{ rowId: "r2", cells: { name: "Third row intact" } }],
+          },
+        ],
       ],
     } as unknown as RichAnyView;
 
     const html = render(<RichContentHost view={mixedView} registry={registry} />);
 
-    const firstIndex = html.indexOf('data-testid="metric-comp-first"');
+    const firstIndex = html.indexOf("First metric");
     const unsafeIndex = html.indexOf('data-component-id="comp-unsafe"');
     const degradedIndex = html.indexOf('data-component-id="comp-degraded"');
-    const thirdIndex = html.indexOf('data-testid="table-comp-third"');
+    const thirdIndex = html.indexOf("Third row intact");
 
     expect(firstIndex).toBeGreaterThan(-1);
     expect(unsafeIndex).toBeGreaterThan(firstIndex);
     expect(degradedIndex).toBeGreaterThan(unsafeIndex);
     expect(thirdIndex).toBeGreaterThan(degradedIndex);
 
-    expect(html).toContain("First metric");
     expect(html).toContain("Blocked component");
     expect(html).toContain("Component unavailable");
-    expect(html).toContain("Third row intact");
     expect(html).not.toContain("<script>");
     expect(html).not.toContain(" title=");
   });
 
-  it("keeps missing table and comparison data as separate compact notices without blocking valid siblings", () => {
+  it("keeps missing table and choice data as separate compact notices without blocking valid siblings", () => {
     const registry = registerDefaultRichContent(createRichContentRegistry());
     const view = {
       ...makeBaseView([]),
-      components: [
-        { kind: "table", componentId: "missing-columns" },
-        { kind: "option_compare", componentId: "missing-options" },
-        {
-          kind: "table",
-          componentId: "good-table",
-          columns: [{ key: "label", label: "Item" }],
-          rows: [{ cells: { label: "Visible data" } }],
-        },
-        {
-          kind: "degraded",
-          componentId: "unsupported",
-          originalKind: "excerpt",
-          reason: "unsupported_kind",
-        },
+      nodes: [
+        ["table", { id: "missing-columns" }],
+        ["choice", { id: "missing-options" }],
+        [
+          "table",
+          {
+            id: "good-table",
+            columns: [{ key: "label", label: "Item" }],
+            rows: [{ rowId: "r1", cells: { label: "Visible data" } }],
+          },
+        ],
+        [
+          "degraded",
+          {
+            id: "unsupported",
+            originalKind: "legacy_widget",
+            reason: "unsupported_primitive",
+          },
+        ],
       ],
     } as unknown as RichAnyView;
     const html = render(<RichContentHost view={view} registry={registry} />);
@@ -185,34 +190,39 @@ describe("RichContentHost", () => {
     expect(html.match(/data-compact=""/g)).toHaveLength(2);
     expect(html.match(/data-reason="invalid_schema"/g)).toHaveLength(2);
     expect(html).toContain("Ask the Bot to show it in plain text.");
-    expect(html).not.toContain('data-slot="rich-fallback-meta">option_compare');
+    expect(html).not.toContain('data-slot="rich-fallback-meta">choice');
     expect(html).toContain("This component type is not supported in this workspace.");
   });
 
-  it("isolates duplicate componentIds without affecting the first valid component or later siblings", () => {
+  it("isolates duplicate node ids without affecting the first valid node or later siblings", () => {
     const registry = createRichContentRegistry({ l3: null });
-    registry.registerL2Component({
-      kind: "metric_compare",
-      interactionChannel: "readonly",
-      render: ({ component }) => <span>{component.items[0]?.label}</span>,
-    });
+    registry.registerL2Component({ kind: "metric", interactionChannel: "readonly" });
 
     const view = makeBaseView([
-      {
-        kind: "metric_compare",
-        componentId: RichComponentId.make("dup-id"),
-        items: [{ label: "Original component", value: 1 }],
-      },
-      {
-        kind: "metric_compare",
-        componentId: RichComponentId.make("dup-id"),
-        items: [{ label: "Duplicate shadow", value: 2 }],
-      },
-      {
-        kind: "metric_compare",
-        componentId: RichComponentId.make("after-dup"),
-        items: [{ label: "Following sibling", value: 3 }],
-      },
+      [
+        "metric",
+        {
+          id: RichComponentId.make("dup-id"),
+          label: "Original component",
+          value: 1,
+        },
+      ],
+      [
+        "metric",
+        {
+          id: RichComponentId.make("dup-id"),
+          label: "Duplicate shadow",
+          value: 2,
+        },
+      ],
+      [
+        "metric",
+        {
+          id: RichComponentId.make("after-dup"),
+          label: "Following sibling",
+          value: 3,
+        },
+      ],
     ]);
 
     const html = render(<RichContentHost view={view} registry={registry} />);
@@ -255,9 +265,8 @@ describe("RichContentHost", () => {
     );
     expect(resetPatch).toEqual({ hasError: false, resetKeys: ["v2"] });
 
-    // Sibling boundary remains completely unaffected.
     const siblingHtml = render(
-      <RichComponentBoundary componentId="good-comp" kind="metric_compare" resetKeys={["v1"]}>
+      <RichComponentBoundary componentId="good-comp" kind="metric" resetKeys={["v1"]}>
         <div>Sibling healthy</div>
       </RichComponentBoundary>,
     );
@@ -265,118 +274,103 @@ describe("RichContentHost", () => {
     expect(siblingHtml).not.toContain("Component unavailable");
   });
 
-  it("routes local actions without invoking server dispatch and routes server actions cleanly", () => {
-    const registry = createRichContentRegistry({ l3: null });
-    const capturedContexts: Array<RichL2RendererContext> = [];
-
-    registry.registerL2Component({
-      kind: "table",
-      interactionChannel: "local",
-      render: ({ context }) => {
-        capturedContexts.push(context);
-        return (
-          <div
-            data-sort={context.localState.table?.sortColumnKey ?? "none"}
-            data-collapsed={String(context.localState.collapsed)}
-          />
-        );
-      },
-    });
-
+  it("routes local state actions without server calls and routes @Submit cleanly", () => {
     const tableId = RichComponentId.make("table-1");
-    const view = makeBaseView([
-      {
-        kind: "table",
-        componentId: tableId,
-        columns: [{ key: "name", label: "Name", sortable: true, filterable: true }],
-        rows: [{ rowId: "r1", cells: { name: "Alpha" } }],
-      },
-    ]);
-
-    const onServerAction = vi.fn();
-    const onLocalStateChange = vi.fn();
-    const onOpenArtifactPreview = vi.fn();
-
-    render(
-      <RichContentHost
-        view={view}
-        registry={registry}
-        initialLocalState={INITIAL_RICH_CONTENT_LOCAL_UI_STATE}
-        onLocalStateChange={onLocalStateChange}
-        onOpenArtifactPreview={onOpenArtifactPreview}
-        onServerAction={onServerAction}
-      />,
+    const buttonId = RichComponentId.make("submit-1");
+    const view = makeBaseView(
+      [
+        [
+          "table",
+          {
+            id: tableId,
+            columns: [{ key: "name", label: "Name", sortable: true }],
+            rows: [{ rowId: "r1", cells: { name: "Alpha" } }],
+            sortKey: "sortCol",
+            sortDirKey: "sortDir",
+            filterKey: "q",
+          },
+        ],
+        [
+          "button",
+          {
+            id: buttonId,
+            label: "Confirm",
+            action: ["@Submit", { include: ["tags"] }],
+          },
+        ],
+      ],
+      { q: "", tags: ["initial"] },
     );
 
-    expect(capturedContexts).toHaveLength(1);
-    const dispatch = capturedContexts[0]!.dispatchAction;
+    let state = upsertRichViewInLocalState(INITIAL_RICH_CONTENT_LOCAL_UI_STATE, view);
 
-    dispatch(
-      makeSortTableEnvelope({
+    for (const env of [
+      makeSetStateEnvelope({ viewId: VIEW_ID, componentId: tableId, key: "q", value: "alp" }),
+      makeSetStateEnvelope({
         viewId: VIEW_ID,
         componentId: tableId,
-        columnKey: "name",
-        direction: "asc",
+        key: "sortCol",
+        value: "name",
       }),
-    );
-    dispatch(
-      makeFilterTableEnvelope({
+      makeToggleStateEnvelope({
         viewId: VIEW_ID,
-        componentId: tableId,
-        query: "alp",
+        componentId: buttonId,
+        key: "tags",
+        item: "added",
       }),
-    );
-    dispatch(
-      makeCollapseComponentEnvelope({
+      makeOpenArtifactEnvelope({
         viewId: VIEW_ID,
         componentId: tableId,
-        collapsed: true,
-      }),
-    );
-    dispatch(
-      makeZoomComponentEnvelope({
-        viewId: VIEW_ID,
-        componentId: tableId,
-        zoomLevel: 1.5,
-      }),
-    );
-    dispatch(
-      makeOpenArtifactPreviewEnvelope({
-        viewId: VIEW_ID,
-        componentId: tableId,
-        sourceRef: {
-          sourceId: SourceId.make("src-doc"),
-          revision: Revision.make(1),
-        },
+        sourceRef: { sourceId: SourceId.make("src-doc"), revision: Revision.make(1) },
         previewMode: "diff",
       }),
+    ]) {
+      const route = routeRichViewAction(state, env);
+      expect(route.channel).toBe("local");
+      if (route.channel === "local") state = route.nextState;
+    }
+
+    expect(selectRichViewStateValues(state, VIEW_ID)).toMatchObject({
+      q: "alp",
+      sortCol: "name",
+      tags: ["initial", "added"],
+    });
+    expect(selectActiveArtifactPreview(state)?.previewMode).toBe("diff");
+
+    const resetRoute = routeRichViewAction(
+      state,
+      makeResetStateEnvelope({ viewId: VIEW_ID, componentId: tableId, key: "q" }),
     );
+    expect(resetRoute.channel).toBe("local");
+    if (resetRoute.channel === "local") {
+      expect(selectRichViewStateValues(resetRoute.nextState, VIEW_ID).q).toBe("");
+    }
 
-    expect(onServerAction).not.toHaveBeenCalled();
-    expect(onLocalStateChange).toHaveBeenCalledTimes(5);
-    expect(onOpenArtifactPreview).toHaveBeenCalledTimes(1);
-
-    const serverEnvelope = makeContinueWithSelectionEnvelope({
+    const submitEnv = makeSubmitActionEnvelope({
       actionId: RichActionId.make("act-1"),
       viewId: VIEW_ID,
       sourceVersion: VERSION,
-      componentId: tableId,
-      selectedOptionIds: ["opt-a"],
+      componentId: buttonId,
+      actionKind: "submit",
+      values: { tags: ["initial", "added"] },
+      include: ["tags"],
     });
-    dispatch(serverEnvelope);
-    expect(onServerAction).toHaveBeenCalledTimes(1);
-    expect(onServerAction).toHaveBeenCalledWith(serverEnvelope);
+    const serverRoute = routeRichViewAction(state, submitEnv);
+    expect(serverRoute.channel).toBe("server");
+    if (serverRoute.channel === "server") {
+      expect(serverRoute.rpcEnvelope).toEqual(submitEnv);
+    }
   });
 
-  it("renders L1 cards, L3 html blocks, invalidated views, and GenericResourceCard fallbacks in order", () => {
+  it("renders L1 cards, L3 html blocks, invalidated views, and disabled L1 resource fallbacks in order", () => {
     const registry = createRichContentRegistry();
+    registry.registerL2Component({ kind: "metric", interactionChannel: "readonly" });
     registry.registerL1Card({
       kind: "approval",
       render: ({ card }) => <div data-testid="l1-approval">{String(card.title)}</div>,
     });
-    registry.registerL2Component({
-      kind: "metric_compare",
-      interactionChannel: "readonly",
+    registry.registerL1Card({
+      kind: "automation_report",
       isEnabled: () => false,
       getFallbackResource: () => ({
         kind: "file",
@@ -391,14 +385,22 @@ describe("RichContentHost", () => {
       blockId: "l1-1",
       card: { kind: "approval", requestId: "req-9", title: "Confirm patch" },
     };
+    const disabledL1Block: RichL1CardBlock = {
+      layer: "system",
+      blockId: "l1-disabled",
+      card: { kind: "automation_report" },
+    };
 
     const replayedView: RichReplayedView = {
       ...makeBaseView([
-        {
-          kind: "metric_compare",
-          componentId: RichComponentId.make("disabled-metric"),
-          items: [{ label: "Throughput", value: 99 }],
-        },
+        [
+          "metric",
+          {
+            id: RichComponentId.make("active-metric"),
+            label: "Throughput",
+            value: 99,
+          },
+        ],
       ]),
       viewId: RichViewId.make("view-replayed"),
     };
@@ -415,6 +417,7 @@ describe("RichContentHost", () => {
         registry={registry}
         blocks={[
           l1Block,
+          disabledL1Block,
           replayedView,
           invalidatedView,
           {
@@ -431,6 +434,7 @@ describe("RichContentHost", () => {
     expect(html).toContain('data-ex-resource-card=""');
     expect(html).toContain("metrics.csv");
     expect(html).toContain("Disabled");
+    expect(html).toContain("Throughput");
     expect(html).toContain("Restricted view");
     expect(html).toContain('data-slot="rich-view-invalidated"');
     expect(html).toContain('data-slot="rich-html-render-card"');
@@ -439,86 +443,68 @@ describe("RichContentHost", () => {
 
   it("groups 2+ consecutive valid excerpts into RichCitationsGroup while keeping single or non-consecutive excerpts standalone", () => {
     const registry = createRichContentRegistry({ l3: null });
-    registry.registerL2Component({
-      kind: "excerpt",
-      interactionChannel: "readonly",
-      render: ({ component, context }) => (
-        <RichExcerptCard component={component} viewId={context.view.viewId} />
-      ),
-    });
-    registry.registerL2Component({
-      kind: "table",
-      interactionChannel: "local",
-      render: ({ component }) => <div data-testid={`tbl-${component.componentId}`}>Table</div>,
-    });
+    registry.registerL2Component({ kind: "excerpt", interactionChannel: "local" });
+    registry.registerL2Component({ kind: "table", interactionChannel: "local" });
 
-    const ex1 = {
-      kind: "excerpt" as const,
-      componentId: RichComponentId.make("ex-1"),
+    const ex1: RichExcerptProps = {
+      id: RichComponentId.make("ex-1"),
       title: "AGENTS.md",
       sourceRef: { sourceId: SourceId.make("AGENTS.md"), revision: Revision.make(1) },
-      author: { kind: "system" as const },
+      author: { kind: "system" },
       snippet: "Keep domain decisions pure.",
       range: { startLine: 10, endLine: 14 },
     };
-    const ex2 = {
-      kind: "excerpt" as const,
-      componentId: RichComponentId.make("ex-2"),
-      title: "schemas.ts",
+    const ex2: RichExcerptProps = {
+      id: RichComponentId.make("ex-2"),
+      title: "primitives.ts",
       sourceRef: {
-        sourceId: SourceId.make("packages/contracts/src/schemas.ts"),
+        sourceId: SourceId.make("packages/contracts/src/content/rich/primitives.ts"),
         revision: Revision.make(2),
       },
-      author: { kind: "bot" as const, botId: BOT_ID },
+      author: { kind: "bot", botId: BOT_ID },
       snippet: "Strict struct annotations reject excess properties.",
     };
-    const ex3 = {
-      kind: "excerpt" as const,
-      componentId: RichComponentId.make("ex-single"),
+    const ex3: RichExcerptProps = {
+      id: RichComponentId.make("ex-single"),
       title: "Standalone note",
       sourceRef: { sourceId: SourceId.make("notes.md"), revision: Revision.make(1) },
-      author: { kind: "user" as const },
+      author: { kind: "user" },
       snippet: "Single trailing excerpt stays ungrouped.",
     };
 
     const view = makeBaseView([
-      ex1,
-      ex2,
-      {
-        kind: "table",
-        componentId: RichComponentId.make("tbl-mid"),
-        columns: [{ key: "k", label: "K" }],
-        rows: [],
-      },
-      ex3,
+      ["excerpt", ex1],
+      ["excerpt", ex2],
+      [
+        "table",
+        {
+          id: RichComponentId.make("tbl-mid"),
+          columns: [{ key: "k", label: "K" }],
+          rows: [],
+        },
+      ],
+      ["excerpt", ex3],
     ]);
 
     const collapsedHtml = render(<RichContentHost registry={registry} view={view} />);
     expect(collapsedHtml).toContain('data-slot="rich-citations-group"');
-    expect(collapsedHtml).toContain('data-count="2"');
     expect(collapsedHtml).toContain("2 sources");
-    expect(collapsedHtml.match(/data-circular="true"/g)).toHaveLength(2);
-    expect(collapsedHtml).toContain('data-testid="tbl-tbl-mid"');
-    expect(collapsedHtml.match(/data-slot="rich-excerpt-card"/g)).toHaveLength(1);
+    expect(collapsedHtml).toContain('data-component-id="tbl-mid"');
     expect(collapsedHtml).toContain("Standalone note");
+    expect(collapsedHtml.match(/data-slot="rich-excerpt-card"/g)).toHaveLength(1);
 
     const expandedHtml = render(
       <RichCitationsGroup
-        defaultExpanded
         items={[
-          { boundaryId: "ex-1", rawComponentId: "ex-1", component: ex1 },
-          { boundaryId: "ex-2", rawComponentId: "ex-2", component: ex2 },
+          { slotKey: "ex-1", rawId: "ex-1", component: ex1 },
+          { slotKey: "ex-2", rawId: "ex-2", component: ex2 },
         ]}
         onJumpToSource={vi.fn()}
-        sourceVersion={1}
         viewId={VIEW_ID}
       />,
     );
-    expect(expandedHtml).toContain('data-slot="rich-citations-list"');
-    expect(expandedHtml.match(/data-slot="rich-content-item"/g)).toHaveLength(2);
-    expect(expandedHtml).toContain("AGENTS.md");
-    expect(expandedHtml).toContain("schemas.ts");
-    expect(expandedHtml).toContain("10\u201314");
+    expect(expandedHtml).toContain('data-slot="rich-citations-trigger"');
+    expect(expandedHtml).toContain("2 sources");
   });
 
   it("keeps rich-content.css strictly on --ex-* semantic tokens without hardcoded color literals or wireframe borders", () => {
@@ -540,13 +526,15 @@ it("passes source navigation through the production standalone excerpt renderer"
   const registry = createRichContentRegistry({ l3: null });
   registerDefaultRichContent(registry);
   const view = makeBaseView([
-    {
-      kind: "excerpt",
-      componentId: RichComponentId.make("standalone-citation"),
-      sourceRef: { sourceId: SourceId.make("opaque-source"), revision: Revision.make(1) },
-      author: { kind: "user" },
-      snippet: "Standalone linked message.",
-    },
+    [
+      "excerpt",
+      {
+        id: RichComponentId.make("standalone-citation"),
+        sourceRef: { sourceId: SourceId.make("opaque-source"), revision: Revision.make(1) },
+        author: { kind: "user" },
+        snippet: "Standalone linked message.",
+      },
+    ],
   ]);
   expect(
     render(<RichContentHost registry={registry} view={view} onJumpToSource={vi.fn()} />),

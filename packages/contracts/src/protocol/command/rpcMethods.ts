@@ -262,6 +262,9 @@ export const EXODUS_TIMELINE_QUERY_METHODS = {
 export const EXODUS_RICH_CONTENT_QUERY_METHODS = {
   list: "exodus.richContent.list",
   replay: "exodus.richContent.replay",
+  listSaved: "exodus.richContent.listSaved",
+  save: "exodus.richContent.save",
+  reuse: "exodus.richContent.reuse",
 } as const;
 
 export const EXODUS_OBSERVATION_QUERY_METHODS = {

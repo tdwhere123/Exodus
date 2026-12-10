@@ -565,9 +565,7 @@ describe("ConnectedConversationWorkspace", () => {
 
     const unpersistedL2Html = renderToStaticMarkup(
       <GTProvider locale="en" translations={{ en: {} }}>
-        {renderRichContentSlot?.(
-          toolRow({ viewId: "view-not-persisted", components: [] }, "exodus_ui"),
-        )}
+        {renderRichContentSlot?.(toolRow({ viewId: "view-not-persisted", nodes: [] }, "exodus_ui"))}
       </GTProvider>,
     );
     expect(unpersistedL2Html).toContain('data-slot="rich-view-pending"');
@@ -776,26 +774,36 @@ describe("ConnectedConversationWorkspace", () => {
   it.each(["ready", "not_found"] as const)(
     "opens an artifact from fresh replay, not the displayed cache (%s)",
     async (kind) => {
-      const component = artifactView.components[0];
+      const node = artifactView.nodes[0];
       if (
-        component?.kind !== "artifact_preview" ||
-        component.metadata?.location.kind !== "project_relative"
+        !Array.isArray(node) ||
+        node[0] !== "artifact" ||
+        node[1].metadata?.location.kind !== "project_relative"
       ) {
+        throw new Error("Expected project-relative artifact fixture");
+      }
+      const artifactProps = node[1];
+      const artifactMeta = artifactProps.metadata!;
+      const artifactLocation = artifactMeta.location;
+      if (artifactLocation.kind !== "project_relative") {
         throw new Error("Expected project-relative artifact fixture");
       }
       mocked.persistedViews.set(artifactView.viewId, {
         ...artifactView,
-        components: [
-          {
-            ...component,
-            metadata: {
-              ...component.metadata,
-              location: {
-                ...component.metadata.location,
-                relativePath: ProjectRelativePath.make("stale-preview.md"),
+        nodes: [
+          [
+            "artifact",
+            {
+              ...artifactProps,
+              metadata: {
+                ...artifactMeta,
+                location: {
+                  ...artifactLocation,
+                  relativePath: ProjectRelativePath.make("stale-preview.md"),
+                },
               },
             },
-          },
+          ],
         ],
       });
       const replay = Promise.withResolvers<RichReplaySuccess>();
@@ -814,14 +822,14 @@ describe("ConnectedConversationWorkspace", () => {
       };
       host.onOpenArtifactPreview({
         viewId: artifactView.viewId,
-        componentId: component.componentId,
-        sourceRef: component.sourceRef,
-        previewMode: component.previewMode ?? "file",
+        componentId: artifactProps.id,
+        sourceRef: artifactProps.sourceRef,
+        previewMode: artifactProps.previewMode ?? "file",
       });
 
       expect(mocked.atomCommand).toHaveBeenCalledExactlyOnceWith({
         environmentId,
-        input: { viewId: artifactView.viewId },
+        input: { viewId: artifactView.viewId, conversationId: mainId },
       });
       expect(mocked.addViewToResources).not.toHaveBeenCalled();
       expect(toast).not.toHaveBeenCalled();

@@ -402,7 +402,7 @@ it.live(
           const exclusive = yield* observation("private", projectId, caller, true);
           yield* sql`
           INSERT INTO exodus_ui_views (view_id, author_kind, author_bot_id, origin_binding_id,
-            conversation_id, source_version, components_json, status, created_at, updated_at)
+            conversation_id, source_version, nodes_json, status, created_at, updated_at)
           VALUES ('private-view', 'bot', ${primary.botId}, ${caller.bindingId},
             ${caller.conversationId}, 1, '[]', 'active', ${now}, ${now})
         `;

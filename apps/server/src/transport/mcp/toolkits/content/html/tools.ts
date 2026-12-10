@@ -30,7 +30,7 @@ const PAGE_RULES =
   "Use self-contained HTML with inline styles and scripts, SVG, and data URLs. Network requests, external assets and CDN imports are blocked. Absolute local image paths require full access and a live grant to the binding's project. Projectless threads must pass inline HTML and data URLs.";
 
 export const RICH_CONTENT_CHANNEL_SELECTION =
-  "Use exodus_ui whenever the user needs to choose options or compare trade-offs, fill out a form, inspect bounded structured tables/charts/metrics/spec sheets/step progress/excerpts/artifact previews, or trigger a follow-up backend action. Use html_render for read-only freeform visualizations (custom diagrams, architecture mockups, long visual reports, self-contained local demos). Use plain Markdown for ordinary lists and small tables.";
+  "Use exodus_ui whenever the user needs to choose options or compare trade-offs, fill out a form, inspect bounded structured tables/charts/metrics/key-value summaries/step progress/excerpts/artifact previews, or trigger a follow-up backend action. Use html_render for read-only freeform visualizations (custom diagrams, architecture mockups, long visual reports, self-contained local demos). Use plain Markdown for ordinary lists and small tables.";
 
 export const HtmlPreviewTool = Tool.make("html_preview", {
   description: `Check an HTML page before html_render. Returns PNG, contentHeight, and console output. ${RICH_CONTENT_CHANNEL_SELECTION} ${PAGE_RULES} Theme and layout rules are in html_render.`,

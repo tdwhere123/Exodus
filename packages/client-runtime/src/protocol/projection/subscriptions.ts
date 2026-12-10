@@ -106,6 +106,18 @@ export function createExodusEnvironmentStreams<R, E>(
       label: "environment-data:exodus:rich-content-replay",
       tag: EXODUS_RICH_CONTENT_QUERY_METHODS.replay,
     }),
+    richContentListSaved: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:rich-content-list-saved",
+      tag: EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved,
+    }),
+    richContentSave: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:rich-content-save",
+      tag: EXODUS_RICH_CONTENT_QUERY_METHODS.save,
+    }),
+    richContentReuse: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:rich-content-reuse",
+      tag: EXODUS_RICH_CONTENT_QUERY_METHODS.reuse,
+    }),
     usageQuery: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:usage-query",
       tag: EXODUS_USAGE_QUERY_METHODS.query,

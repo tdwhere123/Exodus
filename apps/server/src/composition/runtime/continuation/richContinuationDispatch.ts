@@ -16,14 +16,14 @@ import {
   type ClaimedRichContinuationEffect,
   RichContinuationScopeLost,
 } from "../../../execution/engine/effects/outboxEffectHandlers.ts";
+import { findViewById } from "../../../content/rich/richContentStore.ts";
 import {
-  findViewById,
   isRoomMemberActive,
   readBotState,
   readCallerFromBinding,
   readConversationState,
   readProjectGrantStatus,
-} from "../../../content/rich/richContentStore.ts";
+} from "../../../content/rich/richContentLifecycleStore.ts";
 
 export const makeRichContinuationDispatch = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -89,14 +89,14 @@ export const makeRichContinuationDispatch = Effect.gen(function* () {
       if (
         view?.status !== "active" ||
         view.sourceVersion !== request.sourceVersion ||
-        view.author.originBindingId !== request.bindingId ||
+        (!view.reusable && view.author.originBindingId !== request.bindingId) ||
         binding?.status !== "valid" ||
         binding.caller.generation !== request.bindingGeneration ||
         binding.caller.threadId !== effect.threadId ||
-        binding.caller.conversationId !== view.conversationId ||
-        binding.caller.projectId !== view.projectId ||
+        (!view.reusable && binding.caller.conversationId !== view.conversationId) ||
+        (!view.reusable && binding.caller.projectId !== view.projectId) ||
         view.workItemId !== null ||
-        (view.author.kind === "bot" && binding.caller.botId !== view.author.botId)
+        (!view.reusable && view.author.kind === "bot" && binding.caller.botId !== view.author.botId)
       )
         return yield* stale();
       const { caller } = binding;
@@ -107,27 +107,29 @@ export const makeRichContinuationDispatch = Effect.gen(function* () {
         (yield* readProjectGrantStatus(caller.botId, caller.projectId)) !== "active"
       )
         return yield* stale();
-      const conversation = yield* readConversationState(view.conversationId);
+      const conversation = yield* readConversationState(caller.conversationId);
       if (conversation === undefined) return yield* stale();
+      const effectiveRoomId =
+        caller.conversationId === view.conversationId ? view.roomId : conversation.roomId;
       if (
         caller.kind === "bot_main" &&
         conversation.kind === "main" &&
         conversation.botId === caller.botId &&
-        view.roomId === null
+        effectiveRoomId === null
       )
         return { kind: "main", botId: caller.botId } as const;
       if (
         caller.kind === "bot_fork" &&
         conversation.kind === "fork" &&
         conversation.botId === caller.botId &&
-        view.roomId === null
+        effectiveRoomId === null
       )
         return { kind: "fork", conversationId: caller.conversationId } as const;
       if (
         caller.kind === "room_member" &&
         conversation.kind === "room" &&
         conversation.roomId !== null &&
-        conversation.roomId === view.roomId
+        conversation.roomId === effectiveRoomId
       ) {
         const roomId = RoomId.make(conversation.roomId);
         if (yield* isRoomMemberActive(roomId, caller.botId)) {

@@ -6,7 +6,7 @@ export const exodusTable4Ddl = [
       source_version INTEGER NOT NULL CHECK (source_version >= 1),
       payload_digest TEXT NOT NULL CHECK (length(trim(payload_digest)) > 0),
       action_kind TEXT NOT NULL CHECK (
-        action_kind IN ('choice_submit', 'form_submit', 'continue_with_selection')
+        action_kind IN ('submit', 'continue')
       ),
       payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
       result_json TEXT NOT NULL CHECK (json_valid(result_json)),

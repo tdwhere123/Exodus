@@ -1,281 +1,280 @@
-import { describe, expect, it } from "@effect/vitest";
 import {
-  ProjectId,
+  INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
+  deriveInitialViewPrimitiveState,
+  findArtifactPreviewLocation,
+  hasVerifiedExcerptNode,
+  makeJumpSourceEnvelope,
+  makeOpenArtifactEnvelope,
+  makeResetStateEnvelope,
+  makeRichViewCommandEnvelope,
+  makeSetStateEnvelope,
+  makeSubmitActionEnvelope,
+  makeToggleStateEnvelope,
+  routeRichViewAction,
+  selectActiveArtifactPreview,
+  selectRichViewById,
+  selectRichViewStateValues,
+  selectRichViewsForConversation,
+  selectSubmitPayloadValues,
+  selectTableDisplayRows,
+  selectVisibleRichNodes,
+  upsertRichViewInLocalState,
+  type RichAnyView,
+} from "@exodus/client-runtime/content";
+import {
+  RichActionId,
+  RichComponentId,
+  RichViewActionCommand,
+  RichViewId,
+  type RichButtonProps,
+  type RichTableProps,
+} from "@exodus/contracts/content";
+import {
   BindingId,
   BotId,
   ConversationId,
   EntityVersion,
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  Revision,
+  SourceId,
 } from "@exodus/contracts/protocol/identity";
-import {
-  RichActionId,
-  RichComponentId,
-  RichViewId,
-  type RichViewRecord,
-} from "@exodus/contracts/content";
-import { SourceRevisionRef } from "@exodus/contracts/source";
-import * as Schema from "effect/Schema";
+import { ProjectRelativePath } from "@exodus/contracts/source";
+import { expect, it } from "vite-plus/test";
 
-import {
-  INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
-  applyRichViewLocalAction,
-  selectActiveArtifactPreview,
-  selectComponentLocalState,
-  selectRichViewById,
-  selectRichViewsForConversation,
-  selectTableDisplayRows,
-  selectVisibleRichComponents,
-  upsertRichViewInLocalState,
-} from "../../../src/content/rich/selectors.ts";
-import {
-  makeChoiceSubmitEnvelope,
-  makeCollapseComponentEnvelope,
-  makeContinueWithSelectionEnvelope,
-  makeFilterTableEnvelope,
-  makeFormSubmitEnvelope,
-  makeOpenArtifactPreviewEnvelope,
-  makeRichViewCommandEnvelope,
-  makeSortTableEnvelope,
-  makeZoomComponentEnvelope,
-  routeRichViewAction,
-} from "../../../src/content/rich/envelopes.ts";
+const cid = (id: string) => RichComponentId.make(id);
 
-const decodeSourceRef = Schema.decodeSync(SourceRevisionRef);
+function makeSampleView(conversationId: string, viewId: string): RichAnyView {
+  const tableProps: RichTableProps = {
+    id: cid("table-1"),
+    columns: [
+      { key: "service", label: "Service", valueType: "text", sortable: true },
+      { key: "latency", label: "Latency (ms)", valueType: "number", sortable: true },
+    ],
+    rows: [
+      { rowId: "r-api", cells: { service: "api", latency: 42 } },
+      { rowId: "r-worker", cells: { service: "worker", latency: 12 } },
+      { rowId: "r-auth", cells: { service: "auth", latency: 19 } },
+    ],
+    filterKey: "tableFilter",
+    sortKey: "tableSortCol",
+    sortDirKey: "tableSortDir",
+    defaultSort: { columnKey: "latency", direction: "desc" },
+  };
+  return {
+    viewId: RichViewId.make(viewId),
+    author: {
+      kind: "bot",
+      botId: BotId.make("bot-1"),
+      originBindingId: BindingId.make("bind-1"),
+    },
+    conversationId: ConversationId.make(conversationId),
+    roomId: null,
+    workItemId: null,
+    projectId: ProjectId.make("proj-1"),
+    sourceVersion: EntityVersion.make(2),
+    title: "Service Matrix",
+    state: { tableFilter: "", tags: ["api"], notes: "initial" },
+    nodes: [
+      [
+        "tabs",
+        {
+          id: cid("tabs-1"),
+          bind: "activeTab",
+          defaultTab: "overview",
+          items: [
+            { id: "overview", label: "Overview" },
+            { id: "sources", label: "Sources" },
+          ],
+        },
+        ["table", tableProps],
+        [
+          "stack",
+          { id: cid("src-stack") },
+          [
+            "excerpt",
+            {
+              id: cid("ex-1"),
+              sourceRef: { sourceId: SourceId.make("src-1"), revision: Revision.make(1) },
+              author: { kind: "user" },
+              snippet: "Latency regression observed.",
+            },
+          ],
+          [
+            "artifact",
+            {
+              id: cid("art-1"),
+              sourceRef: { sourceId: SourceId.make("src-2"), revision: Revision.make(1) },
+              previewMode: "diff",
+              metadata: {
+                resourceKind: "text",
+                mimeType: "text/plain",
+                byteSize: NonNegativeInt.make(42),
+                location: {
+                  kind: "project_relative",
+                  projectId: ProjectId.make("proj-1"),
+                  relativePath: ProjectRelativePath.make("README.md"),
+                },
+              },
+            },
+          ],
+        ],
+      ],
+      [
+        "field",
+        { id: cid("f-notes"), name: "notes", label: "Notes", fieldType: "text", bind: "notes" },
+      ],
+      [
+        "choice",
+        {
+          id: cid("ch-tags"),
+          bind: "tags",
+          mode: "multiple",
+          options: [
+            { optionId: "api", label: "API" },
+            { optionId: "db", label: "DB" },
+          ],
+        },
+      ],
+      [
+        "button",
+        {
+          id: cid("btn-save"),
+          label: "Submit",
+          action: ["@Submit", { include: ["tags", "notes"], actionKind: "submit" }],
+        },
+      ],
+    ],
+    referencedSources: [{ sourceId: SourceId.make("src-1"), revision: Revision.make(1) }],
+    savedName: "Service Matrix Template",
+    pinned: true,
+    reusable: true,
+    savedAt: IsoDateTime.make("2026-12-10T00:00:00.000Z"),
+    status: "active",
+    createdAt: IsoDateTime.make("2026-12-10T00:00:00.000Z"),
+    updatedAt: IsoDateTime.make("2026-12-10T00:00:00.000Z"),
+    deletedAt: null,
+  };
+}
 
-const timestamp = "2026-11-26T00:00:00.000Z";
-const viewId = RichViewId.make("view-1");
-const tableComponentId = RichComponentId.make("tbl-1");
-const previewComponentId = RichComponentId.make("preview-1");
-const choiceComponentId = RichComponentId.make("choice-1");
-const formComponentId = RichComponentId.make("form-1");
-const conversationId = ConversationId.make("conv-main");
-const sourceRef = decodeSourceRef({
-  sourceId: "src-report",
-  revision: 2,
+it("routes @Set/@Toggle/@Reset locally with zero server roundtrips and drives table filtering/sorting", () => {
+  const view = makeSampleView("conv-1", "view-1");
+  let state = upsertRichViewInLocalState(INITIAL_RICH_CONTENT_LOCAL_UI_STATE, view);
+
+  expect(selectRichViewById(state, view.viewId)?.viewId).toBe(view.viewId);
+  expect(selectRichViewsForConversation(state, "conv-1")).toHaveLength(1);
+  expect(selectVisibleRichNodes(view)).toHaveLength(4);
+  expect(deriveInitialViewPrimitiveState(view).activeTab).toBe("overview");
+
+  const tableNode = (view.nodes[0]![2] as ["table", RichTableProps])[1];
+  // Default sort: latency desc -> api (42), auth (19), worker (12)
+  expect(
+    selectTableDisplayRows(tableNode, selectRichViewStateValues(state, view.viewId)).map(
+      (r) => r.rowId,
+    ),
+  ).toEqual(["r-api", "r-auth", "r-worker"]);
+
+  const setFilter = routeRichViewAction(
+    state,
+    makeSetStateEnvelope({
+      viewId: view.viewId,
+      componentId: cid("table-1"),
+      key: "tableFilter",
+      value: "work",
+    }),
+  );
+  expect(setFilter.channel).toBe("local");
+  expect(setFilter.rpcEnvelope).toBeNull();
+  state = setFilter.nextState;
+  expect(
+    selectTableDisplayRows(tableNode, selectRichViewStateValues(state, view.viewId)).map(
+      (r) => r.rowId,
+    ),
+  ).toEqual(["r-worker"]);
+
+  const toggleTag = routeRichViewAction(
+    state,
+    makeToggleStateEnvelope({
+      viewId: view.viewId,
+      componentId: cid("ch-tags"),
+      key: "tags",
+      item: "db",
+    }),
+  );
+  expect(toggleTag.channel).toBe("local");
+  state = toggleTag.nextState;
+  expect(selectRichViewStateValues(state, view.viewId).tags).toEqual(["api", "db"]);
+
+  const resetAll = routeRichViewAction(
+    state,
+    makeResetStateEnvelope({ viewId: view.viewId, componentId: cid("btn-save") }),
+  );
+  expect(resetAll.channel).toBe("local");
+  state = resetAll.nextState;
+  expect(selectRichViewStateValues(state, view.viewId).tags).toEqual(["api"]);
+  expect(selectRichViewStateValues(state, view.viewId).tableFilter).toBe("");
 });
 
-const tableComponent = {
-  kind: "table" as const,
-  componentId: tableComponentId,
-  columns: [
-    { key: "name", label: "Name", valueType: "text" as const, sortable: true, filterable: true },
-    { key: "latency", label: "Latency", valueType: "number" as const, sortable: true },
-    { key: "secret", label: "Internal", valueType: "text" as const, filterable: false },
-  ],
-  rows: [
-    { rowId: "r1", cells: { name: "gamma", latency: 120, secret: "token-alpha" } },
-    { rowId: "r2", cells: { name: "alpha", latency: 25, secret: "hidden-beta" } },
-    { rowId: "r3", cells: { name: "beta", latency: 60, secret: "alpha-skip" } },
-  ],
-  defaultSort: { columnKey: "latency", direction: "asc" as const },
-};
+it("resolves artifact locations, excerpt verification, and wraps @Submit actions in command envelopes", () => {
+  const view = makeSampleView("conv-1", "view-1");
+  let state = upsertRichViewInLocalState(INITIAL_RICH_CONTENT_LOCAL_UI_STATE, view);
 
-const sampleView: RichViewRecord = {
-  viewId,
-  author: {
-    kind: "bot",
-    botId: BotId.make("bot-1"),
-    originBindingId: BindingId.make("bind-1"),
-  },
-  conversationId,
-  roomId: null,
-  workItemId: null,
-  projectId: null,
-  sourceVersion: EntityVersion.make(1),
-  title: "Metrics Summary",
-  components: [
-    tableComponent,
-    {
-      kind: "degraded",
-      componentId: RichComponentId.make("bad-1"),
-      originalKind: "html_widget",
-      reason: "unsupported_kind",
-    },
-    {
-      kind: "artifact_preview",
-      componentId: previewComponentId,
-      title: "Report",
-      sourceRef,
+  const openRoute = routeRichViewAction(
+    state,
+    makeOpenArtifactEnvelope({
+      viewId: view.viewId,
+      componentId: cid("art-1"),
+      sourceRef: { sourceId: SourceId.make("src-2"), revision: Revision.make(1) },
       previewMode: "diff",
-      metadata: {
-        resourceKind: "document" as const,
-        mimeType: "text/markdown",
-        byteSize: 1024,
-        location: {
-          kind: "project_relative" as const,
-          projectId: ProjectId.make("proj-1"),
-          relativePath: "report.md",
-        },
-      },
-    },
-  ],
-  referencedSources: [sourceRef],
-  status: "active",
-  createdAt: timestamp,
-  updatedAt: timestamp,
-  deletedAt: null,
-};
-
-describe("Client runtime rich content local browsing and action envelopes", () => {
-  it("keeps authored table rows without making a copy when nothing needs to be sorted or filtered", () => {
-    const { defaultSort: _defaultSort, ...authored } = tableComponent;
-    const table = { ...authored, rows: Object.freeze([...authored.rows]) };
-    expect(selectTableDisplayRows(table)).toBe(table.rows);
-    expect(selectTableDisplayRows(tableComponent).map((row) => row.rowId)).toEqual([
-      "r2",
-      "r3",
-      "r1",
-    ]);
-    expect(tableComponent.rows.map((row) => row.rowId)).toEqual(["r1", "r2", "r3"]);
+    }),
+  );
+  expect(openRoute.channel).toBe("local");
+  state = openRoute.nextState;
+  const selection = selectActiveArtifactPreview(state)!;
+  expect(findArtifactPreviewLocation(selection, view)).toEqual({
+    projectId: ProjectId.make("proj-1"),
+    relativePath: "README.md",
+    previewMode: "diff",
   });
-
-  it("handles sort, filter, collapse, zoom, and artifact preview purely locally with 0 RPC or LLM calls", () => {
-    let state = upsertRichViewInLocalState(INITIAL_RICH_CONTENT_LOCAL_UI_STATE, sampleView);
-    expect(selectRichViewById(state, viewId)).toEqual(sampleView);
-    expect(selectRichViewsForConversation(state, conversationId)).toEqual([sampleView]);
-    expect(selectVisibleRichComponents(sampleView).map((c) => c.kind)).toEqual([
-      "table",
-      "degraded",
-      "artifact_preview",
-    ]);
-
-    expect(selectTableDisplayRows(tableComponent).map((row) => row.rowId)).toEqual([
-      "r2",
-      "r3",
-      "r1",
-    ]);
-
-    const sortAction = makeSortTableEnvelope({
-      viewId,
-      componentId: tableComponentId,
-      columnKey: "latency",
-      direction: "desc",
-    });
-    const directSorted = applyRichViewLocalAction(state, sortAction);
-    const sortRoute = routeRichViewAction(state, sortAction);
-    expect(sortRoute.channel).toBe("local");
-    expect(sortRoute.rpcEnvelope).toBeNull();
-    expect(sortRoute.nextState).toEqual(directSorted);
-    state = sortRoute.nextState;
-
-    const filterRoute = routeRichViewAction(
+  expect(
+    hasVerifiedExcerptNode(view, cid("ex-1"), {
+      sourceId: SourceId.make("src-1"),
+      revision: Revision.make(1),
+    }),
+  ).toBe(true);
+  expect(
+    routeRichViewAction(
       state,
-      makeFilterTableEnvelope({ viewId, componentId: tableComponentId, query: "alpha" }),
-    );
-    expect(filterRoute.channel).toBe("local");
-    expect(filterRoute.rpcEnvelope).toBeNull();
-    state = filterRoute.nextState;
-
-    expect(
-      selectTableDisplayRows(
-        tableComponent,
-        selectComponentLocalState(state, viewId, tableComponentId),
-      ).map((row) => row.rowId),
-    ).toEqual(["r2"]);
-
-    const composerCwd = "/workspace/user-project";
-    state = routeRichViewAction(
-      state,
-      makeCollapseComponentEnvelope({ viewId, componentId: tableComponentId, collapsed: true }),
-    ).nextState;
-    state = routeRichViewAction(
-      state,
-      makeZoomComponentEnvelope({ viewId, componentId: tableComponentId, zoomLevel: 1.5 }),
-    ).nextState;
-    const previewRoute = routeRichViewAction(
-      state,
-      makeOpenArtifactPreviewEnvelope({
-        viewId,
-        componentId: previewComponentId,
-        sourceRef,
-        previewMode: "diff",
+      makeJumpSourceEnvelope({
+        viewId: view.viewId,
+        componentId: cid("ex-1"),
+        sourceRef: { sourceId: SourceId.make("src-1"), revision: Revision.make(1) },
       }),
-    );
-    expect(previewRoute.channel).toBe("local");
-    expect(previewRoute.rpcEnvelope).toBeNull();
-    state = previewRoute.nextState;
+    ).channel,
+  ).toBe("local");
 
-    expect(selectComponentLocalState(state, viewId, tableComponentId)).toMatchObject({
-      collapsed: true,
-      zoomLevel: 1.5,
-    });
-    expect(selectActiveArtifactPreview(state)).toEqual({
-      viewId,
-      componentId: previewComponentId,
-      sourceRef,
-      previewMode: "diff",
-    });
-    expect(composerCwd).toBe("/workspace/user-project");
+  const btnProps = view.nodes[3]![1] as RichButtonProps;
+  const submitValues = selectSubmitPayloadValues(
+    view,
+    btnProps,
+    selectRichViewStateValues(state, view.viewId),
+  );
+  expect(submitValues).toEqual({ tags: ["api"], notes: "initial" });
+
+  const serverEnvelope = makeSubmitActionEnvelope({
+    actionId: RichActionId.make("act-1"),
+    viewId: view.viewId,
+    sourceVersion: view.sourceVersion,
+    componentId: btnProps.id,
+    actionKind: "submit",
+    values: submitValues,
+    include: ["tags", "notes"],
+    conversationId: ConversationId.make("conv-2"),
   });
-
-  it("constructs and routes server envelopes carrying actionId and sourceVersion without mutating local UI state", () => {
-    const baseState = upsertRichViewInLocalState(INITIAL_RICH_CONTENT_LOCAL_UI_STATE, sampleView);
-
-    const choiceEnv = makeChoiceSubmitEnvelope({
-      actionId: RichActionId.make("act-choice-1"),
-      viewId,
-      sourceVersion: EntityVersion.make(1),
-      componentId: choiceComponentId,
-      selectedOptionIds: ["opt-a"],
-    });
-    const choiceRoute = routeRichViewAction(baseState, choiceEnv);
-    expect(choiceRoute.channel).toBe("server");
-    expect(choiceRoute.nextState).toBe(baseState);
-    expect(choiceRoute.rpcEnvelope).toEqual(choiceEnv);
-
-    const continueEnv = makeContinueWithSelectionEnvelope({
-      actionId: RichActionId.make("act-continue-1"),
-      viewId,
-      sourceVersion: EntityVersion.make(1),
-      componentId: choiceComponentId,
-      selectedOptionIds: ["opt-a"],
-      note: "proceed with staged rollout",
-    });
-    expect(continueEnv.actionKind).toBe("continue_with_selection");
-    if (continueEnv.actionKind === "continue_with_selection") {
-      expect(continueEnv.payload.note).toBe("proceed with staged rollout");
-    }
-
-    const formEnv = makeFormSubmitEnvelope({
-      actionId: RichActionId.make("act-form-1"),
-      viewId,
-      sourceVersion: EntityVersion.make(1),
-      componentId: formComponentId,
-      values: { workers: 4, strict: true, branchName: "main" },
-    });
-    expect(routeRichViewAction(baseState, formEnv)).toEqual({
-      channel: "server",
-      nextState: baseState,
-      rpcEnvelope: formEnv,
-    });
-
-    const commandEnvelope = routeRichViewAction(baseState, choiceEnv);
-    expect(commandEnvelope.rpcEnvelope).not.toBeNull();
-    if (commandEnvelope.rpcEnvelope !== null) {
-      const wrapped = makeRichViewCommandEnvelope({
-        requestId: "req-rich-view-1",
-        envelope: commandEnvelope.rpcEnvelope,
-      });
-      expect(wrapped.command).toBe("rich_view.action");
-      expect("expectedVersion" in wrapped).toBe(false);
-      expect(wrapped.payload.envelope.sourceVersion).toBe(1);
-    }
-
-    const withInitialSort = routeRichViewAction(
-      baseState,
-      makeSortTableEnvelope({
-        viewId,
-        componentId: tableComponentId,
-        columnKey: "name",
-        direction: "asc",
-      }),
-    ).nextState;
-    const afterInvalidLocal = applyRichViewLocalAction(withInitialSort, {
-      channel: "local",
-      actionKind: "zoom",
-      viewId,
-      componentId: tableComponentId,
-      zoomLevel: 99,
-    } as never);
-    expect(afterInvalidLocal).toBe(withInitialSort);
-  });
+  const routed = routeRichViewAction(state, serverEnvelope);
+  expect(routed.channel).toBe("server");
+  const cmd = makeRichViewCommandEnvelope({ requestId: "req-1", envelope: serverEnvelope });
+  expect(cmd.command).toBe(RichViewActionCommand);
+  expect(cmd.payload.envelope.conversationId).toBe("conv-2");
 });

@@ -1,57 +1,50 @@
 import {
-  RoomId,
-  type IsoDateTime,
-  type ProjectId,
-  type ThreadId,
-  type BindingId,
-  type BotId,
-  type ConversationId,
-  type EntityVersion,
-  type WorkItemId,
-} from "@exodus/contracts/protocol/identity";
-import { ExecutionCallerContext } from "@exodus/contracts/access";
-import {
-  RichChoiceSubmitPayload,
-  RichFormSubmitPayload,
-  RichUiPersistedComponent,
+  RichPrimitiveStateMap,
+  RichUiPersistedNode,
   RichViewActionReceipt,
+  RichViewActionCommandPayload,
   RichViewRecord,
   type RichActionId,
-  type RichFormFieldValue,
+  type RichPrimitiveStateValue,
+  type RichSavedViewsScope,
   type RichServerActionKind,
   type RichViewAuthor,
   type RichViewId,
   type RichViewStatus,
 } from "@exodus/contracts/content";
+import {
+  type ConversationId,
+  type EntityVersion,
+  type IsoDateTime,
+  type ProjectId,
+  type RoomId,
+  type WorkItemId,
+} from "@exodus/contracts/protocol/identity";
 import { SourceRevisionRef } from "@exodus/contracts/source";
-import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  threadHtmlRenderAttachmentIds,
-  toSafeThreadAttachmentSegment,
-} from "../attachment/attachmentStore.ts";
-import { RichContentSources } from "./richContentSources.ts";
-import { displayableSubmittedFormValues } from "./richContentValidation.ts";
+import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { displayableSubmittedValues } from "./richContentValidation.ts";
 import {
   richContinuationEffectId,
   richContinuationEffectIdPrefix,
 } from "./richContinuationIdentity.ts";
-import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 
 const decodeViewRecord = Schema.decodeUnknownSync(RichViewRecord);
 const decodeStoredViewRecord = Schema.decodeUnknownSync(
   Schema.Struct({
     ...RichViewRecord.fields,
-    components: Schema.fromJsonString(RichViewRecord.fields.components),
+    state: Schema.fromJsonString(RichViewRecord.fields.state),
+    nodes: Schema.fromJsonString(RichViewRecord.fields.nodes),
     referencedSources: Schema.fromJsonString(RichViewRecord.fields.referencedSources),
   }),
 );
-const encodePersistedComponentsJson = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Array(RichUiPersistedComponent)),
+const encodeStateJson = Schema.encodeSync(Schema.fromJsonString(RichPrimitiveStateMap));
+const encodePersistedNodesJson = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Array(RichUiPersistedNode)),
 );
 const encodeReferencedSourcesJson = Schema.encodeSync(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
@@ -63,56 +56,26 @@ const decodeActionReceiptJson = Schema.decodeUnknownSync(
 const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodePayloadJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 const decodePayloadOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-const decodeChoicePayloadOption = Schema.decodeUnknownOption(RichChoiceSubmitPayload);
-
-function withSavedChoice(
-  receipt: RichViewActionReceipt,
-  payloadJson: string,
-): RichViewActionReceipt {
-  if (receipt.actionKind !== "choice_submit" || receipt.submittedSelection !== undefined) {
-    return receipt;
-  }
-  const payload = decodePayloadOption(payloadJson);
-  if (Option.isNone(payload)) return receipt;
-  const choice = decodeChoicePayloadOption(payload.value);
-  return Option.isSome(choice)
-    ? { ...receipt, submittedSelection: choice.value.selectedOptionIds }
-    : receipt;
-}
-
-const decodeFormPayloadOption = Schema.decodeUnknownOption(RichFormSubmitPayload);
-const decodeComponentsOption = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Array(RichUiPersistedComponent)),
+const decodeServerPayloadOption = Schema.decodeUnknownOption(
+  RichViewActionCommandPayload.fields.envelope.fields.payload,
+);
+const decodeNodesOption = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(RichUiPersistedNode)),
 );
 
 function submittedValuesFromDurableRecord(
-  actionKind: string,
   componentId: string,
   payloadJson: string,
-  componentsJson: string,
-): Readonly<Record<string, RichFormFieldValue>> | undefined {
-  if (actionKind !== "form_submit") return undefined;
+  nodesJson: string,
+): Readonly<Record<string, RichPrimitiveStateValue>> | undefined {
   const payload = decodePayloadOption(payloadJson);
   if (Option.isNone(payload)) return undefined;
-  const form = decodeFormPayloadOption(payload.value);
-  if (Option.isNone(form)) return undefined;
-  const components = decodeComponentsOption(componentsJson);
-  if (Option.isNone(components)) return undefined;
-  const component = components.value.find(
-    (entry) => entry.kind === "form" && entry.componentId === componentId,
-  );
-  if (component === undefined || component.kind !== "form") return undefined;
-  return displayableSubmittedFormValues(component.fields, form.value.values);
+  const parsed = decodeServerPayloadOption(payload.value);
+  if (Option.isNone(parsed)) return undefined;
+  const nodes = decodeNodesOption(nodesJson);
+  if (Option.isNone(nodes)) return undefined;
+  return displayableSubmittedValues(nodes.value, componentId, parsed.value.values);
 }
-const decodeTurnPayloadJsonOption = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      toolName: Schema.optionalKey(Schema.NullOr(Schema.String)),
-      output: Schema.optionalKey(Schema.Unknown),
-    }),
-  ),
-);
-const decodeCallerContext = Schema.decodeUnknownSync(ExecutionCallerContext);
 
 interface RichViewRow {
   readonly viewId: string;
@@ -125,8 +88,13 @@ interface RichViewRow {
   readonly projectId: string | null;
   readonly sourceVersion: number;
   readonly title: string | null;
-  readonly componentsJson: string;
+  readonly stateJson: string;
+  readonly nodesJson: string;
   readonly referencedSourcesJson: string;
+  readonly savedName: string | null;
+  readonly pinned: number;
+  readonly reusable: number;
+  readonly savedAt: string | null;
   readonly status: string;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -152,29 +120,6 @@ export interface StoredActionReceipt {
   readonly receipt: RichViewActionReceipt;
 }
 
-export interface LiveBotState {
-  readonly lifecycle: string;
-  readonly deletionBarrierAt: string | null;
-}
-
-export interface LiveConversationState {
-  readonly kind: string;
-  readonly botId: string | null;
-  readonly roomId: string | null;
-}
-
-export interface LiveBindingState {
-  readonly status: string;
-  readonly invalidationReason: string | null;
-  readonly caller: ExecutionCallerContext;
-}
-
-export interface BotCleanupDbResult {
-  readonly deletedViewCount: number;
-  readonly deletedReceiptCount: number;
-  readonly privateThreadIds: ReadonlyArray<ThreadId>;
-}
-
 const VIEW_SELECT_COLUMNS = `
   view_id AS viewId,
   author_kind AS authorKind,
@@ -186,8 +131,13 @@ const VIEW_SELECT_COLUMNS = `
   project_id AS projectId,
   source_version AS sourceVersion,
   title,
-  components_json AS componentsJson,
+  state_json AS stateJson,
+  nodes_json AS nodesJson,
   referenced_sources_json AS referencedSourcesJson,
+  saved_name AS savedName,
+  pinned,
+  reusable,
+  saved_at AS savedAt,
   status,
   created_at AS createdAt,
   updated_at AS updatedAt,
@@ -217,8 +167,13 @@ function decodeViewRow(row: RichViewRow): RichViewRecord {
     projectId: row.projectId,
     sourceVersion: row.sourceVersion,
     title: row.title,
-    components: row.componentsJson,
+    state: row.stateJson,
+    nodes: row.nodesJson,
     referencedSources: row.referencedSourcesJson,
+    savedName: row.savedName,
+    pinned: row.pinned === 1,
+    reusable: row.reusable === 1,
+    savedAt: row.savedAt,
     status: row.status,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -235,8 +190,13 @@ export const insertView = Effect.fn("RichContentStore.insertView")(function* (in
   readonly projectId: ProjectId | null;
   readonly sourceVersion: EntityVersion;
   readonly title: string | null;
-  readonly components: ReadonlyArray<RichUiPersistedComponent>;
+  readonly state: Readonly<Record<string, RichPrimitiveStateValue>>;
+  readonly nodes: ReadonlyArray<RichUiPersistedNode>;
   readonly referencedSources: ReadonlyArray<SourceRevisionRef>;
+  readonly savedName: string | null;
+  readonly pinned: boolean;
+  readonly reusable: boolean;
+  readonly savedAt: IsoDateTime | null;
   readonly status: RichViewStatus;
   readonly createdAt: IsoDateTime;
   readonly updatedAt: IsoDateTime;
@@ -244,18 +204,25 @@ export const insertView = Effect.fn("RichContentStore.insertView")(function* (in
 }) {
   const sql = yield* SqlClient.SqlClient;
   const authorBotId = input.author.kind === "bot" ? input.author.botId : null;
-  const componentsJson = encodePersistedComponentsJson(input.components);
+  const stateJson = encodeStateJson(input.state);
+  const nodesJson = encodePersistedNodesJson(input.nodes);
   const referencedSourcesJson = encodeReferencedSourcesJson(input.referencedSources);
+  const pinnedInt = input.pinned ? 1 : 0;
+  const reusableInt = input.reusable ? 1 : 0;
 
   yield* sql`
     INSERT INTO exodus_ui_views (
       view_id, author_kind, author_bot_id, origin_binding_id, conversation_id,
       room_id, work_item_id, project_id, source_version, title,
-      components_json, referenced_sources_json, status, created_at, updated_at, deleted_at
+      state_json, nodes_json, referenced_sources_json,
+      saved_name, pinned, reusable, saved_at,
+      status, created_at, updated_at, deleted_at
     ) VALUES (
       ${input.viewId}, ${input.author.kind}, ${authorBotId}, ${input.author.originBindingId},
       ${input.conversationId}, ${input.roomId}, ${input.workItemId}, ${input.projectId},
-      ${input.sourceVersion}, ${input.title}, ${componentsJson}, ${referencedSourcesJson},
+      ${input.sourceVersion}, ${input.title},
+      ${stateJson}, ${nodesJson}, ${referencedSourcesJson},
+      ${input.savedName}, ${pinnedInt}, ${reusableInt}, ${input.savedAt},
       ${input.status}, ${input.createdAt}, ${input.updatedAt}, ${input.deletedAt}
     )
   `;
@@ -269,8 +236,13 @@ export const insertView = Effect.fn("RichContentStore.insertView")(function* (in
     projectId: input.projectId,
     sourceVersion: input.sourceVersion,
     title: input.title,
-    components: input.components,
+    state: input.state,
+    nodes: input.nodes,
     referencedSources: input.referencedSources,
+    savedName: input.savedName,
+    pinned: input.pinned,
+    reusable: input.reusable,
+    savedAt: input.savedAt,
     status: input.status,
     createdAt: input.createdAt,
     updatedAt: input.updatedAt,
@@ -304,22 +276,54 @@ export const listViewsByConversation = Effect.fn("RichContentStore.listViewsByCo
   },
 );
 
+export const listSavedViews = Effect.fn("RichContentStore.listSavedViews")(function* (input: {
+  readonly conversationId?: ConversationId;
+  readonly scope: RichSavedViewsScope;
+  readonly pinnedOnly: boolean;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<RichViewRow>`
+    SELECT ${sql.unsafe(VIEW_SELECT_COLUMNS)}
+    FROM exodus_ui_views
+    WHERE status <> 'deleted'
+      AND (saved_name IS NOT NULL OR pinned = 1 OR reusable = 1)
+    ORDER BY pinned DESC, saved_at DESC, created_at DESC, view_id ASC
+  `;
+  return rows
+    .filter((row) => {
+      if (input.pinnedOnly && row.pinned !== 1) return false;
+      if (input.scope === "conversation") {
+        return input.conversationId !== undefined && row.conversationId === input.conversationId;
+      }
+      if (input.scope === "reusable") return row.reusable === 1;
+      return (
+        row.reusable === 1 ||
+        input.conversationId === undefined ||
+        row.conversationId === input.conversationId
+      );
+    })
+    .map(decodeViewRow);
+});
+
 export const updateViewRevision = Effect.fn("RichContentStore.updateViewRevision")(
   function* (input: {
     readonly viewId: RichViewId;
     readonly title: string | null;
-    readonly components: ReadonlyArray<RichUiPersistedComponent>;
+    readonly state: Readonly<Record<string, RichPrimitiveStateValue>>;
+    readonly nodes: ReadonlyArray<RichUiPersistedNode>;
     readonly referencedSources: ReadonlyArray<SourceRevisionRef>;
     readonly updatedAt: IsoDateTime;
   }) {
     const sql = yield* SqlClient.SqlClient;
-    const componentsJson = encodePersistedComponentsJson(input.components);
+    const stateJson = encodeStateJson(input.state);
+    const nodesJson = encodePersistedNodesJson(input.nodes);
     const referencedSourcesJson = encodeReferencedSourcesJson(input.referencedSources);
     const [row] = yield* sql<RichViewRow>`
     UPDATE exodus_ui_views
     SET
       title = ${input.title},
-      components_json = ${componentsJson},
+      state_json = ${stateJson},
+      nodes_json = ${nodesJson},
       referenced_sources_json = ${referencedSourcesJson},
       source_version = source_version + 1,
       status = 'active',
@@ -331,6 +335,31 @@ export const updateViewRevision = Effect.fn("RichContentStore.updateViewRevision
   },
 );
 
+export const updateViewSaveMetadata = Effect.fn("RichContentStore.updateViewSaveMetadata")(
+  function* (input: {
+    readonly viewId: RichViewId;
+    readonly savedName: string | null;
+    readonly pinned: boolean;
+    readonly reusable: boolean;
+    readonly savedAt: IsoDateTime | null;
+    readonly updatedAt: IsoDateTime;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<RichViewRow>`
+      UPDATE exodus_ui_views
+      SET
+        saved_name = ${input.savedName},
+        pinned = ${input.pinned ? 1 : 0},
+        reusable = ${input.reusable ? 1 : 0},
+        saved_at = ${input.savedAt},
+        updated_at = ${input.updatedAt}
+      WHERE view_id = ${input.viewId} AND status <> 'deleted'
+      RETURNING ${sql.unsafe(VIEW_SELECT_COLUMNS)}
+    `;
+    return row === undefined ? undefined : decodeViewRow(row);
+  },
+);
+
 export const updateViewStatus = Effect.fn("RichContentStore.updateViewStatus")(function* (input: {
   readonly viewId: RichViewId;
   readonly status: "invalidated" | "deleted";
@@ -338,13 +367,16 @@ export const updateViewStatus = Effect.fn("RichContentStore.updateViewStatus")(f
 }) {
   const sql = yield* SqlClient.SqlClient;
   const deletedAt = input.status === "deleted" ? input.now : null;
-  const rows = yield* sql<{ readonly viewId: string }>`
+  const [row] = yield* sql<{ readonly viewId: string }>`
     UPDATE exodus_ui_views
-    SET status = ${input.status}, updated_at = ${input.now}, deleted_at = ${deletedAt}
+    SET
+      status = ${input.status},
+      updated_at = ${input.now},
+      deleted_at = CASE WHEN ${input.status} = 'deleted' THEN ${deletedAt} ELSE deleted_at END
     WHERE view_id = ${input.viewId} AND status <> 'deleted'
     RETURNING view_id AS viewId
   `;
-  return rows.length > 0;
+  return row !== undefined;
 });
 
 export const findActionReceipt = Effect.fn("RichContentStore.findActionReceipt")(function* (
@@ -366,8 +398,7 @@ export const findActionReceipt = Effect.fn("RichContentStore.findActionReceipt")
     LIMIT 1
   `;
   if (row === undefined) return undefined;
-  const receipt = withSavedChoice(decodeActionReceiptJson(row.resultJson), row.payloadJson);
-  // Older receipts serialized integer-like object keys in numeric order.
+  const receipt = decodeActionReceiptJson(row.resultJson);
   const payloadDigest =
     row.payloadDigest === expectedDigest
       ? row.payloadDigest
@@ -456,16 +487,14 @@ export const listActionReceiptsForViews = Effect.fn("RichContentStore.listAction
     const rows = yield* sql<{
       readonly resultJson: string;
       readonly payloadJson: string;
-      readonly actionKind: string;
-      readonly componentsJson: string;
+      readonly nodesJson: string;
       readonly effectStatus: string | null;
       readonly commandStatus: string | null;
     }>`
       SELECT
         receipt.result_json AS resultJson,
         receipt.payload_json AS payloadJson,
-        receipt.action_kind AS actionKind,
-        view.components_json AS componentsJson,
+        view.nodes_json AS nodesJson,
         effect.status AS effectStatus,
         json_extract(command.outcome_json, '$.kind') AS commandStatus
       FROM exodus_ui_action_receipts AS receipt
@@ -480,315 +509,14 @@ export const listActionReceiptsForViews = Effect.fn("RichContentStore.listAction
     for (const row of rows) {
       const decoded = decodeReceipt(row.resultJson);
       if (Option.isNone(decoded)) continue;
-      if (row.actionKind !== "form_submit") {
-        receipts.push(
-          withContinuationDispatch(
-            withSavedChoice(decoded.value, row.payloadJson),
-            row.effectStatus,
-            row.commandStatus,
-          ),
-        );
-        continue;
-      }
-      const answers = submittedValuesFromDurableRecord(
-        row.actionKind,
-        decoded.value.componentId,
+      const base = withContinuationDispatch(decoded.value, row.effectStatus, row.commandStatus);
+      const values = submittedValuesFromDurableRecord(
+        base.componentId,
         row.payloadJson,
-        row.componentsJson,
+        row.nodesJson,
       );
-      if (answers === undefined) {
-        const { submittedValues: _omitted, ...withoutAnswers } = decoded.value;
-        receipts.push(withoutAnswers);
-        continue;
-      }
-      receipts.push({ ...decoded.value, submittedValues: answers });
+      receipts.push(values === undefined ? base : { ...base, submittedValues: values });
     }
     return receipts;
   },
 );
-
-export const readBotState = Effect.fn("RichContentStore.readBotState")(function* (botId: BotId) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<LiveBotState>`
-    SELECT lifecycle, deletion_barrier_at AS deletionBarrierAt
-    FROM exodus_bots
-    WHERE bot_id = ${botId}
-    LIMIT 1
-  `;
-  return row;
-});
-
-export const readConversationState = Effect.fn("RichContentStore.readConversationState")(function* (
-  conversationId: ConversationId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<LiveConversationState>`
-      SELECT kind, bot_id AS botId, room_id AS roomId
-      FROM exodus_conversations
-      WHERE conversation_id = ${conversationId}
-      LIMIT 1
-    `;
-  return row;
-});
-
-export const readRoomExists = Effect.fn("RichContentStore.readRoomExists")(function* (
-  roomId: RoomId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ readonly ok: number }>`
-    SELECT 1 AS ok FROM exodus_rooms WHERE room_id = ${roomId} LIMIT 1
-  `;
-  return row !== undefined;
-});
-
-export const isRoomMemberActive = Effect.fn("RichContentStore.isRoomMemberActive")(function* (
-  roomId: RoomId,
-  botId: BotId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ readonly ok: number }>`
-    SELECT 1 AS ok
-    FROM exodus_room_members
-    WHERE room_id = ${roomId} AND bot_id = ${botId} AND status = 'active'
-    LIMIT 1
-  `;
-  return row !== undefined;
-});
-
-export const readBotViewContext = Effect.fn("RichContentStore.readBotViewContext")(function* (
-  caller: ExecutionCallerContext,
-) {
-  const conversation = yield* readConversationState(caller.conversationId);
-  if (conversation === undefined) return undefined;
-  const context = {
-    author: { kind: "bot", botId: caller.botId, originBindingId: caller.bindingId },
-    conversationId: caller.conversationId,
-    projectId: caller.projectId,
-  } as const;
-  if (caller.kind === "room_member") {
-    if (conversation.roomId === null) return undefined;
-    const roomId = RoomId.make(conversation.roomId);
-    if (!(yield* isRoomMemberActive(roomId, caller.botId))) return undefined;
-    return { ...context, roomId, workItemId: null };
-  }
-  if (caller.kind === "ephemeral_worker") {
-    const attempt = yield* (yield* RichContentSources).readWorkAttemptByChildThread(
-      caller.threadId,
-    );
-    if (attempt?.bindingId !== caller.bindingId) return undefined;
-    return { ...context, roomId: null, workItemId: attempt.workItemId };
-  }
-  return { ...context, roomId: null, workItemId: null };
-});
-
-export const readCallerFromBinding = Effect.fn("RichContentStore.readCallerFromBinding")(function* (
-  bindingId: BindingId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    readonly bindingId: string;
-    readonly conversationId: string;
-    readonly botId: string;
-    readonly kind: string;
-    readonly generation: number;
-    readonly projectId: string | null;
-    readonly threadId: string;
-    readonly status: string;
-    readonly invalidationReason: string | null;
-  }>`
-      SELECT
-        binding_id AS bindingId,
-        conversation_id AS conversationId,
-        bot_id AS botId,
-        kind,
-        generation,
-        project_id AS projectId,
-        thread_id AS threadId,
-        status,
-        invalidation_reason AS invalidationReason
-      FROM exodus_execution_bindings
-      WHERE binding_id = ${bindingId}
-      LIMIT 1
-    `;
-  if (row === undefined) return undefined;
-  return {
-    status: row.status,
-    invalidationReason: row.invalidationReason,
-    caller: decodeCallerContext({
-      bindingId: row.bindingId,
-      conversationId: row.conversationId,
-      botId: row.botId,
-      kind: row.kind,
-      generation: row.generation,
-      projectId: row.projectId,
-      threadId: row.threadId,
-    }),
-  } satisfies LiveBindingState;
-});
-
-export const readProjectGrantStatus = Effect.fn("RichContentStore.readProjectGrantStatus")(
-  function* (botId: BotId, projectId: ProjectId) {
-    const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<{ readonly status: string }>`
-      SELECT status
-      FROM exodus_bot_project_grants
-      WHERE bot_id = ${botId} AND project_id = ${projectId}
-      LIMIT 1
-    `;
-    return row?.status;
-  },
-);
-
-const deleteViewsWithReceiptsInTx = Effect.fn("RichContentStore.deleteViewsWithReceiptsInTx")(
-  function* (viewIds: ReadonlyArray<RichViewId>) {
-    const sql = yield* SqlClient.SqlClient;
-    let deletedReceiptCount = 0;
-    // Bound the SQL parameters and delete receipts before their parent views.
-    for (const batch of Arr.chunksOf(viewIds, 500)) {
-      const receipts = yield* sql`
-        DELETE FROM exodus_ui_action_receipts
-        WHERE view_id IN ${sql.in(batch)}
-        RETURNING action_id
-      `;
-      deletedReceiptCount += receipts.length;
-      yield* sql`DELETE FROM exodus_ui_views WHERE view_id IN ${sql.in(batch)}`;
-    }
-    return deletedReceiptCount;
-  },
-);
-
-export const deletePrivateViewsForBotInTx = Effect.fn(
-  "RichContentStore.deletePrivateViewsForBotInTx",
-)(function* (botId: BotId) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const threadRows = yield* sql<{ readonly threadId: ThreadId }>`
-        SELECT DISTINCT eb.thread_id AS threadId
-        FROM exodus_execution_bindings eb
-        JOIN exodus_conversations c ON c.conversation_id = eb.conversation_id
-        WHERE eb.bot_id = ${botId}
-          AND c.room_id IS NULL
-          AND eb.kind <> 'room_member'
-      `;
-
-      const viewRows = yield* sql<{ readonly viewId: RichViewId }>`
-        SELECT view_id AS viewId
-        FROM exodus_ui_views
-        WHERE room_id IS NULL
-          AND (
-            author_bot_id = ${botId}
-            OR conversation_id IN (
-              SELECT conversation_id
-              FROM exodus_conversations
-              WHERE bot_id = ${botId} AND room_id IS NULL
-            )
-            OR work_item_id IN (
-              SELECT work_item_id
-              FROM exodus_work_items
-              WHERE responsible_bot_id = ${botId}
-                AND json_extract(origin_audience_json, '$.kind') = 'bot_private'
-            )
-          )
-      `;
-
-      return {
-        deletedViewCount: viewRows.length,
-        deletedReceiptCount: yield* deleteViewsWithReceiptsInTx(viewRows.map((row) => row.viewId)),
-        privateThreadIds: threadRows.map((row) => row.threadId),
-      } satisfies BotCleanupDbResult;
-    }),
-  );
-});
-
-export const deleteViewsForConversationInTx = Effect.fn(
-  "RichContentStore.deleteViewsForConversationInTx",
-)(function* (conversationId: ConversationId) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const threadRows = yield* sql<{ readonly threadId: ThreadId }>`
-        SELECT DISTINCT thread_id AS threadId
-        FROM exodus_execution_bindings
-        WHERE conversation_id = ${conversationId}
-      `;
-
-      const viewRows = yield* sql<{ readonly viewId: RichViewId }>`
-        SELECT view_id AS viewId
-        FROM exodus_ui_views
-        WHERE conversation_id = ${conversationId}
-      `;
-
-      return {
-        deletedViewCount: viewRows.length,
-        deletedReceiptCount: yield* deleteViewsWithReceiptsInTx(viewRows.map((row) => row.viewId)),
-        privateThreadIds: threadRows.map((row) => row.threadId),
-      } satisfies BotCleanupDbResult;
-    }),
-  );
-});
-
-export const findHtmlRenderAttachmentIdsForThreads = Effect.fn(
-  "RichContentStore.findHtmlRenderAttachmentIdsForThreads",
-)(function* (threadIds: ReadonlyArray<ThreadId>) {
-  const sql = yield* SqlClient.SqlClient;
-  const byThread = new Map<ThreadId, ReadonlyArray<string>>();
-
-  for (const threadId of threadIds) {
-    const rows = yield* sql<{ readonly payloadJson: string }>`
-      SELECT payload_json AS payloadJson
-      FROM orchestration_v2_projection_turn_items
-      WHERE thread_id = ${threadId} AND json_valid(payload_json)
-    `;
-    const items: Array<{
-      readonly toolName: string | null | undefined;
-      readonly output?: unknown;
-    }> = [];
-    for (const row of rows) {
-      const parsed = decodeTurnPayloadJsonOption(row.payloadJson);
-      if (Option.isSome(parsed) && typeof parsed.value.toolName === "string") {
-        items.push({ toolName: parsed.value.toolName, output: parsed.value.output });
-      }
-    }
-    const attachmentIds = threadHtmlRenderAttachmentIds(threadId, items);
-    if (attachmentIds.length > 0) {
-      byThread.set(threadId, attachmentIds);
-    }
-  }
-
-  return byThread;
-});
-
-export const findProtectedAttachmentIdsForThreadSegments = Effect.fn(
-  "RichContentStore.findProtectedAttachmentIdsForThreadSegments",
-)(function* (targetThreadIds: ReadonlyArray<ThreadId>) {
-  if (targetThreadIds.length === 0) return new Set<string>();
-  const targetSet = new Set<string>(targetThreadIds);
-  const targetSegments = new Set<string>();
-  for (const threadId of targetThreadIds) {
-    const segment = toSafeThreadAttachmentSegment(threadId);
-    if (segment !== null) targetSegments.add(segment);
-  }
-  if (targetSegments.size === 0) return new Set<string>();
-
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ readonly threadId: ThreadId }>`
-    SELECT DISTINCT thread_id AS threadId
-    FROM exodus_execution_bindings
-  `;
-  const collidingThreads = rows
-    .map((row) => row.threadId)
-    .filter((threadId) => {
-      if (targetSet.has(threadId)) return false;
-      const segment = toSafeThreadAttachmentSegment(threadId);
-      return segment !== null && targetSegments.has(segment);
-    });
-  if (collidingThreads.length === 0) return new Set<string>();
-
-  const collidingIdsByThread = yield* findHtmlRenderAttachmentIdsForThreads(collidingThreads);
-  const protectedIds = new Set<string>();
-  for (const ids of collidingIdsByThread.values()) {
-    for (const id of ids) protectedIds.add(id);
-  }
-  return protectedIds;
-});

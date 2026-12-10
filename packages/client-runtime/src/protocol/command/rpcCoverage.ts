@@ -58,6 +58,18 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "client_runtime",
     binding: "createExodusRichContentReplayCommand",
   },
+  "exodus.richContent.listSaved": {
+    kind: "client_runtime",
+    binding: "createExodusRichContentListSavedCommand",
+  },
+  "exodus.richContent.save": {
+    kind: "client_runtime",
+    binding: "createExodusRichContentSaveCommand",
+  },
+  "exodus.richContent.reuse": {
+    kind: "client_runtime",
+    binding: "createExodusRichContentReuseCommand",
+  },
   "exodus.observation.snapshot": {
     kind: "client_runtime",
     binding: "createExodusObservationSnapshotCommand",

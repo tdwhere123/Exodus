@@ -1,6 +1,5 @@
 import type {
-  RichArtifactPreviewComponent,
-  RichComponentInvalidationReason,
+  RichArtifactProps,
   RichTableCellValue,
   RichTableColumn,
   RichTableSortSpec,
@@ -11,7 +10,7 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 
 // oxlint-disable-next-line exodus/no-em-dash-copy -- unknown metric and empty cell placeholder, never prose
-export const UNKNOWN_DISPLAY_VALUE = "—";
+const UNKNOWN_DISPLAY_VALUE = "—";
 
 export function nextTableSortDirection(
   activeColumnKey: string | null,
@@ -25,7 +24,6 @@ export function nextTableSortDirection(
   if (activeDirection === "asc") {
     return "desc";
   }
-  // When the defaultSort is on this same column, returning "none" would fall back to defaultSort.
   if (defaultSort !== undefined && defaultSort.columnKey === targetColumnKey) {
     return "asc";
   }
@@ -101,58 +99,8 @@ export function resolveAuthorDisplay(
   }
 }
 
-export function describeSourceInvalidation(
-  reason: RichComponentInvalidationReason,
-  resolve: MessageResolver = m,
-): {
-  readonly badge: string;
-  readonly title: string;
-  readonly description: string;
-  readonly variant: "warning" | "error";
-} {
-  switch (reason) {
-    case "project_grant_revoked":
-      return {
-        badge: resolve(msg("Revoked")),
-        title: resolve(msg("Source access revoked")),
-        description: resolve(msg("Project access for this source was revoked.")),
-        variant: "error",
-      };
-    case "unauthorized":
-      return {
-        badge: resolve(msg("Unauthorized")),
-        title: resolve(msg("Source access denied")),
-        description: resolve(msg("You no longer have permission to view this source.")),
-        variant: "error",
-      };
-    case "revision_mismatch":
-      return {
-        badge: resolve(msg("Changed")),
-        title: resolve(msg("Source changed")),
-        description: resolve(
-          msg("The underlying source was modified after this reference was captured."),
-        ),
-        variant: "warning",
-      };
-    case "deleted":
-      return {
-        badge: resolve(msg("Deleted")),
-        title: resolve(msg("Source deleted")),
-        description: resolve(msg("The referenced source has been deleted.")),
-        variant: "error",
-      };
-    case "not_found":
-      return {
-        badge: resolve(msg("Unavailable")),
-        title: resolve(msg("Source unavailable")),
-        description: resolve(msg("The referenced source could not be found.")),
-        variant: "warning",
-      };
-  }
-}
-
 export function describeArtifactLocation(
-  component: RichArtifactPreviewComponent,
+  component: RichArtifactProps,
   resolve: MessageResolver = m,
 ): string | null {
   const location = component.metadata?.location;

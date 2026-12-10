@@ -126,6 +126,7 @@ const makeRichViewActionCommandEnvelope = (input: {
   readonly sourceVersion: number;
   readonly componentId: RichComponentId;
   readonly selectedOptionIds: ReadonlyArray<string>;
+  readonly conversationId?: ConversationId;
 }): CommandEnvelope<typeof RichViewActionCommand> => ({
   requestId: RequestId.make(input.requestId),
   command: RichViewActionCommand,
@@ -136,8 +137,17 @@ const makeRichViewActionCommandEnvelope = (input: {
       viewId: input.viewId,
       sourceVersion: EntityVersion.make(input.sourceVersion),
       componentId: input.componentId,
-      actionKind: "choice_submit",
-      payload: { selectedOptionIds: [...input.selectedOptionIds] },
+      actionKind: "submit",
+      payload: {
+        values: {
+          choice:
+            input.selectedOptionIds.length <= 1
+              ? (input.selectedOptionIds[0] ?? null)
+              : [...input.selectedOptionIds],
+        },
+        include: ["choice"],
+      },
+      ...(input.conversationId !== undefined ? { conversationId: input.conversationId } : {}),
     },
   },
 });
@@ -370,6 +380,7 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
 
     const richContent = yield* RichContentService;
     const choiceComponentId = RichComponentId.make("choice-1");
+    const submitButtonId = RichComponentId.make("btn-choice-submit");
     const viewId = RichViewId.make("view-rpc-1");
     yield* richContent.createView({
       viewId,
@@ -377,27 +388,58 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
       conversationId: mainCaller.conversationId,
       projectId: projectA,
       title: "Review Choice",
-      components: [
-        {
-          kind: "choice_checklist",
-          componentId: choiceComponentId,
-          selectionMode: "single",
-          minSelections: 1,
-          maxSelections: 1,
-          allowContinue: false,
-          options: [{ optionId: "opt-a", label: "Approve", selected: true }],
-        },
+      state: { choice: "opt-a" },
+      nodes: [
+        [
+          "choice",
+          {
+            id: choiceComponentId,
+            bind: "choice",
+            mode: "single",
+            min: 1,
+            max: 1,
+            options: [
+              { optionId: "opt-a", label: "Approve" },
+              { optionId: "opt-b", label: "Reject" },
+            ],
+          },
+        ],
+        [
+          "button",
+          {
+            id: submitButtonId,
+            label: "Submit Choice",
+            action: ["@Submit", { include: ["choice"], actionKind: "submit" }],
+          },
+        ],
       ],
     });
 
     const { none, unverifiedSession, unverifiedOperator, readOnly, operator, sendWireRequest } =
       yield* buildRpcClients();
 
-    // Unscoped calls fail authorization cleanly across all 8 new RPCs.
+    // Unscoped calls fail authorization cleanly across all richContent RPCs.
     yield* expectUnauthorized(
       none[EXODUS_RICH_CONTENT_QUERY_METHODS.list]({ conversationId: mainCaller.conversationId }),
     );
     yield* expectUnauthorized(none[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId }));
+    yield* expectUnauthorized(
+      none[EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]({
+        conversationId: mainCaller.conversationId,
+      }),
+    );
+    yield* expectUnauthorized(
+      readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.save]({
+        viewId,
+        savedName: "Should Deny ReadOnly",
+      }),
+    );
+    yield* expectUnauthorized(
+      readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.reuse]({
+        sourceViewId: viewId,
+        conversationId: mainCaller.conversationId,
+      }),
+    );
     yield* expectUnauthorized(none[EXODUS_OBSERVATION_QUERY_METHODS.snapshot]({}));
     yield* expectUnauthorized(none[EXODUS_USAGE_QUERY_METHODS.query]({}));
     yield* expectUnauthorized(none[EXODUS_LIFECYCLE_QUERY_METHODS.archiveImpact]({ botId }));
@@ -426,13 +468,30 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
       viewId: RichViewId.make("view-missing"),
     });
 
+    // richContent.save + listSaved enforce operate/read scopes cleanly
+    const saved = yield* operator[EXODUS_RICH_CONTENT_QUERY_METHODS.save]({
+      viewId,
+      savedName: "Release Gate",
+      pinned: true,
+      reusable: true,
+    });
+    expect(saved).toMatchObject({
+      kind: "saved",
+      view: { viewId, savedName: "Release Gate", pinned: true, reusable: true },
+    });
+    const savedList = yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]({
+      conversationId: mainCaller.conversationId,
+      pinnedOnly: true,
+    });
+    expect(savedList.views.map((v) => v.viewId)).toEqual([viewId]);
+
     // rich_view.action dispatch through CommandDispatch + typed errors
     const cmdEnv = makeRichViewActionCommandEnvelope({
       requestId: "req-rich-action-1",
       actionId: "act-rpc-1",
       viewId,
       sourceVersion: 1,
-      componentId: choiceComponentId,
+      componentId: submitButtonId,
       selectedOptionIds: ["opt-a"],
     });
     const deniedWrite = yield* readOnly[EXODUS_WS_METHODS.dispatchCommand](cmdEnv).pipe(
@@ -455,7 +514,7 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
         actionId: "act-rpc-1",
         viewId,
         sourceVersion: 1,
-        componentId: choiceComponentId,
+        componentId: submitButtonId,
         selectedOptionIds: ["opt-b"],
       }),
     ).pipe(Effect.flip);
@@ -471,7 +530,7 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
         actionId: "act-rpc-version",
         viewId,
         sourceVersion: 99,
-        componentId: choiceComponentId,
+        componentId: submitButtonId,
         selectedOptionIds: ["opt-a"],
       }),
     ).pipe(Effect.flip);
@@ -492,7 +551,7 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
       actionId: "act-rpc-perm",
       viewId,
       sourceVersion: 1,
-      componentId: choiceComponentId,
+      componentId: submitButtonId,
       selectedOptionIds: ["opt-a"],
     });
     assert.isTrue(
@@ -514,7 +573,7 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
         actionId: "act-rpc-invalid",
         viewId,
         sourceVersion: 1,
-        componentId: choiceComponentId,
+        componentId: submitButtonId,
         selectedOptionIds: ["does-not-exist"],
       }),
     ).pipe(Effect.flip);
@@ -523,7 +582,7 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
       detail: {
         _tag: "rich_view_invalid_action",
         viewId,
-        componentId: choiceComponentId,
+        componentId: submitButtonId,
         reason: "invalid_selection",
       },
     });
@@ -536,7 +595,7 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
         actionId: "act-rpc-invalidated",
         viewId,
         sourceVersion: 1,
-        componentId: choiceComponentId,
+        componentId: submitButtonId,
         selectedOptionIds: ["opt-a"],
       }),
     ).pipe(Effect.flip);
@@ -815,19 +874,26 @@ it.effect("wires Exodus WS RPCs and rich_view.action with scope enforcement and 
       deletedAt: null,
       referencedSources: [privateSourceRef],
       title: "Private Review",
-      components: [
-        {
-          kind: "excerpt",
-          componentId: RichComponentId.make("private-excerpt"),
-          sourceRef: privateSourceRef,
-          author: { kind: "user" },
-          snippet: "Private source fixture",
-        },
+      state: {},
+      savedName: null,
+      pinned: false,
+      reusable: false,
+      savedAt: null,
+      nodes: [
+        [
+          "excerpt",
+          {
+            id: RichComponentId.make("private-excerpt"),
+            sourceRef: privateSourceRef,
+            author: { kind: "user" },
+            snippet: "Private source fixture",
+          },
+        ],
       ],
     });
     expect(
       yield* readOnly[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({ viewId: privateViewId }),
-    ).toMatchObject({ kind: "ready", view: { components: [{ kind: "excerpt" }] } });
+    ).toMatchObject({ kind: "ready", view: { nodes: [["excerpt", { id: "private-excerpt" }]] } });
     expect(
       (yield* unverifiedSession[EXODUS_RICH_CONTENT_QUERY_METHODS.replay]({
         viewId: privateViewId,

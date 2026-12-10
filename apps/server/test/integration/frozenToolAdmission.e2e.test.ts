@@ -270,13 +270,15 @@ it.live(
         expect(yield* call("tool_search", { query: "html_render" })).toContain("html_render");
         const uiResponse = yield* call("exodus_ui", {
           title: "Admitted view",
-          components: [
-            {
-              kind: "table",
-              componentId: "summary",
-              columns: [{ key: "label", label: "Label" }],
-              rows: [{ rowId: "row", cells: { label: "An admitted row" } }],
-            },
+          nodes: [
+            [
+              "table",
+              {
+                id: "summary",
+                columns: [{ key: "label", label: "Label" }],
+                rows: [{ rowId: "row", cells: { label: "An admitted row" } }],
+              },
+            ],
           ],
         });
         expect(uiResponse).toContain("viewId");

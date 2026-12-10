@@ -869,8 +869,6 @@
         "apps/web/src/domains/conversation/rail-core/timelineMinimapItems.ts",
         "apps/web/src/domains/conversation/rail-core/timelineMinimapWheel.ts",
         "apps/web/src/domains/conversation/rail-core/timelineScrollGeometry.ts",
-        "apps/web/src/domains/conversation/rich-content/actions/RichInteractiveComponents.tsx",
-        "apps/web/src/domains/conversation/rich-content/display/RichDisplayComponents.tsx",
         "apps/web/src/domains/conversation/rich-content/html/RichHtmlRenderCard.tsx",
         "apps/web/src/domains/conversation/rich-content/registerDefaultRichContent.ts",
         "apps/web/src/domains/conversation/rich-content/registry/RichContentHost.tsx",

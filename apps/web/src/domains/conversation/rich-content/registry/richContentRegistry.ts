@@ -1,19 +1,10 @@
-import type { RichExcerptJumpTarget } from "../display/RichExcerptCard";
 import type { AutomationReportCardL1 } from "@exodus/contracts/automation";
 import type { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import type {
-  RichArtifactPreviewSelection,
-  RichAnyView,
-  RichComponentLocalState,
-} from "@exodus/client-runtime/content";
-import {
-  RICH_UI_COMPONENT_SPECS,
-  type RichComponentDegradeReason,
-  type RichUiComponentKind,
-  type RichUiInputComponent,
-  type RichViewActionEnvelope,
-  type RichViewActionError,
-  type RichViewActionReceipt,
+  RichComponentDegradeReason,
+  RichUiPrimitiveKind,
+  RichViewActionError,
+  RichViewActionReceipt,
 } from "@exodus/contracts/content";
 import type {
   ForkAnchorL1,
@@ -143,11 +134,6 @@ export interface RichL1CardRegistration<Payload = unknown> {
   readonly onEnable?: (() => void) | undefined;
 }
 
-export type RichUiComponentOf<Kind extends RichUiComponentKind> = Extract<
-  RichUiInputComponent,
-  { readonly kind: Kind }
->;
-
 export type RichComponentActionFeedback =
   | { readonly status: "idle" }
   | { readonly status: "submitting"; readonly actionId: string }
@@ -155,35 +141,17 @@ export type RichComponentActionFeedback =
   | {
       readonly status: "error";
       readonly actionId?: string;
-      // A missing transport acknowledgment is not a rejection from the rich view service.
       readonly error: RichViewActionError | { readonly _tag: "unknown_outcome" };
     };
 
-export interface RichL2RendererContext {
-  readonly view: RichAnyView;
-  readonly localState: RichComponentLocalState;
-  readonly activeArtifactPreview: RichArtifactPreviewSelection | null;
-  readonly serverActionAvailable?: boolean;
-  readonly dispatchAction: (envelope: RichViewActionEnvelope) => void | Promise<unknown>;
-  readonly actionFeedback?: RichComponentActionFeedback | undefined;
-  readonly onJumpToSource?: ((target: RichExcerptJumpTarget) => void) | undefined;
-}
+export type RichPrimitiveInteractionChannel = "readonly" | "local" | "server";
 
-export interface RichL2RendererProps<Kind extends RichUiComponentKind = RichUiComponentKind> {
-  readonly component: RichUiComponentOf<Kind>;
-  readonly context: RichL2RendererContext;
-}
-
-export interface RichL2ComponentRegistration<
-  Kind extends RichUiComponentKind = RichUiComponentKind,
+export interface RichL2PrimitiveRegistration<
+  Kind extends RichUiPrimitiveKind = RichUiPrimitiveKind,
 > {
   readonly kind: Kind;
-  readonly interactionChannel: (typeof RICH_UI_COMPONENT_SPECS)[Kind]["interactionChannel"];
-  readonly render: (props: RichL2RendererProps<Kind>) => ReactNode;
+  readonly interactionChannel: RichPrimitiveInteractionChannel;
   readonly isEnabled?: (() => boolean) | undefined;
-  readonly getFallbackResource?:
-    | ((component: RichUiComponentOf<Kind>) => ResourceRef | null)
-    | undefined;
   readonly manifest?: ViewManifest | undefined;
   readonly onEnable?: (() => void) | undefined;
 }
@@ -216,6 +184,18 @@ export type RichResolutionOutcome<RenderProps> =
       readonly originalKind: string | null;
     };
 
+export type RichL2ResolutionOutcome =
+  | {
+      readonly status: "ready";
+      readonly layer: "exodus_ui";
+      readonly kind: RichUiPrimitiveKind;
+    }
+  | {
+      readonly status: "degraded";
+      readonly reason: "unregistered_renderer";
+      readonly originalKind: RichUiPrimitiveKind;
+    };
+
 export interface RichContentRegistry {
   registerL1Card<Kind extends KnownL1RichCardKind>(
     registration: RichL1CardRegistration<L1RichCardPayloadMap[Kind]> & { readonly kind: Kind },
@@ -225,19 +205,15 @@ export interface RichContentRegistry {
   getL1Card(kind: string): RichL1CardRegistration | undefined;
   listL1Kinds(): ReadonlyArray<string>;
 
-  registerL2Component<Kind extends RichUiComponentKind>(
-    registration: RichL2ComponentRegistration<Kind>,
+  registerL2Component<Kind extends RichUiPrimitiveKind>(
+    registration: RichL2PrimitiveRegistration<Kind>,
   ): () => void;
-  registerL2Components(
-    registrations: ReadonlyArray<
-      { [K in RichUiComponentKind]: RichL2ComponentRegistration<K> }[RichUiComponentKind]
-    >,
-  ): () => void;
-  unregisterL2Component(kind: RichUiComponentKind): void;
-  getL2Component<Kind extends RichUiComponentKind>(
+  registerL2Components(registrations: ReadonlyArray<RichL2PrimitiveRegistration>): () => void;
+  unregisterL2Component(kind: RichUiPrimitiveKind): void;
+  getL2Component<Kind extends RichUiPrimitiveKind>(
     kind: Kind,
-  ): RichL2ComponentRegistration<Kind> | undefined;
-  listL2Kinds(): ReadonlyArray<RichUiComponentKind>;
+  ): RichL2PrimitiveRegistration<Kind> | undefined;
+  listL2Kinds(): ReadonlyArray<RichUiPrimitiveKind>;
 
   registerL3HtmlRender(registration: RichL3RendererRegistration): () => void;
   unregisterL3HtmlRender(): void;
@@ -247,10 +223,7 @@ export interface RichContentRegistry {
     card: unknown,
     fallbackResource?: ResourceRef,
   ): RichResolutionOutcome<{ readonly card: unknown; readonly context: RichL1CardContext }>;
-  resolveL2Component<Kind extends RichUiComponentKind>(
-    component: RichUiComponentOf<Kind>,
-    fallbackResource?: ResourceRef,
-  ): RichResolutionOutcome<RichL2RendererProps<Kind>>;
+  resolveL2Component(kind: RichUiPrimitiveKind): RichL2ResolutionOutcome;
   resolveL3HtmlRender(
     fallbackResource?: ResourceRef,
   ): RichResolutionOutcome<RichHtmlRenderCardProps>;
@@ -261,9 +234,7 @@ export interface RichContentRegistry {
 
 export interface CreateRichContentRegistryOptions {
   readonly l1?: ReadonlyArray<RichL1CardRegistration>;
-  readonly l2?: ReadonlyArray<
-    { [K in RichUiComponentKind]: RichL2ComponentRegistration<K> }[RichUiComponentKind]
-  >;
+  readonly l2?: ReadonlyArray<RichL2PrimitiveRegistration>;
   readonly l3?: RichL3RendererRegistration | null;
 }
 
@@ -272,11 +243,15 @@ const DEFAULT_L3_REGISTRATION: RichL3RendererRegistration = {
   render: HtmlRenderFrame,
 };
 
+function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function createRichContentRegistry(
   options: CreateRichContentRegistryOptions = {},
 ): RichContentRegistry {
   const l1Cards = new Map<string, RichL1CardRegistration>();
-  const l2Components = new Map<RichUiComponentKind, RichL2ComponentRegistration>();
+  const l2Primitives = new Map<RichUiPrimitiveKind, RichL2PrimitiveRegistration>();
   let l3Renderer: RichL3RendererRegistration | undefined =
     options.l3 === null ? undefined : (options.l3 ?? DEFAULT_L3_REGISTRATION);
   let version = 0;
@@ -296,251 +271,189 @@ export function createRichContentRegistry(
   }
   if (options.l2) {
     for (const entry of options.l2) {
-      l2Components.set(entry.kind, entry as RichL2ComponentRegistration);
+      l2Primitives.set(entry.kind, entry);
     }
   }
 
-  const registerL1Card = <Payload = unknown>(
-    registration: RichL1CardRegistration<Payload>,
-  ): (() => void) => {
-    l1Cards.set(registration.kind, registration as RichL1CardRegistration);
-    emitChange();
-    return () => {
-      if (l1Cards.get(registration.kind) === (registration as RichL1CardRegistration)) {
-        l1Cards.delete(registration.kind);
-        emitChange();
-      }
-    };
-  };
-
-  const unregisterL1Card = (kind: string) => {
-    if (l1Cards.delete(kind)) {
+  return {
+    registerL1Card(registration: RichL1CardRegistration) {
+      l1Cards.set(registration.kind, registration);
       emitChange();
-    }
-  };
-
-  const registerL2Component = <Kind extends RichUiComponentKind>(
-    registration: RichL2ComponentRegistration<Kind>,
-  ): (() => void) => {
-    l2Components.set(registration.kind, registration as unknown as RichL2ComponentRegistration);
-    emitChange();
-    return () => {
-      if (
-        l2Components.get(registration.kind) ===
-        (registration as unknown as RichL2ComponentRegistration)
-      ) {
-        l2Components.delete(registration.kind);
-        emitChange();
-      }
-    };
-  };
-
-  const registerL2Components = (
-    registrations: ReadonlyArray<
-      { [K in RichUiComponentKind]: RichL2ComponentRegistration<K> }[RichUiComponentKind]
-    >,
-  ): (() => void) => {
-    for (const entry of registrations) {
-      l2Components.set(entry.kind, entry as RichL2ComponentRegistration);
-    }
-    emitChange();
-    return () => {
-      let changed = false;
-      for (const entry of registrations) {
-        if (l2Components.get(entry.kind) === (entry as RichL2ComponentRegistration)) {
-          l2Components.delete(entry.kind);
-          changed = true;
+      return () => {
+        if (l1Cards.get(registration.kind) === registration) {
+          l1Cards.delete(registration.kind);
+          emitChange();
         }
-      }
-      if (changed) emitChange();
-    };
-  };
+      };
+    },
 
-  const unregisterL2Component = (kind: RichUiComponentKind) => {
-    if (l2Components.delete(kind)) {
+    unregisterL1Card(kind: string) {
+      if (l1Cards.delete(kind)) emitChange();
+    },
+
+    getL1Card(kind: string) {
+      return l1Cards.get(kind);
+    },
+
+    listL1Kinds() {
+      return [...l1Cards.keys()];
+    },
+
+    registerL2Component<Kind extends RichUiPrimitiveKind>(
+      registration: RichL2PrimitiveRegistration<Kind>,
+    ) {
+      l2Primitives.set(registration.kind, registration);
       emitChange();
-    }
-  };
+      return () => {
+        if (l2Primitives.get(registration.kind) === registration) {
+          l2Primitives.delete(registration.kind);
+          emitChange();
+        }
+      };
+    },
 
-  const registerL3HtmlRender = (registration: RichL3RendererRegistration): (() => void) => {
-    l3Renderer = registration;
-    emitChange();
-    return () => {
-      if (l3Renderer === registration) {
+    registerL2Components(registrations: ReadonlyArray<RichL2PrimitiveRegistration>) {
+      for (const entry of registrations) {
+        l2Primitives.set(entry.kind, entry);
+      }
+      emitChange();
+      return () => {
+        let changed = false;
+        for (const entry of registrations) {
+          if (l2Primitives.get(entry.kind) === entry) {
+            l2Primitives.delete(entry.kind);
+            changed = true;
+          }
+        }
+        if (changed) emitChange();
+      };
+    },
+
+    unregisterL2Component(kind: RichUiPrimitiveKind) {
+      if (l2Primitives.delete(kind)) emitChange();
+    },
+
+    getL2Component<Kind extends RichUiPrimitiveKind>(kind: Kind) {
+      return l2Primitives.get(kind) as RichL2PrimitiveRegistration<Kind> | undefined;
+    },
+
+    listL2Kinds() {
+      return [...l2Primitives.keys()];
+    },
+
+    registerL3HtmlRender(registration: RichL3RendererRegistration) {
+      l3Renderer = registration;
+      emitChange();
+      return () => {
+        if (l3Renderer === registration) {
+          l3Renderer = undefined;
+          emitChange();
+        }
+      };
+    },
+
+    unregisterL3HtmlRender() {
+      if (l3Renderer !== undefined) {
         l3Renderer = undefined;
         emitChange();
       }
-    };
-  };
+    },
 
-  const unregisterL3HtmlRender = () => {
-    if (l3Renderer !== undefined) {
-      l3Renderer = undefined;
-      emitChange();
-    }
-  };
+    getL3HtmlRender() {
+      return l3Renderer;
+    },
 
-  const resolveL1Card: RichContentRegistry["resolveL1Card"] = (card, fallbackResource) => {
-    if (typeof card !== "object" || card === null || Array.isArray(card)) {
-      return { status: "degraded", reason: "invalid_l1_payload", originalKind: null };
-    }
-    const rawKind = (card as { readonly kind?: unknown }).kind;
-    if (typeof rawKind !== "string" || rawKind.trim().length === 0) {
-      return { status: "degraded", reason: "invalid_l1_payload", originalKind: null };
-    }
-    const registration = l1Cards.get(rawKind);
-    if (!registration) {
-      if (fallbackResource) {
-        return {
-          status: "resource_fallback",
-          reason: "unimplemented",
-          resource: fallbackResource,
-        };
+    resolveL1Card(card: unknown, fallbackResource?: ResourceRef) {
+      const kind = isPlainRecord(card) && typeof card.kind === "string" ? card.kind : null;
+      if (!kind) {
+        return { status: "degraded", reason: "invalid_l1_payload", originalKind: null };
+      }
+      const registration = l1Cards.get(kind);
+      if (!registration) {
+        if (fallbackResource) {
+          return {
+            status: "resource_fallback",
+            reason: "unimplemented",
+            resource: fallbackResource,
+          };
+        }
+        return { status: "degraded", reason: "unregistered_renderer", originalKind: kind };
+      }
+      if (registration.validate && !registration.validate(card)) {
+        return { status: "degraded", reason: "invalid_l1_payload", originalKind: kind };
+      }
+      if (registration.isEnabled && !registration.isEnabled()) {
+        const resource = registration.getFallbackResource?.(card) ?? fallbackResource;
+        if (resource) {
+          return {
+            status: "resource_fallback",
+            reason: "disabled",
+            resource,
+            manifest: registration.manifest,
+            onEnable: registration.onEnable,
+          };
+        }
+        return { status: "degraded", reason: "unregistered_renderer", originalKind: kind };
       }
       return {
-        status: "degraded",
-        reason: "unregistered_renderer",
-        originalKind: rawKind,
+        status: "ready",
+        layer: "system",
+        kind,
+        render: registration.render,
       };
-    }
-    if (registration.validate && !registration.validate(card)) {
-      return {
-        status: "degraded",
-        reason: "invalid_l1_payload",
-        originalKind: rawKind,
-      };
-    }
-    if (registration.isEnabled && !registration.isEnabled()) {
-      const resource = registration.getFallbackResource?.(card) ?? fallbackResource;
-      if (resource) {
-        return {
-          status: "resource_fallback",
-          reason: "disabled",
-          resource,
-          manifest: registration.manifest,
-          onEnable: registration.onEnable,
-        };
-      }
-      return {
-        status: "degraded",
-        reason: "unregistered_renderer",
-        originalKind: rawKind,
-      };
-    }
-    return {
-      status: "ready",
-      layer: "system",
-      kind: rawKind,
-      render: registration.render,
-    };
-  };
+    },
 
-  const resolveL2Component: RichContentRegistry["resolveL2Component"] = <
-    Kind extends RichUiComponentKind,
-  >(
-    component: RichUiComponentOf<Kind>,
-    fallbackResource?: ResourceRef,
-  ): RichResolutionOutcome<RichL2RendererProps<Kind>> => {
-    const registration = l2Components.get(component.kind) as
-      | RichL2ComponentRegistration<Kind>
-      | undefined;
-    if (!registration) {
-      if (fallbackResource) {
-        return {
-          status: "resource_fallback",
-          reason: "unimplemented",
-          resource: fallbackResource,
-        };
+    resolveL2Component(kind: RichUiPrimitiveKind) {
+      const registration = l2Primitives.get(kind);
+      if (!registration) {
+        return { status: "degraded", reason: "unregistered_renderer", originalKind: kind };
+      }
+      if (registration.isEnabled && !registration.isEnabled()) {
+        return { status: "degraded", reason: "unregistered_renderer", originalKind: kind };
       }
       return {
-        status: "degraded",
-        reason: "unregistered_renderer",
-        originalKind: component.kind,
+        status: "ready",
+        layer: "exodus_ui",
+        kind,
       };
-    }
-    if (registration.isEnabled && !registration.isEnabled()) {
-      const resource = registration.getFallbackResource?.(component) ?? fallbackResource;
-      if (resource) {
-        return {
-          status: "resource_fallback",
-          reason: "disabled",
-          resource,
-          manifest: registration.manifest,
-          onEnable: registration.onEnable,
-        };
-      }
-      return {
-        status: "degraded",
-        reason: "unregistered_renderer",
-        originalKind: component.kind,
-      };
-    }
-    return {
-      status: "ready",
-      layer: "exodus_ui",
-      kind: component.kind,
-      render: registration.render,
-    };
-  };
+    },
 
-  const resolveL3HtmlRender: RichContentRegistry["resolveL3HtmlRender"] = (fallbackResource) => {
-    if (!l3Renderer) {
-      if (fallbackResource) {
-        return {
-          status: "resource_fallback",
-          reason: "unimplemented",
-          resource: fallbackResource,
-        };
+    resolveL3HtmlRender(fallbackResource?: ResourceRef) {
+      if (!l3Renderer) {
+        if (fallbackResource) {
+          return {
+            status: "resource_fallback",
+            reason: "unimplemented",
+            resource: fallbackResource,
+          };
+        }
+        return { status: "degraded", reason: "unregistered_renderer", originalKind: "html_render" };
+      }
+      if (l3Renderer.isEnabled && !l3Renderer.isEnabled()) {
+        if (fallbackResource) {
+          return {
+            status: "resource_fallback",
+            reason: "disabled",
+            resource: fallbackResource,
+            manifest: l3Renderer.manifest,
+            onEnable: l3Renderer.onEnable,
+          };
+        }
+        return { status: "degraded", reason: "unregistered_renderer", originalKind: "html_render" };
       }
       return {
-        status: "degraded",
-        reason: "unregistered_renderer",
-        originalKind: "html_render",
+        status: "ready",
+        layer: "html_render",
+        kind: "html_render",
+        render: l3Renderer.render,
       };
-    }
-    if (l3Renderer.isEnabled && !l3Renderer.isEnabled()) {
-      if (fallbackResource) {
-        return {
-          status: "resource_fallback",
-          reason: "disabled",
-          resource: fallbackResource,
-          manifest: l3Renderer.manifest,
-          onEnable: l3Renderer.onEnable,
-        };
-      }
-      return {
-        status: "degraded",
-        reason: "unregistered_renderer",
-        originalKind: "html_render",
-      };
-    }
-    return {
-      status: "ready",
-      layer: "html_render",
-      kind: "html_render",
-      render: l3Renderer.render,
-    };
-  };
+    },
 
-  return {
-    registerL1Card,
-    unregisterL1Card,
-    getL1Card: (kind) => l1Cards.get(kind),
-    listL1Kinds: () => [...l1Cards.keys()],
-    registerL2Component,
-    registerL2Components,
-    unregisterL2Component,
-    getL2Component: <Kind extends RichUiComponentKind>(kind: Kind) =>
-      l2Components.get(kind) as RichL2ComponentRegistration<Kind> | undefined,
-    listL2Kinds: () => [...l2Components.keys()],
-    registerL3HtmlRender,
-    unregisterL3HtmlRender,
-    getL3HtmlRender: () => l3Renderer,
-    resolveL1Card,
-    resolveL2Component,
-    resolveL3HtmlRender,
-    getVersion: () => version,
-    subscribe: (listener) => {
+    getVersion() {
+      return version;
+    },
+
+    subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -549,4 +462,4 @@ export function createRichContentRegistry(
   };
 }
 
-export const defaultRichContentRegistry = createRichContentRegistry();
+export const defaultRichContentRegistry: RichContentRegistry = createRichContentRegistry();

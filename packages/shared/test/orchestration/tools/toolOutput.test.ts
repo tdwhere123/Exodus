@@ -171,7 +171,7 @@ describe("compactDynamicToolOutput", () => {
         {
           viewId: "view-1",
           status: "active",
-          components: [{ kind: "metric_compare", componentId: "m1", items: [] }],
+          nodes: [["metric", { id: "m1", label: "Latency", value: 12 }]],
           view: { viewId: "view-1", title: "Metrics" },
         },
         { toolName: "exodus_ui" },
@@ -184,7 +184,7 @@ describe("compactDynamicToolOutput", () => {
       compactDynamicToolOutput(
         {
           view: { viewId: "view-nested-2" },
-          components: [{ kind: "form" }],
+          nodes: [["field", { id: "f1" }]],
         },
         { toolName: "mcp__exodus__exodus_ui" },
       ),

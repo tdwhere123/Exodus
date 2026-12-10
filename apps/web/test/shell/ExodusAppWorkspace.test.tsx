@@ -6,11 +6,7 @@ import {
   currentBindingKey,
   emptyDomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
-import {
-  type RichViewActionEnvelope,
-  RichComponentId,
-  RichViewId,
-} from "@exodus/contracts/content";
+import { RICH_UI_COMPONENT_KINDS, RichComponentId, RichViewId } from "@exodus/contracts/content";
 import {
   BindingId,
   BotId,
@@ -33,6 +29,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { RichContentHost } from "~/domains/conversation/rich-content/registry/RichContentHost";
 import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import type { InteractionTarget } from "~/domains/interaction/target/interactionTargetTypes";
@@ -139,25 +136,13 @@ function renderEn(node: ReactNode): string {
 }
 
 describe("ExodusAppWorkspace default shell cutover", () => {
-  it("registers all 10 L2 rich components and 3 L1 cards idempotently", () => {
+  it("registers all 16 L2 rich primitives and 3 L1 cards idempotently", () => {
     const registry = createRichContentRegistry({ l3: null });
 
     registerDefaultRichContent(registry);
     registerDefaultL1RichCards(registry);
 
-    const expectedL2 = [
-      "table",
-      "chart",
-      "metric_compare",
-      "spec_sheet",
-      "steps",
-      "excerpt",
-      "artifact_preview",
-      "choice_checklist",
-      "option_compare",
-      "form",
-    ] as const;
-    for (const kind of expectedL2) {
+    for (const kind of RICH_UI_COMPONENT_KINDS) {
       expect(registry.getL2Component(kind)).toBeDefined();
     }
 
@@ -249,51 +234,57 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     }
   });
 
-  it("adapts L2 display and interactive actions to context.dispatchAction", () => {
+  it("routes L2 primitive channels and renders Tuple-JSON nodes via RichContentHost", () => {
     const registry = createRichContentRegistry({ l3: null });
     registerDefaultRichContent(registry);
 
-    const dispatched: Array<RichViewActionEnvelope> = [];
-    const formReg = registry.getL2Component("form");
-    expect(formReg?.interactionChannel).toBe("server");
+    expect(registry.getL2Component("button")?.interactionChannel).toBe("server");
     expect(registry.getL2Component("table")?.interactionChannel).toBe("local");
+    expect(registry.getL2Component("tabs")?.interactionChannel).toBe("local");
 
     const viewId = RichViewId.make("view-1");
+    const onServerAction = vi.fn();
     const html = renderEn(
-      registry.getL2Component("metric_compare")!.render({
-        component: {
-          kind: "metric_compare",
-          componentId: RichComponentId.make("metric-1"),
-          title: "Latency",
-          items: [{ label: "P95", value: "120 ms", delta: "-15%", trend: "down" }],
-        },
-        context: {
-          view: {
-            viewId,
-            author: { kind: "system", originBindingId: null },
-            conversationId: ConversationId.make("conv-1"),
-            roomId: null,
-            workItemId: null,
-            projectId: ProjectId.make("proj-1"),
-            sourceVersion: EntityVersion.make(1),
-            title: "Metrics",
-            components: [],
-            referencedSources: [],
-            status: "active",
-            createdAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
-            updatedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
-            deletedAt: null,
-          },
-          localState: { collapsed: false, zoomLevel: 1, table: null },
-          activeArtifactPreview: null,
-          dispatchAction: (envelope) => {
-            dispatched.push(envelope);
-          },
-        },
-      }),
+      <RichContentHost
+        registry={registry}
+        onServerAction={onServerAction}
+        view={{
+          viewId,
+          author: { kind: "system", originBindingId: null },
+          conversationId: ConversationId.make("conv-1"),
+          roomId: null,
+          workItemId: null,
+          projectId: ProjectId.make("proj-1"),
+          sourceVersion: EntityVersion.make(1),
+          title: "Metrics",
+          state: {},
+          nodes: [
+            [
+              "metric",
+              {
+                id: RichComponentId.make("metric-1"),
+                label: "P95",
+                value: "120 ms",
+                delta: "-15%",
+                trend: "down",
+              },
+            ],
+          ],
+          referencedSources: [],
+          status: "active",
+          savedName: null,
+          pinned: false,
+          reusable: false,
+          savedAt: null,
+          createdAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+          updatedAt: IsoDateTime.make("2026-01-01T00:00:00.000Z"),
+          deletedAt: null,
+        }}
+      />,
     );
     expect(html).toContain("P95");
-    expect(dispatched).toHaveLength(0);
+    expect(html).toContain("120 ms");
+    expect(onServerAction).not.toHaveBeenCalled();
   });
 
   it("registers all 16 view manifests and renders ExodusShell cleanly", () => {

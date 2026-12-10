@@ -1,6 +1,11 @@
 import { RichComponentId, RichViewId } from "@exodus/contracts/content";
 import { selectBotById } from "@exodus/client-runtime/bot";
-import type { RichAnyView, RichArtifactPreviewSelection } from "@exodus/client-runtime/content";
+import {
+  findArtifactPreviewLocation,
+  hasVerifiedExcerptNode,
+  type RichAnyView,
+  type RichArtifactPreviewSelection,
+} from "@exodus/client-runtime/content";
 import { selectForkById } from "@exodus/client-runtime/conversation";
 import type {
   TimelineWindowAroundRequest,
@@ -115,24 +120,11 @@ function resolveArtifactPreviewResource(
   selection: RichArtifactPreviewSelection,
   view: RichAnyView,
 ): ResourceRef | null {
-  const component = view.components.find(
-    (entry) =>
-      entry.kind === "artifact_preview" &&
-      entry.componentId === selection.componentId &&
-      entry.sourceRef.sourceId === selection.sourceRef.sourceId &&
-      entry.sourceRef.revision === selection.sourceRef.revision &&
-      (entry.previewMode ?? "file") === selection.previewMode,
-  );
-  if (
-    component?.kind === "artifact_preview" &&
-    component.metadata?.location.kind === "project_relative"
-  ) {
-    const { projectId, relativePath } = component.metadata.location;
-    return selection.previewMode === "diff"
-      ? diffResourceForProject(projectId)
-      : fileResourceForProject(projectId, relativePath);
-  }
-  return null;
+  const location = findArtifactPreviewLocation(selection, view);
+  if (location === null) return null;
+  return location.previewMode === "diff"
+    ? diffResourceForProject(location.projectId)
+    : fileResourceForProject(location.projectId, location.relativePath);
 }
 
 const htmlFrameOptions = {
@@ -198,6 +190,7 @@ function useSharedTimelineSlotProps(input: {
       renderTimelineRichContent({
         row,
         environmentId: input.environmentId,
+        conversationId: input.conversationId,
         persistedViewsById: richViews.viewsById,
         persistedViewsStatus: richViews.status,
         actionReceipts: richViews.actionReceipts,
@@ -205,6 +198,7 @@ function useSharedTimelineSlotProps(input: {
         replayingViewIds: richViews.replayingViewIds,
         failedViewIds: richViews.failedViewIds,
         onRequestViewReplay: richViews.requestReplay,
+        onSaveView: richViews.saveView,
         htmlFrameOptions,
         onJumpToSource: ({ viewId, componentId, sourceRef }) => {
           const canFocus = captureWorkspaceFocus(input.environmentId);
@@ -216,6 +210,7 @@ function useSharedTimelineSlotProps(input: {
             environmentId: input.environmentId,
             input: {
               viewId: RichViewId.make(viewId),
+              conversationId: input.conversationId,
               excerptComponentId: RichComponentId.make(componentId),
             },
           })
@@ -224,15 +219,10 @@ function useSharedTimelineSlotProps(input: {
               if (
                 result._tag !== "Success" ||
                 result.value.kind !== "ready" ||
-                result.value.view.conversationId !== input.conversationId ||
+                (result.value.view.conversationId !== input.conversationId &&
+                  !result.value.view.reusable) ||
                 result.value.excerptTarget === undefined ||
-                !result.value.view.components.some(
-                  (component) =>
-                    component.kind === "excerpt" &&
-                    component.componentId === componentId &&
-                    component.sourceRef.sourceId === sourceRef.sourceId &&
-                    component.sourceRef.revision === sourceRef.revision,
-                )
+                !hasVerifiedExcerptNode(result.value.view, componentId, sourceRef)
               ) {
                 unavailable();
                 return;
@@ -263,14 +253,15 @@ function useSharedTimelineSlotProps(input: {
           };
           void replayView({
             environmentId: input.environmentId,
-            input: { viewId: selection.viewId },
+            input: { viewId: selection.viewId, conversationId: input.conversationId },
           })
             .then((result) => {
               if (!canFocus()) return;
               if (
                 result._tag !== "Success" ||
                 result.value.kind !== "ready" ||
-                result.value.view.conversationId !== input.conversationId
+                (result.value.view.conversationId !== input.conversationId &&
+                  !result.value.view.reusable)
               ) {
                 unavailable();
                 return;

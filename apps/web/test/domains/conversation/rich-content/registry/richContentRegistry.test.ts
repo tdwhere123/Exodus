@@ -1,9 +1,5 @@
-import {
-  RICH_UI_COMPONENT_KINDS,
-  RICH_UI_COMPONENT_SPECS,
-  RichComponentId,
-} from "@exodus/contracts/content";
-import { BotId, ProjectId, Revision, SourceId } from "@exodus/contracts/protocol/identity";
+import { RICH_UI_COMPONENT_KINDS } from "@exodus/contracts/content";
+import { BotId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -14,12 +10,6 @@ import {
   type ApprovalCardL1,
 } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 
-const PROJECT_RESOURCE: ResourceRef = {
-  kind: "file",
-  projectId: ProjectId.make("proj-1"),
-  path: "docs/report.md",
-};
-
 const BOT_PROFILE_RESOURCE: ResourceRef = {
   kind: "bot-profile",
   botId: BotId.make("bot-lin"),
@@ -28,8 +18,8 @@ const BOT_PROFILE_RESOURCE: ResourceRef = {
 describe("richContentRegistry", () => {
   it("fills only missing built-ins and restores each canonical channel after a replacement is disposed", () => {
     const registry = createRichContentRegistry();
-    const first = { kind: "table", interactionChannel: "local", render: () => "first" } as const;
-    const second = { ...first, render: () => "second" } as const;
+    const first = { kind: "table", interactionChannel: "local" } as const;
+    const second = { ...first } as const;
     const releaseFirst = registry.registerL2Component(first);
     registerDefaultRichContent(registry);
     expect(registry.getL2Component("table")).toBe(first);
@@ -43,10 +33,29 @@ describe("richContentRegistry", () => {
     expect(registry.getL2Component("table")).not.toBe(first);
     expect(registry.getL2Component("table")).not.toBe(second);
     expect(registry.listL2Kinds().toSorted()).toEqual([...RICH_UI_COMPONENT_KINDS].sort());
+    const expectedChannel: Record<
+      (typeof RICH_UI_COMPONENT_KINDS)[number],
+      "readonly" | "local" | "server"
+    > = {
+      stack: "readonly",
+      grid: "readonly",
+      card: "readonly",
+      tabs: "local",
+      divider: "readonly",
+      text: "readonly",
+      badge: "readonly",
+      metric: "readonly",
+      table: "local",
+      chart: "readonly",
+      steps: "readonly",
+      excerpt: "local",
+      artifact: "local",
+      field: "local",
+      choice: "local",
+      button: "server",
+    };
     for (const kind of RICH_UI_COMPONENT_KINDS) {
-      expect(registry.getL2Component(kind)?.interactionChannel).toBe(
-        RICH_UI_COMPONENT_SPECS[kind].interactionChannel,
-      );
+      expect(registry.getL2Component(kind)?.interactionChannel).toBe(expectedChannel[kind]);
     }
   });
 
@@ -100,72 +109,34 @@ describe("richContentRegistry", () => {
     expect(registry.getL1Card("custom_notice")).toBeUndefined();
   });
 
-  it("registers all ten L2 component renderers and supports bulk unregister", () => {
+  it("registers all 16 L2 primitive renderers and supports bulk unregister", () => {
     const registry = createRichContentRegistry({ l3: null });
     const dispose = registry.registerL2Components([
-      {
-        kind: "table",
-        interactionChannel: "local",
-        render: ({ component }) => `table:${component.componentId}`,
-      },
-      {
-        kind: "chart",
-        interactionChannel: "local",
-        render: ({ component }) => `chart:${component.componentId}`,
-      },
-      {
-        kind: "metric_compare",
-        interactionChannel: "readonly",
-        render: ({ component }) => `metric:${component.componentId}`,
-      },
-      {
-        kind: "spec_sheet",
-        interactionChannel: "readonly",
-        render: ({ component }) => `spec:${component.componentId}`,
-      },
-      {
-        kind: "steps",
-        interactionChannel: "readonly",
-        render: ({ component }) => `steps:${component.componentId}`,
-      },
-      {
-        kind: "excerpt",
-        interactionChannel: "readonly",
-        render: ({ component }) => `excerpt:${component.componentId}`,
-      },
-      {
-        kind: "artifact_preview",
-        interactionChannel: "local",
-        render: ({ component }) => `artifact:${component.componentId}`,
-      },
-      {
-        kind: "choice_checklist",
-        interactionChannel: "server",
-        render: ({ component }) => `choice:${component.componentId}`,
-      },
-      {
-        kind: "option_compare",
-        interactionChannel: "server",
-        render: ({ component }) => `compare:${component.componentId}`,
-      },
-      {
-        kind: "form",
-        interactionChannel: "server",
-        render: ({ component }) => `form:${component.componentId}`,
-      },
+      { kind: "stack", interactionChannel: "readonly" },
+      { kind: "grid", interactionChannel: "readonly" },
+      { kind: "card", interactionChannel: "readonly" },
+      { kind: "tabs", interactionChannel: "local" },
+      { kind: "divider", interactionChannel: "readonly" },
+      { kind: "text", interactionChannel: "readonly" },
+      { kind: "badge", interactionChannel: "readonly" },
+      { kind: "metric", interactionChannel: "readonly" },
+      { kind: "table", interactionChannel: "local" },
+      { kind: "chart", interactionChannel: "readonly" },
+      { kind: "steps", interactionChannel: "readonly" },
+      { kind: "excerpt", interactionChannel: "local" },
+      { kind: "artifact", interactionChannel: "local" },
+      { kind: "field", interactionChannel: "local" },
+      { kind: "choice", interactionChannel: "local" },
+      { kind: "button", interactionChannel: "server" },
     ]);
 
     expect(registry.listL2Kinds().toSorted()).toEqual([...RICH_UI_COMPONENT_KINDS].toSorted());
 
-    const resolved = registry.resolveL2Component({
-      kind: "metric_compare",
-      componentId: RichComponentId.make("m-1"),
-      items: [{ label: "Latency", value: 42 }],
-    });
+    const resolved = registry.resolveL2Component("metric");
     expect(resolved.status).toBe("ready");
     if (resolved.status === "ready") {
       expect(resolved.layer).toBe("exodus_ui");
-      expect(resolved.kind).toBe("metric_compare");
+      expect(resolved.kind).toBe("metric");
     }
 
     dispose();
@@ -190,47 +161,25 @@ describe("richContentRegistry", () => {
     expect(resolved.status).toBe("ready");
   });
 
-  it("falls back to GenericResourceCard metadata when optional views are disabled or unregistered", () => {
+  it("degrades disabled L2 primitives cleanly and falls back to GenericResourceCard metadata for L1", () => {
     let enabled = false;
-    const onEnable = vi.fn();
     const registry = createRichContentRegistry({ l3: null });
 
     registry.registerL2Component({
-      kind: "artifact_preview",
+      kind: "artifact",
       interactionChannel: "local",
       isEnabled: () => enabled,
-      getFallbackResource: () => PROJECT_RESOURCE,
-      onEnable,
-      render: ({ component }) => component.componentId,
     });
 
-    const disabledResolution = registry.resolveL2Component({
-      kind: "artifact_preview",
-      componentId: RichComponentId.make("art-1"),
-      sourceRef: {
-        sourceId: SourceId.make("src-1"),
-        revision: Revision.make(1),
-      },
-    });
+    const disabledResolution = registry.resolveL2Component("artifact");
     expect(disabledResolution).toEqual({
-      status: "resource_fallback",
-      reason: "disabled",
-      resource: PROJECT_RESOURCE,
-      manifest: undefined,
-      onEnable,
+      status: "degraded",
+      reason: "unregistered_renderer",
+      originalKind: "artifact",
     });
 
     enabled = true;
-    expect(
-      registry.resolveL2Component({
-        kind: "artifact_preview",
-        componentId: RichComponentId.make("art-1"),
-        sourceRef: {
-          sourceId: SourceId.make("src-1"),
-          revision: Revision.make(1),
-        },
-      }).status,
-    ).toBe("ready");
+    expect(registry.resolveL2Component("artifact").status).toBe("ready");
 
     const unimplementedResolution = registry.resolveL1Card(
       { kind: "bot_batch_create_result" },
@@ -252,7 +201,6 @@ describe("richContentRegistry", () => {
     const removeL2 = registry.registerL2Component({
       kind: "table",
       interactionChannel: "local",
-      render: () => null,
     });
     expect(listener).toHaveBeenCalledTimes(1);
     expect(registry.getVersion()).toBe(v0 + 1);

@@ -30,6 +30,7 @@ import { Button } from "~/ui/primitives/button";
 import type { RichHtmlRenderView } from "../html-frame/HtmlRenderFrame";
 import { ConnectedHtmlRenderHost, type ExtractedL3HtmlRender } from "./html/TimelineHtmlRenderHost";
 import { feedbackWithReceipts, matchingActionReceipt } from "./richActionFeedback";
+import type { RichViewSaveInput } from "./primitives/SavePinViewBar";
 import {
   RichContentHost,
   type RichContentBlock,
@@ -58,6 +59,7 @@ interface ConversationRichViewsState {
   readonly failedViewIds: ReadonlySet<string>;
   readonly reloadActionReceipts: () => void;
   readonly requestReplay: (viewId: string, options?: RequestViewReplayOptions) => void;
+  readonly saveView: (input: RichViewSaveInput) => Promise<void>;
 }
 
 const EMPTY_RECEIPTS: readonly RichViewActionReceipt[] = [];
@@ -168,6 +170,7 @@ export function useConversationRichViews(
 ): ConversationRichViewsState {
   const listViews = useAtomCommand(exodusStreams.richContentList, { reportFailure: false });
   const replayView = useAtomCommand(exodusStreams.richContentReplay, { reportFailure: false });
+  const saveRichView = useAtomCommand(exodusStreams.richContentSave, { reportFailure: false });
   const currentKey = JSON.stringify([environmentId, conversationId]);
   const [loaded, setLoaded] = useState<{
     readonly key: string;
@@ -217,7 +220,10 @@ export function useConversationRichViews(
     void Promise.all(
       batchIds.map(async (viewId) => {
         const result = await replayView(
-          { environmentId: targetEnvironmentId, input: { viewId: RichViewId.make(viewId) } },
+          {
+            environmentId: targetEnvironmentId,
+            input: { viewId: RichViewId.make(viewId), conversationId },
+          },
           { signal: controller.signal },
         ).catch(() => ({ _tag: "Failure" as const }));
         return { viewId, result };
@@ -395,6 +401,30 @@ export function useConversationRichViews(
     if (scopeRef.current.key === currentKey) loadConversationViews(environmentId, conversationId);
   }
 
+  async function saveView(input: RichViewSaveInput) {
+    const result = await saveRichView({
+      environmentId,
+      input: {
+        viewId: input.viewId,
+        ...(input.savedName !== undefined ? { savedName: input.savedName } : {}),
+        ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
+        ...(input.reusable !== undefined ? { reusable: input.reusable } : {}),
+        conversationId,
+      },
+    }).catch(() => ({ _tag: "Failure" as const }));
+    if (result._tag === "Success" && result.value.kind === "saved") {
+      const savedView = result.value.view;
+      setLoaded((prev) => {
+        if (prev === null || prev.key !== currentKey) return prev;
+        const next = new Map(prev.viewsById);
+        next.set(savedView.viewId, savedView);
+        const updated = { ...prev, viewsById: next };
+        loadedRef.current = updated;
+        return updated;
+      });
+    }
+  }
+
   const activeReplayingViewIds =
     replaying.key === currentKey ? replaying.viewIds : EMPTY_VIEW_ID_SET;
   const activeFailedViewIds = failed.key === currentKey ? failed.viewIds : EMPTY_VIEW_ID_SET;
@@ -408,6 +438,7 @@ export function useConversationRichViews(
         failedViewIds: activeFailedViewIds,
         reloadActionReceipts,
         requestReplay,
+        saveView,
       }
     : {
         viewsById: EMPTY_VIEWS_MAP,
@@ -417,6 +448,7 @@ export function useConversationRichViews(
         failedViewIds: EMPTY_VIEW_ID_SET,
         reloadActionReceipts,
         requestReplay,
+        saveView,
       };
 }
 
@@ -497,6 +529,7 @@ function UnresolvedL2ViewCard({
 
 function ConnectedRichContentSlot({
   environmentId,
+  conversationId,
   row,
   extracted,
   persistedViewsStatus,
@@ -505,12 +538,14 @@ function ConnectedRichContentSlot({
   replayingViewIds,
   failedViewIds,
   onRequestViewReplay,
+  onSaveView,
   registry,
   onOpenArtifactPreview,
   onJumpToSource,
   htmlFrameOptions,
 }: {
   readonly environmentId: EnvironmentId | null;
+  readonly conversationId?: ConversationId | undefined;
   readonly row: TimelineWindowItem;
   readonly extracted: ExtractedTimelineRichContent;
   readonly persistedViewsStatus: ConversationRichViewsStatus;
@@ -521,6 +556,7 @@ function ConnectedRichContentSlot({
   readonly onRequestViewReplay?:
     | ((viewId: string, options?: RequestViewReplayOptions) => void)
     | undefined;
+  readonly onSaveView?: RichContentHostProps["onSaveView"];
   readonly registry: RichContentRegistry;
   readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
   readonly onOpenArtifactPreview?:
@@ -669,6 +705,8 @@ function ConnectedRichContentSlot({
         <RichContentHost
           blocks={blocks}
           registry={registry}
+          conversationId={conversationId}
+          onSaveView={onSaveView}
           onJumpToSource={onJumpToSource}
           {...(handleOpenArtifactPreview === undefined
             ? {}
@@ -685,6 +723,7 @@ function ConnectedRichContentSlot({
 export function renderTimelineRichContent(input: {
   readonly row: TimelineWindowItem;
   readonly environmentId: EnvironmentId | null;
+  readonly conversationId?: ConversationId | undefined;
   readonly persistedViewsById?: ReadonlyMap<string, RichAnyView> | undefined;
   readonly persistedViewsStatus?: ConversationRichViewsStatus | undefined;
   readonly actionReceipts?: readonly RichViewActionReceipt[] | undefined;
@@ -694,6 +733,7 @@ export function renderTimelineRichContent(input: {
   readonly onRequestViewReplay?:
     | ((viewId: string, options?: RequestViewReplayOptions) => void)
     | undefined;
+  readonly onSaveView?: RichContentHostProps["onSaveView"];
   readonly registry?: RichContentRegistry | undefined;
   readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
   readonly onOpenArtifactPreview?:
@@ -734,6 +774,7 @@ export function renderTimelineRichContent(input: {
         extracted.l2?.sourceVersion,
       ])}
       environmentId={input.environmentId}
+      conversationId={input.conversationId ?? extracted.l2?.conversationId}
       row={input.row}
       extracted={extracted}
       persistedViewsStatus={input.persistedViewsStatus ?? "ready"}
@@ -742,6 +783,7 @@ export function renderTimelineRichContent(input: {
       replayingViewIds={input.replayingViewIds}
       failedViewIds={input.failedViewIds}
       onRequestViewReplay={input.onRequestViewReplay}
+      onSaveView={input.onSaveView}
       registry={registry}
       onOpenArtifactPreview={input.onOpenArtifactPreview}
       onJumpToSource={input.onJumpToSource}

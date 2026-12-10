@@ -386,6 +386,9 @@ describe("shared Exodus client-runtime subscriptions", () => {
     expect(first.observationHistory).toBeDefined();
     expect(first.richContentList).toBeDefined();
     expect(first.richContentReplay).toBeDefined();
+    expect(first.richContentListSaved).toBeDefined();
+    expect(first.richContentSave).toBeDefined();
+    expect(first.richContentReuse).toBeDefined();
     expect(first.usageQuery).toBeDefined();
     expect(first.lifecycleArchiveImpact).toBeDefined();
     expect(first.lifecycleDeletionJob).toBeDefined();
