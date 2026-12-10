@@ -1,0 +1,36 @@
+{
+  "name": "@exodus/preview-core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./state": {
+      "types": "./src/state/index.ts",
+      "import": "./src/state/index.ts"
+    },
+    "./page": {
+      "types": "./src/page/index.ts",
+      "import": "./src/page/index.ts"
+    },
+    "./host": {
+      "types": "./src/host/index.ts",
+      "import": "./src/host/index.ts"
+    },
+    "./cursor": {
+      "types": "./src/cursor/index.ts",
+      "import": "./src/cursor/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@exodus/contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

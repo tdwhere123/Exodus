@@ -17,6 +17,7 @@
     "@effect/platform-node": "catalog:",
     "@exodus/client-runtime": "workspace:*",
     "@exodus/contracts": "workspace:*",
+    "@exodus/preview-core": "workspace:*",
     "@exodus/shared": "workspace:*",
     "@exodus/ssh": "workspace:*",
     "@exodus/tailscale": "workspace:*",

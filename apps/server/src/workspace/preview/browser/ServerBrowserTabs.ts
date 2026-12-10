@@ -12,7 +12,14 @@ import * as Schema from "effect/Schema";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
-import { BrowserControlInterrupted } from "../session/SessionControl.ts";
+import { toOperationError } from "@exodus/preview-core/host";
+import { withoutDataPayload } from "@exodus/preview-core/page";
+import {
+  BrowserControlInterrupted,
+  ERR_ABORTED_CODE,
+  ERR_ABORTED_DESCRIPTION,
+  PREVIEW_URL_MAX_LENGTH,
+} from "@exodus/preview-core/state";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import {
@@ -177,10 +184,10 @@ export const installTabs = (rt: ServerBrowserRuntime) => {
     }
     report(tab, {
       _tag: "LoadFailed",
-      url: ServerBrowserPage.withoutDataPayload(url).slice(0, 2048),
+      url: withoutDataPayload(url).slice(0, PREVIEW_URL_MAX_LENGTH),
       title: "",
-      code: -3,
-      description: "ERR_ABORTED",
+      code: ERR_ABORTED_CODE,
+      description: ERR_ABORTED_DESCRIPTION,
       ...(offered === undefined ? {} : { download: offered }),
     });
   };
@@ -299,7 +306,7 @@ export const installTabs = (rt: ServerBrowserRuntime) => {
           }
           pendingTabs.set(key, reservation);
         },
-        catch: ServerBrowserPage.toOperationError,
+        catch: toOperationError,
       }),
       () =>
         manager
@@ -316,7 +323,7 @@ export const installTabs = (rt: ServerBrowserRuntime) => {
             Effect.flatMap((snapshot) =>
               Effect.tryPromise({
                 try: () => ensureTab(snapshot),
-                catch: ServerBrowserPage.toOperationError,
+                catch: toOperationError,
               }).pipe(
                 Effect.onError(() =>
                   manager

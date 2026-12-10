@@ -1,8 +1,9 @@
 import * as NodeVM from "node:vm";
 
+import { toKeyboardInputEvents } from "@exodus/preview-core/page";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { sendPageCommand, toKeyboardInputEvents } from "./GuestInput.ts";
+import { sendPageCommand } from "./GuestInput.ts";
 
 const makeGuest = ({
   focused,

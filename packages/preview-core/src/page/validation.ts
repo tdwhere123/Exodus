@@ -1,4 +1,8 @@
-import type { PickedElementPayload, PreviewAnnotationPayload } from "@exodus/contracts/host";
+import type {
+  PickedElementPayload,
+  PreviewAnnotationPayload,
+  PreviewAnnotationRect,
+} from "@exodus/contracts/host";
 
 function isStringOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
@@ -132,3 +136,98 @@ export function isPreviewAnnotationPayload(value: unknown): value is PreviewAnno
   }
   return true;
 }
+
+export const normalizeCaptureRect = (value: unknown): PreviewAnnotationRect | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const rect = value as Record<string, unknown>;
+  const x = rect["x"];
+  const y = rect["y"];
+  const width = rect["width"];
+  const height = rect["height"];
+  if (
+    typeof x !== "number" ||
+    !Number.isFinite(x) ||
+    typeof y !== "number" ||
+    !Number.isFinite(y) ||
+    typeof width !== "number" ||
+    !Number.isFinite(width) ||
+    typeof height !== "number" ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return { x, y, width, height };
+};
+
+export const hasVisibleAnnotationTargets = (
+  targetRects: ReadonlyArray<PreviewAnnotationRect>,
+  fullSize: { readonly width: number; readonly height: number },
+  scale: number,
+): boolean => {
+  if (targetRects.length === 0) return true;
+  return targetRects.some(
+    (rect) =>
+      (rect.width > 0 || rect.height > 0) &&
+      rect.x * scale < fullSize.width &&
+      rect.y * scale < fullSize.height &&
+      (rect.width === 0 ? rect.x >= 0 : rect.x + rect.width > 0) &&
+      (rect.height === 0 ? rect.y >= 0 : rect.y + rect.height > 0),
+  );
+};
+
+export const computeAnnotationCropBounds = (
+  cropRect: PreviewAnnotationRect,
+  fullSize: { readonly width: number; readonly height: number },
+  scale: number,
+): {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+} | null => {
+  const x = Math.max(0, Math.floor(cropRect.x * scale));
+  const y = Math.max(0, Math.floor(cropRect.y * scale));
+  const right = Math.min(fullSize.width, Math.ceil((cropRect.x + cropRect.width) * scale));
+  const bottom = Math.min(fullSize.height, Math.ceil((cropRect.y + cropRect.height) * scale));
+  // A target scrolled out of view has no pixels in this capture. Clamping its
+  // origin onto the edge would attach an unrelated strip as a successful crop.
+  if (right <= x || bottom <= y) return null;
+  return { x, y, width: right - x, height: bottom - y };
+};
+
+// about:blank inherits relaxed guest preferences; external editor schemes must reach the OS handler.
+const PREVIEW_POPUP_PROTOCOLS = new Set(["http:", "https:"]);
+
+// Main-process loadURL bypasses Chromium's renderer-side restrictions on local and inline URLs.
+const PREVIEW_IN_PLACE_DENIED_PROTOCOLS = new Set([
+  "about:",
+  "chrome:",
+  "data:",
+  "devtools:",
+  "file:",
+  "filesystem:",
+  "javascript:",
+  "view-source:",
+]);
+
+/**
+ * OAuth needs a surviving popup opener. `blob:`, app links (behind the session's `openExternal`
+ * prompt) and form POSTs stay in place.
+ */
+export const previewWindowOpenAction = (details: {
+  readonly url: string;
+  readonly disposition: string;
+  readonly postBody?: unknown;
+}): "popup" | "new-tab" | "navigate" | "deny" => {
+  const protocol = URL.parse(details.url)?.protocol;
+  // MSAL redirects on a denied blank popup; navigating the tab would destroy that fallback.
+  if (protocol === undefined || PREVIEW_IN_PLACE_DENIED_PROTOCOLS.has(protocol)) return "deny";
+  if (!PREVIEW_POPUP_PROTOCOLS.has(protocol)) return "navigate";
+  if (details.disposition === "new-window") return "popup";
+  return !details.postBody &&
+    (details.disposition === "foreground-tab" || details.disposition === "background-tab")
+    ? "new-tab"
+    : "navigate";
+};

@@ -1,15 +1,20 @@
+// @effect-diagnostics globalTimers:off -- Guest preload cursor animates directly inside DOM window.
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewRecordingInput,
 } from "@exodus/contracts/host";
 
 import {
+  AGENT_CURSOR_SVG_PATH,
+  DEFAULT_AGENT_CURSOR_BACKGROUND,
+  DEFAULT_AGENT_CURSOR_PRIMARY,
   DEFAULT_RECORDING_INPUT_OPTIONS,
+  HUMAN_CURSOR_SVG_PATH,
   recordingKeyLabel,
   recordingKeysAreSensitive,
   type RecordingInputOptions,
   type RecordingKeyPress,
-} from "./RecordingInput.ts";
+} from "../page/recording.ts";
 
 // Modal dialogs, popovers and fullscreen elements paint above any z-index, so the cursors live in
 // the top layer as manual popovers and move back to its front whenever the page adds to it.
@@ -33,8 +38,7 @@ export function installRecordingCursor(
   cursor.style.cssText =
     POPOVER_RESET +
     "position:fixed;left:0;top:0;width:16px;height:24px;pointer-events:none;z-index:2147483647;display:none;";
-  cursor.innerHTML =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="24" viewBox="0 0 16 24"><path d="M1 1v18l4-4 4 8 3-1.5-4-8H15Z" fill="black" stroke="white" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  cursor.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="24" viewBox="0 0 16 24"><path d="${HUMAN_CURSOR_SVG_PATH}" fill="black" stroke="white" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
   const agentCursor = document.createElement("div");
   agentCursor.setAttribute("aria-hidden", "true");
   agentCursor.setAttribute("data-t3code-recording-agent-cursor", "");
@@ -42,8 +46,7 @@ export function installRecordingCursor(
   agentCursor.style.cssText =
     POPOVER_RESET +
     "position:fixed;left:0;top:0;width:20px;height:20px;pointer-events:none;z-index:2147483647;display:none;filter:drop-shadow(0 1px 2px #0003);transition:transform 150ms ease-out,opacity 150ms ease-out;";
-  agentCursor.innerHTML =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="var(--recording-cursor-background,white)" stroke="var(--recording-cursor-primary,#2563eb)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform:translate(-2px,-2px)"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg>';
+  agentCursor.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="var(--recording-cursor-background,${DEFAULT_AGENT_CURSOR_BACKGROUND})" stroke="var(--recording-cursor-primary,${DEFAULT_AGENT_CURSOR_PRIMARY})" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transform:translate(-2px,-2px)"><path d="${AGENT_CURSOR_SVG_PATH}"/></svg>`;
   document.documentElement.append(style, cursor, agentCursor);
   const cursors = [cursor, agentCursor];
   const raise = () => {
@@ -84,8 +87,14 @@ export function installRecordingCursor(
   const setTheme = (
     theme: Pick<DesktopPreviewAnnotationTheme, "primary" | "background"> | null,
   ) => {
-    agentCursor.style.setProperty("--recording-cursor-primary", theme?.primary ?? "#2563eb");
-    agentCursor.style.setProperty("--recording-cursor-background", theme?.background ?? "white");
+    agentCursor.style.setProperty(
+      "--recording-cursor-primary",
+      theme?.primary ?? DEFAULT_AGENT_CURSOR_PRIMARY,
+    );
+    agentCursor.style.setProperty(
+      "--recording-cursor-background",
+      theme?.background ?? DEFAULT_AGENT_CURSOR_BACKGROUND,
+    );
   };
   let lastKeyLabel: string | null = null;
   let pointerHeld = false;

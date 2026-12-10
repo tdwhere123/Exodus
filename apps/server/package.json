@@ -37,6 +37,7 @@
     "@exodus/connector-webhook": "workspace:*",
     "@exodus/issue-tracker-linear": "workspace:*",
     "@exodus/observation-core": "workspace:*",
+    "@exodus/preview-core": "workspace:*",
     "@exodus/provider-core": "workspace:*",
     "@exodus/provider-pi": "workspace:*",
     "@exodus/source-control-azure-devops": "workspace:*",

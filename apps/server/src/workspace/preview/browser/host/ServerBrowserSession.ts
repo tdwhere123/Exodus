@@ -13,9 +13,16 @@ import * as Scope from "effect/Scope";
 import * as NodeCrypto from "node:crypto";
 import type { BrowserContext, Page } from "playwright-core";
 
+import { toOperationError } from "@exodus/preview-core/host";
+import { withoutDataPayload } from "@exodus/preview-core/page";
+import {
+  ERR_ABORTED_DESCRIPTION,
+  PREVIEW_URL_MAX_LENGTH,
+  SessionControl,
+  parseNetError,
+} from "@exodus/preview-core/state";
 import * as ServerBrowserPage from "../ServerBrowserPage.ts";
 import { presentAsChrome } from "../ServerBrowserContexts.ts";
-import { SessionControl } from "../../session/SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "../PdfDocumentNavigation.ts";
 import {
   ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS,
@@ -93,7 +100,7 @@ export const installSession: (rt: ServerBrowserRuntime) => Effect.Effect<void, n
       const key = tabKey(tab.threadId, tab.tabId);
       if (tabs.get(key) !== tab) return;
       const crash = {
-        url: ServerBrowserPage.withoutDataPayload(tab.page.url()).slice(0, 2048),
+        url: withoutDataPayload(tab.page.url()).slice(0, PREVIEW_URL_MAX_LENGTH),
         code: -2,
         description: "Page crashed",
       };
@@ -411,7 +418,7 @@ export const installSession: (rt: ServerBrowserRuntime) => Effect.Effect<void, n
         }
         report(tab, {
           _tag: "Loading",
-          url: ServerBrowserPage.withoutDataPayload(request.url()).slice(0, 2048),
+          url: withoutDataPayload(request.url()).slice(0, PREVIEW_URL_MAX_LENGTH),
           title: "",
         });
       });
@@ -436,7 +443,7 @@ export const installSession: (rt: ServerBrowserRuntime) => Effect.Effect<void, n
       page.on("requestfailed", (request) => {
         const errorText = request.failure()?.errorText ?? "";
         pushBounded(tab.networkEntries, {
-          url: ServerBrowserPage.withoutDataPayload(request.url()),
+          url: withoutDataPayload(request.url()),
           method: request.method(),
           status: null,
           failed: true,
@@ -448,7 +455,7 @@ export const installSession: (rt: ServerBrowserRuntime) => Effect.Effect<void, n
         const generation = navigationGenerations.get(request) ?? 0;
         if (generation !== tab.navigationGeneration) return;
         // An aborted navigation is usually a download; its `download` event settles the status.
-        if (errorText.includes("ERR_ABORTED")) {
+        if (errorText.includes(ERR_ABORTED_DESCRIPTION)) {
           if (tab.stoppedGeneration === generation) {
             settleStoppedNavigation(tab, generation);
             return;
@@ -468,14 +475,14 @@ export const installSession: (rt: ServerBrowserRuntime) => Effect.Effect<void, n
           return;
         }
         tab.loading = false;
-        const { code, description } = ServerBrowserPage.parseNetError(errorText);
-        const url = ServerBrowserPage.withoutDataPayload(request.url()).slice(0, 2048);
+        const { code, description } = parseNetError(errorText);
+        const url = withoutDataPayload(request.url()).slice(0, PREVIEW_URL_MAX_LENGTH);
         tab.loadError = { url, code, description };
         report(tab, { _tag: "LoadFailed", url, title: "", code, description });
       });
       page.on("response", (response) => {
         pushBounded(tab.networkEntries, {
-          url: ServerBrowserPage.withoutDataPayload(response.url()),
+          url: withoutDataPayload(response.url()),
           method: response.request().method(),
           status: response.status(),
           failed: false,
@@ -532,7 +539,7 @@ export const installSession: (rt: ServerBrowserRuntime) => Effect.Effect<void, n
             ? page.reload(options)
             : page.goto(snapshot.navStatus.url, options)
         ).then(constVoid, (cause: unknown) => {
-          throw ServerBrowserPage.toOperationError(cause, NAVIGATION_TIMEOUT_MS);
+          throw toOperationError(cause, NAVIGATION_TIMEOUT_MS);
         });
 
         if (tab.control.agentId !== null) tab.control.track(tab.initialNavigation);

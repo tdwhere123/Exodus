@@ -1,44 +1,64 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - Playwright callbacks run outside the Effect runtime.
 import {
-  SERVER_BROWSER_AUTOMATION_CLIENT_ID,
   type PreviewAutomationActionEvent,
   type PreviewAutomationConsoleEntry,
   type PreviewAutomationLoadError,
   type PreviewAutomationNetworkEntry,
-  type PreviewAutomationRequest,
   type PreviewReportProfilesInput,
   type PreviewReportStatusInput,
   type PreviewAppearancePreference,
   type PreviewViewportSetting,
 } from "@exodus/contracts/workspace";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type { EncoderWindow } from "@exodus/preview-core/page";
+import {
+  ACTION_TIMELINE_LIMIT,
+  PREVIEW_ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS,
+  PREVIEW_AGENT_TAB_IDLE_MS,
+  PREVIEW_AGENT_TAB_LIMIT,
+  PREVIEW_HOST_CLIENT_ID,
+  PREVIEW_NAVIGATION_TIMEOUT_MS,
+  PREVIEW_PAGE_CLOSE_GRACE_MS,
+  PREVIEW_RENDER_SCALE,
+  PREVIEW_SERVER_TAB_LIMIT,
+  PREVIEW_UNATTACHED_FILL_VIEWPORT,
+  READ_ONLY_PREVIEW_OPERATIONS,
+  asRecord,
+  fixedPreviewViewportSize,
+  modifiersOf,
+  num,
+  previewTabKey,
+  previewViewportSettingsEqual,
+  pushBounded,
+  sleepUntil,
+  type SessionControl,
+} from "@exodus/preview-core/state";
 import type * as Effect from "effect/Effect";
 import type * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type { CDPSession, Dialog, FileChooser, Frame, Page } from "playwright-core";
 
-import type { SessionControl } from "../../session/SessionControl.ts";
-import * as ServerBrowserPage from "../ServerBrowserPage.ts";
-
-export const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
-
-export const RENDER_SCALE = 2;
-export const UNATTACHED_FILL_VIEWPORT = { width: 1280, height: 800 } as const;
-export const NAVIGATION_TIMEOUT_MS = 15_000;
-export const PAGE_CLOSE_GRACE_MS = 5_000;
-export const AGENT_TAB_LIMIT = 8;
-export const SERVER_TAB_LIMIT = 32;
-export const AGENT_TAB_IDLE_MS = 30 * 60 * 1000;
+export const SERVER_HOST_CLIENT_ID = PREVIEW_HOST_CLIENT_ID;
+export const RENDER_SCALE = PREVIEW_RENDER_SCALE;
+export const UNATTACHED_FILL_VIEWPORT = PREVIEW_UNATTACHED_FILL_VIEWPORT;
+export const NAVIGATION_TIMEOUT_MS = PREVIEW_NAVIGATION_TIMEOUT_MS;
+export const PAGE_CLOSE_GRACE_MS = PREVIEW_PAGE_CLOSE_GRACE_MS;
+export const AGENT_TAB_LIMIT = PREVIEW_AGENT_TAB_LIMIT;
+export const SERVER_TAB_LIMIT = PREVIEW_SERVER_TAB_LIMIT;
+export const AGENT_TAB_IDLE_MS = PREVIEW_AGENT_TAB_IDLE_MS;
 export const IDLE_SWEEP_INTERVAL = "1 minute";
-export const ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS = 5_000;
-export const ACTION_TIMELINE_LIMIT = 50;
-
-/** Read-only operations remain available during human control; evaluate requires control because scripts can mutate the page. */
-export const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new Set([
-  "status",
-  "snapshot",
-  "waitFor",
-]);
+export const ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS = PREVIEW_ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS;
+export {
+  ACTION_TIMELINE_LIMIT,
+  asRecord,
+  modifiersOf,
+  num,
+  pushBounded,
+  sleepUntil,
+  type EncoderWindow,
+};
+export const READ_OPERATIONS = READ_ONLY_PREVIEW_OPERATIONS;
+export const tabKey = previewTabKey;
 
 export class ServerBrowserTabNotFoundError extends Schema.TaggedError<ServerBrowserTabNotFoundError>()(
   "ServerBrowserTabNotFoundError",
@@ -127,16 +147,6 @@ export interface ViewerState {
   scrolledAt: number;
 
   requestedSize: { width: number; height: number; order: number } | null;
-}
-
-export interface EncoderWindow {
-  __t3Recorder: {
-    cursor(x: number, y: number, click: boolean): void;
-    frame(data: string, width: number): Promise<boolean>;
-    stop(): Promise<{ mimeType: string | null; count: number; bytes: number }>;
-    chunk(index: number): Promise<string>;
-    download(): void;
-  };
 }
 
 export interface Recording {
@@ -234,41 +244,8 @@ export interface ServerTab {
   capturing: number;
 }
 
-export const tabKey = (threadId: string, tabId: string) => `${threadId}\u0000${tabId}`;
-
-export const pushBounded = <A>(
-  buffer: Array<A>,
-  entry: A,
-  limit = ServerBrowserPage.DIAGNOSTIC_BUFFER_LIMIT,
-) => {
-  buffer.push(entry);
-  if (buffer.length > limit) buffer.splice(0, buffer.length - limit);
-};
-
-export const viewportSettingsEqual = (
-  left: PreviewViewportSetting,
-  right: PreviewViewportSetting,
-) =>
-  left._tag === right._tag &&
-  (left._tag === "fill" ||
-    (right._tag !== "fill" && left.width === right.width && left.height === right.height));
-
-export const fixedViewportSize = (setting: PreviewViewportSetting) =>
-  setting._tag === "fill" ? null : { width: setting.width, height: setting.height };
-
-export const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
-
-export const num = (value: unknown, fallback = 0) =>
-  typeof value === "number" && Number.isFinite(value) ? value : fallback;
-
-export const modifiersOf = (message: Record<string, unknown>) => {
-  const value = num(message.modifiers);
-  return Number.isInteger(value) && value >= 0 && value < 16 ? value : 0;
-};
-
-export const sleepUntil = (deadline: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - Date.now())));
+export const viewportSettingsEqual = previewViewportSettingsEqual;
+export const fixedViewportSize = fixedPreviewViewportSize;
 
 export const awaitViewer = async (tab: ServerTab, timeoutMs: number) => {
   const attached = (tab.viewerAttached ??= Promise.withResolvers());

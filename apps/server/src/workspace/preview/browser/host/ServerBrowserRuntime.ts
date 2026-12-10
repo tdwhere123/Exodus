@@ -27,6 +27,7 @@ import type {
 import type * as ServerConfig from "../../../../platform/config/ServerConfig.ts";
 import type * as ServerEnvironment from "../../../../host/connection/endpoints/ServerEnvironment.ts";
 import type * as PreviewAutomationBroker from "../../session/PreviewAutomationBroker.ts";
+import type { PreviewHostOperationError } from "@exodus/preview-core/host";
 import type * as PreviewManager from "../../session/Manager.ts";
 import type * as ServerBrowserPage from "../ServerBrowserPage.ts";
 import type * as DesktopBrowserChannel from "../DesktopBrowserChannel.ts";
@@ -152,11 +153,7 @@ export class ServerBrowserRuntime {
   declare openTab: (
     input: Parameters<ServerBrowserManager["open"]>[0],
     options?: { readonly reclaimIdleSlot?: boolean },
-  ) => Effect.Effect<
-    ServerTab,
-    PreviewError | ServerBrowserPage.ServerBrowserOperationError,
-    never
-  >;
+  ) => Effect.Effect<ServerTab, PreviewError | PreviewHostOperationError, never>;
   declare isVisible: (tab: ServerTab) => boolean;
   declare latestThreadTab: (threadId: string, agentSessionId?: string) => ServerTab | undefined;
   declare tabOwner: (tab: ServerTab) => "human" | "agent" | "unclaimed";

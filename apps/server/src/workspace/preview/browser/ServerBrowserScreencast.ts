@@ -1,5 +1,22 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - Playwright callbacks run outside the Effect runtime.
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
+import { PreviewHostOperationError } from "@exodus/preview-core/host";
+import { recordingEncoderScript, recordingFileExtension } from "@exodus/preview-core/page";
+import {
+  AGENT_CURSOR_CLICK_LEAD_MS,
+  AGENT_CURSOR_MOVE_MS,
+  RECORDING_BINARY_EXPORT_MIN_BYTES,
+  RECORDING_DOWNLOAD_TIMEOUT_MS,
+  RECORDING_SCREENCAST_OPTIONS,
+  SCREENCAST_ACK_PACE_MS,
+  SCREENCAST_MOTION_QUALITY,
+  SCREENCAST_SETTLE_MS,
+  VIEWER_OUTPUT_LIMIT,
+  VIEWER_STILL_TIMEOUT_MS,
+  compactViewerBacklog,
+  createScreencastMotionTracker,
+  nextScreencastAckDelayMs,
+} from "@exodus/preview-core/state";
 import { constVoid } from "effect/Function";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
@@ -25,19 +42,6 @@ import {
 } from "./host/ServerBrowserTab.ts";
 import type { CDPSession } from "playwright-core";
 import type { ServerBrowserRuntime } from "./host/ServerBrowserRuntime.ts";
-
-const SCREENCAST_ACK_PACE_MS = 100;
-const SCREENCAST_SETTLE_MS = 200;
-const SCREENCAST_MOTION_FRAMES = 4;
-const SCREENCAST_MOTION_WINDOW_MS = 300;
-const SCREENCAST_MOTION_QUALITY = 50;
-const VIEWER_STILL_TIMEOUT_MS = 2_000;
-const VIEWER_OUTPUT_LIMIT = 64;
-const RECORDING_SCREENCAST = { format: "jpeg", quality: 90, everyNthFrame: 1 } as const;
-const RECORDING_BINARY_EXPORT_MIN_BYTES = 8 * 1024 * 1024;
-const RECORDING_DOWNLOAD_TIMEOUT_MS = 5_000;
-const AGENT_CURSOR_MOVE_MS = 160;
-const AGENT_CURSOR_CLICK_LEAD_MS = 40;
 
 export const installScreencast = (rt: ServerBrowserRuntime) => {
   const desktopChannel = rt.desktopChannel;
@@ -77,11 +81,13 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
       const encoder = await contexts.scratchPage();
       let session: CDPSession | null = null;
       try {
-        await encoder.evaluate(ServerBrowserPage.recordingEncoderScript(rt.recordingFrameRate));
+        await encoder.evaluate(
+          recordingEncoderScript(rt.recordingFrameRate, PROVIDER_SEND_TURN_MAX_FILE_BYTES),
+        );
         // Seed idle pages before returning so an immediate stop has a frame to encode.
         const firstFrame = await ServerBrowserPage.captureViewport(tab.cdp, {
           format: "jpeg",
-          quality: RECORDING_SCREENCAST.quality,
+          quality: RECORDING_SCREENCAST_OPTIONS.quality,
         });
         await encoder.evaluate(
           ([data, width]) =>
@@ -124,7 +130,7 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
           );
           framesInFlight.add(delivered);
         });
-        await opened.send("Page.startScreencast", RECORDING_SCREENCAST);
+        await opened.send("Page.startScreencast", RECORDING_SCREENCAST_OPTIONS);
         if (tab.closing) throw new Error("The tab closed while the recording started.");
         const recording: Recording = {
           encoder,
@@ -162,7 +168,9 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
         await Promise.all([
           ...[...tab.viewers].map((viewer) => viewer.resume()),
           recording && tab.recording === recording
-            ? recording.session.send("Page.startScreencast", RECORDING_SCREENCAST).catch(constVoid)
+            ? recording.session
+                .send("Page.startScreencast", RECORDING_SCREENCAST_OPTIONS)
+                .catch(constVoid)
             : undefined,
         ]);
       }
@@ -172,7 +180,7 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
     withCaptureLock(tab, async () => {
       const recording = tab.recording;
       if (!recording) {
-        throw new ServerBrowserPage.ServerBrowserOperationError({
+        throw new PreviewHostOperationError({
           tag: "PreviewAutomationRecordingNotActiveError",
           message: "No recording is active for this tab.",
         });
@@ -185,7 +193,7 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
         if (!tab.closing && !tab.dialog) {
           const finalFrame = await ServerBrowserPage.captureFinalRecordingFrame(
             tab.cdp,
-            RECORDING_SCREENCAST.quality,
+            RECORDING_SCREENCAST_OPTIONS.quality,
           );
           if (finalFrame !== undefined) {
             await recording.encoder
@@ -205,18 +213,18 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
         );
         // Checked before the transfer so an oversized video never lands in this process.
         if (bytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-          throw new ServerBrowserPage.ServerBrowserOperationError({
+          throw new PreviewHostOperationError({
             tag: "PreviewAutomationRecordingTooLargeError",
             message: "The recording is larger than the attachment limit.",
           });
         }
         if (!mimeType || bytes === 0) {
-          throw new ServerBrowserPage.ServerBrowserOperationError({
+          throw new PreviewHostOperationError({
             tag: "PreviewAutomationExecutionError",
             message: "The recording captured no frames.",
           });
         }
-        const extension = mimeType.startsWith("video/mp4") ? "mp4" : "webm";
+        const extension = recordingFileExtension(mimeType);
         const pendingId = `${PENDING_ATTACHMENT_THREAD_SEGMENT}-${NodeCrypto.randomUUID()}-${extension}`;
         const path = NodePath.join(config.attachmentsDir, `${pendingId}.${extension}`);
         await NodeFSP.mkdir(config.attachmentsDir, { recursive: true });
@@ -326,9 +334,7 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
     const quality = Math.min(100, Math.max(1, Math.round(input.quality)));
     // Chromium may drop the final frame during a burst; send a still when it settles.
     let framesInFlight = 0;
-    let mayHaveDropped = false;
-    let motion = false;
-    const recentFrames: Array<number> = [];
+    const motionTracker = createScreencastMotionTracker();
     let screencastParams = Promise.resolve();
     let screencastScale = 1;
     const startScreencast = (scale: number) => {
@@ -361,18 +367,9 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
         else if (["gone", "reconnect", "control", "viewport", "fileChooser"].includes(next._tag)) {
           const dropped = runSyncExit(Queue.clear(output));
           if (dropped._tag === "Failure") return;
-          const items = [...dropped.value, next];
-          // Without its latest size and control the viewer cannot map input at all.
-          const state = (["control", "viewport"] as const).flatMap(
-            (tag) => items.findLast((item) => item._tag === tag) ?? [],
-          );
-          // Everything else is one-time; if it no longer fits, the oldest goes first.
-          const rest = items.filter(
-            (item) => item._tag !== "frame" && item._tag !== "control" && item._tag !== "viewport",
-          );
-          for (const item of [...rest.slice(state.length - VIEWER_OUTPUT_LIMIT), ...state])
-            Queue.offerUnsafe(output, item);
-          for (const item of dropped.value) if (item._tag === "frame") runFork(item.ack);
+          const compacted = compactViewerBacklog(dropped.value, next, VIEWER_OUTPUT_LIMIT);
+          for (const item of compacted.retained) Queue.offerUnsafe(output, item);
+          for (const item of compacted.dropped) if (item._tag === "frame") runFork(item.ack);
         }
       },
       pause: () => {
@@ -430,40 +427,26 @@ export const installScreencast = (rt: ServerBrowserRuntime) => {
     let screencastStarted = false;
     session.on("Page.screencastFrame", (frame) => {
       screencastStarted = true;
-      if (framesInFlight > 0) mayHaveDropped = true;
+      if (framesInFlight > 0) motionTracker.markPotentiallyDropped();
       framesInFlight += 1;
       const arrivedAt = Date.now();
-      recentFrames.push(arrivedAt);
-      while (recentFrames[0]! < arrivedAt - SCREENCAST_MOTION_WINDOW_MS) recentFrames.shift();
-      if (
-        !motion &&
-        recentFrames.length >= SCREENCAST_MOTION_FRAMES &&
-        arrivedAt - viewer.scrolledAt < SCREENCAST_MOTION_WINDOW_MS
-      ) {
-        motion = true;
-        void startScreencast(0.5);
-      } else if (motion && arrivedAt - viewer.scrolledAt > SCREENCAST_SETTLE_MS) {
-        motion = false;
-        recentFrames.length = 0;
-        void startScreencast(1);
-      }
+      const nextScale = motionTracker.onFrame(arrivedAt, viewer.scrolledAt);
+      if (nextScale !== null) void startScreencast(nextScale);
       if (settleTimer !== null) clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {
         settleTimer = null;
-        if (!motion && !mayHaveDropped) return;
-        mayHaveDropped = false;
-        if (motion) {
-          motion = false;
-          recentFrames.length = 0;
-          void startScreencast(1);
-        }
+        const settled = motionTracker.onSettled();
+        if (!settled.emitStill) return;
+        if (settled.restoreFullResolution) void startScreencast(1);
         void pushStill();
       }, SCREENCAST_SETTLE_MS);
+      const now = Date.now();
+      const ackDelayMs = nextScreencastAckDelayMs(arrivedAt, now, SCREENCAST_ACK_PACE_MS);
       viewer.push({
         _tag: "frame",
         data: Buffer.from(frame.data, "base64"),
         ack: Effect.promise(() =>
-          sleepUntil(arrivedAt + SCREENCAST_ACK_PACE_MS).then(() => {
+          sleepUntil(now + ackDelayMs).then(() => {
             framesInFlight -= 1;
             return session
               .send("Page.screencastFrameAck", { sessionId: frame.sessionId })

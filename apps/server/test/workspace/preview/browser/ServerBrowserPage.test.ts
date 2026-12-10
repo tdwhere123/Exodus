@@ -18,8 +18,10 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { PreviewHostOperationError, toOperationError } from "@exodus/preview-core/host";
+import { readJpegDimensions } from "@exodus/preview-core/page";
+import { SessionControl, parseNetError } from "@exodus/preview-core/state";
 import * as ServerBrowserPage from "../../../../src/workspace/preview/browser/ServerBrowserPage.ts";
-import { SessionControl } from "../../../../src/workspace/preview/session/SessionControl.ts";
 
 const decodeEvaluateInput = Schema.decodeUnknownSync(PreviewAutomationEvaluateInput);
 
@@ -28,7 +30,7 @@ describe("JPEG screenshot dimensions", () => {
   const frame = [0xff, 0xd8, 0xff, 0xc0, 0, 7, 8, 0, 24, 0, 32];
 
   it("reads valid dimensions and rejects invalid or incomplete frames", () => {
-    expect(ServerBrowserPage.jpegSize(encode(frame))).toEqual({ width: 32, height: 24 });
+    expect(readJpegDimensions(encode(frame))).toEqual({ width: 32, height: 24 });
     for (const bytes of [
       [],
       [0xff, 0xd8, 0xff, 0xe1, 0, 20, 1],
@@ -36,7 +38,7 @@ describe("JPEG screenshot dimensions", () => {
       [...frame.slice(0, 7), 0, 0, 0, 32],
       [...frame.slice(0, 9), 0, 0],
     ]) {
-      expect(() => ServerBrowserPage.jpegSize(encode(bytes))).toThrow("Invalid JPEG screenshot.");
+      expect(() => readJpegDimensions(encode(bytes))).toThrow("Invalid JPEG screenshot.");
     }
   });
 });
@@ -107,7 +109,7 @@ describe("snapshot deadline diagnostics", () => {
       tag: "PreviewAutomationTimeoutError",
       detail: { timeoutMs: 10_000 },
     });
-    expect((captured as ServerBrowserPage.ServerBrowserOperationError).detail).toMatchObject({
+    expect((captured as PreviewHostOperationError).detail).toMatchObject({
       pendingStages: expect.arrayContaining(["accessibility tree"]),
     });
   });
@@ -216,7 +218,7 @@ describe("server browser capture deadlines", () => {
 
       captured.resolve({ data: "late-frame" });
       await captured.promise;
-      expect(outcome).toBeInstanceOf(ServerBrowserPage.ServerBrowserOperationError);
+      expect(outcome).toBeInstanceOf(PreviewHostOperationError);
       expect(send.mock.calls.map(([method]) => method)).toEqual([
         "Page.captureScreenshot",
         "Runtime.evaluate",
@@ -338,7 +340,7 @@ describe("server browser element refs", () => {
     const failure = (selector: string) =>
       ServerBrowserPage.click(page, { selector, timeoutMs: 500 }).then(
         () => expect.unreachable(),
-        ServerBrowserPage.toOperationError,
+        toOperationError,
       );
 
     const absent = await failure(".definitely-no-such-t3-target");
@@ -1054,6 +1056,6 @@ describe("server browser net errors", () => {
     ],
     ["net::ERR_TLS13_DOWNGRADE_DETECTED", "ERR_TLS13_DOWNGRADE_DETECTED", -2],
   ])("reads the whole error name from %j", (errorText, description, code) => {
-    expect(ServerBrowserPage.parseNetError(errorText)).toEqual({ description, code });
+    expect(parseNetError(errorText)).toEqual({ description, code });
   });
 });

@@ -140,7 +140,9 @@ export default defineConfig({
         alwaysBundle: (id) =>
           id === "react-grab" ||
           id.startsWith("react-grab/") ||
-          id === "@exodus/shared/keybindingMatching",
+          id === "@exodus/shared/keybindingMatching" ||
+          id === "@exodus/preview-core" ||
+          id.startsWith("@exodus/preview-core/"),
       },
     },
     {

@@ -7,13 +7,23 @@ import {
   type PreviewSessionSnapshot,
   type PreviewViewportSetting,
 } from "@exodus/contracts/workspace";
+import {
+  PreviewHostOperationError,
+  terminateUnresponsiveScript,
+  toOperationError,
+} from "@exodus/preview-core/host";
+import { TITLE_WORLD, titleChangeScript, withoutDataPayload } from "@exodus/preview-core/page";
+import {
+  PREVIEW_TITLE_LIMIT,
+  PREVIEW_URL_MAX_LENGTH,
+  parseNetError,
+} from "@exodus/preview-core/state";
 import { normalizePreviewUrl } from "@exodus/shared/preview";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as NodeUtil from "node:util";
 import type { CDPSession } from "playwright-core";
 
-import * as ServerBrowserPage from "../ServerBrowserPage.ts";
 import {
   RENDER_SCALE,
   SERVER_HOST_CLIENT_ID,
@@ -26,40 +36,6 @@ import type { ServerBrowserRuntime } from "./ServerBrowserRuntime.ts";
 
 const STATUS_READ_MS = 250;
 const DESKTOP_VIEWPORT_READ_TIMEOUT = "1 second";
-const TITLE_LIMIT = 512;
-const TITLE_WORLD = "t3-preview-title";
-// Observe root replacement without subscribing to body subtree mutations.
-const titleChange = (reported: string) => `new Promise((resolve) => {
-  const changed = () => document.title.slice(0, ${TITLE_LIMIT}) !== ${JSON.stringify(reported)};
-  if (changed()) return resolve();
-  let head;
-  let root;
-  let title;
-  const observer = new MutationObserver(() => {
-    if (changed()) {
-      observer.disconnect();
-      resolve();
-    } else if (head !== document.head || root !== document.documentElement || title !== document.querySelector('title')) {
-      observe();
-    }
-  });
-  const observe = () => {
-    observer.disconnect();
-    observer.observe(document, { childList: true });
-    root = document.documentElement;
-    head = document.head;
-    title = document.querySelector('title');
-    if (root) observer.observe(root, { childList: true });
-    if (head) observer.observe(head, { subtree: true, childList: true, characterData: true });
-    if (title && !head?.contains(title)) {
-      observer.observe(title, { subtree: true, childList: true, characterData: true });
-      for (let ancestor = title.parentElement; ancestor; ancestor = ancestor.parentElement) {
-        observer.observe(ancestor, { childList: true });
-      }
-    }
-  };
-  observe();
-})`;
 
 export const installView = (rt: ServerBrowserRuntime) => {
   const tabs = rt.tabs;
@@ -115,7 +91,7 @@ export const installView = (rt: ServerBrowserRuntime) => {
     // A navigation that starts and fails during the title read leaves the URL unchanged.
     const generation = tab.navigationGeneration;
     const loadError = tab.loadError;
-    const title = (await tab.page.title().catch(() => "")).slice(0, TITLE_LIMIT);
+    const title = (await tab.page.title().catch(() => "")).slice(0, PREVIEW_TITLE_LIMIT);
     if (
       tab.navigationGeneration !== generation ||
       tab.loadError !== loadError ||
@@ -125,7 +101,7 @@ export const installView = (rt: ServerBrowserRuntime) => {
       return;
     report(tab, {
       _tag: "Success",
-      url: ServerBrowserPage.withoutDataPayload(url).slice(0, 2048),
+      url: withoutDataPayload(url).slice(0, PREVIEW_URL_MAX_LENGTH),
       title,
     });
     void watchTitle(tab, title);
@@ -150,7 +126,7 @@ export const installView = (rt: ServerBrowserRuntime) => {
     const changed = await tab.cdp
       .send("Runtime.evaluate", {
         contextId: watch.contextId,
-        expression: titleChange(title),
+        expression: titleChangeScript(title, PREVIEW_TITLE_LIMIT),
         awaitPromise: true,
       })
       .then(
@@ -307,7 +283,7 @@ export const installView = (rt: ServerBrowserRuntime) => {
     // A desktop failure from before CDP attached is superseded by any navigation we observe.
     if (tab.loadError || !tab.desktop || tab.navigationGeneration > 0) return tab.loadError;
     const reported = desktopChannel.loadFailure({ threadId: tab.threadId, tabId: tab.tabId });
-    return reported && { ...reported, url: ServerBrowserPage.withoutDataPayload(reported.url) };
+    return reported && { ...reported, url: withoutDataPayload(reported.url) };
   };
 
   const assertNavigationSucceeded = (tab: ServerTab) => {
@@ -320,10 +296,8 @@ export const installView = (rt: ServerBrowserRuntime) => {
         diagnosticUrl.search = "";
         diagnosticUrl.hash = "";
       }
-      const url = diagnosticUrl
-        ? ServerBrowserPage.withoutDataPayload(diagnosticUrl.href)
-        : "the requested page";
-      throw new ServerBrowserPage.ServerBrowserOperationError({
+      const url = diagnosticUrl ? withoutDataPayload(diagnosticUrl.href) : "the requested page";
+      throw new PreviewHostOperationError({
         tag: "PreviewAutomationExecutionError",
         message: `Navigation to ${url} failed: ${failure.description}`,
         detail: { ...failure, url },
@@ -354,7 +328,7 @@ export const installView = (rt: ServerBrowserRuntime) => {
         ...profileStatus(),
       };
     }
-    const url = ServerBrowserPage.withoutDataPayload(tab.page.url());
+    const url = withoutDataPayload(tab.page.url());
     const loadError = loadErrorOf(tab);
     const statusUrl = loadError?.url ?? (url === "about:blank" ? null : url);
     const [viewport, title] = await Promise.all([
@@ -395,8 +369,7 @@ export const installView = (rt: ServerBrowserRuntime) => {
           url:
             candidate.page.url() === "about:blank"
               ? null
-              : (loadErrorOf(candidate)?.url ??
-                ServerBrowserPage.withoutDataPayload(candidate.page.url())),
+              : (loadErrorOf(candidate)?.url ?? withoutDataPayload(candidate.page.url())),
           ...(candidate.openerTabId === undefined ? {} : { openerTabId: candidate.openerTabId }),
           owner: tabOwner(candidate),
           ownedByCaller: candidate.control.agentId === agentSessionId,
@@ -425,7 +398,12 @@ export const installView = (rt: ServerBrowserRuntime) => {
 
   /** A pending dialog also leaves the probe unanswered, but its script is waiting, not stuck. */
   const leaveBusyPage = (tab: ServerTab, cdp: CDPSession, budgetMs?: number) =>
-    tab.dialog ? Promise.resolve() : ServerBrowserPage.stopUnresponsiveScript(cdp, budgetMs);
+    tab.dialog
+      ? Promise.resolve()
+      : terminateUnresponsiveScript(
+          (method, params) => cdp.send(method as never, params as never),
+          { budgetMs },
+        ).then(() => undefined);
 
   const navigate = async (
     tab: ServerTab,
@@ -454,18 +432,18 @@ export const installView = (rt: ServerBrowserRuntime) => {
     await navigation.then(ready).catch((cause: unknown) => {
       const message = cause instanceof Error ? cause.message : String(cause);
       if (message.includes("Download is starting")) {
-        throw new ServerBrowserPage.ServerBrowserOperationError({
+        throw new PreviewHostOperationError({
           tag: "PreviewAutomationExecutionError",
           message: `${url} is a file this browser cannot show, so it was downloaded instead. preview_status lists it under downloads.`,
         });
       }
       if (/ERR_[A-Z_]+/.test(message)) {
-        throw new ServerBrowserPage.ServerBrowserOperationError({
+        throw new PreviewHostOperationError({
           tag: "PreviewAutomationExecutionError",
-          message: `Navigation to ${url} failed: ${ServerBrowserPage.parseNetError(message).description}`,
+          message: `Navigation to ${url} failed: ${parseNetError(message).description}`,
         });
       }
-      throw ServerBrowserPage.toOperationError(cause, timeout);
+      throw toOperationError(cause, timeout);
     });
     assertNavigationSucceeded(tab);
   };

@@ -27,6 +27,37 @@ import type { PreviewAutomationLoadError } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { matchesKeybindingShortcut } from "@exodus/shared/keybindings";
 import { normalizePreviewUrl } from "@exodus/shared/preview";
+import { probeStillImagePaint, terminateUnresponsiveScriptEffect } from "@exodus/preview-core/host";
+import {
+  DEFAULT_RECORDING_INPUT_OPTIONS,
+  PREVIEW_PAGE_FIRST_FORWARDED_COMMANDS,
+  artifactSiteSlug,
+  computeAnnotationCropBounds,
+  hasVisibleAnnotationTargets,
+  isPreviewAnnotationPayload,
+  isPreviewEditingShortcut,
+  isPreviewInputSignal,
+  isPreviewRefreshShortcut,
+  normalizeCaptureRect,
+  previewWindowOpenAction,
+  recordingFileExtension,
+  requestRecordingCaptureExpression,
+  type RecordingInputOptions,
+} from "@exodus/preview-core/page";
+import {
+  DEFAULT_PREVIEW_ZOOM_FACTOR,
+  ERR_ABORTED_CODE,
+  PREVIEW_BUSY_PAGE_PROBE_MS,
+  PREVIEW_CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS,
+  PREVIEW_CAPTURE_PAGE_RETRY_ATTEMPTS,
+  PREVIEW_CAPTURE_PAGE_RETRY_DELAY_MS,
+  PREVIEW_ZOOM_EPSILON,
+  computeDesktopNavStatus,
+  nextPreviewZoomLevel,
+  normalizePreviewZoomFactor,
+  reconcileDesktopNavStatus,
+  type PreviewNavStatus,
+} from "@exodus/preview-core/state";
 import {
   BrowserWindow,
   ClipboardItem,
@@ -89,21 +120,7 @@ import {
   START_PICK_CHANNEL,
   THUMB_PRESS_CHANNEL,
 } from "./GuestProtocol.ts";
-import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
 import { captureFavicon, safeHttpOrigin, selectFaviconCandidates } from "./FaviconCapture.ts";
-import { DEFAULT_RECORDING_INPUT_OPTIONS, type RecordingInputOptions } from "./RecordingInput.ts";
-
-export type PreviewNavStatus =
-  | { kind: "Idle" }
-  | { kind: "Loading"; url: string; title: string }
-  | { kind: "Success"; url: string; title: string }
-  | {
-      kind: "LoadFailed";
-      url: string;
-      title: string;
-      code: number;
-      description: string;
-    };
 
 export interface PreviewTabState {
   tabId: string;
@@ -123,28 +140,14 @@ export interface PreviewTabState {
   updatedAt: string;
 }
 
-const ZOOM_LEVELS: ReadonlyArray<number> = [
-  0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0,
-];
-
-const DEFAULT_ZOOM_FACTOR = 1.0;
-const ZOOM_EPSILON = 0.001;
 const RECORDING_ARM_GRACE_MS = 10_000;
 const PICTURE_IN_PICTURE_FRAME_INTERVAL_MS = Math.ceil(1_000 / 12);
 const PICTURE_IN_PICTURE_JPEG_QUALITY = 80;
-// Cold guests can reject capturePage with UnknownVizError or stall; bound each attempt.
-const CAPTURE_PAGE_RETRY_ATTEMPTS = 3;
-const CAPTURE_PAGE_RETRY_DELAY_MS = 120;
-const CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS = 1_000;
-const BUSY_PAGE_PROBE_MS = 1_000;
 const PICTURE_IN_PICTURE_INITIAL_WIDTH = 480;
 const PICTURE_IN_PICTURE_INITIAL_HEIGHT = 320;
 const PICTURE_IN_PICTURE_MIN_WIDTH = 240;
 const PICTURE_IN_PICTURE_MIN_HEIGHT = 160;
 const PICTURE_IN_PICTURE_ASPECT_RATIO_EPSILON = 0.002;
-const MAX_ARTIFACT_SITE_SLUG_LENGTH = 80;
-const requestRecordingCaptureExpression = (tabId: string): string =>
-  `globalThis[${JSON.stringify(DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER)}]?.(${JSON.stringify(tabId)}) === true`;
 const DEFAULT_ANNOTATION_THEME: DesktopPreviewAnnotationTheme = {
   colorScheme: "light",
   radius: "0.625rem",
@@ -213,27 +216,6 @@ export const fitPictureInPictureContentSize = (
   return [Math.round(width), Math.round(height)];
 };
 
-const recordingFileExtension = (mimeType: string): string => {
-  const subtype = mimeType.split(";", 1)[0]?.trim().toLowerCase().split("/")[1] ?? "";
-  const extension = subtype.replace(/^x-/, "").replace(/[^a-z0-9]/g, "");
-  return extension || "video";
-};
-
-const artifactSiteSlug = (rawUrl: string): string => {
-  try {
-    const url = new URL(rawUrl);
-    const slug = url.hostname
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, MAX_ARTIFACT_SITE_SLUG_LENGTH)
-      .replace(/-+$/g, "");
-    return slug || "site";
-  } catch {
-    return "site";
-  }
-};
-
 export const PreviewAutomationSelectorKind = Schema.Literals([
   "focused-element",
   "selector",
@@ -256,30 +238,6 @@ interface PreviewOperationContext {
   readonly artifactPath?: string;
 }
 
-const normalizeCaptureRect = (value: unknown): PreviewAnnotationRect | null => {
-  if (typeof value !== "object" || value === null) return null;
-  const rect = value as Record<string, unknown>;
-  const x = rect["x"];
-  const y = rect["y"];
-  const width = rect["width"];
-  const height = rect["height"];
-  if (
-    typeof x !== "number" ||
-    !Number.isFinite(x) ||
-    typeof y !== "number" ||
-    !Number.isFinite(y) ||
-    typeof width !== "number" ||
-    !Number.isFinite(width) ||
-    typeof height !== "number" ||
-    !Number.isFinite(height) ||
-    width <= 0 ||
-    height <= 0
-  ) {
-    return null;
-  }
-  return { x, y, width, height };
-};
-
 // capturePage returns a 1x NativeImage containing device pixels, so crop() uses
 // CSS coordinates scaled by the guest's devicePixelRatio (including page zoom).
 const cropAnnotationScreenshot = (
@@ -293,19 +251,7 @@ const cropAnnotationScreenshot = (
   const scale = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
   // Padding or a union of offscreen targets can overlap an empty viewport area.
   // A zero-width/height SVG line can still paint at the top or left edge.
-  if (
-    targetRects.length > 0 &&
-    !targetRects.some(
-      (rect) =>
-        (rect.width > 0 || rect.height > 0) &&
-        rect.x * scale < full.width &&
-        rect.y * scale < full.height &&
-        (rect.width === 0 ? rect.x >= 0 : rect.x + rect.width > 0) &&
-        (rect.height === 0 ? rect.y >= 0 : rect.y + rect.height > 0),
-    )
-  ) {
-    return null;
-  }
+  if (!hasVisibleAnnotationTargets(targetRects, full, scale)) return null;
   if (!cropRect) {
     return {
       dataUrl: image.toDataURL(),
@@ -314,19 +260,9 @@ const cropAnnotationScreenshot = (
       cropRect: { x: 0, y: 0, width: full.width, height: full.height },
     };
   }
-  const x = Math.max(0, Math.floor(cropRect.x * scale));
-  const y = Math.max(0, Math.floor(cropRect.y * scale));
-  const right = Math.min(full.width, Math.ceil((cropRect.x + cropRect.width) * scale));
-  const bottom = Math.min(full.height, Math.ceil((cropRect.y + cropRect.height) * scale));
-  // A target scrolled out of view has no pixels in this capture. Clamping its
-  // origin onto the edge would attach an unrelated strip as a successful crop.
-  if (right <= x || bottom <= y) return null;
-  const cropped = image.crop({
-    x,
-    y,
-    width: right - x,
-    height: bottom - y,
-  });
+  const bounds = computeAnnotationCropBounds(cropRect, full, scale);
+  if (!bounds) return null;
+  const cropped = image.crop(bounds);
   const size = cropped.getSize();
   if (size.width <= 0 || size.height <= 0) return null;
   return { dataUrl: cropped.toDataURL(), width: size.width, height: size.height, cropRect };
@@ -349,36 +285,7 @@ const fingerprintCapturedFrame = (image: Electron.NativeImage, size: Electron.Si
   return `${size.width}x${size.height}:${NodeZlib.crc32(bitmap)}`;
 };
 
-const findZoomStep = (current: number): number => {
-  const index = ZOOM_LEVELS.findIndex(
-    (level) => Math.abs(level - current) < ZOOM_EPSILON || level > current,
-  );
-  if (index < 0) return ZOOM_LEVELS.length - 1;
-  return Math.abs(ZOOM_LEVELS[index]! - current) < ZOOM_EPSILON ? index : index - 1;
-};
-
-const normalizeZoomFactor = (value: number | undefined): number => {
-  if (value === undefined || !Number.isFinite(value)) return DEFAULT_ZOOM_FACTOR;
-  let closest = ZOOM_LEVELS[0]!;
-  for (const level of ZOOM_LEVELS) {
-    if (Math.abs(level - value) < Math.abs(closest - value)) closest = level;
-  }
-  return closest;
-};
-
-const nextZoomLevel = (current: number, direction: "in" | "out"): number => {
-  const step = findZoomStep(current);
-  if (direction === "in") {
-    return ZOOM_LEVELS[Math.min(step + 1, ZOOM_LEVELS.length - 1)] ?? current;
-  }
-  return ZOOM_LEVELS[Math.max(step - 1, 0)] ?? current;
-};
-
 type Listener = (tabId: string, state: PreviewTabState) => Effect.Effect<void>;
-
-type PreviewInputSignal =
-  | { readonly kind: "pointer"; readonly x: number; readonly y: number; readonly button: number }
-  | { readonly kind: "key"; readonly key: string; readonly code: string };
 
 interface ManagedListeners {
   readonly attachmentId: symbol;
@@ -444,13 +351,6 @@ type OpenLinkListener = (event: DesktopPreviewOpenLinkEvent) => Effect.Effect<vo
 
 type FindResultListener = (event: DesktopPreviewFindResultEvent) => Effect.Effect<void>;
 
-const PAGE_FIRST_FORWARDED_COMMANDS: ReadonlySet<PreviewForwardedShortcut["command"]> = new Set([
-  "preview.find",
-  "preview.zoomIn",
-  "preview.zoomOut",
-  "preview.resetZoom",
-]);
-
 const decodePageShortcutKeys = Schema.decodeUnknownOption(
   Schema.Struct({
     key: Schema.String,
@@ -462,21 +362,6 @@ const decodePageShortcutKeys = Schema.decodeUnknownOption(
   }),
 );
 
-// about:blank inherits relaxed guest preferences; external editor schemes must reach the OS handler.
-const POPUP_PROTOCOLS = new Set(["http:", "https:"]);
-
-// Main-process loadURL bypasses Chromium's renderer-side restrictions on local and inline URLs.
-const IN_PLACE_DENIED_PROTOCOLS = new Set([
-  "about:",
-  "chrome:",
-  "data:",
-  "devtools:",
-  "file:",
-  "filesystem:",
-  "javascript:",
-  "view-source:",
-]);
-
 /** Popups bypass will-attach-webview hardening and would inherit the picker's contextIsolation:false. */
 const POPUP_WINDOW_OPTIONS = {
   webPreferences: {
@@ -485,77 +370,6 @@ const POPUP_WINDOW_OPTIONS = {
     sandbox: true,
   },
 } satisfies Electron.BrowserWindowConstructorOptions;
-
-/**
- * OAuth needs a surviving popup opener. `blob:`, app links (behind the session's `openExternal`
- * prompt) and form POSTs stay in place.
- */
-export const previewWindowOpenAction = (details: {
-  readonly url: string;
-  readonly disposition: Electron.HandlerDetails["disposition"];
-  readonly postBody?: Electron.PostBody;
-}): "popup" | "new-tab" | "navigate" | "deny" => {
-  const protocol = URL.parse(details.url)?.protocol;
-  // MSAL redirects on a denied blank popup; navigating the tab would destroy that fallback.
-  if (protocol === undefined || IN_PLACE_DENIED_PROTOCOLS.has(protocol)) return "deny";
-  if (!POPUP_PROTOCOLS.has(protocol)) return "navigate";
-  if (details.disposition === "new-window") return "popup";
-  return !details.postBody &&
-    (details.disposition === "foreground-tab" || details.disposition === "background-tab")
-    ? "new-tab"
-    : "navigate";
-};
-
-const isPreviewRefreshShortcut = (input: Electron.Input, platform: NodeJS.Platform): boolean =>
-  input.type === "keyDown" &&
-  input.key.toLowerCase() === "r" &&
-  (platform === "darwin" ? input.meta && !input.control : input.control && !input.meta) &&
-  !input.shift &&
-  !input.alt;
-
-export const isPreviewEditingShortcut = (
-  input: Electron.Input,
-  platform: NodeJS.Platform,
-): boolean => {
-  const isMac = platform === "darwin";
-  if (isMac ? !input.meta || input.control : !input.control || input.meta) return false;
-
-  const key = input.key.toLowerCase();
-  // Option changes the DOM key for macOS Paste and Match Style (for example, to ◊).
-  if (isMac && input.alt && input.shift && input.code === "KeyV") return true;
-  if (key === "v" && input.shift) return input.alt === isMac;
-  if (input.alt) return false;
-  if (key === "z") return !input.shift || platform !== "win32";
-  if (input.shift) return false;
-  return (
-    key === "a" ||
-    key === "c" ||
-    key === "v" ||
-    key === "x" ||
-    (key === "y" && platform === "win32")
-  );
-};
-
-const isPreviewInputSignal = (value: unknown): value is PreviewInputSignal => {
-  if (typeof value !== "object" || value === null || !("kind" in value)) return false;
-  if (value.kind === "pointer") {
-    return (
-      "x" in value &&
-      typeof value.x === "number" &&
-      "y" in value &&
-      typeof value.y === "number" &&
-      "button" in value &&
-      typeof value.button === "number"
-    );
-  }
-  return (
-    value.kind === "key" &&
-    "key" in value &&
-    typeof value.key === "string" &&
-    "code" in value &&
-    typeof value.code === "string"
-  );
-};
 
 const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function* (
   artifactDirectory: string,
@@ -645,7 +459,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         try: (_signal) => wc.capturePage(),
         catch: (cause) => new PreviewOperationError({ ...errorContext, cause }),
       }).pipe(
-        Effect.timeout(CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS),
+        Effect.timeout(PREVIEW_CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS),
         Effect.catchTags({
           TimeoutError: (cause) =>
             Effect.fail(new PreviewOperationError({ ...errorContext, cause })),
@@ -656,8 +470,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     });
     return yield* capture.pipe(
       Effect.retry({
-        times: CAPTURE_PAGE_RETRY_ATTEMPTS - 1,
-        schedule: Schedule.spaced(CAPTURE_PAGE_RETRY_DELAY_MS),
+        times: PREVIEW_CAPTURE_PAGE_RETRY_ATTEMPTS - 1,
+        schedule: Schedule.spaced(PREVIEW_CAPTURE_PAGE_RETRY_DELAY_MS),
         while: isPreviewOperationError,
       }),
     );
@@ -1182,14 +996,12 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     }
   });
 
-  const computeNavStatus = (wc: Electron.WebContents): PreviewNavStatus => {
-    const url = wc.getURL();
-    const title = wc.getTitle();
-    if (url === "" || url === "about:blank") return { kind: "Idle" };
-    // isLoading() includes late iframes whose completion may never clear the tab's loading bar.
-    if (wc.isLoadingMainFrame()) return { kind: "Loading", url, title };
-    return { kind: "Success", url, title };
-  };
+  const computeNavStatus = (wc: Electron.WebContents): PreviewNavStatus =>
+    computeDesktopNavStatus({
+      url: wc.getURL(),
+      title: wc.getTitle(),
+      isLoadingMainFrame: wc.isLoadingMainFrame(),
+    });
 
   const attachListeners = Effect.fn("PreviewManager.attachListeners")(function* (
     tabId: string,
@@ -1225,13 +1037,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         if (!current || current.webContentsId !== wc.id || webContents.fromId(wc.id) !== wc) {
           return [Option.none<PreviewTabState>(), tabs] as const;
         }
-        // did-stop-loading follows did-fail-load without proving successful navigation.
-        const navStatus =
-          preserveLoadFailure &&
-          current.navStatus.kind === "LoadFailed" &&
-          computedNavStatus.kind === "Success"
-            ? current.navStatus
-            : computedNavStatus;
+        const navStatus = reconcileDesktopNavStatus(
+          preserveLoadFailure,
+          current.navStatus,
+          computedNavStatus,
+        );
         const clearFavicon =
           confirmedNavigation &&
           current.favicon !== undefined &&
@@ -1381,7 +1191,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       validatedUrl: string,
       isMainFrame: boolean,
     ): void => {
-      if (code === -3 || !isMainFrame || wc.isDestroyed()) return;
+      if (code === ERR_ABORTED_CODE || !isMainFrame || wc.isDestroyed()) return;
       const url = validatedUrl || wc.getURL();
       runFork(
         Effect.gen(function* () {
@@ -1598,7 +1408,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       if (forwarded && host) {
         // The page keeps these keys. Only the main-frame preload can report one it
         // left unhandled, so a focused iframe (e.g. Google Docs' input) keeps its own find or zoom.
-        if (PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
+        if (PREVIEW_PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
         event.preventDefault();
         if (!input.isAutoRepeat) {
           if (
@@ -1629,7 +1439,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       const keys = decodePageShortcutKeys(rawKeys);
       if (Option.isNone(keys)) return;
       const forwarded = findForwardedShortcut(keys.value);
-      if (!forwarded || !PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
+      if (!forwarded || !PREVIEW_PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
       host.send(MENU_ACTION_CHANNEL, forwarded.command);
     };
     yield* Scope.addFinalizer(
@@ -1768,7 +1578,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           navStatus: { kind: "Idle" },
           canGoBack: false,
           canGoForward: false,
-          zoomFactor: normalizeZoomFactor(defaults?.zoomFactor),
+          zoomFactor: normalizePreviewZoomFactor(defaults?.zoomFactor),
           pictureInPicture: false,
           colorScheme: defaults?.colorScheme ?? "system",
           ...(defaults?.serverTab === undefined ? {} : { serverTab: defaults.serverTab }),
@@ -1847,7 +1657,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       navStatus: { kind: "Idle" },
       canGoBack: false,
       canGoForward: false,
-      zoomFactor: DEFAULT_ZOOM_FACTOR,
+      zoomFactor: DEFAULT_PREVIEW_ZOOM_FACTOR,
       pictureInPicture: false,
       colorScheme: "system",
       audioMuted: false,
@@ -2093,7 +1903,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       if (event.isMainFrame && !event.isSameDocument) guestLoadFailures.delete(webContentsId);
     });
     wc.on("did-fail-load", (_event, code, description, validatedUrl, isMainFrame) => {
-      if (code === -3 || !isMainFrame) return;
+      if (code === ERR_ABORTED_CODE || !isMainFrame) return;
       guestLoadFailures.set(webContentsId, {
         url: validatedUrl || wc.getURL(),
         code,
@@ -2130,17 +1940,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   ) {
     const control = (yield* SynchronizedRef.get(controlSessionsRef)).get(wc.id);
     if (!control) return;
-    const answered = yield* Effect.promise(() =>
-      control.debugger.sendCommand("Runtime.evaluate", { expression: "0" }).then(
-        () => undefined,
-        () => undefined,
-      ),
-    ).pipe(Effect.timeoutOption(BUSY_PAGE_PROBE_MS));
-    if (Option.isSome(answered)) return;
-    // Not awaited: a renderer blocked on something other than script may never acknowledge it.
-    yield* Effect.sync(() => {
-      void control.debugger.sendCommand("Runtime.terminateExecution").catch(() => undefined);
-    });
+    yield* terminateUnresponsiveScriptEffect(
+      (method, params) => control.debugger.sendCommand(method, params),
+      PREVIEW_BUSY_PAGE_PROBE_MS,
+    );
   });
 
   const navigate = Effect.fn("PreviewManager.navigate")(function* (tabId: string, rawUrl: string) {
@@ -2160,7 +1963,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         },
         canGoBack: current?.canGoBack ?? false,
         canGoForward: current?.canGoForward ?? false,
-        zoomFactor: current?.zoomFactor ?? DEFAULT_ZOOM_FACTOR,
+        zoomFactor: current?.zoomFactor ?? DEFAULT_PREVIEW_ZOOM_FACTOR,
         pictureInPicture: current?.pictureInPicture ?? false,
         colorScheme: current?.colorScheme ?? "system",
         // Keep audibility until Chromium replaces the document; clearing it here can lose the final transition.
@@ -2207,7 +2010,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         (error) =>
           !unloadPrevented &&
           Predicate.hasProperty(error.cause, "errno") &&
-          error.cause.errno === -3,
+          error.cause.errno === ERR_ABORTED_CODE,
         () => Effect.void,
       ),
       Effect.ensuring(Effect.sync(() => wc.off("will-prevent-unload", onPreventUnload))),
@@ -2528,7 +2331,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
     if (!tab) return;
     const next = transform(tab.zoomFactor);
-    if (Math.abs(next - tab.zoomFactor) < ZOOM_EPSILON) return;
+    if (Math.abs(next - tab.zoomFactor) < PREVIEW_ZOOM_EPSILON) return;
     if (tab.webContentsId != null) {
       const wc = webContents.fromId(tab.webContentsId);
       if (wc && !wc.isDestroyed()) {
@@ -2763,49 +2566,6 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       startFrameCapture(tabId, consumer),
       () =>
         Effect.gen(function* () {
-          // A DOM mutation can precede its compositor frame even in a shown
-          // window. Keep the original guest rendering through the next paint;
-          // a hidden guest otherwise returns old pixels or never completes.
-          const probe = Effect.fn("PreviewManager.probeStillImagePaint")(function* (
-            send: (
-              method: string,
-              params?: Record<string, unknown>,
-            ) => Effect.Effect<unknown, PreviewOperationError>,
-          ) {
-            // CDP executes against the current document without Electron's
-            // did-stop-loading gate. Isolate scheduling globals from page code.
-            const tree = (yield* send("Page.getFrameTree")) as
-              | { frameTree?: { frame?: { id?: string } } }
-              | undefined;
-            const frameId = tree?.frameTree?.frame?.id;
-            if (typeof frameId !== "string")
-              return yield* new PreviewOperationError({
-                ...errorContext,
-                cause: new Error("The preview paint frame is unavailable."),
-              });
-            const world = (yield* send("Page.createIsolatedWorld", {
-              frameId,
-              worldName: "t3-preview-still-image",
-            })) as { executionContextId?: number } | undefined;
-            if (typeof world?.executionContextId !== "number")
-              return yield* new PreviewOperationError({
-                ...errorContext,
-                cause: new Error("The preview paint context is unavailable."),
-              });
-            const response = (yield* send("Runtime.evaluate", {
-              // Settle and release scheduled work when only timers keep running.
-              // The outer deadline still bounds a frozen renderer.
-              expression: `new Promise(resolve => { let frame; const timer = setTimeout(() => { cancelAnimationFrame(frame); resolve(false); }, ${CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS}); frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { clearTimeout(timer); resolve(true); }); }); })`,
-              contextId: world.executionContextId,
-              awaitPromise: true,
-              returnByValue: true,
-            })) as { result?: { value?: unknown }; exceptionDetails?: unknown } | undefined;
-            if (response?.exceptionDetails || response?.result?.value !== true)
-              return yield* new PreviewOperationError({
-                ...errorContext,
-                cause: new Error("The preview paint boundary was not confirmed."),
-              });
-          });
           const paintReady = Effect.gen(function* () {
             // Only use an existing owned session; never attach or displace
             // another debugger to obtain a screenshot.
@@ -2815,11 +2575,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
                 ...errorContext,
                 cause: new Error("The preview paint session is unavailable."),
               });
-            return yield* probe((method, params) =>
-              attemptPromise(errorContext, () => control.debugger.sendCommand(method, params)),
+            return yield* probeStillImagePaint(
+              (method, params) =>
+                attemptPromise(errorContext, () => control.debugger.sendCommand(method, params)),
+              (message) =>
+                new PreviewOperationError({ ...errorContext, cause: new Error(message) }),
+              PREVIEW_CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS,
             );
           }).pipe(
-            Effect.timeout(CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS),
+            Effect.timeout(PREVIEW_CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS),
             Effect.catch((error) =>
               Effect.logWarning(
                 "Preview paint readiness was not confirmed; capturing available pixels with mutation freshness unconfirmed.",
@@ -2856,7 +2620,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const wc = yield* requireWebContents(tabId);
     const captureContext = { operation: "frameCapture.capturePage", tabId, webContentsId: wc.id };
     const image = yield* attemptPromise(captureContext, () => wc.capturePage()).pipe(
-      Effect.timeout(CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS),
+      Effect.timeout(PREVIEW_CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS),
       Effect.catchTags({
         TimeoutError: (cause) =>
           Effect.fail(new PreviewOperationError({ ...captureContext, cause })),
@@ -3471,7 +3235,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           try: (_signal) => wc.capturePage(),
           catch: (cause) => new PreviewOperationError({ ...warmupContext, cause }),
         }).pipe(
-          Effect.timeout(CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS),
+          Effect.timeout(PREVIEW_CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS),
           Effect.catchTags({
             TimeoutError: (cause) =>
               Effect.fail(new PreviewOperationError({ ...warmupContext, cause })),
@@ -3498,7 +3262,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
             webContentsId: requestWebContents.id,
           },
           () =>
-            requestWebContents.executeJavaScript(requestRecordingCaptureExpression(tabId), true),
+            requestWebContents.executeJavaScript(
+              requestRecordingCaptureExpression(DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER, tabId),
+              true,
+            ),
         );
         if (captureRequested !== true) {
           return yield* new PreviewRecordingCaptureUnavailableError({
@@ -3757,9 +3524,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     refresh,
     stopLoading,
     registerWebview,
-    resetZoom: (tabId: string) => applyZoom(tabId, () => DEFAULT_ZOOM_FACTOR),
+    resetZoom: (tabId: string) => applyZoom(tabId, () => DEFAULT_PREVIEW_ZOOM_FACTOR),
     setZoomFactor: (tabId: string, zoomFactor: number) =>
-      applyZoom(tabId, () => normalizeZoomFactor(zoomFactor)),
+      applyZoom(tabId, () => normalizePreviewZoomFactor(zoomFactor)),
     revealArtifact,
     saveRecording,
     setAnnotationTheme,
@@ -3785,8 +3552,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     subscribeRecordingInputs: (listener: RecordingInputListener) =>
       subscribe(recordingInputListenersRef, listener),
     subscribeStateChanges: (listener: Listener) => subscribe(listenersRef, listener),
-    zoomIn: (tabId: string) => applyZoom(tabId, (current) => nextZoomLevel(current, "in")),
-    zoomOut: (tabId: string) => applyZoom(tabId, (current) => nextZoomLevel(current, "out")),
+    zoomIn: (tabId: string) => applyZoom(tabId, (current) => nextPreviewZoomLevel(current, "in")),
+    zoomOut: (tabId: string) => applyZoom(tabId, (current) => nextPreviewZoomLevel(current, "out")),
   };
 });
 

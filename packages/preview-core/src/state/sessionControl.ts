@@ -1,6 +1,16 @@
-import { PreviewAutomationControlReason } from "@exodus/contracts/workspace";
+import {
+  PreviewAutomationControlReason,
+  SERVER_BROWSER_AUTOMATION_CLIENT_ID,
+  type PreviewAutomationRequest,
+} from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
+export const PREVIEW_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
+
+/** Read-only operations remain available during human control; evaluate requires control because scripts can mutate the page. */
+export const READ_ONLY_PREVIEW_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> =
+  new Set(["status", "snapshot", "waitFor"]);
 
 export class BrowserControlInterrupted extends Schema.TaggedError<BrowserControlInterrupted>()(
   "BrowserControlInterrupted",
@@ -74,11 +84,12 @@ export class SessionControl {
   }
 
   private assertOpen() {
-    if (this.closed)
+    if (this.closed) {
       throw new BrowserControlInterrupted({
         message: "This browser tab is closed.",
         reason: "closed",
       });
+    }
   }
 
   private changeOwner(owner: string | null) {
@@ -90,8 +101,9 @@ export class SessionControl {
 
   private async action<A>(allowed: () => boolean, run: () => Promise<A>, deadlineMs?: number) {
     this.assertOpen();
-    if (!allowed())
+    if (!allowed()) {
       throw new BrowserControlInterrupted({ message: "You do not control this browser tab." });
+    }
     const epoch = this.epoch;
     return this.enqueue(async () => {
       this.assertOpen();
@@ -111,20 +123,22 @@ export class SessionControl {
   }
 
   agent<A>(agentId: string, run: () => Promise<A>, deadlineMs?: number) {
-    if (!this.agentMayAct(agentId))
+    if (!this.agentMayAct(agentId)) {
       return Promise.reject(
         new BrowserControlInterrupted({
           message: "This tab belongs to another agent.",
           reason: "agentMismatch",
         }),
       );
-    if (this.owner !== null)
+    }
+    if (this.owner !== null) {
       return Promise.reject(
         new BrowserControlInterrupted({
           message: "A human controls this tab.",
           reason: "humanControl",
         }),
       );
+    }
     return this.action(() => this.agentMayAct(agentId) && this.owner === null, run, deadlineMs);
   }
 

@@ -133,6 +133,15 @@
       "allowedTypeCycles": []
     },
     {
+      "id": "preview-core",
+      "root": "packages/preview-core/src",
+      "includeTests": false,
+      "checkRuntime": true,
+      "checkType": true,
+      "allowedRuntimeCycles": [],
+      "allowedTypeCycles": []
+    },
+    {
       "id": "connector-webhook",
       "root": "packages/connectors/webhook/src",
       "includeTests": false,
@@ -508,6 +517,27 @@
       "from": ["packages/observation-core/src/**"],
       "includeTests": false,
       "forbidSpecifiers": ["^effect/sql(?:/|$)", "^node:sqlite$"],
+      "forbidTargetPackages": [
+        "@exodus/server",
+        "@exodus/provider-core",
+        "@exodus/provider-pi",
+        "@exodus/client-runtime",
+        "@exodus/connector-*"
+      ],
+      "forbidTargetPaths": ["apps/**", "packages/connectors/**"],
+      "allowedEdges": []
+    },
+    {
+      "id": "preview-core-pure-boundary",
+      "description": "Preview core shared runtime primitives must not depend on Electron, Playwright, Node builtins, server, providers, clients, connectors, or SQLite",
+      "from": ["packages/preview-core/src/**"],
+      "includeTests": false,
+      "forbidSpecifiers": [
+        "^electron(?:/|$)",
+        "^playwright(?:-core)?(?:/|$)",
+        "^node:",
+        "^effect/sql(?:/|$)"
+      ],
       "forbidTargetPackages": [
         "@exodus/server",
         "@exodus/provider-core",
@@ -1063,7 +1093,7 @@
     "maxLines": {
       "apps/desktop/src/backend/DesktopBackendConfiguration.ts": 915,
       "apps/desktop/src/backend/DesktopBackendManager.ts": 1215,
-      "apps/desktop/src/preview/Manager.ts": 4201,
+      "apps/desktop/src/preview/Manager.ts": 3966,
       "apps/desktop/src/preview/PickPreload.ts": 1890,
       "apps/desktop/src/shell/DesktopShellEnvironment.ts": 835,
       "apps/desktop/src/snapShot/DesktopSnapShot.ts": 1806,
@@ -1129,7 +1159,7 @@
       "apps/server/src/workspace/device/hosts/LocalDeviceHost.ts": 965,
       "apps/server/src/workspace/files/fs/TaskFolders.ts": 1452,
       "apps/server/src/workspace/files/fs/WorkspaceSearchIndex.ts": 1434,
-      "apps/server/src/workspace/preview/browser/ServerBrowserPage.ts": 1383,
+      "apps/server/src/workspace/preview/browser/ServerBrowserPage.ts": 918,
       "apps/server/src/workspace/preview/session/PortScanner.ts": 1196,
       "apps/server/src/workspace/source-control/git/status/VcsStatusBroadcaster.ts": 1185,
       "apps/server/src/workspace/source-control/issue/IssueService.ts": 900,
@@ -1192,7 +1222,7 @@
       "apps/desktop/src/app": 29,
       "apps/desktop/src/electron": 15,
       "apps/desktop/src/ipc/methods": 17,
-      "apps/desktop/src/preview": 23,
+      "apps/desktop/src/preview": 20,
       "apps/desktop/src/snapShot": 27,
       "apps/mobile/src/components": 32,
       "apps/mobile/src/components/ui": 140,
