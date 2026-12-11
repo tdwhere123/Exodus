@@ -37,8 +37,9 @@ Key references before making changes:
   [`.do-it/specs/conversations.md`](.do-it/specs/conversations.md),
   [`.do-it/specs/rich-content.md`](.do-it/specs/rich-content.md)
 - Active plan & coordination: [`.do-it/plans/README.md`](.do-it/plans/README.md)
-- Frontend & design contract: [`.do-it/ui-ux/README.md`](.do-it/ui-ux/README.md),
-  [`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md)
+- Design identity, principles & interface contracts:
+  [`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md); frontend architecture:
+  [`docs/internals/web-ui.md`](docs/internals/web-ui.md)
 - Verification gates & internals: [`docs/handbook/README.md`](docs/handbook/README.md),
   `docs/internals/`
 
@@ -130,7 +131,7 @@ Key references before making changes:
 
 - **5-layer separation & component contracts:** keep unidirectional
   `Shell -> Space -> Container -> View -> Component` flow
-  ([`.do-it/ui-ux/space-architecture.md`](.do-it/ui-ux/space-architecture.md)).
+  ([`docs/internals/web-ui.md`](docs/internals/web-ui.md)).
   Components own standalone testable contracts; pages/routes only compose layout
   and wire inputs.
 - **Single client state authority:** `client-runtime` is the sole domain state
@@ -140,9 +141,10 @@ Key references before making changes:
   content via existing view/capability registrations rather than shotgun edits
   across shell, workspace, composer, or panel hosts.
 - **Unified design system:** follow `--ex-*` semantic tokens
-  ([`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md)) and `apps/web/src/ui/`
-  primitives (never restyle `ui/` primitives with ad-hoc `className`s). Keep
-  design exploration in the dev gallery until approved.
+  (`apps/web/src/ui/tokens.css`) and `apps/web/src/ui/` primitives (never
+  restyle `ui/` primitives with ad-hoc `className`s). Explore freely in the dev
+  gallery lab (`/_gallery/lab`); production changes follow approval and the
+  contracts in [`.do-it/ui-ux/DESIGN.md`](.do-it/ui-ux/DESIGN.md).
 - **Runtime baseline:** React 19 + React Compiler (`no useMemo`, `no
   useCallback`, no hookless `use*`; stabilize only where virtualized/large lists
   require it), Tailwind v4 + Base UI, TanStack Router, `@legendapp/list`,

@@ -1,6 +1,6 @@
 # Exodus 会话、人格、Room、Worker 与 Fork 行为合同
 
-本文件回答“每种对话怎么运作”。产品决定编号 `Dxx` 见 [product.md](product.md)；对象、事务、权限、Automation 与物理资源准入见 [architecture.md](architecture.md)。界面呈现在 F0 设计后写入 [ui-ux](../ui-ux/README.md)，本文件只定义行为与后端合同。
+本文件回答“每种对话怎么运作”。产品决定编号 `Dxx` 见 [product.md](product.md)；对象、事务、权限、Automation 与物理资源准入见 [architecture.md](architecture.md)。界面层不变量与设计原则见 [DESIGN.md](../ui-ux/DESIGN.md)，前端架构见 [web-ui.md](../../docs/internals/web-ui.md)；本文件只定义行为与后端合同。
 
 ## 1. Bot 与创建
 

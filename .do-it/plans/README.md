@@ -3,7 +3,7 @@
 本文件是当前唯一活跃架构重构总计划（含目标架构、双基线与 12 域互斥减码账本、9 项性能基准、全仓依赖/补丁审计、发版前 `NOT_VERIFIED` 与后置边界）；11 张独立任务卡集中在 [tasks.md](tasks.md)，历史验收与逐版本证据在 [acceptance.md](acceptance.md)。
 
 - **推进节奏**：[PR #46](https://github.com/tdwhere123/Exodus/pull/46)（分支 `work/p1-p2-closeout`，版本统一 `0.1.0`）已于 `70bb395b7` 实现 **18/18 CI 全绿**。本轮规划合入 PR #46 后先合并至 `main`，随后 `T00–T10` 按波次开干净的新 PR 分阶段推进与验收。
-- **配套权威规范**：[产品决定 D01–D37](../specs/product.md)、[目标 Agent OS 架构](../specs/architecture.md)、[对话与 Conversational UX](../specs/conversations.md)、[富内容与生成式 UI Runtime](../specs/rich-content.md)、[前端 5 层架构与 View Lifecycle](../ui-ux/space-architecture.md)。
+- **配套权威规范**：[产品决定 D01–D37](../specs/product.md)、[目标 Agent OS 架构](../specs/architecture.md)、[对话与 Conversational UX](../specs/conversations.md)、[富内容与生成式 UI Runtime](../specs/rich-content.md)、[前端 5 层架构与 View Lifecycle](../../docs/internals/web-ui.md)、[设计纲领](../ui-ux/DESIGN.md)。
 
 ---
 

@@ -53,7 +53,8 @@ first successful return.
 State dataset size, build mode, platform, and measured interval. Use repeated
 observations when noise can change the conclusion. Compare equivalent runs; report
 uncertain measurements as uncertain. Apply current budget definitions from
-[DESIGN.md](../../../../.do-it/ui-ux/DESIGN.md), not copied upstream targets.
+[web-ui.md](../../../../docs/internals/web-ui.md#performance-budgets), not copied
+upstream targets.
 
 ## Contract-driven fixtures
 

@@ -1,24 +1,125 @@
 # Web UI
 
+Frontend architecture authority for `apps/web`. Product behavior lives in the
+specs; design identity and principles live in
+[DESIGN.md](../../.do-it/ui-ux/DESIGN.md); concrete values live in code.
+
 ## Owners and references
 
 The current frontend lives in `apps/web/src/{ui,shell,space,gallery,domains}`.
 The old T3 page shell was retired in F1i; do not recreate `components/ui`,
-`ChatView`, `ChatComposer`, or the old global `index.css`.
+`ChatView`, `ChatComposer`, the old global `index.css`, or `apps/web/src/state/`.
 
-| Concern                                                        | Authority                                                                                                        |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Product behavior, identity, permission, no-wake browsing       | [product decisions](../../.do-it/specs/product.md), [conversation contract](../../.do-it/specs/conversations.md) |
-| Space, view lifecycle, resource references, interaction target | [space architecture](../../.do-it/ui-ux/space-architecture.md)                                                   |
-| Approved visual direction, themes, typography, motion          | [DESIGN.md](../../.do-it/ui-ux/DESIGN.md)                                                                        |
-| Primitives, tokens, overlays, reusable motion                  | [ui](../../apps/web/src/ui)                                                                                      |
-| Business projections and commands                              | [client-runtime](../../packages/client-runtime/src)                                                              |
-| Quality gates and baseline history                             | [handbook](../handbook/README.md)                                                                                |
+| Concern                                                  | Authority                                                                                                        |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Product behavior, identity, permission, no-wake browsing | [product decisions](../../.do-it/specs/product.md), [conversation contract](../../.do-it/specs/conversations.md) |
+| Design identity, principles, interface invariants, taste | [DESIGN.md](../../.do-it/ui-ux/DESIGN.md)                                                                        |
+| Semantic tokens, themes, type scale, radii, shadows      | [`ui/tokens.css`](../../apps/web/src/ui/tokens.css)                                                              |
+| Motion durations, easings, springs                       | [`ui/motion/motionTokens.ts`](../../apps/web/src/ui/motion/motionTokens.ts) and the `--ex-duration-*` tokens     |
+| Primitives, overlays, reusable motion                    | [ui](../../apps/web/src/ui)                                                                                      |
+| View manifests and lifecycle                             | [`space/viewRegistry.ts`](../../apps/web/src/space/viewRegistry.ts), `space/KeepAliveViewHost.tsx`               |
+| Business projections and commands                        | [client-runtime](../../packages/client-runtime/src)                                                              |
+| Quality gates and baseline history                       | [handbook](../handbook/README.md)                                                                                |
 
 Use `frontend-engineering` for implementation and cleanup, `frontend-design`
 for design work, and `frontend-review` for frontend-specific review. Generic
 engineering and review methods remain in do-it. These skills reference the
-contracts above instead of copying another design system into their text.
+contracts above instead of copying them.
+
+## Layers and state ownership
+
+Dependencies flow one way: `Shell → Space → Container → View → Component`.
+
+| Layer     | Owns                                                                                    | Never owns                                   |
+| --------- | --------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Shell     | Window chrome, active Space, shell overlays, the right floating-card slot, command host | Business state; hard-coded capability views  |
+| Space     | View composition: layout (resource references only), view instances, active view        | Resources, Bots, conversations, execution    |
+| Container | Mount form: size, visibility, collapse                                                  | View-internal state                          |
+| View      | Local interaction state for one resource                                                | Business state (reads `client-runtime` only) |
+| Component | Its own presentation and in-component motion                                            | Routing, global state                        |
+
+- `space/` (including `exodusViewManifests.ts` and `SpaceWorkspace.tsx`) never
+  imports `shell/`. Each capability domain separates presentation, domain
+  interaction logic, and third-party adapters; `ui/` holds only design-system
+  primitives and tokens.
+- Views never import each other's internals. Cross-view collaboration uses
+  only `ResourceRef`, `client-runtime` commands and projections, and the
+  Shell's "open resource" request. Only Shell and Space know the layout.
+- The backend knows nothing about layout, theme, or mount position.
+
+| State               | Single owner                              | Lifetime                                                       | Never                                        |
+| ------------------- | ----------------------------------------- | -------------------------------------------------------------- | -------------------------------------------- |
+| Business projection | `packages/client-runtime`                 | Server-driven; subscribed by mounted/visible views             | Copied into components, Context, URL, stores |
+| Space layout        | `space/spaceStore` + server light storage | `ResourceRef` and geometry only, versioned                     | Message bodies, diffs, execution state       |
+| Interaction draft   | Interaction target, keyed by conversation | Persists across view mount/unmount, crash recovery included    | Coupled to a component's mount lifetime      |
+| Local interaction   | The view or component                     | Filters, disclosure, cursor, selection; bounded snapshots      | Posing as a committed backend outcome        |
+| Visual presentation | Rendering layer (transient)               | Optimistic "sending", stream smoothing, reveal, motion, follow | Blocking commands or rewriting receipts      |
+
+Domains live under `apps/web/src/domains/` (`relations`, `conversation`,
+`interaction`, `work`, `files`, `editing`, `git`, `environment`, `settings`).
+Each exposes only its manifests, public components, and types. Split by real
+subdomain; never create `utils`, `helpers`, or `common`.
+
+## Views, resources, and layout
+
+- `ViewManifest` in `space/viewRegistry.ts` is static and light; the
+  implementation loads lazily through `load`. `identityKey` prevents opening the
+  same resource twice; `keepAlive` serves terminals and long timelines. The only
+  registration point is the Space registry; a new view touches its own domain
+  plus one registration.
+- A disabled component loads no code and creates no subscriptions (D33). A
+  resource without an available view renders `GenericResourceCard`.
+- `ResourceRef` kinds are defined in
+  `packages/contracts/src/protocol/resource-ref`. `threadId` is never a resource
+  key or a credential; layouts never store payloads. Opening a resource changes
+  only the layout, never the interaction target or its working directory.
+- **SpaceLayout v3:** the activity area always follows the interaction target
+  (a Space never stores a conversation, D30); the resource area is a bounded
+  recursive split tree; floating panes and the composer mode are part of the
+  layout; the activity area keeps at least `420px`. Saved layouts persist on
+  change; temporary layers (Worker, Fork, focus mode) push and pop without
+  touching the saved layout. Docked and floating panes share one window-level
+  `KeepAliveViewHost` portal so terminals, previews, and editors move without
+  remounting.
+
+## View lifecycle
+
+| State                   | Code         | React tree and DOM                                               | Client subscriptions         | Server work |
+| ----------------------- | ------------ | ---------------------------------------------------------------- | ---------------------------- | ----------- |
+| `disabled`              | Not loaded   | `GenericResourceCard` only                                       | None                         | Unaffected  |
+| `visible`               | Loaded       | Mounted and interactive                                          | Full                         | Independent |
+| `hidden-warm`           | Loaded       | Bounded by LRU limits and idle TTL; parked without layout; inert | Non-essential UI work paused | Independent |
+| `unmounted-snapshotted` | Module cache | Unmounted; bounded snapshot of scroll position and filters       | Released                     | Independent |
+| `background-alive`      | View closed  | None                                                             | Shell Presence deltas only   | Continues   |
+
+A parked view never steals focus, advances a read cursor, or runs visual work.
+Closing a view never stops background observation or work. Module-level
+history caches carry explicit LRU bounds.
+
+## Interaction target and takeover
+
+- Every interaction surface binds `InteractionTarget { conversationId }` and
+  shows the target identity, execution host, and project. Only an explicit user
+  action changes the target. The docked composer, in-window floating composer,
+  and global quick composer share one draft and send-recovery authority.
+- Send state follows the native receipt; before it, only "sending" is shown.
+- Selection actions in files, editors, and messages write a real excerpt into
+  the current target's draft (D30).
+- AI takeover (D35): files use a server per-file writer lease with exact writer
+  identity, `ActiveWriterVeil`, and "interrupt and take over"; saves use atomic
+  compare-and-set with a three-way conflict choice. Preview and device sessions
+  use single-controller/multi-observer control. Terminals show managed command
+  state and allow interrupting into an interactive shell; no fake PTY locks.
+
+## Presence and attention
+
+Presence dimensions and their priority are computed by selectors in
+`client-runtime`; views only render them. Priority for the primary cue:
+lifecycle problem (not ready, archived) > waiting on the user > failure >
+unread formal messages > background-only work > new results. Hover reveals all
+dimensions, each linking to its source. "Pending" collects only items whose
+backend state waits on the user; handling an item anywhere resolves it
+everywhere. Activity is never counted and is silent by default.
 
 ## Primitives and composition
 
@@ -35,24 +136,60 @@ Components cover states that can actually occur for their contract. Pages
 compose real capability views with explicit inputs and actions.
 
 Separate presentation, ephemeral interaction state, business projections, and
-commands. `client-runtime` remains the single client business authority. Use
-the existing `createEnvironmentRpcCommand` entry and RPC adapters. A local
-draft, open menu, or layout preference is not a second business store.
+commands. Use the existing `createEnvironmentRpcCommand` entry and RPC adapters.
+A local draft, open menu, or layout preference is not a second business store.
 
 ## Styles, overlays, and motion
 
-`ui/tokens.css` owns the `--ex-*` semantic tokens and approved themes. Keep
-static styling with its owning component; runtime-computed geometry may use
-inline values. Keep CSS for generated content, shared motion, theme variables,
-and platform integration near their owner. Do not revive retired global CSS.
+- `ui/tokens.css` owns the `--ex-*` semantic tokens and the four themes
+  (`ember` default, `grove`, `ocean`, `dark`) under `[data-exodus-shell]`. Lint
+  rejects raw color literals outside it. Keep static styling with its owning
+  component; runtime geometry may use inline values. The settings text-scale
+  option scales the whole type-token set.
+- Menus, dialogs, tooltips, and popovers use the Base UI wrappers in
+  `ui/overlays`, including Portal, focus, dismissal, and keyboard behavior. Never
+  hand-position an absolute menu inside a clipping container.
+- Motion ownership: a component animates itself (press, disclosure); the
+  composing parent animates between its children (card into view); the
+  container animates spatial changes (panels, Spaces, temporary layers). All
+  share the motion tokens, run under `<MotionConfig reducedMotion="user">`, and
+  honor the in-app `data-ex-reduced-motion` flag.
+- Mechanism order: CSS transitions and Base UI data-attribute states first;
+  `motion/react` springs and `layoutId` for interruptible or gesture-driven
+  continuity; native View Transitions for structural swaps where one owner can
+  run them. Do not combine two transition owners on one element. Treat
+  [Chromium-only or experimental techniques](../../.agents/skills/frontend-design/references/techniques.md)
+  as progressive enhancements with a plain fallback.
+- Motion stays interruptible, never decides whether a domain command commits,
+  and never takes precedence over readability, focus, caret, or input response.
+  Streaming, virtualized scrolling, and drag must not drop frames.
 
-Use Base UI wrappers in `ui/overlays` for menus, dialogs, tooltips, and popovers,
-including their Portal, focus, dismissal, and keyboard behavior. Test nested
-panels and overflow clipping. A screenshot does not verify focus return.
+## Fonts, icons, and assets
 
-Use `ui/motion` and existing motion tokens. Motion must remain interruptible,
-respect reduced motion, and never determine whether a domain command commits.
-Readability, focus, caret, and input response take precedence over animation.
+- Fonts are bundled offline: `Inter Variable` for Latin, a subset of
+  `Noto Sans SC` split into frequency slices for Chinese, `JetBrains Mono
+  Variable` for code, and `LXGW WenKai Lite` loaded lazily only for quotes and
+  long-form reading. Only the Latin and first Chinese slices are preloaded.
+  Never place `system-ui` ahead of Inter; never force
+  `-webkit-font-smoothing` on Windows. Weights are 400/500/600.
+- Icons come from `@phosphor-icons/react` through `ui/icons.tsx`: `regular` for
+  navigation and actions, `fill` for selected and primary send/stop, `light` for
+  secondary metadata, `duotone` sparingly for Space identity. File-type icons use
+  the workspace entry icons; model and Worker marks use `ui/brand/ProviderMark`.
+- Neighbor avatars are transparent WebP compiled from the watercolor sources
+  with an inset silhouette mask; `avatarCatalog.ts` records each optical center.
+  `test/ui/assetBudget.test.ts` guards font and avatar budgets.
+
+## Dependency baseline
+
+Keep: `@base-ui/react`, Tailwind v4, `@pierre/{diffs,trees}`,
+`@legendapp/list`, `@tiptap/*`, `@codemirror/view` (minimal language packages),
+Effect atoms, `gt-react` (zh/en), `motion`,
+`@phosphor-icons/react`, `react-resizable-panels`. Do not introduce
+`monaco-editor`, `dockview-react`, `radix-ui`, `jotai`, `gsap`, Module
+Federation, `xterm`, or a second animation, markdown, or state engine. A new
+dependency for design expression needs demonstrated user benefit, a fallback,
+and measured cost.
 
 ## React Compiler and long-lived views
 
@@ -68,11 +205,43 @@ identity. [`useStableCallback`](../../apps/web/src/ui/hooks/useStableCallback.ts
 is an existing boundary tool, not a reason to wrap every handler. Evaluate
 closure retention with a profile before attributing a memory leak to it.
 
-Space keep-alive and incremental projection infrastructure already exist.
 Measure subscription fan-out, hidden work, streaming text, long-history
 virtualization, scroll anchoring, and composition input before optimizing.
-Disabled views must load no view code or subscriptions (D33); a hidden retained
-view has a different lifecycle. Closing a view must not stop background work.
+
+## Structure guards
+
+`scripts/ci/repository-structure-policy.json` and `oxlint-plugin-exodus`
+enforce: no imports of retired ADE shells or primitives from the new frontend;
+domains talk only through public manifests, components, and types; no import
+cycles; `ui/**` sibling budgets; no new files in retired directories; no raw
+color literals outside `ui/tokens.css`; translated copy; no manual memoization.
+
+Anti-patterns: keying panel state by thread or reading the routed thread in a
+view; a giant `switch` over panel content; the shell hard-coding a capability;
+closing a view to stop work, or mounting every tab forever; mounting all slots
+and returning `null`; registries built on Jotai, Module Federation, or heavy DI;
+payloads in layouts; turning a conversation's presentations (timeline, floating
+composer) into different conversations; shotgun edits across views and shell
+for one capability; SDKs or marketplaces for components that do not exist yet.
+
+## Performance budgets
+
+| Budget                                             | Target                                        | Guard or reproduction                                            |
+| -------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
+| First-screen fonts (Inter + first Chinese slice)   | ≤ 240 KB WOFF2                                | `test/ui/assetBudget.test.ts`                                    |
+| All neighbor avatars (24 transparent WebP)         | ≤ 500 KB                                      | `test/ui/assetBudget.test.ts`                                    |
+| First-screen JS/CSS                                | No disabled-view chunks                       | Production build manifest                                        |
+| Cold start to shell visible and composer typeable  | Light, zero external network requests         | Isolated `exodus serve` production build, fresh browser contexts |
+| Fast typing and Chinese IME during telemetry ticks | No long tasks; no shell or composer re-render | `test/performance/architectureBaseline.browser.test.tsx`         |
+| Long virtualized timeline and segment fan-out      | 60 fps, no long tasks, cold segments idle     | `test/performance/hotspotRegressions.browser.test.tsx`           |
+| Streaming while toggling overlays and panels       | No composer/top-bar re-render, no long tasks  | Same browser fixtures; real model stream is `NOT_VERIFIED`       |
+| KeepAlive view switching                           | No model requests, no long tasks              | Same browser fixtures                                            |
+| Theme contrast (all four themes)                   | Body ≥ 10:1, secondary ≥ 4.5:1                | Token audit across canvas, rail, surface, subtle surface         |
+
+Run the browser fixtures with
+`VITE_PERF_BASELINE_LOG=1 vp test run --project browser <files> --maxWorkers 1`.
+Measurements are dated evidence for the commit they ran on; they do not
+certify the current checkout.
 
 ## Verification
 
@@ -81,13 +250,13 @@ uses the Playwright provider with Chromium; this does not make it an
 `@playwright/test` suite. Inspect the installed runner's APIs before adding
 screenshot assertions. Do not introduce another test stack for a design task.
 
-Use `/_gallery` for isolated components and approved page fixtures, then verify
-the affected integrated flow against isolated development state. Select
-themes, widths, locales, and states according to impact; shared tokens or
-primitives need broader coverage than a local wording change. Persist fixtures
-and reproducible checks, not generated screenshots in source control.
+Use `/_gallery` for isolated components, `/_gallery/specimen` for approved
+full-page fixtures, and `/_gallery/lab` for design experiments; then verify the
+affected integrated flow against isolated development state. Select themes,
+widths, locales, and states according to impact; shared tokens or primitives
+need broader coverage than a local wording change. Persist fixtures and
+reproducible checks, not generated screenshots in source control.
 
 Record the commit, fixture, environment, commands, and observed behavior. Keep
-static, visual, interaction, performance, and backend evidence separate. The
-historical measurements in `DESIGN.md` are dated evidence; they do not certify
-the current checkout. Missing browser/device access remains `NOT_VERIFIED`.
+static, visual, interaction, performance, and backend evidence separate.
+Missing browser or device access remains `NOT_VERIFIED`.
