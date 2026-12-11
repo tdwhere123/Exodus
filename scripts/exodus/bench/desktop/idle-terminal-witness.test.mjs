@@ -172,7 +172,9 @@ test("close RPC observation fences selected app page, same owner and exact synth
   const sibling = make("ws://127.0.0.1:14890/ws");
   const foreign = make("ws://127.0.0.1:14891/ws");
   const path = make("ws://127.0.0.1:14890/other");
-  const context = Object.assign(new NodeEvents.EventEmitter(), { pages: () => [page, decoy, wrongRenderer] });
+  const context = Object.assign(new NodeEvents.EventEmitter(), {
+    pages: () => [page, decoy, wrongRenderer],
+  });
   const watch = observeTerminalCloseSockets(context);
   const target = { threadId: "secret-thread", terminalId: "secret-terminal" };
   const wire = (ws, event, frame) => ws.emit(event, { payload: JSON.stringify(frame) });
