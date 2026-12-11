@@ -11,6 +11,7 @@ const FIXTURE_DB = NodePath.join(
 );
 export const HOME_BOT_NAME = "Release home";
 export const BOT_NAME = "Release launch check";
+export const FRESH_BOT_NAME = "Packaged first send";
 
 // Only the temporary copy receives contacts/bindings. The fixture already has the two distinct
 // native thread histories; leave them untouched so navigation is tested against persisted data.
@@ -51,10 +52,17 @@ export function seedBotHistory({
       const botId = `bot-${thread}`;
       const mainId = `main-${thread}`;
       const bindingId = `binding-${thread}`;
-      bot.run(botId, name, isMain, model?.instanceId ?? null, model?.slug ?? null, at, at);
+      bot.run(botId, name, isMain, null, null, at, at);
       main.run(mainId, botId, at, at);
       binding.run(bindingId, mainId, botId, exodusHome, thread, at, at);
       current.run(bindingId, mainId, botId, at);
+    }
+    if (model !== null) {
+      // The seeded history threads belong to a project, not to a projectless Main.
+      // A new Main has no binding: the real send allocates its own scratch workspace and thread.
+      const botId = "bot-packaged-first-send";
+      bot.run(botId, FRESH_BOT_NAME, 0, model.instanceId, model.slug, at, at);
+      main.run("main-packaged-first-send", botId, at, at);
     }
     db.exec("COMMIT");
   } finally {

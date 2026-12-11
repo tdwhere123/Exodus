@@ -13,6 +13,7 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { runMigrateDevDb } from "./migrate-dev-db.ts";
 import {
   blobRelativePath,
+  personaFileContext,
   personaRootFromStateDir,
   preparePersonaBody,
   sha256Hex,
@@ -176,7 +177,7 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
     );
   const earlier = yield* prepareBody("Earlier custom habits.");
   const current = yield* prepareBody("\uFEFFCustom habits — keep this revision.");
-  const root = personaRootFromStateDir(path, stateDir);
+  const files = yield* personaFileContext(path, stateDir);
   yield* withDatabase(
     databasePath,
     Effect.gen(function* () {
@@ -189,7 +190,7 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
       const initial = yield* prepareBody("Initial release-fixture habits.");
       yield* writePersonaBlob({
         ...initial.body,
-        files: { root, path },
+        files,
         relativePath: initial.relativePath,
         documentKind,
       });
@@ -216,7 +217,7 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
         }),
       );
       for (const [index, { body, relativePath }] of [earlier, current].entries()) {
-        yield* writePersonaBlob({ ...body, files: { root, path }, relativePath, documentKind });
+        yield* writePersonaBlob({ ...body, files, relativePath, documentKind });
         assert.isTrue(
           yield* insertVersion({
             ...body,
@@ -242,7 +243,7 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
       );
     }),
   );
-  return { databasePath, root, ...current, earlier };
+  return { databasePath, root: files.root, ...current, earlier };
 });
 
 const migrationTestLayer = Layer.effect(

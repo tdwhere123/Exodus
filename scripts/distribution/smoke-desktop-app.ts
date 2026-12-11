@@ -12,7 +12,12 @@ import * as NodeUtil from "node:util";
 import { _electron, type ElectronApplication } from "playwright-core";
 import type { startLocalModelEndpoint } from "../../apps/server/test/testkit/model/localModelEndpoint.ts";
 
-import { BOT_NAME, HOME_BOT_NAME, seedBotHistory } from "./desktop-smoke/seedBotHistory.ts";
+import {
+  BOT_NAME,
+  FRESH_BOT_NAME,
+  HOME_BOT_NAME,
+  seedBotHistory,
+} from "./desktop-smoke/seedBotHistory.ts";
 
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
@@ -55,6 +60,7 @@ const interruptedPersona = NodePath.join(
 let step = "preparing the seeded Bot conversations";
 let app: ElectronApplication | undefined;
 let endpoint: Awaited<ReturnType<typeof startLocalModelEndpoint>> | undefined;
+const modelRequest = Promise.withResolvers<boolean>();
 try {
   seedBotHistory({
     databasePath,
@@ -64,7 +70,13 @@ try {
   if (checkBundledConversation) {
     step = "configuring a loopback-only model in the disposable profile";
     const model = await import("../../apps/server/test/testkit/model/localModelEndpoint.ts");
-    endpoint = await model.startLocalModelEndpoint({ chunks: [{ text: SMOKE_REPLY }] });
+    endpoint = await model.startLocalModelEndpoint({
+      chunks: [{ text: SMOKE_REPLY }],
+      beforeReply: () => {
+        modelRequest.resolve(true);
+        return Promise.resolve();
+      },
+    });
     NodeFS.mkdirSync(NodePath.dirname(interruptedPersona), { recursive: true, mode: 0o700 });
     NodeFS.writeFileSync(interruptedPersona, "interrupted synthetic Persona publication", {
       mode: 0o600,
@@ -141,10 +153,24 @@ try {
       NodeAssert.ok(endpoint, "The isolated model fixture must be running.");
       step = "checking packaged startup recovered the interrupted Persona publication";
       NodeAssert.equal(NodeFS.existsSync(interruptedPersona), false);
-      step = "sending the first message through the packaged Host and bundled Pi";
-      const input = page.locator('[data-slot="composer-input"]');
-      await input.fill(SMOKE_PROMPT, { timeout: STEP_TIMEOUT_MS });
-      await input.press("Enter", { timeout: STEP_TIMEOUT_MS });
+      step = "opening the new Bot with no existing conversation binding";
+      await contacts
+        .getByRole("button", { name: new RegExp(FRESH_BOT_NAME) })
+        .click({ timeout: STEP_TIMEOUT_MS });
+      step = "entering and clicking Send for the first message";
+      await page
+        .locator('[data-slot="composer-input"]')
+        .fill(SMOKE_PROMPT, { timeout: STEP_TIMEOUT_MS });
+      await page.locator('[data-slot="composer-send-button"]').click({ timeout: STEP_TIMEOUT_MS });
+      step = "waiting for the first user message to appear in the timeline";
+      await messages.getByText(SMOKE_PROMPT, { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+      step = "waiting for bundled Pi to reach the loopback model";
+      const reachedModel = await Promise.race([
+        modelRequest.promise,
+        NodeTimersPromises.setTimeout(STEP_TIMEOUT_MS, false, { ref: false }),
+      ]);
+      NodeAssert.equal(reachedModel, true, "No valid loopback model request was received.");
+      step = "waiting for the first loopback reply to render in the timeline";
       await messages.getByText(SMOKE_REPLY, { exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
       NodeAssert.equal(endpoint.requestCount, 1);
       NodeAssert.ok(endpoint.requests[0]?.rawBody.includes(SMOKE_PROMPT));
@@ -153,6 +179,31 @@ try {
       );
     }
   } catch (error) {
+    if (checkBundledConversation) {
+      const sendStates = await page
+        .locator('[data-slot="composer-send-status"]')
+        .evaluateAll((markers) =>
+          markers
+            .map((marker) => marker.getAttribute("data-status"))
+            .filter(
+              (state) =>
+                state === "sending" ||
+                state === "queued" ||
+                state === "unknown" ||
+                state === "error",
+            ),
+        )
+        .catch(() => []);
+      console.error(
+        "Native smoke stage evidence:",
+        JSON.stringify({
+          sendStates,
+          loopbackRequests: endpoint?.requestCount ?? 0,
+          receivedPrompt:
+            endpoint?.requests.some((request) => request.rawBody.includes(SMOKE_PROMPT)) ?? false,
+        }),
+      );
+    }
     NodeFS.mkdirSync(artifactsDir, { recursive: true });
     await page
       .screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 })
