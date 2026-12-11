@@ -41,7 +41,10 @@ import {
   selectCliRuntimeExternalDependencies,
 } from "../lib/cli-external-packages.ts";
 import { loadRepoEnv } from "../lib/public-config.ts";
-import { selectDesktopRuntimeExternalDependencies } from "../lib/desktop-external-packages.ts";
+import {
+  resolveDesktopNativeAsarConfig,
+  selectDesktopRuntimeExternalDependencies,
+} from "../lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "../lib/resolve-catalog.ts";
 import { resolveTaggedSourceVersion } from "../lib/tagged-source-version.ts";
 
@@ -977,9 +980,6 @@ export function resolveMacFileExclusions(arch?: typeof BuildArch.Type) {
 }
 // Large ASAR sidecars avoid NSIS extracting thousands of loose files during installs and updates.
 export const WINDOWS_SERVER_ASAR_RESOURCE = "server.asar";
-// Native modules and executables need real paths, so place them in ASAR's .unpacked sibling.
-export const WINDOWS_NATIVE_ASAR_UNPACK_GLOB =
-  "{**/*.node,**/*.dll,**/*.exe,**/*.so,**/*.so.*,**/*.dylib}";
 export const WINDOWS_SERVER_ASAR_UNPACK_GLOBS = [
   "**/*.dll",
   "**/*.exe",
@@ -2654,15 +2654,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     directories: {
       buildResources: "apps/desktop/resources",
     },
-    // Disable smart unpack so native packages' JS/metadata stay archived and avoid slowing NSIS with loose files.
-    ...(platform === "win"
-      ? { asar: { smartUnpack: false }, asarUnpack: [WINDOWS_NATIVE_ASAR_UNPACK_GLOB] }
-      : {
-          asarUnpack: [
-            "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
-            ...(platform === "mac" ? ["**/node_modules/@koromix/koffi-darwin-*/**/*.node"] : []),
-          ],
-        }),
+    ...resolveDesktopNativeAsarConfig(platform),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),

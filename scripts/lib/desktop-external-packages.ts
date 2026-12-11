@@ -20,3 +20,20 @@ export function selectDesktopRuntimeExternalDependencies(
     Object.entries(dependencies).filter(([name]) => isDesktopRuntimeExternalDependency(name)),
   );
 }
+
+export function resolveDesktopNativeAsarConfig(platform: "mac" | "linux" | "win") {
+  if (platform === "win") {
+    // Keep native binaries loadable without slowing NSIS by unpacking their JS and metadata.
+    return {
+      asar: { smartUnpack: false },
+      asarUnpack: ["{**/*.node,**/*.dll,**/*.exe,**/*.so,**/*.so.*,**/*.dylib}"],
+    };
+  }
+
+  return {
+    asarUnpack: [
+      "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
+      ...(platform === "mac" ? ["**/node_modules/@koromix/koffi-darwin-*/**/*.node"] : []),
+    ],
+  };
+}
