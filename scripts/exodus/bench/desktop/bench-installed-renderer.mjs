@@ -105,9 +105,11 @@ export async function verifyInstalledBenchmarkRenderer({ app, page, executable }
   // Linux zygote may flatten the process title. Electron's exact PID/Tab is the role witness.
   NodeAssert.ok(argv.length > 0);
   const tokens = argv.length === 1 && /\s/.test(argv[0]) ? argv[0].split(/\s+/) : argv;
-  NodeAssert.ok(!disabledSandbox.some((key) =>
-    tokens.some((arg) => arg === `--${key}` || arg.startsWith(`--${key}=`)),
-  ));
+  NodeAssert.ok(
+    !disabledSandbox.some((key) =>
+      tokens.some((arg) => arg === `--${key}` || arg.startsWith(`--${key}=`)),
+    ),
+  );
   const status = await NodeFSP.readFile(`/proc/${pid}/status`, "utf8");
   NodeAssert.match(status, /^NoNewPrivs:[ \t]*1$/m);
   NodeAssert.match(status, /^Seccomp:[ \t]*2$/m);

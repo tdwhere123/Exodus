@@ -1,5 +1,8 @@
 import { machine } from "./bench-startup-options.mjs";
-import { verifyInstalledBenchmarkRenderer, waitForInstalledBenchmarkWindow } from "./bench-installed-renderer.mjs";
+import {
+  verifyInstalledBenchmarkRenderer,
+  waitForInstalledBenchmarkWindow,
+} from "./bench-installed-renderer.mjs";
 import * as NodeAssert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import * as NodeFSP from "node:fs/promises";
@@ -233,7 +236,10 @@ test("native benchmark does not accept a splash alone as readiness", async () =>
   const splash = appWindow("data:text/html,Connecting");
   const stale = appWindow("exodus://app/old", true);
   await assert.rejects(
-    waitForInstalledBenchmarkWindow(appWindows(() => [splash, stale]), 20),
+    waitForInstalledBenchmarkWindow(
+      appWindows(() => [splash, stale]),
+      20,
+    ),
     /window deadline exceeded/,
   );
 });
@@ -242,11 +248,17 @@ test("native benchmark refuses ambiguous windows and an exited owner", async () 
   const first = appWindow("exodus://app/");
   const extra = appWindow("exodus://app/other");
   await assert.rejects(
-    waitForInstalledBenchmarkWindow(appWindows(() => [first, extra]), 200),
+    waitForInstalledBenchmarkWindow(
+      appWindows(() => [first, extra]),
+      200,
+    ),
     /Expected one installed application window/,
   );
   await assert.rejects(
-    waitForInstalledBenchmarkWindow(appWindows(() => [first], 1), 200),
+    waitForInstalledBenchmarkWindow(
+      appWindows(() => [first], 1),
+      200,
+    ),
     /Electron exited/,
   );
 });
