@@ -21,6 +21,12 @@ import {
   exerciseDeniedApproval,
 } from "./approval-journey.mjs";
 import { exerciseProjectFiles } from "./files-journey.mjs";
+import {
+  addReconnectSocketWitness,
+  exerciseMainReconnect,
+  reconnectSnapshot,
+  startReconnectModelFixture,
+} from "./main-reconnect-journey.mjs";
 import { exerciseMainStop, mainStopModelReplies, readMainStopState } from "./main-stop-journey.mjs";
 import { exerciseRich, richModelReplies } from "./rich-journey.mjs";
 import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
@@ -31,14 +37,17 @@ NodeAssert.ok(
   checkout && [undefined, "--fixture-only", "--preflight-only", "--browser"].includes(mode),
 );
 NodeAssert.ok(
-  ["main", "main-stop", "room", "approval", "rich", "files", "worker"].includes(journey),
+  ["main", "main-reconnect", "main-stop", "room", "approval", "rich", "files", "worker"].includes(
+    journey,
+  ),
 );
 const mainStopMode = journey === "main-stop";
+const reconnectMode = journey === "main-reconnect";
 const filesMode = journey === "files";
 const richMode = journey === "rich";
 const workerMode = journey === "worker";
-const freshSchema = richMode || workerMode;
-if (workerMode || mainStopMode) NodeAssert.equal(mode, "--browser");
+const freshSchema = richMode || workerMode || reconnectMode;
+if (workerMode || mainStopMode || reconnectMode) NodeAssert.equal(mode, "--browser");
 if (richMode) NodeAssert.ok(mode === "--browser" && (arm === "baseline" || arm === "candidate"));
 const roomMode = journey === "room" || journey === "approval";
 const approvalMode = journey === "approval";
@@ -67,9 +76,13 @@ const prompt = approvalMode
   : workerMode
     ? `Ask a local Worker to calculate six times seven and then report the result. Test ${NodeCrypto.randomUUID()}.`
     : `Confirm receipt of test id ${NodeCrypto.randomUUID()}.`;
+const reconnectPrefix = `Receipt ${NodeCrypto.randomUUID()}.`;
+const reconnectSuffix = " The same response finished.";
 const reply = approvalMode
   ? "The test write was denied. No file was written."
-  : `Receipt ${NodeCrypto.randomUUID()}.`;
+  : reconnectMode
+    ? reconnectPrefix + reconnectSuffix
+    : reconnectPrefix;
 const timeLimit = 45_000;
 let stage = "fixture";
 let failureClass = "prerequisite";
@@ -397,6 +410,7 @@ async function openPairedWindow(link) {
   const page = await context.newPage();
   observedPage = page;
   if (!roomMode && !filesMode) observeMainRpc(page, link.origin);
+  if (reconnectMode) await addReconnectSocketWitness(page, link.origin);
   page.setDefaultTimeout(timeLimit);
   page.setDefaultNavigationTimeout(timeLimit);
   await page.goto(link.href, { waitUntil: "domcontentloaded" });
@@ -607,6 +621,13 @@ try {
       endpoint = await fixture.startLocalModelEndpoint(
         ...mainStopModelReplies({ reply, lateReply, modelReached, releaseStoppedReply }),
       );
+    } else if (reconnectMode) {
+      endpoint = await startReconnectModelFixture({
+        model: model.id,
+        prompt,
+        prefix: reconnectPrefix,
+        suffix: reconnectSuffix,
+      });
     } else if (workerMode) {
       endpoint = await startWorkerModelFixture(fixture.startLocalModelEndpoint, prompt);
     } else if (richTitle !== null) {
@@ -634,7 +655,37 @@ try {
     failureClass = "product";
     stage = freshSchema ? "empty-profile-migrations" : "initial-host-bootstrap";
     const initialLink = await startHost();
-    if (workerMode) {
+    if (reconnectMode) {
+      await stopHost();
+      stage = "main-reconnect-seed-unbound-bot";
+      seededProfile(false);
+      stage = "main-reconnect-pairing";
+      const link = await startHost();
+      const originalHost = host;
+      await exerciseMainReconnect({
+        app: await openBot(link),
+        assertSameHost() {
+          NodeAssert.ok(originalHost?.pid);
+          NodeAssert.equal(host, originalHost);
+          NodeAssert.equal(originalHost.exitCode, null);
+          NodeAssert.equal(originalHost.signalCode, null);
+        },
+        prompt,
+        prefix: reconnectPrefix,
+        reply,
+        endpoint,
+        readState: () => reconnectSnapshot(databasePath, bot.conversation, bot.id),
+        selectJourneyBot,
+        markStage: (next) => {
+          stage = next;
+        },
+        timeLimit,
+        withTimeout,
+      });
+      console.log(
+        "PASS: one Main reply crossed a witnessed browser RPC reconnect without replay and survived reload.",
+      );
+    } else if (workerMode) {
       await stopHost();
       seededProfile(false);
       stage = "worker-main-bootstrap";
