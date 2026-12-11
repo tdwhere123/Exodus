@@ -1,32 +1,32 @@
 // Same verification on each revision. Fixtures stay in a disposable profile; messages enter
 // through the built browser UI, not a database insert, request mock, or retired CLI send.
-import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { once } from "node:events";
-import fs from "node:fs";
-import { createRequire } from "node:module";
-import net from "node:net";
-import os from "node:os";
-import path from "node:path";
-import { createInterface } from "node:readline";
-import { DatabaseSync } from "node:sqlite";
-import { setTimeout as sleep } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import * as NodeSqlite from "node:sqlite";
+import * as NodeTimersPromises from "node:timers/promises";
+import * as NodeURL from "node:url";
 
 const [, , checkout, mode] = process.argv;
-assert.ok(checkout && [undefined, "--fixture-only", "--preflight-only"].includes(mode));
-const repo = fs.realpathSync(checkout);
-const absolute = (relative) => path.join(repo, relative);
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), "exodus-conversation-journey-"));
-const home = path.join(temp, "profile");
-const databasePath = path.join(home, "userdata", "statev2.sqlite");
+NodeAssert.ok(checkout && [undefined, "--fixture-only", "--preflight-only"].includes(mode));
+const repo = NodeFS.realpathSync(checkout);
+const absolute = (relative) => NodePath.join(repo, relative);
+const temp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-conversation-journey-"));
+const home = NodePath.join(temp, "profile");
+const databasePath = NodePath.join(home, "userdata", "statev2.sqlite");
 const hostEnvironment = {
   HOME: temp,
-  XDG_CONFIG_HOME: path.join(temp, "config"),
-  XDG_DATA_HOME: path.join(temp, "data"),
+  XDG_CONFIG_HOME: NodePath.join(temp, "config"),
+  XDG_DATA_HOME: NodePath.join(temp, "data"),
   TMPDIR: temp,
-  PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter),
+  PATH: [NodePath.dirname(process.execPath), "/usr/bin", "/bin"].join(NodePath.delimiter),
   LANG: "C.UTF-8",
   EXODUS_HOME: home,
   EXODUS_TELEMETRY_ENABLED: "false",
@@ -35,8 +35,8 @@ const hostEnvironment = {
 const bot = { id: "journey-bot", name: "Journey bot", conversation: "journey-main" };
 const model = { provider: "journey-fixture", id: "deterministic", instance: "pi" };
 const modelSelection = { instanceId: model.instance, model: `${model.provider}/${model.id}` };
-const prompt = `Confirm receipt of test id ${randomUUID()}.`;
-const reply = `Receipt ${randomUUID()}.`;
+const prompt = `Confirm receipt of test id ${NodeCrypto.randomUUID()}.`;
+const reply = `Receipt ${NodeCrypto.randomUUID()}.`;
 const timeLimit = 45_000;
 let stage = "fixture";
 let failureClass = "prerequisite";
@@ -45,11 +45,29 @@ let browser;
 let endpoint;
 let observedPage;
 const composerSamples = {};
+const mainRpc = { requests: 0, exits: [] };
+
+const mainErrorTags = new Set([
+  "configuration_unavailable",
+  "internal_fault",
+  "permission_denied",
+  "request_conflict",
+  "target_invalidated",
+  "unknown_outcome",
+  "version_conflict",
+  "EnvironmentAuthorizationError",
+]);
+const modelReadinessReasons = new Set([
+  "effort_unavailable",
+  "model_unavailable",
+  "provider_unavailable",
+  "unconfigured",
+]);
 
 function seededProfile() {
-  fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
-  fs.copyFileSync(absolute("scripts/fixtures/desktop-launch/statev2.sqlite"), databasePath);
-  const db = new DatabaseSync(databasePath);
+  NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
+  NodeFS.copyFileSync(absolute("scripts/fixtures/desktop-launch/statev2.sqlite"), databasePath);
+  const db = new NodeSqlite.DatabaseSync(databasePath);
   try {
     db.exec("PRAGMA foreign_keys = ON; BEGIN");
     const now = new Date().toISOString();
@@ -63,7 +81,7 @@ function seededProfile() {
         (conversation_id, kind, bot_id, version, created_at, updated_at)
        VALUES (?, 'main', ?, 1, ?, ?)`,
     ).run(bot.conversation, bot.id, now, now);
-    assert.equal(
+    NodeAssert.equal(
       db
         .prepare("SELECT count(*) AS count FROM exodus_current_bindings WHERE conversation_id=?")
         .get(bot.conversation).count,
@@ -75,41 +93,49 @@ function seededProfile() {
   }
 }
 
-function pinnedPiPreflight() {
-  assert.equal(`${process.platform}-${process.arch}`, "linux-x64");
-  const pins = JSON.parse(fs.readFileSync(absolute("pins.json"), "utf8"));
+async function pinnedPiPreflight() {
+  // The harness is checked out separately from the product, so resolve its host boundary
+  // from the exact revision and that revision's dependencies.
+  const HostProcess = await import(
+    NodeURL.pathToFileURL(absolute("packages/shared/src/host/process/HostProcess.ts")).href
+  );
+  NodeAssert.equal(HostProcess.Platform.defaultValue(), "linux");
+  NodeAssert.equal(HostProcess.Architecture.defaultValue(), "x64");
+  const pins = JSON.parse(NodeFS.readFileSync(absolute("pins.json"), "utf8"));
   const pin = pins.pi.artifacts["linux-x64"];
   // The package exports only the import condition. Resolve the same installed package
   // that the bundled Host loads, not an arbitrary executable named pi on the runner.
-  const packageDirectory = fs.realpathSync(
-    absolute(path.join("apps/server/node_modules", pin.package)),
+  const packageDirectory = NodeFS.realpathSync(
+    absolute(NodePath.join("apps/server/node_modules", pin.package)),
   );
-  assert.equal(
-    JSON.parse(fs.readFileSync(path.join(packageDirectory, "package.json"), "utf8")).version,
+  NodeAssert.equal(
+    JSON.parse(NodeFS.readFileSync(NodePath.join(packageDirectory, "package.json"), "utf8"))
+      .version,
     pins.pi.version,
   );
-  const entry = path.join(packageDirectory, pin.executableSubpath);
-  const hash = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-  assert.equal(hash(entry), pin.sha256);
+  const entry = NodePath.join(packageDirectory, pin.executableSubpath);
+  const hash = (file) =>
+    NodeCrypto.createHash("sha256").update(NodeFS.readFileSync(file)).digest("hex");
+  NodeAssert.equal(hash(entry), pin.sha256);
   for (const [file, digest] of Object.entries(pin.executionGuardInputs)) {
-    assert.equal(hash(path.join(path.dirname(entry), file)), digest);
+    NodeAssert.equal(hash(NodePath.join(NodePath.dirname(entry), file)), digest);
   }
-  const version = execFileSync(process.execPath, [entry, "--version"], {
+  const version = NodeChildProcess.execFileSync(process.execPath, [entry, "--version"], {
     cwd: temp,
     env: hostEnvironment,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 12_000,
   }).trim();
-  assert.equal(version, pins.pi.version);
+  NodeAssert.equal(version, pins.pi.version);
   console.log(`Pinned Linux Pi ${pins.pi.version}: package, guards and CLI version verified.`);
 }
 
 function configureModel() {
-  const agentDir = path.join(home, "pi", "agent");
-  fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(
-    path.join(agentDir, "models.json"),
+  const agentDir = NodePath.join(home, "pi", "agent");
+  NodeFS.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+  NodeFS.writeFileSync(
+    NodePath.join(agentDir, "models.json"),
     JSON.stringify({
       providers: {
         [model.provider]: {
@@ -134,8 +160,8 @@ function configureModel() {
     "opencode",
     "antigravity",
   ];
-  fs.writeFileSync(
-    path.join(home, "userdata", "settings.json"),
+  NodeFS.writeFileSync(
+    NodePath.join(home, "userdata", "settings.json"),
     JSON.stringify({
       defaultModelSelection: modelSelection,
       providerInstances: Object.fromEntries(
@@ -151,9 +177,11 @@ async function withTimeout(promise, description, ms = timeLimit) {
   try {
     return await Promise.race([
       promise,
-      sleep(ms, undefined, { signal: controller.signal, ref: false }).then(() => {
-        throw new Error(description);
-      }),
+      NodeTimersPromises.setTimeout(ms, undefined, { signal: controller.signal, ref: false }).then(
+        () => {
+          throw new Error(description);
+        },
+      ),
     ]);
   } finally {
     controller.abort();
@@ -161,14 +189,14 @@ async function withTimeout(promise, description, ms = timeLimit) {
 }
 
 async function startHost() {
-  const listen = net.createServer();
+  const listen = NodeNet.createServer();
   listen.listen(0, "127.0.0.1");
-  await once(listen, "listening");
+  await NodeEvents.once(listen, "listening");
   const { port } = listen.address();
   await new Promise((resolve, reject) =>
     listen.close((error) => (error ? reject(error) : resolve())),
   );
-  const cli = spawn(
+  const cli = NodeChildProcess.spawn(
     process.execPath,
     [
       absolute("apps/server/dist/bin.mjs"),
@@ -186,7 +214,7 @@ async function startHost() {
   // A bootstrap token is printed by 'serve'. Capture only the URL in memory, never emit
   // stdout, raw errors, or browser traces that might contain the link.
   const ready = Promise.withResolvers();
-  const output = createInterface({ input: cli.stdout });
+  const output = NodeReadline.createInterface({ input: cli.stdout });
   output.on("line", (line) => {
     const url = /(?:Pairing URL|pairingUrl):\s*(\S+)/i.exec(line)?.[1];
     if (url !== undefined) ready.resolve(url);
@@ -196,9 +224,9 @@ async function startHost() {
   cli.once("exit", onExit);
   try {
     const url = new URL(await withTimeout(ready.promise, "No startup pairing URL"));
-    assert.equal(url.origin, `http://127.0.0.1:${port}`);
-    assert.equal(url.pathname, "/pair");
-    assert.ok(new URLSearchParams(url.hash.slice(1)).has("token"));
+    NodeAssert.equal(url.origin, `http://127.0.0.1:${port}`);
+    NodeAssert.equal(url.pathname, "/pair");
+    NodeAssert.ok(new URLSearchParams(url.hash.slice(1)).has("token"));
     return url;
   } finally {
     output.close();
@@ -211,7 +239,7 @@ async function stopHost() {
   const cli = host;
   host = undefined;
   if (!cli?.pid || cli.exitCode !== null || cli.signalCode !== null) return;
-  const terminated = once(cli, "exit");
+  const terminated = NodeEvents.once(cli, "exit");
   cli.kill("SIGTERM");
   try {
     await withTimeout(terminated, "Host shutdown timeout", 7_000);
@@ -222,10 +250,85 @@ async function stopHost() {
   }
 }
 
+function rpcFramePackets(payload) {
+  if (typeof payload !== "string" || payload.length > 262_144) return [];
+  try {
+    const decoded = JSON.parse(payload);
+    return Array.isArray(decoded) ? decoded : [decoded];
+  } catch {
+    return [];
+  }
+}
+
+function safeRpcError(error) {
+  const tag = mainErrorTags.has(error?._tag) ? error._tag : "other";
+  const reason =
+    error?.detail?._tag === "model_readiness" && modelReadinessReasons.has(error.detail.reason)
+      ? error.detail.reason
+      : undefined;
+  return reason === undefined ? { tag } : { tag, reason };
+}
+
+function observeMainRpc(page, origin) {
+  // Observe only the browser's existing local transport. Correlate one synthetic Main
+  // send with its terminal response; keep no frame, payload, auth link or token.
+  page.on("websocket", (socket) => {
+    const target = new NodeURL.URL(socket.url());
+    if (target.origin !== origin.replace(/^http/, "ws") || target.pathname !== "/ws") return;
+    const pending = new Set();
+    socket.on("framesent", ({ payload }) => {
+      for (const packet of rpcFramePackets(payload)) {
+        if (
+          packet?._tag !== "Request" ||
+          packet.tag !== "exodus.command.dispatch" ||
+          packet.payload?.command !== "main.send" ||
+          packet.payload.payload?.botId !== bot.id ||
+          packet.payload.payload?.text !== prompt ||
+          !["string", "number"].includes(typeof packet.id)
+        )
+          continue;
+        if (pending.size < 4) pending.add(String(packet.id));
+        mainRpc.requests++;
+      }
+    });
+    socket.on("framereceived", ({ payload }) => {
+      for (const packet of rpcFramePackets(payload)) {
+        if (
+          packet?._tag !== "Exit" ||
+          !pending.delete(String(packet.requestId)) ||
+          mainRpc.exits.length >= 4
+        )
+          continue;
+        const exit = packet.exit;
+        if (exit?._tag === "Success" && exit.value?.command === "main.send") {
+          const outcome = exit.value.outcome;
+          mainRpc.exits.push(
+            outcome?.kind === "error"
+              ? { kind: "command_error", ...safeRpcError(outcome.error) }
+              : { kind: outcome?.kind === "success" ? "accepted" : "unexpected_response" },
+          );
+        } else if (exit?._tag === "Failure" && Array.isArray(exit.cause)) {
+          mainRpc.exits.push({
+            kind: "rpc_failure",
+            cause: exit.cause.slice(0, 4).map((entry) => {
+              if (entry?._tag === "Fail") return { kind: "failure", ...safeRpcError(entry.error) };
+              if (entry?._tag === "Die") return { kind: "defect" };
+              return { kind: entry?._tag === "Interrupt" ? "interrupted" : "other" };
+            }),
+          });
+        } else {
+          mainRpc.exits.push({ kind: "unexpected_response" });
+        }
+      }
+    });
+  });
+}
+
 async function openBot(link) {
   const context = await browser.newContext();
   const page = await context.newPage();
   observedPage = page;
+  observeMainRpc(page, link.origin);
   page.setDefaultTimeout(timeLimit);
   page.setDefaultNavigationTimeout(timeLimit);
   await page.goto(link.href, { waitUntil: "domcontentloaded" });
@@ -276,7 +379,13 @@ async function composerSnapshot() {
           category(element.getAttribute("data-target-kind"), ["main", "room", "fork", "none"]),
         ),
         threadStatus: select('[data-slot="exodus-composer"]').map((element) =>
-          category(element.getAttribute("data-thread-status"), ["ready", "loading", "unavailable"]),
+          category(element.getAttribute("data-thread-status"), [
+            "ready",
+            "no_thread",
+            "unbound",
+            "loading",
+            "error",
+          ]),
         ),
         placement: select("[data-composer-placement]").map((element) =>
           category(element.getAttribute("data-composer-placement"), ["dock", "float"]),
@@ -294,8 +403,8 @@ async function composerSnapshot() {
 }
 
 function failureDatabaseCounts() {
-  if (!fs.existsSync(databasePath)) return undefined;
-  const db = new DatabaseSync(databasePath, { readOnly: true, timeout: 750 });
+  if (!NodeFS.existsSync(databasePath)) return undefined;
+  const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true, timeout: 750 });
   try {
     const counts = db
       .prepare(
@@ -322,7 +431,7 @@ function failureDatabaseCounts() {
 }
 
 function persistedExchange() {
-  const db = new DatabaseSync(databasePath, { readOnly: true });
+  const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
     const binding = db
       .prepare(
@@ -350,7 +459,7 @@ function persistedExchange() {
       !messages.some((row) => row.role === "assistant" && row.text === reply && row.streaming === 0)
     )
       return undefined;
-    assert.equal(messages.length, 2);
+    NodeAssert.equal(messages.length, 2);
     return { binding, messages };
   } finally {
     db.close();
@@ -362,7 +471,7 @@ async function waitForPersistedExchange() {
   do {
     const exchange = persistedExchange();
     if (exchange) return exchange;
-    await sleep(100);
+    await NodeTimersPromises.setTimeout(100);
   } while (Date.now() < until);
   throw new Error("Two settled messages were not persisted");
 }
@@ -372,17 +481,17 @@ try {
   console.log("Disposable release-format fixture verified; Bot has no current binding.");
   if (mode !== "--fixture-only") {
     stage = "pinned-pi";
-    pinnedPiPreflight();
+    await pinnedPiPreflight();
   }
   if (mode === undefined) {
     stage = "built-artifacts";
     for (const asset of ["apps/server/dist/bin.mjs", "apps/server/dist/client/index.html"]) {
-      fs.accessSync(absolute(asset), fs.constants.R_OK);
+      NodeFS.accessSync(absolute(asset), NodeFS.constants.R_OK);
     }
 
     stage = "model-fixture";
     const fixture = await import(
-      pathToFileURL(absolute("apps/server/test/testkit/model/localModelEndpoint.ts")).href
+      NodeURL.pathToFileURL(absolute("apps/server/test/testkit/model/localModelEndpoint.ts")).href
     );
     const modelReached = Promise.withResolvers();
     endpoint = await fixture.startLocalModelEndpoint({
@@ -392,7 +501,7 @@ try {
     configureModel();
 
     stage = "protected-chromium";
-    const { chromium } = createRequire(absolute("apps/web/package.json"))("playwright");
+    const { chromium } = NodeModule.createRequire(absolute("apps/web/package.json"))("playwright");
     browser = await chromium.launch({ chromiumSandbox: true, env: hostEnvironment });
     console.log("Chromium launched with its sandbox enabled.");
 
@@ -419,12 +528,12 @@ try {
     stage = "first-reply";
     await app.timeline.getByText(reply, { exact: true }).waitFor();
     stage = "loopback-request-content";
-    assert.equal(endpoint.requestCount, 1);
+    NodeAssert.equal(endpoint.requestCount, 1);
     const request = endpoint.requests[0];
-    assert.equal(request.method, "POST");
-    assert.equal(request.url, "/v1/chat/completions");
-    assert.equal(request.body.model, model.id);
-    assert.ok(
+    NodeAssert.equal(request.method, "POST");
+    NodeAssert.equal(request.url, "/v1/chat/completions");
+    NodeAssert.equal(request.body.model, model.id);
+    NodeAssert.ok(
       request.body.messages.some(
         ({ role, content }) => role === "user" && JSON.stringify(content).includes(prompt),
       ),
@@ -442,11 +551,11 @@ try {
     for (const text of [prompt, reply]) {
       const row = app.timeline.getByText(text, { exact: true });
       await row.waitFor();
-      assert.equal(await row.count(), 1);
+      NodeAssert.equal(await row.count(), 1);
     }
-    assert.equal(endpoint.requestCount, 1);
+    NodeAssert.equal(endpoint.requestCount, 1);
     stage = "durable-binding-and-messages";
-    assert.deepEqual(persistedExchange(), before);
+    NodeAssert.deepEqual(persistedExchange(), before);
     console.log(
       "PASS: browser first send, one Pi model request, and a persisted reply after Host restart.",
     );
@@ -461,6 +570,7 @@ try {
   if (failureClass === "product") {
     // Only explicitly allowed, bounded UI enums or numeric SQLite evidence. Never output
     // page content, raw locator errors, model payloads, credential strings, or screenshots.
+    console.error(`Main RPC evidence: ${JSON.stringify(mainRpc)}`);
     const failure = await composerSnapshot();
     console.error(`Composer evidence: ${JSON.stringify({ ...composerSamples, failure })}`);
     try {
@@ -479,7 +589,7 @@ try {
       }),
     ),
   );
-  fs.rmSync(temp, { recursive: true, force: true });
+  NodeFS.rmSync(temp, { recursive: true, force: true });
   if (cleanupFailed) {
     console.error("FAIL class=cleanup stage=close-isolated-processes");
     process.exitCode = 1;
