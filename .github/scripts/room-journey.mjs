@@ -121,7 +121,7 @@ async function waitForCommittedExchange({ databasePath, prompt, reply, coordinat
   throw new Error("No committed Room exchange");
 }
 
-function roomSurface(page, prompt, reply) {
+export function roomSurface(page, prompt, reply) {
   const surface = page.locator('[data-slot="exodus-composer"][data-target-kind="room"]:visible');
   const user = page
     .locator('[data-slot="conversation-timeline-message"][data-author="user"]:visible')
@@ -146,6 +146,46 @@ function roomContact(page) {
     .filter({ has: page.getByText(room.name, { exact: true }) });
 }
 
+export async function createTestRoom(page, coordinator, projectName) {
+  await page
+    .locator('[data-relation="contacts-rail"]')
+    .getByRole("button", {
+      name: "Create Room",
+      exact: true,
+    })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Create Room" });
+  await dialog.getByRole("textbox", { name: "Room name" }).fill(room.name);
+  for (const member of [coordinator, room.invitee]) {
+    await dialog.getByRole("checkbox", { name: `Include ${member.name} in Room` }).click();
+  }
+  const coordinatorPicker = dialog.getByRole("combobox", { name: "Room Coordinator" });
+  await coordinatorPicker.getByText(coordinator.name, { exact: true }).waitFor();
+  if (projectName !== undefined) {
+    await dialog.getByRole("combobox", { name: "Optional project to mount" }).click();
+    await page.getByRole("option", { name: projectName, exact: true }).click();
+  }
+  await dialog.getByRole("button", { name: "Create Room", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await roomContact(page).click();
+}
+
+export async function fillRoomMention(page, surface, prompt) {
+  // Accessible textbox matches the previous rich editor and the new native textarea.
+  const editor = surface.getByRole("textbox", { name: "Message composer" });
+  await editor.click();
+  await page.keyboard.insertText("@");
+  const mentions = page.getByRole("listbox", { name: "Mentions" });
+  await mentions
+    .getByRole("option")
+    .filter({
+      has: page.getByText(room.invitee.name, { exact: true }),
+    })
+    .click();
+  await mentions.waitFor({ state: "hidden" });
+  await page.keyboard.insertText(prompt);
+}
+
 export async function exerciseRoom({
   initialLink,
   openPairedWindow,
@@ -162,39 +202,10 @@ export async function exerciseRoom({
 }) {
   const { context, page } = await openPairedWindow(initialLink);
   markStage("room-create");
-  await page
-    .locator('[data-relation="contacts-rail"]')
-    .getByRole("button", {
-      name: "Create Room",
-      exact: true,
-    })
-    .click();
-  const dialog = page.getByRole("dialog", { name: "Create Room" });
-  await dialog.getByRole("textbox", { name: "Room name" }).fill(room.name);
-  for (const member of [coordinator, room.invitee]) {
-    await dialog.getByRole("checkbox", { name: `Include ${member.name} in Room` }).click();
-  }
-  const coordinatorPicker = dialog.getByRole("combobox", { name: "Room Coordinator" });
-  await coordinatorPicker.getByText(coordinator.name, { exact: true }).waitFor();
-  await dialog.getByRole("button", { name: "Create Room", exact: true }).click();
-  await dialog.waitFor({ state: "hidden" });
-  await roomContact(page).click();
-
+  await createTestRoom(page, coordinator);
   const { surface, user, answer, delivery } = roomSurface(page, prompt, reply);
   markStage("room-mention");
-  // Accessible textbox matches the previous rich editor and the new native textarea.
-  const editor = surface.getByRole("textbox", { name: "Message composer" });
-  await editor.click();
-  await page.keyboard.insertText("@");
-  const mentions = page.getByRole("listbox", { name: "Mentions" });
-  await mentions
-    .getByRole("option")
-    .filter({
-      has: page.getByText(room.invitee.name, { exact: true }),
-    })
-    .click();
-  await mentions.waitFor({ state: "hidden" });
-  await page.keyboard.insertText(prompt);
+  await fillRoomMention(page, surface, prompt);
 
   markStage("room-send");
   await surface.locator('[data-slot="composer-send-button"]').click();

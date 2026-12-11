@@ -14,14 +14,21 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeURL from "node:url";
 
+import {
+  approvalEvidenceCounts,
+  approvalModelReplies,
+  approvalWorkspace,
+  exerciseDeniedApproval,
+} from "./approval-journey.mjs";
 import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
 
 const [, , checkout, mode, journey = "main"] = process.argv;
 NodeAssert.ok(
   checkout && [undefined, "--fixture-only", "--preflight-only", "--browser"].includes(mode),
 );
-NodeAssert.ok(journey === "main" || journey === "room");
-const roomMode = journey === "room";
+NodeAssert.ok(["main", "room", "approval"].includes(journey));
+const roomMode = journey !== "main";
+const approvalMode = journey === "approval";
 const browserMode = mode === undefined || mode === "--browser";
 const repo = NodeFS.realpathSync(checkout);
 const absolute = (relative) => NodePath.join(repo, relative);
@@ -42,8 +49,12 @@ const hostEnvironment = {
 const bot = { id: "journey-bot", name: "Journey bot", conversation: "journey-main" };
 const model = { provider: "journey-fixture", id: "deterministic", instance: "pi" };
 const modelSelection = { instanceId: model.instance, model: `${model.provider}/${model.id}` };
-const prompt = `Confirm receipt of test id ${NodeCrypto.randomUUID()}.`;
-const reply = `Receipt ${NodeCrypto.randomUUID()}.`;
+const prompt = approvalMode
+  ? `Request permission to write the synthetic fixture marker for test ${NodeCrypto.randomUUID()}.`
+  : `Confirm receipt of test id ${NodeCrypto.randomUUID()}.`;
+const reply = approvalMode
+  ? "The test write was denied. No file was written."
+  : `Receipt ${NodeCrypto.randomUUID()}.`;
 const timeLimit = 45_000;
 let stage = "fixture";
 let failureClass = "prerequisite";
@@ -529,6 +540,13 @@ try {
   seededProfile();
   if (roomMode) {
     NodeAssert.deepEqual(roomDiagnosticCounts(databasePath, prompt, reply), { rooms: 0 });
+    if (approvalMode)
+      NodeAssert.deepEqual(approvalEvidenceCounts(databasePath, approvalWorkspace(temp)), {
+        matchingRequests: 0,
+        pending: 0,
+        resolvedDeclines: 0,
+        markerExists: false,
+      });
     console.log(
       "Disposable release-format fixture verified; both Bots are unbound and the Room does not exist.",
     );
@@ -550,13 +568,17 @@ try {
       NodeURL.pathToFileURL(absolute("apps/server/test/testkit/model/localModelEndpoint.ts")).href
     );
     const modelReached = Promise.withResolvers();
-    endpoint = await fixture.startLocalModelEndpoint({
-      chunks: [{ text: reply }],
-      beforeReply: async () => {
-        modelReached.resolve();
-        if (roomMode) await roomReply.promise;
-      },
-    });
+    if (approvalMode) {
+      endpoint = await fixture.startLocalModelEndpoint(...approvalModelReplies(reply));
+    } else {
+      endpoint = await fixture.startLocalModelEndpoint({
+        chunks: [{ text: reply }],
+        beforeReply: async () => {
+          modelReached.resolve();
+          if (roomMode) await roomReply.promise;
+        },
+      });
+    }
     configureModel();
 
     stage = "protected-chromium";
@@ -567,7 +589,25 @@ try {
     failureClass = "product";
     stage = "initial-host-bootstrap";
     const initialLink = await startHost();
-    if (roomMode) {
+    if (approvalMode) {
+      stage = "approval-pairing";
+      await exerciseDeniedApproval({
+        initialLink,
+        openPairedWindow,
+        markStage: (next) => {
+          stage = next;
+        },
+        temp,
+        databasePath,
+        coordinator: bot,
+        prompt,
+        reply,
+        endpoint,
+      });
+      console.log(
+        "PASS: a real file-change request awaited the Room user's decision; Deny resolved it, blocked the write and returned its decline to Pi.",
+      );
+    } else if (roomMode) {
       stage = "room-pairing";
       await exerciseRoom({
         initialLink,
@@ -654,6 +694,11 @@ try {
         ? roomDiagnosticCounts(databasePath, prompt, reply)
         : failureDatabaseCounts();
       console.error(`Disposable DB evidence: ${JSON.stringify(counts)}`);
+      if (approvalMode) {
+        console.error(
+          `Approval evidence: ${JSON.stringify(approvalEvidenceCounts(databasePath, approvalWorkspace(temp)))}`,
+        );
+      }
     } catch {
       console.error("Disposable DB evidence: unavailable");
     }

@@ -1,0 +1,176 @@
+// A real Pi file-change approval, denied by the signed-in browser user. Use only a new
+// empty project under this run's disposable home, registered and granted in ordinary Settings.
+import * as NodeAssert from "node:assert/strict";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
+
+import { createTestRoom, fillRoomMention, room, roomSurface } from "./room-journey.mjs";
+
+const toolCallId = "journey-deny-first-party-write";
+const fileName = "approval-journey-do-not-create.txt";
+const fileContents = "Synthetic approval comparison marker";
+const projectName = "approval-journey-project";
+
+export function approvalWorkspace(temp) {
+  return NodePath.join(NodeFS.realpathSync(temp), projectName);
+}
+
+export function approvalModelReplies(reply) {
+  return [
+    {
+      chunks: [
+        {
+          toolCalls: [
+            { id: toolCallId, name: "write", arguments: { path: fileName, content: fileContents } },
+          ],
+        },
+      ],
+    },
+    { chunks: [{ text: reply }] },
+  ];
+}
+
+function approvalRequests(databasePath, workspace) {
+  const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+  try {
+    return db
+      .prepare(
+        `SELECT request.runtime_request_id AS id, request.status,
+       json_extract(request.payload_json, '$.responseCapability.type') AS capability,
+       json_extract(request.payload_json, '$.decision') AS decision,
+       json_extract(request.payload_json, '$.answeredBy.kind') AS actor,
+       binding.cwd AS workspace, grant_row.status AS grantStatus
+       FROM orchestration_v2_projection_runtime_requests AS request
+       JOIN exodus_execution_bindings AS binding ON binding.thread_id = request.thread_id
+       JOIN exodus_rooms AS room_row ON room_row.conversation_id = binding.conversation_id
+       JOIN exodus_bot_project_grants AS grant_row
+         ON grant_row.bot_id = binding.bot_id AND grant_row.project_id = binding.project_id
+       WHERE room_row.name = ? AND binding.bot_id = ? AND binding.cwd = ?
+         AND room_row.project_id = binding.project_id AND request.kind = 'file-change'`,
+      )
+      .all(room.name, room.invitee.id, workspace);
+  } finally {
+    db.close();
+  }
+}
+
+export function approvalEvidenceCounts(databasePath, workspace) {
+  const requests = approvalRequests(databasePath, workspace);
+  return {
+    matchingRequests: requests.length,
+    pending: requests.filter((request) => request.status === "pending").length,
+    resolvedDeclines: requests.filter(
+      (request) => request.status === "resolved" && request.decision === "decline",
+    ).length,
+    markerExists: NodeFS.existsSync(NodePath.join(workspace, fileName)),
+  };
+}
+
+async function registerProjectThroughSettings(page, workspace, markStage) {
+  markStage("approval-project-settings");
+  await page.getByTestId("shell-cluster-settings").click();
+  await page.locator('[data-slot="settings-nav-item"][data-section="projects"]').click();
+  await page.getByRole("button", { name: "Add folder", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add project folder" });
+  await dialog.getByRole("textbox", { name: "Project folder path" }).fill(workspace);
+  await dialog.getByRole("button", { name: "Add folder", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+
+  markStage("approval-project-grant");
+  const project = page.locator('[data-slot="project-folder-item"]').filter({
+    has: page.getByText(workspace, { exact: true }),
+  });
+  await project.locator('[data-slot="project-folder-expand"]').click();
+  const grant = project.getByRole("switch", {
+    name: `Grant ${room.invitee.name} access to ${projectName}`,
+    exact: true,
+  });
+  await grant.click();
+  await project.locator('[role="switch"][aria-checked="true"]').waitFor();
+  await page.getByRole("button", { name: "Back to workspace", exact: true }).click();
+}
+
+export async function exerciseDeniedApproval({
+  initialLink,
+  openPairedWindow,
+  markStage,
+  temp,
+  databasePath,
+  coordinator,
+  prompt,
+  reply,
+  endpoint,
+}) {
+  // The test never obtains tool access to an actual project or gives Pi an absolute tool path.
+  const workspace = approvalWorkspace(temp);
+  NodeFS.mkdirSync(workspace, { mode: 0o700 });
+  const marker = NodePath.join(workspace, fileName);
+  const { page } = await openPairedWindow(initialLink);
+  await registerProjectThroughSettings(page, workspace, markStage);
+  markStage("approval-room-with-project");
+  await createTestRoom(page, coordinator, projectName);
+  const { surface, user, answer, delivery } = roomSurface(page, prompt, reply);
+  await fillRoomMention(page, surface, prompt);
+
+  markStage("approval-send");
+  await surface.locator('[data-slot="composer-send-button"]').click();
+  await user.waitFor();
+  markStage("approval-pending");
+  const requestCard = page.locator(
+    `[data-slot="room-pending-approvals"][aria-label="${room.invitee.name}"] [data-slot="room-approval"]`,
+  );
+  await requestCard.getByText("Allow write?", { exact: true }).waitFor();
+  await requestCard.filter({ hasText: fileName }).waitFor();
+  await delivery
+    .locator('[data-slot="room-delivery-status"][data-target-status="awaiting_approval"]')
+    .waitFor();
+  NodeAssert.equal(endpoint.requestCount, 1);
+  const request = endpoint.requests[0];
+  NodeAssert.equal(request.method, "POST");
+  NodeAssert.equal(request.url, "/v1/chat/completions");
+  NodeAssert.equal(request.body.model, room.invitee.model);
+  NodeAssert.ok(
+    request.body.messages.some(
+      ({ role, content }) => role === "user" && JSON.stringify(content).includes(prompt),
+    ),
+  );
+  NodeAssert.ok(request.body.tools.some(({ function: fn }) => fn?.name === "write"));
+  const pending = approvalRequests(databasePath, workspace);
+  NodeAssert.equal(pending.length, 1);
+  NodeAssert.equal(pending[0].status, "pending");
+  NodeAssert.equal(pending[0].capability, "live");
+  NodeAssert.equal(pending[0].grantStatus, "active");
+  NodeAssert.equal(NodeFS.existsSync(marker), false);
+  NodeAssert.equal(await answer.count(), 0);
+
+  markStage("approval-deny");
+  await requestCard.getByRole("button", { name: "Deny", exact: true }).click();
+  await answer.waitFor();
+  await requestCard.waitFor({ state: "hidden" });
+  markStage("approval-denial-receipt");
+  await delivery
+    .locator('[data-slot="room-delivery-status"][data-target-status="completed"]')
+    .waitFor();
+  NodeAssert.equal(await answer.count(), 1);
+  const decided = approvalRequests(databasePath, workspace);
+  NodeAssert.equal(decided.length, 1);
+  NodeAssert.equal(decided[0].id, pending[0].id);
+  NodeAssert.equal(decided[0].status, "resolved");
+  NodeAssert.equal(decided[0].decision, "decline");
+  NodeAssert.equal(decided[0].actor, "user");
+  NodeAssert.equal(NodeFS.existsSync(marker), false);
+  NodeAssert.equal(endpoint.requestCount, 2);
+  const followup = endpoint.requests[1];
+  NodeAssert.equal(followup.method, "POST");
+  NodeAssert.equal(followup.url, "/v1/chat/completions");
+  NodeAssert.equal(followup.body.model, room.invitee.model);
+  NodeAssert.ok(
+    followup.body.messages.some(
+      ({ role, tool_call_id, content }) =>
+        role === "tool" &&
+        tool_call_id === toolCallId &&
+        JSON.stringify(content).includes("write was declined in Exodus."),
+    ),
+  );
+}
