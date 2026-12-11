@@ -74,48 +74,66 @@ function isProduction(value) {
   }
 }
 
-async function verifyRenderer(page) {
+async function verifyRenderer(application, page) {
   stage = "windows-production-renderer";
+  const requireOwnedPage = () => {
+    NodeAssert.ok(!page.isClosed() && application.windows().includes(page));
+  };
+  requireOwnedPage();
   await page.waitForLoadState("domcontentloaded");
-  NodeAssert.ok(isProduction(page.url()));
-  const read = () =>
-    page.evaluate((win) => {
-      const web = win.webContents;
-      const p = web.getLastWebPreferences();
-      return {
-        url: web.getURL(),
-        pid: web.getOSProcessId(),
-        crashed: web.isCrashed(),
-        isolated:
-          p.sandbox === true &&
-          p.contextIsolation === true &&
-          !p.nodeIntegration &&
-          !p.nodeIntegrationInSubFrames,
-      };
-    });
-  const renderer = await read();
-  NodeAssert.equal(renderer.url, page.url());
-  NodeAssert.ok(
-    renderer.isolated &&
-      !renderer.crashed &&
-      renderer.pid > 0 &&
-      renderer.pid !== desktop.process().pid,
-  );
-  stage = "windows-renderer-os-sandbox";
-  const metrics = () =>
-    desktop.evaluate(
-      ({ app }, pid) => app.getAppMetrics().filter((item) => item.pid === pid),
-      renderer.pid,
+  const expectedUrl = page.url();
+  NodeAssert.ok(isProduction(expectedUrl));
+
+  // Playwright Page.evaluate runs in the renderer and has no Electron BrowserWindow.
+  const window = await application.browserWindow(page);
+  try {
+    const read = () =>
+      window.evaluate((win) => {
+        const web = win.webContents;
+        const p = web.getLastWebPreferences();
+        return {
+          url: web.getURL(),
+          pid: web.getOSProcessId(),
+          crashed: web.isCrashed(),
+          isolated:
+            p.sandbox === true &&
+            p.contextIsolation === true &&
+            !p.nodeIntegration &&
+            !p.nodeIntegrationInSubFrames,
+        };
+      });
+    const renderer = await read();
+    NodeAssert.equal(renderer.url, expectedUrl);
+    NodeAssert.ok(
+      renderer.isolated &&
+        !renderer.crashed &&
+        Number.isSafeInteger(renderer.pid) &&
+        renderer.pid > 0 &&
+        renderer.pid !== application.process().pid,
     );
-  const first = await metrics();
-  NodeAssert.equal(first.length, 1);
-  NodeAssert.ok(first[0].type === "Tab" && first[0].sandboxed === true);
-  NodeAssert.ok(["low", "untrusted"].includes(first[0].integrityLevel));
-  NodeAssert.ok(Number.isFinite(first[0].creationTime) && first[0].creationTime > 0);
-  NodeAssert.deepEqual(await read(), renderer);
-  const last = await metrics();
-  NodeAssert.equal(last.length, 1);
-  NodeAssert.ok(last[0].sandboxed === true && last[0].creationTime === first[0].creationTime);
+    stage = "windows-renderer-os-sandbox";
+    const metrics = () =>
+      application.evaluate(
+        ({ app }, pid) => app.getAppMetrics().filter((item) => item.pid === pid),
+        renderer.pid,
+      );
+    const requireSandboxedTab = (entries) => {
+      NodeAssert.equal(entries.length, 1);
+      const [entry] = entries;
+      NodeAssert.ok(entry.type === "Tab" && entry.sandboxed === true);
+      NodeAssert.ok(["low", "untrusted"].includes(entry.integrityLevel));
+      NodeAssert.ok(Number.isFinite(entry.creationTime) && entry.creationTime > 0);
+      return entry;
+    };
+    const first = requireSandboxedTab(await metrics());
+    NodeAssert.deepEqual(await read(), renderer);
+    const last = requireSandboxedTab(await metrics());
+    NodeAssert.equal(last.creationTime, first.creationTime);
+    requireOwnedPage();
+    NodeAssert.equal(page.url(), expectedUrl);
+  } finally {
+    await window.dispose();
+  }
 }
 
 function seedNewBot(database) {
@@ -178,7 +196,7 @@ try {
   NodeAssert.ok(samePath(NodeFS.realpathSync(work), work));
   NodeAssert.match(
     expectedCommit,
-    /^(55cd7c2338dc5c1262577af35d12abca95f93ed5|85a58d5fd1af14d961d9cfa307a7cac390acdd44)$/,
+    /^(55cd7c2338dc5c1262577af35d12abca95f93ed5|a034dddff800631f2bafcc3e531072a380d8ebd4)$/,
   );
   attestUser();
   stage = "windows-interactive-session";
@@ -340,7 +358,7 @@ try {
     stage = "windows-installed-window";
     const page = await until(() => desktop.windows().find((win) => isProduction(win.url())));
     page.setDefaultTimeout(limit);
-    await verifyRenderer(page);
+    await verifyRenderer(desktop, page);
     return { page, host };
   }
 
@@ -382,7 +400,7 @@ try {
   const first = await boot();
   stage = "windows-open-first-bot";
   const timeline = await openBot(first.page);
-  await verifyRenderer(first.page);
+  await verifyRenderer(desktop, first.page);
   const composer = first.page.locator(
     '[data-slot="exodus-composer"][data-target-kind="main"]:is([data-thread-status="no_thread"],[data-thread-status="ready"])',
   );
@@ -408,7 +426,7 @@ try {
   const reopened = await boot();
   stage = "windows-reopen-bot";
   const reopenTimeline = await openBot(reopened.page);
-  await verifyRenderer(reopened.page);
+  await verifyRenderer(desktop, reopened.page);
   stage = "windows-persisted-reopen";
   for (const marker of [ask, answer]) {
     const message = reopenTimeline.getByText(marker, { exact: true });

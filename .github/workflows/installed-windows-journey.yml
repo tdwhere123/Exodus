@@ -261,5 +261,61 @@ jobs:
         env:
           EXPECTED_PRODUCT: ${{ matrix.product }}
         run: |
-          & "$env:RUNNER_TEMP\exodus-windows-harness\run-installed-windows-journey.ps1" -ProductSha $env:EXPECTED_PRODUCT -ArtifactDirectory "$env:RUNNER_TEMP\exodus-native-artifact"
-          if ($LASTEXITCODE -ne 0) { throw 'Installed Windows acceptance not verified.' }
+          $fixtureStage = 'windows-inbox-powershell-path'
+          try {
+            $windows = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
+            if ($windows -notmatch '^[a-z]:\\Windows$' -or $windows -ine $env:SystemRoot -or -not [Environment]::Is64BitProcess) {
+              throw 'Unexpected Windows system directory or host architecture.'
+            }
+            $directory = $windows
+            foreach ($component in @('System32', 'WindowsPowerShell', 'v1.0')) {
+              $directory = Join-Path $directory $component
+              $entry = Get-Item -LiteralPath $directory
+              if (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Expected a real inbox system directory.'
+              }
+            }
+            $systemRoot = Get-Item -LiteralPath $windows
+            $launcher = Join-Path $directory 'powershell.exe'
+            $file = Get-Item -LiteralPath $launcher
+            if (($systemRoot.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'Expected the inbox Windows PowerShell executable.'
+            }
+
+            $fixtureStage = 'windows-inbox-powershell-signature'
+            $signature = Get-AuthenticodeSignature -FilePath $launcher
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
+              throw 'Inbox executable signature could not be verified.'
+            }
+
+            $fixtureStage = 'windows-inbox-powershell-architecture'
+            $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($launcher))
+            try {
+              if ($reader.BaseStream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) { throw 'Invalid PE executable.' }
+              $reader.BaseStream.Position = 0x3c
+              $header = $reader.ReadInt32()
+              if ($header -lt 64 -or $header -gt ($reader.BaseStream.Length - 6)) { throw 'Invalid PE header.' }
+              $reader.BaseStream.Position = $header
+              if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw 'Expected an x64 PE executable.' }
+            } finally {
+              $reader.Dispose()
+            }
+          } catch {
+            Write-Output "NOT_VERIFIED stage=$fixtureStage fixtureRequests=0"
+            exit 1
+          }
+
+          $testScript = Join-Path $env:RUNNER_TEMP 'exodus-windows-harness\run-installed-windows-journey.ps1'
+          $artifact = Join-Path $env:RUNNER_TEMP 'exodus-native-artifact'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $LASTEXITCODE = $null
+          try {
+            & $launcher -NoLogo -NoProfile -NonInteractive -File $testScript -ProductSha $env:EXPECTED_PRODUCT -ArtifactDirectory $artifact 2>$null
+            $nativeExit = $LASTEXITCODE
+            if ($null -eq $nativeExit) { throw 'No native exit code.' }
+          } catch {
+            Write-Output 'NOT_VERIFIED stage=windows-inbox-powershell-launch'
+            exit 1
+          }
+          exit $nativeExit
