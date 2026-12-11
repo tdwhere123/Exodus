@@ -8,6 +8,7 @@ on:
       - ".github/scripts/verify-conversation-journey.mjs"
       - ".github/scripts/room-journey.mjs"
       - ".github/scripts/approval-journey.mjs"
+      - ".github/scripts/rich-journey.mjs"
 
 permissions:
   contents: read
@@ -23,8 +24,9 @@ jobs:
     # Playwright supports this runner image with its standard Chromium sandbox. If the runner
     # cannot launch sandboxed Chromium, fail the prerequisite rather than change host policy.
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
-    name: Main, Room, and Approval browser journeys (${{ matrix.arm }})
+    # Four journey caps total 27 minutes; reserve 18 more for setup and build.
+    timeout-minutes: 45
+    name: Main, Room, Approval, and Rich View browser journeys (${{ matrix.arm }})
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +46,7 @@ jobs:
             .github/scripts/verify-conversation-journey.mjs
             .github/scripts/room-journey.mjs
             .github/scripts/approval-journey.mjs
+            .github/scripts/rich-journey.mjs
           sparse-checkout-cone-mode: false
 
       - name: Checkout the exact product revision
@@ -136,3 +139,10 @@ jobs:
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
         run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser approval
+
+      - name: Build a rich view and reopen it after Host restart
+        if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
+        timeout-minutes: 6
+        env:
+          ARM: ${{ matrix.arm }}
+        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser rich "$ARM"

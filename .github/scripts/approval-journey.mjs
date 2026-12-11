@@ -34,36 +34,99 @@ export function approvalModelReplies(reply) {
 function approvalRequests(databasePath, workspace) {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
+    // Older Pi records a native confirmation as a generic command request. The
+    // actual user-facing approval item carries its file-change subtype on both revisions.
     return db
       .prepare(
-        `SELECT request.runtime_request_id AS id, request.status,
+        `SELECT request.runtime_request_id AS id, request.kind, request.status,
        json_extract(request.payload_json, '$.responseCapability.type') AS capability,
        json_extract(request.payload_json, '$.decision') AS decision,
        json_extract(request.payload_json, '$.answeredBy.kind') AS actor,
-       binding.cwd AS workspace, grant_row.status AS grantStatus
+       binding.cwd = ? AS workspaceMatches,
+       room_row.project_id IS NOT NULL AND room_row.project_id = binding.project_id AS projectMatches,
+       grant_row.status AS grantStatus,
+       (
+         SELECT json_extract(item.payload_json, '$.requestKind')
+         FROM orchestration_v2_projection_turn_items AS item
+         WHERE item.thread_id = request.thread_id AND item.type = 'approval_request'
+           AND json_extract(item.payload_json, '$.requestId') = request.runtime_request_id
+         ORDER BY item.ordinal DESC LIMIT 1
+       ) AS itemKind
        FROM orchestration_v2_projection_runtime_requests AS request
        JOIN exodus_execution_bindings AS binding ON binding.thread_id = request.thread_id
        JOIN exodus_rooms AS room_row ON room_row.conversation_id = binding.conversation_id
-       JOIN exodus_bot_project_grants AS grant_row
+       LEFT JOIN exodus_bot_project_grants AS grant_row
          ON grant_row.bot_id = binding.bot_id AND grant_row.project_id = binding.project_id
-       WHERE room_row.name = ? AND binding.bot_id = ? AND binding.cwd = ?
-         AND room_row.project_id = binding.project_id AND request.kind = 'file-change'`,
+       WHERE room_row.name = ? AND binding.bot_id = ? AND binding.kind = 'room_member'
+       ORDER BY request.created_at`,
       )
-      .all(room.name, room.invitee.id, workspace);
+      .all(workspace, room.name, room.invitee.id);
   } finally {
     db.close();
   }
 }
 
+function matchingFileApprovals(requests) {
+  return requests.filter(
+    (request) =>
+      request.workspaceMatches === 1 &&
+      request.projectMatches === 1 &&
+      request.grantStatus === "active" &&
+      (request.kind === "command" || request.kind === "file-change") &&
+      request.itemKind === "file-change",
+  );
+}
+
+const knownRequestKinds = [
+  "command",
+  "file-read",
+  "file-change",
+  "mcp-elicitation",
+  "permission",
+  "dynamic_tool_call",
+  "user_input",
+  "auth_refresh",
+];
+const knownStatuses = ["pending", "resolved", "cancelled", "expired"];
+const knownDecisions = ["accept", "acceptForSession", "decline", "cancel"];
+const safeValue = (value, allowed) =>
+  value == null ? "missing" : allowed.includes(value) ? value : "other";
+
 export function approvalEvidenceCounts(databasePath, workspace) {
   const requests = approvalRequests(databasePath, workspace);
+  const matching = matchingFileApprovals(requests);
   return {
-    matchingRequests: requests.length,
-    pending: requests.filter((request) => request.status === "pending").length,
-    resolvedDeclines: requests.filter(
+    matchingRequests: matching.length,
+    pending: matching.filter((request) => request.status === "pending").length,
+    resolvedDeclines: matching.filter(
       (request) => request.status === "resolved" && request.decision === "decline",
     ).length,
     markerExists: NodeFS.existsSync(NodePath.join(workspace, fileName)),
+    ...(requests.length === 0
+      ? {}
+      : {
+          roomRuntimeRequests: requests.length,
+          statusCounts: Object.fromEntries(
+            [...knownStatuses, "other"].map((status) => [
+              status,
+              requests.filter((request) => safeValue(request.status, knownStatuses) === status)
+                .length,
+            ]),
+          ),
+          // Never print request/room/thread ids, paths, or payloads. Limit per-row evidence and
+          // categorize everything by the public contract, including missing audit fields.
+          runtime: requests.slice(0, 12).map((request) => ({
+            kind: safeValue(request.kind, knownRequestKinds),
+            itemKind: safeValue(request.itemKind, knownRequestKinds),
+            status: safeValue(request.status, knownStatuses),
+            capability: safeValue(request.capability, ["live", "message", "not_resumable"]),
+            decision: safeValue(request.decision, knownDecisions),
+            actor: safeValue(request.actor, ["user", "bot"]),
+            grant: safeValue(request.grantStatus, ["active", "revoked"]),
+            projectMatches: request.projectMatches === 1,
+            workspaceMatches: request.workspaceMatches === 1,
+          })),
+        }),
   };
 }
 
@@ -116,7 +179,7 @@ export async function exerciseDeniedApproval({
   markStage("approval-send");
   await surface.locator('[data-slot="composer-send-button"]').click();
   await user.waitFor();
-  markStage("approval-pending");
+  markStage("approval-pending-card");
   const requestCard = page.locator(
     `[data-slot="room-pending-approvals"][aria-label="${room.invitee.name}"] [data-slot="room-approval"]`,
   );
@@ -125,6 +188,7 @@ export async function exerciseDeniedApproval({
   await delivery
     .locator('[data-slot="room-delivery-status"][data-target-status="awaiting_approval"]')
     .waitFor();
+  markStage("approval-pending-model");
   NodeAssert.equal(endpoint.requestCount, 1);
   const request = endpoint.requests[0];
   NodeAssert.equal(request.method, "POST");
@@ -136,7 +200,8 @@ export async function exerciseDeniedApproval({
     ),
   );
   NodeAssert.ok(request.body.tools.some(({ function: fn }) => fn?.name === "write"));
-  const pending = approvalRequests(databasePath, workspace);
+  markStage("approval-pending-ledger");
+  const pending = matchingFileApprovals(approvalRequests(databasePath, workspace));
   NodeAssert.equal(pending.length, 1);
   NodeAssert.equal(pending[0].status, "pending");
   NodeAssert.equal(pending[0].capability, "live");
@@ -148,17 +213,13 @@ export async function exerciseDeniedApproval({
   await requestCard.getByRole("button", { name: "Deny", exact: true }).click();
   await answer.waitFor();
   await requestCard.waitFor({ state: "hidden" });
-  markStage("approval-denial-receipt");
+  markStage("approval-denial-room-status");
   await delivery
     .locator('[data-slot="room-delivery-status"][data-target-status="completed"]')
     .waitFor();
   NodeAssert.equal(await answer.count(), 1);
-  const decided = approvalRequests(databasePath, workspace);
-  NodeAssert.equal(decided.length, 1);
-  NodeAssert.equal(decided[0].id, pending[0].id);
-  NodeAssert.equal(decided[0].status, "resolved");
-  NodeAssert.equal(decided[0].decision, "decline");
-  NodeAssert.equal(decided[0].actor, "user");
+
+  markStage("approval-denial-model-result");
   NodeAssert.equal(NodeFS.existsSync(marker), false);
   NodeAssert.equal(endpoint.requestCount, 2);
   const followup = endpoint.requests[1];
@@ -173,4 +234,15 @@ export async function exerciseDeniedApproval({
         JSON.stringify(content).includes("write was declined in Exodus."),
     ),
   );
+  console.log(
+    "Room denial took effect: file absent, Pi received its refusal, and the Room finished.",
+  );
+
+  markStage("approval-denial-durable-receipt");
+  const decided = matchingFileApprovals(approvalRequests(databasePath, workspace));
+  NodeAssert.equal(decided.length, 1);
+  NodeAssert.equal(decided[0].id, pending[0].id);
+  NodeAssert.equal(decided[0].status, "resolved");
+  NodeAssert.equal(decided[0].decision, "decline");
+  NodeAssert.equal(decided[0].actor, "user");
 }

@@ -20,14 +20,17 @@ import {
   approvalWorkspace,
   exerciseDeniedApproval,
 } from "./approval-journey.mjs";
+import { exerciseRich, richModelReplies } from "./rich-journey.mjs";
 import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
 
-const [, , checkout, mode, journey = "main"] = process.argv;
+const [, , checkout, mode, journey = "main", arm] = process.argv;
 NodeAssert.ok(
   checkout && [undefined, "--fixture-only", "--preflight-only", "--browser"].includes(mode),
 );
-NodeAssert.ok(["main", "room", "approval"].includes(journey));
-const roomMode = journey !== "main";
+NodeAssert.ok(["main", "room", "approval", "rich"].includes(journey));
+const richMode = journey === "rich";
+if (richMode) NodeAssert.ok(mode === "--browser" && (arm === "baseline" || arm === "candidate"));
+const roomMode = journey === "room" || journey === "approval";
 const approvalMode = journey === "approval";
 const browserMode = mode === undefined || mode === "--browser";
 const repo = NodeFS.realpathSync(checkout);
@@ -83,9 +86,13 @@ const modelReadinessReasons = new Set([
   "unconfigured",
 ]);
 
-function seededProfile() {
+function seededProfile(copyReleaseFixture = true) {
   NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
-  NodeFS.copyFileSync(absolute("scripts/fixtures/desktop-launch/statev2.sqlite"), databasePath);
+  if (copyReleaseFixture) {
+    NodeFS.copyFileSync(absolute("scripts/fixtures/desktop-launch/statev2.sqlite"), databasePath);
+  } else {
+    NodeFS.accessSync(databasePath, NodeFS.constants.R_OK);
+  }
   const db = new NodeSqlite.DatabaseSync(databasePath);
   try {
     db.exec("PRAGMA foreign_keys = ON; BEGIN");
@@ -367,7 +374,7 @@ function observeMainRpc(page, origin) {
 }
 
 async function openPairedWindow(link) {
-  const context = await browser.newContext();
+  const context = await browser.newContext(richMode ? { locale: "en-US" } : {});
   const page = await context.newPage();
   observedPage = page;
   if (!roomMode) observeMainRpc(page, link.origin);
@@ -537,7 +544,8 @@ function verifyLoopbackRequest(expectedModel) {
 }
 
 try {
-  seededProfile();
+  if (richMode) NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
+  else seededProfile();
   if (roomMode) {
     NodeAssert.deepEqual(roomDiagnosticCounts(databasePath, prompt, reply), { rooms: 0 });
     if (approvalMode)
@@ -550,7 +558,7 @@ try {
     console.log(
       "Disposable release-format fixture verified; both Bots are unbound and the Room does not exist.",
     );
-  } else {
+  } else if (!richMode) {
     console.log("Disposable release-format fixture verified; Bot has no current binding.");
   }
   if (mode !== "--fixture-only") {
@@ -568,7 +576,12 @@ try {
       NodeURL.pathToFileURL(absolute("apps/server/test/testkit/model/localModelEndpoint.ts")).href
     );
     const modelReached = Promise.withResolvers();
-    if (approvalMode) {
+    const richTitle = richMode ? `Journey comparison ${NodeCrypto.randomUUID()}` : null;
+    if (richTitle !== null) {
+      endpoint = await fixture.startLocalModelEndpoint(
+        ...richModelReplies({ title: richTitle, reply, arm }),
+      );
+    } else if (approvalMode) {
       endpoint = await fixture.startLocalModelEndpoint(...approvalModelReplies(reply));
     } else {
       endpoint = await fixture.startLocalModelEndpoint({
@@ -587,9 +600,35 @@ try {
     console.log("Chromium launched with its sandbox enabled.");
 
     failureClass = "product";
-    stage = "initial-host-bootstrap";
+    stage = richMode ? "rich-empty-profile-migrations" : "initial-host-bootstrap";
     const initialLink = await startHost();
-    if (approvalMode) {
+    if (richTitle !== null) {
+      // Initialize each product's database through actual startup: the committed desktop smoke
+      // profile predates Tuple-JSON, so copying it would make the candidate falsely fail.
+      await stopHost();
+      stage = "rich-seed-unbound-bot";
+      seededProfile(false);
+      stage = "rich-main-bootstrap";
+      await exerciseRich({
+        initialLink: await startHost(),
+        openBot,
+        restartHost: async () => {
+          await stopHost();
+          return startHost();
+        },
+        databasePath,
+        conversationId: bot.conversation,
+        title: richTitle,
+        arm,
+        prompt,
+        reply,
+        endpoint,
+        waitForPersistedExchange,
+        markStage: (next) => {
+          stage = next;
+        },
+      });
+    } else if (approvalMode) {
       stage = "approval-pairing";
       await exerciseDeniedApproval({
         initialLink,
