@@ -15,3 +15,10 @@ export function specimenRouteOptions() {
     component: lazyRouteComponent(() => import("./specimen/SpecimenPage"), "SpecimenPage"),
   } as const;
 }
+
+export function labRouteOptions() {
+  return {
+    path: `${GALLERY_ROUTE_PATH}/lab`,
+    component: lazyRouteComponent(() => import("./lab/LabPage"), "LabPage"),
+  } as const;
+}

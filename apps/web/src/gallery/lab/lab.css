@@ -1,0 +1,295 @@
+/* Design lab: a dev-only stage for comparing design variants on identical content and timing. */
+
+[data-exodus-shell][data-lab-root] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--ex-rail);
+  color: var(--ex-text);
+  font-family: var(--ex-font-sans);
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-ui);
+}
+
+[data-exodus-shell] [data-lab-bar],
+[data-exodus-shell] [data-lab-transport] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 14px;
+}
+
+[data-exodus-shell] [data-lab-group] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+[data-exodus-shell] [data-lab-title] {
+  margin-right: 8px;
+  font-size: var(--ex-text-title);
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-title);
+}
+
+[data-exodus-shell] [data-lab-link] {
+  padding: 3px 8px;
+  border-radius: var(--ex-radius-pill);
+  color: var(--ex-text-muted);
+  text-decoration: none;
+}
+
+[data-exodus-shell] [data-lab-link]:hover {
+  background-color: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-lab-pill],
+[data-exodus-shell] [data-lab-icon-button] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background: transparent;
+  color: var(--ex-text-muted);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
+    color var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
+[data-exodus-shell] [data-lab-icon-button] {
+  width: 30px;
+  padding: 0;
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] :is([data-lab-pill], [data-lab-icon-button]):hover {
+  background-color: var(--ex-hover-fill);
+  color: var(--ex-text);
+}
+
+[data-exodus-shell] [data-lab-pill][aria-pressed="true"] {
+  background-color: var(--ex-selected-fill);
+  color: var(--ex-text);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-exodus-shell] :is([data-lab-pill], [data-lab-icon-button], [data-lab-chip]):focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 1px;
+}
+
+[data-exodus-shell] [data-lab-brief] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 14px 8px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-exodus-shell] [data-lab-brief] p {
+  margin: 0;
+  max-width: 120ch;
+}
+
+[data-exodus-shell] [data-lab-brief] strong {
+  margin-right: 4px;
+  color: var(--ex-text);
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-exodus-shell] [data-lab-brief] summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+[data-exodus-shell] [data-lab-brief] ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+[data-exodus-shell] [data-lab-keys] {
+  opacity: 0.8;
+}
+
+[data-exodus-shell] [data-lab-stage] {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 0 10px;
+}
+
+[data-exodus-shell] [data-lab-frame] {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--ex-radius-card);
+  background-color: var(--ex-canvas);
+  box-shadow: var(--ex-card-ring-shadow);
+}
+
+[data-exodus-shell] [data-lab-frame-label] {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 5;
+  padding: 2px 8px;
+  border-radius: var(--ex-radius-pill);
+  background-color: var(--ex-surface-subtle);
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  line-height: var(--ex-leading-micro);
+}
+
+[data-exodus-shell] [data-lab-scrubber] {
+  flex: 1 1 200px;
+  min-width: 120px;
+  accent-color: var(--ex-accent);
+}
+
+[data-exodus-shell] [data-lab-time],
+[data-exodus-shell] [data-lab-hud] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-exodus-shell] [data-lab-hud] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+[data-exodus-shell] [data-lab-hud] [data-alert] {
+  color: var(--ex-warning-text);
+}
+
+/* Streaming reading experiment */
+
+[data-exodus-shell] [data-lab-chat] {
+  position: absolute;
+  inset: 0;
+}
+
+[data-exodus-shell] [data-lab-chat-viewport] {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable both-edges;
+  outline: none;
+}
+
+[data-exodus-shell] [data-lab-top-fade] {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  height: 20px;
+  pointer-events: none;
+  background: linear-gradient(var(--ex-canvas), transparent);
+}
+
+[data-exodus-shell] [data-lab-chat-column] {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 40px 24px 132px;
+  font-size: var(--ex-text-body);
+  line-height: var(--ex-leading-body);
+}
+
+[data-exodus-shell] [data-lab-live-turn] {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+/* The anchored variant reserves one viewport below the prompt so it can rest at the top. */
+[data-exodus-shell] [data-policy="anchor"] [data-lab-live-turn] {
+  min-height: calc(var(--lab-viewport-height, 100%) - 28px);
+}
+
+[data-exodus-shell] [data-lab-turn="user"] {
+  align-self: flex-end;
+  max-width: 82%;
+  padding: 9px 14px;
+  border-radius: var(--ex-radius-card);
+  background-color: var(--ex-bubble-user);
+}
+
+[data-exodus-shell] [data-lab-thinking] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+}
+
+[data-exodus-shell] [data-lab-chat-dock] {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0 20px 18px;
+  pointer-events: none;
+}
+
+[data-exodus-shell] [data-lab-chat-dock] > :not([data-lab-veil]) {
+  position: relative;
+  pointer-events: auto;
+}
+
+[data-exodus-shell] [data-lab-veil] {
+  height: 54px;
+}
+
+[data-exodus-shell] [data-lab-chip] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 27px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ex-radius-pill);
+  background-color: var(--ex-surface);
+  box-shadow: var(--ex-card-ring-shadow);
+  color: var(--ex-text);
+  font: inherit;
+  font-size: var(--ex-text-micro);
+  font-weight: var(--ex-weight-medium);
+  cursor: pointer;
+}
+
+[data-exodus-shell] [data-lab-chip][data-quiet] {
+  color: var(--ex-text-muted);
+  cursor: default;
+}
+
+[data-exodus-shell] [data-lab-composer] {
+  width: min(100%, 720px);
+  min-height: 92px;
+  padding: 14px 16px;
+  border-radius: var(--ex-radius-floating);
+  color: var(--ex-text-muted);
+}

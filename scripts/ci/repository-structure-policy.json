@@ -885,6 +885,7 @@
         "apps/web/src/domains/conversation/rows/TimelineWorkGroupRows.tsx",
         "apps/web/src/domains/conversation/rows/WorkLog.tsx",
         "apps/web/src/domains/conversation/timeline/ConversationTimelineView.tsx",
+        "apps/web/src/domains/conversation/timeline/live/StreamTextSmoother.ts",
         "apps/web/src/domains/conversation/timeline/requests/RuntimeUserInputForm.tsx",
         "apps/web/src/domains/conversation/timeline/requests/TimelineLinkRequestCard.tsx",
         "apps/web/src/domains/conversation/timeline/requests/TimelineSecretRequestCard.tsx",
