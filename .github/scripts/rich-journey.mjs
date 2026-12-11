@@ -48,7 +48,8 @@ function persistedRichView({ databasePath, conversationId, title, verifyRichSave
     NodeAssert.equal(rows.length, 1);
     NodeAssert.equal(view.status, "active");
     NodeAssert.ok(view.binding);
-    return view;
+    // node:sqlite rows have a null prototype; compare semantic values consistently.
+    return { ...view };
   } finally {
     db.close();
   }
