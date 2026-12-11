@@ -119,6 +119,7 @@ const descriptorSourceControl: BuiltInAppDescriptor<"source-control"> = {
       layerPullRequestService,
       layerPullRequestReviewGuides,
       layerPullRequestReviewGuideService,
+      layerIssueBindings,
       layerIssueService,
       layerIssueTrackerConnections,
       layerTextGeneration,
@@ -154,6 +155,7 @@ const descriptorSourceControl: BuiltInAppDescriptor<"source-control"> = {
       import("../../../workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts").then(
         (m) => m.layer,
       ),
+      import("../../../workspace/source-control/issue/IssueTrackerBindings.ts").then((m) => m.layer),
       import("../../../workspace/source-control/issue/IssueService.ts").then((m) => m.layer),
       import("../../../workspace/source-control/issue/IssueTrackerConnections.ts").then(
         (m) => m.layer,
@@ -188,6 +190,7 @@ const descriptorSourceControl: BuiltInAppDescriptor<"source-control"> = {
       Layer.provideMerge(layerProviderRegistry),
     );
     const layerIssues = Layer.merge(layerIssueService, layerIssueTrackerConnections).pipe(
+      Layer.provide(layerIssueBindings),
       Layer.provide(layerIssueTrackerRegistry),
       Layer.provideMerge(layerProviderRegistry),
     );
