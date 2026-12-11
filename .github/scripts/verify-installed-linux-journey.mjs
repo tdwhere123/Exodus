@@ -287,10 +287,156 @@ function historyEvidence(database) {
   }
 }
 
+const knownErrors = new Set([
+  "configuration_unavailable",
+  "internal_fault",
+  "permission_denied",
+  "request_conflict",
+  "target_invalidated",
+  "unknown_outcome",
+  "version_conflict",
+  "EnvironmentAuthorizationError",
+  "EnvironmentRpcUnavailableError",
+]);
+const readinessReasons = new Set([
+  "effort_unavailable",
+  "model_unavailable",
+  "provider_unavailable",
+  "unconfigured",
+]);
+
+function safeError(error) {
+  const tag = knownErrors.has(error?._tag) ? error._tag : "other";
+  const reason =
+    error?.detail?._tag === "model_readiness" && readinessReasons.has(error.detail.reason)
+      ? error.detail.reason
+      : undefined;
+  return reason === undefined ? { tag } : { tag, reason };
+}
+
+function packets(frame) {
+  if (typeof frame !== "string" || frame.length > 262_144) return [];
+  try {
+    const decoded = JSON.parse(frame);
+    return Array.isArray(decoded) ? decoded : [decoded];
+  } catch {
+    return [];
+  }
+}
+
+async function observeMainSend(page, origin) {
+  const evidence = { observer: "attached", frames: 0, requests: 0, version: "unseen", exits: [] };
+  // CDP observes WebSocket frames from this isolated renderer, including sockets whose
+  // "created" event predates attachment. Match only the exact disposable Bot and prompt;
+  // for new sockets also reject any origin other than the already-proved owned local Host.
+  const owned = new URL(origin);
+  owned.protocol = "ws:";
+  const foreign = new Set();
+  const pending = new Map();
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    cdp.on("Network.webSocketCreated", ({ requestId, url }) => {
+      try {
+        const target = new URL(url);
+        if (target.origin === owned.origin && target.pathname === "/ws") return;
+      } catch {
+        // Invalid or unavailable origins can't be authorized.
+      }
+      foreign.add(requestId);
+    });
+    cdp.on("Network.webSocketFrameSent", ({ requestId: socketId, response }) => {
+      if (foreign.has(socketId) || response?.opcode !== 1) return;
+      evidence.frames = Math.min(99, evidence.frames + 1);
+      for (const packet of packets(response.payloadData)) {
+        if (packet?._tag !== "Request" || packet.tag !== "exodus.command.dispatch") continue;
+        const envelope = packet.payload;
+        if (
+          envelope?.command !== "main.send" ||
+          envelope.payload?.botId !== bot.id ||
+          envelope.payload?.text !== ask ||
+          !["number", "string"].includes(typeof packet.id)
+        ) {
+          continue;
+        }
+        evidence.requests = Math.min(9, evidence.requests + 1);
+        evidence.version =
+          envelope.expectedVersion === null
+            ? "null"
+            : Number.isInteger(envelope.expectedVersion)
+              ? "integer"
+              : "missing_or_other";
+        if (pending.size < 4) pending.set(socketId + ":" + String(packet.id), true);
+      }
+    });
+    cdp.on("Network.webSocketFrameReceived", ({ requestId: socketId, response }) => {
+      if (foreign.has(socketId) || response?.opcode !== 1) return;
+      for (const packet of packets(response.payloadData)) {
+        if (
+          packet?._tag !== "Exit" ||
+          !pending.delete(socketId + ":" + String(packet.requestId)) ||
+          evidence.exits.length >= 4
+        )
+          continue;
+        const exit = packet.exit;
+        if (exit?._tag === "Success" && exit.value?.command === "main.send") {
+          const outcome = exit.value.outcome;
+          evidence.exits.push(
+            outcome?.kind === "error"
+              ? { kind: "command_error", ...safeError(outcome.error) }
+              : { kind: outcome?.kind === "success" ? "accepted" : "unexpected_response" },
+          );
+        } else if (exit?._tag === "Failure" && Array.isArray(exit.cause)) {
+          evidence.exits.push({
+            kind: "rpc_failure",
+            cause: exit.cause.slice(0, 4).map((entry) =>
+              entry?._tag === "Fail"
+                ? { kind: "failure", ...safeError(entry.error) }
+                : {
+                    kind:
+                      entry?._tag === "Die"
+                        ? "defect"
+                        : entry?._tag === "Interrupt"
+                          ? "interrupted"
+                          : "other",
+                  },
+            ),
+          });
+        } else evidence.exits.push({ kind: "unexpected_response" });
+      }
+    });
+    await cdp.send("Network.enable");
+  } catch {
+    evidence.observer = "unavailable";
+  }
+  return evidence;
+}
+
 function readFirstSendLedger(database) {
   const db = new NodeSqlite.DatabaseSync(database, { readOnly: true });
   try {
+    let receipts;
+    try {
+      receipts = db
+        .prepare(
+          `SELECT json_extract(outcome_json, '$.kind') AS kind,
+           json_extract(outcome_json, '$.error._tag') AS tag,
+           json_extract(outcome_json, '$.error.detail._tag') AS detail,
+           json_extract(outcome_json, '$.error.detail.reason') AS reason
+         FROM exodus_command_receipts WHERE command='main.send' ORDER BY created_at LIMIT 4`,
+        )
+        .all()
+        .map(({ kind, tag, detail, reason }) =>
+          kind === "success"
+            ? { kind }
+            : kind === "error"
+              ? { kind, ...safeError({ _tag: tag, detail: { _tag: detail, reason } }) }
+              : { kind: "other" },
+        );
+    } catch {
+      receipts = { unavailable: true };
+    }
     return {
+      receipts,
       currentBindings: db
         .prepare(
           "SELECT COUNT(*) AS n FROM exodus_current_bindings WHERE conversation_id=? AND bot_id=?",
@@ -316,7 +462,20 @@ function readFirstSendLedger(database) {
   }
 }
 
-async function reportFirstSendWitness({ page, database }) {
+const knownUiErrorText = {
+  "Could not save recovery state in browser storage. Your message was not sent.":
+    "storage_write_failed",
+  "Loading conversation state…": "thread_loading",
+  "Conversation state unavailable. Try again after reconnecting.": "thread_unavailable",
+  "This effort is not supported for this model in the current workspace.": "effort_unavailable",
+  "This model is not ready: the model is unavailable.": "model_unavailable",
+  "This model is not ready: the provider is unavailable.": "provider_unavailable",
+  "This model is not ready: no model is configured.": "unconfigured",
+  "Could not prepare a workspace for this conversation.": "configuration_unavailable",
+  "Not sent. Draft preserved.": "generic_rejection",
+};
+
+async function reportFirstSendWitness({ page, database, rpc }) {
   let ledger;
   try {
     ledger = readFirstSendLedger(database);
@@ -325,7 +484,7 @@ async function reportFirstSendWitness({ page, database }) {
   }
   const uiRead = page
     .evaluate(
-      ({ selector, prompt }) => {
+      ({ selector, prompt, knownUiErrorText }) => {
         const onscreen = (element) =>
           element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
         const composers = [...document.querySelectorAll(selector)].filter(onscreen);
@@ -336,15 +495,19 @@ async function reportFirstSendWitness({ page, database }) {
         const center =
           box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
         const thread = composer?.getAttribute("data-thread-status");
-        const send = composer
-          ?.querySelector('[data-slot="composer-send-status"]')
-          ?.getAttribute("data-status");
+        const marker = composer?.querySelector('[data-slot="composer-send-status"]');
+        const send = marker?.getAttribute("data-status");
+        const text = marker?.textContent?.trim() ?? "";
         return {
           visibleMainComposers: composers.length,
           thread: ["unbound", "no_thread", "loading", "error", "ready"].includes(thread)
             ? thread
             : "absent_or_other",
           send: ["sending", "queued", "error", "unknown"].includes(send) ? send : "absent_or_other",
+          sendReason:
+            send === "error" && Object.hasOwn(knownUiErrorText, text)
+              ? knownUiErrorText[text]
+              : "absent_or_other",
           documentVisible: document.visibilityState === "visible",
           editorVisible: editor ? onscreen(editor) : false,
           editorDisabled: editor
@@ -363,14 +526,14 @@ async function reportFirstSendWitness({ page, database }) {
           buttonOwnsCenter: Boolean(center && button?.contains(center)),
         };
       },
-      { selector: mainComposer, prompt: ask },
+      { selector: mainComposer, prompt: ask, knownUiErrorText },
     )
     .catch(() => ({ unavailable: true }));
   const ui = await Promise.race([
     uiRead,
     NodeTimersPromises.setTimeout(2_000, { unavailable: true }, { ref: false }),
   ]);
-  console.error("First send witness:", JSON.stringify({ ui, ledger }));
+  console.error("First send witness:", JSON.stringify({ ui, ledger, rpc }));
 }
 
 try {
@@ -466,28 +629,29 @@ try {
     );
     page.setDefaultTimeout(limit);
     stage = "owned-local-host";
-    const host = await until(() => {
+    const owned = await until(() => {
       try {
         const current = JSON.parse(NodeFS.readFileSync(runtimeRecord, "utf8"));
         const origin = new URL(current.origin);
         const main = desktop.process().pid;
-        return origin.protocol === "http:" &&
+        const hosted =
+          origin.protocol === "http:" &&
           ["127.0.0.1", "[::1]"].includes(origin.hostname) &&
           !origin.username &&
           !origin.password &&
           Number.isSafeInteger(current.pid) &&
           current.pid !== main &&
           descendant(current.pid, main) &&
-          NodeFS.existsSync(database)
-          ? processIdentity(current.pid)
-          : undefined;
+          NodeFS.existsSync(database);
+        const host = hosted ? processIdentity(current.pid) : undefined;
+        return host === undefined ? undefined : { host, origin: origin.origin };
       } catch (error) {
         if (error?.code === "ENOENT") return undefined;
         throw error;
       }
     });
     await verifyRenderer(desktop, page, executable);
-    return { page, host };
+    return { page, host: owned.host, origin: owned.origin };
   }
 
   async function quit(host) {
@@ -537,10 +701,12 @@ try {
   seedNewBot(database);
 
   const first = await boot();
+  // Do not reload or prewarm the cold document to attach diagnostics.
   stage = "desktop-open-first-bot";
   const timeline = await openBot(first.page);
   await verifyRenderer(desktop, first.page, executable);
-  sendWitness = { page: first.page, database };
+  const rpc = await observeMainSend(first.page, first.origin);
+  sendWitness = { page: first.page, database, rpc };
 
   // Both revisions expose no_thread as a valid state for a fresh Main conversation.
   // Do not require a pre-existing binding or resolve an unavailable model by selecting a fallback.
@@ -566,6 +732,7 @@ try {
     ),
   );
   const before = await until(() => historyEvidence(database));
+  console.log("First send RPC calibration:", JSON.stringify(rpc));
   sendWitness = undefined;
   await quit(first.host);
 
