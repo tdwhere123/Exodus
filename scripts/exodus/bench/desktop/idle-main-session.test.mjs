@@ -14,6 +14,7 @@ import {
   checkShippedPi,
   withMainHistories,
 } from "./idle-main-session.mjs";
+import { seedFour } from "./idle-workload.mjs";
 
 test("accepts only a literal loopback HTTP origin", () => {
   NodeAssert.equal(checkedOrigin("http://127.0.0.1:4888"), "http://127.0.0.1:4888");
@@ -61,7 +62,7 @@ test("without the recorder's existing owned desktop no fixture or client is crea
         used = true;
       },
     ),
-    { message: "Packaged desktop workload failed at owner" },
+    { message: "Benchmark not verified", stage: "b8-owner", fixtureRequests: 0 },
   );
   NodeAssert.equal(used, false);
 });
@@ -163,4 +164,59 @@ test("normal RPC stream waits for the exact new Main and its committed reply onc
   };
   await NodeAssert.rejects(committedBarrier({ Effect, Stream, Option, client }, "ours", "m"));
   NodeAssert.equal(reads, 3);
+});
+
+test("Main seed reports only the typed model-unavailable admission rejection", async () => {
+  const repo =
+    process.env.EXODUS_BENCH_ROOT ??
+    NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
+  const req = NodeModule.createRequire(NodePath.join(repo, "apps/server/package.json"));
+  const Effect = await import(NodeURL.pathToFileURL(req.resolve("effect/Effect")).href);
+  const readiness = { _tag: "model_readiness", reason: "model_unavailable" };
+  const valid = { _tag: "configuration_unavailable", detail: readiness };
+  const generic = "b8-history-send";
+  for (const [reject, error, expected] of [
+    ["main.send", valid, "b8-history-send-model-unavailable"],
+    ["main.send", { _tag: valid._tag, reason: readiness.reason }, generic],
+    ["main.send", { ...valid, detail: { ...readiness, _tag: "other" } }, generic],
+    ["main.send", { ...valid, detail: { ...readiness, reason: "provider_unavailable" } }, generic],
+    ["main.send", { ...valid, detail: null }, generic],
+    ["main.send", { ...valid, _tag: "other" }, generic],
+    ["bot.create", valid, "b8-history-create"],
+  ]) {
+    const calls = [];
+    const stages = [];
+    const client = {
+      "exodus.command.dispatch": ({ command }) => {
+        calls.push(command);
+        const outcome =
+          command === reject
+            ? { kind: "error", error }
+            : {
+                kind: "success",
+                value: { bot: { botId: "bot" }, mainConversation: { conversationId: "main" } },
+              };
+        return Effect.succeed({ command, outcome });
+      },
+    };
+    await NodeAssert.rejects(
+      Effect.runPromise(
+        seedFour(
+          Effect,
+          null,
+          null,
+          client,
+          {},
+          () => NodeAssert.fail("rejected fixture cannot read committed history"),
+          (stage) => stages.push(stage),
+        ),
+      ),
+      new RegExp(reject + " failed"),
+    );
+    NodeAssert.deepEqual(
+      calls,
+      reject === "bot.create" ? ["bot.create"] : ["bot.create", "main.send"],
+    );
+    NodeAssert.equal(stages.at(-1), expected);
+  }
 });

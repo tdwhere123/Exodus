@@ -103,15 +103,41 @@ const stages = new Set([
   "workload-spec",
   "host-identity",
   "main-histories",
+  "b8-owner",
+  "b8-shipped-pi",
+  "b8-shipped-pi-placement",
+  "b8-shipped-pi-version",
+  "b8-shipped-pi-digest",
+  "b8-session-issue",
+  "b8-ticket",
+  "b8-rpc-dependencies",
+  "b8-local-endpoint",
+  "b8-local-provider-file",
+  "b8-rpc-connect",
+  "b8-provider-update",
+  "b8-history-create",
+  "b8-history-send",
+  "b8-history-send-model-unavailable",
+  "b8-history-commit",
+  "b8-history-projection",
+  "b8-history-replay",
+  "b8-request-count",
+  "b8-native-workload",
+  "b8-endpoint-cleanup",
   "terminal-journey",
   "workload-cleanup",
   "unknown",
 ]);
 class ProbeFailure extends Error {
-  constructor(stage) {
+  constructor(stage, fixtureRequests) {
     super("Benchmark not verified");
     this.stage = stages.has(stage) ? stage : "unknown";
+    if (Number.isSafeInteger(fixtureRequests) && fixtureRequests >= 0)
+      this.fixtureRequests = fixtureRequests;
   }
+}
+export function ownedWorkloadFailure(stage, fixtureRequests, error) {
+  return new ProbeFailure(error instanceof ProbeFailure ? error.stage : stage, fixtureRequests);
 }
 // Dedicated, private supervisor-owned channel. Never send exception text to this FD.
 // Recording entry, not just the catch, also covers drivers that terminate Node early.
@@ -149,6 +175,9 @@ export async function runProbe(metric, measure) {
         metric,
         status: "not_verified",
         failureStage,
+        ...(error instanceof ProbeFailure && error.fixtureRequests !== undefined
+          ? { fixtureRequests: error.fixtureRequests }
+          : {}),
         samples: [],
       }),
     );

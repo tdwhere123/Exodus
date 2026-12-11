@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { ownedWorkloadFailure } from "./bench-startup-options.mjs";
 import { labels, seedFour } from "./idle-workload.mjs";
 
 const instanceId = "pi-idle-fixture",
@@ -111,7 +112,8 @@ async function libraries(repo) {
   return [...deps, ...extras];
 }
 export async function withMainHistories(context, use) {
-  let stage = "owner";
+  let stage = "b8-owner";
+  let endpoint;
   try {
     const { app, env, repo, host } = context;
     const check = async () =>
@@ -143,22 +145,25 @@ export async function withMainHistories(context, use) {
         maxBuffer: 16384,
         encoding: "utf8",
       });
-    stage = "shipped Pi attestation";
+    stage = "b8-shipped-pi";
     const pins = JSON.parse(await NodeFSP.readFile(NodePath.join(repo, "pins.json"), "utf8")).pi;
-    if (
-      run([
-        "--experimental-import-meta-resolve",
-        "--input-type=module",
-        "-e",
-        checkShippedPi,
-        entry,
-        appPath,
-        pins.version,
-        JSON.stringify(pins.artifacts["linux-x64"]),
-      ]).status !== 0
-    )
+    const pi = run([
+      "--experimental-import-meta-resolve",
+      "--input-type=module",
+      "-e",
+      checkShippedPi,
+      entry,
+      appPath,
+      pins.version,
+      JSON.stringify(pins.artifacts["linux-x64"]),
+    ]);
+    if (pi.status !== 0) {
+      if (pi.status === 2) stage = "b8-shipped-pi-placement";
+      if (pi.status === 3) stage = "b8-shipped-pi-version";
+      if (pi.status === 4) stage = "b8-shipped-pi-digest";
       throw Error("Pi identity unavailable");
-    stage = "session issue";
+    }
+    stage = "b8-session-issue";
     await check();
     const scopes = [
       "orchestration:read",
@@ -181,7 +186,7 @@ export async function withMainHistories(context, use) {
       ...scopes.flatMap((s) => ["--scope", s]),
     ]);
     if (issued.status !== 0 || !issued.stdout.trim()) throw Error("No session");
-    stage = "ticket";
+    stage = "b8-ticket";
     await check();
     const res = await fetch(origin + "/api/auth/websocket-ticket", {
       method: "POST",
@@ -192,6 +197,7 @@ export async function withMainHistories(context, use) {
     if (!res.ok) throw Error("Ticket denied");
     const { ticket } = await res.json();
     if (typeof ticket !== "string" || !ticket.length) throw Error("Empty ticket");
+    stage = "b8-rpc-dependencies";
     const [E, L, R, Serializer, S, WS, Stream, Option, G, H, Endpoint] = await libraries(repo);
     const url = new URL("/ws", origin);
     url.protocol = "ws:";
@@ -204,11 +210,12 @@ export async function withMainHistories(context, use) {
         L.provide(WS.layerWebSocketConstructor),
       ),
     );
-    const endpoint = await Endpoint.startLocalModelEndpoint(
+    stage = "b8-local-endpoint";
+    endpoint = await Endpoint.startLocalModelEndpoint(
       ...labels.map((x) => ({ chunks: [{ text: x.answer }] })),
     );
     try {
-      stage = "local provider";
+      stage = "b8-local-provider-file";
       const agent = await NodeFSP.mkdtemp(NodePath.join(profile, "pi-workload-"));
       const sessions = NodePath.join(agent, "sessions");
       await NodeFSP.mkdir(sessions, { mode: 0o700 });
@@ -232,9 +239,11 @@ export async function withMainHistories(context, use) {
       return await E.runPromise(
         E.scoped(
           E.gen(function* () {
+            stage = "b8-rpc-connect";
             const scope = yield* layer;
             const client = yield* R.make(G.WsRpcGroup).pipe(E.provideContext(scope));
             yield* E.promise(check);
+            stage = "b8-provider-update";
             yield* client["server.updateSettings"]({
               patch: {},
               providerInstanceMutation: {
@@ -257,7 +266,6 @@ export async function withMainHistories(context, use) {
                 },
               },
             });
-            stage = "Main history";
             const api = { Effect: E, Stream, Option, client };
             const checkedClient = {
               "exodus.command.dispatch": (payload) =>
@@ -274,10 +282,14 @@ export async function withMainHistories(context, use) {
               checkedClient,
               modelDescriptor,
               (thread, message) => committedBarrier(api, thread, message),
+              (next) => {
+                stage = next;
+              },
             );
+            stage = "b8-request-count";
             NodeAssert.strictEqual(endpoint.requestCount, 4);
             yield* E.promise(check);
-            stage = "native workload";
+            stage = "b8-native-workload";
             return yield* E.promise(() =>
               use({ histories: rows, client, host, Effect: E, Stream }),
             );
@@ -285,9 +297,15 @@ export async function withMainHistories(context, use) {
         ),
       );
     } finally {
-      await endpoint[Symbol.asyncDispose]();
+      try {
+        await endpoint[Symbol.asyncDispose]();
+      } catch (error) {
+        stage = "b8-endpoint-cleanup";
+        throw error;
+      }
     }
-  } catch {
-    throw Error("Packaged desktop workload failed at " + stage);
+  } catch (error) {
+    // Only a fixed stage and this owned synthetic endpoint's count leave the failing workload.
+    throw ownedWorkloadFailure(stage, endpoint?.requestCount ?? 0, error);
   }
 }

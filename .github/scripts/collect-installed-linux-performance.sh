@@ -46,7 +46,7 @@ overall=0
 sample() {
   local label="$1" program="$2" secs="$3" expected_sha="$4" predicate="$5" projection="$6"
   shift 6
-  local rc=0 stage=unknown
+  local rc=0 stage=unknown fixture_requests=null
   local stage_file="$private/$label.stage" frame="$private/$label.json"
   install -m 600 /dev/null "$stage_file"
   install -m 600 /dev/null "$private/authority"
@@ -72,11 +72,23 @@ sample() {
       stage="$(tail -n 1 -- "$stage_file" | sed -E 's/^(entered|failed)://')"
       case "$stage" in
         xvfb-started|display-auth|arguments|executable|playwright-import|profile|xvfb-authority|electron-launch|first-window|actionable-ui|renderer-readiness|cleanup|server-readiness|workload-preflight|renderer-verification|idle-sample|workload-spec|host-identity|main-histories|terminal-journey|workload-cleanup) ;;
+        b8-owner|b8-shipped-pi|b8-shipped-pi-placement|b8-shipped-pi-version|b8-shipped-pi-digest|b8-session-issue|b8-ticket|b8-rpc-dependencies) ;;
+        b8-local-endpoint|b8-local-provider-file|b8-rpc-connect|b8-provider-update|b8-history-create|b8-history-send|b8-history-send-model-unavailable) ;;
+        b8-history-commit|b8-history-projection|b8-history-replay|b8-request-count|b8-native-workload|b8-endpoint-cleanup) ;;
         *) stage=unknown;;
       esac
     fi
-    jq -nc --arg label "$label" --arg stage "$stage" --argjson code "$rc" \
-      '{kind:"measurement",probe:$label,status:"NOT_VERIFIED",failureStage:$stage,exitCode:$code}'
+    if [[ "$label" == b8-idle-memory && "$rc" -ne 0 ]]; then
+      fixture_requests="$(jq -ers --arg stage "$stage" '
+        select(length == 1) | .[0] |
+        select(.schemaVersion == 1 and .metric == "idle-memory" and .status == "not_verified"
+          and .failureStage == $stage and .samples == []) |
+        .fixtureRequests | select(type == "number" and . >= 0 and . <= 9007199254740991 and floor == .)
+      ' "$frame" 2>/dev/null)" || fixture_requests=null
+    fi
+    jq -nc --arg label "$label" --arg stage "$stage" --argjson code "$rc" --argjson requests "$fixture_requests" \
+      '{kind:"measurement",probe:$label,status:"NOT_VERIFIED",failureStage:$stage,exitCode:$code}
+       + (if $requests == null then {} else {fixtureRequests:$requests} end)'
     overall=1
   fi
 }

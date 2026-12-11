@@ -1,4 +1,4 @@
-name: Installed Linux B1 and B8 comparison
+name: Installed Linux performance comparison
 
 # A one-time no-release witness for the reviewed #47 update. Ordinary journeys stay separate.
 on:
@@ -19,7 +19,7 @@ jobs:
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'work/exodus-agent-os-20261209' &&
-      github.event.before == 'b49e5df5894c4474a87287c1585f450a81e06a52' &&
+      github.event.before == 'd6dcd883854ea3ed80693808dccc8cfa05afe4cb' &&
       github.event.after == github.event.pull_request.head.sha &&
       github.event.after != github.event.before &&
       github.run_attempt == '1'
@@ -51,7 +51,7 @@ jobs:
       - name: Attest and preserve only the reviewed fixtures before product checkout
         env:
           EXPECTED_COLLECTOR: ${{ github.event.pull_request.head.sha }}
-          EXPECTED_PARENT: b49e5df5894c4474a87287c1585f450a81e06a52
+          EXPECTED_PARENT: d6dcd883854ea3ed80693808dccc8cfa05afe4cb
         run: |
           set -euo pipefail
           umask 077
@@ -62,32 +62,45 @@ jobs:
           # No unrelated files or additional commits in the authorizing transition.
           diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_PARENT" "$EXPECTED_COLLECTOR" | LC_ALL=C sort) - <<'FILES'
           .github/scripts/collect-installed-linux-performance.sh
+          .github/scripts/run-installed-windows-journey.ps1
           .github/workflows/installed-linux-performance.yml
-          scripts/exodus/bench/desktop/bench-idle-memory.mjs
-          scripts/exodus/bench/desktop/bench-installed-renderer.mjs
-          scripts/exodus/bench/desktop/bench-startup.mjs
-          scripts/exodus/bench/desktop/bench-startup.test.mjs
+          apps/server/test/workspace/files/observation/workspaceFileWatch.test.ts
+          scripts/exodus/bench/desktop/bench-startup-options.mjs
+          scripts/exodus/bench/desktop/idle-main-session.mjs
+          scripts/exodus/bench/desktop/idle-main-session.test.mjs
+          scripts/exodus/bench/desktop/idle-workload.mjs
           FILES
+
+          # Co-scheduled Windows witness repair: attest it, but do not copy it into the Linux fixture.
+          windows_script=.github/scripts/run-installed-windows-journey.ps1
+          [[ -f "$windows_script" && ! -L "$windows_script" &&
+            "$(git hash-object --no-filters -- "$windows_script")" == 81b5569e7ee20247ef6be596a5190043068f8862 ]]
+
+          # Attest the watcher test repair without executing or copying it here.
+          watcher_test=apps/server/test/workspace/files/observation/workspaceFileWatch.test.ts
+          [[ -f "$watcher_test" && ! -L "$watcher_test" &&
+            "$(git hash-object --no-filters -- "$watcher_test")" == d499b03afb3fdf26be2215cd082dccc8fe9beda8 ]]
 
           harness="$RUNNER_TEMP/exodus-bench-harness"
           install -d -m 700 "$harness"
           while read -r sha source; do
             [[ -f "$source" && ! -L "$source" && "$(git hash-object --no-filters -- "$source")" == "$sha" ]]
-            if [[ "$source" != scripts/exodus/bench/desktop/bench-startup.test.mjs ]]; then
+            if [[ "$source" != *.test.mjs ]]; then
               install -m 600 -- "$source" "$harness/${source##*/}"
             fi
           done <<'FIXTURE'
-          bce45a56f7c01f07e5e44233ec7354a78db25581 .github/scripts/collect-installed-linux-performance.sh
+          909d54ec9a1065159976956b8059ef604dd444ba .github/scripts/collect-installed-linux-performance.sh
           e4fdf199600cff5f0fec3146ca5bf3516cf4831f scripts/exodus/bench/desktop/bench-idle-memory.mjs
           a7fa0e050aae3e3b9db049f1974af82b7e87104a scripts/exodus/bench/desktop/bench-installed-renderer.mjs
-          b78b7c38d7c95d73002fd58f9189176cd6a81167 scripts/exodus/bench/desktop/bench-startup-options.mjs
+          19b2af13581d31aa802f260dde1c5d3cd074c945 scripts/exodus/bench/desktop/bench-startup-options.mjs
           02c84da3b38ce8af4dabaf474f2fb99d392cbfa9 scripts/exodus/bench/desktop/bench-startup.mjs
           30d4d1a4cbe2a8ec56325ab06af50239dda5a23f scripts/exodus/bench/desktop/bench-startup.test.mjs
           d02c7f5765564ae2d7f6853c7d2079861f7acd74 scripts/exodus/bench/desktop/idle-journey.json
-          1289ec5642aadd829b5620937432eeb11da34e02 scripts/exodus/bench/desktop/idle-main-session.mjs
+          45a9f7ae4cb9d31ab0da3e0fcdd7acb6fb91579f scripts/exodus/bench/desktop/idle-main-session.mjs
+          62b0b61dbb151b4ff7bee5e8d81365beff9fcdc8 scripts/exodus/bench/desktop/idle-main-session.test.mjs
           113bf3e0f7adc1b1d7c78cb536a2af3cb3a90b62 scripts/exodus/bench/desktop/idle-owned-host.mjs
           401f53981b6dcee4d72156b57e3e4e72800d5cad scripts/exodus/bench/desktop/idle-terminal-witness.mjs
-          fc6022f15e7fe81e7d59608802000a0b3a219ef5 scripts/exodus/bench/desktop/idle-workload.mjs
+          4abab6409f4b8d5c89d7c0d14650655ecd210ad8 scripts/exodus/bench/desktop/idle-workload.mjs
           117e6e15d56751090ff271f17f07a806b948b50b scripts/exodus/bench/desktop/owned-desktop-run.py
           FIXTURE
           printf '%s\n' "$EXPECTED_COLLECTOR" > "$harness/revision"

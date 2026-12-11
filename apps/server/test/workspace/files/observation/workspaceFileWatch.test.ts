@@ -527,7 +527,7 @@ describe("workspace file observation", { concurrent: false }, () => {
         // fs.watch installed the production listener first. This listener runs after it
         // has advanced the rule generation for this exact policy file.
         if (filename?.toString() === ".gitignore") {
-          Effect.runSync(Deferred.succeed(policyObserved, undefined));
+          Deferred.doneUnsafe(policyObserved, Effect.void);
         }
       });
       const write = (n: string, v: string) => fs.writeFileString(path.join(root, n), v);

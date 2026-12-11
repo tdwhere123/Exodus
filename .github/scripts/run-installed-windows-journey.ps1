@@ -56,10 +56,58 @@ try {
     $runner = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $runner.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Runner is not elevated.' }
 
-    $stage = 'windows-local-accounts-module'
-    if ($PSVersionTable.PSEdition -ne 'Desktop' -or -not [Environment]::Is64BitProcess) { throw 'Expected inbox 64-bit Windows PowerShell.' }
-    $localAccounts = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\Modules\Microsoft.PowerShell.LocalAccounts\Microsoft.PowerShell.LocalAccounts.psd1'
-    Import-Module -Name $localAccounts -ErrorAction Stop
+    $stage = 'windows-local-accounts-shell'
+    if ($PSVersionTable.PSEdition -cne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5 -or
+        $PSVersionTable.PSVersion.Minor -ne 1 -or -not [Environment]::Is64BitProcess) { throw 'Expected inbox 64-bit Windows PowerShell 5.1.' }
+
+    $stage = 'windows-local-accounts-directory'
+    $moduleName = 'Microsoft.PowerShell.LocalAccounts'
+    $manifestName = "$moduleName.psd1"
+    $modulesDirectory = Get-Item -LiteralPath (Join-Path $PSHOME 'Modules')
+    $moduleDirectory = Get-Item -LiteralPath (Join-Path $modulesDirectory.FullName $moduleName)
+    foreach ($entry in @($modulesDirectory, $moduleDirectory)) {
+        if (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Expected a real inbox module directory.'
+        }
+    }
+
+    # The inbox module may store its manifest directly or under a version directory.
+    # Inspect only that exact system module directory; never use ambient PSModulePath.
+    $stage = 'windows-local-accounts-manifest'
+    $placements = @($moduleDirectory) + @(Get-ChildItem -LiteralPath $moduleDirectory.FullName -Directory -Force | Where-Object {
+        $_.Name -cmatch '^\d+\.\d+(?:\.\d+){0,2}$'
+    })
+    $manifests = @()
+    foreach ($placement in $placements) {
+        if ($placement.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected redirected module directory.' }
+        $candidateManifest = Join-Path $placement.FullName $manifestName
+        if (-not (Test-Path -LiteralPath $candidateManifest)) { continue }
+        $entry = Get-Item -LiteralPath $candidateManifest
+        if ($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Expected a real inbox manifest.'
+        }
+        $manifests += $entry
+    }
+    if ($manifests.Count -eq 0) {
+        $stage = 'windows-local-accounts-manifest-missing'
+        throw 'No inbox LocalAccounts manifest.'
+    }
+    if ($manifests.Count -ne 1) {
+        $stage = 'windows-local-accounts-manifest-ambiguous'
+        throw 'Expected one inbox LocalAccounts manifest.'
+    }
+    $manifest = $manifests[0]
+
+    $stage = 'windows-local-accounts-import'
+    $module = @(Import-Module -Name $manifest.FullName -PassThru -ErrorAction Stop)
+    $stage = 'windows-local-accounts-exports'
+    if ($module.Count -ne 1 -or $module[0].Name -cne $moduleName -or
+        $module[0].ModuleBase -ine $manifest.DirectoryName) { throw 'Unexpected imported module.' }
+    foreach ($cmdlet in @('New-LocalUser', 'Get-LocalUser', 'Remove-LocalUser', 'Add-LocalGroupMember')) {
+        if (-not $module[0].ExportedCmdlets.ContainsKey($cmdlet)) { throw 'Required inbox account cmdlet missing.' }
+    }
+    $layout = if ($manifest.DirectoryName -ieq $moduleDirectory.FullName) { 'flat' } else { 'versioned' }
+    Write-Output "WINDOWS_WITNESS_LOCAL_ACCOUNTS layout=$layout"
 
     $stage = 'windows-fixture-collision-check'
     $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -177,9 +225,15 @@ require("./scripts/node_modules/esbuild").buildSync({
     $journeyVerified = $true
 } catch {
     # Emit only source-defined stage and allowlisted reason, never raw native errors.
+    $failureId = ($_.FullyQualifiedErrorId -split ',', 2)[0]
     $reason = if ($_.Exception -is [System.Management.Automation.CommandNotFoundException]) { 'command-unavailable' }
         elseif ($_.Exception -is [TypeLoadException]) { 'module-type-unavailable' }
-        elseif ($_.CategoryInfo.Category -eq 'PermissionDenied') { 'access-denied' }
+        elseif ($_.CategoryInfo.Category -eq 'PermissionDenied' -or $_.Exception -is [UnauthorizedAccessException]) { 'access-denied' }
+        elseif ($stage -eq 'windows-local-accounts-directory' -and $_.CategoryInfo.Category -eq 'ObjectNotFound') { 'inbox-directory-unavailable' }
+        elseif ($stage -eq 'windows-local-accounts-import' -and $failureId -ceq 'Modules_ModuleNotFound') { 'module-file-unavailable' }
+        elseif ($stage -eq 'windows-local-accounts-import' -and $failureId -cin @('Modules_InvalidManifest', 'Modules_InvalidManifestFile')) { 'manifest-import-failed' }
+        elseif ($stage -eq 'windows-local-accounts-import' -and $_.Exception -is [System.Management.Automation.PSSecurityException]) { 'module-policy-denied' }
+        elseif ($stage -eq 'windows-local-accounts-import' -and $_.Exception -is [BadImageFormatException]) { 'module-image-invalid' }
         else { 'operation-failed' }
     if ($stage) {
         if ($childStarted) { Write-Output "NOT_VERIFIED stage=$stage fixtureRequests=unknown" }
