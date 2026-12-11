@@ -30,7 +30,7 @@ jobs:
           - arm: baseline
             revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
           - arm: candidate
-            revision: c6f739ff5cc33ec0d9afb1c90630c7b8604b1304
+            revision: d81428ff865d57dbd94418d74ed741aab91f4703
     steps:
       - name: Checkout the comparison harness
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
