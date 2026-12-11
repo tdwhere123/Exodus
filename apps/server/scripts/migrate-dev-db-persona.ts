@@ -16,10 +16,7 @@ import {
   verifyPersonaBlob,
   type PersonaBlobIdentity,
 } from "../src/bot/persona/storage/PersonaBlobs.ts";
-import {
-  blobRelativePath,
-  personaRootFromStateDir,
-} from "../src/bot/persona/storage/PersonaFiles.ts";
+import { blobRelativePath, personaFileContext } from "../src/bot/persona/storage/PersonaFiles.ts";
 import { VersionRow } from "../src/bot/persona/storage/PersonaStore.ts";
 
 const { ownerKind, ownerId, documentKind, revision, digest, relativePath } = VersionRow.fields;
@@ -67,8 +64,8 @@ export const copySnapshotPersonaBlobs = Effect.fn("migrateDevDb.copyPersonaBlobs
   targetStateDir: string,
 ) {
   const path = yield* Path.Path;
-  const source = { path, root: personaRootFromStateDir(path, sourceStateDir) };
-  const target = { path, root: personaRootFromStateDir(path, targetStateDir) };
+  const source = yield* personaFileContext(path, sourceStateDir);
+  const target = yield* personaFileContext(path, targetStateDir);
   for (const blob of yield* readSnapshotPersonaBlobs()) {
     yield* copyVerifiedPersonaBlob(source, target, blob);
   }
@@ -94,8 +91,8 @@ const readInstalledReferences = Effect.fn("migrateDevDb.readInstalledReferences"
 export const preflightSnapshotPersonaBlobs = Effect.fn("migrateDevDb.preflightPersonaBlobs")(
   function* (stagingDir: string, databasePath: string) {
     const path = yield* Path.Path;
-    const staged = { path, root: personaRootFromStateDir(path, stagingDir) };
-    const target = { path, root: personaRootFromStateDir(path, path.dirname(databasePath)) };
+    const staged = yield* personaFileContext(path, stagingDir);
+    const target = yield* personaFileContext(path, path.dirname(databasePath));
     const blobs = yield* readSnapshotPersonaBlobs();
     for (const blob of blobs) {
       yield* verifyPersonaBlob(staged, blob);

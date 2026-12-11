@@ -9,6 +9,7 @@ import {
   type PersonaOwner,
 } from "@exodus/contracts/bot";
 import { Revision, type BotId } from "@exodus/contracts/protocol/identity";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -45,6 +46,7 @@ export class PersonaRevisionNotFoundError extends Schema.TaggedError<PersonaRevi
 export interface PersonaFileContext {
   readonly path: Path.Path;
   readonly root: string;
+  readonly architecture: NodeJS.Architecture;
 }
 
 export interface PersonaFileIdentity {
@@ -151,6 +153,16 @@ export const blobRelativePath = (
 
 export const personaRootFromStateDir = (path: Path.Path, stateDir: string) =>
   path.join(stateDir, PERSONA_DIRECTORY);
+
+export const personaFileContext = (
+  path: Path.Path,
+  stateDir: string,
+): Effect.Effect<PersonaFileContext> =>
+  Effect.map(HostProcess.Architecture, (architecture) => ({
+    path,
+    root: personaRootFromStateDir(path, stateDir),
+    architecture,
+  }));
 
 export const assertSafeRelativePath = Effect.fn("PersonaFiles.assertSafeRelativePath")(function* (
   relativePath: string,

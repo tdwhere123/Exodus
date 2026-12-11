@@ -33,6 +33,7 @@ import {
   PERSONA_DIRECTORY,
   PERSONA_TEMP_PREFIX,
   blobRelativePath,
+  personaFileContext,
 } from "../../../../src/bot/persona/storage/PersonaFiles.ts";
 import { layer } from "./Persona.testkit.ts";
 import * as PersonaDocuments from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
@@ -366,10 +367,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const documents = yield* PersonaDocuments.PersonaDocuments;
-      const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { stateDir } = yield* ServerConfig.ServerConfig;
-      const files = { fs, path, root: path.join(stateDir, PERSONA_DIRECTORY) };
+      const files = yield* personaFileContext(path, stateDir);
       const selector = { kind: "public_baseline" } as const;
       expect(yield* documents.readDocument(selector)).toMatchObject({
         revision: baselineRevision,
