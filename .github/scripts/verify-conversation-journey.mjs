@@ -43,6 +43,8 @@ let failureClass = "prerequisite";
 let host;
 let browser;
 let endpoint;
+let observedPage;
+const composerSamples = {};
 
 function seededProfile() {
   fs.mkdirSync(path.dirname(databasePath), { recursive: true, mode: 0o700 });
@@ -223,6 +225,7 @@ async function stopHost() {
 async function openBot(link) {
   const context = await browser.newContext();
   const page = await context.newPage();
+  observedPage = page;
   page.setDefaultTimeout(timeLimit);
   page.setDefaultNavigationTimeout(timeLimit);
   await page.goto(link.href, { waitUntil: "domcontentloaded" });
@@ -238,6 +241,84 @@ async function openBot(link) {
     page,
     timeline: page.locator('[data-slot="conversation-timeline-message"]'),
   };
+}
+
+async function composerSnapshot() {
+  if (!observedPage || observedPage.isClosed()) return undefined;
+  return withTimeout(
+    observedPage.evaluate((marker) => {
+      const visible = (element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return Boolean(rect.width && rect.height && style.visibility === "visible");
+      };
+      const category = (value, allowed) => (allowed.includes(value) ? value : "other");
+      const select = (selector) => Array.from(document.querySelectorAll(selector)).slice(0, 6);
+      const count = (selector) => document.querySelectorAll(selector).length;
+      return {
+        inputCount: count('[data-slot="composer-input"]'),
+        inputs: select('[data-slot="composer-input"]').map((element) => ({
+          tag: category(element.tagName, ["TEXTAREA", "INPUT", "DIV"]),
+          visible: visible(element),
+          disabled:
+            element.matches(":disabled") || element.getAttribute("aria-disabled") === "true",
+          readOnly: element.hasAttribute("readonly"),
+          matchesFixture: "value" in element && element.value === marker,
+          empty: "value" in element && element.value === "",
+        })),
+        sendCount: count('[data-slot="composer-send-button"]'),
+        send: select('[data-slot="composer-send-button"]').map((element) => ({
+          visible: visible(element),
+          disabled:
+            element.matches(":disabled") || element.getAttribute("aria-disabled") === "true",
+        })),
+        targets: select('[data-slot="exodus-composer"]').map((element) =>
+          category(element.getAttribute("data-target-kind"), ["main", "room", "fork", "none"]),
+        ),
+        threadStatus: select('[data-slot="exodus-composer"]').map((element) =>
+          category(element.getAttribute("data-thread-status"), ["ready", "loading", "unavailable"]),
+        ),
+        placement: select("[data-composer-placement]").map((element) =>
+          category(element.getAttribute("data-composer-placement"), ["dock", "float"]),
+        ),
+        sendState: select('[data-slot="composer-send-status"]').map((element) =>
+          category(element.getAttribute("data-status"), ["sending", "queued", "unknown", "error"]),
+        ),
+        readOnlyNotes: count('[data-slot="composer-readonly-note"]'),
+        timelineRows: count('[data-slot="conversation-timeline-message"]'),
+      };
+    }, prompt),
+    "Composer diagnostic timeout",
+    1_000,
+  ).catch(() => undefined);
+}
+
+function failureDatabaseCounts() {
+  if (!fs.existsSync(databasePath)) return undefined;
+  const db = new DatabaseSync(databasePath, { readOnly: true, timeout: 750 });
+  try {
+    const counts = db
+      .prepare(
+        `SELECT count(*) AS bindings,
+        COALESCE(sum(status = 'valid'), 0) AS valid,
+        COALESCE(sum(EXISTS (SELECT 1 FROM exodus_current_bindings c WHERE c.binding_id=b.binding_id)), 0) AS currentBindings
+       FROM exodus_execution_bindings b WHERE b.conversation_id=? AND b.bot_id=?`,
+      )
+      .get(bot.conversation, bot.id);
+    const messages = db
+      .prepare(
+        `SELECT count(*) AS projectedMessages,
+        COALESCE(sum(m.role='user' AND json_extract(m.payload_json, '$.text')=?), 0) AS userMarkers,
+        COALESCE(sum(m.role='assistant' AND json_extract(m.payload_json, '$.text')=?), 0) AS assistantMarkers
+       FROM orchestration_v2_projection_messages m
+       JOIN exodus_execution_bindings b ON m.thread_id=b.thread_id
+       WHERE b.conversation_id=? AND b.bot_id=?`,
+      )
+      .get(prompt, reply, bot.conversation, bot.id);
+    return { ...counts, ...messages };
+  } finally {
+    db.close();
+  }
 }
 
 function persistedExchange() {
@@ -303,7 +384,11 @@ try {
     const fixture = await import(
       pathToFileURL(absolute("apps/server/test/testkit/model/localModelEndpoint.ts")).href
     );
-    endpoint = await fixture.startLocalModelEndpoint({ chunks: [{ text: reply }] });
+    const modelReached = Promise.withResolvers();
+    endpoint = await fixture.startLocalModelEndpoint({
+      chunks: [{ text: reply }],
+      beforeReply: async () => modelReached.resolve(),
+    });
     configureModel();
 
     stage = "protected-chromium";
@@ -316,13 +401,24 @@ try {
     const initialLink = await startHost();
     stage = "initial-pairing-and-bot-open";
     let app = await openBot(initialLink);
-    stage = "composer-send";
-    await app.page.locator('[data-slot="composer-input"]').fill(prompt);
-    await app.page.locator('[data-slot="composer-send-button"]').click();
+    const input = app.page.locator('[data-slot="composer-input"]');
+    const send = app.page.locator('[data-slot="composer-send-button"]');
+    stage = "composer-visible";
+    await input.waitFor({ state: "visible" });
+    composerSamples.beforeFill = await composerSnapshot();
+    stage = "composer-fill";
+    await input.fill(prompt);
+    composerSamples.afterFill = await composerSnapshot();
+    stage = "composer-click";
+    await send.click();
+    composerSamples.afterClick = await composerSnapshot();
+    stage = "user-message-projected";
     await app.timeline.getByText(prompt, { exact: true }).waitFor();
+    stage = "loopback-request";
+    await withTimeout(modelReached.promise, "No loopback model request");
     stage = "first-reply";
     await app.timeline.getByText(reply, { exact: true }).waitFor();
-    stage = "loopback-request";
+    stage = "loopback-request-content";
     assert.equal(endpoint.requestCount, 1);
     const request = endpoint.requests[0];
     assert.equal(request.method, "POST");
@@ -362,6 +458,17 @@ try {
   console.error(
     `FAIL class=${failureClass} stage=${stage} fixtureRequests=${endpoint?.requestCount ?? 0}`,
   );
+  if (failureClass === "product") {
+    // Only explicitly allowed, bounded UI enums or numeric SQLite evidence. Never output
+    // page content, raw locator errors, model payloads, credential strings, or screenshots.
+    const failure = await composerSnapshot();
+    console.error(`Composer evidence: ${JSON.stringify({ ...composerSamples, failure })}`);
+    try {
+      console.error(`Disposable DB evidence: ${JSON.stringify(failureDatabaseCounts())}`);
+    } catch {
+      console.error("Disposable DB evidence: unavailable");
+    }
+  }
   process.exitCode = 1;
 } finally {
   let cleanupFailed = false;
