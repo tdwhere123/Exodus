@@ -120,7 +120,8 @@ export const makeBuiltInAppRegistry = Effect.fn("BuiltInAppRegistry.make")(funct
   );
   const ambientContext = yield* Effect.context<never>();
   let hostContext: Context.Context<never> = ambientContext;
-  const activeMap = new Map<BuiltInAppId, BuiltInAppServices>();
+  type AppPublication = { readonly services: BuiltInAppServices };
+  const activeMap = new Map<BuiltInAppId, AppPublication>();
   const observersMap = new Map<BuiltInAppId, Set<BuiltInAppLifecycleObserver>>();
   const statsMap = new Map<BuiltInAppId, { activations: number; failures: number }>();
 
@@ -155,14 +156,22 @@ export const makeBuiltInAppRegistry = Effect.fn("BuiltInAppRegistry.make")(funct
     const callerContext = yield* Effect.context<never>();
     const effectiveContext = Context.merge(hostContext, callerContext);
 
+    let publication: AppPublication | undefined;
     yield* Scope.addFinalizer(
       entryScope,
       Effect.suspend(() => {
+        // A previous lookup may finish teardown after its replacement has published.
+        if (publication === undefined || activeMap.get(id) !== publication) return Effect.void;
         activeMap.delete(id);
         const observers = [...(observersMap.get(id) ?? [])];
-        return Effect.forEach(observers, (obs) => obs.onDeactivate().pipe(Effect.ignore), {
-          discard: true,
-        });
+        return Effect.forEach(
+          observers,
+          (obs) =>
+            Effect.suspend(() =>
+              activeMap.has(id) ? Effect.void : obs.onDeactivate().pipe(Effect.ignore),
+            ),
+          { discard: true },
+        );
       }),
     );
 
@@ -193,7 +202,8 @@ export const makeBuiltInAppRegistry = Effect.fn("BuiltInAppRegistry.make")(funct
     }
 
     const builtServices = exit.value as BuiltInAppServices;
-    activeMap.set(id, builtServices);
+    publication = { services: builtServices };
+    activeMap.set(id, publication);
     const observers = [...(observersMap.get(id) ?? [])];
     if (observers.length > 0) {
       yield* Effect.forEach(observers, (obs) => obs.onActivate(builtServices).pipe(Effect.ignore), {
@@ -249,7 +259,13 @@ export const makeBuiltInAppRegistry = Effect.fn("BuiltInAppRegistry.make")(funct
         observers.add(observer);
         const active = activeMap.get(id);
         if (active !== undefined) {
-          yield* observer.onActivate(active);
+          yield* Effect.suspend(() => observer.onActivate(active.services)).pipe(
+            Effect.onError(() =>
+              Effect.sync(() => {
+                observers.delete(observer);
+              }),
+            ),
+          );
         }
         return observer;
       }),
@@ -328,7 +344,7 @@ export const makeBuiltInAppRegistry = Effect.fn("BuiltInAppRegistry.make")(funct
 
   const peekSync: BuiltInAppRegistryShape["peekSync"] = (id, tag) => {
     const active = activeMap.get(id);
-    return active === undefined ? Option.none() : Context.getOption(active, tag);
+    return active === undefined ? Option.none() : Context.getOption(active.services, tag);
   };
 
   const peekService: BuiltInAppRegistryShape["peekService"] = (id, tag) =>

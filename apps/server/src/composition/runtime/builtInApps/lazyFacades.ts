@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as RcMap from "effect/RcMap";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
@@ -284,28 +285,64 @@ export const layerLazyTerminalManager = Layer.effect(
       subscribeMetadata: Effect.fn("TerminalManager.subscribeMetadata")(function* (listener) {
         const runFork = Effect.runForkWith(yield* Effect.context<never>());
         const scope = Scope.makeUnsafe();
+        const initialSnapshot = yield* Semaphore.make(1);
         let innerStop: (() => void) | undefined;
         let disposed = false;
+        let managerPublished = false;
         const stopCurrent = () => {
           if (innerStop !== undefined) {
             innerStop();
             innerStop = undefined;
           }
         };
-        yield* registry
-          .observeLifecycle("terminal", {
-            onActivate: Effect.fn("TerminalManager.subscribeMetadata.onActivate")(function* (ctx) {
-              stopCurrent();
-              if (disposed) return;
-              const svc = Context.getUnsafe(ctx, TerminalManagerTag);
-              innerStop = yield* svc.subscribeMetadata(listener);
-            }),
-            onDeactivate: () => Effect.sync(stopCurrent),
-          })
-          .pipe(Effect.provideService(Scope.Scope, scope));
-        return () => {
+        const dispose = () => {
           disposed = true;
           stopCurrent();
+        };
+        yield* Effect.gen(function* () {
+          yield* registry
+            .observeLifecycle("terminal", {
+              onActivate: (ctx) =>
+                initialSnapshot.withPermit(
+                  Effect.gen(function* () {
+                    stopCurrent();
+                    if (disposed) return;
+                    const svc = Context.getUnsafe(ctx, TerminalManagerTag);
+                    const stop = yield* svc.subscribeMetadata((event) =>
+                      Effect.suspend(() => (disposed ? Effect.void : listener(event))),
+                    );
+                    managerPublished = true;
+                    if (disposed) stop();
+                    else innerStop = stop;
+                  }),
+                ),
+              onDeactivate: () =>
+                initialSnapshot.withPermit(
+                  Effect.sync(() => {
+                    // An eviction may have queued before a newer activation published.
+                    if (Option.isNone(registry.peekSync("terminal", TerminalManagerTag))) {
+                      stopCurrent();
+                    }
+                  }),
+                ),
+            })
+            .pipe(Effect.provideService(Scope.Scope, scope));
+          // The registered observer supplies the real snapshot when the manager activates.
+          // An unopened manager has no sessions; don't initialize it just to report that.
+          yield* initialSnapshot.withPermit(
+            Effect.suspend(() =>
+              !managerPublished && Option.isNone(registry.peekSync("terminal", TerminalManagerTag))
+                ? listener({ type: "snapshot", terminals: [] })
+                : Effect.void,
+            ),
+          );
+        }).pipe(
+          Effect.onError(() =>
+            Effect.sync(dispose).pipe(Effect.andThen(Scope.close(scope, Exit.void))),
+          ),
+        );
+        return () => {
+          dispose();
           runFork(Scope.close(scope, Exit.void));
         };
       }),
