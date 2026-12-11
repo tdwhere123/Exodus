@@ -155,7 +155,9 @@ const descriptorSourceControl: BuiltInAppDescriptor<"source-control"> = {
       import("../../../workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts").then(
         (m) => m.layer,
       ),
-      import("../../../workspace/source-control/issue/IssueTrackerBindings.ts").then((m) => m.layer),
+      import("../../../workspace/source-control/issue/IssueTrackerBindings.ts").then(
+        (m) => m.layer,
+      ),
       import("../../../workspace/source-control/issue/IssueService.ts").then((m) => m.layer),
       import("../../../workspace/source-control/issue/IssueTrackerConnections.ts").then(
         (m) => m.layer,
