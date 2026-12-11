@@ -10,6 +10,7 @@ on:
       - ".github/scripts/main-stop-journey.mjs"
       - ".github/scripts/room-journey.mjs"
       - ".github/scripts/approval-journey.mjs"
+      - ".github/scripts/approval-allow-journey.mjs"
       - ".github/scripts/rich-journey.mjs"
       - ".github/scripts/files-journey.mjs"
       - ".github/scripts/worker-journey.mjs"
@@ -28,8 +29,8 @@ jobs:
     # Playwright supports this runner image with its standard Chromium sandbox. If the runner
     # cannot launch sandboxed Chromium, fail the prerequisite rather than change host policy.
     runs-on: ubuntu-22.04
-    # Eight journey caps total 54 minutes; reserve 18 more for setup and build.
-    timeout-minutes: 72
+    # Ten journey caps total 68 minutes; reserve 18 more for setup and build.
+    timeout-minutes: 86
     name: Main, Room, Approval, Rich View, Project Files, and Worker browser journeys (${{ matrix.arm }})
     strategy:
       fail-fast: false
@@ -52,6 +53,7 @@ jobs:
             .github/scripts/main-stop-journey.mjs
             .github/scripts/room-journey.mjs
             .github/scripts/approval-journey.mjs
+            .github/scripts/approval-allow-journey.mjs
             .github/scripts/rich-journey.mjs
             .github/scripts/files-journey.mjs
             .github/scripts/worker-journey.mjs
@@ -143,12 +145,24 @@ jobs:
         timeout-minutes: 7
         run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser room
 
+      - name: Route an unmentioned Room message only to the Coordinator and reopen its receipt
+        if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
+        timeout-minutes: 7
+        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser room-coordinator
+
       - name: Deny a real Room file-change request without creating the disposable file
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
         env:
           ARM: ${{ matrix.arm }}
         run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser approval "$ARM"
+
+      - name: Approve one disposable Room file write and reopen the receipt after Host restart
+        if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
+        timeout-minutes: 7
+        env:
+          ARM: ${{ matrix.arm }}
+        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser approval-allow "$ARM"
 
       - name: Build a rich view and reopen it after Host restart
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}

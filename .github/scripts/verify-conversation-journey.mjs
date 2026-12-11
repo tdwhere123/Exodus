@@ -18,8 +18,10 @@ import {
   approvalEvidenceCounts,
   approvalModelReplies,
   approvalWorkspace,
+  approvedWrite,
   exerciseDeniedApproval,
 } from "./approval-journey.mjs";
+import { exerciseAllowedApproval } from "./approval-allow-journey.mjs";
 import { exerciseProjectFiles } from "./files-journey.mjs";
 import {
   addReconnectSocketWitness,
@@ -37,9 +39,18 @@ NodeAssert.ok(
   checkout && [undefined, "--fixture-only", "--preflight-only", "--browser"].includes(mode),
 );
 NodeAssert.ok(
-  ["main", "main-reconnect", "main-stop", "room", "approval", "rich", "files", "worker"].includes(
-    journey,
-  ),
+  [
+    "main",
+    "main-reconnect",
+    "main-stop",
+    "room",
+    "room-coordinator",
+    "approval",
+    "approval-allow",
+    "rich",
+    "files",
+    "worker",
+  ].includes(journey),
 );
 const mainStopMode = journey === "main-stop";
 const reconnectMode = journey === "main-reconnect";
@@ -49,8 +60,11 @@ const workerMode = journey === "worker";
 const freshSchema = richMode || workerMode || reconnectMode;
 if (workerMode || mainStopMode || reconnectMode) NodeAssert.equal(mode, "--browser");
 if (richMode) NodeAssert.ok(mode === "--browser" && (arm === "baseline" || arm === "candidate"));
-const roomMode = journey === "room" || journey === "approval";
-const approvalMode = journey === "approval";
+const roomCoordinatorMode = journey === "room-coordinator";
+const approvalAllowMode = journey === "approval-allow";
+const approvalMode = journey === "approval" || approvalAllowMode;
+const roomMode = journey === "room" || roomCoordinatorMode || approvalMode;
+const approvalWrite = approvalAllowMode ? approvedWrite : undefined;
 const browserMode = mode === undefined || mode === "--browser";
 const repo = NodeFS.realpathSync(checkout);
 const absolute = (relative) => NodePath.join(repo, relative);
@@ -79,10 +93,14 @@ const prompt = approvalMode
 const reconnectPrefix = `Receipt ${NodeCrypto.randomUUID()}.`;
 const reconnectSuffix = " The same response finished.";
 const reply = approvalMode
-  ? "The test write was denied. No file was written."
+  ? approvalAllowMode
+    ? "The approved synthetic test file was written."
+    : "The test write was denied. No file was written."
   : reconnectMode
     ? reconnectPrefix + reconnectSuffix
-    : reconnectPrefix;
+    : roomCoordinatorMode
+      ? `${reconnectPrefix} Literal @all and @${room.invitee.name} in a Bot reply.`
+      : reconnectPrefix;
 const timeLimit = 45_000;
 let stage = "fixture";
 let failureClass = "prerequisite";
@@ -585,14 +603,17 @@ try {
     NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
   else seededProfile();
   if (roomMode) {
-    NodeAssert.deepEqual(roomDiagnosticCounts(databasePath, prompt, reply), { rooms: 0 });
+    NodeAssert.deepEqual(roomDiagnosticCounts(databasePath), { rooms: 0 });
     if (approvalMode)
-      NodeAssert.deepEqual(approvalEvidenceCounts(databasePath, approvalWorkspace(temp)), {
-        matchingRequests: 0,
-        pending: 0,
-        resolvedDeclines: 0,
-        markerExists: false,
-      });
+      NodeAssert.deepEqual(
+        approvalEvidenceCounts(databasePath, approvalWorkspace(temp), approvalWrite),
+        {
+          matchingRequests: 0,
+          pending: 0,
+          resolvedDeclines: 0,
+          markerExists: false,
+        },
+      );
     console.log(
       "Disposable release-format fixture verified; both Bots are unbound and the Room does not exist.",
     );
@@ -635,7 +656,9 @@ try {
         ...richModelReplies({ title: richTitle, reply, arm }),
       );
     } else if (approvalMode) {
-      endpoint = await fixture.startLocalModelEndpoint(...approvalModelReplies(reply));
+      endpoint = await fixture.startLocalModelEndpoint(
+        ...approvalModelReplies(reply, approvalWrite),
+      );
     } else {
       endpoint = await fixture.startLocalModelEndpoint({
         chunks: [{ text: reply }],
@@ -752,9 +775,15 @@ try {
               encoding: "utf8",
             }).trim()
           : undefined;
-      await exerciseDeniedApproval({
+      const exerciseApproval = approvalAllowMode ? exerciseAllowedApproval : exerciseDeniedApproval;
+      await exerciseApproval({
         initialLink,
         openPairedWindow,
+        restartHost: async () => {
+          await stopHost();
+          return startHost();
+        },
+        timeLimit,
         markStage: (next) => {
           stage = next;
         },
@@ -781,6 +810,7 @@ try {
         },
         databasePath,
         coordinator: bot,
+        ...(roomCoordinatorMode ? { coordinatorModel: model.id } : {}),
         prompt,
         reply,
         modelReached: () => withTimeout(modelReached.promise, "No Room loopback request"),
@@ -789,7 +819,9 @@ try {
         timeLimit,
       });
       console.log(
-        "PASS: Room @ reached only the invited Bot, showed activity and a reply, and reopened with the same messages and receipt after Host restart.",
+        roomCoordinatorMode
+          ? "PASS: Unmentioned Room send reached only its Coordinator. Literal @ text in its reply did not broadcast. Reopened with the same messages and receipt after Host restart."
+          : "PASS: Room @ reached only the invited Bot, showed activity and a reply, and reopened with the same messages and receipt after Host restart.",
       );
     } else if (nextPrompt !== null) {
       stage = "main-stop-pairing";
@@ -878,13 +910,11 @@ try {
     const failure = await composerSnapshot();
     console.error(`Composer evidence: ${JSON.stringify({ ...composerSamples, failure })}`);
     try {
-      const counts = roomMode
-        ? roomDiagnosticCounts(databasePath, prompt, reply)
-        : failureDatabaseCounts();
+      const counts = roomMode ? roomDiagnosticCounts(databasePath) : failureDatabaseCounts();
       console.error(`Disposable DB evidence: ${JSON.stringify(counts)}`);
       if (approvalMode) {
         console.error(
-          `Approval evidence: ${JSON.stringify(approvalEvidenceCounts(databasePath, approvalWorkspace(temp)))}`,
+          `Approval evidence: ${JSON.stringify(approvalEvidenceCounts(databasePath, approvalWorkspace(temp), approvalWrite))}`,
         );
       }
     } catch {

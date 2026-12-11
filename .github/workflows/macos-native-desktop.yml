@@ -13,6 +13,7 @@ on:
       - "scripts/distribution/macos-runtime/check-macos-bundled-persona.mjs"
       - "scripts/distribution/smoke-desktop-app.ts"
       - "scripts/distribution/desktop-smoke/**"
+      - ".github/scripts/main-stop-journey.mjs"
       - "scripts/fixtures/desktop-launch/statev2.sqlite"
       - "pins.json"
       - "pnpm-lock.yaml"
@@ -23,13 +24,20 @@ permissions:
 jobs:
   native:
     if: github.repository == 'tdwhere123/Exodus' && github.event.pull_request.number == 47 && github.event.pull_request.head.repo.full_name == github.repository
-    name: macOS native contracts (${{ matrix.arch }})
+    name: macOS native contracts (${{ matrix.arch }})${{ matrix.suffix }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15-intel, arch: x64 }
-          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x64, journey: basic, suffix: "" }
+          - { runner: macos-15, arch: arm64, journey: basic, suffix: "" }
+          - {
+              runner: macos-15-intel,
+              arch: x64,
+              journey: main-stop,
+              suffix: " / installed Main Stop",
+            }
+          - { runner: macos-15, arch: arm64, journey: main-stop, suffix: " / installed Main Stop" }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 55
     steps:
@@ -90,6 +98,7 @@ jobs:
       - name: Install a disposable DMG copy, send, quit normally, and verify history on relaunch
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
+          NATIVE_JOURNEY: ${{ matrix.journey }}
         shell: bash
         run: |
           set -euo pipefail
@@ -109,7 +118,15 @@ jobs:
           trap - EXIT
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
           node scripts/distribution/macos-runtime/check-macos-bundled-persona.mjs "$app" "$EXPECTED_ARCH"
-          node scripts/distribution/smoke-desktop-app.ts \
-            --executable "$app/Contents/MacOS/$executable" \
-            --macos-bundled-conversation --macos-installed-roundtrip \
-            --artifacts-dir "$RUNNER_TEMP/exodus-mac-launch-check"
+          if [[ "$NATIVE_JOURNEY" == "main-stop" ]]; then
+            node scripts/distribution/smoke-desktop-app.ts \
+              --executable "$app/Contents/MacOS/$executable" \
+              --macos-bundled-conversation --macos-installed-roundtrip --macos-installed-main-stop \
+              --artifacts-dir "$RUNNER_TEMP/exodus-mac-main-stop"
+          else
+            [[ "$NATIVE_JOURNEY" == "basic" ]]
+            node scripts/distribution/smoke-desktop-app.ts \
+              --executable "$app/Contents/MacOS/$executable" \
+              --macos-bundled-conversation --macos-installed-roundtrip \
+              --artifacts-dir "$RUNNER_TEMP/exodus-mac-launch-check"
+          fi

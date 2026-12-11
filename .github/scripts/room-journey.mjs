@@ -14,7 +14,7 @@ export const room = {
   },
 };
 
-function readRoomRows(databasePath, prompt, reply) {
+function readRoomRows(databasePath) {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
     const rooms = db
@@ -36,11 +36,11 @@ function readRoomRows(databasePath, prompt, reply) {
       .prepare(
         `SELECT message_id AS id, author_kind AS author, author_bot_id AS botId,
        publication_status AS status, reply_to_message_id AS inReplyTo, mentions_json AS mentions,
-       native_thread_id AS thread, native_run_id AS run
+       native_thread_id AS thread, native_run_id AS run, body_text AS body
        FROM exodus_room_messages
-       WHERE room_id = ? AND (instr(body_text, ?) > 0 OR body_text = ?) ORDER BY seq`,
+       WHERE room_id = ? ORDER BY seq`,
       )
-      .all(roomId, prompt, reply);
+      .all(roomId);
     const deliveries = db
       .prepare(
         `SELECT d.delivery_id AS id, d.message_id AS forMessage, d.recipient_bot_id AS recipient,
@@ -57,14 +57,16 @@ function readRoomRows(databasePath, prompt, reply) {
   }
 }
 
-export function roomDiagnosticCounts(databasePath, prompt, reply) {
-  const rows = readRoomRows(databasePath, prompt, reply);
+export function roomDiagnosticCounts(databasePath) {
+  const rows = readRoomRows(databasePath);
   if (!rows) return { rooms: 0 };
   return {
     rooms: 1,
     members: rows.members.length,
     userMessages: rows.messages.filter((message) => message.author === "user").length,
     inviteeReplies: rows.messages.filter((message) => message.botId === room.invitee.id).length,
+    coordinatorReplies: rows.messages.filter((message) => message.botId === rows.room.coordinator)
+      .length,
     deliveries: rows.deliveries.length,
     statuses: rows.deliveries
       .slice(0, 4)
@@ -78,7 +80,7 @@ export function roomDiagnosticCounts(databasePath, prompt, reply) {
   };
 }
 
-function completeExchange(rows, coordinator) {
+function completeExchange(rows, { coordinator, recipient, mentionsExpected, prompt, reply }) {
   if (!rows || rows.messages.length < 2 || rows.deliveries[0]?.status !== "native_accepted")
     return false;
   const [user, answer] = rows.messages;
@@ -91,19 +93,21 @@ function completeExchange(rows, coordinator) {
   NodeAssert.equal(rows.messages.length, 2);
   NodeAssert.equal(user.author, "user");
   NodeAssert.equal(user.status, "committed");
+  NodeAssert.ok(user.body.includes(prompt));
   const mentions = JSON.parse(user.mentions).filter((mention) => mention.kind === "bot");
   NodeAssert.deepEqual(
     mentions.map(({ botId }) => botId),
-    [room.invitee.id],
+    mentionsExpected,
   );
   NodeAssert.equal(answer.author, "bot");
-  NodeAssert.equal(answer.botId, room.invitee.id);
+  NodeAssert.equal(answer.botId, recipient.id);
+  NodeAssert.equal(answer.body, reply);
   NodeAssert.equal(answer.inReplyTo, user.id);
   NodeAssert.equal(rows.deliveries.length, 1);
   const [delivery] = rows.deliveries;
   NodeAssert.equal(delivery.forMessage, user.id);
-  NodeAssert.equal(delivery.recipient, room.invitee.id);
-  NodeAssert.equal(delivery.bindingBot, room.invitee.id);
+  NodeAssert.equal(delivery.recipient, recipient.id);
+  NodeAssert.equal(delivery.bindingBot, recipient.id);
   NodeAssert.ok(delivery.thread && delivery.run && delivery.binding);
   NodeAssert.equal(delivery.bindingThread, delivery.thread);
   NodeAssert.equal(answer.thread, delivery.thread);
@@ -111,30 +115,30 @@ function completeExchange(rows, coordinator) {
   return true;
 }
 
-async function waitForCommittedExchange({ databasePath, prompt, reply, coordinator, timeLimit }) {
+async function waitForCommittedExchange({ databasePath, timeLimit, ...exchange }) {
   const deadline = Date.now() + timeLimit;
   do {
-    const rows = readRoomRows(databasePath, prompt, reply);
-    if (completeExchange(rows, coordinator)) return rows;
+    const rows = readRoomRows(databasePath);
+    if (completeExchange(rows, exchange)) return rows;
     await NodeTimersPromises.setTimeout(100);
   } while (Date.now() < deadline);
   throw new Error("No committed Room exchange");
 }
 
-export function roomSurface(page, prompt, reply) {
+export function roomSurface(page, prompt, reply, recipient = room.invitee) {
   const surface = page.locator('[data-slot="exodus-composer"][data-target-kind="room"]:visible');
   const user = page
     .locator('[data-slot="conversation-timeline-message"][data-author="user"]:visible')
     .filter({ hasText: prompt });
   const answer = page
     .locator(
-      `[data-slot="conversation-timeline-message"][data-author-id="${room.invitee.id}"]:visible`,
+      `[data-slot="conversation-timeline-message"][data-author-id="${recipient.id}"]:visible`,
     )
     .filter({ hasText: reply });
   const delivery = page.locator('[data-slot="room-delivery"]:visible').filter({
     has: page
       .locator('[data-slot="room-delivery-name"]')
-      .filter({ hasText: new RegExp(`^${room.invitee.name}$`) }),
+      .filter({ hasText: new RegExp(`^${recipient.name}$`) }),
   });
   return { surface, user, answer, delivery };
 }
@@ -193,6 +197,7 @@ export async function exerciseRoom({
   markStage,
   databasePath,
   coordinator,
+  coordinatorModel,
   prompt,
   reply,
   modelReached,
@@ -200,19 +205,28 @@ export async function exerciseRoom({
   verifyRequest,
   timeLimit,
 }) {
+  const viaCoordinator = coordinatorModel !== undefined;
+  const recipient = viaCoordinator ? coordinator : room.invitee;
+  const recipientModel = coordinatorModel ?? room.invitee.model;
+  const mentionsExpected = viaCoordinator ? [] : [room.invitee.id];
   const { context, page } = await openPairedWindow(initialLink);
   markStage("room-create");
   await createTestRoom(page, coordinator);
-  const { surface, user, answer, delivery } = roomSurface(page, prompt, reply);
-  markStage("room-mention");
-  await fillRoomMention(page, surface, prompt);
+  const { surface, user, answer, delivery } = roomSurface(page, prompt, reply, recipient);
+  markStage(viaCoordinator ? "room-unmentioned-composer" : "room-mention");
+  if (viaCoordinator) {
+    await surface.getByRole("textbox", { name: "Message composer" }).click();
+    await page.keyboard.insertText(prompt);
+  } else {
+    await fillRoomMention(page, surface, prompt);
+  }
 
   markStage("room-send");
   await surface.locator('[data-slot="composer-send-button"]').click();
   await user.waitFor();
   markStage("room-recipient-working");
   await modelReached();
-  verifyRequest(room.invitee.model);
+  verifyRequest(recipientModel);
   const deliveryStatus = delivery.locator('[data-slot="room-delivery-status"]');
   await deliveryStatus.waitFor();
   NodeAssert.ok(
@@ -233,15 +247,20 @@ export async function exerciseRoom({
     prompt,
     reply,
     coordinator,
+    recipient,
+    mentionsExpected,
     timeLimit,
   });
+  // Include the entire Room ledger (not a prompt-filtered subset): any second
+  // publication/delivery is a failure even if its text differs from this fixture.
+  verifyRequest(recipientModel);
 
   markStage("room-restart-and-open");
   await context.close();
   const fresh = await openPairedWindow(await restartHost());
   await roomContact(fresh.page).click();
   markStage("room-history");
-  const after = roomSurface(fresh.page, prompt, reply);
+  const after = roomSurface(fresh.page, prompt, reply, recipient);
   await after.user.waitFor();
   await after.answer.waitFor();
   await after.delivery
@@ -250,6 +269,6 @@ export async function exerciseRoom({
   NodeAssert.equal(await after.user.count(), 1);
   NodeAssert.equal(await after.answer.count(), 1);
   NodeAssert.equal(await after.delivery.count(), 1);
-  verifyRequest(room.invitee.model);
-  NodeAssert.deepEqual(readRoomRows(databasePath, prompt, reply), before);
+  verifyRequest(recipientModel);
+  NodeAssert.deepEqual(readRoomRows(databasePath), before);
 }

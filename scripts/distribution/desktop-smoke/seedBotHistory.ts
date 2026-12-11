@@ -95,11 +95,13 @@ export function seedFreshNativeBot({
        (bot_id, name, identity_color, lifecycle, is_main, default_provider_instance_id, default_model, version, created_at, updated_at)
        VALUES (?, ?, '#73786a', 'active', 1, ?, ?, 1, ?, ?)`,
     ).run(botId, FRESH_BOT_NAME, model.instanceId, model.slug, at, at);
+    const conversationId = "main-packaged-first-send";
     db.prepare(
       `INSERT INTO exodus_conversations (conversation_id, kind, bot_id, version, created_at, updated_at)
-       VALUES ('main-packaged-first-send', 'main', ?, 1, ?, ?)`,
-    ).run(botId, at, at);
+       VALUES (?, 'main', ?, 1, ?, ?)`,
+    ).run(conversationId, botId, at, at);
     db.exec("COMMIT");
+    return conversationId;
   } finally {
     db.close();
   }

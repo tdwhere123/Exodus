@@ -11,6 +11,7 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
 import type { startLocalModelEndpoint } from "../../apps/server/test/testkit/model/localModelEndpoint.ts";
+import { prepareInstalledMainStop } from "./desktop-smoke/installedMainStop.ts";
 
 import {
   quitNormally,
@@ -46,15 +47,19 @@ const { values } = NodeUtil.parseArgs({
     "artifacts-dir": { type: "string" },
     "macos-bundled-conversation": { type: "boolean", default: false },
     "macos-installed-roundtrip": { type: "boolean", default: false },
+    "macos-installed-main-stop": { type: "boolean", default: false },
   },
 });
 const executable = values.executable;
 if (!executable)
   throw new Error(
-    "Usage: smoke-desktop-app.ts --executable <app> [--app <dir>] [--artifacts-dir <dir>] [--macos-bundled-conversation] [--macos-installed-roundtrip]",
+    "Usage: smoke-desktop-app.ts --executable <app> [--app <dir>] [--artifacts-dir <dir>] [--macos-bundled-conversation] [--macos-installed-roundtrip] [--macos-installed-main-stop]",
   );
 const checkBundledConversation = values["macos-bundled-conversation"];
 const checkInstalledRoundtrip = values["macos-installed-roundtrip"];
+const checkInstalledMainStop = values["macos-installed-main-stop"];
+if (checkInstalledMainStop && !checkInstalledRoundtrip)
+  throw new Error("Installed Main Stop requires installed roundtrip validation.");
 if (checkInstalledRoundtrip && !checkBundledConversation)
   throw new Error("Installed roundtrip requires bundled conversation validation.");
 const platform = HostProcess.Platform.defaultValue();
@@ -78,6 +83,8 @@ const interruptedPersona = NodePath.join(
 let step = "preparing the seeded Bot conversations";
 let app: ElectronApplication | undefined;
 let endpoint: Awaited<ReturnType<typeof startLocalModelEndpoint>> | undefined;
+let mainStop: Awaited<ReturnType<typeof prepareInstalledMainStop>> | undefined;
+let nativeConversationId: string | undefined;
 const modelRequest = Promise.withResolvers<boolean>();
 
 function launchDesktop(executablePath: string) {
@@ -189,13 +196,23 @@ try {
   if (checkBundledConversation) {
     step = "configuring a loopback-only model in the disposable profile";
     const model = await import("../../apps/server/test/testkit/model/localModelEndpoint.ts");
-    endpoint = await model.startLocalModelEndpoint({
-      chunks: [{ text: SMOKE_REPLY }],
-      beforeReply: () => {
-        modelRequest.resolve(true);
-        return Promise.resolve();
-      },
-    });
+    if (checkInstalledMainStop) {
+      mainStop = await prepareInstalledMainStop({
+        prompt: SMOKE_PROMPT,
+        nextPrompt: "Send once after the stopped native conversation is resumed.",
+        reply: SMOKE_REPLY,
+        lateReply: "This canceled model reply must not be shown or persisted.",
+      });
+      endpoint = await model.startLocalModelEndpoint(...mainStop.replies);
+    } else {
+      endpoint = await model.startLocalModelEndpoint({
+        chunks: [{ text: SMOKE_REPLY }],
+        beforeReply: () => {
+          modelRequest.resolve(true);
+          return Promise.resolve();
+        },
+      });
+    }
     NodeFS.mkdirSync(NodePath.dirname(interruptedPersona), { recursive: true, mode: 0o700 });
     NodeFS.writeFileSync(interruptedPersona, "interrupted synthetic Persona publication", {
       mode: 0o600,
@@ -234,7 +251,7 @@ try {
     await quitInstalledDesktop(app);
     app = undefined;
     step = "preparing the sole disposable Bot on the product-generated schema";
-    seedFreshNativeBot({ databasePath, model: modelSelection });
+    nativeConversationId = seedFreshNativeBot({ databasePath, model: modelSelection });
   }
   step = "launching the app";
   app = await launchDesktop(executable);
@@ -262,7 +279,34 @@ try {
         .getByText(THREAD_MESSAGE, { exact: true })
         .waitFor({ timeout: STEP_TIMEOUT_MS });
     }
-    if (checkBundledConversation) {
+    if (mainStop) {
+      NodeAssert.ok(endpoint && nativeConversationId && app);
+      NodeAssert.equal(NodeFS.existsSync(interruptedPersona), false);
+      await mainStop.run({
+        page,
+        databasePath,
+        conversationId: nativeConversationId,
+        endpoint,
+        model: "desktop",
+        async closeApp() {
+          NodeAssert.ok(app);
+          await quitInstalledDesktop(app);
+          app = undefined;
+        },
+        async reopenApp() {
+          NodeAssert.equal(app, undefined);
+          app = await launchDesktop(executable);
+          return windowForSmoke(app);
+        },
+        markStage: (next) => {
+          step = next;
+        },
+        timeLimit: STEP_TIMEOUT_MS,
+      });
+      console.log(
+        "Installed Main stopped the live provider request and resumed exactly once after app relaunch.",
+      );
+    } else if (checkBundledConversation) {
       NodeAssert.ok(endpoint, "The isolated model fixture must be running.");
       step = "checking packaged startup recovered the interrupted Persona publication";
       NodeAssert.equal(NodeFS.existsSync(interruptedPersona), false);
@@ -365,6 +409,7 @@ try {
       }
     }
   } catch (error) {
+    if (checkInstalledMainStop) throw error;
     if (checkBundledConversation) {
       const sendStates = await page
         .locator('[data-slot="composer-send-status"]')
@@ -401,19 +446,24 @@ try {
   }
 } catch (error) {
   console.error(`Desktop launch check failed while ${step}.`);
-  NodeFS.mkdirSync(artifactsDir, { recursive: true });
-  console.error(error instanceof Error ? error.message : error);
-  const logs = NodePath.join(exodusHome, "userdata/logs");
-  if (NodeFS.existsSync(logs)) {
-    NodeFS.cpSync(logs, NodePath.join(artifactsDir, "logs"), { recursive: true });
-    const serverLog = NodePath.join(logs, "server-child.log");
-    if (NodeFS.existsSync(serverLog)) {
-      console.error("\nLast backend output (server-child.log):");
-      console.error(NodeFS.readFileSync(serverLog, "utf8").split("\n").slice(-20).join("\n"));
+  if (checkInstalledMainStop) {
+    console.error("Native Main Stop loopback requests:", endpoint?.requestCount ?? 0);
+  } else {
+    NodeFS.mkdirSync(artifactsDir, { recursive: true });
+    console.error(error instanceof Error ? error.message : error);
+    const logs = NodePath.join(exodusHome, "userdata/logs");
+    if (NodeFS.existsSync(logs)) {
+      NodeFS.cpSync(logs, NodePath.join(artifactsDir, "logs"), { recursive: true });
+      const serverLog = NodePath.join(logs, "server-child.log");
+      if (NodeFS.existsSync(serverLog)) {
+        console.error("\nLast backend output (server-child.log):");
+        console.error(NodeFS.readFileSync(serverLog, "utf8").split("\n").slice(-20).join("\n"));
+      }
     }
   }
   process.exitCode = 1;
 } finally {
+  mainStop?.release();
   if (app) {
     // A failed installed quit stays failed. Cleanup must not issue a second Quit and
     // accidentally exercise the product's intentional forced-exit-on-repeated-quit path.

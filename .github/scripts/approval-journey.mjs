@@ -7,9 +7,16 @@ import * as NodeSqlite from "node:sqlite";
 
 import { createTestRoom, fillRoomMention, room, roomSurface } from "./room-journey.mjs";
 
-const toolCallId = "journey-deny-first-party-write";
-const fileName = "approval-journey-do-not-create.txt";
-const fileContents = "Synthetic approval comparison marker";
+const deniedWrite = {
+  toolCallId: "journey-deny-first-party-write",
+  fileName: "approval-journey-do-not-create.txt",
+  fileContents: "Synthetic approval comparison marker",
+};
+export const approvedWrite = {
+  toolCallId: "journey-allow-first-party-write",
+  fileName: "approval-journey-create-once.txt",
+  fileContents: "Synthetic approval comparison marker: approved by the user.\n",
+};
 const projectName = "approval-journey-project";
 const knownBaselineRevision = "55cd7c2338dc5c1262577af35d12abca95f93ed5";
 
@@ -17,13 +24,17 @@ export function approvalWorkspace(temp) {
   return NodePath.join(NodeFS.realpathSync(temp), projectName);
 }
 
-export function approvalModelReplies(reply) {
+export function approvalModelReplies(reply, write = deniedWrite) {
   return [
     {
       chunks: [
         {
           toolCalls: [
-            { id: toolCallId, name: "write", arguments: { path: fileName, content: fileContents } },
+            {
+              id: write.toolCallId,
+              name: "write",
+              arguments: { path: write.fileName, content: write.fileContents },
+            },
           ],
         },
       ],
@@ -32,14 +43,14 @@ export function approvalModelReplies(reply) {
   ];
 }
 
-function approvalRequests(databasePath, workspace) {
+export function approvalRequests(databasePath, workspace) {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
     // Older Pi records a native confirmation as a generic command request. The
     // actual user-facing approval item carries its file-change subtype on both revisions.
     return db
       .prepare(
-        `SELECT request.runtime_request_id AS id, request.kind, request.status,
+        `SELECT request.runtime_request_id AS id, request.thread_id AS thread, request.kind, request.status,
        json_extract(request.payload_json, '$.responseCapability.type') AS capability,
        json_extract(request.payload_json, '$.decision') AS decision,
        json_extract(request.payload_json, '$.answeredBy.kind') AS actor,
@@ -67,7 +78,7 @@ function approvalRequests(databasePath, workspace) {
   }
 }
 
-function matchingFileApprovals(requests) {
+export function matchingFileApprovals(requests) {
   return requests.filter(
     (request) =>
       request.workspaceMatches === 1 &&
@@ -93,7 +104,7 @@ const knownDecisions = ["accept", "acceptForSession", "decline", "cancel"];
 const safeValue = (value, allowed) =>
   value == null ? "missing" : allowed.includes(value) ? value : "other";
 
-export function approvalEvidenceCounts(databasePath, workspace) {
+export function approvalEvidenceCounts(databasePath, workspace, write = deniedWrite) {
   const requests = approvalRequests(databasePath, workspace);
   const matching = matchingFileApprovals(requests);
   return {
@@ -102,7 +113,7 @@ export function approvalEvidenceCounts(databasePath, workspace) {
     resolvedDeclines: matching.filter(
       (request) => request.status === "resolved" && request.decision === "decline",
     ).length,
-    markerExists: NodeFS.existsSync(NodePath.join(workspace, fileName)),
+    markerExists: NodeFS.existsSync(NodePath.join(workspace, write.fileName)),
     ...(requests.length === 0
       ? {}
       : {
@@ -155,7 +166,7 @@ async function registerProjectThroughSettings(page, workspace, markStage) {
   await page.getByRole("button", { name: "Back to workspace", exact: true }).click();
 }
 
-export async function exerciseDeniedApproval({
+export async function beginRoomFileApproval({
   initialLink,
   openPairedWindow,
   markStage,
@@ -165,14 +176,14 @@ export async function exerciseDeniedApproval({
   prompt,
   reply,
   endpoint,
-  arm,
-  productRevision,
+  write,
 }) {
+  const { fileName } = write;
   // The test never obtains tool access to an actual project or gives Pi an absolute tool path.
   const workspace = approvalWorkspace(temp);
   NodeFS.mkdirSync(workspace, { mode: 0o700 });
   const marker = NodePath.join(workspace, fileName);
-  const { page } = await openPairedWindow(initialLink);
+  const { context, page } = await openPairedWindow(initialLink);
   await registerProjectThroughSettings(page, workspace, markStage);
   markStage("approval-room-with-project");
   await createTestRoom(page, coordinator, projectName);
@@ -212,6 +223,15 @@ export async function exerciseDeniedApproval({
   NodeAssert.equal(NodeFS.existsSync(marker), false);
   NodeAssert.equal(await answer.count(), 0);
 
+  return { context, workspace, marker, requestCard, answer, delivery, pending };
+}
+
+export async function exerciseDeniedApproval(input) {
+  const { markStage, databasePath, endpoint, arm, productRevision } = input;
+  const { workspace, marker, requestCard, answer, delivery, pending } = await beginRoomFileApproval(
+    { ...input, write: deniedWrite },
+  );
+
   markStage("approval-deny");
   await requestCard.getByRole("button", { name: "Deny", exact: true }).click();
   await answer.waitFor();
@@ -233,7 +253,7 @@ export async function exerciseDeniedApproval({
     followup.body.messages.some(
       ({ role, tool_call_id, content }) =>
         role === "tool" &&
-        tool_call_id === toolCallId &&
+        tool_call_id === deniedWrite.toolCallId &&
         JSON.stringify(content).includes("write was declined in Exodus."),
     ),
   );
