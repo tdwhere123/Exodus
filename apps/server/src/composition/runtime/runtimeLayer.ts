@@ -748,6 +748,8 @@ export const layerProduction = Layer.merge(
     layerExodusMain,
     BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
     RichContentService.layer,
+    // Share the memoized activity owner with the lazy preview app and RunExecutionService.
+    PreviewAgentActivity.layer,
   ),
   Layer.mergeAll(
     MilestoneDeepLink.layer,
