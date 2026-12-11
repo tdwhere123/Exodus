@@ -78,7 +78,11 @@ sample() {
         b8-terminal-history-receipts|b8-terminal-visible-histories|b8-terminal-identity|b8-terminal-detach) ;;
         b8-terminal-first-route|b8-terminal-first-keyboard|b8-terminal-first-view|b8-terminal-first-surface|b8-terminal-first-live) ;;
         b8-terminal-second-route|b8-terminal-second-keyboard|b8-terminal-second-view|b8-terminal-second-surface|b8-terminal-second-live) ;;
-        b8-terminal-metadata|b8-terminal-ownership|b8-terminal-refocus|b8-terminal-exit-a|b8-terminal-exit-b|b8-terminal-return-idle) ;;
+        b8-terminal-metadata|b8-terminal-ownership|b8-terminal-refocus|b8-terminal-return-idle) ;;
+        b8-terminal-exit-a-snapshot|b8-terminal-exit-a-click|b8-terminal-exit-a-frame) ;;
+        b8-terminal-exit-b-snapshot|b8-terminal-exit-b-click|b8-terminal-exit-b-frame) ;;
+        b8-terminal-exit-a-kernel|b8-terminal-exit-a-survivor|b8-terminal-exit-a-view) ;;
+        b8-terminal-exit-b-kernel|b8-terminal-exit-b-survivor|b8-terminal-exit-b-view) ;;
         *) stage=unknown;;
       esac
     fi

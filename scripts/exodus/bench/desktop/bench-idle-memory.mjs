@@ -282,10 +282,18 @@ export async function exercise(page, spec, native) {
     const terminate = () =>
       terminal.getByRole("button", { name: "Terminate session", exact: true }).click({ timeout });
     if (native) {
-      await witnessStep(i === 1 ? "b8-terminal-exit-b" : "b8-terminal-exit-a", async () => {
-        const event = await feed.waitForExit(frame.managerId, pair[i], terminate);
-        await waitForOriginalExit(pair[i].pid, pair[i].start);
-        await confirmExit(native.host, pair[i], event, i === 1 ? pair[0] : null);
+      const prefix = i === 1 ? "b8-terminal-exit-b-" : "b8-terminal-exit-a-";
+      const exitStep = (stage, operation) =>
+        witnessStep(
+          typeof stage === "function" ? () => prefix + stage() : prefix + stage,
+          operation,
+        );
+      const event = await feed.waitForExit(frame.managerId, pair[i], terminate, exitStep);
+      await exitStep("kernel", () => waitForOriginalExit(pair[i].pid, pair[i].start));
+      await exitStep("survivor", () =>
+        confirmExit(native.host, pair[i], event, i === 1 ? pair[0] : null),
+      );
+      await exitStep("view", async () => {
         // The verified close may have already unmounted the resource; never close its replacement.
         if (
           (await terminal

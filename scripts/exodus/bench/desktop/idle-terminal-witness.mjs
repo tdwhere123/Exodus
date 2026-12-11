@@ -163,31 +163,38 @@ export function terminalFeed({ Effect: E, Stream: S, client }) {
       );
       return frame;
     },
-    waitForExit: async (manager, target, click) => {
+    waitForExit: (manager, target, click, step) => {
       let acted = false;
-      const result = await head(
-        source().pipe(
-          S.tap((frame) =>
-            E.promise(async () => {
-              if (frame.type === "snapshot") {
-                requireProof(
-                  !acted &&
-                    frame.managerId === manager &&
-                    frame.terminals.some(
-                      (r) =>
-                        sameTarget(target, r) && r.status === "running" && r.pid === target.pid,
-                    ),
-                  "Original terminal was not live in the same manager",
-                );
-                acted = true;
-                await click();
-              }
-            }),
+      let phase = "snapshot";
+      // One original stream, timeout and click. Attribute their failure to the last pending proof.
+      return step(
+        () => phase,
+        () =>
+          head(
+            source().pipe(
+              S.tap((frame) =>
+                E.promise(async () => {
+                  if (frame.type === "snapshot") {
+                    requireProof(
+                      !acted &&
+                        frame.managerId === manager &&
+                        frame.terminals.some(
+                          (r) =>
+                            sameTarget(target, r) && r.status === "running" && r.pid === target.pid,
+                        ),
+                      "Original terminal was not live in the same manager",
+                    );
+                    acted = true;
+                    phase = "click";
+                    await click();
+                    phase = "frame";
+                  }
+                }),
+              ),
+              S.filter((frame) => acted && terminalEnded(frame, target)),
+            ),
           ),
-          S.filter((frame) => acted && terminalEnded(frame, target)),
-        ),
       );
-      return result;
     },
   };
 }

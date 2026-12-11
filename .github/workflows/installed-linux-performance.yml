@@ -19,7 +19,7 @@ jobs:
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'work/exodus-agent-os-20261209' &&
-      github.event.before == '4742a5d3d92ef43e0cf5fea450a24d0fdf468c43' &&
+      github.event.before == '4c84d82f3f339a184a8fcd66c67076ec66115f7e' &&
       github.event.after == github.event.pull_request.head.sha &&
       github.event.after != github.event.before &&
       github.run_attempt == '1'
@@ -45,40 +45,28 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 3
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Attest and preserve only the reviewed fixtures before product checkout
         env:
           EXPECTED_COLLECTOR: ${{ github.event.pull_request.head.sha }}
-          EXPECTED_PARENT: 4742a5d3d92ef43e0cf5fea450a24d0fdf468c43
-          EXPECTED_FIX_COMMIT: 466dc494021376e26d95099ca1165f89a62fb6d5
+          EXPECTED_PARENT: 4c84d82f3f339a184a8fcd66c67076ec66115f7e
         run: |
           set -euo pipefail
           umask 077
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
           [[ "$EXPECTED_COLLECTOR" =~ ^[a-f0-9]{40}$ ]]
           [[ "$(git rev-parse HEAD)" == "$EXPECTED_COLLECTOR" ]]
-          [[ "$(git show -s --format='%P' HEAD)" == "$EXPECTED_FIX_COMMIT" ]]
-          [[ "$(git show -s --format='%P' "$EXPECTED_FIX_COMMIT")" == "$EXPECTED_PARENT" ]]
-          diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_PARENT" "$EXPECTED_FIX_COMMIT" | LC_ALL=C sort) - <<'PRODUCT_FIX'
-          apps/server/src/composition/runtime/builtInApps/BuiltInAppRegistry.ts
-          apps/server/src/composition/runtime/builtInApps/lazyFacades.ts
-          apps/server/test/composition/runtime/builtInAppActivation.test.ts
-          PRODUCT_FIX
-          diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_FIX_COMMIT" "$EXPECTED_COLLECTOR" | LC_ALL=C sort) - <<'WITNESS'
-          .github/workflows/conversation-journey.yml
-          .github/workflows/installed-linux-journey.yml
-          .github/workflows/installed-linux-performance.yml
-          WITNESS
+          [[ "$(git show -s --format='%P' HEAD)" == "$EXPECTED_PARENT" ]]
           # No unrelated files or additional commits in the authorizing transition.
           diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_PARENT" "$EXPECTED_COLLECTOR" | LC_ALL=C sort) - <<'FILES'
-          .github/workflows/conversation-journey.yml
-          .github/workflows/installed-linux-journey.yml
+          .github/scripts/collect-installed-linux-performance.sh
           .github/workflows/installed-linux-performance.yml
-          apps/server/src/composition/runtime/builtInApps/BuiltInAppRegistry.ts
-          apps/server/src/composition/runtime/builtInApps/lazyFacades.ts
-          apps/server/test/composition/runtime/builtInAppActivation.test.ts
+          scripts/exodus/bench/desktop/bench-idle-memory.mjs
+          scripts/exodus/bench/desktop/bench-startup-options.mjs
+          scripts/exodus/bench/desktop/idle-terminal-witness.mjs
+          scripts/exodus/bench/desktop/idle-terminal-witness.test.mjs
           FILES
 
           while read -r sha source; do
@@ -94,8 +82,8 @@ jobs:
             [[ -f "$source" && ! -L "$source" && "$(git hash-object --no-filters -- "$source")" == "$sha" ]]
           done <<'DESKTOP_SIDECARS'
           8bfc21c351a33f157a808dc06abcbcf4a371df55 .github/scripts/main-stop-journey.mjs
-          c2f00d789a316d1f6bed36a31451804b34fe52c3 .github/scripts/run-installed-windows-journey.ps1
-          523bf7b35f4754632b23ee7b4559ad1bba484a40 .github/scripts/verify-installed-windows-journey.mjs
+          1c95f64e6c4eb72c36bc988250f2b649ced3a682 .github/scripts/run-installed-windows-journey.ps1
+          e32b454220c0593f105e5c8a79ff0020516067fc .github/scripts/verify-installed-windows-journey.mjs
           DESKTOP_SIDECARS
 
           harness="$RUNNER_TEMP/exodus-bench-harness"
@@ -106,19 +94,20 @@ jobs:
               install -m 600 -- "$source" "$harness/${source##*/}"
             fi
           done <<'FIXTURE'
-          365856739b324be98f371e9fa029a1f762b378d3 .github/scripts/collect-installed-linux-performance.sh
-          af3d29cc1dcaea001725befc32499726e54d0bef scripts/exodus/bench/desktop/bench-idle-memory.mjs
+          abcaf13156136d9da8264e30d78836f972bfeb48 .github/scripts/collect-installed-linux-performance.sh
+          c4f28b992c10a9598ad7784c1746a290e371a491 scripts/exodus/bench/desktop/bench-idle-memory.mjs
           7ebcf1b24a2ac22a18ef5ba256ea99224014f769 scripts/exodus/bench/desktop/bench-installed-renderer.mjs
-          071ee1c25c5e8489c0bbde8b4aeb958ce2418d3b scripts/exodus/bench/desktop/bench-startup-options.mjs
+          153f1404e114d2047843bd25bf7fe48541f3ca6b scripts/exodus/bench/desktop/bench-startup-options.mjs
           02c84da3b38ce8af4dabaf474f2fb99d392cbfa9 scripts/exodus/bench/desktop/bench-startup.mjs
           ba267e267087f5f512a60d9b4cf503d84d78ae2e scripts/exodus/bench/desktop/bench-startup.test.mjs
           d02c7f5765564ae2d7f6853c7d2079861f7acd74 scripts/exodus/bench/desktop/idle-journey.json
           d788449a9352551d6a8e0a7547f6ec821fad8234 scripts/exodus/bench/desktop/idle-main-session.mjs
           8116d49518dcf93141a698815c9edd33b4193bf7 scripts/exodus/bench/desktop/idle-main-session.test.mjs
           113bf3e0f7adc1b1d7c78cb536a2af3cb3a90b62 scripts/exodus/bench/desktop/idle-owned-host.mjs
-          401f53981b6dcee4d72156b57e3e4e72800d5cad scripts/exodus/bench/desktop/idle-terminal-witness.mjs
+          7366eef27d139ce3d7cf151fc9186cdeca2a554f scripts/exodus/bench/desktop/idle-terminal-witness.mjs
           4abab6409f4b8d5c89d7c0d14650655ecd210ad8 scripts/exodus/bench/desktop/idle-workload.mjs
           117e6e15d56751090ff271f17f07a806b948b50b scripts/exodus/bench/desktop/owned-desktop-run.py
+          4a5265ada456d9758dab95a97bfc0c725273de29 scripts/exodus/bench/desktop/idle-terminal-witness.test.mjs
           FIXTURE
           printf '%s\n' "$EXPECTED_COLLECTOR" > "$harness/revision"
 

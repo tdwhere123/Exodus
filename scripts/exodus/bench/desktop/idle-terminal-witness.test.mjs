@@ -1,6 +1,7 @@
 import * as NodeAssert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { capturePair, confirmExit } from "./idle-terminal-witness.mjs";
+import { atStage } from "./bench-startup-options.mjs";
+import { capturePair, confirmExit, terminalFeed } from "./idle-terminal-witness.mjs";
 const host = { pid: 5, start: "100" };
 const targets = [
   { threadId: "a", terminalId: "term-a" },
@@ -154,6 +155,88 @@ test("private runtime metadata is stable, local, and exactly owned; no connectin
   await NodeAssert.rejects(h.verifyOwnedHost(), /metadata path/);
 });
 
+test("terminal exit stages distinguish the fenced snapshot, UI click and typed receipt", async () => {
+  const target = { ...targets[1], pid: 11 };
+  const current = { ...snapshot(), managerId: "current" };
+  const opaqueError = "do not log paths, results or identities";
+  const step = (name, operation) => atStage(() => "b8-terminal-exit-b-" + name(), operation);
+  const feed = (frames) =>
+    terminalFeed({
+      client: { subscribeTerminalMetadata: () => frames },
+      Effect: {
+        promise: (run) => run,
+        timeout: (timeout) => (run) => {
+          NodeAssert.equal(timeout, "8 seconds");
+          return run;
+        },
+        runPromise: (run) => run(),
+      },
+      Stream: {
+        tap: (observe) => observe,
+        filter: (accept) => accept,
+        runHead: () => {},
+      },
+    });
+  const source = (values) => ({
+    pipe: (observe, accept) => ({
+      pipe: (_head, timeout) =>
+        timeout(async () => {
+          for (const value of values) {
+            await observe(value)();
+            if (accept(value)) return { _tag: "Some", value };
+          }
+          return { _tag: "None" };
+        }),
+    }),
+  });
+
+  let clicks = 0;
+  const click = async () => {
+    clicks += 1;
+  };
+  const failsAt = (phase) => (error) => {
+    NodeAssert.equal(error.stage, "b8-terminal-exit-b-" + phase);
+    NodeAssert.equal(error.message, "Benchmark not verified");
+    return true;
+  };
+  for (const stale of [
+    { ...current, managerId: "other" },
+    { ...current, terminals: [current.terminals[0], { ...target, pid: 12, status: "running" }] },
+    { ...current, terminals: [current.terminals[0], { ...target, status: "exited" }] },
+  ]) {
+    await NodeAssert.rejects(
+      feed(source([stale, remove()])).waitForExit("current", target, click, step),
+      failsAt("snapshot"),
+    );
+  }
+  NodeAssert.equal(clicks, 0);
+  await NodeAssert.rejects(
+    feed(source([current, remove()])).waitForExit(
+      "current",
+      target,
+      async () => {
+        throw Error(opaqueError);
+      },
+      step,
+    ),
+    failsAt("click"),
+  );
+  const staleRemove = { type: "remove", ...targets[0] };
+  await NodeAssert.rejects(
+    feed(source([remove(), current, staleRemove])).waitForExit("current", target, click, step),
+    failsAt("frame"),
+  );
+  NodeAssert.deepEqual(
+    await feed(source([remove(), current, staleRemove, remove()])).waitForExit(
+      "current",
+      target,
+      click,
+      step,
+    ),
+    remove(),
+  );
+  NodeAssert.equal(clicks, 2);
+});
 test("native CLI rejects unsupervised or incomplete workload before attempting launch", async () => {
   const { spawnSync } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
