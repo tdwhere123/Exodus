@@ -98,13 +98,30 @@ async function openFile(page, markStage, phase) {
     projectMenu = await choice.evaluate(
       (item, expectedFolder) => ({
         expectedProjectGroup:
-          item.closest('[data-slot="menu-group"]')?.textContent?.includes(expectedFolder) ?? false,
+          item
+            .closest('[data-slot="menu-group"]')
+            ?.querySelector('[data-slot="menu-label"]')
+            ?.textContent?.trim() === `Project · ${expectedFolder}`,
         opensProjectSubmenu: item.getAttribute("aria-haspopup") === "menu",
         promptsForFolder: item.textContent?.includes("Add project folder") ?? false,
       }),
       folderName,
     );
-    await choice.click();
+    if (projectMenu.opensProjectSubmenu) {
+      markStage(`files-${phase}-choose-project`);
+      // Base UI opens a submenu through ArrowRight. A mouse click on this trigger
+      // does not select a project. Click only the exact folder in the controlled menu.
+      await choice.press("ArrowRight");
+      const submenuId = await choice.getAttribute("aria-controls");
+      NodeAssert.ok(submenuId);
+      const submenu = page.locator(`[role="menu"][id=${JSON.stringify(submenuId)}]`);
+      await submenu.getByRole("menuitem", { name: folderName, exact: true }).click();
+    } else {
+      markStage(`files-${phase}-choose-direct-project`);
+      NodeAssert.equal(projectMenu.expectedProjectGroup, true);
+      NodeAssert.equal(projectMenu.promptsForFolder, false);
+      await choice.click();
+    }
 
     markStage(`files-${phase}-explorer-root`);
     const explorer = filesStage(page);

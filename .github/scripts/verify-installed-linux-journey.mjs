@@ -96,7 +96,9 @@ async function verifyRenderer(app, page, executable) {
     disabledSandbox,
   );
   NodeAssert.deepEqual(packageState, { packaged: true, executable, weakening: false });
+  stage = "renderer-window-coordinate";
   const window = await app.browserWindow(page);
+  stage = "renderer-browser-pid-query";
   const renderer = await window.evaluate((win) => {
     const p = win.webContents.getLastWebPreferences();
     return {
@@ -106,24 +108,112 @@ async function verifyRenderer(app, page, executable) {
       nodeIntegration: p.nodeIntegration === true,
     };
   });
+  stage = "renderer-window-sandbox-settings";
   NodeAssert.ok(renderer.sandbox && renderer.contextIsolation && !renderer.nodeIntegration);
-  stage = "renderer-process-identity";
-  const main = app.process().pid;
-  NodeAssert.ok(Number.isInteger(main) && Number.isInteger(renderer.pid) && main !== renderer.pid);
-  const before = processIdentity(renderer.pid);
-  NodeAssert.ok(before && descendant(renderer.pid, main));
-  const argv = NodeFS.readFileSync(`/proc/${renderer.pid}/cmdline`, "utf8").split("\0");
-  NodeAssert.ok(argv.includes("--type=renderer"));
-  NodeAssert.ok(
-    !disabledSandbox.some((key) =>
+  const evidence = {};
+  try {
+    stage = "renderer-os-pid";
+    const main = app.process().pid;
+    evidence.mainPidValid = Number.isSafeInteger(main) && main > 1;
+    evidence.rendererPidValid = Number.isSafeInteger(renderer.pid) && renderer.pid > 1;
+    evidence.distinctFromMain = main !== renderer.pid;
+    NodeAssert.ok(evidence.mainPidValid && evidence.rendererPidValid && evidence.distinctFromMain);
+
+    // Read only the BrowserWindow's own PID; keep all values except bounded booleans/enums
+    // local. Reading all three under a stable, attested PID helps diagnose an early failure.
+    const proc = (name) => {
+      try {
+        return {
+          disposition: "readable",
+          value: NodeFS.readFileSync(`/proc/${renderer.pid}/${name}`, "utf8"),
+        };
+      } catch (error) {
+        const code = error?.code;
+        return {
+          disposition:
+            code === "ENOENT" || code === "ESRCH"
+              ? "missing"
+              : code === "EACCES" || code === "EPERM"
+                ? "permission_denied"
+                : "other_error",
+          value: "",
+        };
+      }
+    };
+    stage = "renderer-proc-stat";
+    const stat = proc("stat");
+    const argvRead = proc("cmdline");
+    const status = proc("status");
+    evidence.proc = {
+      stat: stat.disposition,
+      cmdline: argvRead.disposition,
+      status: status.disposition,
+    };
+    const argv = argvRead.value.split("\0").filter(Boolean);
+    const [typeToken, ...otherTypes] = argv.filter((arg) => arg.startsWith("--type="));
+    evidence.processKind = [
+      "--type=renderer",
+      "--type=zygote",
+      "--type=gpu-process",
+      "--type=utility",
+    ].includes(typeToken)
+      ? typeToken.slice("--type=".length)
+      : typeToken === undefined
+        ? "missing"
+        : "other";
+    evidence.ambiguousProcessKind = otherTypes.length !== 0;
+    evidence.argvCount = Math.min(argv.length, 128);
+    evidence.disabledFlags = disabledSandbox.filter((key) =>
       argv.some((arg) => arg === `--${key}` || arg.startsWith(`--${key}=`)),
-    ),
-  );
-  stage = "renderer-kernel-sandbox";
-  const status = NodeFS.readFileSync(`/proc/${renderer.pid}/status`, "utf8");
-  NodeAssert.match(status, /^NoNewPrivs:\s*1$/m);
-  NodeAssert.match(status, /^Seccomp:\s*2$/m);
-  NodeAssert.equal(processIdentity(renderer.pid)?.start, before.start);
+    );
+    evidence.namespacePidCount = Math.min(
+      status.value
+        .match(/^NSpid:[ \t]*([\d \t]+)$/m)?.[1]
+        .trim()
+        .split(/[ \t]+/).length ?? 0,
+      16,
+    );
+    evidence.noNewPrivs = /^NoNewPrivs:\s*1$/m.test(status.value);
+    evidence.seccompFilter = /^Seccomp:\s*2$/m.test(status.value);
+
+    NodeAssert.equal(stat.disposition, "readable");
+    const before = processIdentity(renderer.pid);
+    evidence.statValid = before !== undefined && /^\d+$/.test(before.start ?? "");
+    NodeAssert.ok(evidence.statValid);
+
+    stage = "renderer-ancestry";
+    try {
+      evidence.ancestry = descendant(renderer.pid, main) ? "confirmed" : "not_confirmed";
+    } catch (error) {
+      evidence.ancestry =
+        error?.code === "EACCES" || error?.code === "EPERM" ? "permission_denied" : "other_error";
+      throw error;
+    }
+    NodeAssert.equal(evidence.ancestry, "confirmed");
+
+    stage = "renderer-proc-argv";
+    NodeAssert.equal(argvRead.disposition, "readable");
+    NodeAssert.ok(argv.length > 0);
+    stage = "renderer-argv-role";
+    NodeAssert.equal(evidence.processKind, "renderer");
+    NodeAssert.equal(evidence.ambiguousProcessKind, false);
+    stage = "renderer-argv-sandbox-flags";
+    NodeAssert.equal(evidence.disabledFlags.length, 0);
+
+    stage = "renderer-proc-status";
+    NodeAssert.equal(status.disposition, "readable");
+    stage = "renderer-kernel-no-new-privileges";
+    NodeAssert.ok(evidence.noNewPrivs);
+    stage = "renderer-kernel-seccomp";
+    NodeAssert.ok(evidence.seccompFilter);
+    stage = "renderer-process-stable";
+    evidence.sameProcess = processIdentity(renderer.pid)?.start === before.start;
+    NodeAssert.ok(evidence.sameProcess);
+  } catch (error) {
+    console.error("Renderer witness:", JSON.stringify(evidence));
+    throw error;
+  }
+
   console.log("Verified installed Electron renderer settings, Linux seccomp, and NoNewPrivs.");
 }
 
