@@ -167,8 +167,50 @@ class ProbeFailure extends Error {
       this.fixtureRequests = fixtureRequests;
   }
 }
+const terminalOutcomes = new Set([
+  "second_snapshot",
+  "remove",
+  "exited",
+  "timeout",
+  "stream_error",
+  "stream_end",
+]);
+const smallCount = (value, cap = 8) =>
+  Number.isSafeInteger(value) && value >= 0 && value <= cap ? value : null;
+// Explicit schema projection. Never copy diagnostic objects, request IDs or exception strings.
+export function noteTerminalExit(error, stream, rpc) {
+  if (
+    !(error instanceof ProbeFailure) ||
+    !/^b8-terminal-exit-[ab]-(snapshot|click|frame)$/.test(error.stage)
+  )
+    return;
+  error.terminalExit = {
+    snapshot: stream.snapshot === true,
+    click: stream.click === true,
+    remainingMs: smallCount(stream.remainingMs, 8000),
+    otherFrames: smallCount(stream.otherFrames ?? 0),
+    outcome: terminalOutcomes.has(stream.outcome) ? stream.outcome : "unavailable",
+    rpc: rpc
+      ? {
+          socketsObserved: smallCount(rpc.socketsObserved),
+          socketClosed: rpc.socketClosed === true,
+          matching: smallCount(rpc.matching),
+          other: smallCount(rpc.other),
+          success: smallCount(rpc.success),
+          denied: smallCount(rpc.denied),
+          rejected: smallCount(rpc.rejected),
+        }
+      : null,
+  };
+}
 export function ownedWorkloadFailure(stage, fixtureRequests, error) {
-  return new ProbeFailure(error instanceof ProbeFailure ? error.stage : stage, fixtureRequests);
+  const failure = new ProbeFailure(
+    error instanceof ProbeFailure ? error.stage : stage,
+    fixtureRequests,
+  );
+  if (error instanceof ProbeFailure && error.terminalExit)
+    failure.terminalExit = error.terminalExit;
+  return failure;
 }
 // Dedicated, private supervisor-owned channel. Never send exception text to this FD.
 // Recording entry, not just the catch, also covers drivers that terminate Node early.
@@ -208,6 +250,9 @@ export async function runProbe(metric, measure) {
         failureStage,
         ...(error instanceof ProbeFailure && error.fixtureRequests !== undefined
           ? { fixtureRequests: error.fixtureRequests }
+          : {}),
+        ...(error instanceof ProbeFailure && error.terminalExit
+          ? { terminalExit: error.terminalExit }
           : {}),
         samples: [],
       }),

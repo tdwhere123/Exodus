@@ -46,7 +46,7 @@ overall=0
 sample() {
   local label="$1" program="$2" secs="$3" expected_sha="$4" predicate="$5" projection="$6"
   shift 6
-  local rc=0 stage=unknown fixture_requests=null
+  local rc=0 stage=unknown fixture_requests=null terminal_exit=null
   local stage_file="$private/$label.stage" frame="$private/$label.json"
   install -m 600 /dev/null "$stage_file"
   install -m 600 /dev/null "$private/authority"
@@ -93,10 +93,27 @@ sample() {
           and .failureStage == $stage and .samples == []) |
         .fixtureRequests | select(type == "number" and . >= 0 and . <= 9007199254740991 and floor == .)
       ' "$frame" 2>/dev/null)" || fixture_requests=null
+      terminal_exit="$(jq -ec --arg stage "$stage" '
+        def bounded($max): if type == "number" and . >= 0 and . <= $max and floor == . then . else null end;
+        select(.schemaVersion == 1 and .metric == "idle-memory" and .status == "not_verified"
+          and .failureStage == $stage and .samples == []
+          and ($stage | test("^b8-terminal-exit-[ab]-(snapshot|click|frame)$"))) |
+        .terminalExit | select(type == "object") |
+        {snapshot:(.snapshot == true),click:(.click == true),remainingMs:(.remainingMs|bounded(8000)),
+         otherFrames:(.otherFrames|bounded(8)),
+         outcome:(.outcome as $v | if ["second_snapshot","remove","exited","timeout","stream_error","stream_end"] | index($v)
+           then $v else "unavailable" end),
+         rpc:(.rpc | if type == "object" then
+           {socketsObserved:(.socketsObserved|bounded(8)),socketClosed:(.socketClosed == true),
+            matching:(.matching|bounded(8)),other:(.other|bounded(8)),success:(.success|bounded(8)),
+            denied:(.denied|bounded(8)),rejected:(.rejected|bounded(8))}
+           else null end)}
+      ' "$frame" 2>/dev/null)" || terminal_exit=null
     fi
-    jq -nc --arg label "$label" --arg stage "$stage" --argjson code "$rc" --argjson requests "$fixture_requests" \
+    jq -nc --arg label "$label" --arg stage "$stage" --argjson code "$rc" --argjson requests "$fixture_requests" --argjson terminal "$terminal_exit" \
       '{kind:"measurement",probe:$label,status:"NOT_VERIFIED",failureStage:$stage,exitCode:$code}
-       + (if $requests == null then {} else {fixtureRequests:$requests} end)'
+       + (if $requests == null then {} else {fixtureRequests:$requests} end)
+       + (if $terminal == null then {} else {terminalExit:$terminal} end)'
     overall=1
   fi
 }

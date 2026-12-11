@@ -1,7 +1,13 @@
+import { EventEmitter } from "node:events";
 import * as NodeAssert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { atStage } from "./bench-startup-options.mjs";
-import { capturePair, confirmExit, terminalFeed } from "./idle-terminal-witness.mjs";
+import { atStage, noteTerminalExit, ownedWorkloadFailure } from "./bench-startup-options.mjs";
+import {
+  capturePair,
+  confirmExit,
+  observeTerminalCloseSockets,
+  terminalFeed,
+} from "./idle-terminal-witness.mjs";
 const host = { pid: 5, start: "100" };
 const targets = [
   { threadId: "a", terminalId: "term-a" },
@@ -155,6 +161,120 @@ test("private runtime metadata is stable, local, and exactly owned; no connectin
   await NodeAssert.rejects(h.verifyOwnedHost(), /metadata path/);
 });
 
+test("close RPC observation fences selected app page, same owner and exact synthetic target", () => {
+  const make = (url) => Object.assign(new EventEmitter(), { url: () => url });
+  const origin = "http://127.0.0.1:14890";
+  const page = make("exodus://app/");
+  const decoy = make("exodus://app/other");
+  const wrongRenderer = make(origin + "/");
+  const otherOwner = make("ws://127.0.0.1:14890/ws");
+  const socket = make("ws://127.0.0.1:14890/ws?private=never-logged");
+  const sibling = make("ws://127.0.0.1:14890/ws");
+  const foreign = make("ws://127.0.0.1:14891/ws");
+  const path = make("ws://127.0.0.1:14890/other");
+  const context = Object.assign(new EventEmitter(), { pages: () => [page, decoy, wrongRenderer] });
+  const watch = observeTerminalCloseSockets(context);
+  const target = { threadId: "secret-thread", terminalId: "secret-terminal" };
+  const wire = (ws, event, frame) => ws.emit(event, { payload: JSON.stringify(frame) });
+  const call = { _tag: "Request", tag: "terminal.close", id: 7, payload: target };
+  const exit = { _tag: "Exit", requestId: "7", exit: { _tag: "Success", value: "secret-reply" } };
+  decoy.emit("websocket", sibling);
+  wrongRenderer.emit("websocket", otherOwner);
+  page.emit("websocket", foreign);
+  page.emit("websocket", path);
+  watch.arm(page, origin, target);
+  for (const ignored of [sibling, foreign, path, otherOwner]) wire(ignored, "framesent", call);
+  NodeAssert.equal(watch.receipt().socketsObserved, 0);
+  NodeAssert.equal(watch.receipt().matching, 0);
+  page.emit("websocket", socket);
+  wire(socket, "framesent", { ...call, payload: { ...target, terminalId: "different" } });
+  wire(socket, "framesent", [{ ...call, tag: "terminal.attach" }, call]);
+  wire(sibling, "framereceived", exit);
+  wire(foreign, "framereceived", exit);
+  NodeAssert.equal(watch.receipt().success, 0);
+  wire(socket, "framereceived", exit);
+  wire(socket, "framesent", { ...call, id: 8 });
+  wire(socket, "framereceived", {
+    ...exit,
+    requestId: "8",
+    exit: {
+      _tag: "Failure",
+      cause: [
+        { _tag: "Fail", error: { _tag: "EnvironmentAuthorizationError", secret: "never-logged" } },
+      ],
+    },
+  });
+  socket.emit("close");
+  NodeAssert.deepEqual(watch.receipt(), {
+    socketsObserved: 1,
+    socketClosed: true,
+    matching: 2,
+    other: 1,
+    success: 1,
+    denied: 1,
+    rejected: 0,
+  });
+  watch.disarm();
+  // A subsequent attempt failing before its click cannot reuse the old receipt.
+  wire(socket, "framereceived", exit);
+  NodeAssert.equal(watch.receipt(), null);
+  watch.dispose();
+  watch.dispose();
+  NodeAssert.equal(context.listenerCount("page"), 0);
+  NodeAssert.equal(page.listenerCount("websocket"), 0);
+  NodeAssert.equal(socket.listenerCount("framesent"), 0);
+  NodeAssert.equal(watch.receipt(), null);
+});
+
+test("failure witness carries public enums and bounded counts only through workload wrapping", async () => {
+  try {
+    await atStage("b8-terminal-exit-b-frame", () => {
+      throw Error("private path");
+    });
+  } catch (error) {
+    noteTerminalExit(
+      error,
+      {
+        snapshot: true,
+        click: true,
+        remainingMs: 7000,
+        outcome: "private payload",
+        otherFrames: 90,
+      },
+      {
+        socketsObserved: 1,
+        socketClosed: false,
+        matching: 1,
+        other: 0,
+        success: 1,
+        denied: 0,
+        rejected: 0,
+        extra: "private request id",
+      },
+    );
+    const safe = ownedWorkloadFailure("b8-native-workload", 4, error);
+    NodeAssert.equal(safe.stage, "b8-terminal-exit-b-frame");
+    NodeAssert.equal(safe.fixtureRequests, 4);
+    NodeAssert.deepEqual(safe.terminalExit, {
+      snapshot: true,
+      click: true,
+      remainingMs: 7000,
+      otherFrames: null,
+      outcome: "unavailable",
+      rpc: {
+        socketsObserved: 1,
+        socketClosed: false,
+        matching: 1,
+        other: 0,
+        success: 1,
+        denied: 0,
+        rejected: 0,
+      },
+    });
+    NodeAssert.ok(!JSON.stringify(safe).includes("private"));
+  }
+});
+
 test("terminal exit stages distinguish the fenced snapshot, UI click and typed receipt", async () => {
   const target = { ...targets[1], pid: 11 };
   const current = { ...snapshot(), managerId: "current" };
@@ -222,10 +342,33 @@ test("terminal exit stages distinguish the fenced snapshot, UI click and typed r
     failsAt("click"),
   );
   const staleRemove = { type: "remove", ...targets[0] };
+  const endEvidence = {};
+  const secondEvidence = {};
   await NodeAssert.rejects(
-    feed(source([remove(), current, staleRemove])).waitForExit("current", target, click, step),
+    feed(source([remove(), current, staleRemove])).waitForExit(
+      "current",
+      target,
+      click,
+      step,
+      endEvidence,
+    ),
     failsAt("frame"),
   );
+  NodeAssert.equal(endEvidence.outcome, "stream_end");
+  NodeAssert.equal(endEvidence.otherFrames, 1);
+  NodeAssert.equal(endEvidence.click, true);
+  NodeAssert.ok(endEvidence.remainingMs >= 0 && endEvidence.remainingMs <= 8000);
+  await NodeAssert.rejects(
+    feed(source([current, current, remove()])).waitForExit(
+      "current",
+      target,
+      click,
+      step,
+      secondEvidence,
+    ),
+    failsAt("frame"),
+  );
+  NodeAssert.equal(secondEvidence.outcome, "second_snapshot");
   NodeAssert.deepEqual(
     await feed(source([remove(), current, staleRemove, remove()])).waitForExit(
       "current",
@@ -235,7 +378,7 @@ test("terminal exit stages distinguish the fenced snapshot, UI click and typed r
     ),
     remove(),
   );
-  NodeAssert.equal(clicks, 2);
+  NodeAssert.equal(clicks, 3);
 });
 test("native CLI rejects unsupervised or incomplete workload before attempting launch", async () => {
   const { spawnSync } = await import("node:child_process");

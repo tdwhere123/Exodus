@@ -1,5 +1,6 @@
 // Read-only Linux witness. Call only for an owned host and its authorized terminal metadata.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeURL from "node:url";
 
 const sameTarget = (a, b) => a.threadId === b.threadId && a.terminalId === b.terminalId;
 const requireProof = (ok, reason) => {
@@ -145,12 +146,178 @@ const terminalEnded = (f, t) =>
   f?.type === "remove"
     ? sameTarget(t, f)
     : f?.type === "upsert" && f.terminal?.status === "exited" && sameTarget(t, f.terminal);
+// Observe only same-origin loopback sockets on the selected app page. An older socket
+// can predate instrumentation; unknown or ambiguous coverage is never "no request".
+export function observeTerminalCloseSockets(context) {
+  const pages = new Map();
+  let current = null;
+  const pending = new Map();
+  const counters = () => ({ matching: 0, other: 0, success: 0, denied: 0, rejected: 0 });
+  const increment = (row, key) => {
+    row[key] = Math.min(8, row[key] + 1);
+  };
+  const eventFor = (socket, payload, incoming) => {
+    const armed = current;
+    if (
+      !armed ||
+      !armed.sockets.has(socket) ||
+      typeof payload !== "string" ||
+      payload.length > 262144
+    )
+      return;
+    let decoded;
+    try {
+      decoded = JSON.parse(payload);
+    } catch {
+      return;
+    }
+    for (const frame of Array.isArray(decoded) ? decoded : [decoded]) {
+      if (!incoming && frame?._tag === "Request" && frame.tag === "terminal.close") {
+        if (!sameTarget(armed.target, frame.payload ?? {})) {
+          increment(armed.counts, "other");
+          continue;
+        }
+        increment(armed.counts, "matching");
+        if (!["string", "number"].includes(typeof frame.id) || String(frame.id).length > 32)
+          continue;
+        let byId = pending.get(socket);
+        if (!byId && pending.size < 8) pending.set(socket, (byId = new Set()));
+        if (byId && byId.size < 8) byId.add(String(frame.id));
+      } else if (
+        incoming &&
+        frame?._tag === "Exit" &&
+        pending.get(socket)?.delete(String(frame.requestId))
+      ) {
+        const exit = frame.exit;
+        if (exit?._tag === "Success") increment(armed.counts, "success");
+        else if (
+          exit?._tag === "Failure" &&
+          Array.isArray(exit.cause) &&
+          exit.cause.some(
+            (cause) =>
+              cause?._tag === "Fail" && cause.error?._tag === "EnvironmentAuthorizationError",
+          )
+        )
+          increment(armed.counts, "denied");
+        else increment(armed.counts, "rejected");
+      }
+    }
+  };
+  const watchPage = (page) => {
+    if (pages.has(page) || pages.size >= 8) return;
+    const sockets = new Map();
+    const onSocket = (socket) => {
+      let origin;
+      try {
+        const target = new NodeURL.URL(socket.url());
+        const renderer = new NodeURL.URL(page.url());
+        // Do not retain/query the URL, headers or registration credentials.
+        if (
+          target.protocol !== "ws:" ||
+          !["127.0.0.1", "[::1]"].includes(target.hostname) ||
+          target.pathname !== "/ws" ||
+          target.username ||
+          target.password ||
+          renderer.protocol !== "exodus:" ||
+          renderer.host !== "app" ||
+          renderer.username ||
+          renderer.password ||
+          sockets.size >= 8
+        )
+          return;
+        // The renderer has a separate custom origin from the owned loopback Host.
+        // Do not retain any URL query or inspect frames before that Host is verified.
+        origin = "http://" + target.host;
+      } catch {
+        return;
+      }
+      const sent = ({ payload }) => eventFor(socket, payload, false);
+      const received = ({ payload }) => eventFor(socket, payload, true);
+      const close = () => {
+        if (current?.sockets.has(socket)) current.socketClosed = true;
+        detach();
+      };
+      const detach = () => {
+        socket.off("framesent", sent);
+        socket.off("framereceived", received);
+        socket.off("close", close);
+        sockets.delete(socket);
+      };
+      sockets.set(socket, { origin, detach });
+      socket.on("framesent", sent);
+      socket.on("framereceived", received);
+      socket.on("close", close);
+      if (current?.page === page && current.origin === origin) current.sockets.add(socket);
+    };
+    page.on("websocket", onSocket);
+    const onClose = () => detachPage(page);
+    page.on("close", onClose);
+    pages.set(page, { sockets, onSocket, onClose });
+  };
+  const detachPage = (page) => {
+    const entry = pages.get(page);
+    if (!entry) return;
+    page.off("websocket", entry.onSocket);
+    page.off("close", entry.onClose);
+    for (const { detach } of entry.sockets.values()) detach();
+    pages.delete(page);
+  };
+  context.on("page", watchPage);
+  for (const page of context.pages()) watchPage(page);
+  return {
+    arm(page, verifiedOrigin, target) {
+      pending.clear();
+      const sockets = new Set();
+      for (const [socket, known] of pages.get(page)?.sockets ?? []) {
+        if (known.origin === verifiedOrigin) sockets.add(socket);
+      }
+      current = {
+        page,
+        origin: verifiedOrigin,
+        sockets,
+        target,
+        counts: counters(),
+        socketClosed: false,
+      };
+    },
+    receipt() {
+      return (
+        current && {
+          socketsObserved: Math.min(8, current.sockets.size),
+          socketClosed: current.socketClosed,
+          ...current.counts,
+        }
+      );
+    },
+    disarm() {
+      current = null;
+      pending.clear();
+    },
+    dispose() {
+      current = null;
+      pending.clear();
+      context.off("page", watchPage);
+      for (const page of pages.keys()) detachPage(page);
+    },
+  };
+}
+
 // Run on the caller's live authorized socket. Subscribing before clicking fences old removes;
 // the initial snapshot must still show exactly the same running native process.
 export function terminalFeed({ Effect: E, Stream: S, client }) {
   const source = () => client.subscribeTerminalMetadata({});
-  const head = async (stream) => {
-    const value = await E.runPromise(stream.pipe(S.runHead, E.timeout("8 seconds")));
+  const head = async (stream, note = () => {}) => {
+    const value = await E.runPromise(stream.pipe(S.runHead, E.timeout("8 seconds"))).catch(
+      (error) => {
+        note(
+          error?._tag === "TimeoutError" || error?.name === "TimeoutError"
+            ? "timeout"
+            : "stream_error",
+        );
+        throw error;
+      },
+    );
+    if (value._tag === "None") note("stream_end");
     requireProof(value._tag === "Some", "Authorized terminal metadata stream ended");
     return value.value;
   };
@@ -163,9 +330,13 @@ export function terminalFeed({ Effect: E, Stream: S, client }) {
       );
       return frame;
     },
-    waitForExit: (manager, target, click, step) => {
+    waitForExit: (manager, target, click, step, evidence = {}) => {
       let acted = false;
       let phase = "snapshot";
+      const start = performance.now();
+      const finish = (outcome) => {
+        evidence.outcome ??= outcome;
+      };
       // One original stream, timeout and click. Attribute their failure to the last pending proof.
       return step(
         () => phase,
@@ -175,6 +346,7 @@ export function terminalFeed({ Effect: E, Stream: S, client }) {
               S.tap((frame) =>
                 E.promise(async () => {
                   if (frame.type === "snapshot") {
+                    if (acted) finish("second_snapshot");
                     requireProof(
                       !acted &&
                         frame.managerId === manager &&
@@ -185,14 +357,25 @@ export function terminalFeed({ Effect: E, Stream: S, client }) {
                       "Original terminal was not live in the same manager",
                     );
                     acted = true;
+                    evidence.snapshot = true;
                     phase = "click";
                     await click();
+                    evidence.click = true;
+                    evidence.remainingMs = Math.max(
+                      0,
+                      Math.floor(8000 - (performance.now() - start)),
+                    );
                     phase = "frame";
+                  } else if (acted && terminalEnded(frame, target)) {
+                    finish(frame.type === "remove" ? "remove" : "exited");
+                  } else if (acted) {
+                    evidence.otherFrames = Math.min(8, (evidence.otherFrames ?? 0) + 1);
                   }
                 }),
               ),
               S.filter((frame) => acted && terminalEnded(frame, target)),
             ),
+            finish,
           ),
       );
     },

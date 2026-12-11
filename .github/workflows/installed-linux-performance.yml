@@ -19,7 +19,7 @@ jobs:
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'work/exodus-agent-os-20261209' &&
-      github.event.before == '4c84d82f3f339a184a8fcd66c67076ec66115f7e' &&
+      github.event.before == 'c996c0ec569d68aba513adfaa010d362211788de' &&
       github.event.after == github.event.pull_request.head.sha &&
       github.event.after != github.event.before &&
       github.run_attempt == '1'
@@ -51,7 +51,7 @@ jobs:
       - name: Attest and preserve only the reviewed fixtures before product checkout
         env:
           EXPECTED_COLLECTOR: ${{ github.event.pull_request.head.sha }}
-          EXPECTED_PARENT: 4c84d82f3f339a184a8fcd66c67076ec66115f7e
+          EXPECTED_PARENT: c996c0ec569d68aba513adfaa010d362211788de
         run: |
           set -euo pipefail
           umask 077
@@ -65,6 +65,7 @@ jobs:
           .github/workflows/installed-linux-performance.yml
           scripts/exodus/bench/desktop/bench-idle-memory.mjs
           scripts/exodus/bench/desktop/bench-startup-options.mjs
+          scripts/exodus/bench/desktop/bench-startup.mjs
           scripts/exodus/bench/desktop/idle-terminal-witness.mjs
           scripts/exodus/bench/desktop/idle-terminal-witness.test.mjs
           FILES
@@ -94,20 +95,20 @@ jobs:
               install -m 600 -- "$source" "$harness/${source##*/}"
             fi
           done <<'FIXTURE'
-          abcaf13156136d9da8264e30d78836f972bfeb48 .github/scripts/collect-installed-linux-performance.sh
-          c4f28b992c10a9598ad7784c1746a290e371a491 scripts/exodus/bench/desktop/bench-idle-memory.mjs
+          3e5a00873afe26b8cdb26d9a8b8f4b0e99db3987 .github/scripts/collect-installed-linux-performance.sh
+          ef76e644b68103a92ca2572017e9f4ae0338849d scripts/exodus/bench/desktop/bench-idle-memory.mjs
           7ebcf1b24a2ac22a18ef5ba256ea99224014f769 scripts/exodus/bench/desktop/bench-installed-renderer.mjs
-          153f1404e114d2047843bd25bf7fe48541f3ca6b scripts/exodus/bench/desktop/bench-startup-options.mjs
-          02c84da3b38ce8af4dabaf474f2fb99d392cbfa9 scripts/exodus/bench/desktop/bench-startup.mjs
+          a2f946508ea916b377e3ed28db49aeafc6bfd1f7 scripts/exodus/bench/desktop/bench-startup-options.mjs
+          009c2d66ef4c92bdd10edb362dc90755063a7c01 scripts/exodus/bench/desktop/bench-startup.mjs
           ba267e267087f5f512a60d9b4cf503d84d78ae2e scripts/exodus/bench/desktop/bench-startup.test.mjs
           d02c7f5765564ae2d7f6853c7d2079861f7acd74 scripts/exodus/bench/desktop/idle-journey.json
           d788449a9352551d6a8e0a7547f6ec821fad8234 scripts/exodus/bench/desktop/idle-main-session.mjs
           8116d49518dcf93141a698815c9edd33b4193bf7 scripts/exodus/bench/desktop/idle-main-session.test.mjs
           113bf3e0f7adc1b1d7c78cb536a2af3cb3a90b62 scripts/exodus/bench/desktop/idle-owned-host.mjs
-          7366eef27d139ce3d7cf151fc9186cdeca2a554f scripts/exodus/bench/desktop/idle-terminal-witness.mjs
+          9d331c44ee12865b33257538c3ad48bb26450fed scripts/exodus/bench/desktop/idle-terminal-witness.mjs
           4abab6409f4b8d5c89d7c0d14650655ecd210ad8 scripts/exodus/bench/desktop/idle-workload.mjs
           117e6e15d56751090ff271f17f07a806b948b50b scripts/exodus/bench/desktop/owned-desktop-run.py
-          4a5265ada456d9758dab95a97bfc0c725273de29 scripts/exodus/bench/desktop/idle-terminal-witness.test.mjs
+          16d55cb3e2d9b0390b130d1988502e85a3a8ad70 scripts/exodus/bench/desktop/idle-terminal-witness.test.mjs
           FIXTURE
           printf '%s\n' "$EXPECTED_COLLECTOR" > "$harness/revision"
 

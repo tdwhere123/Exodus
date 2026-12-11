@@ -175,6 +175,7 @@ export async function withDesktop(
     executable,
     desktopMain,
     nativeWorkload = false,
+    observeSockets,
     selector = '[data-slot="onboarding-flow"][data-status="ready"] button:enabled',
     timeoutMs = 45000,
   },
@@ -240,7 +241,9 @@ export async function withDesktop(
             timeout: timeoutMs,
           }),
         );
+        let socketObserver;
         try {
+          socketObserver = observeSockets?.(app.context());
           const page = await atStage("first-window", () =>
             nativeWorkload
               ? waitForInstalledBenchmarkWindow(app, timeoutMs)
@@ -270,11 +273,13 @@ export async function withDesktop(
                 : Math.round(perf.navigationStart + perf.paint - wallStartMs),
             app,
             page,
+            socketObserver,
             profile,
             env, // Private allowlisted launch environment; never serialize into measurements.
             executable: path.resolve(executable),
           });
         } finally {
+          socketObserver?.dispose();
           await atStage("cleanup", () => app.close());
         }
       },

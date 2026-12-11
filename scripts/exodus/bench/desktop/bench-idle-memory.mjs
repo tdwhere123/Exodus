@@ -4,11 +4,19 @@ import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import { verifyInstalledBenchmarkRenderer } from "./bench-installed-renderer.mjs";
 import { packagedHostContext } from "./idle-owned-host.mjs";
-import { atStage, machine, pathToFileURL, report, runProbe } from "./bench-startup-options.mjs";
+import {
+  atStage,
+  machine,
+  noteTerminalExit,
+  pathToFileURL,
+  report,
+  runProbe,
+} from "./bench-startup-options.mjs";
 import { withDesktop, withServer } from "./bench-startup.mjs";
 import {
   capturePair,
   confirmExit,
+  observeTerminalCloseSockets,
   requireMainReceipts,
   requireOwnedHost,
   terminalFeed,
@@ -288,7 +296,18 @@ export async function exercise(page, spec, native) {
           typeof stage === "function" ? () => prefix + stage() : prefix + stage,
           operation,
         );
-      const event = await feed.waitForExit(frame.managerId, pair[i], terminate, exitStep);
+      native.socketObserver?.disarm();
+      const exitEvidence = {};
+      const clickWithWitness = () => {
+        native.socketObserver?.arm(page, native.origin, pair[i]);
+        return terminate();
+      };
+      const event = await feed
+        .waitForExit(frame.managerId, pair[i], clickWithWitness, exitStep, exitEvidence)
+        .catch((error) => {
+          noteTerminalExit(error, exitEvidence, native.socketObserver?.receipt());
+          throw error;
+        });
       await exitStep("kernel", () => waitForOriginalExit(pair[i].pid, pair[i].start));
       await exitStep("survivor", () =>
         confirmExit(native.host, pair[i], event, i === 1 ? pair[0] : null),
@@ -460,9 +479,17 @@ export async function memory(args, { withWorkload } = {}) {
                     throw Error("Main and terminal use different hosts");
                   await requireOwnedHost(desktop, native.host);
                 });
-                proof = await atStage("terminal-journey", () =>
-                  exercise(context.page, spec, native),
-                );
+                try {
+                  proof = await atStage("terminal-journey", () =>
+                    exercise(context.page, spec, {
+                      ...native,
+                      origin: verifiedContext.origin,
+                      socketObserver: context.socketObserver,
+                    }),
+                  );
+                } finally {
+                  context.socketObserver?.dispose();
+                }
               }),
           );
           await atStage("workload-cleanup", () => {
@@ -487,7 +514,13 @@ export async function memory(args, { withWorkload } = {}) {
     artifactSha256 =
       args.mode === "server"
         ? await atStage("server-readiness", () => withServer(args, measure))
-        : await withDesktop(args, measure);
+        : await withDesktop(
+            {
+              ...args,
+              ...(args.nativeWorkload ? { observeSockets: observeTerminalCloseSockets } : {}),
+            },
+            measure,
+          );
   }
   if (args.idleSeconds !== 60) issues.push("idle period is not the required 60 seconds");
   return {
