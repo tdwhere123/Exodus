@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Read only the smoke harness's disposable database.
 import * as NodeAssert from "node:assert/strict";
-import { once } from "node:events";
+import * as NodeEvents from "node:events";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 import type { ElectronApplication } from "playwright-core";
@@ -13,7 +13,7 @@ export async function quitNormally(app: ElectronApplication, timeout: number): P
   const controller = new AbortController();
   const { signal } = controller;
   try {
-    const exited = once(child, "exit", { signal });
+    const exited = NodeEvents.once(child, "exit", { signal });
     // Pinned Playwright Electron's close() invokes Electron app.quit(), not window.close().
     const cleanQuit = Promise.all([app.close(), exited]);
     const deadline = NodeTimersPromises.setTimeout(timeout, undefined, { signal }).then(() => {

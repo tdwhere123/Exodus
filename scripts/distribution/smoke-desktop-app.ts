@@ -137,21 +137,22 @@ async function windowForSmoke(current: ElectronApplication) {
     };
   });
   NodeAssert.deepEqual(settings, { sandbox: true, contextIsolation: true, nodeIntegration: false });
-  const processDetails = await current.evaluate(
-    ({ app }, switches) => ({
+  const processDetails = await current.evaluate(({ app }, switches) => {
+    // This callback runs in the installed Electron main process, not the harness host.
+    const runtimeOs = process.getBuiltinModule("node:os");
+    return {
       packaged: app.isPackaged,
       executable: process.execPath,
-      platform: process.platform,
-      arch: process.arch,
+      platform: runtimeOs.platform(),
+      arch: runtimeOs.arch(),
       optedOut: switches.some((key) => app.commandLine.hasSwitch(key)),
-    }),
-    SANDBOX_OPT_OUTS,
-  );
+    };
+  }, SANDBOX_OPT_OUTS);
   NodeAssert.deepEqual(processDetails, {
     packaged: true,
     executable: NodeFS.realpathSync(executable!),
     platform: "darwin",
-    arch: process.arch,
+    arch: HostProcess.Architecture.defaultValue(),
     optedOut: false,
   });
   return page;
