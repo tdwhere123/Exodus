@@ -19,7 +19,7 @@ jobs:
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'work/exodus-agent-os-20261209' &&
-      github.event.before == 'ac9fb966207cf360335364e58a2934655044fc55' &&
+      github.event.before == '4742a5d3d92ef43e0cf5fea450a24d0fdf468c43' &&
       github.event.after == github.event.pull_request.head.sha &&
       github.event.after != github.event.before &&
       github.run_attempt == '1'
@@ -36,7 +36,7 @@ jobs:
           - arm: baseline
             revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
           - arm: candidate
-            revision: a034dddff800631f2bafcc3e531072a380d8ebd4
+            revision: 466dc494021376e26d95099ca1165f89a62fb6d5
     defaults:
       run:
         shell: bash
@@ -45,28 +45,49 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
 
       - name: Attest and preserve only the reviewed fixtures before product checkout
         env:
           EXPECTED_COLLECTOR: ${{ github.event.pull_request.head.sha }}
-          EXPECTED_PARENT: ac9fb966207cf360335364e58a2934655044fc55
+          EXPECTED_PARENT: 4742a5d3d92ef43e0cf5fea450a24d0fdf468c43
+          EXPECTED_FIX_COMMIT: 466dc494021376e26d95099ca1165f89a62fb6d5
         run: |
           set -euo pipefail
           umask 077
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
           [[ "$EXPECTED_COLLECTOR" =~ ^[a-f0-9]{40}$ ]]
           [[ "$(git rev-parse HEAD)" == "$EXPECTED_COLLECTOR" ]]
-          [[ "$(git show -s --format='%P' HEAD)" == "$EXPECTED_PARENT" ]]
+          [[ "$(git show -s --format='%P' HEAD)" == "$EXPECTED_FIX_COMMIT" ]]
+          [[ "$(git show -s --format='%P' "$EXPECTED_FIX_COMMIT")" == "$EXPECTED_PARENT" ]]
+          diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_PARENT" "$EXPECTED_FIX_COMMIT" | LC_ALL=C sort) - <<'PRODUCT_FIX'
+          apps/server/src/composition/runtime/builtInApps/BuiltInAppRegistry.ts
+          apps/server/src/composition/runtime/builtInApps/lazyFacades.ts
+          apps/server/test/composition/runtime/builtInAppActivation.test.ts
+          PRODUCT_FIX
+          diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_FIX_COMMIT" "$EXPECTED_COLLECTOR" | LC_ALL=C sort) - <<'WITNESS'
+          .github/workflows/conversation-journey.yml
+          .github/workflows/installed-linux-journey.yml
+          .github/workflows/installed-linux-performance.yml
+          WITNESS
           # No unrelated files or additional commits in the authorizing transition.
           diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_PARENT" "$EXPECTED_COLLECTOR" | LC_ALL=C sort) - <<'FILES'
-          .github/scripts/collect-installed-linux-performance.sh
+          .github/workflows/conversation-journey.yml
+          .github/workflows/installed-linux-journey.yml
           .github/workflows/installed-linux-performance.yml
-          scripts/exodus/bench/desktop/bench-idle-memory.mjs
-          scripts/exodus/bench/desktop/bench-startup-options.mjs
-          scripts/exodus/bench/desktop/idle-main-session.test.mjs
+          apps/server/src/composition/runtime/builtInApps/BuiltInAppRegistry.ts
+          apps/server/src/composition/runtime/builtInApps/lazyFacades.ts
+          apps/server/test/composition/runtime/builtInAppActivation.test.ts
           FILES
+
+          while read -r sha source; do
+            [[ -f "$source" && ! -L "$source" && "$(git hash-object --no-filters -- "$source")" == "$sha" ]]
+          done <<'PRODUCT_BLOBS'
+          36a0954196b26302bf93465c7097b6b4daf26725 apps/server/src/composition/runtime/builtInApps/BuiltInAppRegistry.ts
+          7cf18b774732d724a6ff8dc4442237581e18724c apps/server/test/composition/runtime/builtInAppActivation.test.ts
+          a776e978f6bd04c97f9bee83c15f42afe0797f98 apps/server/src/composition/runtime/builtInApps/lazyFacades.ts
+          PRODUCT_BLOBS
 
           # Attest the reviewed desktop diagnostics without copying or running them here.
           while read -r sha source; do

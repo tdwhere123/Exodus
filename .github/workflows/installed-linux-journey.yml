@@ -27,7 +27,7 @@ jobs:
           - arm: baseline
             revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
           - arm: candidate
-            revision: a034dddff800631f2bafcc3e531072a380d8ebd4
+            revision: 466dc494021376e26d95099ca1165f89a62fb6d5
     steps:
       - name: Check out reviewed test harness
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
