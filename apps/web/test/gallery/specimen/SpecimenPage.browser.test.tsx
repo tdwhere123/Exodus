@@ -396,6 +396,10 @@ describe("Visual north star specimen", () => {
           : null;
       })
       .toBe(editor.element().textContent);
+    // Delete the selected document through CodeMirror before typing into an empty editor.
+    // Replacing the multiline DOM selection with insertText can leave a block break.
+    await userEvent.keyboard("{Backspace}");
+    await expect.poll(draft).toBe("");
     await userEvent.keyboard("本地笔记");
     await expect.poll(draft).toBe("本地笔记");
     await expect.element(editor).toHaveTextContent("本地笔记");
@@ -411,10 +415,13 @@ describe("Visual north star specimen", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "模拟外部修改" }));
     await expect.poll(draft).toBe("本地笔记");
     await expect.element(editor).toHaveTextContent("本地笔记");
-    await clickBtn(screen, "保存", true);
+    await expect.element(save).toBeEnabled();
+    await userEvent.click(save);
+    const compare = screen.getByRole("button", { name: "对比 Diff" });
+    await expectVisible(compare);
     await expect.element(save).toBeDisabled();
     await expect.poll(draft).toBe("本地笔记");
-    await clickBtn(screen, "对比 Diff");
+    await userEvent.click(compare);
     expect(q(screen, '[data-slot="project-file-editor"] [data-slot="diff-surface"]')).toBeTruthy();
     await clickBtn(screen, "重新加载");
     await expect.poll(draft).toBe(`${originalContents}\n\n外部修订：已复核时间戳。`);

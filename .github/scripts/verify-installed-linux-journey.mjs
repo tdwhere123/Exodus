@@ -14,6 +14,7 @@ const bot = { id: "native-journey-bot", name: "Native journey bot", conversation
 const selection = { instanceId: "pi", model: "native-fixture/deterministic" };
 const ask = "Reply once to the isolated native journey test.";
 const answer = "Native journey reply confirmed.";
+const mainComposer = '[data-slot="exodus-composer"][data-target-kind="main"]';
 const disabledSandbox = [
   "no-sandbox",
   "disable-setuid-sandbox",
@@ -25,6 +26,7 @@ let stage = "runner-prerequisites";
 let profile;
 let endpoint;
 let desktop;
+let sendWitness;
 
 function processIdentity(pid) {
   try {
@@ -285,6 +287,92 @@ function historyEvidence(database) {
   }
 }
 
+function readFirstSendLedger(database) {
+  const db = new NodeSqlite.DatabaseSync(database, { readOnly: true });
+  try {
+    return {
+      currentBindings: db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM exodus_current_bindings WHERE conversation_id=? AND bot_id=?",
+        )
+        .get(bot.conversationId, bot.id).n,
+      executionBindings: db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM exodus_execution_bindings WHERE conversation_id=? AND bot_id=?",
+        )
+        .get(bot.conversationId, bot.id).n,
+      projectedUserRows: db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM orchestration_v2_projection_messages m
+           WHERE m.role='user' AND EXISTS (
+             SELECT 1 FROM exodus_execution_bindings b
+             WHERE b.thread_id=m.thread_id AND b.conversation_id=? AND b.bot_id=?
+           )`,
+        )
+        .get(bot.conversationId, bot.id).n,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+async function reportFirstSendWitness({ page, database }) {
+  let ledger;
+  try {
+    ledger = readFirstSendLedger(database);
+  } catch {
+    ledger = { unavailable: true };
+  }
+  const uiRead = page
+    .evaluate(
+      ({ selector, prompt }) => {
+        const onscreen = (element) =>
+          element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
+        const composers = [...document.querySelectorAll(selector)].filter(onscreen);
+        const composer = composers.length === 1 ? composers[0] : undefined;
+        const editor = composer?.querySelector('[data-slot="composer-input"]');
+        const button = composer?.querySelector('[data-slot="composer-send-button"]');
+        const box = button?.getBoundingClientRect();
+        const center =
+          box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const thread = composer?.getAttribute("data-thread-status");
+        const send = composer
+          ?.querySelector('[data-slot="composer-send-status"]')
+          ?.getAttribute("data-status");
+        return {
+          visibleMainComposers: composers.length,
+          thread: ["unbound", "no_thread", "loading", "error", "ready"].includes(thread)
+            ? thread
+            : "absent_or_other",
+          send: ["sending", "queued", "error", "unknown"].includes(send) ? send : "absent_or_other",
+          documentVisible: document.visibilityState === "visible",
+          editorVisible: editor ? onscreen(editor) : false,
+          editorDisabled: editor
+            ? editor.matches(":disabled,[readonly],[aria-disabled=true]")
+            : false,
+          draft:
+            editor instanceof HTMLTextAreaElement
+              ? editor.value === prompt
+                ? "expected"
+                : editor.value === ""
+                  ? "empty"
+                  : "other"
+              : "absent",
+          buttonVisible: button ? onscreen(button) : false,
+          buttonDisabled: button ? button.matches(":disabled,[aria-disabled=true]") : false,
+          buttonOwnsCenter: Boolean(center && button?.contains(center)),
+        };
+      },
+      { selector: mainComposer, prompt: ask },
+    )
+    .catch(() => ({ unavailable: true }));
+  const ui = await Promise.race([
+    uiRead,
+    NodeTimersPromises.setTimeout(2_000, { unavailable: true }, { ref: false }),
+  ]);
+  console.error("First send witness:", JSON.stringify({ ui, ledger }));
+}
+
 try {
   // oxlint-disable-next-line exodus/no-global-process-runtime -- This runner-only probe must check the actual kernel platform, not an injected product target.
   NodeAssert.equal(NodeOS.platform(), "linux");
@@ -449,12 +537,24 @@ try {
   seedNewBot(database);
 
   const first = await boot();
-  stage = "desktop-first-send";
+  stage = "desktop-open-first-bot";
   const timeline = await openBot(first.page);
   await verifyRenderer(desktop, first.page, executable);
-  stage = "desktop-first-send";
-  await first.page.locator('[data-slot="composer-input"]').fill(ask);
-  await first.page.locator('[data-slot="composer-send-button"]').click();
+  sendWitness = { page: first.page, database };
+
+  // Both revisions expose no_thread as a valid state for a fresh Main conversation.
+  // Do not require a pre-existing binding or resolve an unavailable model by selecting a fallback.
+  stage = "desktop-first-send-composer-ready";
+  await first.page
+    .locator(`${mainComposer}:is([data-thread-status="no_thread"],[data-thread-status="ready"])`)
+    .waitFor({ state: "visible" });
+  const composer = first.page.locator(mainComposer);
+  stage = "desktop-first-send-fill";
+  await composer.locator('[data-slot="composer-input"]').fill(ask);
+  stage = "desktop-first-send-click";
+  // Native actionability waits for an enabled, unobstructed, stable button.
+  await composer.locator('[data-slot="composer-send-button"]').click();
+  stage = "desktop-first-send-user-projection";
   await timeline.getByText(ask, { exact: true }).waitFor();
   stage = "desktop-reply-and-persistence";
   await timeline.getByText(answer, { exact: true }).waitFor();
@@ -466,6 +566,7 @@ try {
     ),
   );
   const before = await until(() => historyEvidence(database));
+  sendWitness = undefined;
   await quit(first.host);
 
   const reopened = await boot();
@@ -486,6 +587,7 @@ try {
   );
 } catch {
   console.error(`NOT_VERIFIED stage=${stage} fixtureRequests=${endpoint?.requestCount ?? 0}`);
+  if (sendWitness) await reportFirstSendWitness(sendWitness);
   process.exitCode = 1;
 } finally {
   if (desktop) {
