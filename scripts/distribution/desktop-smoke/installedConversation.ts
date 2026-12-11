@@ -13,7 +13,7 @@ export async function quitNormally(app: ElectronApplication, timeout: number): P
   const controller = new AbortController();
   const { signal } = controller;
   try {
-    const exited = NodeEvents.once(child, "exit", { signal });
+    const exited = NodeEvents.EventEmitter.once(child, "exit", { signal });
     // Pinned Playwright Electron's close() invokes Electron app.quit(), not window.close().
     const cleanQuit = Promise.all([app.close(), exited]);
     const deadline = NodeTimersPromises.setTimeout(timeout, undefined, { signal }).then(() => {
