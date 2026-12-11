@@ -466,16 +466,10 @@ const dispatchRichViewAction = Effect.fn("ExodusCommandDispatch.richViewAction")
   const payload = yield* decodeRichViewActionPayload(envelope.payload).pipe(
     Effect.mapError(() => ({ _tag: "configuration_unavailable" }) as const),
   );
-  if (
-    payload.envelope.actionKind === "continue_with_selection" &&
-    !isVerifiedHumanOperatePrincipal(principal)
-  ) {
+  if (payload.envelope.actionKind === "continue" && !isVerifiedHumanOperatePrincipal(principal)) {
     return yield* Effect.fail({ _tag: "permission_denied" } as const);
   }
-  if (
-    payload.envelope.actionKind === "continue_with_selection" &&
-    continuationOutbox === undefined
-  ) {
+  if (payload.envelope.actionKind === "continue" && continuationOutbox === undefined) {
     return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
   }
   const actionReceipt = yield* richContent

@@ -25,11 +25,11 @@ import {
   makePullRequestBrowserResource,
   type ViewProps,
 } from "~/space/viewRegistry";
-import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
-import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
-import { issueEnvironment } from "~/state/sourceControl";
-import { useEnvironmentScope } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
+import { useEnvironmentQuery, type EnvironmentQueryView } from "~/rpc/environmentQuery";
+import { issueEnvironment } from "~/environments/workspace/sourceControl";
+import { useEnvironmentScope } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import {
   ArrowSquareOut,
   Bug,

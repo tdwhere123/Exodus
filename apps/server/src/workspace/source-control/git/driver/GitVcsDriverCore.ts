@@ -50,7 +50,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const path = yield* Path.Path;
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const configuredAdmission = yield* Effect.serviceOption(PhysicalResourceAdmission);
-  const { worktreesDir, worktreeCheckoutCacheDir } = yield* ServerConfig.ServerConfig;
+  const { worktreesDir } = yield* ServerConfig.ServerConfig;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
@@ -343,14 +343,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     readReviewCommitMessage: (cwd, sha) => reviewIndex.readReviewCommitMessage(cwd, sha),
   });
 
-  const worktree = yield* makeGitVcsWorktree({
+  const worktree = makeGitVcsWorktree({
     exec,
     fileSystem,
     path,
     digest,
     random,
     worktreesDir,
-    worktreeCheckoutCacheDir,
     readGitCommonDir: (cwd) => readGitCommonDir(cwd),
     readConfigValue: (cwd, key) => readConfigValue(cwd, key),
     writeConfigValue: (input) => writeConfigValue(input),
@@ -450,7 +449,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         .createWorktree(input, options)
         .pipe(Effect.ensuring(invalidateWorktreeCreationCaches(input.cwd)));
     }),
-    clearWorktreeCheckoutCache: worktree.clearWorktreeCheckoutCache,
     fetchRefIntoBranch: Effect.fnUntraced(function* (input) {
       return yield* withListRefsInvalidation(input.cwd, fetch.fetchRefIntoBranch(input));
     }),

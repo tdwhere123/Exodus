@@ -70,8 +70,8 @@ function makeInstance(input: {
     get snapshot(): never {
       throw new Error("Auth routing must not refresh the provider snapshot.");
     },
-    get orchestrationAdapter(): never {
-      throw new Error("Auth routing must not start an adapter session.");
+    get runtimeDriver(): never {
+      throw new Error("Auth routing must not start a runtime driver session.");
     },
     get textGeneration(): never {
       throw new Error("Auth routing must not generate text.");

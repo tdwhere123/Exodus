@@ -8,7 +8,6 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { JSONContent } from "@tiptap/core";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -27,10 +26,10 @@ import type { DiffSurfaceFile } from "~/domains/git/diff-surface/diffSurfaceType
 import { FileTagChipContent } from "~/domains/interaction/controls/FileTagChip";
 import { VoiceInputPill, VoiceWaveform } from "~/domains/interaction/controls/VoiceInputPill";
 import {
-  ComposerPromptEditorTiptap,
-  type ComposerPromptEditorHandle,
-} from "~/domains/interaction/editor/ComposerPromptEditorTiptap";
-import { serializeBotMention } from "~/domains/interaction/editor/doc/botMention";
+  ComposerMentionTextarea,
+  type ComposerMentionHandle,
+} from "~/domains/interaction/composer/mention/ComposerMentionTextarea";
+import { serializeBotMention } from "~/domains/interaction/controls/composerMentions";
 import {
   createInteractionTargetStore,
   type InteractionTargetStore,
@@ -287,18 +286,15 @@ function DraftEditor({
   const gt = useGT();
   const draft = useConversationDraft(conversationId, store);
   const [cursor, setCursor] = useState(0);
-  const editorRef = useRef<ComposerPromptEditorHandle>(null);
+  const editorRef = useRef<ComposerMentionHandle>(null);
   const disabled = state === "loading" || state === "error";
   return (
     <div data-ex-domain-draft="" aria-busy={state === "loading"}>
-      <ComposerPromptEditorTiptap
+      <ComposerMentionTextarea
         ariaLabel={label}
         value={draft?.text ?? ""}
-        richDoc={draft?.richDoc as JSONContent | undefined}
         cursor={cursor}
-        richTextEnabled
         disabled={disabled}
-        skills={[]}
         placeholder={
           state === "loading"
             ? gt("Loading draft…")
@@ -306,10 +302,13 @@ function DraftEditor({
               ? gt("Draft unavailable")
               : label
         }
-        editorRef={editorRef}
+        mentionHandleRef={editorRef}
         onPaste={() => {}}
-        onChange={(_text, nextCursor) => setCursor(nextCursor)}
-        onRichDocChange={(text, richDoc) => store.setDraftText(conversationId, text, richDoc)}
+        onValueChange={(text, nextCursor) => {
+          store.setDraftText(conversationId, text);
+          setCursor(nextCursor);
+        }}
+        onCursorChange={(nextCursor) => setCursor(nextCursor)}
       />
       <Button
         size="sm"

@@ -14,7 +14,7 @@ import * as Layer from "effect/Layer";
 
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderSwitch from "../../../../src/execution/engine/sessions/ProviderSwitchService.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const driver = ProviderDriverKind.make("pi");
 const currentInstanceId = ProviderInstanceId.make("pi_primary");
@@ -28,13 +28,14 @@ const capabilitiesWithoutModelSwitch = {
   },
 };
 
-const planNegotiatedModelSwitch: ProviderAdapter.ProviderAdapterV2["Service"]["planSelectionTransition"] =
-  ({ sessionCapabilities }) =>
-    Effect.succeed(
-      sessionCapabilities.sessions.supportsModelSwitchInSession
-        ? { type: "apply_on_next_turn" }
-        : { type: "reject", reason: "The session does not support model switching." },
-    );
+const planNegotiatedModelSwitch: ProviderRuntimeEntry["planSelectionTransition"] = ({
+  sessionCapabilities,
+}) =>
+  Effect.succeed(
+    sessionCapabilities.sessions.supportsModelSwitchInSession
+      ? { type: "apply_on_next_turn" }
+      : { type: "reject", reason: "The session does not support model switching." },
+  );
 
 function projection(): OrchestrationV2ThreadProjection {
   return {
@@ -74,12 +75,10 @@ function deadSessionRecord(
 
 function layerTest(
   metadata: Readonly<Record<string, { continuationKey: string }>>,
-  planSelectionTransition: ProviderAdapter.ProviderAdapterV2["Service"]["planSelectionTransition"] = () =>
+  planSelectionTransition: ProviderRuntimeEntry["planSelectionTransition"] = () =>
     Effect.succeed({ type: "restart_session" }),
 ) {
-  const adapter = (
-    instanceId: ProviderInstanceId,
-  ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+  const adapter = (instanceId: ProviderInstanceId): ProviderRuntimeEntry => ({
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(capabilitiesWithoutModelSwitch),

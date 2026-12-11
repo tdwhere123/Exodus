@@ -6,92 +6,81 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
-import type { PersonaDocumentView } from "@exodus/contracts/bot";
-import type { UsageProviderKind } from "@exodus/contracts/execution";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ServerProvider,
-  type ServerSettings,
-} from "@exodus/contracts/host";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
+import { createBackupCommands } from "@exodus/client-runtime/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { makeWindow } from "@exodus/shared/usageFormat";
-import * as Schema from "effect/Schema";
 import { Atom } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react";
-import {
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import * as Schema from "effect/Schema";
+import { T, useGT, useMessages } from "gt-react";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import {
-  applyReducedMotionPreference,
-  applyTypographyScalePreference,
   getAppearanceRuntimeServerSnapshot,
   getAppearanceRuntimeSnapshot,
   subscribeAppearanceRuntime,
 } from "~/appearance/themeRuntime";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
+import {
+  useSettingsUsageAttribution,
+  useUsage,
+} from "~/domains/settings/connected/controllers/useSettingsUsage";
+import { authEnvironment, useEnvironmentScope } from "~/environments/access";
+import { useProjects } from "~/environments/entities";
+import { useEnvironmentProviders, useEnvironments } from "~/environments/environments";
+import {
+  useExodusDispatchCommand,
+  useExodusDomainProjection,
+  useExodusPhysicalResource,
+} from "~/environments/exodus";
+import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/environments/server";
+import { useClientSettings } from "~/environments/settings/clientSettings";
 import { ensureLocalApi } from "~/host/localApi";
 import { setActiveLocale } from "~/i18n/messages";
 import { getI18nSnapshot, persistGTLocale, subscribeI18n } from "~/i18n/runtime";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
-import { keybindingRowsFromConfig } from "./settingsProjection";
-import { useBackupSettingsActions } from "./backupCommands";
-import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
+import { FormSection } from "~/ui/form/FormSection";
+import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
+import { Button } from "~/ui/primitives/button";
+import { DEFAULT_EXODUS_THEME_ID } from "~/ui/theme";
+import { SettingsFocusBoundary } from "../focus/SettingsFocusBoundary";
 import {
   mapConnectDevicesFromAccess,
   mapPairedDevicesFromAccess,
   useHostBudgetControls,
 } from "../hostBudgetControls";
-import { authEnvironment } from "~/state/auth";
-import { useProjects } from "~/state/entities";
-import { useEnvironmentProviders, useEnvironments } from "~/state/environments";
-import {
-  exodusStreams,
-  useExodusDispatchCommand,
-  useExodusDomainProjection,
-  useExodusPhysicalResource,
-} from "~/state/exodus";
-import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
-import { useEnvironmentQuery } from "~/state/query";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
-import { useClientSettings } from "~/state/settings/clientSettings";
-import { useUsage } from "~/state/usage";
-import { useAtomCommand } from "~/state/use-atom-command";
-import type { AutosaveState } from "~/ui/form/AutosaveStatus";
-import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
-import { DEFAULT_EXODUS_THEME_ID } from "~/ui/theme";
-import { SettingsSurface } from "../SettingsSurface";
-import { DeviceHostsSettingsSection } from "../sections/DeviceHostsSettingsSection";
+import type { BackupSettingsActions } from "../sections/BackupSettingsSection";
 import { HostResourcePanel } from "../sections/HostResourcePanel";
 import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSection";
+import { SettingsSurface } from "../SettingsSurface";
 import type {
-  AppearanceSettingsData,
   SettingsNavSectionId,
   SettingsRowNavigation,
   SettingsSectionId,
-  TypographyScale,
   UsageWindowDays,
-  UserProfilePatch,
 } from "../settingsTypes";
+import { useProviderAuthController } from "./controllers/useProviderAuthController";
+import { useSettingsActions } from "./controllers/useSettingsActions";
+import {
+  useSettingsPreferences,
+  type LocalGoogleAuthController,
+} from "./controllers/useSettingsPreferences";
+import { useAboutMeProfileController } from "./profileAutosave";
 import {
   AddProjectFolderDialog,
   LocalGoogleSignInDialog,
   PairNewClientDialog,
   ProviderConfigDialog,
 } from "./SettingsActionDialogs";
-import { SettingsFocusBoundary } from "../focus/SettingsFocusBoundary";
 import {
-  defaultProfileAutosaveRegistry,
-  saveAboutMeProfile,
-  type EnvironmentAutosaveSnapshot,
-} from "./profileAutosave";
-import {
+  botNamesFromProjection,
+  keybindingRowsFromConfig,
   mapAppearanceFromSettings,
   mapDevicesFromHost,
   mapDiagnosticsFromResources,
@@ -100,41 +89,95 @@ import {
   mapProfileFromProjection,
   mapProjectsFromState,
   mapSpacesFromStore,
-  botNamesFromProjection,
   mapUsageFromSummary,
   resolveEnvironmentUsageSelection,
   resolveHostConnectionStatus,
   runBotIdsFromAttribution,
-  serializeAboutMePersonaDocument,
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
-import { useProviderAuthController } from "./controllers/useProviderAuthController";
-import { useSettingsUsageAttribution } from "./controllers/useSettingsUsageAttribution";
-import { buildLocalAboutMeDoc, useSettingsActions } from "./controllers/useSettingsActions";
-import {
-  useSettingsPreferences,
-  type LocalGoogleAuthController,
-} from "./controllers/useSettingsPreferences";
 
 export { saveAboutMeProfile } from "./profileAutosave";
 export type { LocalGoogleAuthController };
 
+const DeviceHostSettingsPanel = lazy(async () =>
+  (await import("~/domains/environment/device/DeviceContainerView")).loadDeviceHostSettings(),
+);
+
+function DeviceHostsSettingsSection({
+  environmentId,
+  store,
+  onOpenView,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly store: SpaceStore;
+  readonly onOpenView: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <FormSection
+      title={<T>Device hosts</T>}
+      action={
+        <Button
+          size="xs"
+          variant="secondary"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? <T>Hide device hosts</T> : <T>Manage device hosts</T>}
+        </Button>
+      }
+    >
+      {expanded ? (
+        <Suspense
+          fallback={
+            <p role="status">
+              <T>Loading device hosts…</T>
+            </p>
+          }
+        >
+          <DeviceHostSettingsPanel
+            environmentId={environmentId}
+            store={store}
+            onOpenView={onOpenView}
+          />
+        </Suspense>
+      ) : null}
+    </FormSection>
+  );
+}
+
+const backup = createBackupCommands(connectionAtomRuntime);
+// These requests can include a passphrase. Never report their failure or payload to diagnostics.
+const PRIVATE_CMD = { reportFailure: false, reportDefect: false };
+
+function useBackupSettingsActions(
+  envId: EnvironmentId | null,
+  canMaintain: boolean,
+): BackupSettingsActions | undefined {
+  const create = useAtomCommand(backup.createBackup, PRIVATE_CMD);
+  const verify = useAtomCommand(backup.verifyBackup, PRIVATE_CMD);
+  if (envId === null || !canMaintain) return undefined;
+  const run = async <I, O>(
+    fn: (arg: { environmentId: EnvironmentId; input: I }) => Promise<AtomCommandResult<O, unknown>>,
+    input: I,
+    err: string,
+  ) => {
+    const res = await fn({ environmentId: envId, input });
+    if (res._tag === "Success") return res.value;
+    throw new Error(err);
+  };
+  return {
+    create: (i) => run(create, i, "Backup create failed."),
+    verify: (i) => run(verify, i, "Backup verify failed."),
+  };
+}
+
 const isResourceRefKind = Schema.is(ResourceRefKind);
-const EMPTY_HIDDEN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set();
-const NO_ENVIRONMENT_SETTINGS_ATOM = Atom.make<ServerSettings | null>(null).pipe(
+const EMPTY_SERVER_SETTINGS_ATOM = Atom.make<ServerSettings | null>(null).pipe(
   Atom.withLabel("web-connected-settings:empty-server-settings"),
 );
 
-const DEFAULT_APPEARANCE_SETTINGS: Pick<
-  AppearanceSettingsData,
-  "theme" | "typographyScale" | "reducedMotion"
-> = {
-  theme: DEFAULT_EXODUS_THEME_ID,
-  typographyScale: "default",
-  reducedMotion: false,
-};
-
-export interface ConnectedSettingsOverlayProps {
+interface ConnectedSettingsOverlayProps {
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly spaceStore?: SpaceStore | undefined;
   readonly spacesController?: SpacesController | undefined;
@@ -151,254 +194,90 @@ export interface ConnectedSettingsOverlayProps {
   readonly onConfigureProvider?: ((providerId: string) => void) | undefined;
 }
 
-interface ScopedAboutMeDoc {
-  readonly environmentId: EnvironmentId;
-  readonly doc: PersonaDocumentView;
-}
-
-interface UnsavedProfileEdit {
-  readonly environmentId: EnvironmentId;
-  readonly content: string;
-}
-
-function toScopedAboutMeEntry(snapshot: EnvironmentAutosaveSnapshot): ScopedAboutMeDoc | null {
-  return snapshot.acknowledgedDoc
-    ? { environmentId: snapshot.environmentId, doc: snapshot.acknowledgedDoc }
-    : null;
-}
-
-function toUnsavedProfileEdit(snapshot: EnvironmentAutosaveSnapshot): UnsavedProfileEdit | null {
-  return snapshot.effectiveDraftContent !== null
-    ? { environmentId: snapshot.environmentId, content: snapshot.effectiveDraftContent }
-    : null;
-}
-
 export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const gt = useGT();
   const translate = useMessages();
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const primaryEnvId = useAtomValue(primaryEnvironmentIdAtom);
   const { environments } = useEnvironments();
-  const connectedEnvs = environments.filter((env) => env.connection.phase === "connected");
-  const resolvedEnvId =
-    props.environmentId ?? primaryEnvId ?? connectedEnvs[0]?.environmentId ?? null;
+  const connectedEnvs = environments.filter((e) => e.connection.phase === "connected");
+  const envId = props.environmentId ?? primaryEnvId ?? connectedEnvs[0]?.environmentId ?? null;
+  const activeEnv = connectedEnvs.find((e) => e.environmentId === envId);
 
   const store = props.spaceStore ?? defaultSpaceStore;
   const controller = props.spacesController ?? createSpacesController(store);
   const spaceSnapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const i18nSnapshot = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
-
-  const clientSettings = useClientSettings();
-  const projects = useProjects();
-  const domainProjection = useExodusDomainProjection(resolvedEnvId);
-  const physicalResource = useExodusPhysicalResource(resolvedEnvId);
-  const providersByEnv = useEnvironmentProviders();
-  const serverProviders: ReadonlyArray<ServerProvider> = resolvedEnvId
-    ? (providersByEnv.get(resolvedEnvId) ?? EMPTY_SERVER_PROVIDERS)
-    : EMPTY_SERVER_PROVIDERS;
-  const loadedServerSettings = useAtomValue(
-    resolvedEnvId
-      ? serverEnvironment.settingsValueAtom(resolvedEnvId)
-      : NO_ENVIRONMENT_SETTINGS_ATOM,
-  );
-  // Other sections still use the defaults while the host snapshot is unread. Budgets must not.
-  const environmentSettings = loadedServerSettings ?? DEFAULT_SERVER_SETTINGS;
-
-  const [usageWindowDays, setUsageWindowDays] = useState<UsageWindowDays>(90);
-  const [usageWindow, setUsageWindow] = useState(() => makeWindow(90, undefined, "day"));
-  const [envFilterState, setEnvFilterState] = useState<{
-    readonly envId: EnvironmentId | null;
-    readonly set: ReadonlySet<EnvironmentId> | null;
-  }>(() => ({
-    envId: resolvedEnvId,
-    set: resolvedEnvId ? new Set([resolvedEnvId]) : null,
-  }));
-  const initialSnapshot = resolvedEnvId
-    ? defaultProfileAutosaveRegistry.getSnapshot(resolvedEnvId)
-    : null;
-  const [aboutMeEntry, setAboutMeEntry] = useState<ScopedAboutMeDoc | null>(() =>
-    initialSnapshot ? toScopedAboutMeEntry(initialSnapshot) : null,
-  );
-  const [localAboutMeDoc, setLocalAboutMeDoc] = useState<PersonaDocumentView | null>(null);
-  const [unsavedProfileEdit, setUnsavedProfileEdit] = useState<UnsavedProfileEdit | null>(() =>
-    initialSnapshot ? toUnsavedProfileEdit(initialSnapshot) : null,
-  );
-  const [autosaveStatus, setAutosaveStatus] = useState<AutosaveState>(
-    () => initialSnapshot?.status ?? "idle",
-  );
-  const [autosaveError, setAutosaveError] = useState<string | undefined>(
-    () => initialSnapshot?.error,
-  );
-  if (envFilterState.envId !== resolvedEnvId) {
-    setEnvFilterState({
-      envId: resolvedEnvId,
-      set: resolvedEnvId ? new Set([resolvedEnvId]) : null,
-    });
-    if (initialSnapshot) {
-      setAboutMeEntry(toScopedAboutMeEntry(initialSnapshot));
-      setUnsavedProfileEdit(toUnsavedProfileEdit(initialSnapshot));
-      setAutosaveStatus(initialSnapshot.status);
-      setAutosaveError(initialSnapshot.error);
-    } else {
-      setAboutMeEntry(null);
-      setUnsavedProfileEdit(null);
-      setAutosaveStatus("idle");
-      setAutosaveError(undefined);
-    }
-  }
-  const selectedEnvFilter = envFilterState.envId === resolvedEnvId ? envFilterState.set : null;
-  const usageState = useUsage(usageWindow, selectedEnvFilter, EMPTY_HIDDEN_PROVIDERS);
-  const { activeAttribution, refreshAttribution } = useSettingsUsageAttribution(
-    resolvedEnvId,
-    usageWindow,
-  );
-  const refreshUsageRates = useAtomCommand(serverEnvironment.refreshUsageRates, {
-    reportFailure: false,
-  });
-
-  const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
-  const readPersonaCurrent = useAtomCommand(exodusStreams.personaCurrent, {
-    reportFailure: false,
-  });
+  const i18n = useSyncExternalStore(subscribeI18n, getI18nSnapshot);
   const themeState = useSyncExternalStore(
     subscribeAppearanceRuntime,
     getAppearanceRuntimeSnapshot,
     getAppearanceRuntimeServerSnapshot,
   );
 
-  const aboutMeDoc = resolvedEnvId
-    ? aboutMeEntry !== null && aboutMeEntry.environmentId === resolvedEnvId
-      ? aboutMeEntry.doc
-      : null
-    : localAboutMeDoc;
+  const clientSettings = useClientSettings();
+  const projects = useProjects();
+  const domainProjection = useExodusDomainProjection(envId);
+  const physicalResource = useExodusPhysicalResource(envId);
+  const providersByEnv = useEnvironmentProviders();
+  const serverProviders = envId
+    ? (providersByEnv.get(envId) ?? EMPTY_SERVER_PROVIDERS)
+    : EMPTY_SERVER_PROVIDERS;
+  const loadedServerSettings = useAtomValue(
+    envId ? serverEnvironment.settingsValueAtom(envId) : EMPTY_SERVER_SETTINGS_ATOM,
+  );
+  // Other sections use defaults while unread; budgets explicitly gate on loadedServerSettings !== null.
+  const envSettings = loadedServerSettings ?? DEFAULT_SERVER_SETTINGS;
 
-  const activeUnsavedContent =
-    resolvedEnvId !== null && unsavedProfileEdit?.environmentId === resolvedEnvId
-      ? unsavedProfileEdit.content
-      : null;
-  const effectiveAboutMeDoc =
-    activeUnsavedContent !== null
-      ? buildLocalAboutMeDoc(aboutMeDoc, activeUnsavedContent)
-      : aboutMeDoc;
-
-  const onEnvEffectMount = useEffectEvent((envId: EnvironmentId | null, signal: AbortSignal) => {
-    if (!envId) return () => {};
-    let hydrated = false;
-    let lastSlotStatus: AutosaveState | null = null;
-    const detach = defaultProfileAutosaveRegistry.attach(
-      envId,
-      (snapshot: EnvironmentAutosaveSnapshot) => {
-        if (signal.aborted) return;
-        setAboutMeEntry(toScopedAboutMeEntry(snapshot));
-        setUnsavedProfileEdit(toUnsavedProfileEdit(snapshot));
-        if (!hydrated || snapshot.status !== "idle" || lastSlotStatus !== "idle") {
-          setAutosaveError(snapshot.error);
-          setAutosaveStatus(snapshot.status);
-        }
-        hydrated = true;
-        lastSlotStatus = snapshot.status;
-      },
-    );
-    void readPersonaCurrent(
-      {
-        environmentId: envId,
-        input: { selector: { kind: "about_me" } },
-      },
-      { signal },
-    )
-      .then((result) => {
-        if (!signal.aborted && result._tag === "Success" && "selector" in result.value) {
-          defaultProfileAutosaveRegistry.applyLoadedDocument(envId, result.value);
-        }
-      })
-      .catch(() => {
-        // Leave null so projection shows safe fallback without fabricating values.
-      });
-    return detach;
+  const [usageWindowDays, setUsageWindowDays] = useState<UsageWindowDays>(90);
+  const [usageWindow, setUsageWindow] = useState(() => makeWindow(90, undefined, "day"));
+  const usageState = useUsage(usageWindow, envId ? new Set([envId]) : null);
+  const { activeAttribution, refreshAttribution } = useSettingsUsageAttribution(envId, usageWindow);
+  const refreshUsageRates = useAtomCommand(serverEnvironment.refreshUsageRates, {
+    reportFailure: false,
   });
+  const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Synchronize external Persona "about_me" document and attach persistent autosave listener on mount or environment change.
-  useEffect(() => {
-    const abortController = new AbortController();
-    const detach = onEnvEffectMount(resolvedEnvId, abortController.signal);
-    return () => {
-      abortController.abort();
-      detach();
-    };
-  }, [resolvedEnvId]);
-
-  const markSaved = () => {
-    setAutosaveError(undefined);
-    setAutosaveStatus("saved");
+  const defaults = {
+    displayName: gt("Personal Workspace"),
+    handle: "@local",
+    language: i18n.locale,
   };
-
-  const markError = (message: string) => {
-    setAutosaveError(message);
-    setAutosaveStatus("error");
-  };
-
-  const setSaving = () => {
-    setAutosaveError(undefined);
-    setAutosaveStatus("saving");
-  };
+  const {
+    effectiveAboutMeDoc,
+    autosaveStatus,
+    autosaveError,
+    statusCallbacks,
+    handleUpdateProfile,
+  } = useAboutMeProfileController({ resolvedEnvId: envId, defaults, dispatchCommand });
 
   const { providerDirectory, providerAuth, onRefreshProviders } = useProviderAuthController({
-    environmentId: resolvedEnvId,
+    environmentId: envId,
     serverProviders,
-    serverSettings: environmentSettings,
+    serverSettings: envSettings,
     clientSettings,
-    onSaved: markSaved,
-    onError: markError,
+    onSaved: statusCallbacks.markSaved,
+    onError: statusCallbacks.markError,
   });
 
-  const handleUpdateProfile = (patch: UserProfilePatch) => {
-    const defaults = {
-      displayName: gt("Personal Workspace"),
-      handle: "@local",
-      language: i18nSnapshot.locale,
-    };
-
-    if (!resolvedEnvId) {
-      const serialized = serializeAboutMePersonaDocument(effectiveAboutMeDoc, patch, defaults);
-      setLocalAboutMeDoc(buildLocalAboutMeDoc(aboutMeDoc, serialized));
-      markSaved();
-      return;
-    }
-
-    defaultProfileAutosaveRegistry.enqueuePatch({
-      environmentId: resolvedEnvId,
-      patch,
-      defaults,
-      saveProfile: (saveInput) =>
-        saveAboutMeProfile({
-          ...saveInput,
-          dispatchCommand,
-          readPersonaCurrent,
-        }),
-    });
-  };
-
   const prefs = useSettingsPreferences({
-    resolvedEnvId,
+    resolvedEnvId: envId,
     clientSettings,
-    environmentSettings,
+    environmentSettings: envSettings,
     serverProviders,
     themeState,
     localGoogleAuth: props.localGoogleAuth,
     onUpdateProfile: handleUpdateProfile,
-    markSaved,
-    markError,
-    setSaving,
+    ...statusCallbacks,
   });
 
   const { usageSummary, usageResolution } = resolveEnvironmentUsageSelection({
-    environmentId: resolvedEnvId,
+    environmentId: envId,
     selectedEnvironments: usageState.selectedEnvironments,
     isPending: usageState.isPending,
     isPartial: usageState.isPartial,
   });
 
-  const { profile: mappedProfile } = mapProfileFromProjection({
+  const { profile } = mapProfileFromProjection({
     domainProjection: domainProjection.state,
     personaAboutMe: effectiveAboutMeDoc,
     usageSummary,
@@ -406,160 +285,76 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     ...(usageResolution.completeness !== "unavailable"
       ? { usageCompleteness: usageResolution.completeness }
       : {}),
-    defaultDisplayName: gt("Personal Workspace"),
-    defaultHandle: "@local",
-    defaultLanguage: i18nSnapshot.locale,
+    defaultDisplayName: defaults.displayName,
+    defaultHandle: defaults.handle,
+    defaultLanguage: defaults.language,
     translate,
   });
 
-  const profile = {
-    ...mappedProfile,
-    stats: {
-      ...mappedProfile.stats,
-      tokensWindowLabel: gt("Tokens ({days}d)", { days: String(usageWindowDays) }),
-    },
-  };
-
+  const serverCfg = activeEnv?.serverConfig ?? null;
   const hostBudgets = useHostBudgetControls({
-    environmentId: resolvedEnvId,
+    environmentId: envId,
     settings: loadedServerSettings,
     bots: domainProjection.state.bots,
     host: physicalResource.hostResources.state,
     dispatchCommand,
-    markSaved,
-    markError,
-    setSaving,
-  });
-  const usage = {
-    ...mapUsageFromSummary({
-      windowDays: usageWindowDays,
-      usageSummary,
-      usageResolution,
-      isLoading: usageState.isPending,
-      attribution: activeAttribution,
-      botNames: botNamesFromProjection(domainProjection.state.bots),
-      providers: serverProviders,
-    }),
-    budgets: hostBudgets.budgets,
-  };
-
-  const isDesktop = typeof window !== "undefined" && Boolean(window.desktopBridge);
-  const general = mapGeneralFromSettings({
-    clientSettings,
-    serverSettings: environmentSettings,
-    isDesktop,
-  });
-  const appearance = mapAppearanceFromSettings({
-    base: {
-      ...DEFAULT_APPEARANCE_SETTINGS,
-      theme: themeState.presetThemeId,
-      typographyScale: themeState.typographyScale,
-      reducedMotion: themeState.reducedMotion,
-    },
-    clientSettings,
+    ...statusCallbacks,
   });
 
-  const models = mapModelsFromProviders({
-    providers: serverProviders,
-    serverSettings: environmentSettings,
-    clientSettings,
-  });
-  const { spaces } = mapSpacesFromStore(spaceSnapshot, store.registry, translate);
-  const mappedProjects = mapProjectsFromState({
-    projects,
-    domainProjection: domainProjection.state,
-    serverSettings: environmentSettings,
-    translate,
-  });
-  const activeEnv = connectedEnvs.find((env) => env.environmentId === resolvedEnvId);
-  const canReadAccess = useEnvironmentScope(resolvedEnvId, AuthAccessReadScope);
-  const canWriteAccess = useEnvironmentScope(resolvedEnvId, AuthAccessWriteScope);
-  const canMaintain = useEnvironmentScope(resolvedEnvId, AuthEnvironmentMaintainScope);
-  const canOperate = useEnvironmentScope(resolvedEnvId, AuthOrchestrationOperateScope);
-  const canReadOrchestration = useEnvironmentScope(resolvedEnvId, AuthOrchestrationReadScope);
-  const backupActions = useBackupSettingsActions(
-    resolvedEnvId,
-    canMaintain && canOperate && canReadOrchestration,
-  );
+  const [canReadAccess, canWriteAccess, canMaintain, canOperate, canReadOrch] = [
+    useEnvironmentScope(envId, AuthAccessReadScope),
+    useEnvironmentScope(envId, AuthAccessWriteScope),
+    useEnvironmentScope(envId, AuthEnvironmentMaintainScope),
+    useEnvironmentScope(envId, AuthOrchestrationOperateScope),
+    useEnvironmentScope(envId, AuthOrchestrationReadScope),
+  ];
+  const backupActions = useBackupSettingsActions(envId, canMaintain && canOperate && canReadOrch);
   const accessQuery = useEnvironmentQuery(
-    resolvedEnvId && canReadAccess
-      ? authEnvironment.accessChanges({ environmentId: resolvedEnvId, input: null })
+    envId && canReadAccess
+      ? authEnvironment.accessChanges({ environmentId: envId, input: null })
       : null,
   );
-  const databaseStorageQuery = useEnvironmentQuery(
-    resolvedEnvId
-      ? serverEnvironment.databaseStorage({ environmentId: resolvedEnvId, input: {} })
-      : null,
+  const dbStorageQuery = useEnvironmentQuery(
+    envId ? serverEnvironment.databaseStorage({ environmentId: envId, input: {} }) : null,
   );
-  const storageCleanupReportQuery = useEnvironmentQuery(
-    resolvedEnvId
-      ? serverEnvironment.storageCleanupReport({ environmentId: resolvedEnvId, input: {} })
-      : null,
+  const cleanupReportQuery = useEnvironmentQuery(
+    envId ? serverEnvironment.storageCleanupReport({ environmentId: envId, input: {} }) : null,
   );
 
   const actions = useSettingsActions({
-    resolvedEnvId,
+    resolvedEnvId: envId,
     hostAddress: activeEnv?.displayUrl,
-    serverConfig: activeEnv?.serverConfig ?? null,
+    serverConfig: serverCfg,
     projects,
     grants: domainProjection.state.grants,
     dispatchCommand,
     serverProviders,
-    environmentSettings,
+    environmentSettings: envSettings,
     canWriteAccess,
     onUpdateProfile: handleUpdateProfile,
-    markSaved,
-    markError,
-    setSaving,
+    ...statusCallbacks,
     onAddProjectFolderOverride: props.onAddProjectFolder,
     onOpenLogsOverride: props.onOpenLogs,
     onConfigureProviderOverride: props.onConfigureProvider,
     onRefreshStorage: () => {
-      databaseStorageQuery.refresh();
-      storageCleanupReportQuery.refresh();
+      dbStorageQuery.refresh();
+      cleanupReportQuery.refresh();
     },
   });
 
-  const devices = mapDevicesFromHost({
-    hostName: activeEnv?.label,
-    hostAddress: activeEnv?.displayUrl,
-    hostStatus: resolveHostConnectionStatus(activeEnv?.connection.phase),
-    serverVersion: activeEnv?.serverConfig?.environment.serverVersion ?? null,
-    canPairClient: Boolean(resolvedEnvId && canWriteAccess),
-    pairedDevices: mapPairedDevicesFromAccess(accessQuery.data, gt),
-    clientSettings,
-    serverSettings: environmentSettings,
-    translate,
-  });
   const diagnostics = mapDiagnosticsFromResources({
     physicalResource,
-    serverConfig: activeEnv?.serverConfig ?? null,
+    serverConfig: serverCfg,
     serverProviders,
-    databaseStorage: databaseStorageQuery.data,
-    storageCleanupReport: storageCleanupReportQuery.data,
+    databaseStorage: dbStorageQuery.data,
+    storageCleanupReport: cleanupReportQuery.data,
     usage: usageResolution,
     translate,
   });
-
-  const { copyToClipboard: copyDiagnosticsText, isCopied: diagnosticsCopied } = useCopyToClipboard({
-    onError: () => markError(gt("Could not copy diagnostics to clipboard.")),
+  const { copyToClipboard: copyDiag, isCopied: diagnosticsCopied } = useCopyToClipboard({
+    onError: () => statusCallbacks.markError(gt("Could not copy diagnostics to clipboard.")),
   });
-
-  const handleCopyDiagnostics = () => {
-    const summaryText =
-      diagnostics.diagnosticsSummaryText ??
-      diagnostics.extraMetrics
-        ?.map((row) => `${row.label}: ${row.sizeLabel}${row.detail ? ` (${row.detail})` : ""}`)
-        .join("\n");
-    if (summaryText) {
-      copyDiagnosticsText(summaryText, undefined);
-    }
-  };
-
-  const handleChangeUsageWindow = (days: UsageWindowDays) => {
-    setUsageWindowDays(days);
-    setUsageWindow(makeWindow(days, undefined, "day"));
-  };
+  const botNames = botNamesFromProjection(domainProjection.state.bots);
 
   return (
     <SettingsFocusBoundary onClose={props.onClose}>
@@ -573,194 +368,173 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onChange={actions.handleAvatarFileChange}
       />
       <SettingsSurface
-        key={resolvedEnvId}
+        key={envId}
+        {...prefs.surfaceHandlers}
+        {...actions.surfaceHandlers}
         rowNavigation={props.rowNavigation}
-        {...(props.activeSection !== undefined ? { activeSection: props.activeSection } : {})}
-        {...(props.defaultSection !== undefined ? { defaultSection: props.defaultSection } : {})}
-        {...(props.onSelectSection !== undefined ? { onSelectSection: props.onSelectSection } : {})}
-        {...(props.onSelectNavSection !== undefined
-          ? { onSelectNavSection: props.onSelectNavSection }
-          : {})}
-        {...(autosaveError !== undefined ? { autosaveError } : {})}
-        {...(props.automationsSlot !== undefined ? { automationsSlot: props.automationsSlot } : {})}
+        activeSection={props.activeSection}
+        defaultSection={props.defaultSection}
+        onSelectSection={props.onSelectSection}
+        onSelectNavSection={props.onSelectNavSection}
+        autosaveError={autosaveError}
+        automationsSlot={props.automationsSlot}
         onClose={props.onClose}
         autosaveStatus={autosaveStatus}
-        general={general}
-        onChangeGeneral={prefs.handleChangeGeneral}
-        profile={profile}
+        general={mapGeneralFromSettings({
+          clientSettings,
+          serverSettings: envSettings,
+          isDesktop: typeof window !== "undefined" && Boolean(window.desktopBridge),
+        })}
+        profile={{
+          ...profile,
+          stats: {
+            ...profile.stats,
+            tokensWindowLabel: gt("Tokens ({days}d)", { days: String(usageWindowDays) }),
+          },
+        }}
         onUpdateProfile={handleUpdateProfile}
         onUploadAvatar={() => avatarInputRef.current?.click()}
-        avatarUploading={actions.avatarUploading}
-        avatarError={actions.avatarError}
-        onSignInGoogle={prefs.handleSignInGoogle}
-        onConfigureGoogleClient={() => prefs.setLocalGoogleDialogOpen(true)}
-        googleSignInNotice={prefs.googleSignInNotice}
-        googleSignInPhase={prefs.googleSignInPhase}
-        googleSignInPending={prefs.googleSignInPending}
-        onSignOutGoogle={prefs.googleAccount.signedIn ? prefs.handleSignOutGoogle : undefined}
-        onSyncGoogleAvatar={
-          prefs.googleAccount.signedIn && prefs.googleAccount.photoUrl
-            ? prefs.handleSyncGoogleAvatar
-            : undefined
-        }
-        appearance={appearance}
-        onChangeTheme={prefs.handleChangeTheme}
+        appearance={mapAppearanceFromSettings({
+          base: {
+            theme: themeState.presetThemeId ?? DEFAULT_EXODUS_THEME_ID,
+            typographyScale: themeState.typographyScale ?? "default",
+            reducedMotion: themeState.reducedMotion ?? false,
+          },
+          clientSettings,
+        })}
         customThemes={themeState.customThemes}
         activeCustomThemeId={themeState.activeCustomThemeId}
-        onSelectCustomTheme={prefs.handleSelectCustomTheme}
-        onSaveCustomTheme={prefs.handleSaveCustomTheme}
-        onDeleteCustomTheme={prefs.handleDeleteCustomTheme}
-        onChangeTypographyScale={(scale: TypographyScale) => {
-          applyTypographyScalePreference(scale);
-          markSaved();
-        }}
-        onToggleReducedMotion={(reduced: boolean) => {
-          applyReducedMotionPreference(reduced);
-          markSaved();
-        }}
-        onChangeAppearancePreference={prefs.handleChangeAppearancePreference}
-        locale={i18nSnapshot.locale.startsWith("zh") ? "zh" : "en"}
+        locale={i18n.locale.startsWith("zh") ? "zh" : "en"}
         onLocaleChange={(nextLocale) => {
           persistGTLocale(nextLocale);
           setActiveLocale(nextLocale);
           prefs.updateClientPref({ language: nextLocale });
         }}
-        effortDisplay={clientSettings.effortDisplay === "bars" ? "dots" : "label"}
-        onEffortDisplayChange={(display) => {
-          prefs.updateClientPref({ effortDisplay: display === "dots" ? "bars" : "label" });
-        }}
-        models={models}
+        models={mapModelsFromProviders({
+          providers: serverProviders,
+          serverSettings: envSettings,
+          clientSettings,
+        })}
         providerDirectory={providerDirectory}
         providerAuth={providerAuth}
         onRefreshRuntime={onRefreshProviders}
-        onConfigureProvider={actions.handleConfigureProvider}
-        onChangeDefaultModel={actions.handleChangeDefaultModel}
-        onChangeFallbackModel={actions.handleChangeFallbackModel}
-        onChangeReasoningEffort={actions.handleChangeReasoningEffort}
-        onChangeIdleCompaction={actions.handleChangeIdleCompaction}
-        onToggleProviderUpdateChecks={actions.handleToggleProviderUpdateChecks}
-        onAddCustomModel={actions.handleAddCustomModel}
-        onDeleteCustomModel={actions.handleDeleteCustomModel}
-        onToggleModelVisibility={prefs.handleToggleModelVisibility}
-        onToggleModelFavorite={prefs.handleToggleModelFavorite}
-        spaces={spaces}
+        spaces={mapSpacesFromStore(spaceSnapshot, store.registry, translate).spaces}
         onRestoreDefaultSpaces={() => {
           controller.resetDefaultSpace();
-          markSaved();
+          statusCallbacks.markSaved();
         }}
-        onRenameSpace={(spaceId, name) => {
-          if (controller.renameSpace(spaceId, name)) markSaved();
-        }}
-        onDeleteSpace={(spaceId) => {
-          const target = spaceSnapshot.spaces.find((space) => space.id === spaceId);
-          const message = target
-            ? gt("Remove space {name}? Saved layout for this space will be deleted.", {
-                name: target.name,
-              })
-            : gt("Remove this space?");
-          void ensureLocalApi()
-            .dialogs.confirm(message, { variant: "destructive" })
-            .then((confirmed) => {
-              if (confirmed && controller.deleteSpace(spaceId)) markSaved();
-            });
-        }}
-        onToggleViewCapability={(capabilityId, enabled) => {
-          if (isResourceRefKind(capabilityId) && controller.setViewEnabled(capabilityId, enabled)) {
-            markSaved();
-          }
-        }}
-        projects={mappedProjects}
-        issueTrackersSlot={
-          resolvedEnvId === null ? null : (
-            <IssueTrackerSettingsSection environmentId={resolvedEnvId} />
-          )
+        onRenameSpace={(spaceId, name) =>
+          controller.renameSpace(spaceId, name) && statusCallbacks.markSaved()
         }
-        onAddProjectFolder={actions.handleAddProjectFolder}
-        onToggleProjectBotGrant={actions.handleToggleProjectBotGrant}
-        onRevokeProjectFolder={actions.handleRevokeProjectFolder}
-        onDeleteProjectFolder={actions.handleDeleteProjectFolder}
-        onUpdateWorktreeDefaults={actions.handleUpdateWorktreeDefaults}
-        usage={usage}
-        onChangeUsageWindow={handleChangeUsageWindow}
+        onDeleteSpace={(spaceId) => {
+          const t = spaceSnapshot.spaces.find((s) => s.id === spaceId);
+          void ensureLocalApi()
+            .dialogs.confirm(
+              t
+                ? gt("Remove space {name}? Saved layout for this space will be deleted.", {
+                    name: t.name,
+                  })
+                : gt("Remove this space?"),
+              { variant: "destructive" },
+            )
+            .then((ok) => ok && controller.deleteSpace(spaceId) && statusCallbacks.markSaved());
+        }}
+        onToggleViewCapability={(id, on) =>
+          isResourceRefKind(id) && controller.setViewEnabled(id, on) && statusCallbacks.markSaved()
+        }
+        projects={mapProjectsFromState({
+          projects,
+          domainProjection: domainProjection.state,
+          serverSettings: envSettings,
+          translate,
+        })}
+        issueTrackersSlot={
+          envId === null ? null : <IssueTrackerSettingsSection environmentId={envId} />
+        }
+        usage={{
+          ...mapUsageFromSummary({
+            windowDays: usageWindowDays,
+            usageSummary,
+            usageResolution,
+            isLoading: usageState.isPending,
+            attribution: activeAttribution,
+            botNames,
+            providers: serverProviders,
+          }),
+          budgets: hostBudgets.budgets,
+        }}
+        onChangeUsageWindow={(days: UsageWindowDays) => {
+          setUsageWindowDays(days);
+          setUsageWindow(makeWindow(days, undefined, "day"));
+        }}
         onRefreshUsage={() => {
           refreshAttribution();
           void usageState.refresh(usageWindow);
         }}
-        onRefreshUsageRates={() => {
-          if (!resolvedEnvId) return;
-          void refreshUsageRates({ environmentId: resolvedEnvId, input: {} }).then((result) => {
-            if (result._tag === "Success") void usageState.refresh(usageWindow);
-          });
-        }}
-        admissionSlot={
-          <AdmissionSettingsPanel
-            savedKey={hostBudgets.admission.savedKey}
-            disk={hostBudgets.admission.disk}
-            gpu={hostBudgets.admission.gpu}
-            safetyWatermarkMiB={hostBudgets.admission.safetyWatermarkMiB}
-            maxConcurrentHeavy={hostBudgets.admission.maxConcurrentHeavy}
-            maxQueue={hostBudgets.admission.maxQueue}
-            savedWatermarkBytes={hostBudgets.admission.savedWatermarkBytes}
-            settingsRead={hostBudgets.admission.settingsRead}
-            canSave={hostBudgets.admission.canSave}
-            onSave={hostBudgets.admission.onSave}
-          />
+        onRefreshUsageRates={() =>
+          envId &&
+          void refreshUsageRates({ environmentId: envId, input: {} }).then(
+            (r) => r._tag === "Success" && void usageState.refresh(usageWindow),
+          )
         }
+        admissionSlot={<AdmissionSettingsPanel {...hostBudgets.admission} />}
         hostResourcesSlot={
           <HostResourcePanel
-            environmentId={resolvedEnvId}
-            botNames={botNamesFromProjection(domainProjection.state.bots)}
+            environmentId={envId}
+            botNames={botNames}
             runBotIds={runBotIdsFromAttribution(activeAttribution.response)}
           />
         }
-        devices={devices}
-        environmentId={resolvedEnvId}
+        devices={mapDevicesFromHost({
+          hostName: activeEnv?.label,
+          hostAddress: activeEnv?.displayUrl,
+          hostStatus: resolveHostConnectionStatus(activeEnv?.connection.phase),
+          serverVersion: serverCfg?.environment.serverVersion ?? null,
+          canPairClient: Boolean(envId && canWriteAccess),
+          pairedDevices: mapPairedDevicesFromAccess(accessQuery.data, gt),
+          clientSettings,
+          serverSettings: envSettings,
+          translate,
+        })}
+        environmentId={envId}
         environmentLabel={activeEnv?.label}
         backupActions={backupActions}
         deviceHostsSlot={
-          resolvedEnvId ? (
+          envId ? (
             <DeviceHostsSettingsSection
-              environmentId={resolvedEnvId}
+              environmentId={envId}
               store={store}
               onOpenView={props.onClose}
             />
           ) : null
         }
-        onPairNewClient={() => actions.setPairClientOpen(true)}
-        onRevokeDevice={actions.handleRevokeDevice}
-        onRevokeOtherClients={actions.handleRevokeOtherClients}
         connectDevices={mapConnectDevicesFromAccess(accessQuery.data)}
-        onRevokeConnectDevice={actions.handleRevokeConnectDevice}
-        keybindings={keybindingRowsFromConfig(activeEnv?.serverConfig?.keybindings)}
-        onUpsertKeybinding={actions.handleUpsertKeybinding}
-        onRestoreKeybinding={actions.handleRestoreKeybinding}
-        onToggleConnectDeviceApproval={prefs.handleToggleConnectDeviceApproval}
-        onChangeBackgroundActivityProfile={prefs.handleChangeBackgroundActivityProfile}
-        onToggleSpeech={(enabled) => prefs.updateClientPref({ speechStreaming: enabled })}
-        onChangeSpeechSettings={prefs.handleChangeSpeechSettings}
+        keybindings={keybindingRowsFromConfig(serverCfg?.keybindings)}
         diagnostics={diagnostics}
-        onCopyDiagnostics={handleCopyDiagnostics}
+        onCopyDiagnostics={() => {
+          const text =
+            diagnostics.diagnosticsSummaryText ??
+            diagnostics.extraMetrics
+              ?.map((r) => `${r.label}: ${r.sizeLabel}${r.detail ? ` (${r.detail})` : ""}`)
+              .join("\n");
+          if (text) copyDiag(text, undefined);
+        }}
         diagnosticsCopied={diagnosticsCopied}
-        onOpenLogs={actions.handleOpenLogs}
-        onClearCache={actions.handleClearCache}
-        onReclaimDatabase={actions.handleReclaimDatabase}
       />
       <AddProjectFolderDialog
         open={actions.addProjectOpen}
         onOpenChange={actions.setAddProjectOpen}
         existingProjects={projects}
-        environmentId={resolvedEnvId}
+        environmentId={envId}
         submitting={actions.projectSubmitting}
         error={actions.projectDialogError}
         onSubmit={(workspaceRoot) => void actions.registerProjectFolder(workspaceRoot)}
       />
       <ProviderConfigDialog
-        key={JSON.stringify([resolvedEnvId, actions.configuringProvider?.instanceId])}
+        key={JSON.stringify([envId, actions.configuringProvider?.instanceId])}
         open={actions.configuringProvider !== null}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) actions.setConfiguringProviderId(null);
-        }}
-        environmentId={resolvedEnvId}
+        onOpenChange={(nextOpen) => !nextOpen && actions.setConfiguringProviderId(null)}
+        environmentId={envId}
         provider={actions.configuringProvider}
         idleCompactionOverride={actions.configuringIdleCompaction}
         onToggleEnabled={actions.handleToggleProviderEnabled}
@@ -775,7 +549,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         open={prefs.localGoogleDialogOpen}
         onOpenChange={prefs.setLocalGoogleDialogOpen}
         onSubmitOAuth={
-          props.localGoogleAuth?.startSignIn || resolvedEnvId !== null
+          props.localGoogleAuth?.startSignIn || envId !== null
             ? ({ clientId }) => prefs.startHostGoogleOAuth({ clientId })
             : undefined
         }

@@ -8,9 +8,8 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as References from "effect/References";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 
@@ -21,13 +20,14 @@ import {
   formatPairingCredentialList,
   formatSessionList,
 } from "./cliAuthFormat.ts";
-import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { authScopesFlag } from "./authScopes.ts";
 import {
   authLocationFlags,
   type CliAuthLocationFlags,
+  cliServerConfigLayer,
   DurationFromString,
-  resolveCliAuthConfig,
+  jsonFlag,
+  resolveCliConfig,
 } from "../runtime/config.ts";
 import * as RunningServer from "../server/runningServer.ts";
 
@@ -38,18 +38,13 @@ const runWithEnvironmentAuth = Effect.fn("auth.runWithEnvironmentAuth")(function
     readonly quietLogs?: boolean;
   },
 ) {
-  const logLevel = yield* GlobalFlag.LogLevel;
-  const config = yield* resolveCliAuthConfig(flags, logLevel, options);
-  const minimumLogLevel = options?.quietLogs ? "Error" : config.logLevel;
+  const config = yield* resolveCliConfig(flags, options);
   return yield* Effect.gen(function* () {
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     return yield* run(environmentAuth);
   }).pipe(
     Effect.provide(
-      EnvironmentAuth.layerRuntime.pipe(
-        Layer.provideMerge(ServerConfig.layer(config)),
-        Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
-      ),
+      EnvironmentAuth.layerRuntime.pipe(Layer.provideMerge(cliServerConfigLayer(config, options))),
     ),
   );
 });
@@ -64,11 +59,6 @@ const ttlFlag = Flag.String("ttl").pipe(
   Flag.withSchema(DurationFromString),
   Flag.withDescription("TTL, for example `5m`, `1h`, `30d`, or `15 minutes`."),
   Flag.optional,
-);
-
-const jsonFlag = Flag.Boolean("json").pipe(
-  Flag.withDescription("Emit JSON instead of human-readable output."),
-  Flag.withDefault(false),
 );
 
 const labelFlag = Flag.String("label").pipe(

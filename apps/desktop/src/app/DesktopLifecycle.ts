@@ -1,3 +1,4 @@
+import * as NodeURL from "node:url";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -10,12 +11,17 @@ import * as Scope from "effect/Scope";
 
 import type * as Electron from "electron";
 
+import { providerAuthReturnUrl } from "@exodus/shared/providerAuthReturnUrl";
+import { promptLinkAppPath } from "@exodus/shared/promptLinks";
+import { readPairingAppLink } from "@exodus/shared/remote";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
+import * as DesktopUserData from "./DesktopUserData.ts";
+import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
@@ -51,10 +57,11 @@ export type DesktopLifecycleRuntimeServices =
 
 type DesktopLifecycleRegistrationServices =
   | DesktopLifecycleRuntimeServices
+  | DesktopWebLinks.DesktopWebLinks
   | ElectronWindow.ElectronWindow;
 
 /**
- * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWindow | ElectronApp | ElectronTheme | ElectronWindow
+ * @effect-expect-leaking DesktopEnvironment | DesktopShutdown | DesktopState | DesktopWebLinks | DesktopWindow | ElectronApp | ElectronTheme | ElectronWindow
  */
 export class DesktopLifecycle extends Context.Service<
   DesktopLifecycle,
@@ -69,6 +76,18 @@ export class DesktopLifecycle extends Context.Service<
     >;
   }
 >()("@exodus/desktop/app/DesktopLifecycle") {}
+
+export interface DesktopInstanceLinkHandlers {
+  readonly onSecondInstance: (argv: readonly string[]) => void;
+  readonly onOpenUrl: (url: string) => boolean;
+}
+
+export class DesktopEarlyInstanceEvents extends Context.Service<
+  DesktopEarlyInstanceEvents,
+  {
+    readonly bindHandlers: (handlers: DesktopInstanceLinkHandlers) => void;
+  }
+>()("@exodus/desktop/app/DesktopLifecycle/DesktopEarlyInstanceEvents") {}
 
 const { logInfo: logLifecycleInfo, logError: logLifecycleError } =
   makeComponentLogger("desktop-lifecycle");
@@ -236,6 +255,136 @@ function quitFromSignal(
   );
 }
 
+const makePreReady = Effect.gen(function* () {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const electronApp = yield* ElectronApp.ElectronApp;
+
+  // Set userData synchronously and acquire the single-instance lock before Chromium opens caches or runtime layers build.
+  const userDataPath = yield* DesktopUserData.resolveUserDataPath(environment);
+  yield* electronApp.setPath("userData", userDataPath);
+
+  if (!(yield* electronApp.requestSingleInstanceLock)) {
+    yield* electronApp.quit;
+    return yield* Effect.interrupt;
+  }
+  // Chromium opens these caches at the first event-loop turn, before ready.
+  yield* DesktopUserData.clearStaleGpuCachesSync({
+    userDataPath,
+    electronVersion: process.versions.electron ?? "unknown",
+  });
+
+  const pendingSecondInstances: Array<readonly string[]> = [];
+  const pendingOpenUrls: Array<string> = [];
+  let handlers: DesktopInstanceLinkHandlers = {
+    onSecondInstance: (argv) => {
+      pendingSecondInstances.push(argv);
+    },
+    onOpenUrl: (url) => {
+      pendingOpenUrls.push(url);
+      return true;
+    },
+  };
+
+  yield* electronApp.on("second-instance", (_event: unknown, argv: readonly string[]) => {
+    handlers.onSecondInstance(argv);
+  });
+  // macOS hands a launch link to open-url, which can fire before register runs.
+  yield* electronApp.on("open-url", (event: { preventDefault: () => void }, url: string) => {
+    if (handlers.onOpenUrl(url)) event.preventDefault();
+  });
+
+  return DesktopEarlyInstanceEvents.of({
+    bindHandlers: (nextHandlers) => {
+      handlers = nextHandlers;
+      for (const url of pendingOpenUrls.splice(0)) nextHandlers.onOpenUrl(url);
+      for (const argv of pendingSecondInstances.splice(0)) nextHandlers.onSecondInstance(argv);
+    },
+  });
+});
+
+export const layerPreReady = Layer.effect(DesktopEarlyInstanceEvents, makePreReady);
+
+const registerInstanceLinkHandlers = Effect.fn("desktop.lifecycle.registerInstanceLinks")(
+  function* (
+    runEffect: <A, E>(
+      effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
+    ) => Promise<A>,
+  ) {
+    const electronApp = yield* ElectronApp.ElectronApp;
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
+
+    const resumeProviderAuth = (value: string | undefined) => {
+      const destination = providerAuthReturnUrl(value);
+      const expectedOrigin = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://app`;
+      if (!destination?.startsWith(`${expectedOrigin}/`)) return false;
+      void runEffect(
+        Effect.gen(function* () {
+          const mainWindow = yield* electronWindow.currentMainOrFirst;
+          if (Option.isNone(mainWindow)) return;
+          yield* Effect.promise(() => mainWindow.value.loadURL(destination));
+          yield* electronWindow.reveal(mainWindow.value);
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not return to provider setup", cause),
+          ),
+        ),
+      );
+      return true;
+    };
+    const openAppLink = (value: string | undefined) => {
+      if (!value || (promptLinkAppPath(value) === null && readPairingAppLink(value) === null)) {
+        return false;
+      }
+      void runEffect(webLinks.receive(value));
+      return true;
+    };
+    const openWebLink = (url: string) => {
+      if (!DesktopWebLinks.isWebLink(url)) return false;
+      void runEffect(webLinks.receive(url));
+      return true;
+    };
+
+    const args = yield* HostProcess.Arguments;
+    args.some((value) => openAppLink(value));
+
+    const linkHandlers: DesktopInstanceLinkHandlers = {
+      onOpenUrl: (url) => resumeProviderAuth(url) || openWebLink(url) || openAppLink(url),
+      onSecondInstance: (argv) => {
+        if (argv?.some((value) => resumeProviderAuth(value) || openAppLink(value))) return;
+        void runEffect(
+          Effect.gen(function* () {
+            const mainWindow = yield* electronWindow.currentMainOrFirst;
+            if (Option.isSome(mainWindow)) yield* electronWindow.reveal(mainWindow.value);
+          }),
+        );
+      },
+    };
+
+    const earlyInstanceEvents = yield* Effect.serviceOption(DesktopEarlyInstanceEvents);
+    if (Option.isSome(earlyInstanceEvents)) {
+      earlyInstanceEvents.value.bindHandlers(linkHandlers);
+    } else {
+      yield* electronApp.on("second-instance", (_event: unknown, argv: readonly string[]) => {
+        linkHandlers.onSecondInstance(argv);
+      });
+      yield* electronApp.on("open-url", (event: { preventDefault: () => void }, url: string) => {
+        if (linkHandlers.onOpenUrl(url)) event.preventDefault();
+      });
+    }
+
+    yield* electronApp.on(
+      "open-file",
+      (event: { preventDefault: () => void }, filePath: string) => {
+        if (!DesktopWebLinks.isWebPageFile(filePath)) return;
+        event.preventDefault();
+        void runEffect(webLinks.receive(NodeURL.pathToFileURL(filePath).href));
+      },
+    );
+  },
+);
+
 /** @public */
 export const make = DesktopLifecycle.of({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason) {
@@ -398,6 +547,8 @@ export const make = DesktopLifecycle.of({
         quitFromSignal("SIGTERM", runEffect, quit);
       });
     }
+
+    yield* registerInstanceLinkHandlers(runEffect);
 
     // Unscoped: the app scope closes before Electron exits, and every exit path must run this.
     if (environment.platform === "linux" && Option.isSome(environment.appImagePath)) {

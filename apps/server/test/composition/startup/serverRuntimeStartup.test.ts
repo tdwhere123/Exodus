@@ -40,7 +40,7 @@ import * as ThreadLaunch from "../../../src/execution/engine/threads/ThreadLaunc
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ExternalLauncher from "../../../src/platform/process/externalLauncher.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
-import * as AgentAwarenessRelay from "../../../src/host/connection/relay/AgentAwarenessRelay.ts";
+import * as RelayTransportPort from "../../../src/host/connection/relay/RelayTransportPort.ts";
 import { ServerActivation } from "../../../src/platform/lifecycle/serverActivation.ts";
 import * as ServerLifecycleEvents from "../../../src/platform/lifecycle/serverLifecycleEvents.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
@@ -173,11 +173,11 @@ it.effect.each([
         }),
       }),
       Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
-      Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({
-        start: () =>
-          Effect.sync(() => {
-            startupPhases.push("worker");
-          }),
+      Layer.mock(RelayTransportPort.RelayTransportPort)({
+        ...RelayTransportPort.makeDisabledRelayTransport(),
+        startRelayAgent: Effect.sync(() => {
+          startupPhases.push("worker");
+        }),
       }),
       Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
       Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({

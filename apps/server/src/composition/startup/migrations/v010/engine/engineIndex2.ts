@@ -49,13 +49,6 @@ export const engineIndex2Ddl = [
     ON orchestration_v2_projection_runs(thread_id, json_extract(payload_json, '$.delegatedTaskId'))
     WHERE json_valid(payload_json) AND json_extract(payload_json, '$.delegatedTaskId') IS NOT NULL
   `,
-  `CREATE INDEX orchestration_v2_projection_messages_delegated_task_idx
-        ON orchestration_v2_projection_messages(thread_id, created_at, message_id)
-        WHERE role = 'user' AND json_valid(payload_json) AND (
-      json_extract(payload_json, '$.notification.source.kind') = 'monitor'
-      OR json_extract(payload_json, '$.delegatedCompletion') IS NOT NULL
-    )
-  `,
   `CREATE INDEX orchestration_v2_projection_runs_hidden_items_idx
     ON orchestration_v2_projection_runs(thread_id, status, run_id)
     WHERE status IN ('rolled_back', 'queued', 'cancelled')
@@ -72,7 +65,6 @@ export const engineIndex2Ddl = [
     WHERE role = 'user' AND trim(json_extract(payload_json, '$.text'), ' 	
 \r                 　﻿') GLOB '/*'
   `,
-  `CREATE INDEX idx_projection_projects_updated_at ON projection_projects(updated_at)`,
   `CREATE INDEX idx_projection_projects_workspace_root_deleted_at ON projection_projects(workspace_root, deleted_at)`,
   `CREATE INDEX idx_orchestration_events_exodus_sequence
     ON orchestration_events(sequence) WHERE aggregate_kind = 'exodus'

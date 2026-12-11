@@ -92,6 +92,9 @@ function GalleryToolbar({
         <a data-ex-gallery-pill="" data-ex-gallery-link="" href={`${GALLERY_ROUTE_PATH}/specimen`}>
           <T>Visual north star specimen</T>
         </a>
+        <a data-ex-gallery-pill="" data-ex-gallery-link="" href={`${GALLERY_ROUTE_PATH}/lab`}>
+          <T>Design lab</T>
+        </a>
       </div>
 
       <div data-ex-gallery-controls="">

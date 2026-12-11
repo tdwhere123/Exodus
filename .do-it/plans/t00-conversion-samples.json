@@ -1,0 +1,827 @@
+{
+  "schemaVersion": 1,
+  "B9Conversion": [
+    {
+      "schemaVersion": 1,
+      "metric": "B9.conversion",
+      "fixture": "bounded generated markdown + 8-second mono PCM",
+      "scenario": "cancel live pandoc while ffmpeg waits; wait for both observed process exits and FLAC commit",
+      "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+      "verify": "fixed Git blob manifest vs local production Web/Server/Packages/lock",
+      "environment": {
+        "platform": "linux",
+        "arch": "x64",
+        "node": "v24.22.3",
+        "converters": [
+          {
+            "tool": "pandoc",
+            "available": true
+          },
+          {
+            "tool": "ffmpeg",
+            "available": true
+          }
+        ]
+      },
+      "warmup": 1,
+      "repetitions": 12,
+      "status": "measured",
+      "prerequisites": [
+        "installed pandoc and ffmpeg",
+        "Node native child-process diagnostics channel"
+      ],
+      "samples": [
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.97,
+          "iteration": 1
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.92,
+          "iteration": 1
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 11.97,
+          "iteration": 1
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 1
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 1
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.6,
+          "iteration": 2
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.77,
+          "iteration": 2
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 9.68,
+          "iteration": 2
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 2
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 2
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.49,
+          "iteration": 3
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.69,
+          "iteration": 3
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 8.92,
+          "iteration": 3
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 3
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 3
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 2.07,
+          "iteration": 4
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 1.12,
+          "iteration": 4
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 11.68,
+          "iteration": 4
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 4
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 4
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.35,
+          "iteration": 5
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.57,
+          "iteration": 5
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 9.76,
+          "iteration": 5
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 5
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 5
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.62,
+          "iteration": 6
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.63,
+          "iteration": 6
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 10.88,
+          "iteration": 6
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 6
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 6
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.49,
+          "iteration": 7
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.67,
+          "iteration": 7
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 9.44,
+          "iteration": 7
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 7
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 7
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.3,
+          "iteration": 8
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.57,
+          "iteration": 8
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 9.02,
+          "iteration": 8
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 8
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 8
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 2.13,
+          "iteration": 9
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 1.23,
+          "iteration": 9
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 9.04,
+          "iteration": 9
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 9
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 9
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.47,
+          "iteration": 10
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.65,
+          "iteration": 10
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 10.67,
+          "iteration": 10
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 10
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 10
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.44,
+          "iteration": 11
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.62,
+          "iteration": 11
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 11.46,
+          "iteration": 11
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 11
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 11
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.91,
+          "iteration": 12
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.89,
+          "iteration": 12
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 11.59,
+          "iteration": 12
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 12
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 12
+        }
+      ],
+      "coordinationPollMs": 2,
+      "metrics": {
+        "interruptToDrainedMs": {
+          "p50": 1.49,
+          "p95": 2.13
+        },
+        "interruptToObservedExitMs": {
+          "p50": 0.67,
+          "p95": 1.23
+        },
+        "interruptToNextConverterMs": {
+          "p50": 9.76,
+          "p95": 11.97
+        }
+      },
+      "sourceBytes": {
+        "markdown": 675000,
+        "wav": 768044
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "metric": "B9.conversion",
+      "fixture": "bounded generated markdown + 8-second mono PCM",
+      "scenario": "cancel live pandoc while ffmpeg waits; wait for both observed process exits and FLAC commit",
+      "sourceSha": "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+      "verify": "fixed Git blob manifest vs local production Web/Server/Packages/lock",
+      "environment": {
+        "platform": "linux",
+        "arch": "x64",
+        "node": "v24.22.3",
+        "converters": [
+          {
+            "tool": "pandoc",
+            "available": true
+          },
+          {
+            "tool": "ffmpeg",
+            "available": true
+          }
+        ]
+      },
+      "warmup": 1,
+      "repetitions": 12,
+      "status": "measured",
+      "prerequisites": [
+        "installed pandoc and ffmpeg",
+        "Node native child-process diagnostics channel"
+      ],
+      "samples": [
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 2.23,
+          "iteration": 1
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 1.12,
+          "iteration": 1
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 16.72,
+          "iteration": 1
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 1
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 1
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.96,
+          "iteration": 2
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 1.05,
+          "iteration": 2
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 72.77,
+          "iteration": 2
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 2
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 2
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 2.21,
+          "iteration": 3
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 1.01,
+          "iteration": 3
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 13.19,
+          "iteration": 3
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 3
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 3
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 2.08,
+          "iteration": 4
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.93,
+          "iteration": 4
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 18.34,
+          "iteration": 4
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 4
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 4
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.38,
+          "iteration": 5
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.64,
+          "iteration": 5
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 9.89,
+          "iteration": 5
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 5
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 5
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.85,
+          "iteration": 6
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.76,
+          "iteration": 6
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 10.46,
+          "iteration": 6
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 6
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 6
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.55,
+          "iteration": 7
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.66,
+          "iteration": 7
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 9.35,
+          "iteration": 7
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 7
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 7
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 2.61,
+          "iteration": 8
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.79,
+          "iteration": 8
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 12.09,
+          "iteration": 8
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 8
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 8
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.58,
+          "iteration": 9
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.8,
+          "iteration": 9
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 10.28,
+          "iteration": 9
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 9
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 9
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 4.05,
+          "iteration": 10
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 2.67,
+          "iteration": 10
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 18.69,
+          "iteration": 10
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 10
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 10
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.92,
+          "iteration": 11
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.86,
+          "iteration": 11
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 16.04,
+          "iteration": 11
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 11
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 11
+        },
+        {
+          "name": "interruptToDrainedMs",
+          "unit": "ms",
+          "value": 1.82,
+          "iteration": 12
+        },
+        {
+          "name": "interruptToObservedExitMs",
+          "unit": "ms",
+          "value": 0.83,
+          "iteration": 12
+        },
+        {
+          "name": "interruptToNextConverterMs",
+          "unit": "ms",
+          "value": 11.37,
+          "iteration": 12
+        },
+        {
+          "name": "secondOutputBytes",
+          "unit": "bytes",
+          "value": 9212,
+          "iteration": 12
+        },
+        {
+          "name": "remainingObservedConverters",
+          "unit": "processes",
+          "value": 0,
+          "iteration": 12
+        }
+      ],
+      "coordinationPollMs": 2,
+      "metrics": {
+        "interruptToDrainedMs": {
+          "p50": 1.92,
+          "p95": 4.05
+        },
+        "interruptToObservedExitMs": {
+          "p50": 0.83,
+          "p95": 2.67
+        },
+        "interruptToNextConverterMs": {
+          "p50": 12.09,
+          "p95": 72.77
+        }
+      },
+      "sourceBytes": {
+        "markdown": 675000,
+        "wav": 768044
+      }
+    }
+  ]
+}

@@ -75,7 +75,7 @@ import {
   type WorkflowOpening,
 } from "@exodus/client-runtime/execution";
 import { formatDiffCount } from "@exodus/client-runtime/workspace/source-control";
-import { threadChipCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
+import { threadChipCopyTarget } from "../../legacy-ade/threadUi";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import {
   idleCompactionOf,

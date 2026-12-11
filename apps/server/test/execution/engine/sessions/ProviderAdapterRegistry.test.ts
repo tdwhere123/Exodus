@@ -15,30 +15,32 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import type { ProviderAuthController } from "../../../../src/execution/provider/credentials/ProviderAuthService.ts";
+import type { AgentRuntimeDriver } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as ModelManifest from "../../../../src/execution/provider/catalog/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterOpenSessionError } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
 
 const driver = ProviderDriverKind.make("pi");
 const personalId = ProviderInstanceId.make("pi_personal");
 const workId = ProviderInstanceId.make("pi_work");
 
-const makeAdapter = (
+const makeRuntimeDriver = (
   instanceId: ProviderInstanceId,
-): ProviderAdapter.ProviderAdapterV2["Service"] =>
-  ({
-    instanceId,
-    driver,
-    getCapabilities: () => Effect.die("capabilities are not used by this registry test"),
-    planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
-    openSession: () => Effect.die("sessions are not used by this registry test"),
-  }) as ProviderAdapter.ProviderAdapterV2["Service"];
+  openSession: AgentRuntimeDriver["openSession"] = () =>
+    Effect.die("sessions are not used by this registry test"),
+): AgentRuntimeDriver => ({
+  driverKind: driver,
+  instanceId,
+  openSession,
+  listCatalog: () => Effect.die("catalog is not used by this registry test"),
+  completeText: () => Effect.die("text generation is not used by this registry test"),
+});
 
 const makeInstance = (
   instanceId: ProviderInstanceId,
-  orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"],
+  runtimeDriver: AgentRuntimeDriver,
   version: string | null = null,
   refreshedVersion = version,
 ): ProviderInstance => ({
@@ -54,15 +56,15 @@ const makeInstance = (
     getSnapshot: Effect.succeed({ version }),
     refresh: Effect.succeed({ version: refreshedVersion }),
   } as unknown as ProviderInstance["snapshot"],
-  orchestrationAdapter,
+  runtimeDriver,
   textGeneration: {} as ProviderInstance["textGeneration"],
 });
 
-const personalAdapter = makeAdapter(personalId);
-const workAdapter = makeAdapter(workId);
+const personalDriver = makeRuntimeDriver(personalId);
+const workDriver = makeRuntimeDriver(workId);
 const instances = [
-  makeInstance(personalId, personalAdapter),
-  makeInstance(workId, workAdapter),
+  makeInstance(personalId, personalDriver),
+  makeInstance(workId, workDriver),
 ] as const;
 const layerInstanceRegistry = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
   getInstance: (instanceId) =>
@@ -111,16 +113,27 @@ const openOn = Effect.fn("openOn")(function* (instance: ProviderInstance) {
 
 it.effect("refuses a session only when a fresh probe still rates the version broken", () =>
   Effect.gen(function* () {
-    const opened = { ...personalAdapter, openSession: () => Effect.succeed({} as never) };
+    const opened = makeRuntimeDriver(personalId, () =>
+      Effect.succeed({
+        sessionId: ProviderSessionId.make("gated-session"),
+        nativeSessionId: Effect.succeed(null),
+        events: Stream.empty,
+        startTurn: () => Effect.die("unused"),
+        steer: () => Effect.die("unused"),
+        abort: () => Effect.die("unused"),
+        respondToInteraction: () => Effect.die("unused"),
+        compact: () => Effect.die("unused"),
+        forkSession: () => Effect.die("unused"),
+        readTranscript: () => Effect.die("unused"),
+        setModel: () => Effect.die("unused"),
+      }),
+    );
     const refused = yield* openOn(makeInstance(personalId, opened, "0.50.0"));
     assert.include(JSON.stringify(refused), "0.50.0 does not work with this Exodus release");
     // Updated since the last probe.
     assert.isTrue(
       Exit.isSuccess(yield* openOn(makeInstance(personalId, opened, "0.50.0", "1.6.0"))),
     );
-    // An adapter that rates the handshake version is not judged on the probe.
-    const handshake = { ...opened, checksVersionAtHandshake: true };
-    assert.isTrue(Exit.isSuccess(yield* openOn(makeInstance(personalId, handshake, "0.50.0"))));
   }),
 );
 
@@ -170,7 +183,7 @@ it.effect(
           },
         })
         .pipe(Effect.flip);
-      assert.instanceOf(error, ProviderAdapter.ProviderAdapterOpenSessionError);
+      assert.instanceOf(error, ProviderAdapterOpenSessionError);
       assert.instanceOf(error.cause, ProviderSetupError);
     }),
 );
@@ -240,17 +253,15 @@ it.effect("interrupts admitted session startup when a shared peer signs out", ()
     const binding = { owner: "provider" as const, key: "shared-cli" };
     const auth = makeSharedAuthController(personalId, binding);
     const peerAuth = makeSharedAuthController(workId, binding);
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
-      ...workAdapter,
-      openSession: () =>
-        Effect.gen(function* () {
-          yield* Deferred.succeed(entered, undefined);
-          return yield* Effect.never;
-        }).pipe(Effect.ensuring(Deferred.succeed(stopped, undefined))),
-    };
+    const blockingDriver = makeRuntimeDriver(workId, () =>
+      Effect.gen(function* () {
+        yield* Deferred.succeed(entered, undefined);
+        return yield* Effect.never;
+      }).pipe(Effect.ensuring(Deferred.succeed(stopped, undefined))),
+    );
     const related = [
       { ...instances[0], auth },
-      { ...instances[1], auth: peerAuth, orchestrationAdapter: adapter },
+      { ...instances[1], auth: peerAuth, runtimeDriver: blockingDriver },
     ];
     const registry = yield* Effect.service(ProviderAdapterRegistry.ProviderAdapterRegistryV2).pipe(
       Effect.provide(

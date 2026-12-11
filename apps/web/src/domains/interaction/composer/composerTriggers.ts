@@ -18,7 +18,7 @@ import {
   type FileMentionCandidate,
   type FileMentionSource,
 } from "../controls/composerMentions";
-import { serializeBotMention } from "../editor/doc/botMention";
+import { serializeBotMention } from "../controls/botMention";
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
 
 export interface ComposerSlashCommandSource {

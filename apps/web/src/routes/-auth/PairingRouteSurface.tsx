@@ -11,7 +11,7 @@ import {
 } from "~/environments/primary";
 import { readHostedPairingRequest } from "~/host/hostedPairing";
 import { m, type MessageResolver } from "~/i18n/messages";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-page";
 import { Button } from "~/ui/primitives/button";

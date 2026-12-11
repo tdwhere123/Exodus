@@ -9,6 +9,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { Download, FileChooser } from "playwright-core";
 
+import { PreviewHostOperationError } from "@exodus/preview-core/host";
+import { withoutDataPayload } from "@exodus/preview-core/page";
+import { PREVIEW_URL_MAX_LENGTH } from "@exodus/preview-core/state";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import {
   NAVIGATION_TIMEOUT_MS,
@@ -84,7 +87,7 @@ export const installDownloads: (rt: ServerBrowserRuntime) => Effect.Effect<void,
           fileName: download.suggestedFilename().slice(0, 255) || "download",
           path,
           sizeBytes: size,
-          url: ServerBrowserPage.withoutDataPayload(download.url()).slice(0, 2048),
+          url: withoutDataPayload(download.url()).slice(0, PREVIEW_URL_MAX_LENGTH),
           completedAt: new Date().toISOString(),
         };
         tab.downloads.push(saved);
@@ -197,20 +200,20 @@ export const installDownloads: (rt: ServerBrowserRuntime) => Effect.Effect<void,
     const uploadFiles = async (tab: ServerTab, input: PreviewAutomationUploadInput) => {
       const relative = input.paths.find((path) => !NodePath.isAbsolute(path));
       if (relative !== undefined)
-        throw new ServerBrowserPage.ServerBrowserOperationError({
+        throw new PreviewHostOperationError({
           tag: "PreviewAutomationExecutionError",
           message: `Upload paths must be absolute: ${relative}`,
         });
       if (await ServerBrowserPage.setInputFiles(tab.page, input)) return undefined;
       const open = tab.fileChooser;
       if (!open)
-        throw new ServerBrowserPage.ServerBrowserOperationError({
+        throw new PreviewHostOperationError({
           tag: "PreviewAutomationExecutionError",
           message:
             "No file picker is open. Click the page's upload control first, or pass the file input's locator.",
         });
       if (input.paths.length > 1 && !open.chooser.isMultiple())
-        throw new ServerBrowserPage.ServerBrowserOperationError({
+        throw new PreviewHostOperationError({
           tag: "PreviewAutomationExecutionError",
           message: "This file picker accepts one file.",
         });

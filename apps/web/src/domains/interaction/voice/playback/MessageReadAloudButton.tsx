@@ -15,8 +15,8 @@ import { T } from "gt-react";
 import { useLayoutEffect, useState } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { useEnvironmentScope, usePreparedConnection } from "~/environments/access";
 import { Play, Square } from "~/ui/icons";
 import { InlineButton } from "~/ui/primitives/button";
 

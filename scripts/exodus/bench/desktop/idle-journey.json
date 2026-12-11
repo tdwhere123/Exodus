@@ -1,0 +1,36 @@
+{
+  "conversations": [
+    {
+      "open": "button[data-relation=\"contact-row\"]:has([data-relation=\"contact-name\"]:text-is(\"Bench Aspen\"))",
+      "markerText": "Idle fixture reply 1"
+    },
+    {
+      "open": "button[data-relation=\"contact-row\"]:has([data-relation=\"contact-name\"]:text-is(\"Bench Birch\"))",
+      "markerText": "Idle fixture reply 2"
+    },
+    {
+      "open": "button[data-relation=\"contact-row\"]:has([data-relation=\"contact-name\"]:text-is(\"Bench Cedar\"))",
+      "markerText": "Idle fixture reply 3"
+    },
+    {
+      "open": "button[data-relation=\"contact-row\"]:has([data-relation=\"contact-name\"]:text-is(\"Bench Dune\"))",
+      "markerText": "Idle fixture reply 4"
+    }
+  ],
+  "terminals": [
+    {
+      "open": "key:Control+j",
+      "focus": "key:Control+j",
+      "closeView": "[role=\"tablist\"][aria-label=\"Resources\"] [data-connected=\"tab\"][data-active=\"true\"] [data-connected=\"tab-close\"]",
+      "detach": true
+    },
+    {
+      "open": "key:Control+j",
+      "focus": "key:Control+j",
+      "closeView": "[role=\"tablist\"][aria-label=\"Resources\"] [data-connected=\"tab\"][data-active=\"true\"] [data-connected=\"tab-close\"]",
+      "detach": true
+    }
+  ],
+  "returnIdle": "activity:empty-attention",
+  "idleReady": "[data-ex-activity-column] [data-slot=\"attention-state\"]:text-is(\"Nothing waiting for you\")"
+}

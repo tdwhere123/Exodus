@@ -1,4 +1,3 @@
-import { GITHUB_EMOJI_ALIASES } from "../../forge/githubEmojiAliases.ts";
 import { sourceControlClients } from "../../forge/sourceControlClients.ts";
 
 /** `id` is positional on purpose: the same attachment can be embedded twice in one body. */
@@ -324,21 +323,75 @@ function splitBodyAt(body: string, baseOffset: number): ReadonlyArray<PullReques
   flushMarkdown();
   return segments;
 }
-let githubEmojiByAlias: ReadonlyMap<string, string> | undefined;
+// Minimal native Unicode fallback for forge reaction & inline markdown shortcodes.
+const githubEmojiByAlias = new Map<string, string>([
+  ["+1", "\u{1F44D}"],
+  ["thumbsup", "\u{1F44D}"],
+  ["-1", "\u{1F44E}"],
+  ["thumbsdown", "\u{1F44E}"],
+  ["laugh", "\u{1F604}"],
+  ["smile", "\u{1F604}"],
+  ["smiley", "\u{1F603}"],
+  ["grin", "\u{1F601}"],
+  ["joy", "\u{1F602}"],
+  ["rofl", "\u{1F923}"],
+  ["sweat_smile", "\u{1F605}"],
+  ["sob", "\u{1F62D}"],
+  ["cry", "\u{1F622}"],
+  ["sunglasses", "\u{1F60E}"],
+  ["hooray", "\u{1F389}"],
+  ["tada", "\u{1F389}"],
+  ["partying_face", "\u{1F973}"],
+  ["confused", "\u{1F615}"],
+  ["thinking", "\u{1F914}"],
+  ["heart", "\u2764\uFE0F"],
+  ["green_heart", "\u{1F49A}"],
+  ["blue_heart", "\u{1F499}"],
+  ["purple_heart", "\u{1F49C}"],
+  ["broken_heart", "\u{1F494}"],
+  ["rocket", "\u{1F680}"],
+  ["eyes", "\u{1F440}"],
+  ["fire", "\u{1F525}"],
+  ["sparkles", "\u2728"],
+  ["star", "\u2B50"],
+  ["white_check_mark", "\u2705"],
+  ["heavy_check_mark", "\u2714\uFE0F"],
+  ["check", "\u2714\uFE0F"],
+  ["x", "\u274C"],
+  ["cross_mark", "\u274C"],
+  ["no_entry", "\u26D4"],
+  ["warning", "\u26A0\uFE0F"],
+  ["bug", "\u{1F41B}"],
+  ["memo", "\u{1F4DD}"],
+  ["bulb", "\u{1F4A1}"],
+  ["wrench", "\u{1F527}"],
+  ["hammer", "\u{1F528}"],
+  ["lock", "\u{1F512}"],
+  ["key", "\u{1F511}"],
+  ["wave", "\u{1F44B}"],
+  ["clap", "\u{1F44F}"],
+  ["100", "\u{1F4AF}"],
+  ["pray", "\u{1F64F}"],
+  ["raised_hands", "\u{1F64C}"],
+  ["muscle", "\u{1F4AA}"],
+  ["point_right", "\u{1F449}"],
+  ["arrow_right", "\u27A1\uFE0F"],
+  ["link", "\u{1F517}"],
+  ["package", "\u{1F4E6}"],
+  ["boom", "\u{1F4A5}"],
+  ["zap", "\u26A1"],
+  ["hourglass", "\u231B"],
+  ["stopwatch", "\u23F1\uFE0F"],
+  ["ship", "\u{1F6A2}"],
+  ["shipit", "\u{1F43F}\uFE0F"],
+  ["asterisk", "*\uFE0F\u20E3"],
+]);
 const githubEmojiAlias = /:([a-z\d_+-]+)(?=:)/gu;
 
 /** GitHub's `:alias:` emoji in `text`; a colon closes one alias only, so `:tada:tada:` has one. */
 export function githubEmojiAliases(
   text: string,
 ): ReadonlyArray<{ readonly index: number; readonly text: string; readonly emoji: string }> {
-  githubEmojiByAlias ??= new Map(
-    GITHUB_EMOJI_ALIASES.trim()
-      .split("\n")
-      .map((line) => {
-        const space = line.indexOf(" ");
-        return [line.slice(0, space), line.slice(space + 1)] as const;
-      }),
-  );
   const found: { index: number; text: string; emoji: string }[] = [];
   let end = 0;
   for (const match of text.matchAll(githubEmojiAlias)) {

@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { useEffect, useSyncExternalStore } from "react";
 
-import { usePreparedConnection } from "~/state/session";
+import { usePreparedConnection } from "~/environments/access";
 
 import {
   IDLE_SPEECH_CATALOG,

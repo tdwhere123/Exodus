@@ -30,9 +30,8 @@ import type { AtomRegistry } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import type { TerminalSurfaceConnection } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 import { synchronizeTerminalSession } from "~/domains/environment/terminal/terminalOutput";
-import { attachedTerminalSessionAtom } from "~/state/terminalSessions";
-import type { GhosttyTheme } from "./ghostty/core";
-import { GhosttyTerminalSurface } from "./ghostty/surface";
+import { attachedTerminalSessionAtom } from "~/environments/workspace/terminalSessions";
+import type { TerminalSurface, TerminalTheme } from "./terminalSurface";
 
 export type TerminalWorkspaceResolution =
   | {
@@ -415,9 +414,9 @@ export interface TerminalConnectionCallbacks {
     readonly environmentId: EnvironmentId;
     readonly input: TerminalClearInput;
   }) => unknown;
-  readonly registerLiveSurface?: (surface: GhosttyTerminalSurface | null) => void;
+  readonly registerLiveSurface?: (surface: TerminalSurface | null) => void;
   readonly visible: boolean;
-  readonly getTheme: (element: HTMLElement) => GhosttyTheme;
+  readonly getTheme: (element: HTMLElement) => TerminalTheme;
 }
 
 export function createTerminalSurfaceConnection(
@@ -468,7 +467,7 @@ export function createTerminalSurfaceConnection(
         },
         onSelectionChange: () => {},
         onLinkActivate: () => {},
-        // true lets Ghostty encode the key; false means we consumed it.
+        // true lets the terminal encode the key; false means we consumed it.
         beforeKey: (event) => {
           const mod = event.metaKey || event.ctrlKey;
           if (mod && event.key.toLowerCase() === "k" && !event.altKey) {
@@ -485,7 +484,7 @@ export function createTerminalSurfaceConnection(
           return true;
         },
       },
-      attach: (surface: GhosttyTerminalSurface, onDispose: (dispose: () => void) => void) => {
+      attach: (surface: TerminalSurface, onDispose: (dispose: () => void) => void) => {
         callbacks.registerLiveSurface?.(surface);
         surface.setTheme(callbacks.getTheme(mount));
         const initialState = callbacks.registry.get(sessionAtom);

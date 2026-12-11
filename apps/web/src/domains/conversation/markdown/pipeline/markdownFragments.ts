@@ -1,5 +1,7 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 
+import { cancelRetainedScrollForTarget } from "~/ui/dom/retainedScrollViewport";
+
 export function hastPlainTextDeep(node: unknown): string {
   if (!node || typeof node !== "object") return "";
   if ("type" in node && node.type === "text" && "value" in node && typeof node.value === "string") {
@@ -65,7 +67,11 @@ export function handleMarkdownFragmentClick(
   // Never let the browser follow the fragment or write it to the URL: desktop keeps
   // its route in the hash, so replacing the hash navigates away from the thread.
   event.preventDefault();
-  findMarkdownFragmentTarget(event.currentTarget, href)?.scrollIntoView({ block: "start" });
+  const target = findMarkdownFragmentTarget(event.currentTarget, href);
+  if (target) {
+    cancelRetainedScrollForTarget(target);
+    target.scrollIntoView({ block: "start" });
+  }
 }
 
 type HeadingHastNode = {

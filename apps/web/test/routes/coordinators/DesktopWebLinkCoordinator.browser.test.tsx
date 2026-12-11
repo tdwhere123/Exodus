@@ -23,7 +23,7 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
     state: { matches: [{ params: {} }] },
   })) as never,
 }));
-vi.mock(import("~/state/environments"), async (original) => ({
+vi.mock(import("~/environments/environments"), async (original) => ({
   ...(await original()),
   usePrimaryEnvironmentId: () => "local" as EnvironmentId,
   usePrimaryEnvironment: (() =>
@@ -38,7 +38,7 @@ vi.mock(import("~/state/environments"), async (original) => ({
 vi.mock(import("~/host/localEnvironment"), () => ({
   isLocalEnvironmentDisabled: () => state.localEnvironmentDisabled,
 }));
-vi.mock(import("~/state/server"), async (original) => {
+vi.mock(import("~/environments/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const capabilities = { pullRequests: true, threadPullRequests: true };
   return {
@@ -48,14 +48,14 @@ vi.mock(import("~/state/server"), async (original) => {
     ) as never,
   };
 });
-vi.mock(import("~/state/shell"), async (original) => {
+vi.mock(import("~/environments/shell"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   return {
     ...(await original()),
     allReachableShellsLiveAtom: Atom.make(false).pipe(Atom.keepAlive),
   };
 });
-vi.mock(import("~/state/entities"), async (original) => ({
+vi.mock(import("~/environments/entities"), async (original) => ({
   ...(await original()),
   readProjects: () => state.projects,
 }));
@@ -67,7 +67,7 @@ vi.mock(import("~/connection/onboarding"), async (original) => ({
   ...(await original()),
   connectPairing: "connectPairing" as never,
 }));
-vi.mock(import("~/state/use-atom-command"), async (original) => {
+vi.mock(import("~/rpc/atomHooks"), async (original) => {
   const actual = await original();
   return {
     ...actual,
@@ -81,7 +81,7 @@ vi.mock(import("~/state/use-atom-command"), async (original) => {
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { resourcePanes } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
-import { allReachableShellsLiveAtom } from "~/state/shell";
+import { allReachableShellsLiveAtom } from "~/environments/shell";
 import { DesktopWebLinkCoordinator } from "~/routes/-coordinators/DesktopWebLinkCoordinator";
 
 const discoverySettled = allReachableShellsLiveAtom as Atom.Writable<boolean>;

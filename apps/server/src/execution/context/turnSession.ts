@@ -5,7 +5,12 @@ import {
 } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterTurnStartError } from "../engine/policy/runtime/providerRuntimeErrors.ts";
+import type {
+  ProviderAdapterV2SessionRuntime,
+  ProviderAdapterV2SteerInput,
+  ProviderAdapterV2TurnInput,
+} from "../engine/policy/runtime/providerRuntimeTypes.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -42,9 +47,9 @@ export class WorkerSnapshotAccess extends Context.Reference<{
   defaultValue: () => ({ verify: () => Effect.succeed(false) }),
 }) {}
 
-type Session = ProviderAdapter.ProviderAdapterV2SessionRuntime;
-type TurnInput = ProviderAdapter.ProviderAdapterV2TurnInput;
-type SteerInput = ProviderAdapter.ProviderAdapterV2SteerInput;
+type Session = ProviderAdapterV2SessionRuntime;
+type TurnInput = ProviderAdapterV2TurnInput;
+type SteerInput = ProviderAdapterV2SteerInput;
 
 export const getExodusTurnServices = Effect.fn("ExodusTurnContext.getServices")(function* () {
   return {
@@ -239,7 +244,7 @@ export const bindExodusTurnSession = (
       ).pipe(
         Effect.mapError(
           (cause) =>
-            new ProviderAdapter.ProviderAdapterTurnStartError({
+            new ProviderAdapterTurnStartError({
               driver: session.driver,
               threadId: input.threadId,
               providerThreadId: turn.providerThread.id,

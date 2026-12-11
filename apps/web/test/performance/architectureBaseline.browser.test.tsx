@@ -71,8 +71,8 @@ vi.mock("~/connection/catalog", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/shell")>();
+vi.mock("~/environments/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/shell")>();
   const { Atom: ReactivityAtom } = await import("effect/reactivity");
   return {
     ...actual,
@@ -81,8 +81,8 @@ vi.mock("~/state/shell", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/projects", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/projects")>();
+vi.mock("~/environments/workspace/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/workspace/projects")>();
   const { Atom: ReactivityAtom } = await import("effect/reactivity");
   const projects = [
     {
@@ -110,8 +110,8 @@ vi.mock("~/state/projects", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/session")>();
+vi.mock("~/environments/access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/access")>();
   const { benchmarkSessionFor } = await import("./benchmarkUiFixtures");
   return {
     ...actual,
@@ -123,8 +123,8 @@ vi.mock("~/state/session", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/environments", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/environments")>();
+vi.mock("~/environments/environments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/environments")>();
   return {
     ...actual,
     usePrimaryEnvironmentId: () => mocked.api!.envId,
@@ -133,13 +133,21 @@ vi.mock("~/state/environments", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/queries", () => ({
-  useComposerPathSearch: () => ({ entries: [], loading: false }),
-}));
+vi.mock("~/environments/workspace/filesystem", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/workspace/filesystem")>();
+  return {
+    ...actual,
+    useComposerPathSearch: () => ({ entries: [], loading: false }),
+  };
+});
 
-vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
-}));
+vi.mock("~/rpc/atomHooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/rpc/atomHooks")>();
+  return {
+    ...actual,
+    useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
+  };
+});
 
 vi.mock("~/domains/interaction/voice/useBrowserVoiceControl", async () => {
   const { unavailableBenchmarkVoice } = await import("./benchmarkUiFixtures");
@@ -708,12 +716,46 @@ describe("Frontend clean-architecture performance baseline", () => {
       });
       await nextAnimationFrame();
 
-      const primaryViewport = Array.from(
-        screen.container.querySelectorAll<HTMLElement>('[data-slot="conversation-timeline-list"]'),
-      ).find((el) => !el.closest("[inert]"))!;
+      const primaryKey = resourceRefIdentityKey({
+        kind: "conversation",
+        conversationId: atomStore.ds.primaryConversationId,
+        presentation: "timeline",
+      });
+      const primarySelector = `[data-ex-view-identity="${CSS.escape(primaryKey)}"][data-ex-view-lifecycle="visible"] [data-slot="conversation-timeline-list"]`;
+      const visiblePrimaryViewport = () =>
+        screen.container.querySelector<HTMLElement>(primarySelector);
+      const primaryViewport = visiblePrimaryViewport();
+      if (!primaryViewport) throw new Error("Primary conversation viewport is not visible");
+      const primaryPortalSelector = `[data-ex-view-identity="${CSS.escape(primaryKey)}"]`;
+      const checkpoints: unknown[] = [];
+      const traceScroll = (step: string | number) => {
+        if (import.meta.env.VITE_EXODUS_BENCH || import.meta.env.VITE_PERF_BASELINE_LOG === "1")
+          return;
+        const portal = screen.container.querySelector<HTMLElement>(primaryPortalSelector);
+        const viewport = portal?.querySelector<HTMLElement>(
+          '[data-slot="conversation-timeline-list"]',
+        );
+        const lifecycle = portal?.dataset.exViewLifecycle ?? null;
+        const parked = Boolean(portal?.closest("[data-ex-keepalive-parking]"));
+        // Never force layout of a content-visibility:hidden subtree to diagnose it.
+        const painted = lifecycle === "visible" && !parked ? viewport : null;
+        checkpoints.push({
+          step,
+          lifecycle,
+          parked,
+          originalViewport: viewport === primaryViewport,
+          connected: viewport?.isConnected ?? false,
+          inert: Boolean(viewport?.closest("[inert]")),
+          scrollTop: painted?.scrollTop ?? null,
+          clientHeight: painted?.clientHeight ?? null,
+          scrollHeight: painted?.scrollHeight ?? null,
+          outletChildren: portal?.parentElement?.childElementCount ?? null,
+        });
+      };
       primaryViewport.scrollTop = 2400;
       await nextAnimationFrame();
       await nextAnimationFrame();
+      traceScroll("seeded");
       expect(primaryViewport.scrollTop).toBeGreaterThan(800);
 
       const totalDomNodesInDocument = document.querySelectorAll("*").length;
@@ -734,19 +776,71 @@ describe("Frontend clean-architecture performance baseline", () => {
         ),
       ];
 
-      for (let i = 0; i < 24; i += 1) {
-        const nextKey = activityTargets[(i + 1) % activityTargets.length] ?? null;
-        switchSyncDurations.push(
-          await measureAsyncStepMs(() =>
-            act(() => {
-              if (i === 11) spaceStore.switchSpace(secondSpace.id);
-              else if (i === 12) spaceStore.switchSpace("default");
-              else spaceStore.activateView("activity", nextKey);
+      const navigation = import.meta.env.VITE_EXODUS_BENCH === "navigation-markdown";
+      const switchSamples: {
+        kind: string;
+        syncMs: number;
+        toFrameMs: number;
+        portalElementWalkers: number;
+      }[] = [];
+      // Only time the established switch sequence. The two actual Space transitions are
+      // not interchangeable with activating a retained conversation in the same Space.
+      const walkers = navigation ? vi.spyOn(document, "createTreeWalker") : undefined;
+      try {
+        for (let i = 0; i < 24; i += 1) {
+          const nextKey = activityTargets[(i + 1) % activityTargets.length] ?? null;
+          const firstWalker = walkers?.mock.calls.length ?? 0;
+          const switchAndWaitForFrame = async () => {
+            switchSyncDurations.push(
+              await measureAsyncStepMs(() =>
+                act(() => {
+                  if (i === 11) spaceStore.switchSpace(secondSpace.id);
+                  else if (i === 12) spaceStore.switchSpace("default");
+                  else spaceStore.activateView("activity", nextKey);
+                }),
+              ),
+            );
+            await nextAnimationFrame();
+          };
+          const toFrameMs = navigation ? await measureAsyncStepMs(switchAndWaitForFrame) : 0;
+          if (!navigation) await switchAndWaitForFrame();
+          if (walkers) {
+            switchSamples.push({
+              kind: i === 11 ? "toEmptySpace" : i === 12 ? "returnToWarmSpace" : "sameSpaceView",
+              syncMs: switchSyncDurations[i]!,
+              toFrameMs,
+              portalElementWalkers: walkers.mock.calls
+                .slice(firstWalker)
+                .filter(
+                  ([root, mask]) =>
+                    mask === NodeFilter.SHOW_ELEMENT &&
+                    root instanceof HTMLElement &&
+                    root.hasAttribute("data-ex-keepalive-portal"),
+                ).length,
+            });
+          }
+          traceScroll(i);
+          if (i === 11) heapMid = readJsHeapBytes();
+        }
+      } finally {
+        walkers?.mockRestore();
+      }
+      expect(switchSamples.every((sample) => sample.portalElementWalkers === 0)).toBe(true);
+      if (navigation) {
+        longTasks[Symbol.dispose](); // Flush queued observer entries before the sample is emitted.
+        console.info(
+          "[EXODUS_BENCH_NAVIGATION] " +
+            JSON.stringify({
+              browser: navigator.userAgent,
+              viewport: [innerWidth, innerHeight],
+              switchSamples,
+              longTaskMs:
+                typeof PerformanceObserver !== "undefined" &&
+                PerformanceObserver.supportedEntryTypes.includes("longtask")
+                  ? [...longTasks.durations]
+                  : null,
             }),
-          ),
         );
-        await nextAnimationFrame();
-        if (i === 11) heapMid = readJsHeapBytes();
       }
 
       await act(() => {
@@ -755,8 +849,93 @@ describe("Frontend clean-architecture performance baseline", () => {
         spaceStore.activateView("activity", null);
       });
       await expect.poll(() => fileViewport.scrollTop).toBe(180);
-      expect(primaryViewport.scrollTop).toBeGreaterThan(800);
-      expect(primaryViewport.scrollTop).toBeLessThan(5000);
+      // The timeline may be remounted, and scroll restoration waits for measurable content.
+      // Assert what the reader actually sees, not the DOM node from before the switches.
+      try {
+        await expect.poll(() => visiblePrimaryViewport()?.scrollTop ?? 0).toBeGreaterThan(800);
+      } catch (error) {
+        traceScroll("failed");
+        console.info(
+          "[EXODUS_KEEPALIVE_SCROLL_DIAGNOSTIC] " +
+            JSON.stringify({ browser: navigator.userAgent, checkpoints }),
+        );
+        // Diagnose the actual resize/capture/paint order only after the normal
+        // performance path fails. Do not instrument or slow timed switches.
+        const diagnosticViewport = visiblePrimaryViewport();
+        const trial: unknown[] = [];
+        if (
+          diagnosticViewport &&
+          !import.meta.env.VITE_EXODUS_BENCH &&
+          import.meta.env.VITE_PERF_BASELINE_LOG !== "1"
+        ) {
+          const property = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+          const scrollTo = diagnosticViewport.scrollTo;
+          let phase = "seed";
+          const painted = () =>
+            diagnosticViewport.isConnected && diagnosticViewport.closest("[inert]") === null;
+          const readTop = () => property.get!.call(diagnosticViewport) as number;
+          const record = (operation: string, value: unknown) => {
+            if (!painted() || trial.length >= 40) return;
+            trial.push({
+              phase,
+              operation,
+              value,
+              source: new Error().stack?.split("\n").slice(2, 5),
+            });
+          };
+          const onScroll = () => {
+            if (painted()) record("native-scroll", readTop());
+          };
+          try {
+            Object.defineProperty(diagnosticViewport, "scrollTop", {
+              configurable: true,
+              get(this: HTMLElement) {
+                const value = property.get!.call(this);
+                if (phase === "park") record("capture-read", value);
+                return value;
+              },
+              set(this: HTMLElement, value: number) {
+                property.set!.call(this, value);
+                if (painted()) record("write/readback", [value, readTop()]);
+              },
+            });
+            Object.defineProperty(diagnosticViewport, "scrollTo", {
+              configurable: true,
+              value(this: HTMLElement, ...args: [ScrollToOptions?] | [number, number]) {
+                record("scrollTo", args);
+                Reflect.apply(scrollTo, this, args);
+              },
+            });
+            diagnosticViewport.addEventListener("scroll", onScroll);
+            await act(() => spaceStore.setResourcesCollapsed(true));
+            await nextAnimationFrame();
+            diagnosticViewport.scrollTop = 2400;
+            await nextAnimationFrame();
+            await nextAnimationFrame();
+            if (painted()) record("seeded", readTop());
+            phase = "park";
+            await act(() => spaceStore.activateView("activity", activityTargets[3]!));
+            await nextAnimationFrame();
+            phase = "empty-space";
+            await act(() => spaceStore.switchSpace(secondSpace.id));
+            if (painted()) record("after-commit", readTop());
+            await nextAnimationFrame();
+            if (painted()) record("first-frame", readTop());
+            await nextAnimationFrame();
+            if (painted()) record("second-frame", readTop());
+          } catch (trialError) {
+            trial.push({ phase, error: String(trialError) });
+          } finally {
+            Reflect.deleteProperty(diagnosticViewport, "scrollTop");
+            Reflect.deleteProperty(diagnosticViewport, "scrollTo");
+            diagnosticViewport.removeEventListener("scroll", onScroll);
+            console.info("[EXODUS_KEEPALIVE_HANDOFF_TRIAL] " + JSON.stringify(trial));
+          }
+        }
+        throw error;
+      }
+      const restoredScrollTop = visiblePrimaryViewport()!.scrollTop;
+      expect(restoredScrollTop).toBeLessThan(5000);
       expect(mocked.mountedThreadKeys.size).toBe(4);
 
       const heapEnd = readJsHeapBytes();
@@ -772,7 +951,7 @@ describe("Frontend clean-architecture performance baseline", () => {
         switches: summarizeMs(switchSyncDurations),
         longTasksCount: longTasks.durations.length,
         longTasksMs: longTasks.durations,
-        scrollRestoredPx: primaryViewport.scrollTop,
+        scrollRestoredPx: restoredScrollTop,
         activeRuntimeSubscriptions,
         heapBytes: {
           beforeSwitches: heapStart,

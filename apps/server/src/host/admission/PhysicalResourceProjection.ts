@@ -272,9 +272,26 @@ const make = Effect.gen(function* () {
     SubscriptionRef.get(admission.snapshot).pipe(Effect.flatMap(projectSnapshot));
 
   const subscribeSnapshot = () =>
-    SubscriptionRef.changes(admission.snapshot).pipe(
-      Stream.mapEffect(projectSnapshot),
-      Stream.catch(() => Stream.fail(internalFault)),
+    Stream.unwrap(
+      Effect.gen(function* () {
+        if (hostResources.perception?.retainSubscriber !== undefined) {
+          yield* hostResources.perception.retainSubscriber;
+        }
+        const snapshotChanges = SubscriptionRef.changes(admission.snapshot);
+        const updates =
+          hostResources.perception?.changes === undefined
+            ? snapshotChanges
+            : Stream.merge(
+                snapshotChanges,
+                hostResources.perception.changes.pipe(
+                  Stream.flatMap(() => Stream.fromEffect(SubscriptionRef.get(admission.snapshot))),
+                ),
+              );
+        return updates.pipe(
+          Stream.mapEffect(projectSnapshot),
+          Stream.catch(() => Stream.fail(internalFault)),
+        );
+      }),
     );
 
   return PhysicalResourceProjection.of({ readSnapshot, subscribeSnapshot });

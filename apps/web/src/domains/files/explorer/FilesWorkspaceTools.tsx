@@ -2,10 +2,10 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@exodus/contracts/proto
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { filesystemEnvironment } from "~/state/filesystem";
-import { projectEnvironment } from "~/state/projects";
-import { useEnvironmentQuery } from "~/state/query";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { filesystemEnvironment } from "~/environments/workspace/filesystem";
+import { projectEnvironment } from "~/environments/workspace/projects";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 

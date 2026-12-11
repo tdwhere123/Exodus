@@ -25,6 +25,28 @@ import type { makeProviderSessionReclamation } from "./providerSessionReclamatio
 import type { makeProviderThreadAttachment } from "./providerThreadAttachment.ts";
 import type { makeProviderSessionRuntime } from "./providerSessionRuntime.ts";
 import type { makeProviderSessionEventPump } from "./providerSessionEventPump.ts";
+import type { ProviderAdapterV2OpenSessionInput } from "../../policy/runtime/providerRuntimeTypes.ts";
+
+function buildSessionOpenInput(
+  input: Parameters<ProviderSessionManagerV2Shape["open"]>[0],
+  promptSuggestions: Effect.Effect<boolean>,
+): ProviderAdapterV2OpenSessionInput {
+  return {
+    threadId: input.threadId,
+    providerSessionId: input.providerSessionId,
+    modelSelection: input.modelSelection,
+    runtimePolicy: input.runtimePolicy,
+    promptSuggestions,
+    ...(input.execution ? { execution: input.execution } : {}),
+    ...(input.resumeFromSession ? { resumeFromSession: input.resumeFromSession } : {}),
+    ...(input.initialNativeThreadId !== undefined
+      ? { initialNativeThreadId: input.initialNativeThreadId }
+      : {}),
+    ...(input.initialProviderItemIdentityVersion !== undefined
+      ? { initialProviderItemIdentityVersion: input.initialProviderItemIdentityVersion }
+      : {}),
+  };
+}
 
 export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   sessions,
@@ -33,6 +55,7 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   resolveThreadIdleClass,
   updateSessionEntry,
   registry,
+  idAllocator,
   fileSystem,
   sourceAuthorization,
   installationGate,
@@ -64,6 +87,7 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   | "resolveThreadIdleClass"
   | "updateSessionEntry"
   | "registry"
+  | "idAllocator"
   | "fileSystem"
   | "sourceAuthorization"
   | "installationGate"
@@ -236,23 +260,10 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
         const runtime = yield* installationGate
           .execute(
             input.modelSelection.instanceId,
-            adapter.openSession({
-              threadId: input.threadId,
-              providerSessionId: input.providerSessionId,
-              modelSelection: input.modelSelection,
-              runtimePolicy: input.runtimePolicy,
-              promptSuggestions: promptSuggestionsEnabled,
-              ...(input.execution ? { execution: input.execution } : {}),
-              ...(input.resumeFromSession ? { resumeFromSession: input.resumeFromSession } : {}),
-              ...(input.initialNativeThreadId !== undefined
-                ? { initialNativeThreadId: input.initialNativeThreadId }
-                : {}),
-              ...(input.initialProviderItemIdentityVersion !== undefined
-                ? {
-                    initialProviderItemIdentityVersion: input.initialProviderItemIdentityVersion,
-                  }
-                : {}),
-            }),
+            adapter.openSession(
+              buildSessionOpenInput(input, promptSuggestionsEnabled),
+              idAllocator,
+            ),
           )
           .pipe(
             Effect.provideService(Scope.Scope, sessionScope),

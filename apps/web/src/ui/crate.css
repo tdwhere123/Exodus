@@ -131,8 +131,7 @@
 
 /* Choice lists can cover labels and buttons. Give them a solid surface even without compositor blur. */
 [data-slot="select-popup"],
-[data-slot="menu-popup"],
-[data-slot="menu-sub-content"] {
+[data-slot="menu-popup"] {
   background-color: var(--ex-surface);
   background-image: none;
   backdrop-filter: none;
@@ -506,17 +505,20 @@
   display: none;
 }
 
-/* ComposerBanner attached top-lip hard seam clip & flush geometry */
-[data-slot="composer-banner"][data-composer-banner-surface="attached"]::before {
+/* ComposerBanner surface geometry */
+[data-slot="composer-banner"][data-composer-banner-surface]::before {
   content: "";
   pointer-events: none;
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: var(--ex-radius-floating) var(--ex-radius-floating) 0 0;
   border: 1px solid var(--ex-banner-outline, var(--ex-glass-border, var(--ex-border)));
-  border-bottom-color: transparent;
   background-color: var(--ex-glass-base);
+}
+
+[data-slot="composer-banner"][data-composer-banner-surface="attached"]::before {
+  border-radius: var(--ex-radius-floating) var(--ex-radius-floating) 0 0;
+  border-bottom-color: transparent;
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--ex-banner-tint, transparent) 7%, transparent),
@@ -536,15 +538,8 @@
 }
 
 [data-slot="composer-banner"][data-composer-banner-surface="detached"]::before {
-  content: "";
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  z-index: -1;
   border-radius: var(--ex-radius-floating);
-  border: 1px solid var(--ex-banner-outline, var(--ex-glass-border, var(--ex-border)));
   box-shadow: var(--ex-glass-specular), var(--ex-shadow-raised);
-  background-color: var(--ex-glass-base);
   background-image:
     linear-gradient(
       color-mix(in srgb, var(--ex-banner-tint, transparent) 7%, transparent),
@@ -658,27 +653,6 @@
   text-box: trim-both cap alphabetic;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="skeleton"],
-  [data-slot="spinner"],
-  [data-slot="refresh-icon"][data-refreshing="true"],
-  [data-slot="tabs-indicator"] {
-    animation: none;
-    transition: none;
-  }
-}
-
-:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
-  :is(
-    [data-slot="skeleton"],
-    [data-slot="spinner"],
-    [data-slot="refresh-icon"][data-refreshing="true"],
-    [data-slot="tabs-indicator"]
-  ) {
-  animation: none;
-  transition: none;
-}
-
 /* Custom CSS Highlight API bands for FindBar zero-DOM-mutation match painting */
 ::highlight(exodus-find) {
   background-color: var(--ex-highlight-inactive);
@@ -726,21 +700,21 @@
   transition: opacity var(--ex-duration-panel) var(--ex-ease-spatial);
 }
 
-[data-slot="dialog-backdrop"][data-starting-style],
-[data-slot="dialog-backdrop"][data-ending-style],
-[data-slot="alert-dialog-backdrop"][data-starting-style],
-[data-slot="alert-dialog-backdrop"][data-ending-style],
-[data-slot="command-dialog-backdrop"][data-starting-style],
-[data-slot="command-dialog-backdrop"][data-ending-style],
-[data-slot="sheet-backdrop"][data-starting-style],
-[data-slot="sheet-backdrop"][data-ending-style] {
+:is(
+  [data-slot="dialog-backdrop"],
+  [data-slot="alert-dialog-backdrop"],
+  [data-slot="command-dialog-backdrop"],
+  [data-slot="sheet-backdrop"]
+):is([data-starting-style], [data-ending-style]) {
   opacity: 0;
 }
 
-[data-slot="dialog-backdrop"][data-ending-style],
-[data-slot="alert-dialog-backdrop"][data-ending-style],
-[data-slot="command-dialog-backdrop"][data-ending-style],
-[data-slot="sheet-backdrop"][data-ending-style] {
+:is(
+  [data-slot="dialog-backdrop"],
+  [data-slot="alert-dialog-backdrop"],
+  [data-slot="command-dialog-backdrop"],
+  [data-slot="sheet-backdrop"]
+)[data-ending-style] {
   transition-duration: var(--ex-duration-card-exit);
   transition-timing-function: var(--ex-ease-exit);
 }
@@ -759,28 +733,25 @@
     opacity var(--ex-duration-card) var(--ex-ease-smooth);
 }
 
-[data-slot="dialog-popup"][data-starting-style],
-[data-slot="dialog-popup"][data-ending-style],
-[data-slot="alert-dialog-popup"][data-starting-style],
-[data-slot="alert-dialog-popup"][data-ending-style] {
+:is([data-slot="dialog-popup"], [data-slot="alert-dialog-popup"]):is(
+  [data-starting-style],
+  [data-ending-style]
+) {
   opacity: 0;
   transform: translateY(4px) scale(0.97);
 }
 
-[data-slot="command-dialog-popup"][data-starting-style],
-[data-slot="command-dialog-popup"][data-ending-style] {
+[data-slot="command-dialog-popup"]:is([data-starting-style], [data-ending-style]) {
   opacity: 0;
   transform: translateY(-6px) scale(0.97);
 }
 
-[data-slot="popover-popup"][data-starting-style],
-[data-slot="popover-popup"][data-ending-style],
-[data-slot="menu-popup"][data-starting-style],
-[data-slot="menu-popup"][data-ending-style],
-[data-slot="select-popup"][data-starting-style],
-[data-slot="select-popup"][data-ending-style],
-[data-slot="toast-popup"][data-starting-style],
-[data-slot="toast-popup"][data-ending-style] {
+:is(
+  [data-slot="popover-popup"],
+  [data-slot="menu-popup"],
+  [data-slot="select-popup"],
+  [data-slot="toast-popup"]
+):is([data-starting-style], [data-ending-style]) {
   opacity: 0;
   transform: scale(0.97);
 }
@@ -880,26 +851,22 @@
   transition-timing-function: var(--ex-ease-exit);
 }
 
-[data-slot="sheet-popup"][data-side="right"][data-starting-style],
-[data-slot="sheet-popup"][data-side="right"][data-ending-style] {
+[data-slot="sheet-popup"][data-side="right"]:is([data-starting-style], [data-ending-style]) {
   opacity: 0;
   transform: translateX(2rem);
 }
 
-[data-slot="sheet-popup"][data-side="left"][data-starting-style],
-[data-slot="sheet-popup"][data-side="left"][data-ending-style] {
+[data-slot="sheet-popup"][data-side="left"]:is([data-starting-style], [data-ending-style]) {
   opacity: 0;
   transform: translateX(-2rem);
 }
 
-[data-slot="sheet-popup"][data-side="bottom"][data-starting-style],
-[data-slot="sheet-popup"][data-side="bottom"][data-ending-style] {
+[data-slot="sheet-popup"][data-side="bottom"]:is([data-starting-style], [data-ending-style]) {
   opacity: 0;
   transform: translateY(2rem);
 }
 
-[data-slot="sheet-popup"][data-side="top"][data-starting-style],
-[data-slot="sheet-popup"][data-side="top"][data-ending-style] {
+[data-slot="sheet-popup"][data-side="top"]:is([data-starting-style], [data-ending-style]) {
   opacity: 0;
   transform: translateY(-2rem);
 }
@@ -974,28 +941,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-slot="dialog-backdrop"],
-  [data-slot="alert-dialog-backdrop"],
-  [data-slot="command-dialog-backdrop"],
-  [data-slot="sheet-backdrop"],
-  [data-slot="dialog-popup"],
-  [data-slot="alert-dialog-popup"],
-  [data-slot="command-dialog-popup"],
-  [data-slot="popover-popup"],
-  [data-slot="menu-popup"],
-  [data-slot="select-popup"],
-  [data-slot="select-caret"],
-  [data-slot="tooltip-popup"],
-  [data-slot="sheet-popup"],
-  [data-slot="toast-root"],
-  [data-slot="toast-popup"],
-  [data-slot="collapsible-panel"] {
-    transition: none;
-  }
-}
-
-:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
   :is(
+    [data-slot="skeleton"],
+    [data-slot="spinner"],
+    [data-slot="refresh-icon"][data-refreshing="true"],
+    [data-slot="tabs-indicator"],
     [data-slot="dialog-backdrop"],
     [data-slot="alert-dialog-backdrop"],
     [data-slot="command-dialog-backdrop"],
@@ -1013,5 +963,34 @@
     [data-slot="toast-popup"],
     [data-slot="collapsible-panel"]
   ) {
+    animation: none;
+    transition: none;
+  }
+}
+
+:is(:root[data-ex-reduced-motion="true"], [data-ex-reduced-motion="true"])
+  :is(
+    [data-slot="skeleton"],
+    [data-slot="spinner"],
+    [data-slot="refresh-icon"][data-refreshing="true"],
+    [data-slot="tabs-indicator"],
+    [data-slot="dialog-backdrop"],
+    [data-slot="alert-dialog-backdrop"],
+    [data-slot="command-dialog-backdrop"],
+    [data-slot="sheet-backdrop"],
+    [data-slot="dialog-popup"],
+    [data-slot="alert-dialog-popup"],
+    [data-slot="command-dialog-popup"],
+    [data-slot="popover-popup"],
+    [data-slot="menu-popup"],
+    [data-slot="select-popup"],
+    [data-slot="select-caret"],
+    [data-slot="tooltip-popup"],
+    [data-slot="sheet-popup"],
+    [data-slot="toast-root"],
+    [data-slot="toast-popup"],
+    [data-slot="collapsible-panel"]
+  ) {
+  animation: none;
   transition: none;
 }

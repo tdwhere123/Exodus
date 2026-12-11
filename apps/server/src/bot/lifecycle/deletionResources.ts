@@ -31,7 +31,7 @@ import { ThreadManagementService } from "../../execution/engine/threads/ThreadMa
 import { isWithinRoot } from "../../platform/filesystem/rootPath.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { readBotById } from "../identity/botStore.ts";
-import { findProtectedAttachmentIdsForThreadSegments } from "../../content/rich/richContentStore.ts";
+import { findProtectedAttachmentIdsForThreadSegments } from "../../content/rich/richContentLifecycleStore.ts";
 import { BotLifecycleParticipants } from "./botLifecycleParticipants.ts";
 
 const privateBindings = (sql: SqlClient.SqlClient, botId: BotId) => sql`

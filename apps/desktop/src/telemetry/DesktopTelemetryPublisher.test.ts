@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -124,6 +125,137 @@ describe("DesktopTelemetryPublisher", () => {
 
         assert.isDefined(closeFiber.pollUnsafe());
       }),
+  );
+
+  it.effect("stays idle without timers until diagnostics demand or power events arrive", () =>
+    Effect.gen(function* () {
+      let metricsReads = 0;
+      let recordedMetrics = 0;
+      let idlePolls = 0;
+      const simpleHandlers = new Map<string, () => void>();
+      const metrics: ReadonlyArray<Electron.ProcessMetric> = [
+        {
+          pid: 9_001,
+          creationTime: 1_000,
+          type: "Browser",
+          cpu: { percentCPUUsage: 2.5, idleWakeupsPerSecond: 1 },
+          memory: { workingSetSize: 1024, peakWorkingSetSize: 2048 },
+        },
+      ];
+      const layerPower = Layer.succeed(
+        ElectronPowerMonitor.ElectronPowerMonitor,
+        ElectronPowerMonitor.ElectronPowerMonitor.of({
+          isOnBatteryPower: Effect.succeed(false),
+          getSystemIdleTime: Effect.sync(() => {
+            idlePolls += 1;
+            return 0;
+          }),
+          getSystemIdleState: () => Effect.succeed("active"),
+          getCurrentThermalState: Effect.succeed("nominal"),
+          onSimpleEvent: (event, listener) =>
+            Effect.sync(() => {
+              simpleHandlers.set(event, listener);
+            }),
+          onThermalStateChange: () => Effect.void,
+          onSpeedLimitChange: () => Effect.void,
+        }),
+      );
+      const layer = DesktopTelemetryPublisher.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerElectronApp(metrics, () => {
+              metricsReads += 1;
+            }),
+            layerPower,
+            Layer.succeed(DesktopRendererHistory.DesktopRendererHistory, {
+              register: () => Effect.void,
+              recordMetrics: () =>
+                Effect.sync(() => {
+                  recordedMetrics += 1;
+                }),
+              shutdown: Effect.void,
+            }),
+            Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
+              installIntoProcess: Effect.succeed(true),
+              awaitDiscovery: Effect.succeed(true),
+              awaitUserShellDiscovery: Effect.succeed(true),
+              discoveryFinished: Effect.succeed(true),
+              updates: Stream.empty,
+            }),
+          ),
+        ),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const publisher = yield* DesktopTelemetryPublisher.DesktopTelemetryPublisher;
+          yield* Effect.yieldNow;
+          const initial = yield* publisher.latest;
+          assert.isTrue(Option.isSome(initial));
+          if (Option.isSome(initial)) assert.deepEqual(initial.value.electronProcesses, []);
+          assert.equal(idlePolls, 1);
+          assert.equal(metricsReads, 0);
+          assert.equal(recordedMetrics, 0);
+
+          // Idle waits must not wake up for periodic polling timers.
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(idlePolls, 1);
+          assert.equal(metricsReads, 0);
+
+          // Power events wake telemetry on demand without enabling process metrics polling.
+          const onBatterySample = yield* publisher.changes.pipe(
+            Stream.filter((sample) => sample.power.onBattery === "true"),
+            Stream.runHead,
+            Effect.forkScoped,
+          );
+          yield* Effect.yieldNow;
+          simpleHandlers.get("on-battery")?.();
+          const afterPowerEvent = yield* Fiber.join(onBatterySample);
+          assert.isTrue(Option.isSome(afterPowerEvent));
+          if (Option.isSome(afterPowerEvent)) {
+            assert.equal(afterPowerEvent.value.power.onBattery, "true");
+          }
+          assert.equal(idlePolls, 2);
+          assert.equal(metricsReads, 0);
+
+          // Enabling diagnostics demand wakes immediately and polls process metrics on schedule.
+          const demandedSample = yield* publisher.changes.pipe(
+            Stream.filter((sample) => sample.electronProcesses.length === 1),
+            Stream.runHead,
+            Effect.forkScoped,
+          );
+          yield* Effect.yieldNow;
+          yield* publisher.handleControlForSource("diag-1", {
+            version: 1,
+            type: "setDiagnosticsDemand",
+            enabled: true,
+          });
+          const demanded = yield* Fiber.join(demandedSample);
+          assert.isTrue(Option.isSome(demanded));
+          if (Option.isSome(demanded)) assert.lengthOf(demanded.value.electronProcesses, 1);
+          assert.equal(metricsReads, 1);
+          assert.equal(recordedMetrics, 1);
+
+          // On battery power (activated above), process metrics poll at the 5-second battery interval.
+          yield* TestClock.adjust("5 seconds");
+          yield* Effect.yieldNow;
+          assert.equal(metricsReads, 2);
+
+          // Dropping diagnostics demand stops periodic sampling again.
+          yield* publisher.handleControlForSource("diag-1", {
+            version: 1,
+            type: "setDiagnosticsDemand",
+            enabled: false,
+          });
+          yield* Effect.yieldNow;
+          const readsAfterStop = metricsReads;
+          const pollsAfterStop = idlePolls;
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(metricsReads, readsAfterStop);
+          assert.equal(idlePolls, pollsAfterStop);
+        }).pipe(Effect.provide(layer)),
+      );
+    }),
   );
 });
 

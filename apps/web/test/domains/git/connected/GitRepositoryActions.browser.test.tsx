@@ -20,11 +20,11 @@ const calls = vi.hoisted(() => ({
   cancelSignIn: vi.fn<() => Promise<unknown>>(),
 }));
 
-vi.mock("~/state/session", () => ({
+vi.mock("~/environments/access", () => ({
   useEnvironmentScope: (_environmentId: string, scope: string) =>
     scope === AuthSourceControlWriteScope,
 }));
-vi.mock("~/state/query", () => ({
+vi.mock("~/rpc/environmentQuery", () => ({
   useEnvironmentQuery: (query: unknown) => ({
     isSuccess: false,
     isPending: false,
@@ -51,18 +51,16 @@ vi.mock("~/state/query", () => ({
     refresh: () => {},
   }),
 }));
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (command: unknown) =>
     typeof command === "function" ? command : vi.fn(async () => ({ _tag: "Success", value: {} })),
 }));
-vi.mock("~/state/vcs", () => ({
+vi.mock("~/environments/workspace/sourceControl", () => ({
   vcsEnvironment: {
     init: vi.fn(),
     createWorktree: calls.createWorktree,
     refreshBranch: vi.fn(),
   },
-}));
-vi.mock("~/state/sourceControl", () => ({
   sourceControlEnvironment: {
     startProjectClone: calls.startClone,
     startSignIn: calls.startSignIn,

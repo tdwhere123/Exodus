@@ -25,8 +25,11 @@ export const PI_EXODUS_SERVICE_TIER_COMMAND = "exodus-service-tier";
 export const WINDOWS_PI_CAPABILITY_NOTE =
   "Native Windows supports protected chat, conversation lookup and structured replies. Protected local file tools, shell and local Worker execution are unavailable here. Select a WSL2 environment explicitly for those operations.";
 
+export const MACOS_PI_CAPABILITY_NOTE =
+  "Native macOS supports protected chat, conversation lookup and structured replies. Local file tools, shell, local Workers, Pi Skills and custom extensions are unavailable in the macOS conversation tier.";
+
 // These are Run-authorized Host tools, not native Pi filesystem/process implementations.
-export const WINDOWS_PI_CONVERSATION_TOOLS = [
+export const HOST_BRIDGE_CONVERSATION_TOOLS = [
   "mcp__exodus__exodus_thread_read",
   "mcp__exodus__exodus_ui",
 ] as const;
@@ -65,8 +68,8 @@ const DIRECT_TOOLS_RESPONSE_HEADER = "x-exodus-direct-tools";
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(EXODUS_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_EXODUS_SERVICE_TIER_COMMAND)};
-const WINDOWS_CONVERSATION_TOOLS = new Set<string>(${JSON.stringify(WINDOWS_PI_CONVERSATION_TOOLS)});
-const WINDOWS_CAPABILITY_NOTE = ${JSON.stringify(WINDOWS_PI_CAPABILITY_NOTE)};
+const HOST_CONVERSATION_TOOLS = new Set<string>(${JSON.stringify(HOST_BRIDGE_CONVERSATION_TOOLS)});
+const CAPABILITY_NOTE = process.platform === "darwin" ? ${JSON.stringify(MACOS_PI_CAPABILITY_NOTE)} : ${JSON.stringify(WINDOWS_PI_CAPABILITY_NOTE)};
 const PERSONA_SELF_WRITE_TOOLS = new Set(${JSON.stringify(PERSONA_SELF_WRITE_TOOL_IDS)});
 const PROTOCOL = "2025-06-18";
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
@@ -272,11 +275,11 @@ export default async function exodusMcpExtension(pi: ExtensionAPI) {
   }
   const ceiling = env(TOOL_CEILING_ENV);
   const allowedToolIds = ceiling === undefined ? undefined : new Set<string>(JSON.parse(ceiling));
-  const nativeWindows = process.platform === "win32" && (requiresGuard || guard !== undefined);
-  const allows = (name: string) => (!nativeWindows || (allowedToolIds !== undefined && WINDOWS_CONVERSATION_TOOLS.has(name))) &&
+  const bridgeOnly = (process.platform === "win32" || process.platform === "darwin") && (requiresGuard || guard !== undefined);
+  const allows = (name: string) => (!bridgeOnly || (allowedToolIds !== undefined && HOST_CONVERSATION_TOOLS.has(name))) &&
     (allowedToolIds === undefined || isToolAllowed(allowedToolIds, name));
 ${MANAGED_BASH_EXTENSION_SOURCE}
-  if (requiresGuard && !nativeWindows) registerManagedFilesystemTools(pi, allows);
+  if (requiresGuard && !bridgeOnly) registerManagedFilesystemTools(pi, allows);
   pi.on("cache_warming_decision", async (event, ctx) => {
     if (
       event.action === "warm" &&
@@ -415,14 +418,14 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   const readOnlyMcpTools = new Set<string>();
   const registeredPersonaTools = new Set<string>();
   const registeredBridgeSearch = new Set<string>();
-  const registeredWindowsTools = new Set<string>();
+  const registeredConversationTools = new Set<string>();
   const isRegisteredBridgeTool = (name: string, registered: ReadonlySet<string>) => {
     const extensionPath = env(EXTENSION_PATH_ENV);
     if (extensionPath === undefined || !registered.has(name) || typeof pi.getAllTools !== "function") return false;
     // A user extension may own the same name. Only our registered HTTP bridge
     // may inherit the canonical Exodus server's read-only annotation.
     const matches = pi.getAllTools().filter((tool) => tool.name === name);
-    if (nativeWindows && matches.length !== 1) return false;
+    if (bridgeOnly && matches.length !== 1) return false;
     return matches.some((tool) => tool.name === name &&
       typeof tool.sourceInfo?.path === "string" &&
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));
@@ -448,7 +451,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   let catalog: ReadonlyArray<McpTool> = [];
 
   const isDeclaredDirectTool = (name: string) =>
-    nativeWindows ? WINDOWS_CONVERSATION_TOOLS.has(TOOL_PREFIX + name) : serverDirectTools !== undefined
+    bridgeOnly ? HOST_CONVERSATION_TOOLS.has(TOOL_PREFIX + name) : serverDirectTools !== undefined
       ? serverDirectTools.has(name)
       : FALLBACK_DIRECT_TOOLS.has(name) || !FALLBACK_DEFERRED_TOOLS.has(name);
 
@@ -461,9 +464,9 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   };
 
   pi.on("tool_call", async (event, ctx) => {
-    if (nativeWindows && (!WINDOWS_CONVERSATION_TOOLS.has(event.toolName) ||
-      !isRegisteredBridgeTool(event.toolName, registeredWindowsTools))) {
-      return { block: true, reason: WINDOWS_CAPABILITY_NOTE };
+    if (bridgeOnly && (!HOST_CONVERSATION_TOOLS.has(event.toolName) ||
+      !isRegisteredBridgeTool(event.toolName, registeredConversationTools))) {
+      return { block: true, reason: CAPABILITY_NOTE };
     }
     if (!allows(event.toolName)) {
       return { block: true, reason: event.toolName + " is outside the Pi tool ceiling." };
@@ -590,13 +593,13 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
   const registerTools = () => {
     readOnlyMcpTools.clear();
     registeredPersonaTools.clear();
-    registeredWindowsTools.clear();
+    registeredConversationTools.clear();
     for (const tool of catalog) {
       const name = tool.name;
       const exposure = toolExposureFor(name, discoveryEnabled);
       if (!supportsExposure && exposure !== "direct") continue;
       const toolName = \`\${TOOL_PREFIX}\${name}\`;
-      if (nativeWindows && WINDOWS_CONVERSATION_TOOLS.has(toolName)) registeredWindowsTools.add(toolName);
+      if (bridgeOnly && HOST_CONVERSATION_TOOLS.has(toolName)) registeredConversationTools.add(toolName);
       if (PERSONA_SELF_WRITE_TOOLS.has(toolName)) registeredPersonaTools.add(toolName);
       if (tool.annotations?.readOnlyHint === true) readOnlyMcpTools.add(toolName);
       pi.registerTool({
@@ -607,8 +610,8 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
         ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
         ...(supportsExposure ? { exposure } : {}),
         async execute(_toolCallId, params, signal) {
-          if (nativeWindows && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredWindowsTools)))
-            throw new Error(WINDOWS_CAPABILITY_NOTE);
+          if (bridgeOnly && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredConversationTools)))
+            throw new Error(CAPABILITY_NOTE);
           const args = (params ?? {}) as Record<string, unknown>;
           const result = await client.callTool(name, args, signal);
           const content = (name === "exodus_ui" ? richCreateModelContent(result, args) : undefined)
@@ -632,7 +635,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     const attempt = (async () => {
       const signal = AbortSignal.timeout(10_000);
       await client.connect(signal);
-      const exposureRequest = supportsExposure && (nativeWindows || allows("tool_search")) ? "catalog" : "direct";
+      const exposureRequest = supportsExposure && (bridgeOnly || allows("tool_search")) ? "catalog" : "direct";
       const listed = await client.listTools(signal, exposureRequest);
       serverDirectTools = listed.directTools;
       catalog = listed.tools.filter((tool) => allows(TOOL_PREFIX + tool.name));
@@ -678,14 +681,14 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
     const scrubInitialDeferred = !initialCatalogReconciled && settledCatalog;
     if (settledCatalog) initialCatalogReconciled = true;
     const shouldStripTool = (toolName: string) => {
-      if (nativeWindows && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredWindowsTools))) return true;
+      if (bridgeOnly && (!allows(toolName) || !isRegisteredBridgeTool(toolName, registeredConversationTools))) return true;
       if (!toolName.startsWith(TOOL_PREFIX)) return false;
       if (!allows(toolName)) return true;
       if (!settledCatalog) return false;
       const exposure = toolExposureFor(toolName.slice(TOOL_PREFIX.length), hasToolSearch);
       return scrubInitialDeferred ? exposure !== "direct" : exposure === "hidden";
     };
-    const required = [...(hasToolSearch ? ["tool_search"] : []), ...directNames].filter((name) => !nativeWindows || !shouldStripTool(name));
+    const required = [...(hasToolSearch ? ["tool_search"] : []), ...directNames].filter((name) => !bridgeOnly || !shouldStripTool(name));
     const current = pi.getActiveTools();
     const filtered = current.filter((name) => !shouldStripTool(name));
     const next = [...filtered];

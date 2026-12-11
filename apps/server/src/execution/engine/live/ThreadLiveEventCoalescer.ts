@@ -10,10 +10,10 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import {
-  LiveStreamBufferError,
-  makeLiveStreamBudget,
+  makeBoundedLiveDelivery,
   type RetainedLiveItem,
-} from "../../../platform/sqlite/LiveStreamBudget.ts";
+} from "../../../platform/sqlite/BoundedLiveDelivery.ts";
+import { LiveStreamBufferError } from "../../../platform/sqlite/Errors.ts";
 
 const COALESCE_WINDOW = Duration.millis(50);
 const MAX_PENDING_UPDATES = 512;
@@ -83,7 +83,7 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
   readonly maxSerializedBytes?: number;
 }) {
   const coalescerScope = yield* Effect.scope;
-  const budget = yield* makeLiveStreamBudget(options);
+  const budget = yield* makeBoundedLiveDelivery(options);
   const cleanupComplete = yield* Deferred.make<void>();
   const output = yield* Queue.unbounded<
     RetainedLiveItem<ThreadLiveInput>,

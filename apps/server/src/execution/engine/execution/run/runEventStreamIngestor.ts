@@ -11,7 +11,7 @@ import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterEventStreamError } from "../../policy/runtime/providerRuntimeErrors.ts";
 import {
   knownProviderFailureMessage,
   makeProviderFailure,
@@ -124,7 +124,7 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
             // end without a terminal means the run would never settle.
             return yield* new RunExecutionIngestError({
               runId: input.run.id,
-              cause: new ProviderAdapter.ProviderAdapterEventStreamError({
+              cause: new ProviderAdapterEventStreamError({
                 driver: input.providerThread.driver,
                 providerSessionId: input.providerSessionId,
                 raisedByT3: true,

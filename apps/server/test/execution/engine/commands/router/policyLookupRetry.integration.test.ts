@@ -27,7 +27,7 @@ import {
 } from "../../../../../src/protocol/command/DispatchEffect.ts";
 import { dispatchFailureAction } from "../../../../../src/work/attempt/workReconciler.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
@@ -37,7 +37,7 @@ const adapter = {
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for a policy lookup retry"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderRuntimeEntry;
 
 let lookups = 0;
 let failNextLookup = false;

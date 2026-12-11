@@ -121,6 +121,10 @@ export const exodusIndex1Ddl = [
   `CREATE INDEX exodus_ui_views_room_idx
     ON exodus_ui_views (room_id, status)
   `,
+  `CREATE INDEX exodus_ui_views_saved_idx
+    ON exodus_ui_views (pinned, reusable, saved_at, view_id)
+    WHERE status = 'active' AND (saved_name IS NOT NULL OR pinned = 1 OR reusable = 1)
+  `,
   `CREATE INDEX exodus_ui_action_receipts_view_idx
     ON exodus_ui_action_receipts (view_id, created_at)
   `,

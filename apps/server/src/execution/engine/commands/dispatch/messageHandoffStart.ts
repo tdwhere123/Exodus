@@ -26,9 +26,12 @@ import {
 } from "../../continuity/ContextHandoffService.ts";
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type {
+  ProviderAdapterRegistryV2,
+  ProviderRuntimeEntry,
+} from "../../sessions/ProviderAdapterRegistry.ts";
 import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Error } from "../../policy/runtime/providerRuntimeErrors.ts";
 import { type CommandDispatchContext, emitCommandEvent } from "../router/context.ts";
 import {
   mapDispatchError,
@@ -80,13 +83,10 @@ export function makeMessageHandoffStart({
     runIds?: ReadonlyArray<RunId | null>,
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, OrchestratorProjectionError>;
   readonly providerSessionIdFor: (input: {
-    readonly adapter: ProviderAdapter.ProviderAdapterV2["Service"];
+    readonly adapter: ProviderRuntimeEntry;
     readonly providerInstanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
-  }) => Effect.Effect<
-    ProviderSessionId,
-    IdAllocatorV2Error | ProviderAdapter.ProviderAdapterV2Error
-  >;
+  }) => Effect.Effect<ProviderSessionId, IdAllocatorV2Error | ProviderAdapterV2Error>;
 }) {
   const readTransferSource = (transfer: OrchestrationV2ContextTransfer) =>
     projectionStore

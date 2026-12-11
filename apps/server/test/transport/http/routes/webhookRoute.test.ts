@@ -32,10 +32,6 @@ import {
   type WebhookObservationConnectorContract,
 } from "../../../../src/automation/delivery/webhookObservation.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
-import {
-  CLOUD_MINT_PUBLIC_KEY,
-  RELAY_ISSUER_SECRET,
-} from "../../../../src/host/connection/relay/config/config.ts";
 import { createSubscriptionInTx } from "../../../../src/observation/truth/observationStore.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as WebhookRoute from "../../../../src/transport/http/routes/webhookRoute.ts";
@@ -44,6 +40,9 @@ import {
   WEBHOOK_RATE_LIMIT_PER_MINUTE,
 } from "../../../../src/transport/http/routes/webhookRoute.ts";
 import * as Workflows from "../../../../src/workflow/run/Workflows.ts";
+
+const CLOUD_MINT_PUBLIC_KEY = "cloud-mint-public-key";
+const RELAY_ISSUER_SECRET = "relay-issuer";
 
 class WebhookTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.webhooks) {}
 

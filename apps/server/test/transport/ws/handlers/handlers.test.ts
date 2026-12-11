@@ -30,7 +30,6 @@ import {
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import * as RelayClient from "@exodus/shared/relayClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -39,7 +38,6 @@ import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import { Rpc, RpcGroup } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
-import * as Stream from "effect/Stream";
 
 import * as AssetSigner from "../../../../src/content/media/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "../../../../src/content/media/WorkspacePreviewRevisions.ts";
@@ -113,13 +111,11 @@ import * as ProjectEnrichmentService from "../../../../src/workspace/project/sto
 import * as ProjectFaviconResolver from "../../../../src/workspace/project/store/ProjectFaviconResolver.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
-import * as ScratchThreadPromotion from "../../../../src/legacy-ade/threads/ScratchThreadPromotion.ts";
 import * as WorktreeSetupTracker from "../../../../src/workspace/project/worktrees/WorktreeSetupTracker.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import * as ProviderAuthService from "../../../../src/execution/provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
-import * as ProviderMaintenanceRunner from "../../../../src/execution/provider/installation/providerMaintenanceRunner.ts";
 import * as PullRequestMutationCoordinator from "../../../../src/workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
@@ -128,7 +124,6 @@ import * as ReviewService from "../../../../src/workspace/source-control/review/
 import * as SecretCheck from "../../../../src/access/secrets/SecretCheck.ts";
 import * as SecretRequests from "../../../../src/access/secrets/SecretRequests.ts";
 import * as ServerLifecycleEvents from "../../../../src/platform/lifecycle/serverLifecycleEvents.ts";
-import * as LegacyTransportHandlers from "../../../../src/composition/legacy/legacyTransportHandlers.ts";
 import * as ServerRuntimeStartup from "../../../../src/composition/startup/serverRuntimeStartup.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SourceControlDiscovery from "../../../../src/workspace/source-control/forge/SourceControlDiscovery.ts";
@@ -191,7 +186,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
   Layer.mock(ProjectService.ProjectService)({}),
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
-  Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
   Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
   Layer.mock(ProjectEnrichmentService.ProjectEnrichmentService)({}),
@@ -237,7 +231,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
-  Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   Layer.mock(ProviderAuthService.ProviderAuthService)({}),
   Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
   Layer.mock(NpmRelease.NpmRelease)({}),
@@ -262,7 +255,6 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(HostResources.HostResources)({}),
   Layer.mock(ProcessResourceMonitor.ProcessResourceMonitor)({}),
   Layer.mock(ResourceTelemetry.ResourceTelemetry)({}),
-  Layer.mock(RelayClient.RelayClient)({}),
 );
 
 const layerRuntimeInfra = Layer.mergeAll(
@@ -503,8 +495,6 @@ it.effect(
         EXODUS_PERSONA_QUERY_METHODS.current,
         ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
         WS_METHODS.secretsAnswerRequest,
-        WS_METHODS.scheduledTasksSubscribe,
-        WS_METHODS.scheduledTasksDelete,
         WS_METHODS.deviceList,
       ]);
 
@@ -516,7 +506,6 @@ it.effect(
         RpcTest.makeClient(subsetGroup).pipe(
           Effect.provide(
             makeComposedHandlersLayer({ ...testSession, scopes: [...scopes] }).pipe(
-              Layer.provide(LegacyTransportHandlers.layerLegacyWsExtensions),
               Layer.provide(services),
               Layer.merge(RpcAuthorization.layer(scopes)),
               Layer.merge(rpcInstrumentationLayer),
@@ -534,9 +523,6 @@ it.effect(
         ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot
       ]({}).pipe(Effect.flip);
       assert.equal(archivedSnapshotError._tag, "OrchestrationV2GetShellSnapshotError");
-
-      const readerTasks = yield* Stream.runCollect(reader[WS_METHODS.scheduledTasksSubscribe]({}));
-      assert.deepEqual(Array.from(readerTasks), [{ tasks: [] }]);
 
       yield* reader[WS_METHODS.deviceList]({ inspectOnly: true });
       yield* reader[WS_METHODS.deviceList]({});
@@ -577,15 +563,6 @@ it.effect(
       yield* operator[WS_METHODS.secretsAnswerRequest](secretAnswer);
       assert.deepEqual(answeredSecrets, ["item-1"]);
       assert.equal(yield* countSecretAnswers("success"), successesBefore + 1);
-
-      const operatorTasks = yield* Stream.runCollect(
-        operator[WS_METHODS.scheduledTasksSubscribe]({}),
-      );
-      assert.deepEqual(Array.from(operatorTasks), [{ tasks: [] }]);
-      const retiredMutation = yield* operator[WS_METHODS.scheduledTasksDelete]({
-        id: "retired-task" as never,
-      }).pipe(Effect.flip);
-      assert.equal(retiredMutation._tag, "ScheduledTaskError");
 
       const handlers = yield* makeGitTerminalHandlers({
         refreshGitStatus: () => Effect.void,

@@ -22,7 +22,7 @@ import * as Ref from "effect/Ref";
 
 import * as EventSink from "../../../../../src/execution/engine/commit/EventSink.ts";
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
@@ -42,7 +42,7 @@ const adapter = {
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for delegated task records"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderRuntimeEntry;
 
 /** Every parent wake the orchestrator offers, for the tests to read. */
 class Offers extends Context.Service<

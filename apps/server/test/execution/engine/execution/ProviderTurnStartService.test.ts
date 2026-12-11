@@ -59,7 +59,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as PreviewAgentActivity from "../../../../src/workspace/preview/session/PreviewAgentActivity.ts";
-import * as CheckpointService from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import {
   withCheckpointRestoreReservation,
@@ -91,7 +91,22 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterEventStreamError,
+  ProviderAdapterForkThreadError,
+  ProviderAdapterInterruptError,
+  ProviderAdapterOpenSessionError,
+  ProviderAdapterThreadInUseError,
+  ProviderAdapterTurnStartError,
+  ProviderAdapterV2Error,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
+import {
+  type ProviderAdapterV2InterruptInput,
+  type ProviderAdapterV2ResumeTurnInput,
+  type ProviderAdapterV2SessionRuntime,
+  type ProviderAdapterV2TurnInput,
+  resumeTurnInput,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProviderTurnStart from "../../../../src/execution/engine/execution/ProviderTurnStartService.ts";
 import * as RunExecutionService from "../../../../src/execution/engine/execution/RunExecutionService.ts";
@@ -342,7 +357,7 @@ function makeLocalCommandHarness(input: {
   readonly openFailure?: unknown;
   readonly ensureThreadFailure?: unknown;
   readonly historyReadFailureAfterFallback?: unknown;
-  readonly resumeFailure?: ProviderAdapter.ProviderAdapterV2Error;
+  readonly resumeFailure?: ProviderAdapterV2Error;
   readonly interruptOpen?: boolean;
   readonly interruptRunBeforeOpenFailure?: boolean;
   readonly writeFailure?: unknown;
@@ -929,12 +944,12 @@ function makeLocalCommandHarness(input: {
     input.previousTurn.turnStatus === "running" &&
     !input.previousTurn.differentThread &&
     input.previousTurn.liveSession !== false;
-  const interruptTurn = vi.fn((request: ProviderAdapter.ProviderAdapterV2InterruptInput) =>
+  const interruptTurn = vi.fn((request: ProviderAdapterV2InterruptInput) =>
     Effect.gen(function* () {
       expect(request.providerTurnId).toBe(previousTurnId);
       expect(request.providerThread.id).toBe(providerThreadId);
       if (input.previousTurn?.interruptFailure) {
-        return yield* new ProviderAdapter.ProviderAdapterInterruptError({
+        return yield* new ProviderAdapterInterruptError({
           driver: providerThread.driver,
           providerThreadId,
           providerTurnId: request.providerTurnId,
@@ -962,7 +977,7 @@ function makeLocalCommandHarness(input: {
     }).pipe(
       Effect.andThen(
         Effect.fail(
-          new ProviderAdapter.ProviderAdapterEventStreamError({
+          new ProviderAdapterEventStreamError({
             driver: providerThread.driver,
             providerSessionId,
             cause: input.ensureThreadFailure,
@@ -1004,7 +1019,7 @@ function makeLocalCommandHarness(input: {
     resumeThread: () =>
       Effect.fail(
         input.resumeFailure ??
-          new ProviderAdapter.ProviderAdapterEventStreamError({
+          new ProviderAdapterEventStreamError({
             driver: providerThread.driver,
             providerSessionId,
             cause: "native thread is gone",
@@ -1012,7 +1027,7 @@ function makeLocalCommandHarness(input: {
       ),
     ensureThread: fallbackEnsureThread,
   };
-  const startTurn = vi.fn((_turn: ProviderAdapter.ProviderAdapterV2TurnInput) => Effect.void);
+  const startTurn = vi.fn((_turn: ProviderAdapterV2TurnInput) => Effect.void);
   const sideChatThread = {
     ...providerThread,
     nativeThreadRef: {
@@ -1021,7 +1036,7 @@ function makeLocalCommandHarness(input: {
       strength: "strong" as const,
     },
   };
-  const forkThread = vi.fn<ProviderAdapter.ProviderAdapterV2SessionRuntime["forkThread"]>(() =>
+  const forkThread = vi.fn<ProviderAdapterV2SessionRuntime["forkThread"]>(() =>
     Effect.succeed(sideChatThread),
   );
   const sideChatSession = {
@@ -1033,8 +1048,7 @@ function makeLocalCommandHarness(input: {
     startTurn,
     resumeTurn: input.nativeResumeUnsupported
       ? undefined
-      : (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
-          startTurn(ProviderAdapter.resumeTurnInput(input)),
+      : (input: ProviderAdapterV2ResumeTurnInput) => startTurn(resumeTurnInput(input)),
   };
   const open = vi.fn(() =>
     input.sideChat !== undefined
@@ -1256,7 +1270,7 @@ function makeLocalCommandHarness(input: {
                     driver: providerThread.driver,
                     providerSessionId,
                     interruptTurn,
-                  } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+                  } as unknown as ProviderAdapterV2SessionRuntime),
             ),
         }),
         Layer.mock(ProviderAuthService.ProviderAuthService)({ tryHandlePromptCommand }),
@@ -1630,7 +1644,9 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
       Layer.provide(
         Layer.mergeAll(
           PreviewAgentActivity.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+            captureBaseline: () => Effect.void,
+          }),
           Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
           Layer.mock(EventSink.EventSinkV2)({
             consumeProviderEvents: (source, process, after) =>
@@ -1735,7 +1751,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
                       },
                     ])
                     .pipe(Effect.orDie);
-                  return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                  return yield* new ProviderAdapterTurnStartError({
                     driver: input.session.driver,
                     threadId: run.threadId,
                     providerThreadId: run.providerThreadId!,
@@ -2507,7 +2523,7 @@ effectIt.effect.each(["before-start", "during-fork"] as const)(
         }).pipe(
           Effect.andThen(
             Effect.fail(
-              new ProviderAdapter.ProviderAdapterForkThreadError({
+              new ProviderAdapterForkThreadError({
                 driver: ProviderDriverKind.make("codex"),
                 providerThreadId: ProviderThreadId.make("side-chat-parent-provider-thread"),
                 cause: "Selected native turn was removed by rollback",
@@ -3022,7 +3038,7 @@ effectIt.effect("fails the run without a retry when the provider needs sign-in",
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({
       text: "Continue",
-      openFailure: new ProviderAdapter.ProviderAdapterOpenSessionError({
+      openFailure: new ProviderAdapterOpenSessionError({
         driver: ProviderDriverKind.make("antigravity"),
         providerSessionId: ProviderSessionId.make("new-provider-session"),
         requiresSignIn: true,
@@ -3112,7 +3128,7 @@ effectIt.effect("fails the run instead of replacing a native thread another clie
     const detail = "This conversation is open in another Codex client.";
     const harness = makeLocalCommandHarness({
       text: "Continue",
-      resumeFailure: new ProviderAdapter.ProviderAdapterThreadInUseError({
+      resumeFailure: new ProviderAdapterThreadInUseError({
         driver: ProviderDriverKind.make("codex"),
         providerThreadId: ProviderThreadId.make("new-provider-thread"),
         detail,

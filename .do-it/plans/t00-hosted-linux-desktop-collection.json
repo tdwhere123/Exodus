@@ -1,0 +1,27 @@
+{
+  "runId": 48251285129,
+  "jobId": 148122020524,
+  "artifactId": 16258658165,
+  "artifactSha256": "c878f3b41cc8e547b94ed8c82614d5b8534ccf46a78ce8faf66c60f1af503dd0",
+  "manifest": {
+    "revision": "08df873dfa871161de79bea303b7d85a4b97a665",
+    "collectorRevision": "0b1310ccc6d0165365fc5d8e371446c594e7aea6",
+    "executableSha256": "7722b3b95b0a31e24906f8046c1bf29cb03c1b99f67058b0b9a4c0e8681c0d87",
+    "node": "v26.13.1",
+    "kernel": "Linux 7.0.0-1018-aws"
+  },
+  "probes": [
+    {
+      "probe": "launch",
+      "status": "NOT_VERIFIED",
+      "exitCode": 1,
+      "failureStage": "last-entered:electron-launch"
+    },
+    {
+      "probe": "idle",
+      "status": "NOT_VERIFIED",
+      "exitCode": 1,
+      "failureStage": "last-entered:electron-launch"
+    }
+  ]
+}

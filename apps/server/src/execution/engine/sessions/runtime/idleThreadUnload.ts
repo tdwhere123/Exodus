@@ -7,7 +7,7 @@ import type {
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2SessionRuntime } from "../../policy/runtime/providerRuntimeTypes.ts";
 import * as Pool from "../idleSessionPool.ts";
 import { cancelIdleFiber, sessionKey } from "../IdleCompactionSession.ts";
 import { type LiveSessionEntry, type IdleThreadUnload, isLoadKeyFor } from "../liveSessionEntry.ts";
@@ -156,7 +156,7 @@ export const makeIdleThreadUnload = ({
 
   const clearThreadLinkedEnvironment = (
     providerSessionId: ProviderSessionId,
-    runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    runtime: ProviderAdapterV2SessionRuntime,
     threadId: ThreadId,
   ) =>
     updateSessionEntry(providerSessionId, (latest) =>
@@ -169,7 +169,7 @@ export const makeIdleThreadUnload = ({
     );
 
   const unloadWithTimeout = (
-    unloadThread: NonNullable<ProviderAdapter.ProviderAdapterV2SessionRuntime["unloadThread"]>,
+    unloadThread: NonNullable<ProviderAdapterV2SessionRuntime["unloadThread"]>,
     meta: {
       readonly providerSessionId: ProviderSessionId;
       readonly threadId: ThreadId;
@@ -372,7 +372,6 @@ export const makeIdleThreadUnload = ({
   )(function* (entry: LiveSessionEntry) {
     if (
       entry.supportsMultipleProviderThreads ||
-      entry.runtime.canResumeAfterRestart === false ||
       entry.openedWithLinkedEnvironments === undefined ||
       entry.busyTurns.size > 0
     ) {

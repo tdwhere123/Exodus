@@ -7,6 +7,8 @@ import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAut
 import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { PersonaDocuments } from "../../../../src/bot/persona/storage/PersonaDocuments.ts";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { McpServer } from "effect/ai";
@@ -138,6 +140,25 @@ it.effect("agent context matches the committed budget", () =>
         ),
       ),
     };
+
+    if ((yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "rich-wire") {
+      const richTools = mcp.tools
+        .filter(({ tool }) => ["exodus_ui", "html_render", "html_preview"].includes(tool.name))
+        .map(({ tool: { name, description, inputSchema } }) => ({
+          name,
+          bytes: utf8Bytes(JSON.stringify({ name, description, inputSchema })),
+        }));
+      expect(richTools).toHaveLength(3);
+      // Only the opt-in report bypasses the test console that captures it.effect output.
+      yield* Console.info(
+        "[EXODUS_BENCH_RICH_CATALOG] " +
+          JSON.stringify({
+            toolCount: mcp.tools.length,
+            catalogBytes: measured.mcpToolListJsonBytes,
+            richTools,
+          }),
+      ).pipe(Effect.provideService(Console.Console, Console.Console.defaultValue()));
+    }
 
     expect(
       measured,

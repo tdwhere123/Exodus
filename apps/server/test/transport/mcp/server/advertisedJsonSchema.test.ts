@@ -1,35 +1,14 @@
 import { expect, it } from "@effect/vitest";
+import { RICH_UI_COMPONENT_KINDS } from "@exodus/contracts/content";
 import { Tool } from "effect/ai";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { ExodusUiToolName } from "../../../../src/content/rich/richContentService.ts";
-import { advertisedJsonSchema } from "../../../../src/transport/mcp/server/advertisedJsonSchema.ts";
 import { ExodusToolkit } from "../../../../src/transport/mcp/exodus/tools.ts";
+import { advertisedJsonSchema } from "../../../../src/transport/mcp/server/advertisedJsonSchema.ts";
 import { decodeAsAdvertised } from "../../../../src/transport/mcp/transport/specialTools.ts";
 import { ThemeToolkit } from "../../../../src/transport/mcp/toolkits/environment/theme/tools.ts";
-
-const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-
-const taggedBranch = (node: unknown, tag: string, value: string) => {
-  const record = asRecord(node);
-  const branches = Array.isArray(record?.anyOf) ? record.anyOf : undefined;
-  if (branches === undefined) return undefined;
-  return branches.find((branch) => {
-    const properties = asRecord(asRecord(branch)?.properties);
-    const tagSchema = asRecord(properties?.[tag]);
-    const values = tagSchema?.enum;
-    return (
-      tagSchema?.const === value ||
-      (Array.isArray(values) && values.length === 1 && values[0] === value)
-    );
-  }) as { required?: Array<string>; properties?: Record<string, unknown> } | undefined;
-};
-
-const kindBranch = (items: unknown, kind: string) => taggedBranch(items, "kind", kind);
 
 it("drops JSON noise, merges tagged unions, and keeps null where it is required", () => {
   const Every = Schema.Struct({ ms: Schema.Int });
@@ -71,132 +50,67 @@ it("drops JSON noise, merges tagged unions, and keeps null where it is required"
   });
 });
 
-it("advertises option_compare and table as separate required-field contracts", () => {
+it("keeps exodus_ui advertised MCP schema <= 2.5 KB using compact Tuple-JSON AST parameters", () => {
   const tool = ExodusToolkit.tools[ExodusUiToolName];
   const schema = advertisedJsonSchema(tool) as {
-    properties: {
-      components: {
-        description?: string;
-        items: unknown;
-        examples?: Array<unknown>;
-      };
-    };
+    type: string;
+    properties: Record<string, { type?: string; description?: string; items?: unknown }>;
+    required?: ReadonlyArray<string>;
+    anyOf?: unknown;
+    oneOf?: unknown;
   };
-  const components = schema.properties.components;
-  expect(components.description).toContain("Invalid views are rejected");
-  expect(components.description).not.toContain("compare-main");
-  expect(JSON.stringify(components.examples)).toContain("compare-main");
-  expect(tool.description).toContain("Use exodus_ui whenever");
-  expect(tool.description).not.toContain("option_compare requires options");
-  expect(tool.description).not.toContain("degrades independently");
-  expect(JSON.stringify(components.examples)).toContain("table-main");
-
-  const optionCompare = kindBranch(components.items, "option_compare");
-  expect(optionCompare?.properties?.kind).toMatchObject({ const: "option_compare" });
-  const table = kindBranch(components.items, "table");
-  expect(optionCompare?.required).toEqual(
-    expect.arrayContaining(["kind", "componentId", "options"]),
-  );
-  expect(table?.required).toEqual(
-    expect.arrayContaining(["kind", "componentId", "columns", "rows"]),
-  );
-  expect(optionCompare?.required).not.toEqual(["kind", "componentId"]);
+  const serializedBytes = Buffer.byteLength(JSON.stringify(schema), "utf8");
+  expect(serializedBytes).toBeLessThanOrEqual(2_560);
+  expect(schema.type).toBe("object");
+  expect(schema.anyOf).toBeUndefined();
+  expect(schema.oneOf).toBeUndefined();
+  expect(schema.required).toEqual(["nodes"]);
+  expect(Object.keys(schema.properties).sort()).toEqual([
+    "nodes",
+    "pinned",
+    "reusable",
+    "savedName",
+    "state",
+    "title",
+  ]);
+  for (const kind of RICH_UI_COMPONENT_KINDS) {
+    expect(tool.description).toContain(kind);
+    expect(schema.properties.nodes?.description).toContain(kind);
+  }
+  expect(tool.description).toContain("@Set");
+  expect(tool.description).toContain("@Reset");
+  expect(tool.description).toContain("@Submit");
+  expect(Buffer.byteLength(tool.description ?? "", "utf8")).toBeLessThanOrEqual(10_000);
 
   const decoded = decodeAsAdvertised(ExodusToolkit);
   const parameters = decoded.tools[ExodusUiToolName].parametersSchema;
-  const missingOptions = Schema.decodeUnknownResult(parameters)({
-    components: [{ kind: "option_compare", componentId: "oc1" }],
-  });
-  const missingColumns = Schema.decodeUnknownResult(parameters)({
-    components: [{ kind: "table", componentId: "t1" }],
-  });
-  expect(Result.isFailure(missingOptions)).toBe(true);
-  expect(Result.isFailure(missingColumns)).toBe(true);
-  if (Result.isFailure(missingOptions)) {
-    expect(missingOptions.failure.message).toContain("options");
-    expect(missingOptions.failure.message).toContain("optionId");
-    expect(missingOptions.failure.message).not.toContain("invalid_schema");
-    expect(missingOptions.failure.message).not.toContain("no_renderable_component");
-  }
-  if (Result.isFailure(missingColumns)) {
-    expect(missingColumns.failure.message).toContain("columns");
-    expect(missingColumns.failure.message).toContain("key");
-    expect(missingColumns.failure.message).not.toContain("invalid_schema");
-  }
-});
-
-it("advertises select options and range min/max instead of only name, label, and fieldKind", () => {
-  const tool = ExodusToolkit.tools[ExodusUiToolName];
-  const schema = advertisedJsonSchema(tool) as {
-    properties: {
-      components: {
-        description?: string;
-        items: unknown;
-        examples?: Array<unknown>;
-      };
-    };
-  };
-  const components = schema.properties.components;
-  expect(components.description).toContain("min < max");
-  expect(components.description).not.toContain("form-main");
-  expect(JSON.stringify(components.examples)).toContain("form-main");
-  expect(JSON.stringify(components.examples)).toContain("table-main");
-
-  const form = kindBranch(components.items, "form");
-  const fields = asRecord(asRecord(form?.properties)?.fields);
-  const select = taggedBranch(fields?.items, "fieldKind", "select");
-  const range = taggedBranch(fields?.items, "fieldKind", "range");
-  expect(select?.properties?.fieldKind).toMatchObject({ const: "select" });
-  expect(range?.properties?.fieldKind).toMatchObject({ const: "range" });
-  expect(select?.required).toEqual(
-    expect.arrayContaining(["name", "label", "fieldKind", "options"]),
-  );
-  expect(range?.required).toEqual(
-    expect.arrayContaining(["name", "label", "fieldKind", "min", "max"]),
-  );
-  expect(select?.required).not.toEqual(["fieldKind", "name", "label"]);
-  expect(range?.required).not.toEqual(["fieldKind", "name", "label"]);
-  expect(asRecord(fields?.items)?.anyOf).toBeDefined();
-
-  const optionCompare = kindBranch(components.items, "option_compare");
-  const table = kindBranch(components.items, "table");
-  expect(optionCompare?.required).toEqual(
-    expect.arrayContaining(["kind", "componentId", "options"]),
-  );
-  expect(table?.required).toEqual(
-    expect.arrayContaining(["kind", "componentId", "columns", "rows"]),
-  );
-
-  const decoded = decodeAsAdvertised(ExodusToolkit);
-  const parameters = decoded.tools[ExodusUiToolName].parametersSchema;
-  const missingOptions = Schema.decodeUnknownResult(parameters)({
-    components: [
-      {
-        kind: "form",
-        componentId: "f-select",
-        fields: [{ name: "choice", label: "Choice", fieldKind: "select" }],
-      },
-    ],
-  });
-  const missingBounds = Schema.decodeUnknownResult(parameters)({
-    components: [
-      {
-        kind: "form",
-        componentId: "f-range",
-        fields: [{ name: "amount", label: "Amount", fieldKind: "range" }],
-      },
-    ],
-  });
-  expect(Result.isFailure(missingOptions)).toBe(true);
-  expect(Result.isFailure(missingBounds)).toBe(true);
-  if (Result.isFailure(missingOptions)) {
-    expect(missingOptions.failure.message).toContain("options");
-    expect(missingOptions.failure.message).toContain("value");
-  }
-  if (Result.isFailure(missingBounds)) {
-    expect(missingBounds.failure.message).toContain("min");
-    expect(missingBounds.failure.message).toContain("max");
-  }
+  expect(
+    Result.isSuccess(
+      Schema.decodeResult(parameters)({
+        title: "Compact view",
+        state: { filter: "" },
+        nodes: [["text", { text: "Hello" }]],
+        savedName: "Quick View",
+        pinned: true,
+        reusable: true,
+      }),
+    ),
+  ).toBe(true);
+  expect(
+    Result.isFailure(
+      Schema.decodeUnknownResult(parameters)({
+        nodes: [{ kind: "table" }],
+      }),
+    ),
+  ).toBe(true);
+  expect(
+    Result.isFailure(
+      Schema.decodeUnknownResult(parameters)({
+        nodes: [["text", { text: "Hello" }]],
+        unknownArg: true,
+      }),
+    ),
+  ).toBe(true);
 });
 
 it("advertises only string enum values, which Gemini requires", () => {

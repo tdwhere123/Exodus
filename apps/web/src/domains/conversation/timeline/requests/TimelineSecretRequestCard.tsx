@@ -19,8 +19,8 @@ import { T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 
-import { serverEnvironment } from "~/state/server";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { serverEnvironment } from "~/environments/server";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { ArrowSquareOut, Eye, EyeSlash } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
 import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";

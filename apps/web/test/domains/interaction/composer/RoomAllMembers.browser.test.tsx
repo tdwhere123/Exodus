@@ -4,7 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { serializeBotMention } from "~/domains/interaction/editor/doc/botMention";
+import { serializeBotMention } from "~/domains/interaction/controls/botMention";
 import { render } from "../../../render";
 import { CONV_ROOM, ROOM_TARGET, BOT_ALPHA, BOT_BETA } from "./composer.test-fixtures";
 
@@ -32,7 +32,7 @@ it("selects Everyone from @所有人, shows the frozen names once and submits on
   );
   await screen.getByRole("option", { name: "Everyone 2" }).click();
   const editor = screen.getByRole("textbox", { name: "Message composer" });
-  await expect.element(editor).toHaveTextContent("@云 请看看 @水");
+  await expect.element(editor).toHaveValue("@云 请看看 @水 ");
   expect(dispatch).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Send", exact: true }).click();
   expect(dispatch).toHaveBeenCalledTimes(1);

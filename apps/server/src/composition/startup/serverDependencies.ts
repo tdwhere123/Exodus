@@ -3,9 +3,7 @@ import * as GoogleProfileAuth from "../../host/connection/auth/GoogleProfileAuth
 import type { RepositoryIdentity } from "@exodus/contracts/host";
 import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
-import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
 import * as NetService from "@exodus/shared/Net";
-import * as RelayClient from "@exodus/shared/relayClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SecretCheck from "../../access/secrets/SecretCheck.ts";
@@ -17,12 +15,10 @@ import * as ReplayMarkers from "../../access/session/crypto/replayMarkers.ts";
 import * as AssetSigner from "../../content/media/AssetSigner.ts";
 import * as NativeAppIconResolver from "../../content/media/NativeAppIconResolver.ts";
 import * as WorkspacePreviewRevisions from "../../content/media/WorkspacePreviewRevisions.ts";
-import * as CloudSpeech from "../../content/media/speech/engine/CloudSpeech.ts";
-import * as SpeechModelStore from "../../content/media/speech/engine/SpeechModelStore.ts";
-import * as SpeechService from "../../content/media/speech/engine/SpeechService.ts";
 import { speechStreamRouteLayer } from "../../content/media/speech/audio/stream.ts";
 import * as CheckpointDiffQuery from "../../execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "../../execution/engine/checkpoint-diff/CheckpointStore.ts";
+import * as GitTurnCheckpointService from "../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as RunFinalizationService from "../../execution/engine/execution/RunFinalizationService.ts";
 import * as DelegatedTaskQuestionReactor from "../../execution/engine/reactions/DelegatedTaskQuestionReactor.ts";
 import * as PullRequestSyncReactor from "../../execution/engine/reactions/PullRequestSyncReactor.ts";
@@ -31,10 +27,10 @@ import * as OrchestrationMilestones from "../../execution/engine/milestones/Orch
 import * as ProjectionMaintenance from "../../execution/engine/projection/ProjectionMaintenance.ts";
 import * as ProjectionStoreV2 from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../execution/engine/sessions/ProviderAdapterRegistry.ts";
+import * as PeerThreadReadPort from "../../execution/engine/threads/PeerThreadReadPort.ts";
 import * as ThreadIssueService from "../../execution/engine/threads/ThreadIssueService.ts";
 import * as ThreadSearch from "../../execution/engine/streams/ThreadSearch.ts";
 import * as IdleCompactionService from "../../execution/engine/reactions/IdleCompactionService.ts";
-import * as PullRequestService from "../../workspace/source-control/pull-request/core/PullRequestService.ts";
 import * as ThreadPullRequestService from "../../execution/engine/threads/ThreadPullRequestService.ts";
 import * as ThreadSettlementService from "../../execution/engine/reactions/ThreadSettlementService.ts";
 import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
@@ -46,8 +42,6 @@ import * as ProviderInstanceRegistryHydration from "../../execution/provider/reg
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
 import * as TextGeneration from "../../execution/provider/text-generation/TextGeneration.ts";
 import * as UsageService from "../../execution/usage/UsageService.ts";
-import * as CloudCliTokenManager from "../../host/connection/auth/CliTokenManager.ts";
-import * as EnvironmentKeys from "../../host/connection/auth/environmentKeys.ts";
 import * as DirectEndpoints from "../../host/connection/endpoints/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "../../host/connection/endpoints/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../../host/connection/endpoints/ServerEnvironment.ts";
@@ -61,10 +55,7 @@ import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "../../host/connection/peer/PeerThreadRelay.ts";
 import * as RemoteDelegation from "../../host/connection/peer/RemoteDelegation.ts";
-import * as AgentAwarenessRelay from "../../host/connection/relay/AgentAwarenessRelay.ts";
-import * as HeldHooksWaker from "../../host/connection/relay/HeldHooksWaker.ts";
-import * as CloudManagedEndpointRuntime from "../../host/connection/relay/ManagedEndpointRuntime.ts";
-import * as RelayClientLedger from "../../host/connection/relay/RelayClientLedger.ts";
+import * as RelayTransportPort from "../../host/connection/relay/RelayTransportPort.ts";
 import * as ServerSelfUpdate from "../../host/connection/update/selfUpdate.ts";
 import * as ProcessDiagnostics from "../../host/diagnostics/ProcessDiagnostics.ts";
 import * as LocalPiProcessResources from "../../host/diagnostics/LocalPiProcessResources.ts";
@@ -84,7 +75,6 @@ import * as ServerOwnership from "../../host/connection/service/serverOwnership.
 import * as EnvironmentTheme from "../../host/settings/environmentTheme.ts";
 import * as Keybindings from "../../host/settings/keybindings.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
-import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import * as ServerLifecycleEvents from "../../platform/lifecycle/serverLifecycleEvents.ts";
 import * as ExternalLauncher from "../../platform/process/externalLauncher.ts";
 import * as ProcessRunner from "../../platform/process/processRunner.ts";
@@ -106,13 +96,8 @@ import { speechHttpApiLayer } from "../../transport/http/routes/speechHttp.ts";
 import * as WebhookRoute from "../../transport/http/routes/webhookRoute.ts";
 import * as McpHttpServer from "../../transport/mcp/server/McpHttpServer.ts";
 import * as Ws from "../../transport/ws/ws.ts";
-import * as WorkflowForge from "../../workflow/observation/WorkflowForge.ts";
-import { layer as deviceHostLayer } from "../../workspace/device/service/DeviceHostRegistry.ts";
-import * as KnownWorkspaces from "../../workspace/files/fs/KnownWorkspaces.ts";
 import * as TaskFolderStore from "../../workspace/files/fs/TaskFolderStore.ts";
 import * as TaskFolders from "../../workspace/files/fs/TaskFolders.ts";
-import * as WorkspaceEntries from "../../workspace/files/fs/WorkspaceEntries.ts";
-import * as WorkspaceFileSystem from "../../workspace/files/fs/WorkspaceFileSystem.ts";
 import * as DraftProposalStore from "../../workspace/files/leases/draftProposalStore.ts";
 import * as ResourceWriterLease from "../../workspace/files/leases/resourceWriterLease.ts";
 import { setStopWriterRun } from "../../workspace/files/leases/resourceWriterLease.ts";
@@ -121,58 +106,45 @@ import { makeFileToolLeaseBridge } from "../drivers/fileToolLeaseBridge.ts";
 import { makeStopWriterRun } from "../drivers/writerTakeoverStop.ts";
 import * as WorkspaceFolders from "../../workspace/files/fs/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../../workspace/files/fs/WorkspacePaths.ts";
-import * as DesktopBrowserChannel from "../../workspace/preview/browser/DesktopBrowserChannel.ts";
-import * as PreviewBrowser from "../../workspace/preview/browser/PreviewBrowser.ts";
-import * as ServerBrowser from "../../workspace/preview/browser/ServerBrowser.ts";
-import * as PortScanner from "../../workspace/preview/session/PortScanner.ts";
-import * as PreviewAgentActivity from "../../workspace/preview/session/PreviewAgentActivity.ts";
-import * as PreviewAutomationBroker from "../../workspace/preview/session/PreviewAutomationBroker.ts";
-import * as PreviewManager from "../../workspace/preview/session/Manager.ts";
-import * as ProjectCloneTracker from "../../workspace/project/clone/ProjectCloneTracker.ts";
 import * as ExodusProjectFileLoader from "../../workspace/project/store/ExodusProjectFileLoader.ts";
 import * as ProjectEnrichmentService from "../../workspace/project/store/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../../workspace/project/store/ProjectFaviconResolver.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
 import * as RepositoryIdentityResolver from "../../workspace/project/store/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "../../workspace/project/worktrees/WorktreeSetupTracker.ts";
-import * as SourceControlProviderRegistry from "../../workspace/source-control/forge/SourceControlProviderRegistry.ts";
-import * as SourceControlRepositoryService from "../../workspace/source-control/forge/SourceControlRepositoryService.ts";
-import * as SourceControlSignIn from "../../workspace/source-control/forge/SourceControlSignIn.ts";
+import * as ServerSourceControlHost from "../../workspace/source-control/forge/ServerSourceControlHost.ts";
 import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../../workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../workspace/source-control/git/driver/VcsProcess.ts";
 import * as VcsProjectConfig from "../../workspace/source-control/git/driver/VcsProjectConfig.ts";
 import * as VcsAutomaticFetchInterval from "../../workspace/source-control/git/status/VcsAutomaticFetchInterval.ts";
-import * as VcsStatusBroadcaster from "../../workspace/source-control/git/status/VcsStatusBroadcaster.ts";
-import * as GitManager from "../../workspace/source-control/git/workflows/GitManager.ts";
-import * as GitWorkflowService from "../../workspace/source-control/git/workflows/GitWorkflowService.ts";
-import * as VcsProvisioningService from "../../workspace/source-control/git/worktrees/VcsProvisioningService.ts";
-import * as IssueService from "../../workspace/source-control/issue/IssueService.ts";
-import * as IssueTrackerBindings from "../../workspace/source-control/issue/IssueTrackerBindings.ts";
-import * as IssueTrackerConnections from "../../workspace/source-control/issue/IssueTrackerConnections.ts";
-import * as PullRequestProviderRegistry from "../../workspace/source-control/pull-request/core/PullRequestProviderRegistry.ts";
-import * as PullRequestReadCache from "../../workspace/source-control/pull-request/core/PullRequestReadCache.ts";
-import * as PullRequestFilesViewed from "../../workspace/source-control/pull-request/review/PullRequestFilesViewed.ts";
-import * as PullRequestReviewGuideService from "../../workspace/source-control/pull-request/review/PullRequestReviewGuideService.ts";
-import * as PullRequestReviewGuides from "../../workspace/source-control/pull-request/review/PullRequestReviewGuides.ts";
-import * as ReviewService from "../../workspace/source-control/review/ReviewService.ts";
-import * as NodePtyAdapter from "../../workspace/terminal/NodePtyAdapter.ts";
-import * as TerminalManager from "../../workspace/terminal/Manager.ts";
-import * as IssueTrackerRegistry from "../drivers/IssueTrackerRegistry.ts";
 import { layerSettingsDriverMetadata } from "../drivers/driverMetadata.ts";
 import { layerProviderDrivers } from "../drivers/providerBuiltInDrivers.ts";
-import { terminalProviderEnvironment } from "../drivers/providerTerminalEnvironment.ts";
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
-import * as SourceControlBuiltInDrivers from "../drivers/sourceControlBuiltInDrivers.ts";
 import { BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS } from "../drivers/sourceControlDefinitions.ts";
-import type * as LegacyLayers from "../legacy/legacyLayers.ts";
 import * as AccessHostPorts from "../runtime/accessHostPorts.ts";
+import { layerBuiltInAppRegistry } from "../runtime/builtInApps/descriptors.ts";
+import { layerRegisterHostContext } from "../runtime/builtInApps/facadesSupport.ts";
+import {
+  layerLazyDeviceService,
+  layerLazyPreview,
+  layerLazySpeechRoutes,
+  layerLazyTerminalManager,
+  layerLazyWorkflowForge,
+  layerLazyWorkspaceFiles,
+} from "../runtime/builtInApps/lazyFacades.ts";
+import {
+  layerLazySourceControl,
+  OnDemandAutoPullHook,
+  SourceControlProviderRegistryTag,
+} from "../runtime/builtInApps/sourceControlFacades.ts";
 import * as DatabaseStorage from "../runtime/maintenance/DatabaseStorage.ts";
 import * as StorageCleanup from "../runtime/maintenance/storageCleanup.ts";
 import * as RuntimeLayer from "../runtime/runtimeLayer.ts";
 import * as ExodusRecoveryService from "./exodusRecoveryService.ts";
 import * as Migrations from "./migrations/Migrations.ts";
 import * as ServerRuntimeOrchestration from "./serverRuntimeOrchestration.ts";
+import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as StartupBarrierRegistry from "../../execution/recovery/startupBarriers.ts";
 import { EnvironmentHttpApi } from "@exodus/contracts/host";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -186,8 +158,6 @@ import {
   layerSpeechTextGeneration,
   layerWorkspaceTextGeneration,
 } from "./startupPorts.ts";
-
-const layerPtyAdapter = NodePtyAdapter.layer;
 
 export const layerPersistence = SqlitePersistence.layerConfig.pipe(
   Layer.provideMerge(
@@ -251,25 +221,58 @@ const layerResourceDiagnostics = Layer.mergeAll(
   ProcessGroupMetrics.layer.pipe(Layer.provide(layerResourceTelemetry)),
 );
 
-const layerRelayClient = Layer.unwrap(
-  Effect.gen(function* () {
-    const config = yield* ServerConfig.ServerConfig;
-    return RelayClient.layerCloudflared({ baseDir: config.baseDir });
-  }),
-);
-
 const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer));
 
-const layerSourceControlProviderRegistry = SourceControlProviderRegistry.layer.pipe(
-  Layer.provideMerge(SourceControlBuiltInDrivers.layer),
-  Layer.provideMerge(GitVcsDriver.layer),
-  Layer.provideMerge(layerVcsDriverRegistry),
+// Supply optional MCP app model context at the outer runtime so the descriptor,
+// turn services, and WebSocket requests all see the same service.
+export const layerServerEnvironment = ServerEnvironment.layer.pipe(
+  Layer.provide(ServerSecretStore.layer),
+);
+
+const layerOnDemandAutoPullHook = Layer.effect(
+  OnDemandAutoPullHook,
+  ServerRuntimeStartup.makeOnDemandProjectAutoPull(),
+).pipe(
+  Layer.provide(
+    Layer.mergeAll(ProjectStore.layer, GitVcsDriver.layer).pipe(
+      Layer.provideMerge(layerServerSettings),
+    ),
+  ),
+);
+
+const layerBuiltInApps = Layer.mergeAll(
+  layerLazyDeviceService,
+  layerLazyTerminalManager,
+  layerLazyPreview,
+  layerLazyWorkspaceFiles,
+  layerLazySourceControl,
+  layerLazySpeechRoutes,
+).pipe(
+  Layer.provideMerge(layerBuiltInAppRegistry),
+  Layer.provide(layerOnDemandAutoPullHook),
+  Layer.provide(
+    Layer.mergeAll(
+      layerSecretResolverProvided,
+      layerNativeTelemetry,
+      layerVcsDriverRegistry,
+      GitVcsDriver.layer,
+      ProjectStore.layer,
+      layerServerEnvironment,
+      ProcessRunner.layer,
+      NetService.layer,
+      WorkspacePaths.layer,
+      TaskFolderStore.layer,
+      WorktreeSetupTracker.layer,
+      VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings)),
+      layerWorkspaceThreadRecords,
+    ).pipe(Layer.provideMerge(VcsProcess.layer), Layer.provideMerge(layerBackground)),
+  ),
 );
 
 const layerRepositoryIdentityResolver = Layer.effect(
   RepositoryIdentityResolver.RepositoryIdentityResolver,
   Effect.gen(function* () {
-    const registry = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+    const registry = yield* SourceControlProviderRegistryTag;
     return yield* RepositoryIdentityResolver.make({
       refine: Effect.fn(function* (identity: RepositoryIdentity) {
         for (const kind of BUILT_IN_SOURCE_CONTROL_DRIVER_KINDS) {
@@ -286,130 +289,18 @@ const layerRepositoryIdentityResolver = Layer.effect(
       }),
     });
   }),
-).pipe(Layer.provide(layerSourceControlProviderRegistry), Layer.provide(ProcessRunner.layer));
+).pipe(Layer.provide(layerBuiltInApps), Layer.provide(ProcessRunner.layer));
 
-const layerPullRequestService = PullRequestService.layer.pipe(
-  Layer.provide(
-    PullRequestProviderRegistry.layer.pipe(Layer.provide(SourceControlBuiltInDrivers.layer)),
-  ),
-  Layer.provide(PullRequestFilesViewed.layer),
-  Layer.provide(PullRequestReadCache.layer),
-  Layer.provide(layerSourceControlProviderRegistry),
-  Layer.provide(SourceControlRateLimit.layer),
-);
-
-// Both read the one registry, so a standalone tracker connected in Settings is the same
-// instance the listing reads through.
-const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnections.layer).pipe(
-  Layer.provide(Layer.merge(IssueTrackerRegistry.layer, IssueTrackerBindings.layer)),
-);
-
-const layerTextGeneration = TextGeneration.layer.pipe(
-  Layer.provide(layerSourceControlProviderRegistry),
-);
-
-const layerGitManager = GitManager.layer.pipe(
-  Layer.provide(Layer.merge(layerWorkspaceThreadRecords, ProjectStore.layer)),
-  Layer.provide(layerWorkspaceTextGeneration),
-  Layer.provide(layerPullRequestService.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
-  Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
-  Layer.provideMerge(WorktreeSetupTracker.layer),
-  Layer.provideMerge(GitVcsDriver.layer),
-  Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(layerTextGeneration),
-);
-
-const layerGit = Layer.empty.pipe(
-  Layer.provideMerge(layerGitManager),
-  Layer.provideMerge(GitVcsDriver.layer),
-);
-
-const layerGitWorkflow = GitWorkflowService.layer.pipe(
-  Layer.provideMerge(layerVcsDriverRegistry),
-  Layer.provideMerge(layerGit),
-);
-
-const layerSourceControlRepositoryService = SourceControlRepositoryService.layer.pipe(
-  Layer.provideMerge(GitVcsDriver.layer),
-  Layer.provideMerge(layerSourceControlProviderRegistry),
-);
-
-const layerProjectCloneTracker = ProjectCloneTracker.layer.pipe(
-  Layer.provide(layerSourceControlRepositoryService),
-);
-
-const layerKnownWorkspaces = KnownWorkspaces.layer.pipe(
-  Layer.provide(ProjectStore.layer),
-  Layer.provide(GitVcsDriver.layer),
-);
-
-const layerReview = ReviewService.layer.pipe(
-  Layer.provideMerge(layerKnownWorkspaces),
-  Layer.provideMerge(GitVcsDriver.layer),
-  Layer.provideMerge(layerVcsDriverRegistry),
-);
-
-const layerVcs = Layer.empty.pipe(
-  Layer.provideMerge(VcsProjectConfig.layer),
-  Layer.provideMerge(layerVcsDriverRegistry),
-  Layer.provideMerge(VcsProvisioningService.layer.pipe(Layer.provide(layerVcsDriverRegistry))),
-  Layer.provideMerge(layerGitWorkflow),
-  Layer.provideMerge(layerReview),
-  Layer.provideMerge(layerSourceControlRepositoryService),
-  Layer.provideMerge(
-    SourceControlSignIn.layer.pipe(Layer.provide(layerSourceControlProviderRegistry)),
-  ),
-  Layer.provideMerge(layerProjectCloneTracker),
-  Layer.provideMerge(
-    VcsStatusBroadcaster.layer.pipe(
-      Layer.provide(layerGitWorkflow),
-      // The orchestration runtime also consumes the broadcaster (run
-      // finalization), so the policy cannot read the store from the runtime's
-      // output.
-      Layer.provide(
-        VcsStatusBroadcaster.layerAutoPullPolicy.pipe(Layer.provide(ProjectStore.layer)),
-      ),
-    ),
-  ),
-);
+const layerTextGeneration = TextGeneration.layer.pipe(Layer.provide(layerBuiltInApps));
 
 const layerCheckpointStore = CheckpointStore.layer.pipe(Layer.provide(layerVcsDriverRegistry));
-
-const layerPortScanner = PortScanner.layer.pipe(
-  Layer.provide(ProcessRunner.layer),
-  Layer.provide(layerBackground),
+const layerGitCheckpointPort = GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry.pipe(
+  Layer.provide(layerVcsDriverRegistry),
 );
-
-const layerTerminal = TerminalManager.layer(terminalProviderEnvironment).pipe(
-  Layer.provide(layerPtyAdapter),
-  Layer.provide(layerPortScanner),
-  Layer.provide(layerNativeTelemetry),
-);
-
-const layerPreview = Layer.empty.pipe(
-  Layer.provideMerge(PreviewTunnel.layer),
-  Layer.provideMerge(PreviewManager.layer),
-  Layer.provideMerge(layerPortScanner),
-);
-
-const layerDevice = deviceHostLayer.pipe(
-  Layer.provide(layerServerSettings),
-  Layer.provide(ProcessRunner.layer),
-  Layer.provide(NetService.layer),
-);
-
-const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
-
-const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
-  Layer.provide(WorkspacePaths.layer),
-  Layer.provide(layerWorkspaceEntries),
-  Layer.provide(layerKnownWorkspaces),
-);
+const layerGitTurnCheckpoints = Layer.mergeAll(layerGitCheckpointPort, layerVcsDriverRegistry);
 
 const layerWorkspace = Layer.mergeAll(
   WorkspacePaths.layer,
-  layerWorkspaceEntries,
-  layerWorkspaceFileSystem,
   WorkspaceFolders.layer.pipe(
     Layer.provide(Layer.merge(ProjectStore.layer, TaskFolderStore.layer)),
   ),
@@ -420,15 +311,9 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
   Layer.provide(ExodusProjectFileLoader.layer),
 );
 
-// Supply optional MCP app model context at the outer runtime so the descriptor,
-// turn services, and WebSocket requests all see the same service.
-export const layerServerEnvironment = ServerEnvironment.layer.pipe(
-  Layer.provide(ServerSecretStore.layer),
-);
-
 const layerWorkspaceCollaboration = Layer.mergeAll(
-  ResourceWriterLease.layer.pipe(Layer.provide(layerWorkspaceFileSystem)),
-  DraftProposalStore.layer.pipe(Layer.provide(layerWorkspaceFileSystem)),
+  ResourceWriterLease.layer.pipe(Layer.provide(layerBuiltInApps)),
+  DraftProposalStore.layer.pipe(Layer.provide(layerBuiltInApps)),
   SpaceLayoutStore.layer,
 ).pipe(Layer.provide(layerServerEnvironment), Layer.provide(layerPersistence));
 
@@ -440,22 +325,6 @@ const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
 );
 
-const layerCloudManagedEndpointRuntime = Layer.mergeAll(
-  layerRelayClient,
-  CloudManagedEndpointRuntime.layer.pipe(
-    Layer.provide(ServerSecretStore.layer),
-    Layer.provide(layerRelayClient),
-    Layer.provide(
-      Layer.unwrap(
-        Effect.gen(function* () {
-          const config = yield* ServerConfig.ServerConfig;
-          return RelayClientLedger.layer({ stateDir: config.stateDir });
-        }),
-      ),
-    ),
-  ),
-);
-
 const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -465,12 +334,12 @@ const layerTaskFolders = TaskFolders.layer.pipe(
       VcsProcess.layer,
     ),
   ),
-  Layer.provide(layerGitWorkflow),
+  Layer.provide(layerBuiltInApps),
 );
 
 const layerThreadSettlementWorker = Layer.effectDiscard(
   ThreadSettlementService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(layerPullRequestService), Layer.provide(ProjectionStoreV2.layer));
+).pipe(Layer.provide(layerBuiltInApps), Layer.provide(ProjectionStoreV2.layer));
 
 const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
@@ -478,26 +347,29 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(layerPullRequestService));
+).pipe(Layer.provide(layerBuiltInApps));
 
 export const makeRuntimeDependencies = (input: {
-  readonly layerProduction: typeof LegacyLayers.layerProductionWithLegacy;
+  readonly layerProduction: typeof RuntimeLayer.layerProduction;
 }) => {
   const layerOrchestrationV2Runtime = input.layerProduction.pipe(
     Layer.provide(
-      WorkflowForge.layer.pipe(
-        Layer.provide(layerIssueService),
-        Layer.provide(layerPullRequestService),
-        Layer.provide(RuntimeLayer.layerProjectService),
+      layerLazyWorkflowForge.pipe(
+        Layer.provide(
+          Layer.mergeAll(layerBuiltInApps, RuntimeLayer.layerProjectService).pipe(
+            Layer.provideMerge(layerPersistence),
+          ),
+        ),
       ),
     ),
     Layer.provide(layerTaskFolders),
     Layer.provide(layerCheckpointStore),
-    Layer.provide(layerGitWorkflow),
+    Layer.provide(layerGitTurnCheckpoints),
+    Layer.provide(layerBuiltInApps),
     Layer.provide(
       RunFinalizationService.layerObserver.pipe(
         Layer.provide(ProjectionStoreV2.layer),
-        Layer.provide(layerPullRequestService),
+        Layer.provide(layerBuiltInApps),
         Layer.provide(RuntimeLayer.layerProjectService),
       ),
     ),
@@ -511,13 +383,16 @@ export const makeRuntimeDependencies = (input: {
   ).pipe(Layer.provide(layerOrchestrationV2Runtime));
 
   const layerOrchestrationApplication = CheckpointDiffQuery.layer.pipe(
+    Layer.provideMerge(PeerThreadReadPort.layer),
+    Layer.provideMerge(
+      GitTurnCheckpointService.layer.pipe(Layer.provideMerge(layerGitTurnCheckpoints)),
+    ),
     Layer.provideMerge(layerCheckpointStore),
     Layer.provideMerge(Layer.mergeAll(layerOrchestrationV2Runtime, layerWriterStopBridge)),
   );
 
   const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-    AgentAwarenessRelay.layer.pipe(Layer.provide(AccessHostPorts.layerAgentAwarenessRuntimePort)),
-    HeldHooksWaker.layer,
+    RelayTransportPort.layerDisabled,
     layerThreadSettlementWorker,
     layerIdleCompactionWorker,
     StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
@@ -534,7 +409,7 @@ export const makeRuntimeDependencies = (input: {
       }),
     ).pipe(
       Layer.provideMerge(PullRequestSyncReactor.layer),
-      Layer.provide(layerPullRequestService),
+      Layer.provide(layerBuiltInApps),
       Layer.provide(ProjectionStoreV2.layer),
     ),
     Layer.effectDiscard(
@@ -558,6 +433,8 @@ export const makeRuntimeDependencies = (input: {
       Layer.provideMerge(
         ExodusRecoveryService.layer.pipe(Layer.provideMerge(layerOrchestrationApplication)),
       ),
+      Layer.provideMerge(RuntimeLayer.layerProjectSetupScriptRunner),
+      Layer.provideMerge(ServerSourceControlHost.layer),
       Layer.provideMerge(Layer.merge(StartupBarrierRegistry.layer, HostResources.layer)),
       // One hub, which the feeders above and the workflow store inside the runtime publish to.
       Layer.provideMerge(MilestoneHub.layer),
@@ -571,12 +448,15 @@ export const makeRuntimeDependencies = (input: {
       // Above the settings it writes when a theme is applied.
       Layer.provideMerge(EnvironmentTheme.layer),
       Layer.provideMerge(layerServerSettings),
-      Layer.provideMerge(layerSourceControlProviderRegistry),
     )
     .pipe(
-      Layer.provideMerge(layerGit),
-      Layer.provideMerge(layerVcs),
-      Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
+      Layer.provideMerge(layerBuiltInApps),
+      Layer.provideMerge(VcsProjectConfig.layer),
+      Layer.provideMerge(layerVcsDriverRegistry),
+      Layer.provideMerge(GitVcsDriver.layer),
+      Layer.provideMerge(WorktreeSetupTracker.layer),
+      Layer.provideMerge(layerTextGeneration),
+      Layer.provideMerge(layerWorkspaceTextGeneration.pipe(Layer.provide(layerTextGeneration))),
       Layer.provideMerge(layerPersistence),
       Layer.provideMerge(Keybindings.layer),
       Layer.provideMerge(ProviderRegistry.layer),
@@ -591,11 +471,9 @@ export const makeRuntimeDependencies = (input: {
       // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
       // reference, so the runtime layer shares it.
       Layer.provideMerge(ProviderInstallationGate.layer),
-      Layer.provideMerge(layerPortScanner),
     );
 
   const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
-    Layer.provideMerge(layerPtyAdapter),
     Layer.provideMerge(
       Layer.mergeAll(
         ModelManifest.layerModelCatalog.pipe(Layer.provideMerge(ModelManifest.layer)),
@@ -609,19 +487,12 @@ export const makeRuntimeDependencies = (input: {
     Layer.provideMerge(layerRepositoryIdentityResolver),
     Layer.provideMerge(layerServerEnvironment),
     Layer.provideMerge(layerAuth),
-    Layer.provideMerge(
-      Layer.mergeAll(AssetSigner.layer, EnvironmentKeys.layer, WorkspacePreviewRevisions.layer),
-    ),
+    Layer.provideMerge(Layer.mergeAll(AssetSigner.layer, WorkspacePreviewRevisions.layer)),
     Layer.provideMerge(ServerSecretStore.layer),
     Layer.provideMerge(
       Layer.mergeAll(
         GoogleProfileAuth.layer().pipe(Layer.provide(ServerSecretStore.layer)),
         layerExternalAccounts.pipe(Layer.provide(ServerSecretStore.layer)),
-        CloudCliTokenManager.layer.pipe(
-          Layer.provide(ServerSecretStore.layer),
-          Layer.provide(ExternalLauncher.layer),
-        ),
-        layerCloudManagedEndpointRuntime,
       ),
     ),
   );
@@ -645,6 +516,7 @@ export const makeRuntimeDependencies = (input: {
     // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
     // fetch interval goes in context here, before the first build captures it.
     Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
+    Layer.provideMerge(layerRegisterHostContext),
     Layer.provide(NetService.layer),
   );
 };
@@ -693,77 +565,54 @@ export const makeServerRoutes = () =>
     Layer.effectDiscard(
       RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
     ),
-  )
-    .pipe(
-      Layer.provide(
-        PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
-      ),
-      // delegate_task to a linked environment, from /mcp and the follower above.
-      Layer.provide(
-        RemoteDelegation.layer.pipe(
-          Layer.provide(
-            AccessHostPorts.layerRemoteDelegationRuntimePort.pipe(
-              Layer.provide(ProjectionStoreV2.layer),
-            ),
+    layerRegisterHostContext,
+  ).pipe(
+    // delegate_task to a linked environment, from /mcp and the follower above.
+    Layer.provide(
+      RemoteDelegation.layer.pipe(
+        Layer.provide(
+          AccessHostPorts.layerRemoteDelegationRuntimePort.pipe(
+            Layer.provide(ProjectionStoreV2.layer),
           ),
         ),
       ),
-      // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-      Layer.provide(
-        PeerLinkRequests.layer.pipe(Layer.provide(AccessHostPorts.layerPeerLinkThreadPort)),
+    ),
+    // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
+    Layer.provide(
+      PeerLinkRequests.layer.pipe(Layer.provide(AccessHostPorts.layerPeerLinkThreadPort)),
+    ),
+    Layer.provide(ThreadIssueService.layer),
+    Layer.provide(layerSpeechTextGeneration),
+    Layer.provide(layerWorkspaceTextGeneration),
+    Layer.provide(layerHtmlProjectFiles),
+    Layer.provide(layerHtmlPreviewBrowser),
+    Layer.provide(
+      Layer.effect(PullRequestMutationSync, PullRequestSyncReactor.PullRequestSyncReactor),
+    ),
+    // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
+    Layer.provide(
+      Layer.mergeAll(
+        PeerForwarding.layer.pipe(Layer.provide(AccessHostPorts.layerPeerForwardingCallerPort)),
+        PeerThreadRelay.layer,
+        PeerClientPairing.layer,
+      ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
+    ),
+    Layer.provide(
+      Layer.mergeAll(
+        SshManagedPeer.layer,
+        ExecutionHostRegistry.layer.pipe(Layer.provide(SshManagedPeer.layer)),
+        BotHostGrants.layer,
+      ).pipe(Layer.provide(PeerLinks.layer)),
+    ),
+    Layer.provide(RuntimeLayer.layerPhysicalAdmission),
+    Layer.provide(layerServerSettings),
+    Layer.provide(
+      ServerSelfUpdate.layer.pipe(
+        Layer.provide(layerDesktopAppUpdate),
+        Layer.provide(layerServerSettings),
       ),
-      // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
-      Layer.provide(layerPullRequestService),
-      Layer.provide(ThreadIssueService.layer),
-      Layer.provide(layerIssueService),
-      // The same activity instance RunExecutionService reports to, by layer memoization.
-      Layer.provide(
-        ServerBrowser.layer.pipe(
-          Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
-        ),
-      ),
-      Layer.provide(layerSpeechTextGeneration),
-      Layer.provide(layerWorkspaceTextGeneration),
-      Layer.provide(layerHtmlProjectFiles),
-      Layer.provide(layerHtmlPreviewBrowser),
-      Layer.provide(PreviewBrowser.layer),
-    )
-    .pipe(
-      Layer.provide(
-        Layer.effect(PullRequestMutationSync, PullRequestSyncReactor.PullRequestSyncReactor),
-      ),
-      // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
-      Layer.provide(
-        Layer.mergeAll(
-          PeerForwarding.layer.pipe(Layer.provide(AccessHostPorts.layerPeerForwardingCallerPort)),
-          PeerThreadRelay.layer,
-          PeerClientPairing.layer,
-        ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
-      ),
-      Layer.provide(
-        Layer.mergeAll(
-          SshManagedPeer.layer,
-          ExecutionHostRegistry.layer.pipe(Layer.provide(SshManagedPeer.layer)),
-          BotHostGrants.layer,
-        ).pipe(Layer.provide(PeerLinks.layer)),
-      ),
-      Layer.provide(RuntimeLayer.layerPhysicalAdmission),
-      Layer.provide(
-        SpeechService.layer.pipe(
-          Layer.provide(layerServerSettings),
-          Layer.provide(SpeechModelStore.layer),
-        ),
-      ),
-      Layer.provide(CloudSpeech.layer.pipe(Layer.provide(layerSecretResolverProvided))),
-      Layer.provide(layerServerSettings),
-      Layer.provide(PreviewAutomationBroker.layer),
-      Layer.provide(
-        ServerSelfUpdate.layer.pipe(
-          Layer.provide(layerDesktopAppUpdate),
-          Layer.provide(layerServerSettings),
-        ),
-      ),
-      Layer.provide(ServerRuntimeOrchestration.layerCommandReadiness),
-      Layer.provide(ServerHttp.layerBrowserApiCors),
-      Layer.provide(ServerHttp.layerHttpCompression),
-    );
+    ),
+    Layer.provide(ServerRuntimeOrchestration.layerCommandReadiness),
+    Layer.provide(ServerHttp.layerBrowserApiCors),
+    Layer.provide(ServerHttp.layerHttpCompression),
+  );

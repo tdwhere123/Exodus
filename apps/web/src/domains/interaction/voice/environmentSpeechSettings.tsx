@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
-import { useEnvironmentScope } from "~/state/session";
+import { useEnvironmentScope } from "~/environments/access";
 import { FormRow } from "~/ui/form/FormRow";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { Button } from "~/ui/primitives/button";

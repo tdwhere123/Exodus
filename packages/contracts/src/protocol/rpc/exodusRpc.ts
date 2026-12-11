@@ -67,8 +67,12 @@ import {
 import {
   RichContentListRequest,
   RichContentListResponse,
+  RichContentListSavedRequest,
   RichContentReplayRequest,
   RichContentReplayResponse,
+  RichContentReuseRequest,
+  RichContentSaveRequest,
+  RichContentSaveResponse,
 } from "../../content/rich/actions.ts";
 import {
   TimelineQueryError,
@@ -293,6 +297,21 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_RICH_CONTENT_QUERY_METHODS.replay, {
     payload: RichContentReplayRequest,
     success: RichContentReplayResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved, {
+    payload: RichContentListSavedRequest,
+    success: RichContentListResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_RICH_CONTENT_QUERY_METHODS.save, {
+    payload: RichContentSaveRequest,
+    success: RichContentSaveResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_RICH_CONTENT_QUERY_METHODS.reuse, {
+    payload: RichContentReuseRequest,
+    success: RichContentSaveResponse,
     error: ExodusReadFaultError,
   }),
   Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.snapshot, {

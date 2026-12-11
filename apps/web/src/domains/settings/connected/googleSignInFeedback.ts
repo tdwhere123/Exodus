@@ -6,7 +6,7 @@ export type GoogleSignInPhase =
   | "cancelled"
   | "error";
 
-export interface GoogleSignInFeedback {
+interface GoogleSignInFeedback {
   readonly phase: GoogleSignInPhase;
   readonly notice: string | null;
 }

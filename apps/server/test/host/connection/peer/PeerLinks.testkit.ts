@@ -22,7 +22,7 @@ import * as McpOAuth from "../../../../src/transport/http/auth/McpOAuth.ts";
 import * as McpOAuthHttp from "../../../../src/transport/http/auth/mcpOAuthHttp.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
-import * as CloudLink from "../../../../src/host/connection/relay/CloudLink.ts";
+import * as RelayTransportPort from "../../../../src/host/connection/relay/RelayTransportPort.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as HostResources from "../../../../src/host/perception/telemetry/HostResources.ts";
@@ -119,18 +119,7 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
         Layer.provide(
           McpOAuthHttp.layer.pipe(
             Layer.provide(McpOAuth.layer),
-            Layer.provide(
-              Layer.mock(CloudLink.CloudLink)({
-                linkState: () =>
-                  Effect.succeed({
-                    linked: false,
-                    cloudUserId: null,
-                    relayUrl: null,
-                    relayIssuer: null,
-                    publishAgentActivity: false,
-                  }),
-              }),
-            ),
+            Layer.provide(RelayTransportPort.layerDisabled),
           ),
         ),
         Layer.provide(PeerHttp.layer.pipe(Layer.provide(PeerClientPairing.layerIssuer))),

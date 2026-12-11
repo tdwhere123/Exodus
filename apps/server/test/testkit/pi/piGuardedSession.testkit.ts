@@ -12,8 +12,10 @@ import type {
   ExplicitPiModelSelection,
 } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
-import type { ProviderAdapterV2SteerInput } from "@exodus/provider-core/server/ProviderAdapter";
+import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
+import type { ProviderAdapterV2SteerInput } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -49,6 +51,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   replies: readonly ModelReply[],
   options: NonNullable<Parameters<typeof makeExecutionHttp>[1]> & {
     readonly cacheWarmer?: boolean;
+    readonly bundledDefaults?: boolean;
     readonly trackLocalPiRoot?: NonNullable<
       Parameters<typeof makePiTestHarness>[0]
     >["trackLocalPiRoot"];
@@ -69,6 +72,7 @@ export const fixture = Effect.fn("GuardedPiFixture.make")(function* (
   } = {},
 ) {
   const harness = yield* makePiTestHarness({
+    ...(options.bundledDefaults ? { bundledDefaults: true } : {}),
     replies,
     ...(options.trackLocalPiRoot === undefined
       ? {}
@@ -138,21 +142,28 @@ const openExecution = Effect.fn("GuardedPiFixture.openExecution")(function* (
     interactionMode: "default",
   } as const;
   const nativeId = options.existing?.nativeThreadRef?.nativeId;
-  const runtime = yield* harness.adapter.openSession({
-    threadId,
-    providerSessionId: ProviderSessionId.make(`local-pi-session-${threadId}`),
-    modelSelection,
-    runtimePolicy,
-    ...(nativeId == null ? {} : { initialNativeThreadId: nativeId }),
-    execution: {
-      identity: {
-        runId,
-        bindingId: snapshot.bindingId,
-        bindingGeneration: snapshot.bindingGeneration,
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const runtime = yield* openAgentRuntimeSession({
+    driver: harness.instance.driverKind,
+    instanceId: harness.instanceId,
+    runtimeDriver: harness.runtimeDriver,
+    idAllocator,
+    openInput: {
+      threadId,
+      providerSessionId: ProviderSessionId.make(`local-pi-session-${threadId}`),
+      modelSelection,
+      runtimePolicy,
+      ...(nativeId == null ? {} : { initialNativeThreadId: nativeId }),
+      execution: {
+        identity: {
+          runId,
+          bindingId: snapshot.bindingId,
+          bindingGeneration: snapshot.bindingGeneration,
+        },
+        projectId: caller.projectId,
+        allowedToolIds: snapshot.allowedToolIds,
+        skills,
       },
-      projectId: caller.projectId,
-      allowedToolIds: snapshot.allowedToolIds,
-      skills,
     },
   });
   const thread =

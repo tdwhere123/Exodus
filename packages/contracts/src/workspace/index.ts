@@ -271,8 +271,6 @@ export {
   ProjectAddedFolders,
   ProjectContentMatch,
   ProjectContentMatchRange,
-  ProjectCreateFromThreadInput,
-  ProjectCreateFromThreadResult,
   ProjectCreateNewInput,
   ProjectCreateNewResult,
   ProjectCreatePayload,

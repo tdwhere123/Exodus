@@ -3,7 +3,7 @@ import type {
   SetThreadInteractionModeInput,
   SetThreadRuntimeModeInput,
   StartThreadTurnInput,
-} from "@exodus/client-runtime/legacy-ade/thread-controls";
+} from "../../legacy-ade/threadControls";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import type {
   EnvironmentId,

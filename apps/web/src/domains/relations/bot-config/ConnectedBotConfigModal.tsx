@@ -21,17 +21,17 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { useProviderSkillCatalogs } from "~/state/server";
+import { useProviderSkillCatalogs } from "~/environments/server";
 import { m } from "~/i18n/messages";
-import { useProjects } from "~/state/entities";
-import { useEnvironmentProviders } from "~/state/environments";
+import { useProjects } from "~/environments/entities";
+import { useEnvironmentProviders } from "~/environments/environments";
 import {
   exodusStreams,
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-} from "~/state/exodus";
-import { useAtomCommand } from "~/state/use-atom-command";
+} from "~/environments/exodus";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import type { AutosaveState } from "~/ui/form/AutosaveStatus";
 import { Spinner } from "~/ui/layout/spinner";
 import { BotConfigModal } from "./BotConfigModal";

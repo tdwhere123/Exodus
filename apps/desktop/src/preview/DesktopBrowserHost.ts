@@ -6,6 +6,7 @@ import {
   type DesktopBrowserEvent as DesktopBrowserEventType,
 } from "@exodus/contracts/host";
 import type { PreviewAutomationLoadError } from "@exodus/contracts/workspace";
+import { ERR_ABORTED_CODE, previewTabKey } from "@exodus/preview-core/state";
 import * as Context from "effect/Context";
 import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
@@ -34,7 +35,6 @@ const FOCUS_IDLE = "5 seconds";
 const CAPTURE_DRAW_WAIT = "1 second";
 /** Well inside the server's 10 s DESKTOP_ATTACH_TIMEOUT, for a first page that never reports it is up. */
 const FIRST_PAGE_TIMEOUT = "5 seconds";
-const ERR_ABORTED = -3;
 
 export interface DesktopBrowserTabKey {
   readonly threadId: string;
@@ -48,7 +48,7 @@ export interface DesktopBrowserTabDebugger {
   readonly cookiesCleared?: () => Promise<void>;
 }
 
-const keyOf = ({ threadId, tabId }: DesktopBrowserTabKey) => `${threadId}\u0000${tabId}`;
+const keyOf = ({ threadId, tabId }: DesktopBrowserTabKey) => previewTabKey(threadId, tabId);
 
 interface AttachedTab {
   readonly key: DesktopBrowserTabKey;
@@ -581,7 +581,7 @@ export const make = Effect.gen(function* () {
       _url: string,
       isMainFrame: boolean,
     ) => {
-      if (isMainFrame && code !== ERR_ABORTED) ready();
+      if (isMainFrame && code !== ERR_ABORTED_CODE) ready();
     };
     const ready = () => {
       if (tab.stopWaiting === null) return;

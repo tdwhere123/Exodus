@@ -7,12 +7,17 @@ import {
   type BotBatchCreateItem,
 } from "@exodus/contracts/bot";
 import {
+  RichViewCreateError,
+  type RichViewId,
+  type RichViewStatus,
+} from "@exodus/contracts/content";
+import {
   RequestId as WorkRequestId,
+  type EntityVersion,
   type RequestId,
   type Revision,
   type SourceId,
 } from "@exodus/contracts/protocol/identity";
-import { RichViewCreateError } from "@exodus/contracts/content";
 import {
   HistoryContextToolName,
   HistoryReadToolName,
@@ -20,6 +25,7 @@ import {
 } from "@exodus/contracts/conversation";
 import { StartWorkerCommandResult } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -31,7 +37,11 @@ import { ProviderInstanceRegistry } from "../../../execution/provider/registry/P
 import { ProviderRegistry } from "../../../execution/provider/registry/ProviderRegistry.ts";
 import { ManagedProjectFolders } from "../../../workspace/project/store/ManagedProjectFolders.ts";
 import { ProjectStoreV2 } from "../../../workspace/project/store/ProjectStore.ts";
+import { SecretRequests } from "../../../access/secrets/SecretRequests.ts";
+import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 
+import { makeCallerContext } from "../access/callerContext.ts";
+import { makeRequestSecret } from "../access/requestSecret.ts";
 import * as McpToolAccess from "../access/McpToolAccess.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import { publishRoomDiscussionReply } from "../../../conversation/room/admission/roomDiscussionReply.ts";
@@ -48,7 +58,15 @@ import { SourceAuthorization } from "../../../access/disclosure/SourceAuthorizat
 import { BotService } from "../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { formatRichViewWriteFailure } from "../../../content/rich/richContentValidation.ts";
-import { ExodusUiToolName, RichContentService } from "../../../content/rich/richContentService.ts";
+import {
+  collectRichUiNodes,
+  isRichUiContainerKind,
+} from "../../../content/rich/richPrimitiveValidation.ts";
+import {
+  ExodusUiToolName,
+  RichContentService,
+  type CreateRichViewResult,
+} from "../../../content/rich/richContentService.ts";
 import {
   readToolExecutionCaller,
   requireHumanSourceRef,
@@ -175,28 +193,64 @@ const uiDenied = new OrchestratorMcpFailure({
   message: "Creating a structured view requires a live authorized Bot Run.",
 });
 
+const MAX_EXODUS_UI_RECEIPT_BYTES = 200;
+const utf8Encoder = new TextEncoder();
+
+function buildUiViewReceipt(created: CreateRichViewResult): {
+  readonly viewId: RichViewId;
+  readonly status: RichViewStatus;
+  readonly sourceVersion: EntityVersion;
+  readonly summary: string;
+} {
+  const { view, degradedComponentIds } = created;
+  const allNodes = collectRichUiNodes(view.nodes);
+  const leafNodes = allNodes.filter((node) => !isRichUiContainerKind(node[0]));
+  const totalCount = leafNodes.length > 0 ? leafNodes.length : allNodes.length;
+  const invalidatedNodes = leafNodes.filter((node) => node[0] === "invalidated");
+  const blockedCount = degradedComponentIds.length + invalidatedNodes.length;
+  const activeCount = Math.max(0, totalCount - blockedCount);
+  const blockedIds = [...degradedComponentIds, ...invalidatedNodes.map((node) => node[1].id)];
+  const baseReceipt = {
+    viewId: view.viewId,
+    status: view.status,
+    sourceVersion: view.sourceVersion,
+    summary: "",
+  };
+  let summary: string;
+  if (blockedCount === 0) {
+    summary = `${activeCount} ${activeCount === 1 ? "component" : "components"} ready`;
+  } else {
+    const label = invalidatedNodes.length === blockedCount ? "invalidated" : "degraded";
+    summary = `${activeCount}/${totalCount} ready; ${label}: ${blockedIds.join(",")}`;
+  }
+  const receiptBytes = (text: string) =>
+    utf8Encoder.encode(JSON.stringify({ ...baseReceipt, summary: text })).byteLength;
+  if (receiptBytes(summary) <= MAX_EXODUS_UI_RECEIPT_BYTES) {
+    return { ...baseReceipt, summary };
+  }
+  let truncated = summary;
+  while (truncated.length > 0 && receiptBytes(`${truncated}…`) > MAX_EXODUS_UI_RECEIPT_BYTES) {
+    truncated = truncated.slice(0, -1);
+  }
+  return {
+    ...baseReceipt,
+    summary: receiptBytes(`${truncated}…`) <= MAX_EXODUS_UI_RECEIPT_BYTES ? `${truncated}…` : "",
+  };
+}
+
 const createUiView = Effect.fn("ExodusMcp.createUiView")(function* (input: {
   readonly title: string | null;
-  readonly components: ReadonlyArray<unknown>;
+  readonly state?: unknown;
+  readonly nodes: ReadonlyArray<unknown>;
+  readonly savedName?: string | null;
+  readonly pinned?: boolean;
+  readonly reusable?: boolean;
 }) {
   const credential = yield* requireExecutionCredential(ExodusUiToolName, uiDenied);
   const rich = yield* Effect.serviceOption(RichContentService);
   if (Option.isNone(rich)) return yield* failWrite("Structured views are unavailable.");
   const created = yield* rich.value.createView({ ...input, credential });
-  return {
-    viewId: created.view.viewId,
-    version: created.view.sourceVersion,
-    status: created.view.status,
-    components: created.view.components,
-    degradedCount: created.degradedComponentIds.length,
-    view: {
-      viewId: created.view.viewId,
-      title: created.view.title,
-      conversationId: created.view.conversationId,
-      sourceVersion: created.view.sourceVersion,
-      status: created.view.status,
-    },
-  };
+  return buildUiViewReceipt(created);
 });
 
 const historyDenied = new OrchestratorMcpFailure({
@@ -396,14 +450,21 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     }),
   ),
   [ExodusUiToolName]: McpToolAccess.actsAsCaller((input) =>
-    createUiView({ title: input.title ?? null, components: input.components }).pipe(
+    createUiView({
+      title: input.title ?? null,
+      ...(input.state === undefined ? {} : { state: input.state }),
+      nodes: input.nodes,
+      ...(input.savedName === undefined ? {} : { savedName: input.savedName }),
+      ...(input.pinned === undefined ? {} : { pinned: input.pinned }),
+      ...(input.reusable === undefined ? {} : { reusable: input.reusable }),
+    }).pipe(
       Effect.mapError((error) => {
         if (isMcpFailure(error)) return error;
         if (error._tag === "permission_denied") return uiDenied;
         if (isCreateViewError(error) && error._tag === "invalid_view") {
           return new OrchestratorMcpFailure({
             code: "invalid_request",
-            message: formatRichViewWriteFailure(input.components, error.reason),
+            message: formatRichViewWriteFailure(input.nodes, error.reason),
           });
         }
         return failWrite("Structured view creation failed.");
@@ -449,5 +510,24 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
     inPersonaTransaction("self_habits", input.change, writeHabits(input)).pipe(
       Effect.catch(toWriteFailure),
     ),
+  ),
+  request_secret: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+      const random = yield* SecureRandom.SecureRandom;
+      const secretRequests = yield* Effect.serviceOption(SecretRequests);
+      if (Option.isNone(secretRequests)) {
+        return yield* failWrite("Secret requests are unavailable.");
+      }
+      const invoke = makeRequestSecret({
+        threadManagement,
+        callerContext: makeCallerContext(threadManagement),
+        secretRequests: secretRequests.value,
+        requestKey: (clientRequestId) =>
+          clientRequestId !== undefined ? Effect.succeed(clientRequestId) : random.uuidV4(),
+      });
+      return yield* invoke(scope, input);
+    }),
   ),
 });

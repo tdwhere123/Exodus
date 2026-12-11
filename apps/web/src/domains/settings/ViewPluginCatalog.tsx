@@ -1,4 +1,4 @@
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState, type ReactNode } from "react";
 
@@ -23,6 +23,7 @@ import { EXODUS_EASE_CRISP } from "~/ui/motion/motionTokens";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
 import { Switch } from "~/ui/primitives/switch";
+import { VIEW_CATALOG_SPECS, type ViewCatalogSpec } from "./navigation/settingsNavigation";
 import type {
   ViewCapabilityCategory,
   ViewCapabilityIconId,
@@ -30,18 +31,9 @@ import type {
 } from "./settingsTypes";
 import "./settings.css";
 
-type CatalogStatusFilter = "all" | "enabled" | "available";
-type CatalogGroupKey = "code-files" | "source-control" | "runtime";
-type CatalogCategoryFilter = "all" | CatalogGroupKey;
+type GroupKey = "code-files" | "source-control" | "runtime";
 
-export interface ViewPluginCatalogProps {
-  readonly capabilities: ReadonlyArray<ViewCapabilityToggle>;
-  readonly onToggleViewCapability?: ((capabilityId: string, enabled: boolean) => void) | undefined;
-}
-
-const PLANNED_PLUGIN_IDS: ReadonlySet<string> = new Set();
-
-const iconByKind: Readonly<Record<ViewCapabilityIconId, Icon>> = {
+const ICONS: Readonly<Record<ViewCapabilityIconId, Icon>> = {
   git: GitBranch,
   diff: GitDiff,
   pr: GitPullRequest,
@@ -54,199 +46,213 @@ const iconByKind: Readonly<Record<ViewCapabilityIconId, Icon>> = {
   search: MagnifyingGlass,
 };
 
-function resolveCapabilityIcon(capability: ViewCapabilityToggle): Icon {
-  if (capability.icon) return iconByKind[capability.icon];
-  const normalized = capability.id.toLowerCase();
-  if (normalized === "diff" || normalized.includes("diff")) return GitDiff;
-  if (normalized === "pr" || normalized.includes("pull")) return GitPullRequest;
-  if (normalized === "issue" || normalized.includes("bug")) return Bug;
-  if (normalized.includes("git")) return GitBranch;
-  if (normalized.includes("term") || normalized.includes("shell")) return TerminalWindow;
-  if (
-    normalized.includes("browser") ||
-    normalized.includes("preview") ||
-    normalized.includes("web")
-  ) {
-    return Globe;
-  }
-  if (
-    normalized.includes("device") ||
-    normalized.includes("sim") ||
-    normalized.includes("mobile")
-  ) {
-    return DeviceMobile;
-  }
-  if (normalized.includes("file") || normalized.includes("tree") || normalized.includes("doc")) {
-    return File;
-  }
-  if (normalized.includes("workflow") || normalized.includes("auto")) return FlowArrow;
-  if (normalized.includes("search") || normalized.includes("find")) return MagnifyingGlass;
-  return Layout;
+const PATTERNS: ReadonlyArray<readonly [RegExp, keyof typeof VIEW_CATALOG_SPECS]> = [
+  [/diff/, "diff"],
+  [/^pr$|pull/, "pr"],
+  [/^issue$|bug/, "issue"],
+  [/git/, "git"],
+  [/term|shell/, "terminal"],
+  [/browser|preview|web/, "preview"],
+  [/device|sim|mobile/, "device"],
+  [/file|tree|doc/, "file"],
+  [/workflow|auto/, "workflow"],
+  [/search|find/, "observation"],
+];
+
+const CAT_GROUP: Partial<Record<ViewCapabilityCategory, GroupKey>> = {
+  "code-files": "code-files",
+  reading: "code-files",
+  "source-control": "source-control",
+  runtime: "runtime",
+  preview: "runtime",
+  workflow: "runtime",
+};
+
+const GROUP_LABELS: Record<GroupKey, ReactNode> = {
+  "code-files": <T>Code &amp; Files</T>,
+  "source-control": <T>Source Control</T>,
+  runtime: <T>Runtime</T>,
+};
+
+const DESC_BY_KEY: Readonly<Record<string, ReactNode>> = {
+  file: <T>Browse repository files, inspect code, and edit workspace documents.</T>,
+  diff: <T>Review uncommitted changes, branch diffs, and line-by-line patches.</T>,
+  git: (
+    <T>Stage hunks and files, commit, amend, switch branches, cherry-pick, and manage worktrees.</T>
+  ),
+  pr: <T>Inspect project PRs, CI checks, review threads, and diffs.</T>,
+  issue: <T>Browse project issue trackers, view threads, comment, and update status.</T>,
+  terminal: <T>Interactive host shell scoped to the active project.</T>,
+  preview: <T>Live interactive dev-server and web preview inside the workspace.</T>,
+  workflow: (
+    <T>
+      Turn this on to create a workflow file when the host folder is empty, start an authorized run,
+      and answer a waiting question with an optional reason. The plugin stays unloaded until you
+      enable it.
+    </T>
+  ),
+  device: <T>Discover devices on configured hosts and open interactive sessions.</T>,
+};
+
+const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(260px,100%),1fr))] gap-3";
+const PILL =
+  "inline-flex h-6.5 items-center rounded-(--ex-radius-pill) border border-(--ex-border) data-[active]:border-transparent px-2.75 text-(length:--ex-text-caption) font-medium text-(--ex-text-muted) transition-colors";
+const CARD_CLS = [
+  "group/card flex min-w-0 flex-col gap-2.5 rounded-(--ex-radius-card) bg-(--ex-well-bg) px-4 py-3.5",
+  "transition-[background-color,box-shadow,opacity] not-data-[coming-soon]:hover:bg-(--ex-hover-fill-strong)",
+  "data-[coming-soon]:border data-[coming-soon]:border-dashed data-[coming-soon]:border-(--ex-border)",
+  "data-[coming-soon]:bg-transparent data-[coming-soon]:opacity-85 data-[enabled]:bg-(--ex-surface)",
+  "data-[enabled]:shadow-(--ex-card-ring-shadow) data-[enabled]:hover:bg-(--ex-surface)",
+].join(" ");
+
+function resolveMeta(cap: ViewCapabilityToggle) {
+  const key = PATTERNS.find(([p]) => p.test(cap.id.toLowerCase()))?.[1];
+  const spec: ViewCatalogSpec | undefined =
+    VIEW_CATALOG_SPECS[cap.id] ?? (key ? VIEW_CATALOG_SPECS[key] : undefined);
+  return {
+    IconComponent: cap.icon ? ICONS[cap.icon] : spec ? ICONS[spec[3]] : Layout,
+    group:
+      (cap.category && CAT_GROUP[cap.category]) ??
+      (spec ? CAT_GROUP[spec[2]] : undefined) ??
+      "runtime",
+    descNode: DESC_BY_KEY[cap.id] ?? (key ? DESC_BY_KEY[key] : undefined),
+    descMsg: spec?.[1],
+  };
 }
 
-function resolveCatalogGroup(capability: ViewCapabilityToggle): CatalogGroupKey {
-  const category: ViewCapabilityCategory | undefined = capability.category;
-  if (category === "code-files" || category === "reading") return "code-files";
-  if (category === "source-control") return "source-control";
-  if (category === "runtime" || category === "preview" || category === "workflow") return "runtime";
+function PluginCard({
+  cap,
+  comingSoon,
+  animated,
+  transition,
+  onToggle,
+}: {
+  readonly cap: ViewCapabilityToggle;
+  readonly comingSoon?: boolean | undefined;
+  readonly animated?: boolean | undefined;
+  readonly transition?:
+    | { readonly duration: number; readonly ease?: readonly [number, number, number, number] }
+    | undefined;
+  readonly onToggle?: ((checked: boolean) => void) | undefined;
+}) {
+  const tr = useMessages();
+  const { IconComponent, group, descNode, descMsg } = resolveMeta(cap);
+  const body = (
+    <>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span
+          className="inline-flex size-7.5 flex-none items-center justify-center rounded-(--ex-radius-pill) border-0 bg-(--ex-well-bg) text-(--ex-text-muted) group-data-[enabled]/card:text-(--ex-accent)"
+          data-slot="view-store-icon-tile"
+          aria-hidden="true"
+        >
+          <IconComponent size={17} weight="regular" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h3 className="m-0 truncate text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(--ex-text)">
+            {cap.name}
+          </h3>
+          {!comingSoon ? (
+            <div className="inline-flex items-center gap-1.25 text-(length:--ex-text-micro) leading-(--ex-leading-micro) text-(--ex-text-muted)">
+              <span>{GROUP_LABELS[group]}</span>
+              <span aria-hidden="true">·</span>
+              <span
+                className={
+                  cap.enabled ? "font-medium text-(--ex-diff-add-fg)" : "text-(--ex-text-muted)"
+                }
+              >
+                {cap.enabled ? <T>Enabled</T> : <T>Not loaded</T>}
+              </span>
+            </div>
+          ) : null}
+        </div>
+        {comingSoon ? (
+          <Badge size="sm" variant="secondary">
+            <T>In development</T>
+          </Badge>
+        ) : (
+          <Switch
+            size="sm"
+            disabled={!onToggle}
+            checked={cap.enabled}
+            aria-label={cap.name}
+            onCheckedChange={onToggle}
+          />
+        )}
+      </div>
+      <p className="m-0 line-clamp-2 text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text-muted)">
+        {cap.description ??
+          descNode ??
+          (descMsg ? tr(descMsg) : <T>Optional panel that loads on demand in your spaces.</T>)}
+      </p>
+      {!comingSoon ? (
+        <div className="mt-auto flex items-center justify-between gap-2 pt-1">
+          <div className="inline-flex items-center gap-1.5">
+            <Badge size="sm" variant="secondary">
+              {cap.builtIn !== false ? <T>Built-in</T> : <T>On-demand</T>}
+            </Badge>
+            {cap.versionLabel ? (
+              <span data-slot="settings-mono-value">{cap.versionLabel}</span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
 
-  const normalized = capability.id.toLowerCase();
-  if (
-    normalized === "file" ||
-    normalized === "files" ||
-    normalized === "diff" ||
-    normalized.includes("doc")
-  ) {
-    return "code-files";
-  }
-  if (
-    normalized === "git" ||
-    normalized === "pr" ||
-    normalized === "issue" ||
-    normalized.includes("pull")
-  ) {
-    return "source-control";
-  }
-  return "runtime";
-}
-
-function renderGroupLabel(group: CatalogGroupKey): ReactNode {
-  switch (group) {
-    case "code-files":
-      return <T>Code & Files</T>;
-    case "source-control":
-      return <T>Source Control & Collaboration</T>;
-    case "runtime":
-      return <T>Environment & Runtime</T>;
-  }
-}
-
-function renderShortCategoryLabel(group: CatalogGroupKey): ReactNode {
-  switch (group) {
-    case "code-files":
-      return <T>Code & Files</T>;
-    case "source-control":
-      return <T>Source Control</T>;
-    case "runtime":
-      return <T>Runtime</T>;
-  }
-}
-
-function resolveDefaultDescription(capability: ViewCapabilityToggle): ReactNode {
-  if (capability.description) return capability.description;
-  const normalized = capability.id.toLowerCase();
-  if (normalized === "file" || normalized.includes("file")) {
-    return <T>Browse repository files, inspect code, and edit workspace documents.</T>;
-  }
-  if (normalized === "diff" || normalized.includes("diff")) {
-    return <T>Review uncommitted changes, branch diffs, and line-by-line patches.</T>;
-  }
-  if (normalized === "git" || normalized.includes("git")) {
-    return (
-      <T>
-        Stage hunks and files, commit, amend, switch branches, cherry-pick, and manage worktrees.
-      </T>
-    );
-  }
-  if (normalized === "pr" || normalized.includes("pull")) {
-    return <T>Inspect project PRs, CI checks, review threads, and diffs.</T>;
-  }
-  if (normalized === "issue") {
-    return <T>Browse project issue trackers, view threads, comment, and update status.</T>;
-  }
-  if (normalized.includes("term")) {
-    return <T>Interactive host shell scoped to the active project.</T>;
-  }
-  if (normalized.includes("browser") || normalized.includes("preview")) {
-    return <T>Live interactive dev-server and web preview inside the workspace.</T>;
-  }
-  if (normalized.includes("workflow")) {
-    return (
-      <T>
-        Turn this on to create a workflow file when the host folder is empty, start an authorized
-        run, and answer a waiting question with an optional reason. The plugin stays unloaded until
-        you enable it.
-      </T>
-    );
-  }
-  if (normalized.includes("device")) {
-    return <T>Discover devices on configured hosts and open interactive sessions.</T>;
-  }
-  return <T>Optional panel that loads on demand in your spaces.</T>;
-}
-
-function isComingSoonCapability(capability: ViewCapabilityToggle): boolean {
-  return capability.comingSoon === true || PLANNED_PLUGIN_IDS.has(capability.id.toLowerCase());
+  return (
+    <motion.article
+      layout={animated ?? false}
+      initial={animated && !comingSoon ? { opacity: 0, scale: 0.985 } : false}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={animated && !comingSoon ? { opacity: 0, scale: 0.985 } : { opacity: 1 }}
+      {...(transition && !comingSoon ? { transition } : {})}
+      className={CARD_CLS}
+      data-slot="view-store-card"
+      data-coming-soon={comingSoon ? "" : undefined}
+      data-enabled={!comingSoon && cap.enabled ? "" : undefined}
+      data-plugin-id={cap.id}
+    >
+      {body}
+    </motion.article>
+  );
 }
 
 export function ViewPluginCatalog({
   capabilities,
   onToggleViewCapability,
-}: ViewPluginCatalogProps) {
+}: {
+  readonly capabilities: ReadonlyArray<ViewCapabilityToggle>;
+  readonly onToggleViewCapability?: ((capabilityId: string, enabled: boolean) => void) | undefined;
+}) {
   const gt = useGT();
-  const prefersReducedMotion = useReducedMotion();
-  const [statusFilter, setStatusFilter] = useState<CatalogStatusFilter>("all");
-  const [categoryFilter, setCategoryFilter] = useState<CatalogCategoryFilter>("all");
-  // Keep cards in place after a user toggles them under a filtered tab so they never yank away mid-click.
-  const [pinnedIds, setPinnedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const rm = useReducedMotion();
+  const [status, setStatus] = useState<"all" | "enabled" | "available">("all");
+  const [category, setCategory] = useState<"all" | GroupKey>("all");
+  const [pinned, setPinned] = useState<ReadonlySet<string>>(() => new Set());
 
-  // Core non-disableable views are part of the shell and never appear as optional plugins.
-  const catalogItems = capabilities.filter((item) => item.disableable !== false);
-  const optionalPlugins = catalogItems.filter((item) => !isComingSoonCapability(item));
-  const comingSoonPlugins = catalogItems.filter(isComingSoonCapability);
+  const items = capabilities.filter((i) => i.disableable !== false);
+  const optional = items.filter((i) => i.comingSoon !== true);
+  const comingSoon = items.filter((i) => i.comingSoon === true);
+  const enabledCount = optional.filter((i) => i.enabled).length;
+  const filtered = optional.filter(
+    (i) =>
+      (category === "all" || resolveMeta(i).group === category) &&
+      (pinned.has(i.id) ||
+        (status === "enabled" ? i.enabled : status === "available" ? !i.enabled : true)),
+  );
 
-  const enabledCount = optionalPlugins.filter((item) => item.enabled).length;
-  const availableCount = optionalPlugins.length - enabledCount;
-
-  const filteredPlugins = optionalPlugins.filter((item) => {
-    const group = resolveCatalogGroup(item);
-    if (categoryFilter !== "all" && group !== categoryFilter) return false;
-    if (pinnedIds.has(item.id)) return true;
-    if (statusFilter === "enabled") return item.enabled;
-    if (statusFilter === "available") return !item.enabled;
-    return true;
-  });
-
-  const handleStatusFilterChange = (next: CatalogStatusFilter) => {
-    setStatusFilter(next);
-    setPinnedIds(new Set());
-  };
-
-  const handleCategoryFilterChange = (next: CatalogCategoryFilter) => {
-    setCategoryFilter(next);
-    setPinnedIds(new Set());
-  };
-
-  const handleToggle = (capabilityId: string, enabled: boolean) => {
-    if (statusFilter !== "all") {
-      setPinnedIds((current) => {
-        const next = new Set(current);
-        next.add(capabilityId);
-        return next;
-      });
-    }
-    onToggleViewCapability?.(capabilityId, enabled);
-  };
-
-  const filterItems: ReadonlyArray<SegmentedControlItem<CatalogStatusFilter>> = [
-    { id: "all", label: <T>All</T>, count: optionalPlugins.length },
+  const statusItems: ReadonlyArray<SegmentedControlItem<"all" | "enabled" | "available">> = [
+    { id: "all", label: <T>All</T>, count: optional.length },
     { id: "enabled", label: <T>Enabled</T>, count: enabledCount },
-    { id: "available", label: <T>Available</T>, count: availableCount },
+    { id: "available", label: <T>Available</T>, count: optional.length - enabledCount },
   ];
-
-  const categoryTabs: ReadonlyArray<{
-    readonly id: CatalogCategoryFilter;
-    readonly label: ReactNode;
-  }> = [
-    { id: "all", label: <T>All categories</T> },
-    { id: "code-files", label: renderGroupLabel("code-files") },
-    { id: "source-control", label: renderGroupLabel("source-control") },
-    { id: "runtime", label: renderGroupLabel("runtime") },
+  const categoryTabs: ReadonlyArray<readonly ["all" | GroupKey, ReactNode]> = [
+    ["all", <T key="all">All categories</T>],
+    ["code-files", <T key="code-files">Code &amp; Files</T>],
+    ["source-control", <T key="source-control">Source Control &amp; Collaboration</T>],
+    ["runtime", <T key="runtime">Environment &amp; Runtime</T>],
   ];
-
-  const cardTransition = prefersReducedMotion
-    ? { duration: 0 }
-    : { duration: 0.18, ease: EXODUS_EASE_CRISP };
+  const transition = rm ? { duration: 0 } : { duration: 0.18, ease: EXODUS_EASE_CRISP };
 
   return (
     <>
@@ -254,60 +260,64 @@ export function ViewPluginCatalog({
         title={<T>Workspace plugins</T>}
         description={<T>Disabling a view unloads its UI without changing Bot permissions.</T>}
         action={
-          optionalPlugins.length > 0 ? (
+          optional.length > 0 ? (
             <SegmentedControl
               ariaLabel={gt("Filter view plugins")}
-              items={filterItems}
-              value={statusFilter}
-              onValueChange={handleStatusFilterChange}
+              items={statusItems}
+              value={status}
+              onValueChange={(n) => {
+                setStatus(n);
+                setPinned(new Set());
+              }}
             />
           ) : undefined
         }
       >
-        {optionalPlugins.length > 0 ? (
+        {optional.length > 0 ? (
           <div
+            className="mb-3 flex flex-wrap items-center gap-1.5"
             role="tablist"
             aria-label={gt("Plugin categories")}
-            data-slot="view-store-category-bar"
           >
-            {categoryTabs.map((tab) => {
-              const active = categoryFilter === tab.id;
+            {categoryTabs.map(([id, label]) => {
+              const active = category === id;
               return (
                 <button
-                  key={tab.id}
+                  key={id}
                   type="button"
                   role="tab"
+                  className={PILL}
                   aria-selected={active}
                   data-slot="view-store-category-pill"
                   data-active={active ? "" : undefined}
-                  onClick={() => handleCategoryFilterChange(tab.id)}
+                  onClick={() => {
+                    setCategory(id);
+                    setPinned(new Set());
+                  }}
                 >
-                  {tab.label}
+                  {label}
                 </button>
               );
             })}
           </div>
         ) : null}
 
-        {optionalPlugins.length === 0 ? (
-          <InsetGroup>
-            <FormRow
-              label={<T>No configurable views</T>}
-              description={<T>Optional workspace plugins appear here.</T>}
-            />
-          </InsetGroup>
-        ) : filteredPlugins.length === 0 ? (
+        {optional.length === 0 || filtered.length === 0 ? (
           <InsetGroup>
             <FormRow
               label={
-                statusFilter === "available" ? (
+                optional.length === 0 ? (
+                  <T>No configurable views</T>
+                ) : status === "available" ? (
                   <T>All views are enabled</T>
                 ) : (
                   <T>No views enabled</T>
                 )
               }
               description={
-                statusFilter === "available" ? (
+                optional.length === 0 ? (
+                  <T>Optional workspace plugins appear here.</T>
+                ) : status === "available" ? (
                   <T>Switch back to All to manage enabled views.</T>
                 ) : (
                   <T>Turn on a plugin in Available to load it in your spaces.</T>
@@ -316,109 +326,40 @@ export function ViewPluginCatalog({
             />
           </InsetGroup>
         ) : (
-          <div data-slot="view-store-grid">
+          <div className={GRID} data-slot="view-store-grid">
             <AnimatePresence initial={false} mode="popLayout">
-              {filteredPlugins.map((capability) => {
-                const IconComponent = resolveCapabilityIcon(capability);
-                const group = resolveCatalogGroup(capability);
-                const isBuiltIn = capability.builtIn !== false;
-
-                return (
-                  <motion.article
-                    key={capability.id}
-                    layout={!prefersReducedMotion}
-                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.985 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.985 }}
-                    transition={cardTransition}
-                    data-slot="view-store-card"
-                    data-plugin-id={capability.id}
-                    data-enabled={capability.enabled ? "" : undefined}
-                  >
-                    <div data-slot="view-store-card-header">
-                      <span data-slot="view-store-icon-tile" aria-hidden="true">
-                        <IconComponent size={17} weight="regular" />
-                      </span>
-                      <div data-slot="view-store-card-heading">
-                        <h3 data-slot="view-store-card-title">{capability.name}</h3>
-                        <div data-slot="view-store-card-meta">
-                          <span data-slot="view-store-category">
-                            {renderShortCategoryLabel(group)}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span
-                            data-slot="view-store-status"
-                            data-state={capability.enabled ? "enabled" : "unloaded"}
-                          >
-                            {capability.enabled ? <T>Enabled</T> : <T>Not loaded</T>}
-                          </span>
-                        </div>
-                      </div>
-                      <Switch
-                        size="sm"
-                        disabled={!onToggleViewCapability}
-                        checked={capability.enabled}
-                        aria-label={capability.name}
-                        onCheckedChange={(checked) => handleToggle(capability.id, checked)}
-                      />
-                    </div>
-
-                    <p data-slot="view-store-card-description">
-                      {resolveDefaultDescription(capability)}
-                    </p>
-
-                    <div data-slot="view-store-card-footer">
-                      <div data-slot="view-store-card-badges">
-                        <Badge size="sm" variant="secondary">
-                          {isBuiltIn ? <T>Built-in</T> : <T>On-demand</T>}
-                        </Badge>
-                        {capability.versionLabel ? (
-                          <span data-slot="settings-mono-value">{capability.versionLabel}</span>
-                        ) : null}
-                      </div>
-                    </div>
-                  </motion.article>
-                );
-              })}
+              {filtered.map((cap) => (
+                <PluginCard
+                  key={cap.id}
+                  cap={cap}
+                  animated={!rm}
+                  transition={transition}
+                  onToggle={
+                    onToggleViewCapability
+                      ? (checked) => {
+                          if (status !== "all") setPinned((c) => new Set(c).add(cap.id));
+                          onToggleViewCapability(cap.id, checked);
+                        }
+                      : undefined
+                  }
+                />
+              ))}
             </AnimatePresence>
           </div>
         )}
       </FormSection>
 
-      {comingSoonPlugins.length > 0 ? (
+      {comingSoon.length > 0 ? (
         <FormSection
           title={<T>Coming soon</T>}
           description={
             <T>Planned workspace capabilities currently in development; toggles are disabled.</T>
           }
         >
-          <div data-slot="view-store-coming-soon-grid">
-            {comingSoonPlugins.map((capability) => {
-              const IconComponent = resolveCapabilityIcon(capability);
-              return (
-                <article
-                  key={capability.id}
-                  data-slot="view-store-card"
-                  data-coming-soon=""
-                  data-plugin-id={capability.id}
-                >
-                  <div data-slot="view-store-card-header">
-                    <span data-slot="view-store-icon-tile" aria-hidden="true">
-                      <IconComponent size={17} weight="regular" />
-                    </span>
-                    <div data-slot="view-store-card-heading">
-                      <h3 data-slot="view-store-card-title">{capability.name}</h3>
-                    </div>
-                    <Badge size="sm" variant="secondary">
-                      <T>In development</T>
-                    </Badge>
-                  </div>
-                  <p data-slot="view-store-card-description">
-                    {resolveDefaultDescription(capability)}
-                  </p>
-                </article>
-              );
-            })}
+          <div className={GRID}>
+            {comingSoon.map((cap) => (
+              <PluginCard key={cap.id} cap={cap} comingSoon />
+            ))}
           </div>
         </FormSection>
       ) : null}

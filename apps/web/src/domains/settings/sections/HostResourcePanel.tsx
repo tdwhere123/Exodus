@@ -1,12 +1,12 @@
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-import { serverEnvironment } from "~/state/server";
-import { useExodusPhysicalResource } from "~/state/exodus";
-import { useEnvironmentQuery } from "~/state/query";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useExodusPhysicalResource } from "~/environments/exodus";
+import { serverEnvironment } from "~/environments/server";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { formatBytes } from "~/ui/formatBytes";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
@@ -21,7 +21,6 @@ import {
   AlertDialogTitle,
 } from "~/ui/overlays/alert-dialog";
 import { Button } from "~/ui/primitives/button";
-import { UNKNOWN_METRIC } from "../settingsTypes";
 import {
   HOST_RESOURCE_HISTORY_BUCKET_MS,
   HOST_RESOURCE_HISTORY_WINDOW_MS,
@@ -32,29 +31,54 @@ import {
   type HostResourcePanelModel,
   type HostResourceSeriesInput,
 } from "../connected/diagnosticsProjection";
+import { UNKNOWN_METRIC } from "../settingsTypes";
 import { MeasuredSparkline } from "./MeasuredSparkline";
 
 const HISTORY_INPUT = {
   windowMs: HOST_RESOURCE_HISTORY_WINDOW_MS,
   bucketMs: HOST_RESOURCE_HISTORY_BUCKET_MS,
 } as const;
+const METRICS_CLS =
+  "inline-flex items-center gap-2.5 font-mono text-(length:--ex-text-caption) text-(--ex-text) tabular-nums";
+const ALERT_LABELS: Record<HostAlertRow["kind"], ReactNode> = {
+  oom: <T>Out of memory</T>,
+  pressure: <T>Memory pressure</T>,
+  workspace_conflict: <T>Workspace conflict</T>,
+  other: <T>Notice</T>,
+};
+const metric = (v: number | null, fmt: (n: number) => string) =>
+  v === null ? UNKNOWN_METRIC : fmt(v);
+const pct = (v: number) => `${v.toFixed(1)}%`;
 
-function alertLabel(kind: HostAlertRow["kind"]) {
-  switch (kind) {
-    case "oom":
-      return <T>Out of memory</T>;
-    case "pressure":
-      return <T>Memory pressure</T>;
-    case "workspace_conflict":
-      return <T>Workspace conflict</T>;
-    case "other":
-      return <T>Notice</T>;
-  }
-}
+const StateSection = (p: {
+  title: ReactNode;
+  description?: ReactNode;
+  banner?: ReactNode;
+  ready: boolean;
+  emptyLabel: ReactNode;
+  emptyDesc?: ReactNode;
+  rows: ReactNode;
+}) => (
+  <FormSection title={p.title} description={p.description}>
+    {p.banner}
+    <InsetGroup>
+      {p.ready ? p.rows : <FormRow label={p.emptyLabel} description={p.emptyDesc} />}
+    </InsetGroup>
+  </FormSection>
+);
 
-function metricText(value: number | null, format: (value: number) => string): string {
-  return value === null ? UNKNOWN_METRIC : format(value);
-}
+const ChartBlock = (p: {
+  title: ReactNode;
+  values: ReadonlyArray<number | null>;
+  ariaLabel: string;
+}) => (
+  <div className="flex min-w-0 flex-col gap-1.5">
+    <span className="text-(length:--ex-text-micro) leading-(--ex-leading-micro) text-(--ex-text-muted)">
+      {p.title}
+    </span>
+    <MeasuredSparkline values={p.values} label={p.ariaLabel} />
+  </div>
+);
 
 export function HostResourcePanelView({
   model,
@@ -69,60 +93,55 @@ export function HostResourcePanelView({
 }) {
   const gt = useGT();
   const [pending, setPending] = useState<HostProcessSampleInput | null>(null);
+  const localRoots = model.botShareState === "local-roots";
 
   return (
     <div data-slot="host-resource-live">
-      <FormSection title={<T>Operational alerts</T>}>
-        {model.alertState === "unknown" ? (
-          <InsetGroup>
-            <FormRow label={<T>Operational alerts are unknown</T>} />
-          </InsetGroup>
-        ) : model.alertState === "empty" ? (
-          <InsetGroup>
-            <FormRow label={<T>No operational alerts</T>} />
-          </InsetGroup>
-        ) : (
-          <InsetGroup>
-            {model.alerts.map((alert) => (
-              <FormRow
-                key={alert.id}
-                label={alertLabel(alert.kind)}
-                description={alert.summary}
-                control={<span data-slot="settings-mono-value">{alert.occurredAtLabel}</span>}
-              />
-            ))}
-          </InsetGroup>
-        )}
-      </FormSection>
+      <StateSection
+        title={<T>Operational alerts</T>}
+        ready={model.alertState === "ready"}
+        emptyLabel={
+          model.alertState === "unknown" ? (
+            <T>Operational alerts are unknown</T>
+          ) : (
+            <T>No operational alerts</T>
+          )
+        }
+        rows={model.alerts.map((a) => (
+          <FormRow
+            key={a.id}
+            label={ALERT_LABELS[a.kind] ?? ALERT_LABELS.other}
+            description={a.summary}
+            control={<span data-slot="settings-mono-value">{a.occurredAtLabel}</span>}
+          />
+        ))}
+      />
 
-      <FormSection title={<T>Admission queue</T>}>
-        {model.queueState === "unknown" ? (
-          <InsetGroup>
-            <FormRow label={<T>Admission queue is unknown</T>} />
-          </InsetGroup>
-        ) : model.queueState === "empty" ? (
-          <InsetGroup>
-            <FormRow label={<T>No operations are waiting</T>} />
-          </InsetGroup>
-        ) : (
-          <InsetGroup>
-            {model.queue.map((operation) => (
-              <FormRow
-                key={operation.id}
-                label={operation.botLabel ?? UNKNOWN_METRIC}
-                description={[operation.phase, operation.waitReason].filter(Boolean).join(" · ")}
-                control={
-                  <span data-slot="settings-mono-value">
-                    {operation.queuePosition === null
-                      ? UNKNOWN_METRIC
-                      : gt("Queue {position}", { position: String(operation.queuePosition) })}
-                  </span>
-                }
-              />
-            ))}
-          </InsetGroup>
-        )}
-      </FormSection>
+      <StateSection
+        title={<T>Admission queue</T>}
+        ready={model.queueState === "ready"}
+        emptyLabel={
+          model.queueState === "unknown" ? (
+            <T>Admission queue is unknown</T>
+          ) : (
+            <T>No operations are waiting</T>
+          )
+        }
+        rows={model.queue.map((op) => (
+          <FormRow
+            key={op.id}
+            label={op.botLabel ?? UNKNOWN_METRIC}
+            description={[op.phase, op.waitReason].filter(Boolean).join(" · ")}
+            control={
+              <span data-slot="settings-mono-value">
+                {op.queuePosition === null
+                  ? UNKNOWN_METRIC
+                  : gt("Queue {position}", { position: String(op.queuePosition) })}
+              </span>
+            }
+          />
+        ))}
+      />
 
       <FormSection
         title={<T>Process resource history</T>}
@@ -141,138 +160,117 @@ export function HostResourcePanelView({
           ) : undefined
         }
       >
-        {model.historyState === "unknown" ? (
+        {model.historyState !== "ready" ? (
           <InsetGroup>
             <FormRow
-              label={<T>Telemetry history is unknown</T>}
+              label={
+                model.historyState === "unknown" ? (
+                  <T>Telemetry history is unknown</T>
+                ) : (
+                  <T>No telemetry samples yet</T>
+                )
+              }
               description={
-                <T>Absent hardware and a failed sample stay unknown. They are not shown as zero.</T>
+                model.historyState === "unknown" ? (
+                  <T>
+                    Absent hardware and a failed sample stay unknown. They are not shown as zero.
+                  </T>
+                ) : (
+                  <T>The host has not retained a memory or CPU sample in this window.</T>
+                )
               }
             />
           </InsetGroup>
-        ) : model.historyState === "empty" ? (
-          <InsetGroup>
-            <FormRow
-              label={<T>No telemetry samples yet</T>}
-              description={<T>The host has not retained a memory or CPU sample in this window.</T>}
+        ) : (
+          <div className="grid gap-3">
+            <ChartBlock title={<T>CPU</T>} values={model.cpuSeries} ariaLabel={gt("CPU history")} />
+            <ChartBlock
+              title={<T>Peak resident memory (RSS)</T>}
+              values={model.memorySeries}
+              ariaLabel={gt("Peak resident memory history")}
             />
-          </InsetGroup>
-        ) : (
-          <div data-slot="host-resource-charts">
-            <div data-slot="host-resource-chart">
-              <span data-slot="usage-summary-label">
-                <T>CPU</T>
-              </span>
-              <MeasuredSparkline values={model.cpuSeries} label={gt("CPU history")} />
-            </div>
-            <div data-slot="host-resource-chart">
-              <span data-slot="usage-summary-label">
-                <T>Peak resident memory (RSS)</T>
-              </span>
-              <MeasuredSparkline
-                values={model.memorySeries}
-                label={gt("Peak resident memory history")}
-              />
-            </div>
           </div>
         )}
       </FormSection>
 
-      <FormSection title={<T>Processes</T>}>
-        {signalError ? (
-          <div role="alert" data-slot="settings-inline-error-banner">
-            <span data-slot="settings-state-description">{signalError}</span>
-          </div>
-        ) : null}
-        {model.processState === "unknown" ? (
-          <InsetGroup>
-            <FormRow label={<T>Process sample is unknown</T>} />
-          </InsetGroup>
-        ) : model.processState === "empty" ? (
-          <InsetGroup>
-            <FormRow label={<T>No processes in this sample</T>} />
-          </InsetGroup>
-        ) : (
-          <InsetGroup>
-            {model.processes.map((process) => (
-              <FormRow
-                key={process.pid}
-                label={process.command || gt("Process {pid}", { pid: String(process.pid) })}
-                description={gt("PID {pid} · depth {depth}", {
-                  pid: String(process.pid),
-                  depth: String(process.depth),
-                })}
-                control={
-                  <span data-slot="host-process-metrics">
-                    <span>{metricText(process.cpuPercent, (value) => `${value.toFixed(1)}%`)}</span>
-                    <span>{metricText(process.rssBytes, formatBytes)}</span>
-                    {process.signalable && onConfirmSignal ? (
-                      <Button size="xs" variant="ghost-muted" onClick={() => setPending(process)}>
-                        <T>Interrupt</T>
-                      </Button>
-                    ) : null}
-                  </span>
-                }
-              />
-            ))}
-          </InsetGroup>
-        )}
-      </FormSection>
+      <StateSection
+        title={<T>Processes</T>}
+        ready={model.processState === "ready"}
+        emptyLabel={
+          model.processState === "unknown" ? (
+            <T>Process sample is unknown</T>
+          ) : (
+            <T>No processes in this sample</T>
+          )
+        }
+        banner={
+          signalError ? (
+            <div
+              role="alert"
+              className="mb-3.5 flex items-center justify-between gap-3 rounded-(--ex-radius-card) bg-(--ex-diff-del-bg) px-3.5 py-2.5 text-(--ex-error)"
+              data-slot="settings-inline-error-banner"
+            >
+              <span data-slot="settings-state-description">{signalError}</span>
+            </div>
+          ) : undefined
+        }
+        rows={model.processes.map((proc) => (
+          <FormRow
+            key={proc.pid}
+            label={proc.command || gt("Process {pid}", { pid: String(proc.pid) })}
+            description={gt("PID {pid} · depth {depth}", {
+              pid: String(proc.pid),
+              depth: String(proc.depth),
+            })}
+            control={
+              <span className={METRICS_CLS}>
+                <span>{metric(proc.cpuPercent, pct)}</span>
+                <span>{metric(proc.rssBytes, formatBytes)}</span>
+                {proc.signalable && onConfirmSignal ? (
+                  <Button size="xs" variant="ghost-muted" onClick={() => setPending(proc)}>
+                    <T>Interrupt</T>
+                  </Button>
+                ) : null}
+              </span>
+            }
+          />
+        ))}
+      />
 
-      {model.botShareState === "local-roots" ? (
-        <FormSection
-          title={<T>Local Pi root processes</T>}
-          description={
+      <StateSection
+        title={localRoots ? <T>Local Pi root processes</T> : <T>Bot share</T>}
+        description={
+          localRoots ? (
             <T>
               Only the measured root of each local Pi session is shown. Child processes, workers and
               remote sessions are not included.
             </T>
-          }
-        >
-          <InsetGroup>
-            {model.localPiRoots?.map((root) => (
-              <FormRow
-                key={root.pid}
-                label={root.botLabel}
-                description={gt("PID {pid}", { pid: String(root.pid) })}
-                control={
-                  <span data-slot="host-process-metrics">
-                    <span>
-                      {gt("CPU {value}", {
-                        value: metricText(root.cpuPercent, (cpu) => `${cpu.toFixed(1)}%`),
-                      })}
-                    </span>
-                    <span>
-                      {gt("RSS {value}", { value: metricText(root.rssBytes, formatBytes) })}
-                    </span>
-                  </span>
-                }
-              />
-            ))}
-          </InsetGroup>
-        </FormSection>
-      ) : (
-        <FormSection title={<T>Bot share</T>}>
-          <InsetGroup>
-            <FormRow
-              label={<T>Bot CPU and memory share is unknown</T>}
-              description={
-                <T>
-                  Process measurements are not linked to a verified Bot owner. Per-Bot tokens are
-                  shown separately in Usage.
-                </T>
-              }
-            />
-          </InsetGroup>
-        </FormSection>
-      )}
+          ) : undefined
+        }
+        ready={localRoots}
+        emptyLabel={<T>Bot CPU and memory share is unknown</T>}
+        emptyDesc={
+          <T>
+            Process measurements are not linked to a verified Bot owner. Per-Bot tokens are shown
+            separately in Usage.
+          </T>
+        }
+        rows={model.localPiRoots?.map((root) => (
+          <FormRow
+            key={root.pid}
+            label={root.botLabel}
+            description={gt("PID {pid}", { pid: String(root.pid) })}
+            control={
+              <span className={METRICS_CLS}>
+                <span>{gt("CPU {value}", { value: metric(root.cpuPercent, pct) })}</span>
+                <span>{gt("RSS {value}", { value: metric(root.rssBytes, formatBytes) })}</span>
+              </span>
+            }
+          />
+        ))}
+      />
 
-      <AlertDialog
-        open={pending !== null}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setPending(null);
-        }}
-      >
+      <AlertDialog open={pending !== null} onOpenChange={(next) => !next && setPending(null)}>
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -286,7 +284,7 @@ export function HostResourcePanelView({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button type="button" variant="outline" />}>
-              <T>Cancel</T>
+              {gt("Cancel")}
             </AlertDialogClose>
             <Button
               type="button"
@@ -307,127 +305,112 @@ export function HostResourcePanelView({
   );
 }
 
-function historyInput(
-  history: {
+const historyInput = (
+  h: {
     readonly retainedSampleCount: number;
-    readonly buckets: ReadonlyArray<{
-      readonly startedAt: HostResourceSeriesInput["buckets"][number]["startedAt"];
-      readonly sampleCount?: number;
-      readonly avgCpuPercent: number;
-      readonly maxRssBytes: number;
-    }>;
-    readonly health?: { readonly native: { readonly status: string } } | undefined;
+    readonly buckets: HostResourceSeriesInput["buckets"];
+    readonly health?: { readonly native: { readonly status: string } };
   } | null,
-): HostResourceSeriesInput | null {
-  if (!history) return null;
-  return {
-    retainedSampleCount: history.retainedSampleCount,
-    nativeStatus: history.health?.native.status ?? null,
-    buckets: history.buckets,
-  };
-}
+): HostResourceSeriesInput | null =>
+  h
+    ? {
+        retainedSampleCount: h.retainedSampleCount,
+        nativeStatus: h.health?.native.status ?? null,
+        buckets: h.buckets,
+      }
+    : null;
 
 function HostResourceLive({
   environmentId,
   botNames,
   runBotIds,
 }: {
-  readonly environmentId: EnvironmentId;
-  readonly botNames: ReadonlyMap<string, string>;
-  readonly runBotIds: ReadonlyMap<string, string>;
+  environmentId: EnvironmentId;
+  botNames: ReadonlyMap<string, string>;
+  runBotIds: ReadonlyMap<string, string>;
 }) {
   const gt = useGT();
-  const historyQuery = useEnvironmentQuery(
+  const histQ = useEnvironmentQuery(
     serverEnvironment.resourceTelemetryHistory({ environmentId, input: HISTORY_INPUT }),
   );
-  const processHistoryQuery = useEnvironmentQuery(
+  const procHistQ = useEnvironmentQuery(
     serverEnvironment.processResourceHistory({ environmentId, input: HISTORY_INPUT }),
   );
-  const processQuery = useEnvironmentQuery(
+  const procQ = useEnvironmentQuery(
     serverEnvironment.processDiagnostics({ environmentId, input: {} }),
   );
   const physical = useExodusPhysicalResource(environmentId);
-  const retryTelemetry = useAtomCommand(serverEnvironment.retryResourceTelemetry, {
-    reportFailure: false,
-  });
-  const signalProcess = useAtomCommand(serverEnvironment.signalProcess, { reportFailure: false });
+  const retry = useAtomCommand(serverEnvironment.retryResourceTelemetry, { reportFailure: false });
+  const signal = useAtomCommand(serverEnvironment.signalProcess, { reportFailure: false });
   const [signalError, setSignalError] = useState<string | null>(null);
 
-  const diagnostics = processQuery.data;
-  const diagnosticsFailed =
-    processQuery.error !== null || Option.isSome(diagnostics?.error ?? Option.none());
-  const processSamples =
-    diagnostics && !diagnosticsFailed
-      ? diagnostics.processes.map((process) => ({
-          pid: process.pid,
-          startTimeMs: process.startTimeMs,
-          command: process.command,
-          cpuPercent: process.cpuPercent,
-          rssBytes: process.rssBytes,
-          depth: process.depth,
-          signalable: process.pid !== diagnostics.serverPid,
-        }))
-      : null;
-
-  const admission = physical.admission;
-  const snapshot = admission.state;
+  const diag = procQ.data;
+  const diagFailed = procQ.error !== null || Option.isSome(diag?.error ?? Option.none());
+  const snap = physical.admission.state;
   const model = mapHostResourcePanel({
-    telemetryHistory: historyInput(historyQuery.data),
-    telemetryHistoryFailed: historyQuery.error !== null,
-    processHistory: historyInput(processHistoryQuery.data),
+    telemetryHistory: historyInput(histQ.data),
+    telemetryHistoryFailed: histQ.error !== null,
+    processHistory: historyInput(procHistQ.data),
     processHistoryFailed:
-      processHistoryQuery.error !== null ||
-      Option.isSome(processHistoryQuery.data?.error ?? Option.none()),
-    processSamples,
-    localPiRoots: processQuery.error === null ? diagnostics?.localPiRoots : undefined,
-    processSamplesFailed: diagnosticsFailed || (processQuery.isPending && diagnostics === null),
-    admissionStatus: admission.status,
+      procHistQ.error !== null || Option.isSome(procHistQ.data?.error ?? Option.none()),
+    processSamples:
+      diag && !diagFailed
+        ? diag.processes.map(({ pid, startTimeMs, command, cpuPercent, rssBytes, depth }) => ({
+            pid,
+            startTimeMs,
+            command,
+            cpuPercent,
+            rssBytes,
+            depth,
+            signalable: pid !== diag.serverPid,
+          }))
+        : null,
+    localPiRoots: procQ.error === null ? diag?.localPiRoots : undefined,
+    processSamplesFailed: diagFailed || (procQ.isPending && diag === null),
+    admissionStatus: physical.admission.status,
     operations:
-      snapshot?.operations.map((operation) => ({
-        operationId: operation.operationId,
-        phase: operation.phase,
-        waitReason: operation.waitReason,
-        queuePosition: operation.queuePosition,
-        runId: operation.executionRef?.runId ?? null,
+      snap?.operations.map((op) => ({
+        operationId: op.operationId,
+        phase: op.phase,
+        waitReason: op.waitReason,
+        queuePosition: op.queuePosition,
+        runId: op.executionRef?.runId ?? null,
       })) ?? [],
     notices:
-      snapshot?.notices.map((notice) => ({
-        noticeId: notice.noticeId,
-        kind: notice.kind,
-        summary: notice.summary,
-        occurredAt: notice.occurredAt,
+      snap?.notices.map(({ noticeId, kind, summary, occurredAt }) => ({
+        noticeId,
+        kind,
+        summary,
+        occurredAt,
       })) ?? null,
     botNames,
     runBotIds,
   });
 
   const refresh = () => {
-    historyQuery.refresh();
-    processHistoryQuery.refresh();
-    processQuery.refresh();
+    histQ.refresh();
+    procHistQ.refresh();
+    procQ.refresh();
   };
 
   return (
     <HostResourcePanelView
       model={model}
       signalError={signalError}
-      onRetry={() => {
-        void retryTelemetry({ environmentId, input: {} }).then(() => refresh());
-      }}
-      onConfirmSignal={(process) => {
-        if (process.startTimeMs === null) return;
+      onRetry={() => void retry({ environmentId, input: {} }).then(refresh)}
+      onConfirmSignal={(proc) => {
+        if (proc.startTimeMs === null) return;
         setSignalError(null);
-        void signalProcess({
+        void signal({
           environmentId,
-          input: { pid: process.pid, startTimeMs: process.startTimeMs, signal: "SIGINT" },
-        }).then((result) => {
-          if (result._tag !== "Success" || result.value.signaled !== true) {
-            const message =
-              result._tag === "Success" && Option.isSome(result.value.message)
-                ? result.value.message.value
-                : gt("Could not signal the process.");
-            setSignalError(message);
-            return;
+          input: { pid: proc.pid, startTimeMs: proc.startTimeMs, signal: "SIGINT" },
+        }).then((res) => {
+          if (res._tag !== "Success" || res.value.signaled !== true) {
+            return setSignalError(
+              res._tag === "Success" && Option.isSome(res.value.message)
+                ? res.value.message.value
+                : gt("Could not signal the process."),
+            );
           }
           refresh();
         });
@@ -436,18 +419,12 @@ function HostResourceLive({
   );
 }
 
-export function HostResourcePanel({
-  environmentId,
-  botNames,
-  runBotIds,
-}: {
-  readonly environmentId: EnvironmentId | null;
-  readonly botNames: ReadonlyMap<string, string>;
-  readonly runBotIds: ReadonlyMap<string, string>;
+export function HostResourcePanel(p: {
+  environmentId: EnvironmentId | null;
+  botNames: ReadonlyMap<string, string>;
+  runBotIds: ReadonlyMap<string, string>;
 }) {
   const [open, setOpen] = useState(false);
-  const live = shouldMountHostResourceLive(open, environmentId);
-
   return (
     <FormSection
       title={<T>Host resources</T>}
@@ -459,25 +436,25 @@ export function HostResourcePanel({
           size="xs"
           variant="secondary"
           aria-pressed={open}
-          onClick={() => setOpen((current) => !current)}
+          onClick={() => setOpen((c) => !c)}
         >
           {open ? <T>Close host resources</T> : <T>Open host resources</T>}
         </Button>
       }
     >
-      {open && environmentId === null ? (
+      {open && p.environmentId === null ? (
         <InsetGroup>
           <FormRow
             label={<T>Host resources are unavailable until this workspace is connected.</T>}
           />
         </InsetGroup>
       ) : null}
-      {live && environmentId !== null ? (
+      {shouldMountHostResourceLive(open, p.environmentId) && p.environmentId !== null ? (
         <HostResourceLive
-          key={environmentId}
-          environmentId={environmentId}
-          botNames={botNames}
-          runBotIds={runBotIds}
+          key={p.environmentId}
+          environmentId={p.environmentId}
+          botNames={p.botNames}
+          runBotIds={p.runBotIds}
         />
       ) : null}
     </FormSection>

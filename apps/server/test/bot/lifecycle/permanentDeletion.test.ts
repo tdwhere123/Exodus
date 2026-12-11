@@ -269,7 +269,7 @@ const seedView = Effect.fn("PermanentDeletionTest.seedView")(function* (
   yield* sql`
     INSERT INTO exodus_ui_views (
       view_id, author_kind, author_bot_id, origin_binding_id, conversation_id, room_id,
-      source_version, components_json, status, created_at, updated_at
+      source_version, nodes_json, status, created_at, updated_at
     ) VALUES (
       ${name}, 'bot', ${caller.botId}, ${caller.bindingId}, ${caller.conversationId}, ${roomId},
       1, '[]', 'active', ${timestamp}, ${timestamp}
@@ -278,7 +278,7 @@ const seedView = Effect.fn("PermanentDeletionTest.seedView")(function* (
   yield* sql`
     INSERT INTO exodus_ui_action_receipts (
       action_id, view_id, source_version, payload_digest, action_kind, payload_json, result_json, created_at
-    ) VALUES (${`action-${name}`}, ${name}, 1, 'digest', 'choice_submit', '{}', '{}', ${timestamp})
+    ) VALUES (${`action-${name}`}, ${name}, 1, 'digest', 'submit', '{}', '{}', ${timestamp})
   `;
 });
 

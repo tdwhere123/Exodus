@@ -23,7 +23,7 @@ vi.mock("~/ui/overlays/dialog", () => ({
   DialogClose: ({ render }: { render: ReactNode }) => <>{render}</>,
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   exodusStreams: {
     personaCurrent: { _tag: "personaCurrent" },
     personaHistory: { _tag: "personaHistory" },
@@ -35,15 +35,15 @@ vi.mock("~/state/exodus", () => ({
   useExodusDispatchCommand: () => vi.fn(),
 }));
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   useEnvironmentProviders: () => new Map(),
 }));
 
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useProjects: () => [],
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => (arg: unknown) => {
     atomCommandCalls.push(arg);
     return Promise.resolve({ _tag: "Success", value: {} });

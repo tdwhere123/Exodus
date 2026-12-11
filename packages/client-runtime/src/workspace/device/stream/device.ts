@@ -21,10 +21,9 @@ export function createDeviceEnvironmentAtoms<R, E>(
     mode: "serial" as const,
     key: ({ environmentId }: { environmentId: string }) => environmentId,
   };
-  // Starting an Expo Simulator can take minutes; it must not hold up powering off
+  // Starting a simulator/emulator can take minutes; it must not hold up powering off
   // another device or turning device support off, so each device opens in its
-  // own lane. Every Expo start opens the same catalog device, so the thread is
-  // part of the lane too.
+  // own lane per thread.
   const openConcurrency = {
     mode: "serial" as const,
     key: ({
@@ -61,14 +60,6 @@ export function createDeviceEnvironmentAtoms<R, E>(
     testHost: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:test-host",
       tag: WS_METHODS.deviceTestHost,
-    }),
-    easAccount: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:device:eas-account",
-      tag: WS_METHODS.deviceEasAccount,
-    }),
-    simlockIdentity: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:device:simlock-identity",
-      tag: WS_METHODS.deviceSimlockIdentity,
     }),
     list: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:list",

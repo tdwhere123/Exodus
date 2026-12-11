@@ -12,7 +12,7 @@ import {
 import { useContext, useEffect, useState } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 
 const readObservationSourceCatalog = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "observation-source-catalog",

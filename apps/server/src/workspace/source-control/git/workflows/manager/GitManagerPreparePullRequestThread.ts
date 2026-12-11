@@ -24,10 +24,7 @@ export interface GitManagerPreparePullRequestThreadDeps {
   >;
   readonly projectSetupScriptRunner: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"];
   readonly canonicalizeExistingPath: (value: string) => Effect.Effect<string, never>;
-  readonly readWorktreeCreationSettings: Effect.Effect<
-    { worktreesDirectory: string; fastCheckout?: boolean },
-    never
-  >;
+  readonly readWorktreeCreationSettings: Effect.Effect<{ worktreesDirectory: string }, never>;
   readonly projectSettingsFor: (input: {
     readonly cwd: string;
     readonly threadId?: ThreadId | undefined;

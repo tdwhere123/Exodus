@@ -5,11 +5,11 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { WORKFLOW_WORKBENCH_RUN_ID, type ViewProps } from "~/space/viewRegistry";
-import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
-import { useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
-import { serverEnvironment } from "~/state/server";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useEnvironmentScope } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { serverEnvironment } from "~/environments/server";
 import { FlowArrow } from "~/ui/icons";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";

@@ -1,0 +1,321 @@
+name: Installed Windows x64 desktop comparison
+
+on:
+  pull_request:
+    # A push or subsequent synchronization is not permission to start the heavy matrix.
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  package-windows-x64:
+    # Only an owner-applied activation label authorizes this event's exact harness head.
+    if: >-
+      github.repository == 'tdwhere123/Exodus' &&
+      github.event.pull_request.number == 47 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.label.name == 'run:windows-x64-ab' &&
+      github.event.sender.login == github.repository_owner
+    name: Cross-package Windows x64 (${{ matrix.arm }})
+    # The shipping Windows build is Linux → NSIS, then native Windows verification.
+    # Use GitHub-hosted Ubuntu 24.04 instead of requiring the paid/custom release runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: baseline
+            product: 55cd7c2338dc5c1262577af35d12abca95f93ed5
+          - arm: candidate
+            product: 466dc494021376e26d95099ca1165f89a62fb6d5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out exact product for unsigned cross-build
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ matrix.product }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Verify the exact product SHA and Linux x64 runner
+        env:
+          EXPECTED_PRODUCT: ${{ matrix.product }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_PRODUCT"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          printf 'Product revision: %s\n' "$EXPECTED_PRODUCT"
+
+      - name: Setup pinned Vite+, Node and pnpm
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Install Ubuntu packaging prerequisites
+        run: |
+          set -euo pipefail
+          sudo apt-get update -o Acquire::Languages=none
+          sudo apt-get install -y --no-install-recommends clang lld llvm libsecret-1-dev pkg-config
+
+      - name: Install locked product dependencies
+        timeout-minutes: 12
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: vp install --frozen-lockfile
+
+      - name: Install release-pinned cargo-xwin
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-xwin@0.23.1
+
+      - name: Build unsigned x64 NSIS with the Release build command
+        timeout-minutes: 25
+        env:
+          EXODUS_DESKTOP_SIGNED: "false"
+          EXODUS_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          RUSTUP_TOOLCHAIN: "1.100.1"
+          CARGO_INCREMENTAL: "0"
+          EXPECTED_PRODUCT: ${{ matrix.product }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
+          cargo xwin build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+          vp run build:desktop:bundle
+          # Native Windows x64 witness only: no signing identities, WSL archive, release or upload credentials.
+          # The stock Win payload validation and 80-file cap remain in the packaging entry point.
+          export TMPDIR="$RUNNER_TEMP/exodus-win-build-stage"
+          mkdir -p "$TMPDIR"
+          vp run dist:desktop:artifact --platform win --target nsis --arch x64 --skip-build --keep-stage --output-dir "$RUNNER_TEMP/exodus-win-output"
+          shopt -s nullglob
+          candidates=("$RUNNER_TEMP/exodus-win-output"/Exodus-*-x64.exe)
+          test "${#candidates[@]}" -eq 1
+          installer="${candidates[0]}"
+          test -f "$installer" && test ! -L "$installer"
+          name="$(basename "$installer")"
+          [[ "$name" =~ ^Exodus-[0-9]+\.[0-9]+\.[0-9]+[-+0-9A-Za-z.]*-x64\.exe$ ]]
+          python3 - "$installer" "$RUNNER_TEMP/exodus-verified-transfer" "$EXPECTED_PRODUCT" <<'PY'
+          from hashlib import file_digest
+          from pathlib import Path
+          import json, re, shutil, sys
+          src, output = map(Path, sys.argv[1:3])
+          product = sys.argv[3]
+          assert re.fullmatch(r'[0-9a-f]{40}', product)
+          output.mkdir()
+          dst = output / src.name
+          shutil.copyfile(src, dst)
+          with dst.open('rb') as handle:
+              sha = file_digest(handle, 'sha256').hexdigest()
+          (output / 'nsis-witness.json').write_text(json.dumps({
+              'file': dst.name, 'sha256': sha, 'product': product, 'size': dst.stat().st_size,
+          }) + '\n')
+          print(f'Unsigned Windows NSIS SHA-256: {sha}')
+          PY
+
+      - name: Report retained loose-file groups without changing the gate
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/exodus-win-build-stage" <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import json, sys
+          stages = list(Path(sys.argv[1]).glob('exodus-desktop-win-stage-*/app/dist/win-unpacked'))
+          if len(stages) != 1:
+              print('No unique completed win-unpacked tree for diagnostics.')
+              sys.exit(0)
+          root = stages[0]
+          groups = Counter()
+          for p in root.rglob('*'):
+              if not p.is_file():
+                  continue
+              parts = p.relative_to(root).parts
+              bucket = '/'.join(parts[:2] if parts[0] == 'resources' else parts[:1])
+              groups[bucket] += 1
+          cache = root / 'resources/server-compile-cache/manifest.json'
+          cache_entries = len(json.loads(cache.read_text())['entries']) if cache.is_file() else 0
+          print(json.dumps({'total': sum(groups.values()), 'groups': dict(sorted(groups.items())),
+                            'preparedCacheManifestEntries': cache_entries}, sort_keys=True))
+          PY
+
+      - name: Transfer only the expected installer and digest within this Actions run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-windows-x64-${{ matrix.arm }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/exodus-verified-transfer/*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  installed-windows:
+    needs: [package-windows-x64]
+    # Only an owner-applied activation label authorizes this event's exact harness head.
+    if: >-
+      !cancelled() && (needs.package-windows-x64.result == 'success' || needs.package-windows-x64.result == 'failure') &&
+      github.repository == 'tdwhere123/Exodus' &&
+      github.event.pull_request.number == 47 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.label.name == 'run:windows-x64-ab' &&
+      github.event.sender.login == github.repository_owner
+    name: Installed Windows x64 (${{ matrix.arm }})
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: baseline
+            product: 55cd7c2338dc5c1262577af35d12abca95f93ed5
+          - arm: candidate
+            product: 466dc494021376e26d95099ca1165f89a62fb6d5
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out reviewed same-repository test harness
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/run-installed-windows-journey.ps1
+            .github/scripts/verify-installed-windows-journey.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Preserve harness outside the product checkout
+        run: |
+          $harness = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'exodus-windows-harness')
+          Copy-Item '.github/scripts/run-installed-windows-journey.ps1', '.github/scripts/verify-installed-windows-journey.mjs' -Destination $harness.FullName
+
+      - name: Check out exact product
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ matrix.product }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Verify product checkout and Windows x64 runner
+        env:
+          EXPECTED_PRODUCT: ${{ matrix.product }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:EXPECTED_PRODUCT) { throw 'Unexpected product SHA.' }
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Unexpected runner.' }
+          if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0 -or (Get-Service -Name seclogon).StartType -eq 'Disabled') {
+            throw 'NOT_VERIFIED stage=windows-interactive-logon-prerequisites fixtureRequests=0'
+          }
+          Write-Output "Product revision: $env:EXPECTED_PRODUCT"
+
+      - name: Setup pinned Vite+ and Node
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Install locked product dependencies
+        timeout-minutes: 12
+        run: vp install --frozen-lockfile
+
+      - name: Download this arm's exact unsigned NSIS witness
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-windows-x64-${{ matrix.arm }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/exodus-native-artifact
+
+      - name: Verify SHA, exact revision and the two-file transfer
+        env:
+          EXPECTED_PRODUCT: ${{ matrix.product }}
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'exodus-native-artifact'
+          $files = @(Get-ChildItem -LiteralPath $directory -Force)
+          if ($files.Count -ne 2 -or @($files | Where-Object { $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }).Count -ne 0) {
+            throw 'Expected only an unsigned NSIS and its digest receipt.'
+          }
+          $receipt = Get-Content -LiteralPath (Join-Path $directory 'nsis-witness.json') -Raw | ConvertFrom-Json
+          if ($receipt.product -cne $env:EXPECTED_PRODUCT -or $receipt.sha256 -cnotmatch '^[a-f0-9]{64}$' -or $receipt.file -cnotmatch '^Exodus-[0-9]+\.[0-9]+\.[0-9]+[-+0-9A-Za-z.]*-x64\.exe$') {
+            throw 'Unexpected installer witness revision, digest or filename.'
+          }
+          $installer = Get-Item -LiteralPath (Join-Path $directory $receipt.file)
+          $digest = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -cne $receipt.sha256 -or $installer.Length -ne $receipt.size) { throw 'Transfer digest or size mismatch.' }
+          if ((Get-AuthenticodeSignature -FilePath $installer.FullName).Status -ne 'NotSigned') { throw 'Unexpected signed or invalid installer signature.' }
+          Write-Output "Cross-packaged native x64 NSIS SHA-256: $digest"
+
+      - name: Install as a disposable standard user and test the native GUI
+        timeout-minutes: 9
+        env:
+          EXPECTED_PRODUCT: ${{ matrix.product }}
+        run: |
+          $fixtureStage = 'windows-inbox-powershell-path'
+          try {
+            $windows = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
+            if ($windows -notmatch '^[a-z]:\\Windows$' -or $windows -ine $env:SystemRoot -or -not [Environment]::Is64BitProcess) {
+              throw 'Unexpected Windows system directory or host architecture.'
+            }
+            $directory = $windows
+            foreach ($component in @('System32', 'WindowsPowerShell', 'v1.0')) {
+              $directory = Join-Path $directory $component
+              $entry = Get-Item -LiteralPath $directory
+              if (-not $entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Expected a real inbox system directory.'
+              }
+            }
+            $systemRoot = Get-Item -LiteralPath $windows
+            $launcher = Join-Path $directory 'powershell.exe'
+            $file = Get-Item -LiteralPath $launcher
+            if (($systemRoot.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+              throw 'Expected the inbox Windows PowerShell executable.'
+            }
+
+            $fixtureStage = 'windows-inbox-powershell-signature'
+            $signature = Get-AuthenticodeSignature -FilePath $launcher
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)O=Microsoft Corporation(?:,|$)') {
+              throw 'Inbox executable signature could not be verified.'
+            }
+
+            $fixtureStage = 'windows-inbox-powershell-architecture'
+            $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($launcher))
+            try {
+              if ($reader.BaseStream.Length -lt 64 -or $reader.ReadUInt16() -ne 0x5a4d) { throw 'Invalid PE executable.' }
+              $reader.BaseStream.Position = 0x3c
+              $header = $reader.ReadInt32()
+              if ($header -lt 64 -or $header -gt ($reader.BaseStream.Length - 6)) { throw 'Invalid PE header.' }
+              $reader.BaseStream.Position = $header
+              if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw 'Expected an x64 PE executable.' }
+            } finally {
+              $reader.Dispose()
+            }
+          } catch {
+            Write-Output "NOT_VERIFIED stage=$fixtureStage fixtureRequests=0"
+            exit 1
+          }
+
+          $testScript = Join-Path $env:RUNNER_TEMP 'exodus-windows-harness\run-installed-windows-journey.ps1'
+          $artifact = Join-Path $env:RUNNER_TEMP 'exodus-native-artifact'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $LASTEXITCODE = $null
+          try {
+            & $launcher -NoLogo -NoProfile -NonInteractive -File $testScript -ProductSha $env:EXPECTED_PRODUCT -ArtifactDirectory $artifact -VerifiedSystemRoot $systemRoot.FullName 2>$null
+            $nativeExit = $LASTEXITCODE
+            if ($null -eq $nativeExit) { throw 'No native exit code.' }
+          } catch {
+            Write-Output 'NOT_VERIFIED stage=windows-inbox-powershell-launch'
+            exit 1
+          }
+          exit $nativeExit

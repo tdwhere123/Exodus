@@ -197,4 +197,50 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpa
       expect(mostRunning).toBe(2);
     }),
   );
+
+  it.live("isolates semaphore permits across independent NonBlockingSpawner layers", () =>
+    Effect.gen(function* () {
+      const hungA: Array<() => void> = [];
+      const twoHungA = yield* Deferred.make<void>();
+      const bAccessed = yield* Deferred.make<void>();
+      using _access = vi.spyOn(NodeFSP, "access").mockImplementation((targetPath) => {
+        const key = String(targetPath);
+        if (key.startsWith("/t3code-iso-a/")) {
+          return new Promise<void>((_resolve, reject) => {
+            hungA.push(() => reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" })));
+            if (hungA.length === 2) Deferred.doneUnsafe(twoHungA, Effect.void);
+          });
+        }
+        if (key.startsWith("/t3code-iso-b/")) {
+          Deferred.doneUnsafe(bAccessed, Effect.void);
+          return Promise.reject(Object.assign(new Error("ENOENT"), { code: "ENOENT" }));
+        }
+        return Promise.resolve();
+      });
+
+      const layerA = NonBlockingSpawner.layer.pipe(Layer.provide(NodeServices.layer));
+      const layerB = NonBlockingSpawner.layer.pipe(Layer.provide(NodeServices.layer));
+
+      const blockedA = yield* Effect.forEach(
+        ["1", "2"],
+        (name) =>
+          ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+            spawner.exitCode(ChildProcess.make("true", [], { cwd: `/t3code-iso-a/${name}` })),
+          ).pipe(Effect.flip),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provide(layerA), Effect.forkChild);
+
+      yield* Deferred.await(twoHungA);
+
+      // Independent layerB must not wait on layerA's saturated semaphore.
+      const errorB = yield* ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+        spawner.exitCode(ChildProcess.make("true", [], { cwd: "/t3code-iso-b/1" })),
+      ).pipe(Effect.provide(layerB), Effect.flip);
+      yield* Deferred.await(bAccessed);
+      expect(errorB.reason._tag).toBe("NotFound");
+
+      for (const fail of hungA) fail();
+      yield* Fiber.join(blockedA);
+    }),
+  );
 });

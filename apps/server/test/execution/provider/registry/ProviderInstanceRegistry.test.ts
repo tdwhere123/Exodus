@@ -70,7 +70,7 @@ const FakeDriver: AnyProviderDriver = {
             }),
           ),
       },
-      orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+      runtimeDriver: {} as ProviderInstance["runtimeDriver"],
       textGeneration: {} as ProviderInstance["textGeneration"],
     } as unknown as ProviderInstance),
 };

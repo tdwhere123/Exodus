@@ -80,7 +80,7 @@ describe("Web architecture boundaries", () => {
       retiredPaths: string[];
     };
     const web = "apps/web/src";
-    const editor = `${web}/domains/interaction/editor`;
+    const composer = `${web}/domains/interaction/composer`;
     using fixture = createFixture({
       "pnpm-workspace.yaml": workspaceConfig,
       "apps/web/package.json": '{"name":"@exodus/web"}',
@@ -94,7 +94,7 @@ describe("Web architecture boundaries", () => {
       ].join("\n"),
       [`${web}/ui/dialog.tsx`]: [
         'export type { SpaceStore } from "~/space/spaceStore";',
-        'export const load = () => import("~/domains/interaction/editor");',
+        'export const load = () => import("~/domains/interaction/composer");',
       ].join("\n"),
       [`${web}/ui/entry.ts`]: 'import "/src/index.css";',
       [`${web}/ui/bad.css`]: '@import "../index.css";\n@import "../gallery/safe.css";',
@@ -102,21 +102,21 @@ describe("Web architecture boundaries", () => {
       [`${web}/gallery/safe.css`]: "/* @import '../index.css'; */\n@import '../ui/tokens.css';",
       [`${web}/ui/tokens.css`]: "",
       [`${web}/components/BadCaller.tsx`]: [
-        'import "~/domains/interaction/editor/input/editorCaret";',
-        'import "~/domains/interaction/editor/ComposerPromptEditorTiptap";',
+        'import "~/domains/interaction/composer/mention/botMentionMapper";',
+        'import "~/domains/interaction/composer/ExodusComposer";',
       ].join("\n"),
       [`${web}/domains/files/BadCaller.tsx`]: [
-        'import "/src/domains/interaction/editor/input/editorCaret";',
-        'import "~/domains/interaction/editor/ComposerPromptEditorTiptap";',
+        'import "/src/domains/interaction/composer/mention/botMentionMapper";',
+        'import "~/domains/interaction/composer/ExodusComposer";',
       ].join("\n"),
-      [`${editor}/ComposerPromptEditorTiptap.tsx`]: 'import "./input/editorCaret";',
-      [`${editor}/input/editorCaret.ts`]: source,
+      [`${composer}/ExodusComposer.tsx`]: 'import "./mention/botMentionMapper";',
+      [`${composer}/mention/botMentionMapper.ts`]: source,
       [`${web}/components/ui/button.tsx`]: source,
       [`${web}/components/ChatView.tsx`]: source,
       [`${web}/composerDraftStore.ts`]: source,
       [`${web}/index.css`]: "",
       [`${web}/space/spaceStore.ts`]: source,
-      [`${web}/domains/interaction/editor/index.ts`]: source,
+      [`${composer}/index.ts`]: source,
       [`${web}/exodus/reintroduced.ts`]: source,
     });
     const policyPath = fixture.writePolicy({
@@ -154,17 +154,17 @@ describe("Web architecture boundaries", () => {
     expect(targets(legacyBoundary, "gallery/bad.css")).toEqual([`${web}/index.css`]);
     expect(targets("web-ui-pure-boundary", "ui/dialog.tsx")).toEqual([
       `${web}/space/spaceStore.ts`,
-      `${editor}/index.ts`,
+      `${composer}/index.ts`,
     ]);
     expect(targets("web-ui-pure-boundary", "ui/bad.css")).toEqual([`${web}/gallery/safe.css`]);
     const domainBoundary = "web-domains-no-cross-domain-imports";
     expect(targets(domainBoundary, "components/BadCaller.tsx")).toEqual([
-      `${editor}/input/editorCaret.ts`,
+      `${composer}/mention/botMentionMapper.ts`,
     ]);
     expect(targets(domainBoundary, "domains/files/BadCaller.tsx")).toEqual([
-      `${editor}/input/editorCaret.ts`,
+      `${composer}/mention/botMentionMapper.ts`,
     ]);
-    expect(targets(domainBoundary, "ui/dialog.tsx")).toEqual([`${editor}/index.ts`]);
+    expect(targets(domainBoundary, "ui/dialog.tsx")).toEqual([`${composer}/index.ts`]);
     expect(errors.filter(({ rule }) => rule !== "retired-paths")).toHaveLength(13);
     const retired = errors.filter(({ rule }) => rule === "retired-paths").map(({ file }) => file);
     expect(retired.toSorted()).toEqual([`${web}/components`, `${web}/exodus`]);

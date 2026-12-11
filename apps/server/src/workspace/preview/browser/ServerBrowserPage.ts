@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - Playwright callbacks run outside the Effect runtime.
 
 import type {
-  BrowserRecordingFrameRate,
   PreviewAutomationClickInput,
   PreviewAutomationConsoleEntry,
   PreviewAutomationDragInput,
@@ -19,15 +18,30 @@ import type {
   PreviewAutomationUploadInput,
   PreviewAutomationWaitForInput,
 } from "@exodus/contracts/workspace";
-import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
+import {
+  PreviewHostOperationError,
+  terminateUnresponsiveScript,
+  withActionabilityReason,
+} from "@exodus/preview-core/host";
+import {
+  DOTTED_SCRIPT,
+  DottedPatternTooLongError,
+  MASKED_VALUE,
+  SHRINK_PNG_SCRIPT,
+  SNAPSHOT_SCRIPT,
+  buildDottedPattern,
+  finalRecordingPaintExpression,
+  focusTextTarget,
+  maskAriaSnapshotTree,
+  readJpegDimensions,
+  readPngDimensions,
+  withoutDataPayload,
+  withoutDataUrlsInText,
+  withoutTreeDataPayloads,
+} from "@exodus/preview-core/page";
 import { constVoid } from "effect/Function";
-import * as Schema from "effect/Schema";
 import type { CDPSession, ConsoleMessage, Frame, Locator, Page } from "playwright-core";
 import * as NodeCrypto from "node:crypto";
-import * as NodeUtil from "node:util";
-import { BrowserControlInterrupted } from "../session/SessionControl.ts";
-
-const isBrowserControlInterrupted = Schema.is(BrowserControlInterrupted);
 
 const MAX_EVALUATION_BYTES = 64_000;
 const MAX_VISIBLE_TEXT_LENGTH = 20_000;
@@ -35,68 +49,6 @@ const MAX_SCREENSHOT_WIDTH = 1280;
 // Two attempts must fit in a snapshot's 10-second deadline.
 const SCREENSHOT_TIMEOUT_MS = 3_000;
 const WAIT_POLL_MS = 100;
-export const DIAGNOSTIC_BUFFER_LIMIT = 200;
-
-export class ServerBrowserOperationError extends Schema.TaggedError<ServerBrowserOperationError>()(
-  "ServerBrowserOperationError",
-  {
-    tag: Schema.String,
-    message: Schema.String,
-    detail: Schema.optional(Schema.Unknown),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {}
-
-const isServerBrowserOperationError = Schema.is(ServerBrowserOperationError);
-
-export const toOperationError = (
-  cause: unknown,
-  timeoutMs?: number,
-): ServerBrowserOperationError => {
-  if (isBrowserControlInterrupted(cause))
-    return new ServerBrowserOperationError({
-      tag: "PreviewAutomationControlInterruptedError",
-      message: cause.message,
-      detail: cause.reason,
-    });
-  if (isServerBrowserOperationError(cause)) return cause;
-  const message = cause instanceof Error ? cause.message : String(cause);
-  const firstLine = message.split("\n")[0] ?? message;
-  if (cause instanceof Error && cause.name === "TimeoutError") {
-    return new ServerBrowserOperationError({
-      tag: "PreviewAutomationTimeoutError",
-      message: withActionabilityReason(firstLine, cause),
-      detail: timeoutMs === undefined ? undefined : { timeoutMs },
-    });
-  }
-  if (/while parsing selector|Unknown engine|Unexpected token/i.test(message)) {
-    return new ServerBrowserOperationError({
-      tag: "PreviewAutomationInvalidSelectorError",
-      message: firstLine,
-    });
-  }
-  if (/not an <input>|not editable|not an editable/i.test(message)) {
-    return new ServerBrowserOperationError({
-      tag: "PreviewAutomationTargetNotEditableError",
-      message: firstLine,
-    });
-  }
-  return new ServerBrowserOperationError({
-    tag: "PreviewAutomationExecutionError",
-    message: firstLine,
-  });
-};
-
-/** Playwright puts why an element was not actionable in its call log, below the first line. */
-const withActionabilityReason = (message: string, cause: Error) => {
-  // Playwright dims call-log lines with ANSI escapes when colour is on.
-  const reason = NodeUtil.stripVTControlCharacters(cause.message)
-    .split("\n")
-    .map((line) => line.trim())
-    .findLast((line) => line.startsWith("- element is "))
-    ?.slice(2);
-  return reason === undefined ? message : `${message} Playwright last saw: ${reason}.`;
-};
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const TARGET_COUNT_MS = 250;
@@ -142,7 +94,7 @@ const targetLocator = (
     const ref = /^\s*aria-ref\s*=\s*(\S+)\s*$/.exec(selector)?.[1];
     const nativeRef = ref === undefined ? undefined : pageRefs.get(page)?.refs.get(ref);
     if (nativeRef === undefined) {
-      throw new ServerBrowserOperationError({
+      throw new PreviewHostOperationError({
         tag: "PreviewAutomationInvalidSelectorError",
         message:
           "This element ref is stale or belongs to another tab. Take a fresh snapshot and use its locator.",
@@ -192,42 +144,6 @@ const targetPoint = async (
   return { x: (viewport?.width ?? 0) / 2, y: (viewport?.height ?? 0) / 2 };
 };
 
-const SNAPSHOT_SCRIPT = `(() => {
-  return {
-    url: location.href,
-    title: document.title,
-    loading: document.readyState !== "complete",
-    visibleText: document.body?.innerText || "",
-  };
-})()`;
-
-const MASKED_VALUE = "••••••••";
-
-/**
- * A `data:` URL carries its content, which can be a whole file, and URLs and diagnostics
- * reach tool results and provider logs. Keeps only the media type: the payload can hold any
- * character and parameters are page-chosen too.
- */
-export const withoutDataPayload = (url: string) => {
-  // Read the scheme as a browser would: it ignores leading controls and spaces, and tabs and
-  // newlines anywhere. A snapshot's YAML value may be quoted and escaped; an escape that isn't a
-  // tab or newline still decodes to something that can't start a scheme.
-  const value = url
-    .replace(/^["']/, "")
-    .replace(/\\(x[\da-f]{2}|u[\da-f]{4}|.)/gi, (_escape, code: string) =>
-      code.length > 1
-        ? String.fromCharCode(Number.parseInt(code.slice(1), 16))
-        : ({ t: "\t", n: "\n", r: "\r", '"': '"', "\\": "\\" }[code] ?? "\u0001"),
-    )
-    .replace(/[\t\n\r]/g, "")
-    .replace(/^[\u0000-\u0020]+/, "");
-  const parsed = /^data:([^,;]*)/i.exec(value);
-  if (!parsed) return url;
-  const type = parsed[1]!.trim();
-  const mediaType = /^[\w.+-]{1,64}\/[\w.+-]{1,64}$/.test(type) ? type : "";
-  return `data:${mediaType},…`;
-};
-
 /**
  * Chromium's own console messages, which carry no arguments, quote `data:` URLs whole, as in a
  * blocked navigation or a CSP violation. Everything after the first one goes, since Chromium
@@ -235,45 +151,14 @@ export const withoutDataPayload = (url: string) => {
  * text, like anything else it shows, so it stays.
  */
 export const consoleText = (message: ConsoleMessage) =>
-  message.args().length > 0
-    ? message.text()
-    : message.text().replace(/(?<![a-z\d])data:[^,;]*[,;][\s\S]*/i, withoutDataPayload);
-
-// Split on LF alone: a value keeps any U+2028 that a multiline regex would treat as a line end.
-const withoutTreeDataPayloads = (tree: string) =>
-  tree
-    .split("\n")
-    .map((line) => {
-      const url = /^(\s*- \/url: )(.*)$/s.exec(line);
-      return url ? url[1] + withoutDataPayload(url[2]!) : line;
-    })
-    .join("\n");
+  message.args().length > 0 ? message.text() : withoutDataUrlsInText(message.text());
 
 // The broker waits 15s for the host; a snapshot, retry included, answers well before.
 const SNAPSHOT_TIMEOUT_MS = 10_000;
 const FRAME_ANSWER_MS = 1_000;
 
-// Include password and CSS-masked text in open shadow roots, normalized like accessible text.
-const DOTTED_SCRIPT = `(() => {
-  const values = [];
-  const visit = (root) => {
-    for (const element of root.querySelectorAll("*")) {
-      if (element.shadowRoot) visit(element.shadowRoot);
-      const field = element.localName === "input" || element.localName === "textarea";
-      if (!field && !element.isContentEditable) continue;
-      const dots = getComputedStyle(element).getPropertyValue("-webkit-text-security");
-      if (element.type !== "password" && (dots === "none" || dots === "")) continue;
-      // Raw as page text shows it, and normalized as the tree does.
-      for (const value of field ? [element.value, element.defaultValue] : [element.textContent ?? ""])
-        values.push(value, value.replace(/[\\u200b\\u00ad]/g, "").trim().replace(/\\s+/g, " "));
-    }
-  };
-  visit(document);
-  return [...new Set(values.filter((value) => value.trim()))];
-})()`;
-
 const pageChanged = () =>
-  new ServerBrowserOperationError({
+  new PreviewHostOperationError({
     tag: "PreviewAutomationExecutionError",
     message: "The page changed while capturing its snapshot. Take another snapshot.",
   });
@@ -290,7 +175,7 @@ interface SnapshotStages {
 }
 
 const snapshotTimedOut = (stages?: SnapshotStages) =>
-  new ServerBrowserOperationError({
+  new PreviewHostOperationError({
     tag: "PreviewAutomationTimeoutError",
     message: `Snapshot capture timed out after ${SNAPSHOT_TIMEOUT_MS}ms. Try the snapshot again.`,
     detail: {
@@ -300,15 +185,13 @@ const snapshotTimedOut = (stages?: SnapshotStages) =>
   });
 
 const frameUnanswered = () =>
-  new ServerBrowserOperationError({
+  new PreviewHostOperationError({
     tag: "PreviewAutomationTimeoutError",
     message: `A frame on the page didn't answer within ${FRAME_ANSWER_MS}ms, so its content couldn't be checked for hidden values. Try the snapshot again.`,
     detail: { timeoutMs: FRAME_ANSWER_MS, pendingStages: ["frames"] },
   });
 
 const isTimeout = (cause: unknown) => cause instanceof Error && cause.name === "TimeoutError";
-
-const VALUE_TOO_LONG = "A password field holds a value too long to hide, so no snapshot was taken.";
 
 /** Reuse one CDP session per out-of-process frame across snapshots. */
 const frameSessions = new WeakMap<Frame, Promise<CDPSession>>();
@@ -422,93 +305,6 @@ const openReaders = async (page: Page, cdp: CDPSession) => {
   };
 };
 
-/** Short values need word boundaries to avoid masking unrelated text. */
-const dottedPattern = (values: ReadonlyArray<string>) => {
-  const sources = values
-    .flatMap((value) => {
-      const json = JSON.stringify(value).slice(1, -1);
-      // Playwright writes control characters like JSON does, with \xNN for the unnamed ones.
-      const quoted = value.replace(/[\\"\p{Cc}]/gu, (char) =>
-        '\\"\b\f\n\r\t'.includes(char)
-          ? JSON.stringify(char).slice(1, -1)
-          : `\\x${char.charCodeAt(0).toString(16).padStart(2, "0")}`,
-      );
-      const forms = [value, json, quoted].flatMap((form) => [form, form.replaceAll("'", "''")]);
-      return [...new Set(forms)].map((form) => ({ form, word: value.length < 4 }));
-    })
-    // Longest first, so a form inside another never leaves the rest showing.
-    .toSorted((a, b) => b.form.length - a.form.length)
-    .map(({ form, word }) => {
-      const literal = form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return word ? `(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])` : literal;
-    });
-  if (sources.length === 0) return undefined;
-  const pattern = new RegExp(sources.join("|"), "gu");
-  try {
-    // Force regex compilation for one-byte and two-byte strings now; size errors name every value.
-    pattern.test("");
-    pattern.test("\u2022");
-  } catch {
-    throw new ServerBrowserOperationError({
-      tag: "PreviewAutomationExecutionError",
-      message: VALUE_TOO_LONG,
-    });
-  }
-  return pattern;
-};
-
-// Playwright single-quotes keys containing ': ' and leaves /.../ names unquoted. Recognize only its attributes so name text cannot spoof them.
-const TREE_LINE =
-  /^(\s*- '?[^\s"':]+)( "(?:[^"\\]|\\.)*"| \/(?:.*?\/)?)?((?: \[(?:active|checked(?:=mixed)?|disabled|expanded|level=\d+|pressed(?:=mixed)?|selected|ref=(?:f\d+)?e\d+|cursor=pointer|box=-?\d+,-?\d+,\d+,\d+)\])*'?)(:.*)?$/;
-
-/** Preserve roles and attributes so refs work; unquoted /.../ names can make matches cross boundaries. */
-const maskTree = (tree: string, dotted: RegExp) =>
-  tree
-    .split("\n")
-    .map((line) => {
-      const node = TREE_LINE.exec(line);
-      const name = node?.[1]?.length ?? 0;
-      const attributes = name + (node?.[2]?.length ?? 0);
-      const end = attributes + (node?.[3]?.length ?? 0);
-      const kept = (from: number, to: number) => to <= name || (from >= attributes && to <= end);
-      return line.replace(dotted, (match: string, offset: number) =>
-        kept(offset, offset + match.length) ? match : MASKED_VALUE,
-      );
-    })
-    .join("\n");
-
-/** Chromium sizes the capture, so the reported size is read from the PNG header. */
-const pngSize = (base64: string) => {
-  const header = Buffer.from(base64.slice(0, 32), "base64");
-  return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
-};
-
-export const jpegSize = (base64: string) => {
-  const bytes = Buffer.from(base64, "base64");
-  if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8)
-    throw new Error("Invalid JPEG screenshot.");
-  let offset = 2;
-  while (offset < bytes.length) {
-    if (bytes[offset++] !== 0xff) throw new Error("Invalid JPEG screenshot.");
-    while (bytes[offset] === 0xff) offset++;
-    const marker = bytes[offset++];
-    if (marker === undefined || marker === 0xd9 || marker === 0xda) break;
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
-    if (offset + 2 > bytes.length) break;
-    const length = bytes.readUInt16BE(offset);
-    if (length < 2 || offset + length > bytes.length) break;
-    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-      if (length < 7) break;
-      const height = bytes.readUInt16BE(offset + 3);
-      const width = bytes.readUInt16BE(offset + 5);
-      if (width && height) return { width, height };
-      break;
-    }
-    offset += length;
-  }
-  throw new Error("Invalid JPEG screenshot.");
-};
-
 const scaledSize = (size: { readonly width: number; readonly height: number }, scale: number) =>
   scale < 1
     ? { width: Math.round(size.width * scale), height: Math.round(size.height * scale) }
@@ -563,7 +359,7 @@ export const captureViewport = async (
     timer = setTimeout(
       () =>
         reject(
-          new ServerBrowserOperationError({
+          new PreviewHostOperationError({
             tag: "PreviewAutomationExecutionError",
             message:
               "The browser is not producing screenshot frames. For a desktop tab, show or restore the T3 Code window and try again.",
@@ -582,44 +378,21 @@ export const captureFinalRecordingFrame = (cdp: CDPSession, quality: number) =>
   answered(
     cdp
       .send("Runtime.evaluate", {
-        // Capture the destination of finite transitions, not their initially transparent frame.
-        expression: `(async () => {
-          const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          await paint();
-          await Promise.allSettled(document.getAnimations()
-            .filter(animation => animation.playState === "running" && animation.effect?.getComputedTiming().iterations !== Infinity)
-            .map(animation => animation.finished));
-          await paint();
-        })()`,
+        expression: finalRecordingPaintExpression(),
         awaitPromise: true,
       })
       .then(() => captureViewport(cdp, { format: "jpeg", quality })),
   );
 
-/** Runs in the page's own isolated world, as the server has no image library. */
-const SHRINK_PNG = `async function (png, width, height) {
-  const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-  // Namespaced, as an XML document's createElement makes a plain element with no getContext.
-  const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  context.imageSmoothingQuality = "high";
-  context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
-  return canvas.toDataURL("image/png").slice("data:image/png;base64,".length);
-}`;
-
 const shrinkPng = async (cdp: CDPSession, png: string, scale: number) => {
-  const size = pngSize(png);
+  const size = readPngDimensions(png);
   const { frameTree } = await cdp.send("Page.getFrameTree");
   const { executionContextId } = await cdp.send("Page.createIsolatedWorld", {
     frameId: frameTree.frame.id,
     worldName: "t3-preview-screenshot",
   });
   const { result, exceptionDetails } = await cdp.send("Runtime.callFunctionOn", {
-    functionDeclaration: SHRINK_PNG,
+    functionDeclaration: SHRINK_PNG_SCRIPT,
     executionContextId,
     arguments: [
       { value: png },
@@ -731,7 +504,7 @@ const capture = async (
   // A value that changed meanwhile may be in the tree under neither reading.
   if (after.some((values, i) => values && JSON.stringify(values) !== JSON.stringify(before[i])))
     throw pageChanged();
-  const dotted = dottedPattern(after.flatMap((values) => values ?? []));
+  const dotted = buildDottedPattern(after.flatMap((values) => values ?? []));
   // Unread frames can expose values only if their content appears in the tree.
   const unread = readers.flatMap((reader, i) => (after[i] ? [] : reader.frames));
   const filled = /^\s*- iframe (?:\[active\] )?\[ref=(\S+?)\].*:$/gm;
@@ -750,7 +523,7 @@ const capture = async (
   // Redacted before the cut, so a payload crossing it can't leave its start showing, and before
   // masking, which could hide the `data:` scheme behind a password value's dots.
   const redacted = withoutTreeDataPayloads(tree);
-  const accessibilityTree = (dotted ? maskTree(redacted, dotted) : redacted)
+  const accessibilityTree = (dotted ? maskAriaSnapshotTree(redacted, dotted) : redacted)
     .slice(0, MAX_VISIBLE_TEXT_LENGTH)
     .replace(/\[ref=((?:f\d+)?e\d+)\]/g, (_match, nativeRef: string) => {
       const ref = `t3-${generation}-${nativeRef}`;
@@ -768,9 +541,9 @@ const capture = async (
     actionTimeline: [...input.actionTimeline],
     // Reports the size the PNG path would have shrunk to.
     screenshot: metadataOnly
-      ? scaledSize(jpegSize(data), scale)
-      : { mimeType: "image/png" as const, data, ...pngSize(data) },
-    ...(full !== undefined ? { fullScreenshot: { data: full, ...pngSize(full) } } : {}),
+      ? scaledSize(readJpegDimensions(data), scale)
+      : { mimeType: "image/png" as const, data, ...readPngDimensions(data) },
+    ...(full !== undefined ? { fullScreenshot: { data: full, ...readPngDimensions(full) } } : {}),
   };
 };
 
@@ -790,7 +563,7 @@ const runSnapshot = async (input: SnapshotInput, metadataOnly: boolean) => {
   const captured = capture(input, deadline, stages, metadataOnly).catch((cause: unknown) =>
     Date.now() < deadline &&
     snapshotTurns.get(input.page) === turn &&
-    !(cause instanceof Error && cause.message === VALUE_TOO_LONG)
+    !(cause instanceof DottedPatternTooLongError)
       ? capture(input, deadline, stages, metadataOnly)
       : Promise.reject(cause),
   );
@@ -857,7 +630,7 @@ const namedTargetTimeout = async (
         ? `The click may have happened and removed its target or navigated; check the page before retrying. No element matches ${target} after the timeout; take a fresh snapshot and use its locator.`
         : `The click may have happened; check the page before retrying. ${target} still matches an element after the timeout.`;
   const message = withActionabilityReason(reason, cause);
-  return new ServerBrowserOperationError({
+  return new PreviewHostOperationError({
     tag: "PreviewAutomationTimeoutError",
     message,
     detail: { reason: message },
@@ -892,55 +665,6 @@ const clickTarget = async (
   return point;
 };
 
-type FocusCandidate = {
-  readonly tagName: string;
-  readonly type?: string;
-  readonly disabled?: boolean;
-  readonly readOnly?: boolean;
-  readonly isContentEditable?: boolean;
-  readonly shadowRoot?: { readonly activeElement: FocusCandidate | null } | null;
-  readonly focus?: () => void;
-  getRootNode(): { readonly activeElement?: FocusCandidate | null };
-  contains(other: FocusCandidate): boolean;
-};
-
-// Serialized into the page's main world, so it must not reference module scope.
-const focusTextTarget = (target: FocusCandidate | null) => {
-  let element =
-    target ??
-    (globalThis as unknown as { document: { activeElement: FocusCandidate | null } }).document
-      .activeElement;
-  if (target === null) {
-    while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
-    // Focus inside a frame cannot be checked from here, and an editable frame would pass as contentEditable.
-    if (element && ["IFRAME", "FRAME", "FENCEDFRAME", "OBJECT", "EMBED"].includes(element.tagName))
-      return false;
-  }
-  if (element == null) return false;
-  // Require an enabled, focused text target to avoid losing input or sending it to the previous field.
-  const nonText = [
-    "button",
-    "checkbox",
-    "color",
-    "file",
-    "hidden",
-    "image",
-    "radio",
-    "range",
-    "reset",
-    "submit",
-  ];
-  const textControl =
-    element.tagName === "TEXTAREA" ||
-    (element.tagName === "INPUT" && !nonText.includes(element.type ?? "text"));
-  if (!(textControl || element.isContentEditable) || element.disabled || element.readOnly) {
-    return false;
-  }
-  element.focus?.();
-  const active = element.getRootNode().activeElement;
-  return active != null && (active === element || element.contains(active));
-};
-
 // A `*:focus` locator needs Playwright's utility world, which some desktop tabs never get.
 const focusedTextField = async (page: Page, timeout: number) => {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -948,7 +672,7 @@ const focusedTextField = async (page: Page, timeout: number) => {
     timer = setTimeout(
       () =>
         reject(
-          new ServerBrowserOperationError({
+          new PreviewHostOperationError({
             tag: "PreviewAutomationTimeoutError",
             message: `The page did not report its focused element within ${timeout}ms, so no text was typed.`,
             detail: { timeoutMs: timeout },
@@ -974,7 +698,7 @@ export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
       ? await focusedTextField(page, timeout)
       : await locator.evaluate(focusTextTarget, undefined, { timeout });
   if (focused !== true) {
-    throw new ServerBrowserOperationError({
+    throw new PreviewHostOperationError({
       tag: "PreviewAutomationTargetNotEditableError",
       message: "The target is not an enabled text field, so no text was typed.",
     });
@@ -1030,7 +754,7 @@ export const select = async (
         )?.value ?? entry,
     );
   if (values === null)
-    throw new ServerBrowserOperationError({
+    throw new PreviewHostOperationError({
       tag: "PreviewAutomationTargetNotEditableError",
       message: "This element is not a <select>. Click a custom dropdown, then click its option.",
     });
@@ -1081,24 +805,15 @@ export const scroll = async (page: Page, input: PreviewAutomationScrollInput) =>
   await locator.evaluate((element, [x, y]) => element.scrollBy(x, y), delta);
 };
 
-const UNRESPONSIVE_SCRIPT_PROBE_MS = 1_000;
-
 /**
  * A same-site navigation reuses the renderer, so it never commits while a page script holds it.
  * Call before starting the navigation: Chrome does not deliver a terminate once one is pending.
  */
 export const stopUnresponsiveScript = async (cdp: CDPSession, budgetMs = Infinity) => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const answered = cdp.send("Runtime.evaluate", { expression: "0" }).then(
-    () => true,
-    () => true,
+  await terminateUnresponsiveScript(
+    (method, params) => cdp.send(method as never, params as never),
+    { budgetMs },
   );
-  const expired = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), Math.min(budgetMs, UNRESPONSIVE_SCRIPT_PROBE_MS));
-  });
-  const responsive = await Promise.race([answered, expired]).finally(() => clearTimeout(timer));
-  // Not awaited: a renderer blocked on something other than script may never acknowledge it.
-  if (!responsive) void cdp.send("Runtime.terminateExecution").catch(constVoid);
 };
 
 /** Terminate expired page scripts so a hung expression cannot block the tab's control queue. */
@@ -1115,7 +830,7 @@ export const evaluate = async (
       // Stops a busy script; an awaited promise is abandoned and settles unread.
       void cdp.send("Runtime.terminateExecution").catch(constVoid);
       reject(
-        new ServerBrowserOperationError({
+        new PreviewHostOperationError({
           tag: "PreviewAutomationTimeoutError",
           message: `Evaluation did not finish within ${timeoutMs}ms and was stopped.`,
         }),
@@ -1143,7 +858,7 @@ export const evaluate = async (
   void evaluation.catch(constVoid);
   const result = await Promise.race([evaluation, expired]).finally(() => clearTimeout(timer));
   if (result.exceptionDetails) {
-    throw new ServerBrowserOperationError({
+    throw new PreviewHostOperationError({
       tag: "PreviewAutomationExecutionError",
       message: result.exceptionDetails.exception?.description ?? result.exceptionDetails.text,
     });
@@ -1152,7 +867,7 @@ export const evaluate = async (
     "value" in result.result ? result.result.value : (result.result.description ?? null);
   const actualBytes = Buffer.byteLength(JSON.stringify(value ?? null), "utf8");
   if (actualBytes > MAX_EVALUATION_BYTES) {
-    throw new ServerBrowserOperationError({
+    throw new PreviewHostOperationError({
       tag: "PreviewAutomationResultTooLargeError",
       message: `Evaluation result is ${actualBytes} bytes; the limit is ${MAX_EVALUATION_BYTES}.`,
       detail: { maximumBytes: MAX_EVALUATION_BYTES },
@@ -1183,7 +898,7 @@ export const waitFor = async (page: Page, input: PreviewAutomationWaitForInput) 
     timer = setTimeout(
       () =>
         reject(
-          new ServerBrowserOperationError({
+          new PreviewHostOperationError({
             tag: "PreviewAutomationTimeoutError",
             message: `Waited ${timeoutMs}ms without every condition holding.`,
           }),
@@ -1201,183 +916,3 @@ export const waitFor = async (page: Page, input: PreviewAutomationWaitForInput) 
     clearTimeout(timer);
   }
 };
-
-const NET_ERROR_CODES: Readonly<Record<string, number>> = {
-  ERR_FAILED: -2,
-  ERR_TIMED_OUT: -7,
-  ERR_CONNECTION_CLOSED: -100,
-  ERR_CONNECTION_RESET: -101,
-  ERR_CONNECTION_REFUSED: -102,
-  ERR_NAME_NOT_RESOLVED: -105,
-  ERR_INTERNET_DISCONNECTED: -106,
-  ERR_ADDRESS_UNREACHABLE: -109,
-  ERR_CERT_AUTHORITY_INVALID: -202,
-  ERR_EMPTY_RESPONSE: -324,
-};
-
-export const parseNetError = (errorText: string) => {
-  // Names can hold digits, as in ERR_HTTP2_PROTOCOL_ERROR.
-  const description = /ERR_[A-Z\d_]+/.exec(errorText)?.[0] ?? errorText;
-  return { description, code: NET_ERROR_CODES[description] ?? -2 };
-};
-
-export const recordingEncoderScript = (frameRate: BrowserRecordingFrameRate) => `(() => {
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  const chunks = [];
-  let recorder = null;
-  let started = null;
-  let stopped = null;
-  let sizeBytes = 0;
-  let tooLarge = false;
-  let frame = null;
-  let cursor = null;
-  let ring = null;
-  const AGENT_CURSOR_PATH = new Path2D("M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z");
-  let ringTimer = null;
-  let scale = 1;
-  let offsetX = 0;
-  let offsetY = 0;
-  const paint = () => {
-    if (!frame) return;
-    const fit = Math.min(canvas.width / frame.width, canvas.height / frame.height);
-    const width = frame.width * fit;
-    const height = frame.height * fit;
-    offsetX = (canvas.width - width) / 2;
-    offsetY = (canvas.height - height) / 2;
-    if (width < canvas.width || height < canvas.height) {
-      context.fillStyle = "#000";
-      context.fillRect(0, 0, canvas.width, canvas.height);
-    }
-    context.drawImage(frame, offsetX, offsetY, width, height);
-    scale = (width / frame.width) * frame.cssScale;
-    if (ring) {
-      const age = (performance.now() - ring.at) / 400;
-      if (age < 1) {
-        context.beginPath();
-        context.arc(offsetX + ring.x * scale, offsetY + ring.y * scale, (8 + 18 * age) * scale, 0, Math.PI * 2);
-        context.strokeStyle = "rgba(59,130,246," + (0.9 * (1 - age)) + ")";
-        context.lineWidth = 3 * scale;
-        context.stroke();
-      }
-    }
-    if (cursor) {
-      // The agent cursor (lucide MousePointer2, as in the live panel), never the human arrow.
-      const s = 20 / 24 * scale;
-      context.save();
-      context.translate(offsetX + cursor.x * scale - 2 * scale, offsetY + cursor.y * scale - 2 * scale);
-      context.scale(s, s);
-      context.lineWidth = 2;
-      context.lineJoin = "round";
-      context.lineCap = "round";
-      context.fillStyle = "#fff";
-      context.strokeStyle = "#2563eb";
-      context.shadowColor = "rgba(0,0,0,0.25)";
-      context.shadowBlur = 2;
-      context.fill(AGENT_CURSOR_PATH);
-      context.shadowColor = "transparent";
-      context.stroke(AGENT_CURSOR_PATH);
-      context.restore();
-    }
-  };
-  window.__t3Recorder = {
-    async frame(base64, cssWidth) {
-      if (tooLarge) return false;
-      // A per-character atob copy costs ~30 ms on a 3200x1800 frame and throttles recordings.
-      const bytes = typeof Uint8Array.fromBase64 === "function" ? Uint8Array.fromBase64(base64) : Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
-      if (tooLarge) { bitmap.close(); return false; }
-      if (!recorder) {
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        const mimeType = ["video/mp4;codecs=avc1.640033", "video/webm;codecs=vp9", "video/webm"].find((type) => MediaRecorder.isTypeSupported(type));
-        const bitsPerSecond = Math.min(50e6, Math.max(2.5e6, bitmap.width * bitmap.height * ${frameRate} * 0.05));
-        recorder = new MediaRecorder(canvas.captureStream(${frameRate}), { mimeType, videoBitsPerSecond: bitsPerSecond });
-        started = new Promise((resolve, reject) => {
-          recorder.onstart = resolve;
-          recorder.onerror = (event) => reject(event.error);
-        });
-        stopped = new Promise((resolve) => { recorder.onstop = resolve; });
-        recorder.ondataavailable = (event) => {
-          if (tooLarge || event.data.size === 0) return;
-          sizeBytes += event.data.size;
-          if (sizeBytes > ${PROVIDER_SEND_TURN_MAX_FILE_BYTES}) {
-            tooLarge = true;
-            chunks.length = 0;
-            clearInterval(ringTimer);
-            frame?.close();
-            frame = null;
-            if (recorder.state !== "inactive") recorder.stop();
-            for (const track of recorder.stream.getTracks()) track.stop();
-            return;
-          }
-          chunks.push(event.data);
-        };
-        recorder.start(1000);
-      }
-      // Frame px per page CSS px, before fitting into the canvas.
-      bitmap.cssScale = bitmap.width / cssWidth;
-      frame?.close();
-      frame = bitmap;
-      paint();
-      await started;
-      return true;
-    },
-    cursor(x, y, click) {
-      if (tooLarge) return;
-      cursor = { x, y };
-      if (click) {
-        ring = { x, y, at: performance.now() };
-        clearInterval(ringTimer);
-        ringTimer = setInterval(() => {
-          paint();
-          if (performance.now() - ring.at > 400) { ring = null; clearInterval(ringTimer); paint(); }
-        }, 33);
-      }
-      paint();
-    },
-    async stop() {
-      if (!recorder) return { mimeType: null, count: 0, bytes: 0 };
-      if (recorder.state !== "inactive") {
-        // Consume the cached frame, then wait for the final paint to reach the
-        // capture stream. Animation ticks alone can stop before it is delivered.
-        const video = document.createElement("video");
-        video.muted = true;
-        video.srcObject = recorder.stream;
-        const nextFrame = () => Promise.race([
-          new Promise(resolve => video.requestVideoFrameCallback(resolve)),
-          stopped,
-        ]);
-        const initial = nextFrame();
-        void video.play().catch(() => {});
-        await initial;
-        if (recorder.state !== "inactive") {
-          const delivered = nextFrame();
-          recorder.stream.getVideoTracks()[0].requestFrame();
-          paint();
-          await delivered;
-        }
-        video.pause();
-        video.srcObject = null;
-        if (recorder.state !== "inactive") recorder.stop();
-      }
-      await stopped;
-      return { mimeType: recorder.mimeType, count: chunks.length, bytes: sizeBytes };
-    },
-    async chunk(index) {
-      const bytes = new Uint8Array(await chunks[index].arrayBuffer());
-      if (typeof bytes.toBase64 === "function") return bytes.toBase64();
-      let binary = "";
-      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-      }
-      return btoa(binary);
-    },
-    download() {
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType }));
-      link.download = "recording";
-      link.click();
-    },
-  };
-})()`;

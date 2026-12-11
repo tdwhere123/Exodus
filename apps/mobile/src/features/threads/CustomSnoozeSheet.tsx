@@ -27,7 +27,7 @@ import {
   localSnoozeTime,
   resolveCustomSnooze,
   type CustomSnoozeInput,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../../legacy-ade/threadShell";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { StandaloneStack } from "../layout/nested-stacks";

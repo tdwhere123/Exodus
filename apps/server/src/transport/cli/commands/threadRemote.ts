@@ -12,26 +12,23 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
-import { GlobalFlag } from "effect/cli";
 
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
-import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { mcpToolSession, type McpToolSession } from "../../mcp/server/McpToolSession.ts";
 import { readLiveServerRuntimeState } from "../../../platform/lifecycle/serverRuntimeState.ts";
-import { resolveCliAuthConfig } from "../runtime/config.ts";
+import { cliServerConfigLayer, printJson, resolveCliConfig } from "../runtime/config.ts";
 
 import {
   THREAD_WAIT_SLICE_MS,
   THREAD_WAIT_WAKE_GRACE_MS,
   THREAD_WAIT_WAKE_POLL_MS,
-} from "../../mcp/orchestrator/threadControl.ts";
+} from "../../mcp/services/threadControl.ts";
 import {
   THREAD_READ_PAGE_ITEM_MAX_CHARS,
   THREAD_READ_PAGE_LIMIT,
-} from "../../mcp/orchestrator/threadTimeline.ts";
+} from "../../mcp/services/threadTimeline.ts";
 
 export class ThreadServerNotRunningError extends Schema.TaggedError<ThreadServerNotRunningError>()(
   "ThreadServerNotRunningError",
@@ -142,8 +139,6 @@ export const reportThreadErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 const decodeFailureText = Schema.decodeUnknownOption(Schema.fromJsonString(OrchestratorMcpFailure));
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-export const printJson = (value: unknown) => Console.log(encodeJson(value));
 
 const ToolResult = Schema.Struct({
   isError: Schema.optional(Schema.Boolean),
@@ -222,9 +217,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
   },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
-  const logLevel = yield* GlobalFlag.LogLevel;
-  const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json });
-  const minimumLogLevel = flags.json ? "Error" : config.logLevel;
+  const config = yield* resolveCliConfig(flags, { quietLogs: flags.json });
   return yield* Effect.gen(function* () {
     const runtimeState = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
     if (Option.isNone(runtimeState)) {
@@ -252,11 +245,9 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
     return yield* run(makeThreadTools(session, origin));
   }).pipe(
     Effect.scoped,
-    Effect.provideService(References.MinimumLogLevel, minimumLogLevel),
     Effect.provide(
       EnvironmentAuth.layerRuntime.pipe(
-        Layer.provide(ServerConfig.layer(config)),
-        Layer.provide(Layer.succeed(References.MinimumLogLevel, minimumLogLevel)),
+        Layer.provideMerge(cliServerConfigLayer(config, { quietLogs: flags.json })),
       ),
     ),
   );

@@ -16,7 +16,9 @@ every small change.
    If the host provides Exodus `preview_status` / `preview_open`, follow their
    current returned documentation. Otherwise use the available supported
    browser tooling or the repository's existing Vitest Browser tests.
-2. For isolated component states, use the existing development `/_gallery`.
+2. For isolated component states, use the existing development `/_gallery`;
+   for full-page fixtures `/_gallery/specimen`; for design experiments
+   `/_gallery/lab` (a paused frame is reproducible from its `?t=` URL).
    For integration, use the actual application connected to the task's backend.
    A fixture rendering does not establish RPC, persistence, or authorization.
 3. If an essential browser or desktop surface is unavailable, complete the

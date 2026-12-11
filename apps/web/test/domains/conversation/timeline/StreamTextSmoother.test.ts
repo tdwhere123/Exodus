@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { StreamTextSmoother } from "~/domains/conversation/timeline/live/StreamTextSmoother";
+
+function createManualFrames() {
+  let nextId = 1;
+  const callbacks = new Map<number, FrameRequestCallback>();
+  const canceled: number[] = [];
+
+  return {
+    canceled,
+    requestFrame: (callback: FrameRequestCallback) => {
+      const id = nextId++;
+      callbacks.set(id, callback);
+      return id;
+    },
+    cancelFrame: (id: number) => {
+      canceled.push(id);
+      callbacks.delete(id);
+    },
+    stepAll: (timestamp: number) => {
+      const pending = [...callbacks.entries()];
+      callbacks.clear();
+      for (const [, callback] of pending) {
+        callback(timestamp);
+      }
+    },
+    pendingCount: () => callbacks.size,
+  };
+}
+
+describe("StreamTextSmoother", () => {
+  it("reveals streaming appends progressively across frames without mutating preloaded text", () => {
+    const frames = createManualFrames();
+    const smoother = new StreamTextSmoother("Start ", {
+      requestFrame: frames.requestFrame,
+      cancelFrame: frames.cancelFrame,
+      isReducedMotion: () => false,
+    });
+
+    const snapshots: string[] = [smoother.getSnapshot()];
+    const unsubscribe = smoother.subscribe(() => {
+      snapshots.push(smoother.getSnapshot());
+    });
+
+    expect(smoother.getSnapshot()).toBe("Start ");
+
+    const target = "Start streaming progressive deltas cleanly across multiple frames.";
+    smoother.setTarget(target, true);
+    expect(smoother.getSnapshot()).toBe("Start ");
+    expect(frames.pendingCount()).toBe(1);
+
+    let tick = 16;
+    while (smoother.getSnapshot() !== target && tick < 500) {
+      frames.stepAll(tick);
+      tick += 16;
+    }
+
+    expect(smoother.getSnapshot()).toBe(target);
+    expect(snapshots.length).toBeGreaterThan(2);
+    for (let index = 1; index < snapshots.length; index += 1) {
+      expect(target.startsWith(snapshots[index]!)).toBe(true);
+      expect(snapshots[index]!.length).toBeGreaterThanOrEqual(snapshots[index - 1]!.length);
+    }
+
+    unsubscribe();
+    smoother.dispose();
+  });
+
+  it("never splits UTF-16 surrogate pairs on intermediate reveal frames", () => {
+    const frames = createManualFrames();
+    const smoother = new StreamTextSmoother("", {
+      requestFrame: frames.requestFrame,
+      cancelFrame: frames.cancelFrame,
+      isReducedMotion: () => false,
+    });
+
+    const seen: string[] = [];
+    smoother.subscribe(() => {
+      seen.push(smoother.getSnapshot());
+    });
+
+    const text = "Hello 🎉🚀✨ done";
+    smoother.setTarget(text, true);
+
+    let tick = 16;
+    while (frames.pendingCount() > 0 && tick < 500) {
+      frames.stepAll(tick);
+      tick += 16;
+    }
+
+    expect(smoother.getSnapshot()).toBe(text);
+    for (const chunk of seen) {
+      expect(chunk).not.toMatch(/[\uD800-\uDBFF]$/);
+    }
+    smoother.dispose();
+  });
+
+  it("snaps immediately on prefers-reduced-motion, flush(), and prefix replacement", () => {
+    const frames = createManualFrames();
+    let reducedMotion = false;
+    const smoother = new StreamTextSmoother("Prefix ", {
+      requestFrame: frames.requestFrame,
+      cancelFrame: frames.cancelFrame,
+      isReducedMotion: () => reducedMotion,
+    });
+
+    smoother.setTarget("Prefix with pending text", true);
+    expect(frames.pendingCount()).toBe(1);
+
+    // Terminal state flush snaps immediately and cancels scheduled frame.
+    smoother.flush("Prefix with terminal text.");
+    expect(frames.pendingCount()).toBe(0);
+    expect(frames.canceled.length).toBe(1);
+    expect(smoother.getSnapshot()).toBe("Prefix with terminal text.");
+
+    // Non-append replacement snaps immediately without partial prefix mix.
+    smoother.setTarget("Recovered response", true);
+    expect(smoother.getSnapshot()).toBe("Recovered response");
+
+    // Reduced motion reveals deltas immediately.
+    reducedMotion = true;
+    smoother.setTarget("Recovered response expanded", true);
+    expect(smoother.getSnapshot()).toBe("Recovered response expanded");
+    expect(frames.pendingCount()).toBe(0);
+
+    smoother.dispose();
+  });
+});

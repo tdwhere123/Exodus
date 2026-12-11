@@ -4,17 +4,14 @@ import {
   type TerminalOutputUpdate,
   type TerminalSessionState,
 } from "@exodus/client-runtime/workspace";
-import type { GhosttyTerminalSurface } from "./ghostty/surface";
+import type { TerminalSurface } from "./terminalSurface";
 
-function writeSystemMessage(
-  terminal: Pick<GhosttyTerminalSurface, "write">,
-  message: string,
-): void {
+function writeSystemMessage(terminal: Pick<TerminalSurface, "write">, message: string): void {
   terminal.write(`\r\n[terminal] ${message}\r\n`);
 }
 
-export function writeTerminalOutputUpdate(
-  terminal: Pick<GhosttyTerminalSurface, "resetAndWrite" | "write">,
+function writeTerminalOutputUpdate(
+  terminal: Pick<TerminalSurface, "resetAndWrite" | "write">,
   update: TerminalOutputUpdate,
 ): void {
   if (update.type === "reset") {
@@ -29,7 +26,7 @@ const MAX_COMPARED_SELECTION_CELLS = 3_000;
 
 export function synchronizeTerminalOutput(
   terminal: Pick<
-    GhosttyTerminalSurface,
+    TerminalSurface,
     "resetAndWrite" | "write" | "getSelection" | "getSelectionCellCount" | "clearSelection"
   >,
   session: Pick<TerminalSessionState, "output" | "version">,

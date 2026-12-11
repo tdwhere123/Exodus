@@ -10,13 +10,13 @@ import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import * as Cause from "effect/Cause";
 import { msg, useMessages } from "gt-react";
 
-import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useProjects } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusObservationProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import type { AutomationProjectOption } from "./automationProjection";
 
 export interface ConnectedAutomationRuntimeOverrides {

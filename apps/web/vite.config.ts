@@ -1,5 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Vite config runs before any Effect runtime.
 import * as NodeFSP from "node:fs/promises";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Vite config runs before any Effect runtime.
+import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -113,21 +115,19 @@ const browserTestProject = {
       "@base-ui/react/autocomplete",
       "@effect/vitest",
       "@pierre/diffs/ssr",
+      "@xterm/xterm",
+      "@xterm/addon-fit",
+      "@xterm/addon-unicode11",
+      "@xterm/addon-web-links",
+      "@xterm/addon-webgl",
       "effect/testing",
       "saxes",
-      "@betteroffice/docx/editor",
-      "@betteroffice/docx/layout",
-      "@betteroffice/docx/layout/render",
-      "@betteroffice/docx/yrs",
-      "@betteroffice/fonts",
-      "@betteroffice/pptx",
-      "@betteroffice/xlsx",
-      "@betteroffice/xlsx/headless",
       "fast-xml-parser",
       "entities",
       "dompurify",
       "heic-to/csp",
       "jszip",
+      "mammoth",
       "pdfjs-dist",
       "sql.js",
       "tiff",
@@ -342,6 +342,61 @@ function bundledDevStableNamesPlugin(): Plugin {
   };
 }
 
+// Both the main bundle (`imageCompression.ts`) and `imageDecode.worker.ts` dynamically import
+// `heic-to/csp`. Without sharing, Vite's separate worker build emits a second ~2.9 MB chunk.
+const SHARED_HEIC_TO_CSP_SPECIFIER = "__EXODUS_SHARED_HEIC_TO_CSP__";
+const HEIC_TO_CSP_MODULE_SUFFIX = "/heic-to/dist/csp/heic-to.js";
+
+function heicWorkerExternalPlugin(): Plugin {
+  return {
+    name: "exodus:heic-worker-external",
+    apply: "build",
+    enforce: "pre",
+    resolveId(source) {
+      if (source === "heic-to/csp") {
+        return { id: SHARED_HEIC_TO_CSP_SPECIFIER, external: true };
+      }
+    },
+  };
+}
+
+function heicSharedWorkerChunkPlugin(): Plugin {
+  return {
+    name: "exodus:heic-shared-worker-chunk",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const heicChunk = Object.values(bundle).find(
+        (item): item is Extract<typeof item, { type: "chunk" }> =>
+          item.type === "chunk" &&
+          item.facadeModuleId?.replaceAll("\\", "/").endsWith(HEIC_TO_CSP_MODULE_SUFFIX) === true,
+      );
+      for (const item of Object.values(bundle)) {
+        if (!item.fileName.endsWith(".js")) continue;
+        const source =
+          item.type === "chunk"
+            ? item.code
+            : typeof item.source === "string"
+              ? item.source
+              : undefined;
+        if (!source || !source.includes(SHARED_HEIC_TO_CSP_SPECIFIER)) continue;
+        if (!heicChunk) {
+          this.error(
+            `Worker bundle "${item.fileName}" imports heic-to/csp, but no shared main-build heic-to chunk was emitted.`,
+          );
+        }
+        let relative = NodePath.posix.relative(
+          NodePath.posix.dirname(item.fileName),
+          heicChunk.fileName,
+        );
+        if (!relative.startsWith(".")) relative = `./${relative}`;
+        const updated = source.replaceAll(SHARED_HEIC_TO_CSP_SPECIFIER, relative);
+        if (item.type === "chunk") item.code = updated;
+        else item.source = updated;
+      }
+    },
+  };
+}
+
 // Stamps index.html's title with the name branding.ts resolves once the app
 // loads, so a tab opens on the right channel instead of flashing another's.
 // Desktop swaps in its injected branding from an inline script in index.html.
@@ -395,6 +450,7 @@ export default defineConfig(({ command }) => {
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),
+      heicSharedWorkerChunkPlugin(),
       builtDev
         ? undefined
         : thirdPartyLicensesPlugin({
@@ -414,8 +470,6 @@ export default defineConfig(({ command }) => {
     ],
     optimizeDeps: {
       include: [
-        "@clerk/clerk-js",
-        "@clerk/react/internal",
         "@pierre/diffs",
         "@pierre/diffs/edit",
         "@pierre/diffs/react",
@@ -513,7 +567,10 @@ export default defineConfig(({ command }) => {
         },
       },
     },
-    worker: { format: "es" },
+    worker: {
+      format: "es",
+      plugins: () => [heicWorkerExternalPlugin()],
+    },
     test: {
       projects: [
         defineProject(unitTestProject),

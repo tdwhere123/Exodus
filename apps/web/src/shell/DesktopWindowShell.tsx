@@ -11,7 +11,8 @@ import { FloatingComposerOverlay } from "~/domains/interaction/composer/ExodusCo
 import { SpaceWorkspace } from "~/space/SpaceWorkspace";
 import { DEFAULT_COMPOSER_FLOATING_BOUNDS, withComposerSlot } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import "./workspace/shellViewLoaders";
 import { openWorkspaceResource } from "./workspace/workspaceViewPool";
 
 import { DesktopWindowControls } from "./DesktopWindowControls";

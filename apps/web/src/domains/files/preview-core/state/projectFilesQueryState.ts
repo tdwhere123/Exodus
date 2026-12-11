@@ -13,9 +13,9 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import { useFilesystemReadAccess } from "~/state/filesystem";
-import { projectEnvironment } from "~/state/projects";
-import { revisionedQuery } from "~/state/revisionedQuery";
+import { useFilesystemReadAccess } from "~/environments/workspace/filesystem";
+import { projectEnvironment } from "~/environments/workspace/projects";
+import { revisionedQuery } from "~/rpc/revisionedQuery";
 
 const EMPTY_PROJECT_FILE_PATH = "";
 const EMPTY_PROJECT_ENTRIES_QUERY_ATOM = Atom.make(

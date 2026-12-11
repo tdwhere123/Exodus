@@ -7,7 +7,7 @@ import type { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import { modelSelectionsEqual } from "@exodus/shared/model";
 
 import type { ProviderContinuationIdentity } from "@exodus/provider-core/server/driver";
-import type { ProviderSelectionTransitionPlan } from "@exodus/provider-core/server/selectionTransition";
+import type { ProviderSelectionTransitionPlan } from "./runtime/piCapabilities.ts";
 
 export type ProviderSessionTransition =
   | { readonly type: "reuse" }

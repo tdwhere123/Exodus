@@ -34,13 +34,11 @@ import * as ObservationFeedLive from "../../observation/feed/ObservationFeedLive
 import { layerObservationSchedulerHints } from "../../observation/subscription/ScheduleDueHint.ts";
 import * as IssueTrackerBindings from "../../workspace/source-control/issue/IssueTrackerBindings.ts";
 import * as RepositoryIdentityResolver from "../../workspace/project/store/RepositoryIdentityResolver.ts";
-import * as WorkflowMilestoneFacts from "../../observation/fact-sink/workflowMilestoneFacts.ts";
-import { Workflows } from "../../workflow/run/Workflows.ts";
+import * as BuiltInAppFacades from "./builtInApps/lazyFacades.ts";
 import { layerObservationCrud } from "../../automation/rule/observationCrudService.ts";
 import * as ObservationQuery from "../../observation/awareness/observationQuery.ts";
 import * as PersonaDocuments from "../../bot/persona/storage/PersonaDocuments.ts";
 import * as UsageAttribution from "../../execution/usage/UsageAttribution.ts";
-import { layerTtsWithBotProfiles } from "./speech/ttsProfiles.ts";
 import * as ExodusRuntimeAdapter from "../../conversation/main/ExodusRuntimeAdapter.ts";
 import { RoomContextProvider } from "../../conversation/room/context/roomContextProvider.ts";
 import * as RoomCrudService from "../../conversation/room/crud/roomCrudService.ts";
@@ -70,8 +68,8 @@ import * as ProjectSetupScriptRunner from "../../workspace/project/worktrees/Pro
 import * as PullRequestSharedObservation from "../../workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import * as ManagedProjectFolders from "../../workspace/project/store/ManagedProjectFolders.ts";
 import * as CheckpointCaptureService from "../../execution/engine/checkpoints/CheckpointCaptureService.ts";
-import * as CheckpointService from "../../execution/engine/checkpoints/CheckpointService.ts";
 import * as CheckpointRollbackService from "../../execution/engine/checkpoints/CheckpointRollbackService.ts";
+import * as GitTurnCheckpointService from "../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CommandPolicy from "../../execution/engine/policy/CommandPolicy.ts";
 import * as CommandReceiptStore from "../../execution/engine/journal/CommandReceiptStore.ts";
 import * as ContextHandoffService from "../../execution/engine/continuity/ContextHandoffService.ts";
@@ -105,10 +103,10 @@ import * as RunFinalizationService from "../../execution/engine/execution/RunFin
 import * as RuntimePolicy from "../../execution/engine/projects/RuntimePolicy.ts";
 import * as RuntimeRequestService from "../../execution/engine/execution/RuntimeRequestService.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
+import * as WorkflowThreadPort from "../../execution/engine/threads/WorkflowThreadPort.ts";
 import * as PeerLinks from "../../host/connection/peer/PeerLinks.ts";
 import * as BotHostGrants from "../../access/project-grants/BotHostGrants.ts";
 import * as PeerMcpClient from "../../host/connection/peer/PeerMcpClient.ts";
-import * as WorkflowRuntime from "../../workflow/run/WorkflowRuntime.ts";
 import * as ThreadLaunchService from "../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadForkService from "../../execution/engine/continuity/ThreadForkService.ts";
 import * as TurnItemPositionStore from "../../execution/engine/journal/TurnItemPositionStore.ts";
@@ -152,19 +150,16 @@ export const layerEventInfrastructure = Layer.mergeAll(
 const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
   Layer.provide(Layer.merge(ProjectStore.layer, TaskFolderStore.layer)),
 );
-
 const layerRuntimePolicyProvided = RuntimePolicy.layerFromProjectStore.pipe(
   Layer.provide(layerWorkspaceFoldersProvided),
   Layer.provide(ProjectStore.layer),
 );
-
 const layerEventStoreProvided = EventStore.layerFromOrchestrationEventStore.pipe(
   Layer.provide(layerEventInfrastructure),
 );
 const layerCommandReceiptStoreProvided = CommandReceiptStore.layerFromApplicationReceipts.pipe(
   Layer.provide(layerEventInfrastructure),
 );
-
 const layerStores = Layer.mergeAll(
   layerEventInfrastructure,
   layerEventStoreProvided,
@@ -205,14 +200,12 @@ export const layerManagedProjectFoldersProvided = ManagedProjectFolders.layer.pi
   Layer.provide(layerProjectService),
 );
 export const layerPersonaDocuments = PersonaDocuments.initializedLayer;
-
 const layerCommandAdmission = CommandAdmission.layer.pipe(
   Layer.provide(layerStores),
   Layer.provide(
     RuntimePorts.layerSnapshotPersonaVersions.pipe(Layer.provide(layerPersonaDocuments)),
   ),
 );
-
 export const layerSourceAccessLookupPortProvided = AccessHostPorts.layerSourceAccessLookupPort.pipe(
   Layer.provide(Layer.merge(layerCommandAdmission, layerManagedProjectFoldersProvided)),
 );
@@ -240,8 +233,8 @@ const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
   ),
 );
 
-const layerCheckpointServiceProvided = CheckpointService.layer.pipe(
-  Layer.provide(Layer.merge(IdAllocator.layer, layerWorkspaceFoldersProvided)),
+const layerGitTurnCheckpointServiceProvided = GitTurnCheckpointService.layer.pipe(
+  Layer.provide(GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry),
 );
 const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
   Layer.provide(IdAllocator.layer),
@@ -278,7 +271,8 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       PreviewAgentActivity.layer,
-      layerCheckpointServiceProvided,
+      layerGitTurnCheckpointServiceProvided,
+      layerWorkspaceFoldersProvided,
       layerEventSink,
       IdAllocator.layer,
       McpSessionRegistry.layerProviderMcpCredentialPort,
@@ -324,7 +318,8 @@ const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.p
   Layer.provide(
     Layer.mergeAll(
       ProjectStore.layer,
-      layerCheckpointServiceProvided,
+      layerGitTurnCheckpointServiceProvided,
+      layerWorkspaceFoldersProvided,
       layerEventSink,
       IdAllocator.layer,
       ProjectionStore.layer,
@@ -337,7 +332,8 @@ const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.p
 const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      layerCheckpointServiceProvided,
+      layerGitTurnCheckpointServiceProvided,
+      layerWorkspaceFoldersProvided,
       layerEventSink,
       IdAllocator.layer,
       ProjectionStore.layer,
@@ -353,7 +349,6 @@ const layerCompactionSink = CompactionSink.layer.pipe(Layer.provide(ChapterServi
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      layerCheckpointServiceProvided,
       layerCompactionSink,
       CommandPolicy.layer,
       layerStores,
@@ -625,22 +620,26 @@ const layerExodusMain = MainService.layer.pipe(
   Layer.provide(layerCommandDispatcher),
 );
 
-const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
+export const layerWorkflowThreadPort = WorkflowThreadPort.layer.pipe(
+  Layer.provide(layerThreadManagementProvided),
+);
+
+const layerWorkflowsProvided = BuiltInAppFacades.layerLazyWorkflows.pipe(
   Layer.provide(
-    Layer.mergeAll(layerThreadManagementProvided, layerWorkService, layerCommandAdmission).pipe(
-      Layer.provideMerge(layerProjectService),
-    ),
+    Layer.mergeAll(
+      layerWorkflowThreadPort,
+      layerWorkService,
+      layerCommandAdmission,
+      layerEventInfrastructure,
+      PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer)),
+    ).pipe(Layer.provideMerge(layerProjectService)),
   ),
-  // Layers memoize by reference, so these are the links Settings and agents use.
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
-  Layer.provide(WorkflowMilestoneFacts.layer),
-  Layer.provide(layerEventInfrastructure),
 );
 const layerObservationExecutionAdmission = Layer.effect(
   ObservationExecutionAdmission,
   Effect.gen(function* () {
     const work = yield* WorkerService.WorkService;
-    const workflows = yield* Workflows;
+    const workflows = yield* BuiltInAppFacades.WorkflowsTag;
     return { work: { startWorker: work.startWorker }, workflows: { start: workflows.start } };
   }),
 ).pipe(Layer.provide(Layer.merge(layerWorkflowsProvided, layerWorkService)));
@@ -749,6 +748,8 @@ export const layerProduction = Layer.merge(
     layerExodusMain,
     BotService.layer.pipe(Layer.provide(layerPersonaDocuments)),
     RichContentService.layer,
+    // Share the memoized activity owner with the lazy preview app and RunExecutionService.
+    PreviewAgentActivity.layer,
   ),
   Layer.mergeAll(
     MilestoneDeepLink.layer,
@@ -768,12 +769,13 @@ export const layerProduction = Layer.merge(
     ),
     layerThreadLaunchProvided,
     layerThreadManagementProvided,
+    layerWorkflowThreadPort,
     layerWorkflowsProvided,
     layerSecretRequestsProvided,
     // Both PR reactors and the mutation coordinator receive this production context.
     PullRequestSharedObservation.layer,
     UsageAttribution.layer,
-    layerTtsWithBotProfiles,
+    BuiltInAppFacades.layerLazyTtsServiceWithHost,
     UsageLimitRecoveryWorker.layer.pipe(
       Layer.provide(
         Layer.mergeAll(

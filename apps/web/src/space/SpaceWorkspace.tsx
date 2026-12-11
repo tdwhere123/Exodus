@@ -18,7 +18,6 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -27,11 +26,10 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { CompactNavigation } from "~/shell/CompactNavigation";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { observeResize } from "~/ui/dom/observeResize";
 import { registerExodusViewManifests } from "./exodusViewManifests";
 import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
@@ -72,6 +70,14 @@ export interface SpaceWorkspaceProps {
   readonly renderRailFooter?: (expanded: boolean) => ReactNode;
   readonly stageOverlay?: ReactNode;
   readonly suppressLayoutAnimation?: boolean;
+  readonly compactNavigation?:
+    | {
+        readonly hideRail: boolean;
+        readonly open: boolean;
+        readonly close: () => void;
+      }
+    | null
+    | undefined;
   readonly onPresentationChange?: (presentation: ResourcePresentation) => void;
 }
 
@@ -112,9 +118,9 @@ export function SpaceWorkspace({
   renderRailFooter,
   stageOverlay,
   suppressLayoutAnimation: externalSuppressLayoutAnimation = false,
+  compactNavigation = null,
   onPresentationChange,
 }: SpaceWorkspaceProps) {
-  const compactNavigation = useContext(CompactNavigation);
   const expandedNavigation = compactNavigation?.open;
   const gt = useGT();
   const translate = useMessages();

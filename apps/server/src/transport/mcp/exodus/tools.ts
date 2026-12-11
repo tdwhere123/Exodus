@@ -1,8 +1,11 @@
-import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
+import {
+  OrchestratorMcpFailure,
+  OrchestratorMcpRequestSecretInput,
+  OrchestratorMcpRequestSecretResult,
+} from "@exodus/contracts/protocol/mcp";
 import {
   BotId,
   PositiveInt,
-  ConversationId,
   EntityVersion,
   Revision,
   SourceId,
@@ -23,13 +26,10 @@ import {
   UpdateSelfHabitsToolName,
 } from "@exodus/contracts/bot";
 import {
-  RichUiInputComponent,
-  RichUiPersistedComponent,
+  RICH_UI_COMPONENT_KINDS,
+  RichPrimitiveStateValue,
   RichViewId,
   RichViewStatus,
-  RICH_UI_MINIMAL_FORM,
-  RICH_UI_MINIMAL_OPTION_COMPARE,
-  RICH_UI_MINIMAL_TABLE,
 } from "@exodus/contracts/content";
 import {
   BotHistoryContextInput,
@@ -51,6 +51,7 @@ import {
 } from "@exodus/contracts/work";
 import { isExodusMcpToolAllowed } from "@exodus/provider-core/server/toolCeiling";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
@@ -286,36 +287,51 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     enabledForExecution(StartWorkerToolName, { allowWorker: false }),
   );
 
-const richUiExamples = Schema.decodeSync(Schema.Array(Schema.Array(RichUiInputComponent)))([
-  [RICH_UI_MINIMAL_OPTION_COMPARE, RICH_UI_MINIMAL_TABLE],
-  [RICH_UI_MINIMAL_FORM],
+const EXODUS_UI_GRAMMAR = [
+  "Grammar: nodes=[[tag,props?,...children],...], state={key:val}.",
+  `Layout: stack({dir?:"v"|"h",gap?:"xs"|"sm"|"md",align?,wrap?}), grid({cols?:1|2|3|4|"auto",gap?}), card({title?,subtitle?,tone?}), tabs({bind?,defaultTab?,items:[{id,label}]}), divider({label?}).`,
+  'Display: text({text?,bind?,label?,variant?:"body"|"muted"|"caption"|"title"|"code",mono?,copyable?}), badge({label,tone?}), metric({label,value,unit?,delta?,trend?:"up"|"down"|"neutral",baseline?,ratio?}), table({columns:[{key,label,align?,sortable?,valueType?}],rows:[{rowId,cells}],sortKey?,sortDirKey?,filterKey?,filterable?}), chart({chartType:"line"|"area"|"bar"|"horizontal_bar"|"donut"|"sparkline",labels,series:[{name,values}],unit?}), steps({title?,steps:[{title,status:"done"|"active"|"waiting"|"failed",description?,meta?}]}), excerpt({sourceRef,author,snippet,title?,range?}), artifact({sourceRef,title?,summary?,previewMode?:"file"|"diff"|"table"}).',
+  'Interactive: field({name,label,fieldType:"text"|"textarea"|"number"|"select"|"checkbox"|"toggle"|"range",bind,required?,options?,min?,max?,step?}), choice({bind,mode:"single"|"multiple",layout?:"list"|"compare",options:[{optionId,label,badge?,description?,summary?,points?,recommended?,disabled?}],min?,max?}), button({label,variant?:"primary"|"secondary"|"ghost",action}).',
+  'Actions: ["@Set",k,v]|["@Toggle",k,item?]|["@Reset",k?] (local, 0 RPCs) | ["@Submit",{include?,actionKind?:"submit"|"continue"}] | ["@OpenArtifact",{targetId?,sourceRef?,previewMode?}] | ["@JumpSource",{targetId?,sourceRef?}].',
+  "Invalid views are rejected; fix the named field and retry.",
+].join(" ");
+
+const RichUiTupleElement = Schema.Union([
+  Schema.String,
+  Schema.Finite,
+  Schema.Boolean,
+  Schema.Null,
+  Schema.Record(Schema.String, Schema.Unknown),
+  Schema.Array(Schema.Unknown),
 ]);
 
 const ExodusUiTool = Tool.make(ExodusUiToolName, {
-  description: `Create a structured interactive view in this conversation. ${RICH_CONTENT_CHANNEL_SELECTION}`,
+  description: `Create a structured interactive view in this conversation using compact Tuple-JSON AST nodes. ${RICH_CONTENT_CHANNEL_SELECTION} ${EXODUS_UI_GRAMMAR}`,
   parameters: Schema.Struct({
     title: Schema.optional(Schema.NullOr(Schema.String)).annotate({
-      description: "Optional view title, at most 160 characters.",
+      description: "Optional view title (<=160 chars).",
     }),
-    components: Schema.Array(RichUiInputComponent).annotate({
-      description:
-        "Use the schema branch for each kind. A select needs options; a range needs min < max. Invalid views are rejected; fix the named field and retry.",
-      examples: richUiExamples,
+    state: Schema.optional(Schema.Record(Schema.String, RichPrimitiveStateValue)).annotate({
+      description: "Initial $state key-value map for fields, choices, tabs, and table filters.",
+    }),
+    nodes: Schema.Array(Schema.Array(RichUiTupleElement)).annotate({
+      description: `Tuple-JSON AST root nodes [tag, props?, ...children]. Tags: ${RICH_UI_COMPONENT_KINDS.join(", ")}.`,
+    }),
+    savedName: Schema.optional(Schema.NullOr(Schema.String)).annotate({
+      description: "Optional saved name (<=120 chars) for pinned/reusable lookup.",
+    }),
+    pinned: Schema.optional(Schema.Boolean).annotate({
+      description: "Pin this view in the conversation.",
+    }),
+    reusable: Schema.optional(Schema.Boolean).annotate({
+      description: "Allow cross-conversation reuse (live SourceAuthorization always enforced).",
     }),
   }),
   success: Schema.Struct({
     viewId: RichViewId,
-    version: EntityVersion,
     status: RichViewStatus,
-    components: Schema.Array(RichUiPersistedComponent),
-    degradedCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    view: Schema.Struct({
-      viewId: RichViewId,
-      title: Schema.NullOr(Schema.String),
-      conversationId: ConversationId,
-      sourceVersion: EntityVersion,
-      status: RichViewStatus,
-    }),
+    sourceVersion: EntityVersion,
+    summary: Schema.String,
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -337,6 +353,26 @@ const historyToolDependencies = [
   ThreadManagementService.ThreadManagementService,
   SourceAuthorization.SourceAuthorization,
 ] as const;
+
+const RequestSecretTool = Tool.make("request_secret", {
+  description:
+    'Ask for secrets in a private card, one value per single-line input; never combine values in one. Open it, don\'t offer it. Returns one-use `secretRef`, or `delivery: "file"` a file read only in its command, e.g. `adb pair <ip:port> "$(cat <file>)"`. Asked how: call now. Sign-in link: `url`. Pasted secret for child/script: `value`. Never from an old thread.',
+  parameters: OrchestratorMcpRequestSecretInput,
+  success: OrchestratorMcpRequestSecretResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SecureRandom.SecureRandom,
+  ],
+})
+  .annotate(Tool.Title, "Request a secret from the user")
+  .annotate(Tool.Destructive, false)
+  // Claude Code defers MCP tools behind ToolSearch; agents that never load this one ask in chat.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  .annotate(ExodusToolCategoryTag, "conversation_core")
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const HistorySearchTool = Tool.make(HistorySearchToolName, {
   description:
@@ -417,4 +453,5 @@ export const ExodusToolkit = Toolkit.make(
   HistorySearchTool,
   HistoryReadTool,
   HistoryContextTool,
+  RequestSecretTool,
 );

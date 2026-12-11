@@ -10,10 +10,7 @@ import type {
   ProviderInteractionMode,
   RuntimeMode,
 } from "@exodus/contracts/execution";
-import {
-  deriveThreadTitleSeed,
-  threadTitleTextFromPrompt,
-} from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { deriveThreadTitleSeed, threadTitleTextFromPrompt } from "../legacy-ade/threadControls";
 import { msg } from "gt-react-native";
 
 import { m } from "../i18n/messages";

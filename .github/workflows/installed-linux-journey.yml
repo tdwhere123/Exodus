@@ -1,0 +1,142 @@
+name: Installed Linux desktop comparison
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - ".github/workflows/installed-linux-journey.yml"
+      - ".github/scripts/verify-installed-linux-journey.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installed-linux-journey-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  installed-linux:
+    if: github.event.pull_request.number == 47 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    name: Installed Linux x64 (${{ matrix.arm }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: baseline
+            revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
+          - arm: candidate
+            revision: 466dc494021376e26d95099ca1165f89a62fb6d5
+    steps:
+      - name: Check out reviewed test harness
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Preserve the independent test
+        run: install -m 600 .github/scripts/verify-installed-linux-journey.mjs "$RUNNER_TEMP/verify-installed-linux-journey.mjs"
+
+      - name: Check out the exact product revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+
+      - name: Verify product source and runner disk
+        env:
+          EXPECTED_REVISION: ${{ matrix.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_REVISION" ]]
+          [[ "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304 ]]
+          printf 'Product revision: %s\n' "$EXPECTED_REVISION"
+
+      - name: Install locked repository dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --frozen-lockfile
+          save-pnpm-store: "false"
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install standard packaging and virtual-display prerequisites
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -o Acquire::Languages=none
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config             libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick xvfb xauth x11-utils apparmor
+
+      - name: Pin the compiler used by the previous working deb build
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action
+        with:
+          toolchain: 1.100.1
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Build one unsigned official Linux deb, never publish
+        timeout-minutes: 20
+        env:
+          EXODUS_TELEMETRY_ENABLED: "false"
+          EXODUS_DESKTOP_SIGNED: "false"
+        run: |
+          set -euo pipefail
+          vp run build:desktop:bundle
+          vp run dist:desktop:artifact --platform linux --arch x64 --target deb --skip-build             --output-dir "$RUNNER_TEMP/exodus-native-package"
+          git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+
+      - name: Install and verify the exact package and its installed AppArmor profile
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          stage=deb-identity
+          trap '(($? == 0)) || printf "Native package prerequisite not verified: %s\n" "$stage"' EXIT
+          mapfile -d '' -t debs < <(find "$RUNNER_TEMP/exodus-native-package" -maxdepth 1 -type f -name '*.deb' -print0)
+          [[ ${#debs[@]} -eq 1 ]]
+          deb="${debs[0]}"
+          [[ "$(dpkg-deb -f "$deb" Architecture)" == amd64 ]]
+          name="$(dpkg-deb -f "$deb" Package)"
+          [[ "$name" =~ ^[a-z0-9][a-z0-9+.-]+$ ]]
+          [[ "$(dpkg-query -W -f='${db:Status-Status}' -- "$name" 2>/dev/null || true)" != installed ]]
+          stage=apparmor-available
+          sudo apparmor_status --enabled
+          [[ ! -e /etc/apparmor.d/exodus ]]
+          stage=trust-package-parent
+          [[ -d /opt && "$(realpath -e /opt)" == /opt && "$(stat -c '%u' /opt)" == 0 ]]
+          # This is a disposable GitHub VM. Tighten only this root-owned install
+          # parent if the image makes it writable; never loosen any security policy.
+          mode="$(stat -c '%a' /opt)"
+          if (( (8#$mode & 0022) != 0 )); then sudo chmod go-w -- /opt; fi
+          [[ ! -w /opt ]]
+          stage=deb-install
+          sudo apt-get install -y "$deb"
+          [[ "$(dpkg-query -W -f='${db:Status-Status}' -- "$name")" == installed ]]
+          [[ "$(dpkg-query -W -f='${Version}' -- "$name")" == "$(dpkg-deb -f "$deb" Version)" ]]
+          stage=trusted-installed-binary
+          mapfile -t apps < <(dpkg-query -L -- "$name" | grep -E '^/opt/[^/]+/exodus$')
+          [[ ${#apps[@]} -eq 1 ]]
+          executable="${apps[0]}"
+          for target in / /opt "$(dirname "$executable")" "$executable"; do
+            [[ "$(realpath -e "$target")" == "$target" && "$(stat -c '%u' "$target")" == 0 && ! -w "$target" ]]
+            mode="$(stat -c '%a' -- "$target")"
+            (( (8#$mode & 0022) == 0 ))
+          done
+          [[ -f "$executable" && -x "$executable" ]]
+          stage=installed-apparmor-active
+          profile="$(dirname "$executable")/resources/apparmor-profile"
+          [[ -f "$profile" && ! -w "$profile" ]]
+          grep -F -- "\"$executable\"" "$profile" >/dev/null
+          sudo cmp -s -- "$profile" /etc/apparmor.d/exodus
+          sudo awk '/^exodus \(/ { active=1 } END { exit !active }' /sys/kernel/security/apparmor/profiles
+          printf '%s\n' "$executable" > "$RUNNER_TEMP/exodus-native-executable"
+          printf 'Unsigned deb SHA-256: %s\n' "$(sha256sum "$deb" | cut -d ' ' -f 1)"
+          printf 'Installed executable SHA-256: %s\n' "$(sha256sum "$executable" | cut -d ' ' -f 1)"
+
+      - name: Launch protected installed desktop, send, quit and reopen
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          private_display="$(mktemp -d "$RUNNER_TEMP/exodus-native-xvfb.XXXXXXXX")"
+          chmod 700 "$private_display"
+          install -m 600 /dev/null "$private_display/authority"
+          executable="$(cat "$RUNNER_TEMP/exodus-native-executable")"
+          xvfb-run -a --auth-file="$private_display/authority"             --server-args="-screen 0 1440x900x24 -nolisten tcp"             node "$RUNNER_TEMP/verify-installed-linux-journey.mjs" "$GITHUB_WORKSPACE" "$executable"

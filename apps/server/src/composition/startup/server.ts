@@ -5,12 +5,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 
-import * as ConnectReachability from "../../host/connection/service/preflight/ConnectReachability.ts";
 import * as ServiceLauncherClient from "../../host/connection/service/launcher/serviceLauncherClient.ts";
 import * as ServerOwnership from "../../host/connection/service/serverOwnership.ts";
-import * as CloudLink from "../../host/connection/relay/CloudLink.ts";
-import { makeCloudDesiredLinkReconcileLayer } from "../../host/connection/relay/cloudLinkCoordination.ts";
-import * as RelayTracing from "../../host/connection/relay/relayTracing.ts";
+import * as RelayTransportPort from "../../host/connection/relay/RelayTransportPort.ts";
 import * as HeapSnapshot from "../../host/diagnostics/metrics/HeapSnapshot.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
 import { resolveLauncherPath } from "../../platform/lifecycle/pinnedRuntime.ts";
@@ -22,8 +19,7 @@ import * as ProcessRunner from "../../platform/process/processRunner.ts";
 import * as ServerHttp from "../../transport/http/routes/http.ts";
 import * as McpSessionRegistry from "../../transport/mcp/server/McpSessionRegistry.ts";
 import * as VcsProcess from "../../workspace/source-control/git/driver/VcsProcess.ts";
-import * as LegacyLayers from "../legacy/legacyLayers.ts";
-import * as LegacyTransportHandlers from "../legacy/legacyTransportHandlers.ts";
+import * as RuntimeLayer from "../runtime/runtimeLayer.ts";
 import * as ServerDependencies from "./serverDependencies.ts";
 import * as ServerRuntimeOrchestration from "./serverRuntimeOrchestration.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -38,7 +34,6 @@ const layerMakeServer = Layer.unwrap(
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
     const runtimeStateParked = yield* Deferred.make<void>();
     const tailscaleParked = yield* Deferred.make<void>();
-    const cloudLinkParked = yield* Deferred.make<void>();
     const routesReady = yield* Deferred.make<void>();
     const layerLauncher = ServiceLauncherClient.layer;
 
@@ -47,7 +42,7 @@ const layerMakeServer = Layer.unwrap(
     yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
 
     const layerRuntimeDependencies = ServerDependencies.makeRuntimeDependencies({
-      layerProduction: LegacyLayers.layerProductionWithLegacy,
+      layerProduction: RuntimeLayer.layerProduction,
     });
 
     const layerRuntimeServices = ServerRuntimeStartup.layerProduction({
@@ -56,7 +51,6 @@ const layerMakeServer = Layer.unwrap(
       awaitAuxiliaryParked: Effect.all(
         [
           Deferred.await(runtimeStateParked),
-          Deferred.await(cloudLinkParked),
           Deferred.await(routesReady),
           ...(config.tailscaleServeEnabled ? [Deferred.await(tailscaleParked)] : []),
         ],
@@ -66,16 +60,10 @@ const layerMakeServer = Layer.unwrap(
 
     const layerMakeRoutes = ServerDependencies.makeServerRoutes();
 
-    const layerRoutes = HttpRouter.serve(
-      layerMakeRoutes.pipe(
-        Layer.provide(LegacyTransportHandlers.layerLegacyWsExtensions),
-        Layer.provide(layerLauncher),
-      ),
-      {
-        disableLogger: !config.logWebSocketEvents,
-        routerConfig: ServerRuntimeOrchestration.HTTP_ROUTER_CONFIG,
-      },
-    ).pipe(
+    const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
+      disableLogger: !config.logWebSocketEvents,
+      routerConfig: ServerRuntimeOrchestration.HTTP_ROUTER_CONFIG,
+    }).pipe(
       ServerHttp.withUntracedRequests,
       ServerHttp.withRootRequestSpans,
       Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
@@ -96,12 +84,11 @@ const layerMakeServer = Layer.unwrap(
         config,
         tailscaleParked,
       }),
-      makeCloudDesiredLinkReconcileLayer(cloudLinkParked),
       HeapSnapshot.layer,
     );
 
     return layerServerApplication.pipe(
-      Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
+      Layer.provide(RelayTransportPort.layerDisabled),
       Layer.provideMerge(layerRuntimeServices),
       Layer.provideMerge(
         McpSessionRegistry.layer.pipe(
@@ -110,7 +97,6 @@ const layerMakeServer = Layer.unwrap(
         ),
       ),
       Layer.provide(layerActivation),
-      Layer.provideMerge(RelayTracing.layerServerRelayBroker),
       Layer.provideMerge(ServerRuntimeOrchestration.layerHttpServer),
       Layer.provide(ServerRuntimeOrchestration.layerApplicationObservability),
       Layer.provideMerge(FetchHttpClient.layer),

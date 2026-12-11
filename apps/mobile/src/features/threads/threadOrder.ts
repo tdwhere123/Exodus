@@ -4,7 +4,7 @@ import {
   pinOrderKeyBetween,
   planPinnedReorder,
   effectiveSnoozed,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../../legacy-ade/threadShell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react-native";
 

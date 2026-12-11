@@ -307,12 +307,7 @@ const independentScheduleMatches = (sql: SqlClient.SqlClient) =>
   sql`source_kind IN ${sql.in(scheduleKinds)}
   AND instr(subscription_id, ${namedWorkflowTriggerPrefix}) <> 1
   AND instr(subscription_id, ${serializedWorkflowTriggerPrefix}) <> 1
-  AND NOT EXISTS (
-    SELECT 1 FROM scheduled_tasks AS task
-    WHERE task.task_id = exodus_observation_subscriptions.target_key
-      AND json_array('scheduled-task', task.task_id, task.created_at) =
-        exodus_observation_subscriptions.subscription_id
-  )`;
+  AND instr(subscription_id, '["scheduled-task",') <> 1`;
 
 export const activeOwningBotsFilter = (sql: SqlClient.SqlClient) => sql`
   (

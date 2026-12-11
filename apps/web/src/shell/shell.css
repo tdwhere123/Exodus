@@ -107,7 +107,7 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   overflow-x: clip;
 }
 
-[data-ex-shell-topbar-left] > [data-ex-icon-btn] {
+:is([data-ex-shell-topbar-left] > [data-ex-icon-btn], [data-ex-topbar-btn]) {
   display: grid;
   place-items: center;
   flex: none;
@@ -125,39 +125,20 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
     transform var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-ex-shell-topbar-left] > [data-ex-icon-btn]:hover {
+:is(
+  [data-ex-shell-topbar-left] > [data-ex-icon-btn],
+  [data-ex-topbar-btn],
+  [data-ex-cluster-btn]
+):hover {
   background: var(--ex-hover-fill);
   color: var(--ex-text);
 }
 
-[data-ex-shell-topbar-left] > [data-ex-icon-btn]:active {
-  transform: scale(var(--ex-press-scale));
-}
-
-[data-ex-topbar-btn] {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 28px;
-  block-size: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--ex-radius-control);
-  background: transparent;
-  color: var(--ex-text-muted);
-  cursor: pointer;
-  transition:
-    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    color var(--ex-duration-micro) var(--ex-ease-crisp),
-    transform var(--ex-duration-micro) var(--ex-ease-crisp);
-}
-
-[data-ex-topbar-btn]:hover {
-  background: var(--ex-hover-fill);
-  color: var(--ex-text);
-}
-
-[data-ex-topbar-btn]:active {
+:is(
+  [data-ex-shell-topbar-left] > [data-ex-icon-btn],
+  [data-ex-topbar-btn],
+  [data-ex-cluster-btn]
+):active {
   transform: scale(var(--ex-press-scale));
 }
 
@@ -567,15 +548,6 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   width: 100%;
   justify-content: flex-start;
   padding: 0 8px;
-}
-
-[data-ex-cluster-btn]:hover {
-  color: var(--ex-text);
-  background-color: var(--ex-hover-fill);
-}
-
-[data-ex-cluster-btn]:active {
-  transform: scale(var(--ex-press-scale));
 }
 
 [data-ex-cluster-label] {

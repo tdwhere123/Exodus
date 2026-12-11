@@ -63,6 +63,7 @@ import * as McpToolAccessTestkit from "../access/McpToolAccess.testkit.ts";
 import * as McpInvocationContext from "../../../../src/protocol/command/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as OrchestratorMcpService from "../../../../src/transport/mcp/services/OrchestratorMcpService.ts";
+import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
 import * as PreviewAutomationBroker from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import { OrchestratorToolkit } from "../../../../src/transport/mcp/toolkits/communication/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../../../src/transport/mcp/toolkits/environment/preview/tools.ts";
@@ -301,7 +302,7 @@ it.effect("rejects a metadata-only response when the screenshot is saved", () =>
 
 const layerRecordingTools = (calls: Array<unknown>) => {
   const RecordingToolkit = Toolkit.make(
-    OrchestratorToolkit.tools.delegate_task,
+    OrchestratorToolkit.tools.exodus_thread_send,
     OrchestratorToolkit.tools.exodus_thread_list,
     OrchestratorToolkit.tools.exodus_thread_read,
     OrchestratorToolkit.tools.exodus_thread_wait,
@@ -321,7 +322,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
   return McpHttpServer.toolkitRegistration(
     RecordingToolkit,
     McpToolAccess.toLayer(RecordingToolkit, {
-      delegate_task: record,
+      exodus_thread_send: record,
       exodus_thread_list: record,
       exodus_thread_read: record,
       exodus_thread_wait: record,
@@ -337,6 +338,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
       Layer.mergeAll(
         McpToolAccessTestkit.liveThreadsLayer,
         Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(PreviewManager.PreviewManager)({}),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
@@ -663,42 +665,19 @@ it.effect("decodes null optional arguments the way it decodes omitted ones", () 
     const thread = { threadId: "thread-null-arguments" };
     yield* callTool("exodus_thread_read", thread);
     yield* callTool("exodus_thread_read", { ...thread, afterPosition: null, view: null });
-    yield* callTool("delegate_task", { task: "Inspect", target: {} });
-    yield* callTool("delegate_task", { task: "Inspect", title: null, target: { model: null } });
+    yield* callTool("exodus_thread_send", { threadId: "thread-1", message: "Inspect" });
+    yield* callTool("exodus_thread_send", {
+      threadId: "thread-1",
+      message: "Inspect",
+      mode: null,
+      clientRequestId: null,
+    });
     yield* callTool("exodus_project_update", { projectId: "project-1", projectIcon: null });
 
     expect(calls).toHaveLength(5);
     expect(calls[1]).toEqual(calls[0]);
     expect(calls[3]).toEqual(calls[2]);
     expect(calls[4]).toStrictEqual({ projectId: "project-1", projectIcon: null });
-  }).pipe(Effect.provide(layerRecordingTools(calls)));
-});
-
-it.effect("decodes a JSON-stringified delegate target as the same object", () => {
-  const calls: Array<unknown> = [];
-  return Effect.gen(function* () {
-    const task = "Inspect";
-    const target = {
-      providerInstanceId: "codex",
-      model: "gpt-6.2-sol",
-      options: { reasoningEffort: "medium" },
-    };
-    yield* callTool("delegate_task", { task, target });
-    yield* callTool("delegate_task", { task, target: JSON.stringify(target) });
-
-    for (const invalidTarget of ["{model:", '{"model":42}']) {
-      const error = yield* Effect.flip(callTool("delegate_task", { task, target: invalidTarget }));
-      expect(error).toBeInstanceOf(McpSchema.InvalidParams);
-    }
-    expect(calls).toHaveLength(2);
-    expect(calls[0]).toEqual({
-      task,
-      target: {
-        ...target,
-        options: [{ id: "reasoningEffort", value: "medium" }],
-      },
-    });
-    expect(calls[1]).toEqual(calls[0]);
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 
@@ -808,15 +787,6 @@ it.effect.each(clampedListLimits)(
     }).pipe(Effect.provide(layerRecordingTools(calls)));
   },
 );
-
-it("keeps cross-tool routing out of the delegate_task description", () => {
-  const description = OrchestratorToolkit.tools.delegate_task.description ?? "";
-  expect(description).toContain("Start one child agent with only `task`");
-  // Review rounds, follow-ups, and polling are routed in the system text.
-  expect(description).not.toContain("exodus_thread_send");
-  expect(description).not.toContain("Do not poll");
-  expect(description).not.toContain("Prefer native");
-});
 
 it.effect(
   "registers the pull request toolkit and surfaces a missing capability as a tool error",
@@ -2028,7 +1998,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           .annotate(ExodusToolCategoryTag, category)
           .annotate(ExodusToolExposureHintsTag, nativeDirect ? { nativeDirect: true } : {});
       const OptionalToolkit = Toolkit.make(
-        tool("delegate_task", "Delegates a task.", "project_orchestration", true),
+        tool("direct_tool", "Runs directly.", "project_orchestration", true),
         tool("preview_open", "Opens a browser preview.", "project_preview"),
         tool("search_threads", "Searches threads.", "project_orchestration"),
       );
@@ -2038,7 +2008,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           McpHttpServer.toolkitRegistration(
             OptionalToolkit,
             McpToolAccess.toLayer(OptionalToolkit, {
-              delegate_task: reads,
+              direct_tool: reads,
               preview_open: reads,
               search_threads: reads,
             }),
@@ -2113,16 +2083,16 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
 
       const deferring = yield* session("deferringToken", true);
       const other = yield* session("otherToken", false);
-      expect(yield* deferring.listed).toEqual(["delegate_task", "tool_search"]);
-      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "search_threads"]);
+      expect(yield* deferring.listed).toEqual(["direct_tool", "tool_search"]);
+      expect(yield* other.listed).toEqual(["direct_tool", "preview_open", "search_threads"]);
       // Unlisted tools stay callable.
       expect((yield* deferring.call("search_threads", {})).structuredContent).toEqual({});
 
       expect(
         (yield* deferring.call("tool_search", { query: "browser" })).structuredContent,
       ).toEqual({ tools: [{ name: "preview_open", description: "Opens a browser preview." }] });
-      expect(yield* deferring.listed).toEqual(["delegate_task", "preview_open", "tool_search"]);
-      expect(yield* other.listed).toEqual(["delegate_task", "preview_open", "search_threads"]);
+      expect(yield* deferring.listed).toEqual(["direct_tool", "preview_open", "tool_search"]);
+      expect(yield* other.listed).toEqual(["direct_tool", "preview_open", "search_threads"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -2164,7 +2134,7 @@ it.effect(
             .annotate(ExodusToolCategoryTag, category)
             .annotate(ExodusToolExposureHintsTag, nativeDirect ? { nativeDirect: true } : {});
         const OptionalToolkit = Toolkit.make(
-          tool("delegate_task", "Delegates a task.", "project_orchestration", true),
+          tool("direct_tool", "Runs directly.", "project_orchestration", true),
           tool("preview_open", "Opens a browser preview.", "project_preview"),
           tool("search_threads", "Searches threads.", "project_orchestration"),
         );
@@ -2174,7 +2144,7 @@ it.effect(
             McpHttpServer.toolkitRegistration(
               OptionalToolkit,
               McpToolAccess.toLayer(OptionalToolkit, {
-                delegate_task: reads,
+                direct_tool: reads,
                 preview_open: reads,
                 search_threads: reads,
               }),
@@ -2234,12 +2204,12 @@ it.effect(
           });
 
         const catalogResult = yield* listWithMode("catalogToken", "catalog");
-        expect(catalogResult.tools).toEqual(["delegate_task", "preview_open", "search_threads"]);
-        expect(catalogResult.directHeader).toBe("delegate_task");
+        expect(catalogResult.tools).toEqual(["direct_tool", "preview_open", "search_threads"]);
+        expect(catalogResult.directHeader).toBe("direct_tool");
 
         const directResult = yield* listWithMode("directToken", "direct");
-        expect(directResult.tools).toEqual(["delegate_task"]);
-        expect(directResult.directHeader).toBe("delegate_task");
+        expect(directResult.tools).toEqual(["direct_tool"]);
+        expect(directResult.directHeader).toBe("direct_tool");
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

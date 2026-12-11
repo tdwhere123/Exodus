@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
-import { GraphQLClient, GraphQLClientError, GraphQLGroup } from "effect/graphql";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import {
   IssueTrackerKind,
   type IssueCapabilities,
@@ -19,8 +19,8 @@ import * as GitHubRest from "../api/GitHubRest.ts";
 import { readIssueTemplates } from "./gitHubIssueTemplates.ts";
 import * as GitHubRequestPolicy from "../api/GitHubRequestPolicy.ts";
 import * as GitHubGraphQlClient from "../api/gitHubGraphQlClient.ts";
-import { IssuesGraphQLGroup } from "../graphql/issues.graphql.ts";
-import { AddReaction, RemoveReaction } from "../graphql/pullRequestMutations.graphql.ts";
+import * as Issues from "./gitHubIssueOperations.ts";
+import { AddReaction, RemoveReaction } from "../pull-request/gitHubPullRequestSchemas.ts";
 import { gitHubReactionContent } from "../pull-request/gitHubPullRequestJson.ts";
 import {
   ISSUE_STATES,
@@ -92,7 +92,7 @@ function searchQuery(
 }
 
 function reasonFor(
-  error: GitHubRequestPolicy.GitHubApiError | GraphQLClientError.GraphQLClientError,
+  error: GitHubRequestPolicy.GitHubApiError | forgeHttp.ForgeHttpDecodeError,
 ): IssueTrackerError["reason"] {
   switch (error._tag) {
     case "GitHubCliMissingError":
@@ -119,23 +119,18 @@ const FAILURE_DETAIL: Record<IssueTrackerError["reason"], string> = {
   failed: "The GitHub issue request failed.",
 };
 
-const group = GraphQLGroup.merge(
-  IssuesGraphQLGroup,
-  GraphQLGroup.make(AddReaction, RemoveReaction),
-).middleware(GitHubGraphQlClient.GitHubGraphQlAuth);
-
 export const make = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
-  const client = yield* GraphQLClient.make(group).pipe(Effect.provide(GitHubGraphQlClient.layer));
+  const client = yield* GitHubGraphQlClient.make;
 
   const fail =
     (operation: string) =>
-    (error: GitHubRequestPolicy.GitHubApiError | GraphQLClientError.GraphQLClientError) =>
+    (error: GitHubRequestPolicy.GitHubApiError | forgeHttp.ForgeHttpDecodeError) =>
       new IssueTrackerError({
         tracker: KIND,
         operation,
         reason: reasonFor(error),
-        detail: GraphQLClientError.isGraphQLClientError(error)
+        detail: GitHubGraphQlClient.isDecodeError(error)
           ? `GitHub returned an unreadable ${operation} response.`
           : FAILURE_DETAIL[reasonFor(error)],
         ...("retryAt" in error && error.retryAt !== undefined ? { retryAt: error.retryAt } : {}),
@@ -173,7 +168,7 @@ export const make = Effect.gen(function* () {
 
   const graphql =
     (host: string, operation: string) =>
-    <A, E extends GitHubRequestPolicy.GitHubApiError | GraphQLClientError.GraphQLClientError, R>(
+    <A, E extends GitHubRequestPolicy.GitHubApiError | forgeHttp.ForgeHttpDecodeError, R>(
       effect: Effect.Effect<A, E, R>,
     ) =>
       effect.pipe(GitHubGraphQlClient.call({ host, operation }), Effect.mapError(fail(operation)));
@@ -186,7 +181,7 @@ export const make = Effect.gen(function* () {
     const { owner, name, number } = target;
     // REST issue endpoints also accept pull requests; resolve an Issue before writing.
     const result = yield* client
-      .IssueNodeId({ owner, name, number })
+      .execute(Issues.IssueNodeId, { owner, name, number })
       .pipe(graphql(input.host, operation));
     const found = result.repository?.issue;
     if (found == null) return yield* notFound(operation);
@@ -206,7 +201,7 @@ export const make = Effect.gen(function* () {
     capabilities: CAPABILITIES,
 
     getViewer: (input) =>
-      client.IssueViewer({}).pipe(
+      client.execute(Issues.IssueViewer, {}).pipe(
         graphql(input.host, "getViewer"),
         Effect.map(({ viewer }) => viewer.login),
       ),
@@ -215,7 +210,7 @@ export const make = Effect.gen(function* () {
       repository(input.scope, "listIssues").pipe(
         Effect.flatMap(() =>
           client
-            .IssueSearch({
+            .execute(Issues.IssueSearch, {
               q: searchQuery(input),
               cursor: input.cursor,
               rows: Math.min(Math.max(Math.trunc(input.limit), 1), 100),
@@ -227,7 +222,7 @@ export const make = Effect.gen(function* () {
     getIssue: Effect.fn("GitHubIssueTracker.getIssue")(function* (input) {
       const { owner, name, number } = yield* issue(input, "getIssue");
       const result = yield* client
-        .IssueDetail({ owner, name, number })
+        .execute(Issues.IssueDetail, { owner, name, number })
         .pipe(graphql(input.host, "getIssue"));
       const repository = result.repository;
       const raw = repository?.issue;
@@ -267,7 +262,7 @@ export const make = Effect.gen(function* () {
         }
         seen.add(key);
         const page = yield* client
-          .IssueCollections({
+          .execute(Issues.IssueCollections, {
             owner,
             name,
             number,
@@ -340,7 +335,7 @@ export const make = Effect.gen(function* () {
     getIssueLink: Effect.fn("GitHubIssueTracker.getIssueLink")(function* (input) {
       const { owner, name, number } = yield* issue(input, "getIssue");
       const result = yield* client
-        .IssueLinkMetadata({ owner, name, number })
+        .execute(Issues.IssueLinkMetadata, { owner, name, number })
         .pipe(graphql(input.host, "getIssue"));
       const found = result.repository?.issue;
       if (found == null) return yield* notFound("getIssue");
@@ -351,7 +346,7 @@ export const make = Effect.gen(function* () {
       issue(input, "getComments").pipe(
         Effect.flatMap(({ owner, name, number }) =>
           client
-            .IssueComments({ owner, name, number, cursor: input.cursor })
+            .execute(Issues.IssueComments, { owner, name, number, cursor: input.cursor })
             .pipe(graphql(input.host, "getComments")),
         ),
         Effect.flatMap((result) =>
@@ -481,7 +476,7 @@ export const make = Effect.gen(function* () {
         const { owner, name, number } = yield* issue(input, "setReaction");
         // Node ids are global: prove the comment belongs to this issue before writing.
         const result = yield* client
-          .IssueCommentScope({ owner, name, number, commentId: input.subjectId })
+          .execute(Issues.IssueCommentScope, { owner, name, number, commentId: input.subjectId })
           .pipe(graphql(input.host, "setReaction"));
         const expected = result.repository?.issue?.id;
         if (
@@ -499,15 +494,17 @@ export const make = Effect.gen(function* () {
       const variables = { subjectId, content: gitHubReactionContent(input.content) };
       yield* (
         input.reacted
-          ? client.AddReaction(variables).pipe(Effect.asVoid)
-          : client.RemoveReaction(variables).pipe(Effect.asVoid)
+          ? client.execute(AddReaction, variables).pipe(Effect.asVoid)
+          : client.execute(RemoveReaction, variables).pipe(Effect.asVoid)
       ).pipe(graphql(input.host, "setReaction"));
     }),
 
     listTemplates: (input) =>
       repository(input.scope, "listTemplates").pipe(
         Effect.flatMap(({ owner, name }) =>
-          client.IssueTemplates({ owner, name }).pipe(graphql(input.host, "listTemplates")),
+          client
+            .execute(Issues.IssueTemplates, { owner, name })
+            .pipe(graphql(input.host, "listTemplates")),
         ),
         Effect.flatMap(({ repository }) =>
           repository === null
@@ -519,7 +516,9 @@ export const make = Effect.gen(function* () {
     listCandidates: (input) =>
       repository(input.scope, "listCandidates").pipe(
         Effect.flatMap(({ owner, name }) =>
-          client.IssueCandidates({ owner, name }).pipe(graphql(input.host, "listCandidates")),
+          client
+            .execute(Issues.IssueCandidates, { owner, name })
+            .pipe(graphql(input.host, "listCandidates")),
         ),
         Effect.flatMap(({ repository }) =>
           repository === null

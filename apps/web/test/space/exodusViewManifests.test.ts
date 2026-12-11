@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { m } from "~/i18n/messages";
 import { ChatCircle, GitBranch, Robot, TerminalWindow, UsersThree } from "~/ui/icons";
-import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
+import { EXODUS_VIEW_MANIFESTS, registerShellViewLoaders } from "~/space/exodusViewManifests";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { createViewRegistry, describeResourceKind } from "~/space/viewRegistry";
 
@@ -142,5 +142,25 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
     for (const manifest of EXODUS_VIEW_MANIFESTS) {
       expect(manifest.icon).toBe(describeResourceKind(manifest.kind).icon);
     }
+  });
+
+  it("loads shell-provided views through registerShellViewLoaders without importing shell from space", async () => {
+    const registry = createViewRegistry(EXODUS_VIEW_MANIFESTS);
+    const ContactsStub = () => null;
+    const ConversationStub = () => null;
+
+    await expect(registry.get("contacts")!.load()).rejects.toThrow(
+      /Shell view loader "contacts" was requested before shell views were registered\./,
+    );
+
+    registerShellViewLoaders({
+      contacts: async () => ({ default: ContactsStub }),
+      conversation: async () => ({ default: ConversationStub }),
+    });
+
+    await expect(registry.get("contacts")!.load()).resolves.toEqual({ default: ContactsStub });
+    await expect(registry.get("conversation")!.load()).resolves.toEqual({
+      default: ConversationStub,
+    });
   });
 });

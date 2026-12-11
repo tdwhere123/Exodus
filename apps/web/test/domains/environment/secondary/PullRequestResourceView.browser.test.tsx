@@ -43,7 +43,7 @@ import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { getActiveResourceView } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
 import { SpaceWorkspace } from "~/space/SpaceWorkspace";
-import type { EnvironmentQueryView } from "~/state/query";
+import type { EnvironmentQueryView } from "~/rpc/environmentQuery";
 import { act, render } from "../../../render";
 import "~/space/space.css";
 
@@ -52,8 +52,8 @@ vi.mock("~/connection/runtime", async () => {
   const { Atom } = await import("effect/reactivity");
   return { connectionAtomRuntime: Atom.runtime(suspend(makeConnectionFixtureLayer)) };
 });
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/environments")>()),
   useEnvironment: () => ({ connection: { phase: "connected" } }),
 }));
 

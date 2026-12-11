@@ -146,10 +146,8 @@ describe("toolExposurePolicy", () => {
     expect(getCatalogToolCategory(PRODUCTION_CATALOG, "exodus_start_worker")).toBe(
       "worker_dispatch",
     );
-    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "delegate_task")).toBe(
-      "project_orchestration",
-    );
-    expect(PRODUCTION_CATALOG.byName.get("delegate_task")?.nativeDirect).toBe(true);
+    expect(getCatalogToolCategory(PRODUCTION_CATALOG, "task_status")).toBe("project_orchestration");
+    expect(PRODUCTION_CATALOG.byName.get("task_status")?.nativeDirect).toBe(true);
     expect(PRODUCTION_CATALOG.byName.get("send_to_user")?.allowEphemeralWorker).toBe(false);
 
     expect(readDeclaredExodusToolCategory(Context.empty())).toBeUndefined();
@@ -232,7 +230,6 @@ describe("toolExposurePolicy", () => {
       "preview_open",
       "preview_snapshot",
       "device_open",
-      "delegate_task",
       "exodus_thread_launch",
       "exodus_workflow",
     ];
@@ -409,9 +406,6 @@ describe("toolExposurePolicy", () => {
         hasActiveProjectGrant: true,
         isMainBot: false,
       });
-      expect(resolveToolExposureTier(PRODUCTION_CATALOG, granted, "delegate_task")).toBe(
-        "forbidden",
-      );
       expect(resolveToolExposureTier(PRODUCTION_CATALOG, granted, "exodus_start_worker")).toBe(
         "deferred",
       );
@@ -477,7 +471,6 @@ describe("toolExposurePolicy", () => {
       "exodus_create_bots",
       "exodus_list_bot_models",
       "exodus_start_worker",
-      "delegate_task",
       "exodus_history_search",
       "exodus_history_read",
       "exodus_history_context",
@@ -577,10 +570,8 @@ describe("toolExposurePolicy", () => {
       hasActiveProjectGrant: false,
       allowedToolIds: undefined,
     });
-    expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "delegate_task")).toBe(
-      "direct",
-    );
-    expect(isToolCallableByPolicy(PRODUCTION_CATALOG, nativeThread, "delegate_task")).toBe(true);
+    expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "task_status")).toBe("direct");
+    expect(isToolCallableByPolicy(PRODUCTION_CATALOG, nativeThread, "task_status")).toBe(true);
     expect(resolveToolExposureTier(PRODUCTION_CATALOG, nativeThread, "preview_open")).toBe(
       "deferred",
     );
@@ -744,12 +735,8 @@ describe("toolExposurePolicy", () => {
         });
 
         const explicitlyExcludedLegacyOrAdmin = new Set([
-          "orchestrator_capabilities",
-          "delegate_task",
           "task_status",
-          "task_cancel",
           "exodus_background_wait",
-          "create_threads",
           "exodus_thread_launch",
           "exodus_thread_list",
           "exodus_thread_read",
@@ -841,7 +828,6 @@ describe("toolExposurePolicy", () => {
           "send_to_user",
           "pull_request_merge",
           "create_issue",
-          "delegate_task",
         ]) {
           expect(isToolCallableByPolicy(PRODUCTION_CATALOG, grantedWorkerSession, denied)).toBe(
             false,

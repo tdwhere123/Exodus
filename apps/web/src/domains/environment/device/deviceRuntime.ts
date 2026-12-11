@@ -13,9 +13,9 @@ import { useRef, useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { useEnvironment } from "~/state/environments";
-import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
-import { environmentSession, useEnvironmentScope } from "~/state/session";
+import { useEnvironment } from "~/environments/environments";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { environmentSession, useEnvironmentScope } from "~/environments/access";
 
 export const deviceEnvironment = createDeviceEnvironmentAtoms(connectionAtomRuntime);
 

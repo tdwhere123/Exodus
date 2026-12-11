@@ -25,6 +25,7 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
 import * as DesktopState from "./DesktopState.ts";
+import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import {
   attachLiveShellWindow,
@@ -84,6 +85,11 @@ const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
   shouldUseDarkColors: Effect.succeed(false),
   setSource: () => Effect.void,
   onUpdated: () => Effect.void,
+});
+
+const layerDesktopWebLinks = Layer.succeed(DesktopWebLinks.DesktopWebLinks, {
+  receive: () => Effect.void,
+  setRendererReady: () => Effect.void,
 });
 
 function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
@@ -153,6 +159,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(layerDesktopWebLinks),
       );
 
       return Effect.scoped(
@@ -225,6 +232,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(layerDesktopShutdown),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(layerDesktopWebLinks),
       );
 
       yield* Effect.scoped(
@@ -312,6 +320,7 @@ describe("DesktopLifecycle", () => {
         // Nothing marks this shutdown complete, so it stays pending.
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(layerDesktopWebLinks),
       );
 
       yield* Effect.scoped(
@@ -364,6 +373,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(layerDesktopWebLinks),
       );
 
       yield* Effect.scoped(
@@ -422,6 +432,7 @@ describe("DesktopLifecycle", () => {
           Layer.provideMerge(environment),
           Layer.provideMerge(DesktopShutdown.layer),
           Layer.provideMerge(DesktopState.layer),
+          Layer.provideMerge(layerDesktopWebLinks),
         );
 
         yield* Effect.scoped(
@@ -505,6 +516,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(layerDesktopWebLinks),
       );
 
       return Effect.scoped(
@@ -595,6 +607,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
+        Layer.provideMerge(layerDesktopWebLinks),
       );
 
       return Effect.scoped(

@@ -11,4 +11,5 @@ export * from "./tool-summary/callData.ts";
 export * from "./tool-summary/orchestrationSummaries.ts";
 export * from "./tool-summary/sourceControlSentences.ts";
 export * from "./tool-summary/sourceControlSummaries.ts";
+export * from "./tool-summary/toolGroupSummary.ts";
 export * from "./tool-summary/workspaceSummaries.ts";

@@ -12,7 +12,7 @@ import {
   type SnoozePreset,
   threadSearchMatchKey,
   threadSearchSubject,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../../legacy-ade/threadShell";
 import {
   type EnvironmentThreadShell,
   resolveThreadProviderStack,
@@ -28,7 +28,7 @@ import {
   resolveThreadActivityTimestamp,
   sortPinnedThreadsByOrderKey,
   sortSettledThreads,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../../legacy-ade/threadShell";
 import { isListedThreadLineage } from "@exodus/contracts/execution";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type { SnoozePresetSetting } from "@exodus/contracts/host/settings";

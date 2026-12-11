@@ -1,30 +1,40 @@
+import { useEffect, useState } from "react";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../render";
 import { ExodusShell } from "~/shell/ExodusShell";
 import { createSpaceStore } from "~/space/spaceStore";
 import { defineViewManifest, type ViewProps } from "~/space/viewRegistry";
-import type { GhosttyTerminalSurface } from "~/domains/environment/terminal/ghostty/surface";
+import type { TerminalSurface } from "~/domains/environment/terminal/terminalSurface";
 import { TerminalWindow } from "~/ui/icons";
 import { KeepAliveTerminalSurface } from "~/domains/environment/terminal/KeepAliveTerminalSurface";
 
-it("moves live Ghostty between the dock and sheet with its session and canvas intact", async () => {
+it("moves live terminal surface between the dock and sheet with session, IME, shortcuts, selection, and WebGL fallback intact", async () => {
   await page.viewport(1280, 800);
-  let terminal: GhosttyTerminalSurface | undefined;
+  let terminal: TerminalSurface | undefined;
+  let setReadOnlyProp: ((next: boolean) => void) | undefined;
   const sendInput = vi.fn();
+  const clearShortcut = vi.fn();
   const disconnect = vi.fn();
-  const subscribe = vi.fn((surface: GhosttyTerminalSurface) => {
+  const subscribe = vi.fn((surface: TerminalSurface) => {
     terminal = surface;
     surface.write("before movement\r\n");
   });
   function TerminalView({ resource, visible }: ViewProps<"terminal">) {
+    const [readOnly, setReadOnly] = useState(false);
+    useEffect(() => {
+      setReadOnlyProp = setReadOnly;
+      return () => {
+        setReadOnlyProp = undefined;
+      };
+    }, []);
     return (
       <KeepAliveTerminalSurface
         resource={resource}
         visible={visible}
-        readOnly={false}
+        readOnly={readOnly}
         fontFamily="monospace"
         fontSize={14}
         getTheme={() => ({
@@ -39,7 +49,14 @@ it("moves live Ghostty between the dock and sheet with its session and canvas in
             onReply: () => {},
             onResize: () => {},
             onSelectionChange: () => {},
-            beforeKey: () => true,
+            beforeKey: (event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+                event.preventDefault();
+                clearShortcut();
+                return false;
+              }
+              return true;
+            },
             onLinkActivate: () => {},
           },
           attach(surface, onDispose) {
@@ -74,25 +91,67 @@ it("moves live Ghostty between the dock and sheet with its session and canvas in
     const container = document.createElement("div");
     container.style.cssText = "position:fixed;inset:0";
     await using screen = await render(<ExodusShell store={store} />, { container });
-    await expect.poll(() => terminal).toBeDefined();
+    await expect.poll(() => terminal?.element ?? null).not.toBeNull();
     const surface = terminal!;
-    const { canvas, input } = surface;
-    expect(canvas.closest('[data-ex-outlet="resources"]')).not.toBeNull();
+    const element = surface.element!;
+    const { input } = surface;
+    expect(input.getAttribute("data-workspace-focus-default")).toBe("");
+    expect(element.closest('[data-ex-outlet="resources"]')).not.toBeNull();
 
     await page.viewport(580, 800);
-    await expect.poll(() => canvas.closest("[data-ex-sheet-panel]")).not.toBeNull();
-    expect(screen.container.querySelector("[data-terminal-surface] canvas")).toBe(canvas);
+    await expect.poll(() => element.closest("[data-ex-sheet-panel]")).not.toBeNull();
+    expect(screen.container.querySelector("[data-terminal-surface] .xterm")).toBe(element);
     expect(terminal).toBe(surface);
     expect(subscribe).toHaveBeenCalledTimes(1);
     expect(disconnect).not.toHaveBeenCalled();
 
-    await act(() => surface.write("after movement\r\n"));
+    // Verify buffer selection across movement and WebGL context-loss fallback without losing contents.
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          surface.write("after movement\r\n", resolve);
+        }),
+    );
+    await expect.poll(() => surface.canvas).not.toBeNull();
+    surface.simulateWebglContextLossForTest();
+    expect(surface.canvas).toBeNull();
+    surface.fit();
+    expect(surface.isAtBottom()).toBe(true);
+    surface.scrollToBottom();
     surface.selectAll();
+    expect(surface.getSelectionCellCount()).toBeGreaterThan(0);
     expect(surface.getSelection()).toContain("before movement");
     expect(surface.getSelection()).toContain("after movement");
+    surface.clearSelection({ source: "user" });
+    expect(surface.hasSelection()).toBe(false);
+
+    // Live keyboard input, Cmd/Ctrl+K beforeKey interception, and native CJK IME composition.
     input.focus();
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", code: "KeyA", bubbles: true }));
-    expect(sendInput).toHaveBeenCalledWith("a");
+    await expect.poll(() => document.activeElement).toBe(input);
+    await userEvent.keyboard("a");
+    await expect.poll(() => sendInput).toHaveBeenCalledWith("a");
+
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(clearShortcut).toHaveBeenCalledTimes(1);
+
+    const session = cdp();
+    await session.send("Input.imeSetComposition", {
+      text: "你好",
+      selectionStart: 2,
+      selectionEnd: 2,
+    });
+    await expect
+      .poll(() => element.querySelector(".composition-view")?.textContent ?? "")
+      .toContain("你好");
+    await session.send("Input.insertText", { text: "你好" });
+    await expect.poll(() => sendInput).toHaveBeenCalledWith("你好");
+
+    // Read-only mode blocks new PTY input while preserving existing surface.
+    sendInput.mockClear();
+    await act(() => setReadOnlyProp?.(true));
+    await expect.poll(() => input.readOnly).toBe(true);
+    await userEvent.keyboard("z");
+    expect(sendInput).not.toHaveBeenCalled();
   } finally {
     store.dispose();
   }

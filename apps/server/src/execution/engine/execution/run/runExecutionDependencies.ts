@@ -1,8 +1,10 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import * as PreviewAgentActivity from "../../../../workspace/preview/session/PreviewAgentActivity.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
-import * as CheckpointService from "../../checkpoints/CheckpointService.ts";
+import * as WorkspaceFolders from "../../../../workspace/files/fs/WorkspaceFolders.ts";
+import * as GitTurnCheckpointService from "../../../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as EventSink from "../../commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "../../commit/ProviderEventIngestor.ts";
@@ -13,7 +15,10 @@ import * as TurnItemPositionStore from "../../journal/TurnItemPositionStore.ts";
 
 export const captureRunExecutionDependencies = Effect.fnUntraced(function* () {
   const scope = yield* Effect.scope;
-  const checkpointService = yield* CheckpointService.CheckpointServiceV2;
+  const checkpointService = yield* GitTurnCheckpointService.GitTurnCheckpointService;
+  const workspaceFolders = Option.getOrUndefined(
+    yield* Effect.serviceOption(WorkspaceFolders.WorkspaceFolders),
+  );
   const eventSink = yield* EventSink.EventSinkV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
@@ -27,6 +32,7 @@ export const captureRunExecutionDependencies = Effect.fnUntraced(function* () {
   return {
     scope,
     checkpointService,
+    workspaceFolders,
     eventSink,
     idAllocator,
     providerEventIngestor,

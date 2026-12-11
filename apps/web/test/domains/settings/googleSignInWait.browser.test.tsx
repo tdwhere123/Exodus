@@ -22,7 +22,7 @@ const profile = vi.hoisted(() => ({
   start: vi.fn(),
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (command: { readonly label: string }) => {
     if (command.label.includes("start-google-sign-in")) {
       return async () => {
@@ -50,7 +50,7 @@ vi.mock("~/state/use-atom-command", () => ({
   },
 }));
 
-vi.mock("~/state/settings/clientSettings", () => ({
+vi.mock("~/environments/settings/clientSettings", () => ({
   updateClientSettings: async () => {},
   useUpdateEnvironmentSettings: () => () => {},
 }));

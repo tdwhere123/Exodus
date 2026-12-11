@@ -17,7 +17,6 @@ import * as ProjectionStore from "../../execution/engine/projection/ProjectionSt
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
 import * as PeerRuntimePorts from "../../host/connection/peer/peerRuntimePorts.ts";
-import * as AwarenessRuntimePorts from "../../host/diagnostics/awarenessRuntimePorts.ts";
 import { isPrivateObservationSourceLive } from "../../observation/subscription/externalCollectionAuthority.ts";
 import {
   appendObservationChangeInTx,
@@ -279,56 +278,6 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
           return identity?.canonicalKey;
         },
       ),
-    });
-  }),
-);
-
-export const layerAgentAwarenessRuntimePort = Layer.effect(
-  AwarenessRuntimePorts.AgentAwarenessRuntimePort,
-  Effect.gen(function* () {
-    const threads = yield* ThreadManagementService.ThreadManagementService;
-    const projects = yield* ProjectService.ProjectService;
-    const toPortError = (cause: unknown) =>
-      new AwarenessRuntimePorts.AgentAwarenessPortError({ cause });
-
-    return AwarenessRuntimePorts.AgentAwarenessRuntimePort.of({
-      getThreadAwareness: Effect.fn("accessHostPorts.getThreadAwareness")(function* (threadId) {
-        return yield* threads.getAgentAwarenessSnapshot(threadId).pipe(
-          Effect.map((snapshot) => snapshot.threads[0] ?? null),
-          Effect.mapError(toPortError),
-        );
-      }),
-      listAwarenessSnapshot: Effect.fn("accessHostPorts.listAwarenessSnapshot")(function* () {
-        return yield* threads.getAgentAwarenessSnapshot().pipe(
-          Effect.map((snapshot) => ({ threads: snapshot.threads })),
-          Effect.mapError(toPortError),
-        );
-      }),
-      listLiveSubagentThreadIds: Effect.fn("accessHostPorts.listLiveSubagentThreadIds")(
-        function* () {
-          return yield* threads.listActiveShellIndex().pipe(
-            Effect.map((rows) =>
-              rows
-                .filter(
-                  (thread) =>
-                    thread.lineage.relationshipToParent === "subagent" && thread.mayBeLive,
-                )
-                .map((thread) => thread.id),
-            ),
-            Effect.mapError(toPortError),
-          );
-        },
-      ),
-      streamDomainEvents: threads.streamDomainEvents.pipe(Stream.mapError(toPortError)),
-      getProject: Effect.fn("accessHostPorts.getProject")(function* (projectId) {
-        return yield* projects.getById(projectId).pipe(Effect.mapError(toPortError));
-      }),
-      listProjects: Effect.fn("accessHostPorts.listProjects")(function* () {
-        return yield* projects.snapshot.pipe(
-          Effect.map((snapshot) => ({ projects: snapshot.projects })),
-          Effect.mapError(toPortError),
-        );
-      }),
     });
   }),
 );

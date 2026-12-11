@@ -3,7 +3,10 @@ import type { CustomModelSetting } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import type { PiSettings } from "../../settings.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
-import { WINDOWS_PI_CAPABILITY_NOTE } from "../protocol/mcpExtensionSource.ts";
+import {
+  MACOS_PI_CAPABILITY_NOTE,
+  WINDOWS_PI_CAPABILITY_NOTE,
+} from "../protocol/mcpExtensionSource.ts";
 import { causeErrorTag } from "@exodus/shared/observability";
 import { resolveSpawnCommand } from "@exodus/shared/shell";
 import { isCommandMissingCause, spawnAndCollect } from "@exodus/shared/spawnAndCollect";
@@ -21,7 +24,6 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -35,7 +37,6 @@ import {
   piRecordField as recordField,
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
-import * as ProviderLatestVersions from "@exodus/provider-core/server/ProviderLatestVersions";
 import {
   buildServerProvider,
   DEFAULT_TIMEOUT_MS,
@@ -45,10 +46,6 @@ import {
   resolveProviderProbeTimeoutMs,
   type ServerProviderDraft,
 } from "@exodus/provider-core/server/snapshotProbe";
-import {
-  enrichProviderSnapshotWithVersionAdvisory,
-  type ProviderMaintenanceCapabilities,
-} from "@exodus/provider-core/server/maintenanceResolver";
 import { EMPTY_PI_MODEL_CAPABILITIES, piModelCapabilities } from "./modelCapabilities.ts";
 import {
   parsePiDiscoveredCommands,
@@ -509,25 +506,27 @@ type PiResultDetails = Omit<
 >;
 
 type PiStatusProbe = Parameters<typeof buildServerProvider>[0]["probe"];
-function withWindowsCapabilityNote(
+function withNativeCapabilityNote(
   probe: PiStatusProbe,
   piSettings: PiSettings,
   platform: NodeJS.Platform,
   architecture: string,
 ): PiStatusProbe {
-  return platform === "win32" &&
-    architecture === "x64" &&
+  const darwin = platform === "darwin" && (architecture === "arm64" || architecture === "x64");
+  return ((platform === "win32" && architecture === "x64") || darwin) &&
     probe.installed &&
     probe.status !== "error"
     ? {
         ...probe,
         message: [
           probe.message,
-          WINDOWS_PI_CAPABILITY_NOTE,
+          darwin ? MACOS_PI_CAPABILITY_NOTE : WINDOWS_PI_CAPABILITY_NOTE,
           ...(piSettings.launchArgs.trim() !== "" ||
           (piSettings.binaryPath !== "" && piSettings.binaryPath !== "pi")
             ? [
-                "Select the bundled Pi runtime and clear custom launch arguments to start protected chat on Windows.",
+                darwin
+                  ? "Select the bundled Pi runtime and clear custom launch arguments to start protected chat on macOS."
+                  : "Select the bundled Pi runtime and clear custom launch arguments to start protected chat on Windows.",
               ]
             : []),
         ]
@@ -548,7 +547,7 @@ const makeResultFactory = (
     makePiStatusDraft({
       enabled: piSettings.enabled,
       checkedAt,
-      probe: withWindowsCapabilityNote(probe, piSettings, platform, architecture),
+      probe: withNativeCapabilityNote(probe, piSettings, platform, architecture),
       ...details,
     });
 };
@@ -727,27 +726,3 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     ...(discovery.textGenerationUnavailable ? { supportsTextGeneration: false } : {}),
   };
 });
-
-export const enrichPiSnapshot = (input: {
-  readonly snapshot: ServerProvider;
-  readonly maintenanceCapabilities: ProviderMaintenanceCapabilities;
-  readonly enableProviderUpdateChecks?: boolean;
-  readonly publishSnapshot: (snapshot: ServerProvider) => Effect.Effect<void>;
-}): Effect.Effect<
-  void,
-  never,
-  HttpClient.HttpClient | ProviderLatestVersions.ProviderLatestVersions
-> => {
-  const { snapshot, publishSnapshot } = input;
-  return enrichProviderSnapshotWithVersionAdvisory(snapshot, input.maintenanceCapabilities, {
-    enableProviderUpdateChecks: input.enableProviderUpdateChecks,
-  }).pipe(
-    Effect.flatMap((enrichedSnapshot) => publishSnapshot(enrichedSnapshot)),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Pi version advisory enrichment failed", {
-        errorTag: causeErrorTag(cause),
-      }),
-    ),
-    Effect.asVoid,
-  );
-};

@@ -1,133 +1,305 @@
-import { describe, expect, it } from "@effect/vitest";
-import { SourceRevisionRef } from "@exodus/contracts/source";
+import { expect, it } from "@effect/vitest";
+import {
+  RICH_UI_COMPONENT_KINDS,
+  RICH_UI_TABLE_MAX_CELL_CHARS,
+  RICH_UI_TABLE_MAX_COLUMNS,
+  RICH_UI_VIEW_MAX_BYTES,
+  RICH_UI_VIEW_MAX_DEPTH,
+  RICH_UI_VIEW_MAX_NODES,
+  RichActionId,
+  RichComponentId,
+  RichViewId,
+  RichViewServerActionEnvelope,
+} from "@exodus/contracts/content";
+import { Revision, SourceId } from "@exodus/contracts/protocol/identity";
+import { EntityVersion } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
 
 import {
-  extractReferencedSourcesFromComponents,
-  formatRichSelectionContinuationSummary,
   formatRichViewWriteFailure,
+  validateRichViewActionContinuation,
   validateRichViewWriteInput,
 } from "../../../src/content/rich/richContentValidation.ts";
+import {
+  collectRichUiNodes,
+  extractDegradedRichComponentIds,
+  extractReferencedSourcesFromNodes,
+  isSafeRichUiText,
+  parseRichViewNodes,
+} from "../../../src/content/rich/richPrimitiveValidation.ts";
 
-describe("Rich content validation", () => {
-  it("formats continuation summaries and ignores unsafe notes", () => {
-    expect(formatRichSelectionContinuationSummary([" Option A ", "Option B"], "urgent")).toBe(
-      "Option A, Option B (urgent)",
-    );
-    expect(formatRichSelectionContinuationSummary(["Option A"], "<script>evil()</script>")).toBe(
-      "Option A",
-    );
-    expect(formatRichSelectionContinuationSummary([], null)).toBe("none");
-    expect(formatRichSelectionContinuationSummary(["x".repeat(2200)])).toHaveLength(2_000);
-  });
+const cid = (id: string) => RichComponentId.make(id);
 
-  it("deduplicates source references across persisted components by source and revision", () => {
-    const decodeSourceRef = Schema.decodeSync(SourceRevisionRef);
-    const sourceRef = decodeSourceRef({ sourceId: "src-1", revision: 3 });
-    const newerSourceRef = decodeSourceRef({ sourceId: "src-1", revision: 4 });
-    const excerpt = {
-      kind: "excerpt",
-      componentId: "excerpt-1",
-      sourceRef,
-      author: { kind: "user" },
-      snippet: "Agreed on the rollout plan.",
-    };
-    const validated = validateRichViewWriteInput({
-      components: [
-        excerpt,
-        {
-          kind: "artifact_preview",
-          componentId: "preview-1",
-          title: "Verification Report",
-          sourceRef,
-          previewMode: "diff",
-        },
-        { ...excerpt, componentId: "excerpt-2", sourceRef: newerSourceRef },
+it("validates all 16 primitives and normalizes compact Tuple-JSON AST shorthands", () => {
+  expect(RICH_UI_COMPONENT_KINDS).toHaveLength(16);
+
+  const parsed = validateRichViewWriteInput({
+    title: "Release Summary",
+    state: { tab: "metrics", chosen: "a", count: 3, enabled: true },
+    savedName: "Daily Release",
+    nodes: [
+      [
+        "stack",
+        { dir: "v", gap: "sm" },
+        ["text", "Status ready"],
+        ["divider"],
+        ["badge", { label: "OK", tone: "success" }],
+        [
+          "grid",
+          { cols: 2 },
+          ["metric", { label: "Latency", value: 18, unit: "ms", ratio: 0.4 }],
+          ["steps", { steps: [{ title: "Compile", status: "done" }] }],
+        ],
+        [
+          "tabs",
+          { bind: "tab", items: [{ id: "metrics", label: "Metrics" }] },
+          [
+            "chart",
+            {
+              chartType: "sparkline",
+              labels: ["1", "2"],
+              series: [{ name: "qps", values: [10, 20] }],
+            },
+          ],
+        ],
+        [
+          "table",
+          {
+            columns: [{ key: "k", label: "Key" }],
+            rows: [{ rowId: "r1", cells: { k: "v" } }],
+          },
+        ],
+        [
+          "excerpt",
+          {
+            id: "ex-1",
+            sourceRef: { sourceId: SourceId.make("s1"), revision: Revision.make(1) },
+            author: { kind: "user" },
+            snippet: "Verified snippet.",
+          },
+        ],
+        [
+          "artifact",
+          {
+            id: "art-1",
+            sourceRef: { sourceId: SourceId.make("s2"), revision: Revision.make(1) },
+            title: "Build report",
+          },
+        ],
+        ["field", { name: "note", label: "Note", fieldType: "text", bind: "note" }],
+        [
+          "choice",
+          {
+            bind: "chosen",
+            mode: "single",
+            options: [{ optionId: "a", label: "Alpha" }],
+          },
+        ],
+        [
+          "button",
+          { id: "btn-1", label: "Submit", action: ["@Submit", { actionKind: "continue" }] },
+        ],
       ],
-    });
-
-    if (!validated.ok) throw new Error("Expected valid rich view input");
-    expect(validated.components.map(({ kind }) => kind)).toEqual([
-      "excerpt",
-      "artifact_preview",
-      "excerpt",
-    ]);
-    expect(extractReferencedSourcesFromComponents(validated.components)).toEqual([
-      sourceRef,
-      newerSourceRef,
-    ]);
+    ],
   });
 
-  it("names missing option_compare and table fields and does not describe a stored placeholder", () => {
-    const components = [
-      { kind: "option_compare", componentId: "oc1" },
-      { kind: "table", componentId: "t1" },
-    ];
-    const validated = validateRichViewWriteInput({ components });
-    expect(validated.ok).toBe(false);
-    if (validated.ok) return;
-    expect(validated.error._tag).toBe("invalid_view");
-    if (validated.error._tag !== "invalid_view") return;
-    const message = formatRichViewWriteFailure(components, validated.error.reason);
-    expect(message).toContain("options");
-    expect(message).toContain("optionId");
-    expect(message).toContain("columns");
-    expect(message).toContain("key");
-    expect(message).toContain("nothing was stored");
-    expect(message).not.toContain("invalid_schema");
-    expect(message).not.toContain("no_renderable_component");
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) return;
+  const flat = collectRichUiNodes(parsed.nodes);
+  expect(flat.some((n) => n[0] === "degraded")).toBe(false);
+  expect(extractReferencedSourcesFromNodes(parsed.nodes)).toHaveLength(2);
+});
+
+it("degrades individual malformed/unsafe/oversized/deep nodes without crashing valid siblings", () => {
+  expect(isSafeRichUiText("Plain deployment note")).toBe(true);
+  expect(isSafeRichUiText("<script>alert(1)</script>")).toBe(false);
+  expect(isSafeRichUiText("javascript:alert(1)")).toBe(false);
+
+  const parsed = parseRichViewNodes([
+    ["text", { id: "good-text", text: "Valid sibling text" }],
+    ["unknown_widget", { id: "bad-widget" }],
+    ["text", { id: "xss-text", text: "<img src=x onerror=alert(1)>" }],
+    ["text", { id: "style-inject", text: "ok", style: "color:red" }],
+    ["text", { id: "good-text", text: "Duplicate ID" }],
+    [
+      "table",
+      {
+        id: "big-cell",
+        columns: [{ key: "k", label: "K" }],
+        rows: [{ rowId: "r1", cells: { k: "x".repeat(RICH_UI_TABLE_MAX_CELL_CHARS + 1) } }],
+      },
+    ],
+    [
+      "table",
+      {
+        id: "too-many-cols",
+        columns: Array.from({ length: RICH_UI_TABLE_MAX_COLUMNS + 1 }, (_, i) => ({
+          key: `c${i}`,
+          label: `C${i}`,
+        })),
+        rows: [],
+      },
+    ],
+  ]);
+
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) return;
+  expect(parsed.nodes[0]).toMatchObject(["text", { id: "good-text", text: "Valid sibling text" }]);
+  expect(parsed.nodes[1]).toMatchObject([
+    "degraded",
+    { id: "bad-widget", originalKind: "unknown_widget", reason: "unsupported_primitive" },
+  ]);
+  expect(parsed.nodes[2]).toMatchObject(["degraded", { id: "xss-text", reason: "unsafe_content" }]);
+  expect(parsed.nodes[3]).toMatchObject([
+    "degraded",
+    { id: "style-inject", reason: "unsafe_content" },
+  ]);
+  expect(parsed.nodes[4]).toMatchObject(["degraded", { reason: "duplicate_component_id" }]);
+  expect(parsed.nodes[5]).toMatchObject([
+    "degraded",
+    { id: "big-cell", reason: "size_limit_exceeded" },
+  ]);
+  expect(parsed.nodes[6]).toMatchObject([
+    "degraded",
+    { id: "too-many-cols", reason: "size_limit_exceeded" },
+  ]);
+  expect(extractDegradedRichComponentIds(parsed.nodes)).toHaveLength(6);
+});
+
+it("enforces depth, node count, and UTF-8 byte budgets cleanly", () => {
+  // Depth > 10 degrades inner node without throwing
+  let deep: unknown = ["text", { id: "leaf-deep", text: "Too deep" }];
+  for (let i = 0; i < RICH_UI_VIEW_MAX_DEPTH + 1; i += 1) {
+    deep = ["stack", { id: `d-${i}` }, deep];
+  }
+  const deepParsed = parseRichViewNodes([deep, ["text", { id: "sibling", text: "Ok" }]]);
+  expect(deepParsed.ok).toBe(true);
+  if (deepParsed.ok) {
+    const degraded = collectRichUiNodes(deepParsed.nodes).find((n) => n[0] === "degraded");
+    expect(degraded?.[1]).toMatchObject({ reason: "depth_limit_exceeded" });
+  }
+
+  // Over max node count fails top-level write cleanly
+  const tooMany = Array.from({ length: RICH_UI_VIEW_MAX_NODES + 5 }, (_, i) => [
+    "text",
+    { id: `n-${i}`, text: "x" },
+  ]);
+  const tooManyResult = validateRichViewWriteInput({ nodes: tooMany });
+  expect(tooManyResult).toEqual({
+    ok: false,
+    error: { _tag: "invalid_view", reason: "too_many_nodes" },
   });
 
-  it("names missing select options and range bounds and does not describe a stored placeholder", () => {
-    const components = [
-      {
-        kind: "form",
-        componentId: "f-select",
-        fields: [{ name: "choice", label: "Choice", fieldKind: "select" }],
-      },
-      {
-        kind: "form",
-        componentId: "f-range",
-        fields: [{ name: "amount", label: "Amount", fieldKind: "range" }],
-      },
-    ];
-    const validated = validateRichViewWriteInput({ components });
-    expect(validated.ok).toBe(false);
-    if (validated.ok) return;
-    expect(validated.error._tag).toBe("invalid_view");
-    if (validated.error._tag !== "invalid_view") return;
-    const message = formatRichViewWriteFailure(components, validated.error.reason);
-    expect(message).toContain("options");
-    expect(message).toContain("value");
-    expect(message).toContain("min");
-    expect(message).toContain("max");
-    expect(message).toContain("nothing was stored");
-    expect(message).not.toContain("invalid_schema");
-    expect(message).not.toContain("no_renderable_component");
+  // All-degraded view fails with no_renderable_component & helpful message
+  const allBad = [["table", { id: "t-bad" }]];
+  const badWrite = validateRichViewWriteInput({ nodes: allBad });
+  expect(badWrite).toEqual({
+    ok: false,
+    error: { _tag: "invalid_view", reason: "no_renderable_component" },
+  });
+  expect(formatRichViewWriteFailure(allBad, "no_renderable_component")).toContain("table:");
+
+  // View byte limit
+  expect(RICH_UI_VIEW_MAX_BYTES).toBe(262_144);
+  const giant = validateRichViewWriteInput({
+    nodes: [["text", { id: "huge", text: "a".repeat(RICH_UI_VIEW_MAX_BYTES) }]],
+  });
+  expect(giant).toEqual({
+    ok: false,
+    error: { _tag: "invalid_view", reason: "view_size_exceeded" },
   });
 });
 
-it("diagnoses each canonical kind without duplicating its full schema in the tool", () => {
-  const missing = {
-    table: ["columns", "rows"],
-    chart: ["chartType", "labels", "series"],
-    metric_compare: ["items"],
-    spec_sheet: ["items"],
-    steps: ["steps"],
-    excerpt: ["sourceRef", "author", "snippet"],
-    choice_checklist: ["selectionMode", "options"],
-    option_compare: ["options"],
-    form: ["fields"],
-    artifact_preview: ["sourceRef"],
-  };
-  for (const [kind, required] of Object.entries(missing)) {
-    const components = [{ kind, componentId: "missing" }];
-    const result = validateRichViewWriteInput({ components });
-    expect(result.ok).toBe(false);
-    if (result.ok || result.error._tag !== "invalid_view")
-      throw new Error("Expected an invalid view");
-    const message = formatRichViewWriteFailure(components, result.error.reason);
-    for (const name of required) expect(message).toContain(name);
-    expect(message).toContain("nothing was stored");
+it("validates @Submit server action payloads against active field & choice bounds", () => {
+  const validated = validateRichViewWriteInput({
+    state: { env: "prod", count: 5 },
+    nodes: [
+      [
+        "choice",
+        {
+          id: "c-env",
+          bind: "env",
+          mode: "single",
+          min: 1,
+          options: [
+            { optionId: "staging", label: "Staging" },
+            { optionId: "prod", label: "Production", disabled: true },
+          ],
+        },
+      ],
+      [
+        "field",
+        {
+          id: "f-count",
+          name: "count",
+          label: "Count",
+          fieldType: "range",
+          bind: "count",
+          min: 1,
+          max: 10,
+        },
+      ],
+      [
+        "button",
+        {
+          id: "btn-go",
+          label: "Go",
+          action: ["@Submit", { include: ["env", "count"], actionKind: "continue" }],
+        },
+      ],
+    ],
+  });
+  expect(validated.ok).toBe(true);
+  if (!validated.ok) return;
+
+  const decodeEnv = Schema.decodeUnknownSync(RichViewServerActionEnvelope);
+
+  const disabledOpt = validateRichViewActionContinuation(
+    decodeEnv({
+      channel: "server",
+      actionId: RichActionId.make("a-1"),
+      viewId: RichViewId.make("v-1"),
+      sourceVersion: EntityVersion.make(1),
+      componentId: cid("btn-go"),
+      actionKind: "continue",
+      payload: { values: { env: "prod", count: 5 } },
+    }),
+    validated.nodes,
+    validated.state,
+  );
+  expect(disabledOpt).toEqual({ ok: false, reason: "invalid_selection" });
+
+  const outOfRange = validateRichViewActionContinuation(
+    decodeEnv({
+      channel: "server",
+      actionId: RichActionId.make("a-2"),
+      viewId: RichViewId.make("v-1"),
+      sourceVersion: EntityVersion.make(1),
+      componentId: cid("btn-go"),
+      actionKind: "continue",
+      payload: { values: { env: "staging", count: 99 } },
+    }),
+    validated.nodes,
+    validated.state,
+  );
+  expect(outOfRange).toEqual({ ok: false, reason: "invalid_form_values" });
+
+  const valid = validateRichViewActionContinuation(
+    decodeEnv({
+      channel: "server",
+      actionId: RichActionId.make("a-3"),
+      viewId: RichViewId.make("v-1"),
+      sourceVersion: EntityVersion.make(1),
+      componentId: cid("btn-go"),
+      actionKind: "continue",
+      payload: { values: { env: "staging", count: 4 } },
+    }),
+    validated.nodes,
+    validated.state,
+  );
+  expect(valid.ok).toBe(true);
+  if (valid.ok) {
+    expect(valid.continuation?.summaryText).toContain("Staging");
+    expect(valid.continuation?.summaryText).toContain("Count: 4");
   }
 });

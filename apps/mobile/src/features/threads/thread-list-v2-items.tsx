@@ -22,14 +22,14 @@ import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
 } from "@exodus/client-runtime/execution";
-import type { EnvironmentThreadSearchMatch } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import type { EnvironmentThreadSearchMatch } from "../../legacy-ade/threadShell";
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { EnvironmentMachineKind } from "@exodus/contracts/host";
 import { toServerClock } from "@exodus/client-runtime/host";
 import type { SnoozePresetSetting } from "@exodus/contracts/host/settings";
-import { canSnooze } from "@exodus/client-runtime/legacy-ade/thread-shell";
-import { threadChipCopyTarget } from "@exodus/client-runtime/legacy-ade/thread-ui";
+import { canSnooze } from "../../legacy-ade/threadShell";
+import { threadChipCopyTarget } from "../../legacy-ade/threadUi";
 import type { MenuAction } from "@react-native-menu/menu";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { memo, useCallback, useMemo, useState, type ComponentProps } from "react";

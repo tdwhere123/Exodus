@@ -1,39 +1,43 @@
 import {
   INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
+  makeOpenArtifactEnvelope,
+  makeResetStateEnvelope,
+  makeSetStateEnvelope,
+  makeToggleStateEnvelope,
   routeRichViewAction,
   selectActiveArtifactPreview,
-  selectComponentLocalState,
-  selectVisibleRichComponents,
+  selectRichViewStateValues,
+  selectVisibleRichNodes,
+  upsertRichViewInLocalState,
   type RichAnyView,
   type RichArtifactPreviewSelection,
   type RichContentLocalUiState,
 } from "@exodus/client-runtime/content";
-import {
-  RichUiComponent as RichUiComponentSchema,
-  parseRichViewComponents,
-  RICH_UI_COMPONENT_SPECS,
-  type RichComponentDegradeReason,
-  type RichExcerptComponent,
-  type RichUiComponentKind,
-  type RichViewActionEnvelope,
-  type RichViewServerActionEnvelope,
+import type {
+  RichButtonProps,
+  RichViewActionEnvelope,
+  RichViewId,
+  RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
-import { useGT } from "gt-react";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { GenericResourceCard } from "~/space/GenericResourceCard";
+import { cancelRetainedScrollForTarget } from "~/ui/dom/retainedScrollViewport";
 
+import type { RichHtmlRenderCardProps, RichHtmlRenderView } from "../../html-frame/HtmlRenderFrame";
 import {
-  RichCitationsGroup,
-  type RichCitationsGroupItem,
-  type RichExcerptJumpTarget,
-} from "../display/RichExcerptCard";
-import type { RichHtmlRenderCardProps, RichHtmlRenderView } from "../html/RichHtmlRenderCard";
+  buildPrimitiveSubmitSubmission,
+  defaultCreateActionIds,
+  executeRichServerAction,
+  type RichServerActionHandler,
+  type RichServerActionOutcome,
+} from "../actions/richActionState";
+import { PrimitiveTreeRenderer } from "../primitives/PrimitiveTreeRenderer";
+import { SavePinViewBar, type SaveRichView } from "../primitives/SavePinViewBar";
+import type { RichExcerptJumpTarget } from "../primitives/SourcePrimitives";
 import {
-  InvalidatedComponentCard,
   InvalidatedViewBanner,
   RichComponentBoundary,
   RichComponentFallbackCard,
@@ -43,15 +47,9 @@ import {
   type RichComponentActionFeedback,
   type RichContentRegistry,
   type RichL1CardContext,
-  type RichL2RendererContext,
   type RichResolutionOutcome,
-  type RichUiComponentOf,
 } from "./richContentRegistry";
-import "./rich-content.css";
-
-const decodeRichUiComponentResult = Schema.decodeUnknownResult(RichUiComponentSchema, {
-  onExcessProperty: "error",
-});
+import "../rich-content.css";
 
 export interface RichL1CardBlock {
   readonly layer: "system";
@@ -66,6 +64,7 @@ export interface RichContentHostProps {
   readonly view?: RichAnyView | null | undefined;
   readonly views?: ReadonlyArray<RichAnyView> | undefined;
   readonly blocks?: ReadonlyArray<RichContentBlock> | undefined;
+  readonly conversationId?: ConversationId | undefined;
   readonly l1EnvironmentId?: RichL1CardContext["environmentId"];
   readonly registry?: RichContentRegistry | undefined;
   readonly localState?: RichContentLocalUiState | undefined;
@@ -74,8 +73,12 @@ export interface RichContentHostProps {
   readonly onOpenArtifactPreview?: ((selection: RichArtifactPreviewSelection) => void) | undefined;
   readonly onJumpToSource?: ((target: RichExcerptJumpTarget) => void) | undefined;
   readonly onServerAction?:
-    | ((envelope: RichViewServerActionEnvelope) => void | Promise<unknown>)
+    | ((
+        envelope: RichViewServerActionEnvelope,
+      ) => RichServerActionOutcome | Promise<RichServerActionOutcome>)
     | undefined;
+  readonly onSaveView?: SaveRichView | undefined;
+  readonly onReuseView?: ((viewId: RichViewId) => void | Promise<unknown>) | undefined;
   readonly onL1Action?: ((action: unknown) => void) | undefined;
   readonly actionFeedbackByComponentId?:
     | Readonly<Record<string, RichComponentActionFeedback>>
@@ -93,135 +96,47 @@ export interface RichContentHostProps {
   readonly className?: string | undefined;
 }
 
-interface SingleViewComponentSlot {
-  readonly slotKind: "single";
-  readonly key: string;
-  readonly rawComponent: unknown;
-  readonly index: number;
-  readonly rawId: string;
-  readonly isDuplicateId: boolean;
-}
-
-interface CitationsGroupViewSlot {
-  readonly slotKind: "citations_group";
-  readonly key: string;
-  readonly items: ReadonlyArray<RichCitationsGroupItem>;
-}
-
-type ViewComponentSlot = SingleViewComponentSlot | CitationsGroupViewSlot;
-
-interface PendingExcerptCandidate {
-  readonly single: SingleViewComponentSlot;
-  readonly groupItem: RichCitationsGroupItem;
-}
-
-function readRawComponentId(raw: unknown, index: number): string {
-  if (typeof raw === "object" && raw !== null && "componentId" in raw) {
-    const id = (raw as { readonly componentId?: unknown }).componentId;
-    if (typeof id === "string" && id.trim().length > 0) return id.trim();
-  }
-  return `component-${index}`;
-}
-
-function readRawKind(raw: unknown): string | null {
-  if (typeof raw === "object" && raw !== null && "kind" in raw) {
-    const kind = (raw as { readonly kind?: unknown }).kind;
-    if (typeof kind === "string" && kind.trim().length > 0) return kind.trim();
-  }
-  return null;
-}
-
-function isHtmlRenderBlock(block: RichContentBlock): block is RichHtmlRenderView {
-  return "kind" in block && block.kind === "html_render";
+function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : null;
 }
 
 function isL1CardBlock(block: RichContentBlock): block is RichL1CardBlock {
   return "layer" in block && block.layer === "system";
 }
 
+function isHtmlRenderBlock(block: RichContentBlock): block is RichHtmlRenderView {
+  return "kind" in block && block.kind === "html_render";
+}
+
 function normalizeBlocks(props: RichContentHostProps): ReadonlyArray<RichContentBlock> {
-  const result: Array<RichContentBlock> = [];
-  if (props.view) result.push(props.view);
-  if (props.views) result.push(...props.views);
-  if (props.blocks) result.push(...props.blocks);
-  return result;
+  if (props.blocks && props.blocks.length > 0) return props.blocks;
+  if (props.views && props.views.length > 0) return props.views;
+  return props.view ? [props.view] : [];
 }
 
-function resolveGroupableExcerpt(
-  rawComponent: unknown,
-  isDuplicateId: boolean,
-  registry: RichContentRegistry,
-): RichExcerptComponent | null {
-  if (isDuplicateId || readRawKind(rawComponent) !== "excerpt") return null;
-  const decoded = decodeRichUiComponentResult(rawComponent);
-  if (Result.isFailure(decoded) || decoded.success.kind !== "excerpt") return null;
-  if (registry.resolveL2Component(decoded.success).status !== "ready") return null;
-  return decoded.success;
+function blockBaseKey(block: RichContentBlock, index: number): string {
+  if (isL1CardBlock(block)) {
+    const rawKind = asRecord(block.card)?.kind;
+    return `l1:${block.blockId ?? (typeof rawKind === "string" ? rawKind : index)}`;
+  }
+  if (isHtmlRenderBlock(block)) return `l3:${block.viewId}`;
+  return `l2:${block.viewId}`;
 }
 
-function partitionViewComponentSlots(
-  components: ReadonlyArray<unknown>,
-  registry: RichContentRegistry,
-): ReadonlyArray<ViewComponentSlot> {
-  const seenIds = new Set<string>();
-  const slots: Array<ViewComponentSlot> = [];
-  let pendingExcerpts: Array<PendingExcerptCandidate> = [];
-
-  const flushExcerpts = () => {
-    if (pendingExcerpts.length === 0) return;
-    if (pendingExcerpts.length >= 2) {
-      slots.push({
-        slotKind: "citations_group",
-        key: `citations-${pendingExcerpts[0]!.groupItem.boundaryId}`,
-        items: pendingExcerpts.map((entry) => entry.groupItem),
-      });
-    } else {
-      slots.push(pendingExcerpts[0]!.single);
-    }
-    pendingExcerpts = [];
-  };
-
-  for (let index = 0; index < components.length; index += 1) {
-    const rawComponent = components[index];
-    const rawId = readRawComponentId(rawComponent, index);
-    const isDuplicateId = seenIds.has(rawId);
-    if (!isDuplicateId) seenIds.add(rawId);
-    const key = isDuplicateId ? `${rawId}#dup-${index}` : rawId;
-    const single: SingleViewComponentSlot = {
-      slotKind: "single",
-      key,
-      rawComponent,
-      index,
-      rawId,
-      isDuplicateId,
+function buildKeyedHostBlocks(blocks: ReadonlyArray<RichContentBlock>) {
+  const counts = new Map<string, number>();
+  return blocks.map((block, blockIndex) => {
+    const baseKey = blockBaseKey(block, blockIndex);
+    const seen = counts.get(baseKey) ?? 0;
+    counts.set(baseKey, seen + 1);
+    return {
+      block,
+      blockIndex,
+      blockKey: seen === 0 ? baseKey : `${baseKey}#${seen}`,
     };
-
-    const groupableExcerpt = resolveGroupableExcerpt(rawComponent, isDuplicateId, registry);
-    if (groupableExcerpt !== null) {
-      pendingExcerpts.push({
-        single,
-        groupItem: {
-          boundaryId: key,
-          rawComponentId: rawId,
-          component: groupableExcerpt,
-        },
-      });
-    } else {
-      flushExcerpts();
-      slots.push(single);
-    }
-  }
-  flushExcerpts();
-  return slots;
-}
-
-function classifyInvalidRawComponent(rawComponent: unknown): RichComponentDegradeReason {
-  const parsed = parseRichViewComponents([rawComponent]);
-  if (parsed.ok) {
-    const first = parsed.components[0];
-    if (first?.kind === "degraded") return first.reason;
-  }
-  return "invalid_schema";
+  });
 }
 
 function renderResolutionFallback(
@@ -247,152 +162,6 @@ function renderResolutionFallback(
   );
 }
 
-function L2ComponentContent({
-  rawComponent,
-  index,
-  isDuplicateId,
-  view,
-  registry,
-  localState,
-  serverActionAvailable,
-  dispatchAction,
-  actionFeedback,
-  onJumpToSource,
-}: {
-  readonly rawComponent: unknown;
-  readonly index: number;
-  readonly isDuplicateId: boolean;
-  readonly view: RichAnyView;
-  readonly registry: RichContentRegistry;
-  readonly localState: RichContentLocalUiState;
-  readonly serverActionAvailable: boolean;
-  readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
-  readonly actionFeedback: RichComponentActionFeedback | undefined;
-  readonly onJumpToSource: RichContentHostProps["onJumpToSource"];
-}) {
-  const gt = useGT();
-  const rawComponentId = readRawComponentId(rawComponent, index);
-  const rawKind = readRawKind(rawComponent);
-  if (isDuplicateId) {
-    return (
-      <RichComponentFallbackCard
-        componentId={rawComponentId}
-        originalKind={rawKind}
-        reason="duplicate_component_id"
-      />
-    );
-  }
-
-  const decoded = decodeRichUiComponentResult(rawComponent);
-  if (Result.isFailure(decoded)) {
-    return (
-      <RichComponentFallbackCard
-        componentId={rawComponentId}
-        originalKind={rawKind}
-        reason={classifyInvalidRawComponent(rawComponent)}
-      />
-    );
-  }
-
-  const component = decoded.success;
-  if (component.kind === "degraded") {
-    return (
-      <RichComponentFallbackCard
-        componentId={component.componentId}
-        originalKind={component.originalKind}
-        reason={component.reason}
-      />
-    );
-  }
-  if (component.kind === "invalidated") return <InvalidatedComponentCard component={component} />;
-
-  const resolution = registry.resolveL2Component(component);
-  if (resolution.status !== "ready") {
-    return renderResolutionFallback(component.componentId, resolution);
-  }
-
-  const context: RichL2RendererContext = {
-    view,
-    localState: selectComponentLocalState(localState, view.viewId, component.componentId),
-    activeArtifactPreview: selectActiveArtifactPreview(localState),
-    serverActionAvailable,
-    dispatchAction,
-    actionFeedback,
-    onJumpToSource,
-  };
-  const RenderComponent = resolution.render as (props: {
-    readonly component: RichUiComponentOf<RichUiComponentKind>;
-    readonly context: RichL2RendererContext;
-  }) => ReactNode;
-
-  return (
-    <>
-      <RenderComponent component={component} context={context} />
-      {!serverActionAvailable &&
-        RICH_UI_COMPONENT_SPECS[component.kind].interactionChannel === "server" &&
-        actionFeedback?.status !== "committed" && (
-          <p role="status" data-slot="rich-action-unavailable">
-            {gt("Connect to submit this card.")}
-          </p>
-        )}
-    </>
-  );
-}
-
-function IsolatedL2Component({
-  rawComponent,
-  index,
-  isDuplicateId,
-  view,
-  registry,
-  localState,
-  serverActionAvailable,
-  dispatchAction,
-  actionFeedback,
-  onJumpToSource,
-  onComponentError,
-}: {
-  readonly rawComponent: unknown;
-  readonly index: number;
-  readonly isDuplicateId: boolean;
-  readonly view: RichAnyView;
-  readonly registry: RichContentRegistry;
-  readonly localState: RichContentLocalUiState;
-  readonly serverActionAvailable: boolean;
-  readonly dispatchAction: (envelope: RichViewActionEnvelope) => void;
-  readonly actionFeedback: RichComponentActionFeedback | undefined;
-  readonly onJumpToSource: RichContentHostProps["onJumpToSource"];
-  readonly onComponentError: RichContentHostProps["onComponentError"];
-}) {
-  const rawComponentId = readRawComponentId(rawComponent, index);
-  const rawKind = readRawKind(rawComponent);
-  const boundaryId = isDuplicateId ? `${rawComponentId}#dup-${index}` : rawComponentId;
-
-  return (
-    <RichComponentBoundary
-      componentId={boundaryId}
-      kind={rawKind}
-      resetKeys={[view.viewId, boundaryId, view.sourceVersion, rawComponent]}
-      onError={(error) => onComponentError?.({ componentId: rawComponentId, kind: rawKind, error })}
-    >
-      <div data-slot="rich-content-item" data-component-id={boundaryId}>
-        <L2ComponentContent
-          rawComponent={rawComponent}
-          index={index}
-          isDuplicateId={isDuplicateId}
-          view={view}
-          registry={registry}
-          localState={localState}
-          serverActionAvailable={serverActionAvailable}
-          dispatchAction={dispatchAction}
-          actionFeedback={actionFeedback}
-          onJumpToSource={onJumpToSource}
-        />
-      </div>
-    </RichComponentBoundary>
-  );
-}
-
 function L1CardContent({
   blockId,
   block,
@@ -405,7 +174,12 @@ function L1CardContent({
   readonly l1Context: RichL1CardContext;
 }) {
   const resolution = registry.resolveL1Card(block.card, block.fallbackResource);
-  if (resolution.status !== "ready") return renderResolutionFallback(blockId, resolution);
+  if (resolution.status !== "ready" || !resolution.render) {
+    return renderResolutionFallback(
+      blockId,
+      resolution as Exclude<RichResolutionOutcome<never>, { readonly status: "ready" }>,
+    );
+  }
   const RenderL1 = resolution.render;
   return <RenderL1 card={block.card} context={l1Context} />;
 }
@@ -423,17 +197,23 @@ function IsolatedL1Card({
   readonly l1Context: RichL1CardContext;
   readonly onComponentError: RichContentHostProps["onComponentError"];
 }) {
-  const cardKind = readRawKind(block.card);
-  const blockId = block.blockId ?? `l1-${cardKind ?? "unknown"}-${index}`;
+  const rawKind = asRecord(block.card)?.kind;
+  const kind = typeof rawKind === "string" ? rawKind : null;
+  const blockId = block.blockId ?? `l1-${index}`;
 
   return (
     <RichComponentBoundary
       componentId={blockId}
-      kind={cardKind}
-      resetKeys={[blockId, block.card]}
-      onError={(error) => onComponentError?.({ componentId: blockId, kind: cardKind, error })}
+      kind={kind}
+      resetKeys={[blockId, kind, block.card]}
+      onError={(error) => onComponentError?.({ componentId: blockId, kind, error })}
     >
-      <div data-slot="rich-content-item" data-layer="system" data-card-kind={cardKind ?? undefined}>
+      <div
+        data-slot="rich-content-item"
+        data-component-id={blockId}
+        data-card-kind={kind ?? undefined}
+        data-rich-layer="system"
+      >
         <L1CardContent blockId={blockId} block={block} registry={registry} l1Context={l1Context} />
       </div>
     </RichComponentBoundary>
@@ -441,48 +221,51 @@ function IsolatedL1Card({
 }
 
 function L3HtmlRenderContent({
-  viewId,
   block,
   registry,
   htmlFrameOptions,
 }: {
-  readonly viewId: string;
   readonly block: RichHtmlRenderView;
   readonly registry: RichContentRegistry;
   readonly htmlFrameOptions: RichContentHostProps["htmlFrameOptions"];
 }) {
   const resolution = registry.resolveL3HtmlRender(block.fallbackResource);
-  if (resolution.status !== "ready") return renderResolutionFallback(viewId, resolution);
+  if (resolution.status !== "ready" || !resolution.render) {
+    return renderResolutionFallback(
+      block.viewId,
+      resolution as Exclude<RichResolutionOutcome<never>, { readonly status: "ready" }>,
+    );
+  }
   const RenderL3 = resolution.render;
-  return <RenderL3 {...htmlFrameOptions} view={block} />;
+  return <RenderL3 view={block} {...htmlFrameOptions} />;
 }
 
 function IsolatedL3HtmlRender({
   block,
-  index,
   registry,
   htmlFrameOptions,
   onComponentError,
 }: {
   readonly block: RichHtmlRenderView;
-  readonly index: number;
   readonly registry: RichContentRegistry;
   readonly htmlFrameOptions: RichContentHostProps["htmlFrameOptions"];
   readonly onComponentError: RichContentHostProps["onComponentError"];
 }) {
-  const viewId =
-    typeof block.viewId === "string" && block.viewId.trim() ? block.viewId : `html-${index}`;
-
   return (
     <RichComponentBoundary
-      componentId={viewId}
+      componentId={block.viewId}
       kind="html_render"
-      resetKeys={[viewId, block.replayKey, block.src, block.status]}
-      onError={(error) => onComponentError?.({ componentId: viewId, kind: "html_render", error })}
+      resetKeys={[block.viewId, block.src, block.status]}
+      onError={(error) =>
+        onComponentError?.({ componentId: block.viewId, kind: "html_render", error })
+      }
     >
-      <div data-slot="rich-content-item" data-layer="html_render" data-view-id={viewId}>
+      <div
+        data-slot="rich-content-item"
+        data-component-id={block.viewId}
+        data-rich-layer="html_render"
+      >
         <L3HtmlRenderContent
-          viewId={viewId}
           block={block}
           registry={registry}
           htmlFrameOptions={htmlFrameOptions}
@@ -492,65 +275,194 @@ function IsolatedL3HtmlRender({
   );
 }
 
-interface KeyedHostBlockEntry {
-  readonly block: RichContentBlock;
-  readonly blockIndex: number;
-  readonly blockKey: string;
-}
-
-function buildKeyedHostBlocks(
-  blocks: ReadonlyArray<RichContentBlock>,
-): ReadonlyArray<KeyedHostBlockEntry> {
-  const counts = new Map<string, number>();
-  return blocks.map((block, blockIndex) => {
-    const base = isL1CardBlock(block)
-      ? (block.blockId ?? `l1-${readRawKind(block.card) ?? "unknown"}`)
-      : isHtmlRenderBlock(block)
-        ? `html-${block.viewId.trim() || "view"}`
-        : block.viewId;
-    const seen = (counts.get(base) ?? 0) + 1;
-    counts.set(base, seen);
-    return {
-      block,
-      blockIndex,
-      blockKey: seen === 1 ? base : `${base}#${seen}`,
-    };
-  });
-}
-
-export function RichContentHost(props: RichContentHostProps) {
+function RichContentHostView(props: RichContentHostProps) {
   const registry = props.registry ?? defaultRichContentRegistry;
-  useSyncExternalStore(registry.subscribe, registry.getVersion, registry.getVersion);
+  useSyncExternalStore(
+    (listener) => registry.subscribe(listener),
+    () => registry.getVersion(),
+    () => registry.getVersion(),
+  );
 
-  const [internalLocalState, setInternalLocalState] = useState<RichContentLocalUiState>(
+  const [uncontrolledLocalState, setUncontrolledLocalState] = useState<RichContentLocalUiState>(
     () => props.initialLocalState ?? INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
   );
-  const localState = props.localState ?? internalLocalState;
-
-  const dispatchAction = (envelope: RichViewActionEnvelope) => {
-    const route = routeRichViewAction(localState, envelope);
-    if (route.channel === "local") {
-      if (props.localState === undefined) setInternalLocalState(route.nextState);
-      props.onLocalStateChange?.(route.nextState);
-      if (
-        envelope.actionKind === "open_artifact_preview" &&
-        route.nextState.activeArtifactPreview
-      ) {
-        props.onOpenArtifactPreview?.(route.nextState.activeArtifactPreview);
+  const [fieldErrorsByView, setFieldErrorsByView] = useState<
+    Readonly<Record<string, Readonly<Record<string, string>>>>
+  >({});
+  const [localFeedbackByView, setLocalFeedbackByView] = useState<
+    Readonly<Record<string, Readonly<Record<string, RichComponentActionFeedback>>>>
+  >({});
+  const inFlightKeysRef = useRef<Set<string>>(new Set());
+  const retryIdsRef = useRef<
+    Map<
+      string,
+      {
+        readonly signature: string;
+        readonly actionId: ReturnType<typeof defaultCreateActionIds>["actionId"];
+        readonly requestId: ReturnType<typeof defaultCreateActionIds>["requestId"];
       }
+    >
+  >(new Map());
+
+  const blocks = normalizeBlocks(props);
+  if (blocks.length === 0) return null;
+
+  let localState = props.localState ?? uncontrolledLocalState;
+  for (const block of blocks) {
+    if (
+      !isL1CardBlock(block) &&
+      !isHtmlRenderBlock(block) &&
+      !(block.viewId in localState.viewsById)
+    ) {
+      localState = upsertRichViewInLocalState(localState, block);
+    }
+  }
+
+  const dispatchLocalEnvelopes = (
+    view: RichAnyView,
+    envelopes: ReadonlyArray<RichViewActionEnvelope>,
+  ) => {
+    let nextState =
+      view.viewId in localState.viewsById
+        ? localState
+        : upsertRichViewInLocalState(localState, view);
+    let openedArtifact = false;
+    for (const envelope of envelopes) {
+      const route = routeRichViewAction(nextState, envelope);
+      if (route.channel === "local") {
+        nextState = route.nextState;
+        if (envelope.actionKind === "@OpenArtifact") openedArtifact = true;
+      }
+    }
+    if (props.localState === undefined) {
+      setUncontrolledLocalState((prev) => {
+        let nextPrev =
+          view.viewId in prev.viewsById ? prev : upsertRichViewInLocalState(prev, view);
+        for (const envelope of envelopes) {
+          const route = routeRichViewAction(nextPrev, envelope);
+          if (route.channel === "local") {
+            nextPrev = route.nextState;
+          }
+        }
+        return nextPrev;
+      });
+    }
+    props.onLocalStateChange?.(nextState);
+    if (openedArtifact) {
+      const preview = selectActiveArtifactPreview(nextState);
+      if (preview) props.onOpenArtifactPreview?.(preview);
+    }
+  };
+
+  const dispatchLocalEnvelope = (view: RichAnyView, envelope: RichViewActionEnvelope) => {
+    const seeded =
+      view.viewId in localState.viewsById
+        ? localState
+        : upsertRichViewInLocalState(localState, view);
+    const route = routeRichViewAction(seeded, envelope);
+    if (route.channel === "local") {
+      dispatchLocalEnvelopes(view, [envelope]);
       return;
     }
     return props.onServerAction?.(route.rpcEnvelope);
   };
 
-  const blocks = normalizeBlocks(props);
-  if (blocks.length === 0) return null;
+  const handleSubmitButton = async (view: RichAnyView, button: RichButtonProps) => {
+    const currentValues = selectRichViewStateValues(localState, view.viewId);
+    const retryKey = `${view.viewId}:${button.id}:${view.sourceVersion}`;
+    const signature = JSON.stringify(currentValues);
+    const existingIds = retryIdsRef.current.get(retryKey);
+    const ids =
+      existingIds !== undefined && existingIds.signature === signature
+        ? { actionId: existingIds.actionId, requestId: existingIds.requestId }
+        : defaultCreateActionIds();
+
+    const built = buildPrimitiveSubmitSubmission({
+      actionId: ids.actionId,
+      requestId: ids.requestId,
+      view,
+      button,
+      stateValues: currentValues,
+      ...(props.conversationId !== undefined ? { conversationId: props.conversationId } : {}),
+    });
+    if (!built.ok) {
+      setFieldErrorsByView((prev) => ({ ...prev, [view.viewId]: built.fieldErrors }));
+      if (typeof document !== "undefined" && typeof queueMicrotask === "function") {
+        queueMicrotask(() => {
+          const section = document.querySelector(
+            `[data-slot="rich-content-view"][data-view-id="${CSS.escape(view.viewId)}"]`,
+          );
+          const invalidEl = section?.querySelector<HTMLElement>(
+            '[aria-invalid="true"], [data-invalid="true"] button, [data-invalid="true"] input, [data-invalid="true"] textarea, [data-invalid="true"] select',
+          );
+          if (invalidEl) {
+            cancelRetainedScrollForTarget(invalidEl);
+            invalidEl.scrollIntoView({ block: "nearest" });
+            invalidEl.focus();
+          }
+        });
+      }
+      return;
+    }
+    setFieldErrorsByView((prev) => {
+      if (!(view.viewId in prev)) return prev;
+      const next = { ...prev };
+      delete next[view.viewId];
+      return next;
+    });
+
+    if (inFlightKeysRef.current.has(retryKey) || props.onServerAction === undefined) return;
+    inFlightKeysRef.current.add(retryKey);
+    retryIdsRef.current.set(retryKey, { signature, ...ids });
+
+    setLocalFeedbackByView((prev) => ({
+      ...prev,
+      [view.viewId]: {
+        ...prev[view.viewId],
+        [button.id]: { status: "submitting", actionId: ids.actionId },
+      },
+    }));
+
+    const handler: RichServerActionHandler = async (submission) =>
+      props.onServerAction!(submission.envelope);
+
+    const outcome = await executeRichServerAction({
+      submission: built.submission,
+      isInFlight: false,
+      submitAction: handler,
+    }).finally(() => {
+      inFlightKeysRef.current.delete(retryKey);
+    });
+    if (outcome.status === "committed") {
+      retryIdsRef.current.delete(retryKey);
+      setLocalFeedbackByView((prev) => ({
+        ...prev,
+        [view.viewId]: {
+          ...prev[view.viewId],
+          [button.id]: { status: "committed", receipt: outcome.receipt },
+        },
+      }));
+    } else if (outcome.status === "error") {
+      setLocalFeedbackByView((prev) => ({
+        ...prev,
+        [view.viewId]: {
+          ...prev[view.viewId],
+          [button.id]: {
+            status: "error",
+            actionId: ids.actionId,
+            error: outcome.rawError,
+          },
+        },
+      }));
+    }
+  };
 
   const keyedBlocks = buildKeyedHostBlocks(blocks);
   const l1Context: RichL1CardContext = {
     environmentId: props.l1EnvironmentId,
     onAction: props.onL1Action,
   };
+  const activeArtifact = selectActiveArtifactPreview(localState);
 
   return (
     <div data-slot="rich-content-host" className={props.className}>
@@ -573,7 +485,6 @@ export function RichContentHost(props: RichContentHostProps) {
             <IsolatedL3HtmlRender
               key={blockKey}
               block={block}
-              index={blockIndex}
               registry={registry}
               htmlFrameOptions={props.htmlFrameOptions}
               onComponentError={props.onComponentError}
@@ -586,11 +497,13 @@ export function RichContentHost(props: RichContentHostProps) {
           return <InvalidatedViewBanner key={blockKey} view={block} />;
         }
 
-        const visibleComponents = selectVisibleRichComponents(block);
-        const components: ReadonlyArray<unknown> = Array.isArray(visibleComponents)
-          ? visibleComponents
-          : [];
-        const slots = partitionViewComponentSlots(components, registry);
+        const visibleNodes = selectVisibleRichNodes(block);
+        const nodesList: ReadonlyArray<unknown> = Array.isArray(visibleNodes) ? visibleNodes : [];
+        const stateValues = selectRichViewStateValues(localState, block.viewId);
+        const mergedFeedback: Readonly<Record<string, RichComponentActionFeedback>> = {
+          ...localFeedbackByView[block.viewId],
+          ...props.actionFeedbackByComponentId,
+        };
 
         return (
           <section
@@ -599,39 +512,126 @@ export function RichContentHost(props: RichContentHostProps) {
             data-view-id={block.viewId}
             aria-label={block.title ?? undefined}
           >
-            {block.title ? <h3 data-slot="rich-content-view-title">{block.title}</h3> : null}
+            {(block.title ||
+              props.onSaveView ||
+              props.onReuseView ||
+              block.pinned ||
+              block.savedName) && (
+              <div data-slot="rich-view-header">
+                {block.title && <h3 data-slot="rich-content-view-title">{block.title}</h3>}
+                <SavePinViewBar
+                  view={block}
+                  onSaveView={props.onSaveView}
+                  onReuseView={props.onReuseView}
+                />
+              </div>
+            )}
             <div data-slot="rich-content-view-components">
-              {slots.map((slot) => {
-                if (slot.slotKind === "citations_group") {
-                  return (
-                    <RichCitationsGroup
-                      key={slot.key}
-                      items={slot.items}
-                      onComponentError={props.onComponentError}
-                      onJumpToSource={props.onJumpToSource}
-                      sourceVersion={Number(block.sourceVersion)}
-                      viewId={block.viewId}
-                    />
-                  );
-                }
-
-                return (
-                  <IsolatedL2Component
-                    key={JSON.stringify([slot.key, block.sourceVersion])}
-                    rawComponent={slot.rawComponent}
-                    index={slot.index}
-                    isDuplicateId={slot.isDuplicateId}
-                    view={block}
-                    registry={registry}
-                    localState={localState}
-                    serverActionAvailable={props.onServerAction !== undefined}
-                    dispatchAction={dispatchAction}
-                    actionFeedback={props.actionFeedbackByComponentId?.[slot.rawId]}
-                    onJumpToSource={props.onJumpToSource}
-                    onComponentError={props.onComponentError}
-                  />
-                );
-              })}
+              <PrimitiveTreeRenderer
+                nodes={nodesList}
+                ctx={{
+                  view: block,
+                  registry,
+                  stateValues,
+                  fieldErrors: fieldErrorsByView[block.viewId] ?? {},
+                  activeArtifactPreviewId:
+                    activeArtifact?.viewId === block.viewId ? activeArtifact.componentId : null,
+                  serverActionAvailable: props.onServerAction !== undefined,
+                  actionFeedbackByComponentId: mergedFeedback,
+                  onSetState: (key, value) => {
+                    setFieldErrorsByView((prev) => {
+                      const viewErrs = prev[block.viewId];
+                      if (!viewErrs || !(key in viewErrs)) return prev;
+                      const nextViewErrs = { ...viewErrs };
+                      delete nextViewErrs[key];
+                      return { ...prev, [block.viewId]: nextViewErrs };
+                    });
+                    dispatchLocalEnvelope(
+                      block,
+                      makeSetStateEnvelope({
+                        viewId: block.viewId,
+                        componentId:
+                          (nodesList[0] && Array.isArray(nodesList[0]) && nodesList[0][1]?.id) ||
+                          ("view-state" as RichButtonProps["id"]),
+                        key,
+                        value,
+                      }),
+                    );
+                  },
+                  onSetStates: (entries) => {
+                    const componentId =
+                      (nodesList[0] && Array.isArray(nodesList[0]) && nodesList[0][1]?.id) ||
+                      ("view-state" as RichButtonProps["id"]);
+                    setFieldErrorsByView((prev) => {
+                      const viewErrs = prev[block.viewId];
+                      if (!viewErrs) return prev;
+                      let changed = false;
+                      const nextViewErrs = { ...viewErrs };
+                      for (const [key] of entries) {
+                        if (key in nextViewErrs) {
+                          delete nextViewErrs[key];
+                          changed = true;
+                        }
+                      }
+                      return changed ? { ...prev, [block.viewId]: nextViewErrs } : prev;
+                    });
+                    dispatchLocalEnvelopes(
+                      block,
+                      entries.map(([key, value]) =>
+                        makeSetStateEnvelope({
+                          viewId: block.viewId,
+                          componentId,
+                          key,
+                          value,
+                        }),
+                      ),
+                    );
+                  },
+                  onToggleState: (key, item) =>
+                    dispatchLocalEnvelope(
+                      block,
+                      makeToggleStateEnvelope({
+                        viewId: block.viewId,
+                        componentId:
+                          (nodesList[0] && Array.isArray(nodesList[0]) && nodesList[0][1]?.id) ||
+                          ("view-state" as RichButtonProps["id"]),
+                        key,
+                        ...(item !== undefined ? { item } : {}),
+                      }),
+                    ),
+                  onResetState: (key) => {
+                    setFieldErrorsByView((prev) => {
+                      if (!(block.viewId in prev)) return prev;
+                      const next = { ...prev };
+                      delete next[block.viewId];
+                      return next;
+                    });
+                    dispatchLocalEnvelope(
+                      block,
+                      makeResetStateEnvelope({
+                        viewId: block.viewId,
+                        componentId:
+                          (nodesList[0] && Array.isArray(nodesList[0]) && nodesList[0][1]?.id) ||
+                          ("view-state" as RichButtonProps["id"]),
+                        ...(key !== undefined ? { key } : {}),
+                      }),
+                    );
+                  },
+                  onOpenArtifact: (componentId, previewMode, sourceRef) =>
+                    dispatchLocalEnvelope(
+                      block,
+                      makeOpenArtifactEnvelope({
+                        viewId: block.viewId,
+                        componentId,
+                        sourceRef,
+                        previewMode,
+                      }),
+                    ),
+                  onJumpToSource: props.onJumpToSource,
+                  onSubmitAction: (btn) => handleSubmitButton(block, btn),
+                  onComponentError: props.onComponentError,
+                }}
+              />
             </div>
           </section>
         );
@@ -639,3 +639,5 @@ export function RichContentHost(props: RichContentHostProps) {
     </div>
   );
 }
+
+export { RichContentHostView as RichContentHost };

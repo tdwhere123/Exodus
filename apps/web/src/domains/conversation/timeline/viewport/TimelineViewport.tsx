@@ -24,16 +24,18 @@ interface TimelineViewportProps {
   readonly sourceStatus: TimelineSourceStatus;
   readonly emptyState: ReactNode;
   readonly visible: boolean;
-  readonly holdAnchoredReveal: boolean;
+  readonly awaitingViewportMount: boolean;
+  readonly onAnchorRowMount?: Ref<HTMLDivElement>;
   readonly hasComposer: boolean;
   readonly isLive: boolean;
-  readonly scrollVersion: number;
   readonly anchorIndex: number;
   readonly anchoredKey: string | null;
   readonly latestKey: string | null;
   readonly highlightedRoomKey: string | null;
   readonly listRef: Ref<LegendListRef>;
-  readonly measureViewport: () => void;
+  readonly onLayout: () => void;
+  readonly onUserScroll: () => void;
+  readonly measureViewport: () => boolean;
   readonly onVisibleRangeChange: (next: DisplayOrderRange | null) => void;
   readonly hasOlder: boolean;
   readonly hasNewer: boolean;
@@ -51,15 +53,17 @@ export function TimelineViewport({
   sourceStatus,
   emptyState,
   visible,
-  holdAnchoredReveal,
+  awaitingViewportMount,
+  onAnchorRowMount,
   hasComposer,
   isLive,
-  scrollVersion,
   anchorIndex,
   anchoredKey,
   latestKey,
   highlightedRoomKey,
   listRef,
+  onLayout,
+  onUserScroll,
   measureViewport,
   onVisibleRangeChange,
   hasOlder,
@@ -74,7 +78,7 @@ export function TimelineViewport({
   const gt = useGT();
   return (
     <>
-      {holdAnchoredReveal ? (
+      {awaitingViewportMount ? (
         <div
           data-slot="conversation-timeline-state"
           style={{ position: "absolute", inset: 0, zIndex: 2 }}
@@ -115,10 +119,8 @@ export function TimelineViewport({
         )
       ) : (
         <LegendList<FeedRow>
-          key={scrollVersion}
           ref={listRef}
           data-slot="conversation-timeline-list"
-          {...(holdAnchoredReveal ? { style: { opacity: 0 } } : {})}
           aria-label={gt("Conversation timeline")}
           tabIndex={0}
           data={rows}
@@ -128,15 +130,16 @@ export function TimelineViewport({
           {...(anchorIndex >= 0
             ? { initialScrollIndex: { index: anchorIndex, viewPosition: 0.25 } }
             : {})}
-          maintainScrollAtEnd={isLive && highlightedRoomKey === null}
+          maintainScrollAtEnd={visible && isLive && highlightedRoomKey === null}
           maintainScrollAtEndThreshold={0}
           maintainVisibleContentPosition
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={({ viewableItems }) => {
-            measureViewport();
-            onVisibleRangeChange(visibleTimelineRows(viewableItems));
+            if (measureViewport()) onVisibleRangeChange(visibleTimelineRows(viewableItems));
           }}
           onScroll={measureViewport}
+          onLayout={onLayout}
+          onUserScroll={onUserScroll}
           ListHeaderComponent={
             hasOlder ? (
               <TimelinePageButton
@@ -165,30 +168,31 @@ export function TimelineViewport({
               </>
             ) : undefined
           }
-          renderItem={({ item }) => (
-            <div
-              data-slot="conversation-timeline-row"
-              data-timeline-anchor={
-                anchoredKey !== null &&
-                item.kind !== "unread" &&
-                displayRowContainsItem(item, anchoredKey)
-                  ? anchoredKey
-                  : undefined
-              }
-            >
-              {item.kind === "unread" ? (
-                <TimelineUnreadDivider markAllRead={markAllRead} disabled={markAllDisabled} />
-              ) : (
-                <TimelineRow
-                  row={item}
-                  visible={visible}
-                  latestKey={item.key === latestKey ? latestKey : undefined}
-                  highlighted={item.kind === "room" && item.key === highlightedRoomKey}
-                  {...rowProps}
-                />
-              )}
-            </div>
-          )}
+          renderItem={({ item }) => {
+            const anchorMatch =
+              anchoredKey !== null &&
+              item.kind !== "unread" &&
+              displayRowContainsItem(item, anchoredKey);
+            return (
+              <div
+                ref={anchorMatch ? onAnchorRowMount : undefined}
+                data-slot="conversation-timeline-row"
+                data-timeline-anchor={anchorMatch ? anchoredKey : undefined}
+              >
+                {item.kind === "unread" ? (
+                  <TimelineUnreadDivider markAllRead={markAllRead} disabled={markAllDisabled} />
+                ) : (
+                  <TimelineRow
+                    row={item}
+                    visible={visible}
+                    latestKey={item.key === latestKey ? latestKey : undefined}
+                    highlighted={item.kind === "room" && item.key === highlightedRoomKey}
+                    {...rowProps}
+                  />
+                )}
+              </div>
+            );
+          }}
         />
       )}
     </>

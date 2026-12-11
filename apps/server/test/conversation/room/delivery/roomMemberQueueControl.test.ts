@@ -16,7 +16,7 @@ import {
   RoomClearMemberQueueCommand,
   RoomResumeMemberQueueCommand,
 } from "@exodus/contracts/conversation";
-import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -54,7 +54,7 @@ const native = layerWithRegistry(
       getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: () => Effect.die("Room queue control attempted to open a provider session"),
-    } as ProviderAdapterV2["Service"],
+    } as ProviderRuntimeEntry,
   ]),
   { databaseLayer: database, runEffectWorker: false },
 );

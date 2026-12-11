@@ -2,25 +2,31 @@ import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  decodeAwardEmojiJson,
-  decodeRepositoryBlobsJson,
-  decodeCommitsJson,
-  decodeGraphqlListSupportJson,
-  decodeMergeRequestGraphqlListJson,
-  decodeMergeMessagesJson,
   decodeMergeRequestDetailJson,
-  decodeMergeRequestDiffsJson,
   decodeMergeRequestListJson,
+  decodeReferenceCandidatesJson,
+  decodeOwnAwardIdJson,
+  decodeTriggerJobChecksJson,
+} from "../../../src/server/pull-request/gitLabMergeRequestJson.ts";
+import {
+  decodeCommitsJson,
+  decodeMergeRequestDiffsJson,
+  decodeNotesJson,
+} from "../../../src/server/pull-request/gitLabMergeRequestConversationJson.ts";
+import {
+  decodeAwardEmojiJson,
+  decodeMergeMessagesJson,
+  decodePipelineStageChecksJson,
+  decodeRepositoryBlobsJson,
+} from "../../../src/server/pull-request/gitLabMergeRequestGraphQl.ts";
+import {
+  decodeGraphqlListSupportJson,
+  decodeListStatesJson,
   decodeMergeRequestFileStatsJson,
+  decodeMergeRequestGraphqlListJson,
   decodeMergeRequestStatsJson,
   decodeMergeRequestWatchFingerprintJson,
-  decodeReferenceCandidatesJson,
-  decodeNotesJson,
-  decodeOwnAwardIdJson,
-  decodeListStatesJson,
-  decodeTriggerJobChecksJson,
-  decodePipelineStageChecksJson,
-} from "../../../src/server/pull-request/gitLabMergeRequestJson.ts";
+} from "../../../src/server/pull-request/gitLabMergeRequestListGraphQl.ts";
 
 function listJson(entries: ReadonlyArray<Record<string, unknown>>): string {
   return JSON.stringify(

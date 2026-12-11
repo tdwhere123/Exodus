@@ -70,7 +70,16 @@ import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driv
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as CommandOutputHub from "../../../../src/execution/engine/sessions/CommandOutputHub.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterEventStreamError,
+  ProviderAdapterProtocolError,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type {
+  ProviderAdapterV2RuntimePolicy,
+  ProviderAdapterV2SessionRuntime,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
@@ -233,10 +242,7 @@ interface TestProviderRuntimeState {
   readonly interruptCount: number;
   readonly resumeCount: number;
   readonly unloadedNativeThreadIds: ReadonlyArray<string>;
-  readonly eventQueues: ReadonlyMap<
-    string,
-    Queue.Queue<ProviderAdapter.ProviderAdapterV2Event, Cause.Done>
-  >;
+  readonly eventQueues: ReadonlyMap<string, Queue.Queue<ProviderAdapterV2Event, Cause.Done>>;
 }
 
 const emptyState: TestProviderRuntimeState = {
@@ -258,7 +264,7 @@ const runtimePolicy = {
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: process.cwd(),
-} satisfies ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+} satisfies ProviderAdapterV2RuntimePolicy;
 
 function makeProviderSession(input: {
   readonly providerSessionId: ProviderSessionId;
@@ -475,7 +481,7 @@ const makeNativeChildFixture = Effect.fnUntraced(function* () {
 
 function unimplemented(detail: string) {
   return Effect.fail(
-    new ProviderAdapter.ProviderAdapterProtocolError({
+    new ProviderAdapterProtocolError({
       driver: CODEX_DRIVER,
       detail,
     }),
@@ -502,12 +508,12 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
     readonly hangSessionScopeClose?: boolean;
-    readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
-    readonly compactIdle?: ProviderAdapter.ProviderAdapterV2SessionRuntime["compactIdle"];
+    readonly startTurn?: Effect.Effect<void, ProviderAdapterProtocolError>;
+    readonly compactIdle?: ProviderAdapterV2SessionRuntime["compactIdle"];
     readonly interruptTurn?: Effect.Effect<void>;
     readonly beforeUnload?: Effect.Effect<void>;
     readonly unloads?: Queue.Queue<string>;
-    readonly archive?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+    readonly archive?: Effect.Effect<void, ProviderAdapterProtocolError>;
     readonly spawnBeforeOpen?: boolean;
     readonly scopeCloseReached?: Deferred.Deferred<void>;
     readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
@@ -533,7 +539,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
       : Deferred.succeed(options.scopeCloseReached, undefined)
     ).pipe(Effect.andThen(Effect.never)),
   );
-  return ProviderAdapter.ProviderAdapterV2.of({
+  return ((entry: ProviderRuntimeEntry) => entry)({
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(options.capabilities ?? CodexCapabilities),
@@ -556,7 +562,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           yield* Ref.update(options.mcpConfigs, (configs) => [...configs, mcpConfig]);
         }
         const now = yield* DateTime.now;
-        const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event, Cause.Done>();
+        const events = yield* Queue.unbounded<ProviderAdapterV2Event, Cause.Done>();
         let session: OrchestrationV2ProviderSession = {
           ...makeProviderSession({
             providerSessionId: input.providerSessionId,
@@ -596,7 +602,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           },
           events: options.failEventStream
             ? Stream.fail(
-                new ProviderAdapter.ProviderAdapterEventStreamError({
+                new ProviderAdapterEventStreamError({
                   driver,
                   providerSessionId: input.providerSessionId,
                   cause: "process exited",
@@ -663,7 +669,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           readThreadSnapshot: () => unimplemented("readThreadSnapshot unused in test"),
           rollbackThread: () => unimplemented("rollbackThread unused in test"),
           forkThread: () => unimplemented("forkThread unused in test"),
-        } satisfies ProviderAdapter.ProviderAdapterV2SessionRuntime;
+        } satisfies ProviderAdapterV2SessionRuntime;
       }),
   });
 });
@@ -705,12 +711,12 @@ function layerTest(input: {
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly hangSessionScopeClose?: boolean;
-  readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
-  readonly compactIdle?: ProviderAdapter.ProviderAdapterV2SessionRuntime["compactIdle"];
+  readonly startTurn?: Effect.Effect<void, ProviderAdapterProtocolError>;
+  readonly compactIdle?: ProviderAdapterV2SessionRuntime["compactIdle"];
   readonly interruptTurn?: Effect.Effect<void>;
   readonly beforeUnload?: Effect.Effect<void>;
   readonly unloads?: Queue.Queue<string>;
-  readonly archive?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+  readonly archive?: Effect.Effect<void, ProviderAdapterProtocolError>;
   readonly spawnBeforeOpen?: boolean;
   readonly scopeCloseReached?: Deferred.Deferred<void>;
   readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
@@ -1096,7 +1102,7 @@ function makePendingRuntimeRequestEvents(input: {
         driver: CODEX_DRIVER,
         turnItem,
       },
-    ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>;
+    ] satisfies ReadonlyArray<ProviderAdapterV2Event>;
     return { events, providerEvents, requestId, nodeId };
   });
 }
@@ -1790,7 +1796,7 @@ it.effect("ProviderSessionManagerV2 resumes a thread natively again after its st
           state,
           idleTimeoutMs: 60_000,
           startTurn: Effect.fail(
-            new ProviderAdapter.ProviderAdapterProtocolError({
+            new ProviderAdapterProtocolError({
               driver: CODEX_DRIVER,
               detail: "query ended before the turn could start",
             }),
@@ -2169,7 +2175,7 @@ it.effect.each(["session metadata", "session status changes", "provider work"] a
           runtimePolicy,
         });
         const subscriber = yield* runtime.subscribeEvents!;
-        const observed = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const observed = yield* Queue.unbounded<ProviderAdapterV2Event>();
         yield* subscriber.events.pipe(
           Stream.runForEach((event) => Queue.offer(observed, event)),
           Effect.ignore,
@@ -3689,16 +3695,14 @@ it.effect.each(["detach", "stream failure", "provider stop", "early close"] as c
         // regression: #22971 only a detach names its thread, so a handoff run can settle on it.
         assert.equal(
           Exit.isFailure(consumed)
-            ? (Cause.squash(consumed.cause) as ProviderAdapter.ProviderAdapterEventStreamError)
-                .detachedThreadId
+            ? (Cause.squash(consumed.cause) as ProviderAdapterEventStreamError).detachedThreadId
             : undefined,
           release === "detach" ? threadId : undefined,
         );
         // A run ends the work it tracks only when the adapter reported its runtime failing.
         assert.equal(
           Exit.isFailure(consumed)
-            ? (Cause.squash(consumed.cause) as ProviderAdapter.ProviderAdapterEventStreamError)
-                .raisedByT3
+            ? (Cause.squash(consumed.cause) as ProviderAdapterEventStreamError).raisedByT3
             : undefined,
           Exit.isFailure(consumed) ? true : undefined,
         );
@@ -5229,7 +5233,7 @@ it.effect.each([
           name: string;
           providerThread: OrchestrationV2ProviderThread;
           selection: ModelSelection;
-          policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+          policy: ProviderAdapterV2RuntimePolicy;
         }>;
         for (const { name, providerThread, selection, policy } of reloadCases) {
           const before = (yield* Ref.get(state)).resumeCount;
@@ -5479,9 +5483,7 @@ it.effect(
           String(failed.runtime.providerSessionId),
         );
         assert.isDefined(queue);
-        const publish = Effect.fnUntraced(function* (
-          event: ProviderAdapter.ProviderAdapterV2Event,
-        ) {
+        const publish = Effect.fnUntraced(function* (event: ProviderAdapterV2Event) {
           const subscription = yield* failed.runtime.subscribeEvents!;
           yield* Queue.offer(queue!, event);
           // Observing the exact event ensures the manager has handled it before resuming.

@@ -14,9 +14,9 @@ import { T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
-import { formatEnvironmentQueryError } from "~/state/query";
-import { pullRequestEnvironment as pr } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { formatEnvironmentQueryError } from "~/rpc/environmentQuery";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { WorkbenchMessageForm, WorkbenchReactions } from "../WorkbenchControls";
 import type { PullRequestWorkbenchContext } from "./pullRequestWorkbenchModel";

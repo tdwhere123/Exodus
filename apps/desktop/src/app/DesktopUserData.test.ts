@@ -5,7 +5,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 
-import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
+import {
+  clearStaleGpuCaches,
+  clearStaleGpuCachesSync,
+  resolveUserDataPath,
+} from "./DesktopUserData.ts";
 
 it.effect("uses an Exodus userData directory and does not copy T3 Chromium state", () =>
   Effect.gen(function* () {
@@ -132,4 +136,24 @@ it.effect("retries on the next launch when a GPU cache cannot be removed", () =>
 
     assert.deepStrictEqual(writes, []);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("prepares a fresh profile for sync GPU cache clearing", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const userDataPath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-v2-gpu-sync-" });
+    yield* fs.makeDirectory(path.join(userDataPath, "GPUCache"), { recursive: true });
+    yield* fs.writeFileString(path.join(userDataPath, "GPUCache", "data_0"), "stale shaders");
+
+    yield* clearStaleGpuCachesSync({ userDataPath, electronVersion: "44.10.1" }).pipe(
+      Effect.provideService(Path.Path, path),
+    );
+
+    assert.isFalse(yield* fs.exists(path.join(userDataPath, "GPUCache")));
+    assert.equal(
+      yield* fs.readFileString(path.join(userDataPath, "gpu-cache-electron-version")),
+      "44.10.1",
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

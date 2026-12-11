@@ -1,6 +1,6 @@
 ---
 name: frontend-review
-description: Review Exodus frontend changes with separate code, visual, interaction, and runtime evidence. Use for frontend PR or diff review, component and page acceptance, accessibility checks, design-contract review, or verification of performance and lifecycle claims.
+description: Review Exodus frontend changes with separate code, visual, interaction, and runtime evidence, and judge from real renders whether the experience actually improved. Use for frontend PR or diff review, component and page acceptance, design acceptance against DESIGN.md, accessibility checks, or verification of performance and lifecycle claims.
 ---
 
 # Frontend review
@@ -13,10 +13,9 @@ findings; implement fixes only when that work is already authorized.
 
 Read the task, the exact diff or current implementation, and
 [AGENTS.md](../../../AGENTS.md). Identify affected consumers and mount sites.
-Compare with [DESIGN.md](../../../.do-it/ui-ux/DESIGN.md),
-[space architecture](../../../.do-it/ui-ux/space-architecture.md), relevant specs
-from the [document map](../../../.do-it/README.md), and the
-[web rules](../../../docs/internals/web-ui.md).
+Compare with [DESIGN.md](../../../.do-it/ui-ux/DESIGN.md), relevant specs from
+the [document map](../../../.do-it/README.md), and the
+[frontend architecture](../../../docs/internals/web-ui.md).
 
 Use the current [verification gates](../../../docs/handbook/README.md).
 Read [review evidence](references/review-evidence.md) to choose a focused set of
@@ -61,6 +60,21 @@ Check hierarchy, readable secondary text, stable action placement, wrapping,
 overflow, overlay stacking, empty content, error recovery, and status clarity where
 the changed contract requires them. Keep the approved fonts, themes, assets, and
 semantic tokens as the baseline; personal taste is not a blocking defect.
+
+Judge design quality from the render before reading the author's claims or lint
+output, using the [critique lenses](../frontend-design/references/critique.md).
+Passing checks, an attractive still, or token compliance does not establish that
+the experience improved; compare the changed flow with its baseline in use.
+Weigh each concern by the DESIGN.md layer it touches:
+
+| DESIGN.md layer     | A deviation is                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------ |
+| §3 product contract | A defect or contract deviation, whatever the visual result                                       |
+| §4 confirmed taste  | A contract deviation unless the user approved a change                                           |
+| §5 current design   | Acceptable when the task approved the new direction; otherwise flag it as an unapproved redesign |
+| §6 open hypothesis  | Not binding; at most a design suggestion                                                         |
+
+A lab candidate is evidence for a decision, not an approved production design.
 
 Choose coverage by reach and risk. Review shared token or shell changes across
 affected themes and layouts. For a local label, inspect the dimensions it can

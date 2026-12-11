@@ -8,7 +8,7 @@ import {
   ThreadId,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { CodexProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -33,7 +33,7 @@ const adapter = {
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for an unconfirmed Worker notice"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderRuntimeEntry;
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerPolicy = Layer.succeed(RuntimePolicy.RuntimePolicyV2, {

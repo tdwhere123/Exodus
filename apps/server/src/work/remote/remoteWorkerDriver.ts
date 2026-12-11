@@ -533,9 +533,16 @@ export const reconcileRemoteWorkers = Effect.fn("RemoteWorker.reconcile")(functi
     SELECT attempt_id FROM exodus_work_attempts
     WHERE target_environment_id <> 'local' AND phase <> 'result_committed'
   `;
+  if (rows.length === 0) return false;
   for (const row of rows) {
     yield* driveRemoteAttempt(WorkAttemptId.make(row.attempt_id)).pipe(Effect.ignore);
   }
+  const remaining = yield* sql<{ readonly open: number }>`
+    SELECT 1 AS open FROM exodus_work_attempts
+    WHERE target_environment_id <> 'local' AND phase <> 'result_committed'
+    LIMIT 1
+  `;
+  return remaining.length > 0;
 });
 
 export const setForkRemoteFocus = Effect.fn("RemoteWorker.setForkFocus")(function* (input: {

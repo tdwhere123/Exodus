@@ -13,7 +13,7 @@ import {
 } from "@exodus/shared/assistantCitations";
 import type { Element as HastElement, ElementContent, Root } from "hast";
 
-import { markdownTree } from "~/domains/conversation/markdown/syntax/wordsHast";
+import { markdownTree } from "@exodus/shared/markdownWebHast";
 
 // Copied Markdown read back as the chat reads it, to check it says what was copied.
 const elementsOf = (node: Root | HastElement) =>
@@ -496,12 +496,21 @@ describe("copying rendered Markdown tables", () => {
     const cells = rows.map((row) => elementsOf(row));
     expect(cells.map((row) => row.length)).toEqual([2, 2, 2, 2, 2]);
     const formulas: string[] = [];
+    const annotations: string[] = [];
     const visit = (node: HastElement) => {
-      if (node.tagName === "svg") formulas.push(String(node.properties.ariaLabel));
-      else elementsOf(node).forEach(visit);
+      if (node.tagName === "span" && node.properties.dataMarkdownMath !== undefined) {
+        const copy = String(node.properties.dataMarkdownCopy ?? "");
+        formulas.push(copy.replace(/^\\\(/, "").replace(/\\\)$/, ""));
+      }
+      if (node.tagName === "annotation" && node.properties.encoding === "application/x-tex") {
+        annotations.push(textOf(node));
+        return;
+      }
+      elementsOf(node).forEach(visit);
     };
     visit(parsed);
     expect(formulas).toEqual(["|x|", "\\|x\\|", "|y|", "|z|"]);
+    expect(annotations).toEqual(["|x|", "\\|x\\|", "|y|", "|z|"]);
     expect(textOf(cells[1]![1]!)).toBe("*a* | ~~b~~");
     expect(textOf(cells[4]![1]!).trim()).toBe("> c | d");
     expect(inline(cells[2]![1]!.children[0]!)).toEqual(["code", "\\(c|d\\)"]);

@@ -19,7 +19,7 @@ import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusObservationProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import { Spinner } from "~/ui/layout/spinner";
 import { toastManager } from "~/ui/layout/toast";
 import { openWorkspaceResource } from "./workspaceViewPool";

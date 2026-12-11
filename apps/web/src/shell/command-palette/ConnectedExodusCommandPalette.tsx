@@ -19,9 +19,9 @@ import type { MessageResolver } from "~/i18n/messages";
 import { resourcePanes, type SpaceLayout } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { describeResourceTitle, type ViewRegistry } from "~/space/viewRegistry";
-import { useProjects } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDomainProjection, useExodusObservationProjection } from "~/state/exodus";
+import { useProjects } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusDomainProjection, useExodusObservationProjection } from "~/environments/exodus";
 import {
   buildWorkspaceViewPool,
   openWorkspaceResource,
@@ -270,6 +270,12 @@ export function ConnectedExodusCommandPalette({
   const activeSpaceName = snapshot.activeSpace.isDefault
     ? gt("Default")
     : snapshot.activeSpace.name;
+  const nav =
+    <A extends unknown[]>(fn?: (...args: A) => void) =>
+    (...args: A) => {
+      onBeforeNavigate?.();
+      fn?.(...args);
+    };
 
   return (
     <ExodusCommandPalette
@@ -290,94 +296,58 @@ export function ConnectedExodusCommandPalette({
       shortcutEnabled={shortcutEnabled}
       activeSpaceName={activeSpaceName}
       className={className}
-      onSelectConversation={(conversationId, context) => {
-        onBeforeNavigate?.();
+      onSelectConversation={nav((conversationId, context) => {
         interactionStore.setExplicitTarget({ conversationId }, "command");
         handlers.onSelectConversation?.(conversationId, context);
-      }}
-      onSwitchSpace={(spaceId) => {
-        onBeforeNavigate?.();
+      })}
+      onSwitchSpace={nav((spaceId) => {
         spaceStore.switchSpace(spaceId);
         handlers.onSwitchSpace?.(spaceId);
-      }}
-      onCreateSpace={() => {
-        onBeforeNavigate?.();
-        if (handlers.onCreateSpace) {
-          handlers.onCreateSpace();
-          return;
-        }
-        spaceStore.createSpace({
-          name: gt("Space {count}", { count: snapshot.spaces.length + 1 }),
-          mode: "default",
-        });
-      }}
-      onCreateBot={
-        handlers.onCreateBot
-          ? () => {
-              onBeforeNavigate?.();
-              handlers.onCreateBot?.();
-            }
-          : undefined
-      }
-      onCreateRoom={
-        handlers.onCreateRoom
-          ? () => {
-              onBeforeNavigate?.();
-              handlers.onCreateRoom?.();
-            }
-          : undefined
-      }
-      onFocusOpenResource={(resource) => {
-        onBeforeNavigate?.();
+      })}
+      onCreateSpace={nav(() =>
+        handlers.onCreateSpace
+          ? handlers.onCreateSpace()
+          : spaceStore.createSpace({
+              name: gt("Space {count}", { count: snapshot.spaces.length + 1 }),
+              mode: "default",
+            }),
+      )}
+      onCreateBot={handlers.onCreateBot ? nav(handlers.onCreateBot) : undefined}
+      onCreateRoom={handlers.onCreateRoom ? nav(handlers.onCreateRoom) : undefined}
+      onFocusOpenResource={nav((resource) => {
         spaceStore.activateView(resource.container, resource.identityKey, resource.paneIndex);
-        if (resource.container === "resources") {
-          spaceStore.setResourcesCollapsed(false);
-        }
+        if (resource.container === "resources") spaceStore.setResourcesCollapsed(false);
         handlers.onFocusOpenResource?.(resource);
-      }}
-      onOpenView={(resource, kind) => {
-        onBeforeNavigate?.();
-        if (handlers.onOpenView) {
-          handlers.onOpenView(resource, kind);
-          return;
-        }
-        openWorkspaceResource(spaceStore, resource);
-      }}
-      onOpenAutomation={(automation) => {
-        onBeforeNavigate?.();
-        if (handlers.onOpenAutomation) {
-          handlers.onOpenAutomation(automation);
-          return;
-        }
+      })}
+      onOpenView={nav((resource, kind) =>
+        handlers.onOpenView
+          ? handlers.onOpenView(resource, kind)
+          : openWorkspaceResource(spaceStore, resource),
+      )}
+      onOpenAutomation={nav((automation) => {
+        if (handlers.onOpenAutomation) return handlers.onOpenAutomation(automation);
         if (
           automation.automationKind === "subscription" &&
           automation.subscriptionId !== undefined &&
           spaceStore.registry.isEnabled("activity-feed")
         ) {
-          spaceStore.openResourceInTemporaryLayer({
+          return spaceStore.openResourceInTemporaryLayer({
             kind: "activity-feed",
             filter: { subscriptionId: automation.subscriptionId },
           });
-          return;
         }
         if (spaceStore.registry.isEnabled("automation")) {
-          spaceStore.openResourceInTemporaryLayer({
+          return spaceStore.openResourceInTemporaryLayer({
             kind: "automation",
             ...(automation.ruleId !== undefined ? { ruleId: automation.ruleId } : {}),
           });
-          return;
         }
         handlers.onOpenSettings?.("automations");
-      }}
+      })}
       onOpenSettings={handlers.onOpenSettings}
       onSwitchTheme={handlers.onSwitchTheme}
       onExecuteCustomCommand={
-        handlers.onExecuteCustomCommand
-          ? (commandId) => {
-              onBeforeNavigate?.();
-              handlers.onExecuteCustomCommand?.(commandId);
-            }
-          : undefined
+        handlers.onExecuteCustomCommand ? nav(handlers.onExecuteCustomCommand) : undefined
       }
     />
   );

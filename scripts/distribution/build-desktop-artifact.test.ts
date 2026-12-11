@@ -54,7 +54,6 @@ import {
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
-  WindowsPrimaryNativeProbeError,
   WindowsDesktopBuildPrerequisitesMissingError,
   WindowsPackagedPayloadValidationError,
   WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT,
@@ -652,9 +651,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   it("stages only the externals of both bundles in merged packages", () => {
     assert.deepStrictEqual(
       resolveMergedStageDependencies({
-        platform: "mac",
         serverDependencies: {
-          "@ff-labs/fff-node": "0.9.4",
+          "ffi-rs": "1.3.2",
           "@pierre/diffs": "1.3.0",
           "node-pty": "1.1.0",
         },
@@ -662,32 +660,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           "@napi-rs/keyring": "1.3.0",
           "playwright-core": "1.60.0",
         },
-        arch: "arm64",
-        fffNodeVersion: "0.9.4",
       }),
       {
-        "@ff-labs/fff-node": "0.9.4",
+        "ffi-rs": "1.3.2",
         "node-pty": "1.1.0",
         "@napi-rs/keyring": "1.3.0",
         "playwright-core": "1.60.0",
-        "@ff-labs/fff-bin-darwin-arm64": "0.9.4",
       },
     );
 
     assert.deepStrictEqual(
       resolveMergedStageDependencies({
-        platform: "linux",
-        serverDependencies: { "@ff-labs/fff-node": "0.9.4", "node-pty": "1.1.0", effect: "4.0.0" },
+        serverDependencies: { "ffi-rs": "1.3.2", "node-pty": "1.1.0", effect: "4.0.0" },
         desktopDependencies: { "@crowecawcaw/xa11y": "0.13.0" },
-        arch: "x64",
-        fffNodeVersion: "0.9.4",
       }),
       {
-        "@ff-labs/fff-node": "0.9.4",
+        "ffi-rs": "1.3.2",
         "node-pty": "1.1.0",
         "@crowecawcaw/xa11y": "0.13.0",
-        "@ff-labs/fff-bin-linux-x64-gnu": "0.9.4",
-        "@ff-labs/fff-bin-linux-x64-musl": "0.9.4",
       },
     );
   });
@@ -1107,70 +1097,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("probes fff through the packaged Windows primary instead of helper executables", () => {
-    const commands: Array<{
-      readonly command: string;
-      readonly args: ReadonlyArray<string>;
-      readonly options: {
-        readonly cwd?: string;
-        readonly env?: Readonly<Record<string, string | undefined>>;
-      };
-    }> = [];
-    const spawnerLayer = Layer.succeed(
-      ChildProcessSpawner.ChildProcessSpawner,
-      ChildProcessSpawner.make((command) => {
-        commands.push(command as unknown as (typeof commands)[number]);
-        return Effect.succeed(mockProcess(0));
-      }),
-    );
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const path = yield* Path.Path;
-        const fixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
-        yield* validateWindowsPackagedPayload({
-          stageDistDir: fixture.stageDistDir,
-          appExecutableName: fixture.appExecutableName,
-          targetArch: "x64",
-          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
-        });
-
-        const primaryProbe = commands.find(
-          (command) => command.options.env?.ELECTRON_RUN_AS_NODE === "1",
-        );
-        if (primaryProbe === undefined) return assert.fail("Windows primary probe was not spawned");
-
-        assert.equal(
-          primaryProbe.command,
-          path.join(fixture.packagedAppDir, fixture.appExecutableName),
-        );
-        assert.deepStrictEqual(primaryProbe.args.slice(0, 3), [
-          "--no-global-search-paths",
-          "--input-type=module",
-          "--eval",
-        ]);
-        assert.include(primaryProbe.args[3], "FileFinder.create");
-        assert.equal(
-          primaryProbe.args[4],
-          path.join(
-            fixture.packagedAppDir,
-            "resources/server.asar/node_modules/@ff-labs/fff-node/dist/index.js",
-          ),
-        );
-        assert.equal(primaryProbe.options.cwd, fixture.packagedAppDir);
-        assert.equal(primaryProbe.options.env?.NODE_PATH, "");
-      }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          spawnerLayer,
-          Layer.succeed(HostProcess.Platform, "win32"),
-          Layer.succeed(HostProcess.Architecture, "x64"),
-        ),
-      ),
-    );
-  });
-
   it.effect("refuses a Linux build on a host that cannot build the browser secret helper", () => {
     const commands: Array<{ readonly command: string }> = [];
     const spawnerLayer = Layer.succeed(
@@ -1269,8 +1195,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
         }).pipe(Effect.flip);
 
-        assert.instanceOf(error, WindowsPrimaryNativeProbeError);
-        assert.equal(error.executablePath, executablePath);
+        assert.instanceOf(error, WindowsPackagedPayloadValidationError);
+        assert.equal(error.reason, "primary-executable-missing");
+        assert.deepStrictEqual(error.missingFiles, [fixture.appExecutableName]);
       }),
     ).pipe(
       Effect.provide(

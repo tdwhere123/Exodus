@@ -12,7 +12,7 @@ import {
   type ToolCeiling,
 } from "@exodus/provider-core/server/toolCeiling";
 import {
-  WINDOWS_PI_CONVERSATION_TOOLS,
+  HOST_BRIDGE_CONVERSATION_TOOLS,
   PI_EXODUS_MCP_EXTENSION_FILENAME,
   PI_EXODUS_MCP_EXTENSION_SOURCE,
   EXODUS_MCP_BEARER_ENV,
@@ -342,15 +342,18 @@ export function buildPiRpcLaunch(
     token,
     allowedToolIds: runTools,
   } = resolvePiExecutionBoundary(input);
-  const windows = input.requireTransportGuard === true && platform === "win32";
-  // Arbitrary launch flags and enumerated native tools are not part of the Windows conversation tier.
-  if (windows && input.launchArgs.length > 0)
+  const bridgeOnly =
+    input.requireTransportGuard === true && (platform === "win32" || platform === "darwin");
+  // Arbitrary launch flags and enumerated native tools are not part of the host-bridge conversation tier.
+  if (bridgeOnly && input.launchArgs.length > 0)
     throw new Error(
-      "Protected Pi on Windows requires default launch arguments. Choose WSL2 to use custom Pi launch arguments.",
+      platform === "win32"
+        ? "Protected Pi on Windows requires default launch arguments. Choose WSL2 to use custom Pi launch arguments."
+        : "Protected Pi on macOS requires default launch arguments.",
     );
-  const allowedToolIds = windows
+  const allowedToolIds = bridgeOnly
     ? new Set(
-        WINDOWS_PI_CONVERSATION_TOOLS.filter(
+        HOST_BRIDGE_CONVERSATION_TOOLS.filter(
           (name) => runTools !== undefined && isToolAllowed(runTools, name),
         ),
       )
@@ -380,7 +383,7 @@ export function buildPiRpcLaunch(
       ? ["--no-extensions"]
       : []),
     ...(input.requireTransportGuard ? ["--no-mcp"] : []),
-    ...(windows
+    ...(bridgeOnly
       ? ["--no-builtin-tools", "--no-skills", "--no-context-files", "--no-prompt-templates"]
       : input.allowedSkills === undefined
         ? []
@@ -418,7 +421,9 @@ export function buildPiRpcLaunch(
       ...(input.requireTransportGuard ? { [EXODUS_PI_REQUIRE_GUARD_ENV]: "1" } : {}),
       ...(input.allowedSkills === undefined
         ? {}
-        : { [EXODUS_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(windows ? [] : input.allowedSkills) }),
+        : {
+            [EXODUS_PI_ALLOWED_SKILLS_ENV]: JSON.stringify(bridgeOnly ? [] : input.allowedSkills),
+          }),
       ...(allowedToolIds === undefined
         ? {}
         : { [EXODUS_PI_TOOL_CEILING_ENV]: JSON.stringify([...allowedToolIds]) }),

@@ -13,11 +13,11 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../policy/runtime/providerRuntimeEvents.ts";
 import { type ProviderEventRoutingState, isSettledTurnItemStatus } from "./providerEventRouting.ts";
 
 export type ProviderTerminalEvent = Extract<
-  ProviderAdapter.ProviderAdapterV2Event,
+  ProviderAdapterV2Event,
   { readonly type: "turn.terminal" }
 >;
 
@@ -254,7 +254,7 @@ export function finalProviderThreadStatus(
 
 // Provider updates can arrive for each streaming delta, so tracking shares the ingestion span.
 export const trackSubagentUpdate = Effect.fnUntraced(function* (
-  event: Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "subagent.updated" }>,
+  event: Extract<ProviderAdapterV2Event, { type: "subagent.updated" }>,
   run: OrchestrationV2Run,
   routing: ProviderEventRoutingState,
   activeChildSubagents: Ref.Ref<ReadonlyMap<NodeId, ThreadId>>,

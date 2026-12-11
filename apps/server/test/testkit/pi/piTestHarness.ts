@@ -27,7 +27,12 @@ type PiArtifact = (typeof pins.pi.artifacts)[keyof typeof pins.pi.artifacts];
 const hostPlatform = Effect.runSync(HostProcess.Platform);
 const hostArchitecture = Effect.runSync(HostProcess.Architecture);
 const artifactKey = `${hostPlatform}-${hostArchitecture}` as keyof typeof pins.pi.artifacts;
-const piTestArtifact: PiArtifact | undefined = pins.pi.artifacts[artifactKey];
+// Desktop Darwin uses exactly the same npm JS entry and chunk digests as the Linux pin.
+const bridgeOnlyDarwin =
+  hostPlatform === "darwin" && (hostArchitecture === "arm64" || hostArchitecture === "x64");
+const piTestArtifact: PiArtifact | undefined = bridgeOnlyDarwin
+  ? pins.pi.artifacts["linux-x64"]
+  : pins.pi.artifacts[artifactKey];
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const explicitPiTestExecutable = HostProcess.Environment.defaultValue().EXODUS_TEST_PI_EXECUTABLE;
 export const piTestExecutable =
@@ -53,6 +58,7 @@ export const piTestServices = Layer.mergeAll(
 export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
   options: {
     readonly replies?: ReadonlyArray<ModelReply>;
+    readonly bundledDefaults?: boolean;
     readonly extensionSource?: string;
     readonly modelOptions?: Readonly<Record<string, unknown>>;
     readonly codexBaseUrl?: string;
@@ -233,13 +239,15 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
       config: {
         ...driver.defaultConfig(),
         ...(explicitPiTestExecutable ? { binaryPath: explicitPiTestExecutable } : {}),
-        launchArgs: [
-          `--offline ${options.contextFiles === true || options.discoverSkills === true ? "--approve" : ""} ${options.contextFiles === true ? "" : "--no-context-files"} --no-extensions ${options.discoverSkills === true ? "" : "--no-skills"} --no-prompt-templates --no-themes`,
-          `--provider ${modelProvider} --model ${options.azureEndpoint ? model : "baseline"}`,
-          ...(options.extensionSource === undefined
-            ? []
-            : [`--extension ${encodeJson(extension)}`]),
-        ].join(" "),
+        launchArgs: options.bundledDefaults
+          ? ""
+          : [
+              `--offline ${options.contextFiles === true || options.discoverSkills === true ? "--approve" : ""} ${options.contextFiles === true ? "" : "--no-context-files"} --no-extensions ${options.discoverSkills === true ? "" : "--no-skills"} --no-prompt-templates --no-themes`,
+              `--provider ${modelProvider} --model ${options.azureEndpoint ? model : "baseline"}`,
+              ...(options.extensionSource === undefined
+                ? []
+                : [`--extension ${encodeJson(extension)}`]),
+            ].join(" "),
       },
     })
     .pipe(
@@ -257,7 +265,7 @@ export const makePiTestHarness = Effect.fn("PiTestHarness.make")(function* (
 
   return {
     instance,
-    adapter: instance.orchestrationAdapter,
+    runtimeDriver: instance.runtimeDriver,
     driver,
     cwd,
     home,

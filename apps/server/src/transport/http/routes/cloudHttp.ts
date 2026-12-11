@@ -18,10 +18,7 @@ import { HttpServerResponse } from "effect/http";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import { requireEnvironmentScope } from "../auth/authHttp.ts";
-import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
-import * as CloudLink from "../../../host/connection/relay/CloudLink.ts";
-import * as ConnectReachability from "../../../host/connection/service/preflight/ConnectReachability.ts";
-import type { RelayRequestError } from "../../../host/connection/relay/relayResponse.ts";
+import * as RelayTransportPort from "../../../host/connection/relay/RelayTransportPort.ts";
 import { traceRelayRequest } from "../../../platform/http/traceRelayRequest.ts";
 
 const CLOUD_CREDENTIAL_RESPONSE_HEADERS = {
@@ -34,89 +31,54 @@ const appendCloudCredentialResponseHeaders = HttpEffect.appendPreResponseHandler
     Effect.succeed(HttpServerResponse.setHeaders(response, CLOUD_CREDENTIAL_RESPONSE_HEADERS)),
 );
 
-const internalServerError = (error: { readonly message: string }, cause: unknown) =>
-  Effect.logError(error.message, { cause }).pipe(
-    Effect.andThen(Effect.fail(new EnvironmentHttpInternalServerError({ message: error.message }))),
-  );
-
-const relayFailure = (error: RelayRequestError) => {
-  const message = error.message;
-  switch (error.rejection) {
+function mapCommonRelayError(error: RelayTransportPort.RelayTransportError) {
+  switch (error.reason) {
+    case "bad_request":
+      return Effect.fail(new EnvironmentHttpBadRequestError({ message: error.message }));
     case "unauthorized":
-      return Effect.fail(new EnvironmentHttpUnauthorizedError({ message }));
+      return Effect.fail(new EnvironmentHttpUnauthorizedError({ message: error.message }));
     case "forbidden":
-      return Effect.fail(new EnvironmentHttpForbiddenError({ message }));
-    case "rejected":
-      return Effect.fail(new EnvironmentHttpBadRequestError({ message }));
+      return Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message }));
+    case "conflict":
+      return Effect.fail(new EnvironmentHttpConflictError({ message: error.message }));
+    case "disabled":
     case "unavailable":
-      return Effect.fail(new EnvironmentHttpInternalServerError({ message }));
+      return Effect.fail(new EnvironmentHttpInternalServerError({ message: error.message }));
   }
-};
+}
 
-const badRequest = (error: { readonly message: string }) =>
-  Effect.fail(new EnvironmentHttpBadRequestError({ message: error.message }));
-const unauthorized = (error: { readonly message: string }) =>
-  Effect.fail(new EnvironmentHttpUnauthorizedError({ message: error.message }));
-const conflict = (error: { readonly message: string }) =>
-  Effect.fail(new EnvironmentHttpConflictError({ message: error.message }));
+function mapRelayErrorOrUnavailable(error: RelayTransportPort.RelayTransportError) {
+  if (
+    (error.reason === "disabled" || error.reason === "unavailable") &&
+    error.endpointRuntimeStatus !== undefined
+  ) {
+    return Effect.fail(
+      new EnvironmentCloudEndpointUnavailableError({
+        message: error.message,
+        endpointRuntimeStatus: error.endpointRuntimeStatus,
+      }),
+    );
+  }
+  return mapCommonRelayError(error);
+}
 
-const connectErrorCases = {
-  CloudLinkRelayConfigInvalidError: badRequest,
-  CloudLinkOriginInvalidError: badRequest,
-  CloudLinkNotLinkedError: badRequest,
-  CloudLinkAccountMismatchError: conflict,
-  CloudLinkAuthorizationMissingError: unauthorized,
-  CloudLinkProofRejectedError: unauthorized,
-  CloudLinkProofReplayedError: conflict,
-  CloudLinkTunnelSupersededError: conflict,
-  CloudLinkInternalError: (error: CloudLink.CloudLinkInternalError) =>
-    internalServerError(error, error.cause),
-  RelayRequestError: relayFailure,
-} as const;
-
-type ConnectFailure =
-  | Exclude<CloudLink.CloudLinkError, CloudLink.CloudLinkEndpointUnavailableError>
-  | EnvironmentAuth.ServerAuthInternalError
-  | RelayRequestError;
-
-const toHttpError = <A, R>(effect: Effect.Effect<A, ConnectFailure, R>) =>
-  effect.pipe(
-    Effect.catchTags(connectErrorCases),
-    Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
-      internalServerError(error, error),
-    ),
-  );
+const toHttpError = <A, R>(effect: Effect.Effect<A, RelayTransportPort.RelayTransportError, R>) =>
+  effect.pipe(Effect.catchTags({ RelayTransportError: mapCommonRelayError }));
 
 const toHttpErrorOrUnavailable = <A, R>(
-  effect: Effect.Effect<A, ConnectFailure | CloudLink.CloudLinkEndpointUnavailableError, R>,
-) =>
-  effect.pipe(
-    Effect.catchTags({
-      ...connectErrorCases,
-      CloudLinkEndpointUnavailableError: (error) =>
-        Effect.fail(
-          new EnvironmentCloudEndpointUnavailableError({
-            message: error.message,
-            endpointRuntimeStatus: error.endpointRuntimeStatus,
-          }),
-        ),
-    }),
-    Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
-      internalServerError(error, error),
-    ),
-  );
+  effect: Effect.Effect<A, RelayTransportPort.RelayTransportError, R>,
+) => effect.pipe(Effect.catchTags({ RelayTransportError: mapRelayErrorOrUnavailable }));
 
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "connect",
   Effect.fnUntraced(function* (handlers) {
-    const cloudLink = yield* CloudLink.CloudLink;
-    const reachability = yield* ConnectReachability.ConnectReachability;
+    const relayTransport = yield* RelayTransportPort.RelayTransportPort;
     return handlers
       .handle("linkProof", ({ payload }) =>
         Effect.gen(function* () {
           yield* requireEnvironmentScope(AuthRelayConfigureScope);
-          const proof = yield* toHttpError(cloudLink.linkProof(payload));
+          const proof = yield* toHttpError(relayTransport.linkProof(payload));
           yield* appendCloudCredentialResponseHeaders;
           return proof;
         }),
@@ -124,13 +86,13 @@ export const layer = HttpApiBuilder.group(
       .handle("relayConfig", ({ payload }) =>
         Effect.gen(function* () {
           yield* requireEnvironmentScope(AuthRelayConfigureScope);
-          return yield* toHttpErrorOrUnavailable(cloudLink.applyRelayConfig(payload));
+          return yield* toHttpErrorOrUnavailable(relayTransport.applyRelayConfig(payload));
         }),
       )
       .handle("linkState", () =>
         Effect.gen(function* () {
           const principal = yield* requireEnvironmentScope(AuthRelayReadScope);
-          const state = yield* toHttpError(cloudLink.linkState());
+          const state = yield* toHttpError(relayTransport.linkState());
           // Linking also writes relay preferences, so configure alone cannot finish it.
           const linkableHere =
             principal.scopes.has(AuthRelayConfigureScope) &&
@@ -139,33 +101,35 @@ export const layer = HttpApiBuilder.group(
         }),
       )
       .handle("checkReachability", () =>
-        requireEnvironmentScope(AuthRelayReadScope).pipe(Effect.andThen(reachability.check)),
+        requireEnvironmentScope(AuthRelayReadScope).pipe(
+          Effect.andThen(relayTransport.checkReachability),
+        ),
       )
       .handle("unlink", () =>
         requireEnvironmentScope(AuthRelayWriteScope).pipe(
-          Effect.andThen(toHttpError(cloudLink.unlink())),
+          Effect.andThen(toHttpError(relayTransport.unlink())),
         ),
       )
       .handle("preferences", ({ payload }) =>
         requireEnvironmentScope(AuthRelayWriteScope).pipe(
-          Effect.andThen(toHttpError(cloudLink.updatePreferences(payload))),
+          Effect.andThen(toHttpError(relayTransport.updatePreferences(payload))),
         ),
       )
       .handle("liveActivityPreference", ({ payload }) =>
         requireEnvironmentScope(AuthRelayWriteScope).pipe(
           Effect.andThen(
-            toHttpError(cloudLink.updateLiveActivityPreference(payload.liveActivitiesEnabled)),
+            toHttpError(relayTransport.updateLiveActivityPreference(payload.liveActivitiesEnabled)),
           ),
         ),
       )
       .handle("health", ({ payload }) =>
-        toHttpError(cloudLink.answerHealthRequest(payload)).pipe(
+        toHttpError(relayTransport.answerHealthRequest(payload)).pipe(
           Effect.tap(() => appendCloudCredentialResponseHeaders),
         ),
       )
       .handle("t3MintCredential", ({ payload }) =>
         traceRelayRequest(
-          toHttpError(cloudLink.mintCredential(payload)).pipe(
+          toHttpError(relayTransport.mintCredential(payload)).pipe(
             Effect.tap(() => appendCloudCredentialResponseHeaders),
           ),
         ),

@@ -1,0 +1,133 @@
+import { assert, describe, it } from "@effect/vitest";
+import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as TestClock from "effect/testing/TestClock";
+
+import { PiCompactionPromptQueue } from "../../../src/server/execution/promptLifecycle.ts";
+import { PiSteerQueue } from "../../../src/server/execution/steerQueue.ts";
+import { PiRpcError, type PiRpcRecord } from "../../../src/server/protocol/rpc.ts";
+import {
+  dispatchRpcEvent,
+  type PendingPromptSend,
+  type PiRuntimeSessionCtx,
+} from "../../../src/server/session/runtimeEvents.ts";
+import { createPiSessionOps } from "../../../src/server/session/runtimeOperations.ts";
+
+const input = {
+  turnId: "run-1",
+  messageId: "message-1",
+  mode: "steer",
+  prompt: "Use the shorter wording",
+} as const;
+
+const setup = Effect.gen(function* () {
+  const events = yield* Queue.unbounded<AgentRuntimeEvent>();
+  const sent = yield* Deferred.make<PiRpcRecord>();
+  const pendingPrompts: Array<PendingPromptSend> = [];
+  const ctx = {
+    openInput: { sessionId: "test-steer" },
+    activeTurn: { turnId: input.turnId },
+    host: { resolveAttachmentPath: () => null },
+    fileSystem: {},
+    pendingPrompts,
+    promptSeq: 0,
+    events,
+    steerQueue: new PiSteerQueue(),
+    compactionPrompts: new PiCompactionPromptQueue(),
+    connection: {
+      send: (record: PiRpcRecord) => Deferred.succeed(sent, record).pipe(Effect.asVoid),
+    },
+  } as unknown as PiRuntimeSessionCtx;
+  const session = createPiSessionOps(ctx);
+  const reply = (fields: PiRpcRecord) =>
+    dispatchRpcEvent(ctx, { type: "response", command: "prompt", ...fields });
+  return { ctx, events, session, sent, reply };
+});
+
+describe("regular-text steer admission", () => {
+  it.effect("waits through local send and unmatched replies for native queue admission", () =>
+    Effect.gen(function* () {
+      const { session, sent, events, reply } = yield* setup;
+      const steer = yield* session.steer(input).pipe(Effect.forkChild);
+      const { id } = yield* Deferred.await(sent);
+      assert.isString(id);
+      yield* reply({ success: true, data: { disposition: "queued" } });
+      yield* reply({ id: "other-request", success: true, data: { disposition: "queued" } });
+      assert.isUndefined(steer.pollUnsafe());
+      assert.strictEqual(yield* Queue.size(events), 0);
+
+      yield* reply({ id, success: true, data: { disposition: "queued" } });
+      assert.deepStrictEqual(yield* Fiber.join(steer), { status: "queued" });
+      assert.include(yield* Queue.take(events), {
+        type: "steer.updated",
+        status: "queued",
+        messageId: input.messageId,
+      });
+    }),
+  );
+
+  it.effect("does not claim a started, handled, or malformed reply queued the steer", () =>
+    Effect.gen(function* () {
+      for (const disposition of ["started", "handled", undefined]) {
+        const { session, sent, events, reply } = yield* setup;
+        const steer = yield* session.steer(input).pipe(Effect.forkChild);
+        const { id } = yield* Deferred.await(sent);
+        yield* reply({ id, success: true, data: { disposition } });
+        assert.deepStrictEqual(yield* Fiber.join(steer), {
+          status: disposition === "handled" ? "handled" : "unknown",
+        });
+        assert.strictEqual(yield* Queue.size(events), 0);
+      }
+    }),
+  );
+
+  it.effect("distinguishes an explicit rejection from an unacknowledged prompt", () =>
+    Effect.gen(function* () {
+      const rejected = yield* setup;
+      const rejectedSteer = yield* Effect.flip(rejected.session.steer(input)).pipe(
+        Effect.forkChild,
+      );
+      const { id } = yield* Deferred.await(rejected.sent);
+      yield* rejected.reply({ id, success: false, error: "Input refused" });
+      assert.match((yield* Fiber.join(rejectedSteer)).message, /Pi rejected the steer/);
+      assert.strictEqual(yield* Queue.size(rejected.events), 0);
+
+      const uncertain = yield* setup;
+      const unacknowledged = yield* uncertain.session.steer(input).pipe(Effect.forkChild);
+      const later = yield* Deferred.await(uncertain.sent);
+      yield* TestClock.adjust("15 seconds");
+      assert.deepStrictEqual(yield* Fiber.join(unacknowledged), { status: "unknown" });
+      assert.strictEqual(yield* Queue.size(uncertain.events), 0);
+
+      yield* uncertain.reply({ id: later.id, success: true, data: { disposition: "queued" } });
+      assert.include(yield* Queue.take(uncertain.events), {
+        status: "queued",
+        messageId: input.messageId,
+      });
+    }),
+  );
+
+  it.effect("keeps command dispatch non-blocking and preserves send failure", () =>
+    Effect.gen(function* () {
+      const command = yield* setup;
+      assert.deepStrictEqual(yield* command.session.steer({ ...input, prompt: "/choose" }), {
+        status: "queued",
+      });
+      assert.strictEqual(yield* Queue.size(command.events), 0);
+
+      const failed = yield* setup;
+      const session = createPiSessionOps({
+        ...failed.ctx,
+        connection: {
+          ...failed.ctx.connection,
+          send: () => Effect.fail(new PiRpcError({ operation: "write" })),
+        },
+      });
+      assert.match((yield* Effect.flip(session.steer(input))).message, /Failed to send steer/);
+      assert.strictEqual(failed.ctx.pendingPrompts.length, 0);
+    }),
+  );
+});

@@ -7,7 +7,7 @@ import {
   type ComposerEnvironmentCandidate,
   matchComposerEnvironmentItems,
   matchComposerThreadItems,
-} from "@exodus/client-runtime/legacy-ade/thread-ui";
+} from "../../legacy-ade/threadUi";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
 
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];

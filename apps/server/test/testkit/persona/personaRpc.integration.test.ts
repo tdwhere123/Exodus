@@ -85,6 +85,9 @@ const clients = Effect.fn("PersonaRpc.clients")(function* () {
     [EXODUS_TIMELINE_QUERY_METHODS.search]: unavailable,
     [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: unavailable,
     [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: unavailable,
+    [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: unavailable,
+    [EXODUS_RICH_CONTENT_QUERY_METHODS.save]: unavailable,
+    [EXODUS_RICH_CONTENT_QUERY_METHODS.reuse]: unavailable,
     [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: unavailable,
     [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: () =>
       Stream.fail({ _tag: "internal_fault" as const }),

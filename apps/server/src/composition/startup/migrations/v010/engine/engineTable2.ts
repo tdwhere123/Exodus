@@ -40,18 +40,6 @@ export const engineTable2Ddl = [
       contentless_delete = 1,
       tokenize = 'trigram remove_diacritics 1'
     )`,
-  `CREATE TABLE orchestration_v2_projection_turn_item_counts (
-      thread_id TEXT NOT NULL,
-      run_key TEXT NOT NULL,
-      item_count INTEGER NOT NULL,
-      PRIMARY KEY (thread_id, run_key)
-    ) WITHOUT ROWID
-  `,
-  `CREATE TABLE orchestration_v2_projection_thread_item_counts (
-      thread_id TEXT PRIMARY KEY,
-      item_count INTEGER NOT NULL
-    ) WITHOUT ROWID
-  `,
   `CREATE TABLE projection_projects (
       project_id TEXT PRIMARY KEY,
       title TEXT NOT NULL,

@@ -15,7 +15,7 @@ import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProv
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 
@@ -35,7 +35,7 @@ const adapter = {
   getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for milestones"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderRuntimeEntry;
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = OrchestrationMilestones.layer.pipe(
   Layer.provideMerge(MilestoneHub.layer),

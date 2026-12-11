@@ -32,7 +32,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
-import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
+import { replayAndBufferProjectedLiveEvents } from "./BoundedLiveDelivery.ts";
 import * as ExodusEvents from "./DomainEvents.ts";
 
 import {

@@ -218,11 +218,6 @@ const LANGUAGE_EXTENSION_ALIASES: Record<string, string> = {
   yaml: "yml",
 };
 
-export function basenameOfPath(pathValue: string): string {
-  const slashIndex = pathValue.lastIndexOf("/");
-  return slashIndex === -1 ? pathValue : pathValue.slice(slashIndex + 1);
-}
-
 const LANGUAGE_FILE_NAMES: Record<string, string> = {
   dockerfile: "Dockerfile",
 };

@@ -1,13 +1,24 @@
-import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ProviderThread } from "@exodus/contracts/execution";
+import type {
+  ModelSelection,
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@exodus/contracts/execution";
+import {
+  ProviderDriverKind,
+  type EnvironmentId,
+  type ThreadId,
+} from "@exodus/contracts/protocol/identity";
 import type { ProviderHost } from "@exodus/provider-core/server/ProviderHost";
 import {
-  ProviderAdapterOpenSessionError,
-  type ProviderAdapterProtocolError,
-  type ProviderAdapterV2OpenSessionInput,
-  type ProviderAdapterV2ThreadSnapshot,
-} from "@exodus/provider-core/server/ProviderAdapter";
-import type { McpProviderSessionConfig } from "@exodus/provider-core/server/mcpSession";
+  AgentRuntimeSessionError,
+  AgentRuntimeUnavailableError,
+  type ResourceTrackerPort,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import { PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE } from "@exodus/provider-core/server/errors";
+import type {
+  ExecutionRunIdentity,
+  McpProviderSessionConfig,
+} from "@exodus/provider-core/server/mcpSession";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import type { AgentScopeShape } from "@exodus/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
@@ -49,17 +60,29 @@ import {
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 const isPiTransportGuardUnavailable = Schema.is(PiTransportGuardUnavailable);
 
+export interface PiSessionConnectionInput {
+  readonly threadId: ThreadId;
+  readonly providerSessionId: string;
+  readonly initialNativeThreadId?: string | undefined;
+  readonly modelSelection: ModelSelection;
+  readonly maintenanceOperationId?: string | undefined;
+  readonly runtimePolicy: {
+    readonly environmentId: EnvironmentId;
+    readonly cwd: string;
+    readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
+  };
+  readonly execution?:
+    | {
+        readonly identity: ExecutionRunIdentity;
+        readonly allowedToolIds: readonly string[];
+        readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
+      }
+    | undefined;
+}
+
 interface PiSessionConnectionOptions {
-  readonly input: Pick<
-    ProviderAdapterV2OpenSessionInput,
-    | "execution"
-    | "maintenanceOperationId"
-    | "initialNativeThreadId"
-    | "modelSelection"
-    | "providerSessionId"
-    | "runtimePolicy"
-    | "threadId"
-  >;
+  readonly input: PiSessionConnectionInput;
   readonly settings: Pick<PiSettings, "binaryPath" | "launchArgs">;
   readonly environment: NodeJS.ProcessEnv;
   readonly cwd: string;
@@ -69,28 +92,29 @@ interface PiSessionConnectionOptions {
   readonly path: Path.Path;
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly agentScope: Pick<AgentScopeShape, "wrap" | "stop">;
-  readonly host: Pick<ProviderHost["Service"], "paths" | "trackAgent" | "trackLocalPiRoot">;
-  readonly protocolError: (detail: string) => ProviderAdapterProtocolError;
+  readonly host: Pick<ProviderHost["Service"], "paths"> &
+    Partial<Pick<ResourceTrackerPort["Service"], "trackAgent" | "trackLocalPiRoot">>;
+  readonly protocolError: (detail: string) => AgentRuntimeSessionError;
 }
 
 const mapOpenSessionCacheFs =
-  (
-    fileSystem: FileSystem.FileSystem,
-    providerSessionId: PiSessionConnectionOptions["input"]["providerSessionId"],
-  ) =>
+  (fileSystem: FileSystem.FileSystem) =>
   <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
     effect.pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.mapError(
-        (cause) =>
-          new ProviderAdapterOpenSessionError({
-            driver: PI_DRIVER_KIND,
-            providerSessionId,
-            ...(isPiTransportGuardUnavailable(cause) && cause.reason === "native_windows"
-              ? { unavailableReason: "pi_native_windows" }
-              : {}),
-            cause,
-          }),
+      Effect.mapError((cause) =>
+        isPiTransportGuardUnavailable(cause) && cause.reason === "native_windows"
+          ? new AgentRuntimeUnavailableError({
+              driver: PI_DRIVER_KIND,
+              detail: PI_NATIVE_WINDOWS_UNAVAILABLE_MESSAGE,
+              cause,
+            })
+          : new AgentRuntimeSessionError({
+              driver: PI_DRIVER_KIND,
+              operation: "openSession",
+              detail: cause instanceof Error ? cause.message : String(cause),
+              cause,
+            }),
       ),
     );
 
@@ -210,7 +234,7 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
   protocolError,
 }: PiSessionConnectionOptions) {
   const { execution } = input;
-  const provideCacheFs = mapOpenSessionCacheFs(fileSystem, input.providerSessionId);
+  const provideCacheFs = mapOpenSessionCacheFs(fileSystem);
   // Always inject the permission hook even without MCP credentials; otherwise Supervised becomes unrestricted.
   const extensionPath = yield* provideCacheFs(
     materializePiExodusMcpExtension(host.paths.providerStatusCacheDir),
@@ -392,9 +416,3 @@ export const preparePiSessionConnection = Effect.fnUntraced(function* ({
 
   return { initialSessionPath, startConnection, forkSessionIntoCwd, sessionFileInCwd };
 });
-
-export function piThreadSnapshot(
-  providerThread: OrchestrationV2ProviderThread,
-): ProviderAdapterV2ThreadSnapshot {
-  return { providerThread, providerTurns: [], messages: [], runtimeRequests: [] };
-}

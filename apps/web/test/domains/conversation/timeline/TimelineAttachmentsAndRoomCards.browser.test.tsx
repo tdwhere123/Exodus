@@ -44,11 +44,14 @@ vi.mock("~/assets/assetUrls", () => ({
       return resource.mimeType?.startsWith("image/") ? fixtures.imageUrl : fixtures.fileUrl;
     },
 }));
-vi.mock("~/state/entities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/entities")>()),
+vi.mock("~/environments/entities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/entities")>()),
   useAssistantMessageText: () => null,
 }));
-vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => fixtures.answer }));
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
+  useAtomCommand: () => fixtures.answer,
+}));
 
 const environmentId = EnvironmentId.make("environment-room-tests");
 const image = {
@@ -174,15 +177,23 @@ it("replays Room rich content and sends request answers to each original member 
     projectId: null,
     sourceVersion: EntityVersion.make(1),
     title: "Room metrics",
-    components: [
-      {
-        kind: "metric_compare",
-        componentId: "room-metric" as RichReplayedView["components"][number]["componentId"],
-        items: [{ label: "Latency", value: "24ms" }],
-      },
+    state: {},
+    nodes: [
+      [
+        "metric",
+        {
+          id: "room-metric" as RichReplayedView["nodes"][number][1]["id"],
+          label: "Latency",
+          value: "24ms",
+        },
+      ],
     ],
     referencedSources: [],
     status: "active",
+    savedName: null,
+    pinned: false,
+    reusable: false,
+    savedAt: null,
     createdAt,
     updatedAt: createdAt,
     deletedAt: null,

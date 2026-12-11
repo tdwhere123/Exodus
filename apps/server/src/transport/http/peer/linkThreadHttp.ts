@@ -21,7 +21,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../../../platform/http/eventStreamResponse.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
-import * as ThreadManagement from "../../../execution/engine/threads/ThreadManagementService.ts";
+import * as PeerThreadReadPort from "../../../execution/engine/threads/PeerThreadReadPort.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../../ws/ws.ts";
 
@@ -61,7 +61,7 @@ const admitLink = Effect.gen(function* () {
   const params = new URLSearchParams(request.url.split("?", 2)[1] ?? "");
   const threadId = params.get("thread");
   if (!threadId) return refusal(400, "invalid_request");
-  const threads = yield* ThreadManagement.ThreadManagementService;
+  const threads = yield* PeerThreadReadPort.PeerThreadReadPort;
   const shell = yield* threads.getThreadShell(ThreadId.make(threadId)).pipe(Effect.option);
   if (shell._tag === "None") return refusal(500, "thread_read_failed");
   if (shell.value === null || shell.value.deletedAt !== null) {
@@ -127,7 +127,7 @@ const historyRoute = HttpRouter.add(
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     const cursor = admitted.params.get("cursor");
     if (!cursor) return refusal(400, "invalid_request");
-    const threads = yield* ThreadManagement.ThreadManagementService;
+    const threads = yield* PeerThreadReadPort.PeerThreadReadPort;
     const body = yield* threads
       .getThreadHistoryPage(admitted.threadId, cursor)
       .pipe(Effect.flatMap(encodeHistoryPage), Effect.option);
@@ -147,7 +147,7 @@ const itemRoute = HttpRouter.add(
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     const itemId = admitted.params.get("item");
     if (!itemId) return refusal(400, "invalid_request");
-    const threads = yield* ThreadManagement.ThreadManagementService;
+    const threads = yield* PeerThreadReadPort.PeerThreadReadPort;
     const body = yield* threads
       .getTurnItem({ threadId: admitted.threadId, itemId: TurnItemId.make(itemId) })
       .pipe(Effect.flatMap(encodeItem), Effect.option);

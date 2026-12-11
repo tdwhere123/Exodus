@@ -1,9 +1,7 @@
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import { WorkflowRequestError } from "@exodus/contracts/workflow";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import type { Rpc, RpcGroup } from "effect/rpc";
-import * as Stream from "effect/Stream";
+import type { RpcGroup } from "effect/rpc";
 
 import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
 import { startHumanWorkflow as startWorkflow } from "../../../workflow/run/humanWorkflowStart.ts";
@@ -24,41 +22,6 @@ import * as SourceControlSignIn from "../../../workspace/source-control/forge/So
 import * as WorkflowRuntime from "../../../workflow/run/WorkflowRuntime.ts";
 import * as Workflows from "../../../workflow/run/Workflows.ts";
 import type { ServerCollaborationRpcGroup } from "../session/rpcSessionSetup.ts";
-
-type LegacyScheduledTaskRpcMethod =
-  | typeof WS_METHODS.scheduledTasksSubscribe
-  | typeof WS_METHODS.scheduledTasksUpsert
-  | typeof WS_METHODS.scheduledTasksSetEnabled
-  | typeof WS_METHODS.scheduledTasksDelete
-  | typeof WS_METHODS.scheduledTasksRunNow
-  | typeof WS_METHODS.scheduledTasksRotateWebhookToken
-  | typeof WS_METHODS.scheduledTasksListWebhookDeliveries
-  | typeof WS_METHODS.scheduledTasksGetWebhookDelivery;
-
-type ServerCollaborationRpcs = RpcGroup.Rpcs<typeof ServerCollaborationRpcGroup>;
-
-type LegacyScheduledTaskRpc<Tag extends LegacyScheduledTaskRpcMethod> = Extract<
-  ServerCollaborationRpcs,
-  { readonly _tag: Tag }
->;
-
-type LegacyCollaborationRpcHandlers = {
-  readonly [Tag in LegacyScheduledTaskRpcMethod]: Rpc.Success<
-    LegacyScheduledTaskRpc<Tag>
-  > extends Stream.Stream<infer Chunk, infer _StreamError, infer _StreamReq>
-    ? (
-        payload: Rpc.Payload<LegacyScheduledTaskRpc<Tag>>,
-      ) => Stream.Stream<Chunk, Rpc.Error<LegacyScheduledTaskRpc<Tag>>>
-    : (
-        payload: Rpc.Payload<LegacyScheduledTaskRpc<Tag>>,
-      ) => Effect.Effect<
-        Rpc.Success<LegacyScheduledTaskRpc<Tag>>,
-        Rpc.Error<LegacyScheduledTaskRpc<Tag>>
-      >;
-};
-
-const retiredScheduledTasksDefault = () =>
-  Effect.die("Native scheduled tasks have been retired. Use Exodus Automation instead.");
 
 type ServiceShape<S> = S extends { use(f: (service: infer Shape) => unknown): unknown }
   ? Shape
@@ -92,24 +55,6 @@ const executionHostHandlers = Effect.fn("ws.handlers.executionHosts")(function* 
   );
 });
 
-export const LegacyCollaborationRpcExtension = Context.Reference<
-  (deps: {
-    readonly currentSession: EnvironmentAuth.AuthenticatedSession;
-  }) => Effect.Effect<LegacyCollaborationRpcHandlers>
->("@exodus/server/transport/ws/handlers/collaborationHandlers/LegacyCollaborationRpcExtension", {
-  defaultValue: () => () =>
-    Effect.succeed({
-      [WS_METHODS.scheduledTasksSubscribe]: () => Stream.succeed({ tasks: [] }),
-      [WS_METHODS.scheduledTasksUpsert]: retiredScheduledTasksDefault,
-      [WS_METHODS.scheduledTasksSetEnabled]: retiredScheduledTasksDefault,
-      [WS_METHODS.scheduledTasksDelete]: retiredScheduledTasksDefault,
-      [WS_METHODS.scheduledTasksRunNow]: retiredScheduledTasksDefault,
-      [WS_METHODS.scheduledTasksRotateWebhookToken]: retiredScheduledTasksDefault,
-      [WS_METHODS.scheduledTasksListWebhookDeliveries]: retiredScheduledTasksDefault,
-      [WS_METHODS.scheduledTasksGetWebhookDelivery]: retiredScheduledTasksDefault,
-    }),
-});
-
 // The service's messages are built from its own attributes, so they are safe to send.
 const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
   new WorkflowRequestError({ message: error.message });
@@ -118,8 +63,6 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
 }) {
-  const legacyCollaboration = yield* LegacyCollaborationRpcExtension;
-  const legacyHandlers = yield* legacyCollaboration({ currentSession: deps.currentSession });
   const workflows = yield* Workflows.Workflows;
   const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
   const pullRequestCoordinator =
@@ -256,7 +199,6 @@ export const makeCollaborationHandlers = Effect.fn("ws.handlers.collaboration")(
             .pipe(Effect.andThen(deps.refreshGitStatus(input.cwd))),
         ),
       ),
-    ...legacyHandlers,
     ...(yield* executionHostHandlers()),
   } satisfies RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerCollaborationRpcGroup>>;
 

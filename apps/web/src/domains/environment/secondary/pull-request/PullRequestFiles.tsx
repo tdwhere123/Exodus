@@ -4,9 +4,9 @@ import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { withUiCleanup } from "~/ui/withUiCleanup";
-import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
-import { pullRequestEnvironment as pr } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import type { PullRequestWorkbenchChangedFile } from "../pullRequestModel";
 import { WorkbenchQueryFeedback } from "../WorkbenchControls";

@@ -4,9 +4,9 @@ import type { ScopedProjectRef } from "@exodus/contracts/host";
 import { msg } from "gt-react";
 
 import { m } from "~/i18n/messages";
-import { waitForProjectRemoval } from "~/state/entities";
-import { projectEnvironment } from "~/state/projects";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { waitForProjectRemoval } from "~/environments/entities";
+import { projectEnvironment } from "~/environments/workspace/projects";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { toastManager } from "~/ui/layout/toast";
 
 export function useRemoveClonedProject() {

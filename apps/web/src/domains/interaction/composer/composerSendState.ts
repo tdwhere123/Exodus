@@ -10,7 +10,7 @@ import {
   type ImeKeyboardEventLike,
   type UnifiedMentionCandidate,
 } from "../controls/composerMentions";
-import { serializeBotMention } from "../editor/doc/botMention";
+import { serializeBotMention } from "../controls/botMention";
 import type { ConversationQueueState } from "../queue/queueTypes";
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
 import type { ConversationDraft, SelectionReference } from "../target/interactionTargetTypes";

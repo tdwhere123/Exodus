@@ -8,8 +8,8 @@ import { T, useGT } from "gt-react";
 import { useState } from "react";
 
 import { ensureLocalApi } from "~/host/localApi";
-import { pullRequestEnvironment as pr } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import {

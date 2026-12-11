@@ -905,8 +905,8 @@ it.effect("hides act-as-caller tools from a client caller", () =>
     const server = yield* McpServer.McpServer;
     const error = yield* server
       .callTool({
-        name: "delegate_task",
-        arguments: { task: "Review", mode: "async" },
+        name: "task_status",
+        arguments: { taskId: "node:mcp-task-1" },
       })
       .pipe(
         Effect.flip,
@@ -916,7 +916,7 @@ it.effect("hides act-as-caller tools from a client caller", () =>
         ),
         Effect.provideService(McpSchema.McpServerClient, client),
       );
-    expect(error.message).toContain("Tool 'delegate_task' not found");
+    expect(error.message).toContain("Tool 'task_status' not found");
   }).pipe(
     Effect.provide(
       layerOrchestratorToolkit.pipe(

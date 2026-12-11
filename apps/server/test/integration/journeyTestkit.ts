@@ -447,16 +447,14 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
 
       const providerRegistryLayer = Layer.succeed(ProviderRegistry, {
         getProviders: Effect.sync(() => currentProviders),
+        getProvidersAfterFirstCheck: () => Effect.sync(() => currentProviders),
         refresh: () => Effect.sync(() => currentProviders),
         refreshInstance: () => Effect.sync(() => currentProviders),
         reloadSecretsAndRefresh: () => Effect.sync(() => currentProviders),
         applySecretAndRefresh: () => Effect.sync(() => currentProviders),
-        refreshAfterUpdate: () => Effect.sync(() => currentProviders),
         refreshWorkspaceSnapshot: () => Effect.sync(() => currentProviders),
         invalidateModelCaches: () => Effect.void,
         refreshModelCatalog: Effect.void,
-        getProviderMaintenanceCapabilitiesForInstance: () => Effect.die("Unused in journey tests"),
-        setProviderMaintenanceActionState: () => Effect.sync(() => currentProviders),
         streamChanges: Stream.empty,
       });
 

@@ -8,7 +8,6 @@ import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { GraphQL } from "effect/graphql";
 import type {
   PullRequestStackMembership,
   PullRequestActor,
@@ -49,46 +48,43 @@ import {
 } from "@exodus/source-control-core/server/pullRequestChecks";
 import type { ProviderChangeRequestSummary } from "@exodus/source-control-core/server/PullRequestProvider";
 
-import type * as GitHubSchema from "../../../schema/github.graphql.ts";
-import type {
-  PullRequestSummaryRepositoryPullRequestPullRequest as SummarizedPullRequest,
-  PullRequestWatchFingerprintRepositoryPullRequestPullRequest as WatchedPullRequest,
-} from "../graphql/pullRequestBatches.graphql.ts";
-import {
-  PageInfo as ListingPageInfo,
-  PullRequestList,
-  PullRequestRow,
-  PullRequestSearch,
-} from "../graphql/pullRequestListings.graphql.ts";
-import type { PullRequestActionSummary } from "../graphql/pullRequestMutations.graphql.ts";
 import type {
   CheckContext,
-  LabelCandidates,
-  PullRequestActivity,
-  PullRequestCommitStats,
-  PullRequestCheckContexts,
-  PullRequestCore,
-  PullRequestFilesViewed,
-  PullRequestFileStats,
-  PullRequestHeads,
-  PullRequestPreview as PullRequestPreviewQuery,
-  PullRequestSubject,
-  RepositoryAuthors,
-  RepositoryLabels,
-  RepositoryReferences,
-  ReferenceCandidate,
-  ReviewerCandidates,
-  ViewerPermissions,
-} from "../graphql/pullRequestReads.graphql.ts";
-import type {
+  PullRequestActionSummary,
+  ReactionContent,
   ReactionGroup,
-  ReviewDismissals,
-  ReviewThreadComments,
   ReviewThreadPage,
-  ReviewThreadPages,
-  ReviewThreads,
   ThreadComment,
-} from "../graphql/pullRequestReviews.graphql.ts";
+} from "./gitHubPullRequestSchemas.ts";
+import {
+  PullRequestRowSchema,
+  type SummarizedPullRequest,
+  type WatchedPullRequest,
+} from "./gitHubPullRequestBatches.ts";
+import type {
+  PullRequestActivityResult,
+  PullRequestCheckContextsResult,
+  PullRequestCommitStatsResult,
+  PullRequestCoreResult,
+  PullRequestHeadsResult,
+  PullRequestPreviewResult,
+  PullRequestSubjectResult,
+  ViewerPermissionsResult,
+} from "./gitHubPullRequestQueries.ts";
+import type {
+  LabelCandidatesResult,
+  PullRequestFilesViewedResult,
+  PullRequestFileStatsResult,
+  ReferenceCandidate,
+  RepositoryAuthorsResult,
+  RepositoryLabelsResult,
+  RepositoryReferencesResult,
+  ReviewDismissalsResult,
+  ReviewerCandidatesResult,
+  ReviewThreadCommentsResult,
+  ReviewThreadPagesResult,
+  ReviewThreadsResult,
+} from "./gitHubPullRequestReviewQueries.ts";
 
 interface ActorFields {
   readonly __typename?: string | undefined;
@@ -185,9 +181,7 @@ const REACTION_CONTENT_BY_GITHUB: Readonly<Record<string, PullRequestReactionCon
   EYES: "eyes",
 };
 
-const GITHUB_REACTION_BY_CONTENT: Readonly<
-  Record<PullRequestReactionContent, GitHubSchema.ReactionContent>
-> = {
+const GITHUB_REACTION_BY_CONTENT: Readonly<Record<PullRequestReactionContent, ReactionContent>> = {
   "thumbs-up": "THUMBS_UP",
   "thumbs-down": "THUMBS_DOWN",
   laugh: "LAUGH",
@@ -198,9 +192,7 @@ const GITHUB_REACTION_BY_CONTENT: Readonly<
   eyes: "EYES",
 };
 
-export function gitHubReactionContent(
-  content: PullRequestReactionContent,
-): GitHubSchema.ReactionContent {
+export function gitHubReactionContent(content: PullRequestReactionContent): ReactionContent {
   return GITHUB_REACTION_BY_CONTENT[content];
 }
 
@@ -249,7 +241,7 @@ const RawPullRequestFileSchema = Schema.Struct({
 });
 
 export function toPullRequestPreview(
-  result: PullRequestPreviewQuery.Result,
+  result: PullRequestPreviewResult,
 ): Omit<PullRequestPreview, "projectId" | "repository"> | null {
   const pullRequest = result.repository?.pullRequest;
   if (pullRequest == null) return null;
@@ -273,7 +265,7 @@ export function toPullRequestNodeId(result: {
   return result.repository?.pullRequest?.id ?? null;
 }
 
-export function isSubjectOfPullRequest(result: PullRequestSubject.Result): boolean {
+export function isSubjectOfPullRequest(result: PullRequestSubjectResult): boolean {
   const expected = result.repository?.pullRequest?.id ?? null;
   const node = result.node;
   const actual =
@@ -828,27 +820,7 @@ function toDetail(raw: DetailFields): GitHubPullRequestDetail {
 const decodeUnknownList = decodeJsonResult(Schema.Array(Schema.Unknown));
 const decodeWorkflowRuns = decodeJsonResult(RawWorkflowRunsSchema);
 const decodeFileEntry = Schema.decodeUnknownExit(RawPullRequestFileSchema);
-const decodeRow = Schema.decodeUnknownExit(PullRequestRow);
-
-/** Decode rows individually so one invalid node cannot blank the entire listing. */
-const LenientRows = Schema.Struct({
-  pageInfo: ListingPageInfo,
-  nodes: Schema.NullOr(Schema.Array(Schema.Unknown)),
-});
-
-export const LenientPullRequestSearch = GraphQL.query(PullRequestSearch.name, {
-  document: PullRequestSearch.document,
-  variables: PullRequestSearch.variables,
-  result: Schema.Struct({ search: LenientRows }),
-});
-
-export const LenientPullRequestList = GraphQL.query(PullRequestList.name, {
-  document: PullRequestList.document,
-  variables: PullRequestList.variables,
-  result: Schema.Struct({
-    repository: Schema.NullOr(Schema.Struct({ pullRequests: LenientRows })),
-  }),
-});
+const decodeRow = Schema.decodeUnknownExit(PullRequestRowSchema);
 
 type DecodeFailure = Cause.Cause<Schema.SchemaError>;
 
@@ -1061,11 +1033,11 @@ export interface GitHubPullRequestCore extends GitHubPullRequestDetail {
 
 type CoreRequestedReviewer = NonNullable<
   NonNullable<
-    NonNullable<NonNullable<PullRequestCore.Result["repository"]>["pullRequest"]>["reviewRequests"]
+    NonNullable<NonNullable<PullRequestCoreResult["repository"]>["pullRequest"]>["reviewRequests"]
   >["nodes"]
 >[number];
 
-export function toPullRequestCore(result: PullRequestCore.Result): GitHubPullRequestCore | null {
+export function toPullRequestCore(result: PullRequestCoreResult): GitHubPullRequestCore | null {
   const repository = result.repository;
   const pr = repository?.pullRequest;
   if (repository == null || pr == null) return null;
@@ -1188,7 +1160,7 @@ export function decodeUnfinishedWorkflowRunsJson(
   );
 }
 
-export function toPullRequestHeads(result: PullRequestHeads.Result): {
+export function toPullRequestHeads(result: PullRequestHeadsResult): {
   readonly heads: ReadonlyArray<GitHubPullRequestHead>;
   readonly nextCursor: string | null;
 } {
@@ -1214,7 +1186,7 @@ export interface GitHubPullRequestActivityPage {
 }
 
 export function toPullRequestActivityPage(
-  result: PullRequestActivity.Result,
+  result: PullRequestActivityResult,
 ): GitHubPullRequestActivityPage | null {
   const pr = result.repository?.pullRequest;
   if (pr == null) return null;
@@ -1242,7 +1214,7 @@ export function toPullRequestActivityPage(
   };
 }
 
-export function toPullRequestCommitStats(result: PullRequestCommitStats.Result) {
+export function toPullRequestCommitStats(result: PullRequestCommitStatsResult) {
   return new Map(
     (result.nodes ?? []).flatMap((commit) =>
       commit?.__typename === "Commit"
@@ -1264,18 +1236,22 @@ export function toPullRequestCommitStats(result: PullRequestCommitStats.Result) 
 export type GitHubCheckContext = CheckFields;
 
 function toCheckContexts(nodes: ReadonlyArray<CheckContext>): ReadonlyArray<GitHubCheckContext> {
-  return nodes.map((check) =>
+  return nodes.flatMap((check): ReadonlyArray<GitHubCheckContext> =>
     check.__typename === "CheckRun"
-      ? {
-          ...check,
-          workflowName: check.checkSuite.workflowRun?.workflow.name ?? null,
-          workflowRun: check.checkSuite.workflowRun,
-        }
-      : check,
+      ? [
+          {
+            ...check,
+            workflowName: check.checkSuite.workflowRun?.workflow.name ?? null,
+            workflowRun: check.checkSuite.workflowRun,
+          },
+        ]
+      : check.__typename === "StatusContext"
+        ? [check]
+        : [],
   );
 }
 
-export function toPullRequestCheckContextsPage(result: PullRequestCheckContexts.Result): {
+export function toPullRequestCheckContextsPage(result: PullRequestCheckContextsResult): {
   readonly headSha: string;
   readonly contexts: ReadonlyArray<GitHubCheckContext>;
   readonly nextCursor: string | null;
@@ -1372,7 +1348,7 @@ function toDismissalEntries(
   return entries;
 }
 
-export function toReviewDismissalsPage(result: ReviewDismissals.Result): {
+export function toReviewDismissalsPage(result: ReviewDismissalsResult): {
   readonly dismissalsByReviewId: ReadonlyMap<string, string>;
   readonly nextCursor: string | null;
 } | null {
@@ -1399,7 +1375,7 @@ function toThreadComment(comment: ThreadComment, viewer: string | null): PullReq
 }
 
 type ReviewThreadsPullRequest = NonNullable<
-  NonNullable<ReviewThreads.Result["repository"]>["pullRequest"]
+  NonNullable<ReviewThreadsResult["repository"]>["pullRequest"]
 >;
 
 /** A page of threads and the people commenting on them, whichever query carried it. */
@@ -1451,7 +1427,7 @@ function collectActors(raws: ReadonlyArray<ActorFields | null | undefined>) {
 }
 
 export function toLaterReviewThreadPage(
-  result: ReviewThreadPages.Result,
+  result: ReviewThreadPagesResult,
 ): Pick<GitHubReviewThreadPage, "threads" | "nextCursor" | "avatarsByLogin" | "botLogins"> | null {
   const threads = result.repository?.pullRequest?.reviewThreads;
   if (threads === undefined) return null;
@@ -1462,7 +1438,7 @@ export function toLaterReviewThreadPage(
   return { threads: entries, nextCursor, ...collectActors(authors) };
 }
 
-export function toReviewThreadPage(result: ReviewThreads.Result): GitHubReviewThreadPage | null {
+export function toReviewThreadPage(result: ReviewThreadsResult): GitHubReviewThreadPage | null {
   const pullRequest = result.repository?.pullRequest;
   if (pullRequest == null) return null;
   const viewer = trimmed(result.viewer.login);
@@ -1526,7 +1502,7 @@ export function toReviewThreadPage(result: ReviewThreads.Result): GitHubReviewTh
   };
 }
 
-export function toReviewThreadCommentsPage(result: ReviewThreadComments.Result): {
+export function toReviewThreadCommentsPage(result: ReviewThreadCommentsResult): {
   readonly belongsToPullRequest: boolean;
   readonly comments: ReadonlyArray<PullRequestThreadComment>;
   readonly hiddenCount: number;
@@ -1585,7 +1561,7 @@ export interface GitHubBaseComparison {
 
 /** assignableUsers avoids push/read:org requirements. Keep requested outsiders/apps removable. */
 export function toReviewerCandidates(
-  result: ReviewerCandidates.Result,
+  result: ReviewerCandidatesResult,
   query?: string,
 ): PullRequestReviewerCandidateList | null {
   const repository = result.repository;
@@ -1650,7 +1626,7 @@ export function buildReviewerRequest(
 
 /** Keep applied labels removable even when absent from the repository page. */
 export function toLabelCandidates(
-  result: LabelCandidates.Result,
+  result: LabelCandidatesResult,
 ): PullRequestLabelCandidateList | null {
   const repository = result.repository;
   if (repository == null) return null;
@@ -1679,7 +1655,7 @@ export function toLabelCandidates(
 }
 
 export function toRepositoryLabels(
-  result: RepositoryLabels.Result,
+  result: RepositoryLabelsResult,
 ): { readonly items: ReadonlyArray<PullRequestLabel>; readonly truncated: boolean } | null {
   const repository = result.repository;
   if (repository == null) return null;
@@ -1693,7 +1669,7 @@ export function toRepositoryLabels(
 }
 
 export function toRepositoryAuthors(
-  result: RepositoryAuthors.Result,
+  result: RepositoryAuthorsResult,
 ): { readonly items: ReadonlyArray<PullRequestActor>; readonly truncated: boolean } | null {
   const repository = result.repository;
   if (repository == null) return null;
@@ -1722,7 +1698,7 @@ export function searchPhrase(query: string): string {
 
 type ReferenceNode =
   | ReferenceCandidate
-  | NonNullable<NonNullable<RepositoryReferences.Result["search"]["nodes"]>[number]>;
+  | NonNullable<NonNullable<RepositoryReferencesResult["search"]["nodes"]>[number]>;
 
 function toReferenceCandidate(node: ReferenceNode): PullRequestReferenceCandidate | null {
   if (node.__typename === "Issue") {
@@ -1751,7 +1727,7 @@ function toReferenceCandidate(node: ReferenceNode): PullRequestReferenceCandidat
   return null;
 }
 
-export function toRepositoryReferences(result: RepositoryReferences.Result): {
+export function toRepositoryReferences(result: RepositoryReferencesResult): {
   readonly items: ReadonlyArray<PullRequestReferenceCandidate>;
   readonly truncated: boolean;
 } {
@@ -1785,7 +1761,7 @@ export interface GitHubViewerAccess {
 }
 
 export function toViewerPermissions(
-  result: ViewerPermissions.Result,
+  result: ViewerPermissionsResult,
 ): (GitHubViewerAccess & GitHubRepositoryAccess) | null {
   const repository = result.repository;
   if (repository == null) return null;
@@ -1893,7 +1869,7 @@ function toFileViewedState(raw: string): PullRequestFileViewedState {
 }
 
 export function toPullRequestFilesViewedPage(
-  result: PullRequestFilesViewed.Result,
+  result: PullRequestFilesViewedResult,
 ): GitHubPullRequestFilesViewedPage {
   const files = result.repository?.pullRequest?.files;
   return {
@@ -1918,7 +1894,7 @@ export interface GitHubPullRequestFileStatsPage {
 }
 
 export function toPullRequestFileStatsPage(
-  result: PullRequestFileStats.Result,
+  result: PullRequestFileStatsResult,
 ): GitHubPullRequestFileStatsPage {
   const files = result.repository?.pullRequest?.files;
   return {

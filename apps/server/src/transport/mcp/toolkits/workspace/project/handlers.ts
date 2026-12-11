@@ -419,8 +419,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         if (modelSelection === undefined)
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
-            message:
-              "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
+            message: "Pass modelSelection: the project has no default model.",
           });
         let startedRuntimeMode =
           projectDefaults !== undefined && input.runtimeMode === undefined

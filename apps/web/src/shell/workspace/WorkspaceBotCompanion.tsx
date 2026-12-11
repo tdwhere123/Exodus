@@ -2,9 +2,9 @@ import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { lazy, useEffect, useEffectEvent, useState, type ComponentProps } from "react";
 
 import type { CompanionPersonaSummary } from "~/domains/relations/companion/companionTypes";
-import type { useQuietThreadProjection } from "~/state/entities";
-import { exodusStreams } from "~/state/exodus";
-import { useAtomCommand } from "~/state/use-atom-command";
+import type { useQuietThreadProjection } from "~/environments/entities";
+import { exodusStreams } from "~/environments/exodus";
+import { useAtomCommand } from "~/rpc/atomHooks";
 
 const BotCompanionView = lazy(() =>
   import("~/domains/relations/companion/BotCompanionView").then((module) => ({

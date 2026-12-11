@@ -9,7 +9,7 @@ import {
   readBrowserClientSettings,
   subscribeBrowserClientSettingsWrites,
 } from "~/host/clientPersistenceStorage";
-import type { GhosttyColor, GhosttyTheme } from "./ghostty/core";
+import type { TerminalColor, TerminalTheme } from "./terminalSurface";
 
 const ANSI_VAR_NAMES = [
   "--terminal-ansi-0",
@@ -45,18 +45,39 @@ function readColorProbeContext(): CanvasRenderingContext2D | null {
   return colorProbeContext;
 }
 
-function resolveCssColorBytes(cssColor: string, fallback: GhosttyColor): GhosttyColor {
+function toHexByte(value: number): string {
+  return Math.max(0, Math.min(255, Math.round(value)))
+    .toString(16)
+    .padStart(2, "0");
+}
+
+function resolveCssColorRgba(
+  cssColor: string,
+): { readonly r: number; readonly g: number; readonly b: number; readonly a: number } | null {
   const trimmed = cssColor.trim();
-  if (trimmed.length === 0) return fallback;
+  if (trimmed.length === 0) return null;
   const ctx = readColorProbeContext();
-  if (!ctx) return fallback;
+  if (!ctx) return null;
   ctx.clearRect(0, 0, 1, 1);
   ctx.fillStyle = trimmed;
   ctx.fillRect(0, 0, 1, 1);
   const data = ctx.getImageData(0, 0, 1, 1).data;
-  const alpha = data[3] ?? 0;
-  if (alpha === 0) return fallback;
-  return { r: data[0] ?? fallback.r, g: data[1] ?? fallback.g, b: data[2] ?? fallback.b };
+  const a = data[3] ?? 0;
+  if (a === 0) return null;
+  return { r: data[0] ?? 0, g: data[1] ?? 0, b: data[2] ?? 0, a };
+}
+
+function resolveCssColorBytes(cssColor: string, fallback: TerminalColor): TerminalColor {
+  const rgba = resolveCssColorRgba(cssColor);
+  return rgba ? { r: rgba.r, g: rgba.g, b: rgba.b } : fallback;
+}
+
+function resolveCssSelectionColor(cssColor: string): string | undefined {
+  const rgba = resolveCssColorRgba(cssColor);
+  if (!rgba) return undefined;
+  const hexPrefix = String.fromCharCode(35);
+  const base = `${hexPrefix}${toHexByte(rgba.r)}${toHexByte(rgba.g)}${toHexByte(rgba.b)}`;
+  return rgba.a === 255 ? base : `${base}${toHexByte(rgba.a)}`;
 }
 
 function readTokenProperty(
@@ -69,15 +90,15 @@ function readTokenProperty(
   return rootComputed?.getPropertyValue(property).trim() ?? "";
 }
 
-function defaultContrastColor(isDark: boolean, foreground: boolean): GhosttyColor {
+function defaultContrastColor(isDark: boolean, foreground: boolean): TerminalColor {
   const value = foreground === isDark ? 236 : 24;
   return { r: value, g: value, b: value };
 }
 
 /**
- * Resolves the Ghostty palette strictly from computed `--terminal-*` and `--ex-*` CSS tokens.
+ * Resolves the terminal palette strictly from computed `--terminal-*` and `--ex-*` CSS tokens.
  */
-export function resolveTerminalThemeFromTokens(element: HTMLElement): GhosttyTheme {
+export function resolveTerminalThemeFromTokens(element: HTMLElement): TerminalTheme {
   const view =
     element.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : null);
   const root = element.ownerDocument?.documentElement ?? null;
@@ -115,6 +136,7 @@ export function resolveTerminalThemeFromTokens(element: HTMLElement): GhosttyThe
   const selectionRaw =
     readTokenProperty(computed, rootComputed, "--terminal-selection-background") ||
     readTokenProperty(computed, rootComputed, "--ex-selection");
+  const selectionBackground = resolveCssSelectionColor(selectionRaw);
 
   const palette = ANSI_VAR_NAMES.map((name, index) => {
     const token = readTokenProperty(computed, rootComputed, name);
@@ -127,7 +149,7 @@ export function resolveTerminalThemeFromTokens(element: HTMLElement): GhosttyThe
     foreground,
     cursor,
     palette,
-    ...(selectionRaw.length > 0 ? { selectionBackground: selectionRaw } : {}),
+    ...(selectionBackground !== undefined ? { selectionBackground } : {}),
   };
 }
 

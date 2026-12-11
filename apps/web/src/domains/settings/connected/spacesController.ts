@@ -9,7 +9,7 @@ import {
 } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 
-export type ViewSubscriptionCleanup = () => void;
+type ViewSubscriptionCleanup = () => void;
 
 export interface SpacesController {
   getSnapshot(): SpaceStoreSnapshot;

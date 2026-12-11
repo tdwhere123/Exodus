@@ -22,7 +22,13 @@ import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import { ProviderWorkspaceMissingError } from "../../../provider/registry/Errors.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterEventStreamError } from "../../policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
+import type {
+  ProtectedProviderExecution,
+  ProviderAdapterV2RuntimePolicy,
+  ProviderAdapterV2SessionRuntime,
+} from "../../policy/runtime/providerRuntimeTypes.ts";
 import * as Pool from "../idleSessionPool.ts";
 import type { CompactIdleThread } from "../IdleCompactionSession.ts";
 import type { LiveSessionEntry } from "../liveSessionEntry.ts";
@@ -167,22 +173,16 @@ export interface ProviderSessionManagerV2Shape {
     readonly threadId: ThreadId;
     readonly providerSessionId: ProviderSessionId;
     readonly modelSelection: ModelSelection;
-    readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
-    readonly execution?: ProviderAdapter.ProtectedProviderExecution;
+    readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+    readonly execution?: ProtectedProviderExecution;
     readonly resumeFromSession?: OrchestrationV2ProviderSession;
     readonly initialNativeThreadId?: string;
     readonly initialProviderItemIdentityVersion?: 2;
     readonly sessionIdleClass?: Pool.SessionIdleClass;
-  }) => Effect.Effect<
-    ProviderAdapter.ProviderAdapterV2SessionRuntime,
-    ProviderSessionManagerV2Error
-  >;
+  }) => Effect.Effect<ProviderAdapterV2SessionRuntime, ProviderSessionManagerV2Error>;
   readonly get: (
     providerSessionId: ProviderSessionId,
-  ) => Effect.Effect<
-    Option.Option<ProviderAdapter.ProviderAdapterV2SessionRuntime>,
-    ProviderSessionManagerV2Error
-  >;
+  ) => Effect.Effect<Option.Option<ProviderAdapterV2SessionRuntime>, ProviderSessionManagerV2Error>;
   readonly compactIdleThread?: CompactIdleThread;
   readonly setCompactionState?: (
     input: { readonly providerSessionId: ProviderSessionId } & Pool.CompactionStatePatch,
@@ -244,7 +244,7 @@ export interface ProviderSessionManagerV2Shape {
     readonly threadId: ThreadId;
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly modelSelection: ModelSelection;
-    readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+    readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
   }) => Effect.Effect<void>;
   /** The thread's latest predicted next prompt, then each replacement. */
   readonly subscribePromptSuggestion: (
@@ -264,11 +264,11 @@ export const openSessionError = (
 ) => new ProviderSessionOpenError({ instanceId, providerSessionId, cause });
 
 export const eventStreamError = (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapterV2SessionRuntime,
   cause: unknown,
   detachedThreadId?: ThreadId,
 ) =>
-  new ProviderAdapter.ProviderAdapterEventStreamError({
+  new ProviderAdapterEventStreamError({
     driver: runtime.driver,
     providerSessionId: runtime.providerSessionId,
     raisedByT3: true,
@@ -293,9 +293,7 @@ export const withoutMapKey = <K, V>(map: ReadonlyMap<K, V>, key: K): ReadonlyMap
   return next;
 };
 
-export function sessionScopedArtifactThreadId(
-  event: ProviderAdapter.ProviderAdapterV2Event,
-): ThreadId | undefined {
+export function sessionScopedArtifactThreadId(event: ProviderAdapterV2Event): ThreadId | undefined {
   switch (event.type) {
     case "provider_thread.updated":
       return event.sessionScoped === true

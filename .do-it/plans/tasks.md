@@ -13,21 +13,27 @@
 - **目标 / 保留 / 删除**：补齐并统一 `scripts/exodus/bench-*` 9 项基准套件（对应 [README.md §3](README.md#3-9-项性能内存token-基准b1b9与-buy-vs-build-5-关标准) `B1–B9`），在合并后的 `main`（或 `70bb395b7`）跑齐并记录双基线真值；保留既有 `measure-p1-p2-maintenance.mjs`、`test:perf:v2-wire` 与 `AgentContextBudget.test.ts` 口径不变；无生产代码删减。
 - **独占写范围**：`scripts/exodus/bench-*`、`.do-it/plans/README.md` 基线实测表回填（若新增 `package.json` `bench:*` scripts 则单写）。
 - **未知问题**：云端 runner 与本机 WSL2（~11 GB）的 `B8` 空载 RSS 须按进程组（Server 主进程 + SQLite workers + Electron Main/GPU/Renderer）分环境对照，避免跨机误比。
-- **收益 / 验证 / 退出**：输出 `B1–B9` 连续 2 次低方差基准真值落盘；验证 `measure-p1-p2-maintenance.mjs` 12 域总账 `= 875,662` 行；CI 全绿即退出并启动 Wave 1 新 PR。
+- **收益 / 验证 / 退出**：输出 `B1–B9` 同一环境、构建口径、负载、预热与采样方式下的 2 轮真实原始样本。波动大的指标保留各轮结果和同一口径的最低至最高范围；重构前后以最低对最低、最高对最高，不将波动本身作为单独退出门槛。无样本、失败或条件不匹配仍标为未验；验证 `measure-p1-p2-maintenance.mjs` 12 域总账 `= 875,662` 行；CI 全绿即退出，在本轮同一个 Draft PR 内启动 Wave 1。
+
+**T00 执行对账（2026-12-09）**
+
+- `3174bbe82`（减码分母）：`3,303` 个桌面生产文件、`876,011` 行、`32,523,250` B；合并后 `55cd7c2338`（性能对照）：`3,304` 个文件、`875,662` 行、`32,434,893` B。本轮对两份固定提交的源文件独立复算，只计同口径生产源码；按本页标尺脚本可复查。`55cd7c2338` 与 #46 全绿 `70bb395b7` 的差异仅为项目文档。
+- `B1–B9` 尚在固化，不记作已验收，也不使用旧产物代替基线。五路分工：执行核（B4/B7）、平台（B1/B8）、连接/源控（B9 观察）、工作区（B2/B9 转换）、前端/富视图（B3/B5/B6）。每项留复跑命令、固定输入、原始样本、环境和未验项。
+- 本轮统一在一个新 Draft PR 跟进 T00–T10，各阶段使用独立、可回退提交。Wave 0 通过再在同一个 PR 推进后续生产批次。
 
 ---
 
-## T01 · 自研极窄 Agent Runtime Protocol 与精简 Pi 1.8.0 Driver
+## T01 · 自研极窄 Agent Runtime Protocol 与精简 Pi 1.9.0 Driver
 
 - **波次 / 性质**：Wave 1（后端第一前置）· **已定架构** ｜ **前置**：`T00` ｜ **并行**：`T05`/`T06`/`T07`/`T10` Spike ｜ **互斥域**：`D1`（`132` f / `30,393` L）
 - **问题与证据**：`packages/providers/core/src/server/adapter/ProviderAdapter.ts`（853L）深度耦合 20+ `OrchestrationV2*` 类型，换 Runtime 仍须实现整套 T3 状态机；`providers/core`（8,076L）+ `server/execution/provider`（5,451L）堆满单固定 Pi Runtime 无需的多供应商注册、`maintenanceResolver.ts`（1,439L）包管理器探测与 `TextGeneration`（2,039L）跨包转发；`providers/pi/src/server/`（15,816L）中 ~9–10.5k 行（`session/runtime` 3,475L、`execution` 2,578L、`IdAllocator` 438L、`adapter/driver` 721L）纯做 V2 事件/9 层假 ID 翻译，`piAuthController.ts:72–98` 维护模块级全局 `AGENT_DIR_LOCKS`。
 - **目标 / 保留 / 删除**：
-  - **目标**：自研极窄 `AgentRuntimeProtocol`（~350–450L，零 `OrchestrationV2*`：10 操作 `openSession`/`startTurn`/`steer`/`abort`/`respondToInteraction`/`compact`/`forkSession`/`readTranscript`/`setModel`/`listCatalog+auth+completeText`，9 归一化事件，4 宿主端口 `ExecutionPermitPort`/`ResourceTrackerPort`/`ModelAuthPort`/`McpEndpointPort`）；精简 Pi 1.8.0 Driver（~5.3–6.8k）直连 `--mode rpc` 并原生复用 Pi JSONL 树、压缩、工具循环、`ModelRuntime`/`AuthStorage` 与 `pi-ai` `completeText`。
+  - **目标**：自研极窄 `AgentRuntimeProtocol`（~350–450L，零 `OrchestrationV2*`：10 操作 `openSession`/`startTurn`/`steer`/`abort`/`respondToInteraction`/`compact`/`forkSession`/`readTranscript`/`setModel`/`listCatalog+auth+completeText`，9 归一化事件，4 宿主端口 `ExecutionPermitPort`/`ResourceTrackerPort`/`ModelAuthPort`/`McpEndpointPort`）；精简 Pi 1.9.0 Driver（~5.3–6.8k，已前置固定升级至 Pi 1.9.0，`google-ai-ultra`/`google-interactions` 在无 Exodus 自注册 Google OAuth 客户端前保持 fail-closed）直连 `--mode rpc` 并原生复用 Pi JSONL 树、压缩、工具循环、`ModelRuntime`/`AuthStorage` 与 `pi-ai` `completeText`。
   - **保留**：完整保留隔离 `--mode rpc` 子进程与 `providers/pi/src/server/protocol/` 约 `2,400` 行 OS/ESM 安全护栏（`transportGuardSource`、`managedBash`、`managedFilesystem`、`protectedHome`、`mcpExtension`、`systemPrompt`、`toolResult`）及合成错误/中止用量记 `unknown` 铁律。
   - **删除**：解散 `packages/providers/core`（仅留 ~450L 协议定义）、删 `execution/provider/{registry,installation,text-generation}`、删 `providers/pi` V2 翻译层与 `IdAllocator`、删 `client-runtime/execution/provider` 多供应商冗余分支。
 - **独占写范围**：`packages/providers/**`、`apps/server/src/execution/provider/**`、`packages/client-runtime/src/execution/provider/**`、新 `AgentRuntimeProtocol` 模块（过渡期可留一次性薄桥接并在 `T02` 退出时删除）。
 - **未知问题**：隔离进程下高频只读元操作（`readTranscript` / `listCatalog`）能否直读隔离 `agentDir` 或复用轻 RPC 通道以压低首字/分叉延迟且不削弱 `transportGuard`。
-- **收益 / 验证 / 退出**：`D1` 净减 **`-22k ~ -24k` 行**（延展 `-25k`），接入第二 Runtime 降至 ~1–2k 行；用固定 Pi 1.8.0 + 本地可编程端点实测多轮/插话/中止/压缩/Fork、403/5xx 发送屏障与 `transportGuard` 拒绝、受管 `bash` 准入与 `unknown` 用量；`pnpm check:structure` 0 errors + `B1` 数据入账。
+- **收益 / 验证 / 退出**：`D1` 净减 **`-22k ~ -24k` 行**（延展 `-25k`），接入第二 Runtime 降至 ~1–2k 行；用固定 Pi 1.9.0 + 本地可编程端点实测多轮/插话/中止/压缩/Fork、403/5xx 发送屏障与 `transportGuard` 拒绝、受管 `bash` 准入与 `unknown` 用量；`pnpm check:structure` 0 errors + `B1` 数据入账。
 
 ---
 
@@ -41,7 +47,7 @@
   - **删除**：删 `server/execution/engine/` 全部 T3 子目录（~70–73.5k）、`client-runtime/{execution/engine,legacy-ade}`（~19.7k）、`contracts/{execution/engine,legacy-ade}` 与 `shared/orchestration` T3 辅助（~10–11k）、`server/legacy-ade` + `composition/legacy` 与 `D4` 双引擎桥接/死 `scheduled_tasks` 残留（`D4` -10–16k）。
 - **独占写范围**：`server/execution/engine/**`、`server/legacy-ade/**`、`server/composition/legacy/**`、`v010/engine/**`、`client-runtime/{execution/engine,legacy-ade}/**`、`contracts/{execution,legacy-ade}/**`、`shared/orchestration/**` 及 35 个迁移调用点（`Migrations.ts`/`runtimeLayer.ts`/`repository-structure-policy.json` 错峰单写）。
 - **未知问题**：`WorkflowAgentLinks.ts` 远端 Peer Agent 步骤迁至 Exodus Worker/Session RPC 时的跨机协议形态；薄 Git 检查点与无项目会话零仓库探测（D25）的边界校验。
-- **收益 / 验证 / 退出**：`D2` 核心（`-93k~-102k`）+ `D4`（`-10k~-16k`）= **`-103k ~ -118k` 行**（+ ~120k+ 过时引擎单测删除）；单轮 SQLite 写放大 ≥2x 下降（`B7`）；10k/100k 重连投影 p95 减半（`B4`）；真实 SQLite + Pi 1.8.0 端到端回归 + Git 检查点回滚 + `Mobile Native Static Analysis` 全绿即退出。
+- **收益 / 验证 / 退出**：`D2` 核心（`-93k~-102k`）+ `D4`（`-10k~-16k`）= **`-103k ~ -118k` 行**（+ ~120k+ 过时引擎单测删除）；单轮 SQLite 写放大 ≥2x 下降（`B7`）；10k/100k 重连投影 p95 减半（`B4`）；真实 SQLite + Pi 1.9.0 端到端回归 + Git 检查点回滚 + `Mobile Native Static Analysis` 全绿即退出。
 
 ---
 

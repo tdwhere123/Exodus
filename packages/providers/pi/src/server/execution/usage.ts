@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import { PI_DRIVER_KIND, type TurnTokenUsage } from "@exodus/contracts/execution";
 import type { ProviderInstanceEnvironment } from "@exodus/contracts/protocol/identity";
 
 import { mergeProviderInstanceEnvironment } from "@exodus/provider-core/server/instanceEnvironment";
@@ -17,6 +17,11 @@ import {
 } from "@exodus/provider-core/server/usage";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import type { PiSettings } from "../../settings.ts";
+import {
+  piRecordField as recordField,
+  piRecordNumber as recordNumber,
+  piRecordString as recordString,
+} from "../protocol/rpc.ts";
 import { PI_ARGUMENTS_WITH_VALUES, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
 
 const PiScanState = Schema.Struct({ sessionId: Schema.mutableKey(Schema.String) });
@@ -263,4 +268,65 @@ function resolvePiSessionsDir(
     agentDir ? expandHomePath(agentDir, home) : path.join(home, ".exodus", "pi", "agent"),
     "sessions",
   );
+}
+
+export function nonNegativeInteger(input: unknown, key: string): number | undefined {
+  const value = recordNumber(input, key);
+  return value === undefined ? undefined : Math.max(0, Math.trunc(value));
+}
+
+export function settledPiMessageUsage(
+  message: unknown,
+  _contextWindow?: number | null,
+): TurnTokenUsage | undefined {
+  const stop = recordString(message, "stopReason");
+  // Pi constructs zero-filled usage for synthetic provider failures.
+  if (stop === "error" || stop === "aborted") return undefined;
+  const usage = recordField(message, "usage");
+  const count = (key: string) => {
+    const value = recordNumber(usage, key);
+    return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  };
+  const input = count("input");
+  const outputTokens = count("output");
+  const cachedInputTokens = count("cacheRead");
+  const cacheCreationTokens = count("cacheWrite");
+  const reasoningTokens = count("reasoning");
+  if (
+    input === 0 &&
+    outputTokens === 0 &&
+    cachedInputTokens === 0 &&
+    cacheCreationTokens === 0 &&
+    count("totalTokens") === 0 &&
+    reasoningTokens === undefined
+  ) {
+    return undefined;
+  }
+  const inputTokens =
+    input === undefined ? undefined : input + (cachedInputTokens ?? 0) + (cacheCreationTokens ?? 0);
+  if (inputTokens === undefined && outputTokens === undefined && reasoningTokens === undefined) {
+    return undefined;
+  }
+  const optionalFields = {
+    ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+    ...(cacheCreationTokens === undefined ? {} : { cacheCreationTokens }),
+    ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
+    hasSubagents: false,
+  } as const;
+  if (inputTokens !== undefined && outputTokens !== undefined) {
+    return {
+      usageScope: "main_agent",
+      usageStatus: "complete",
+      inputTokens,
+      outputTokens,
+      ...optionalFields,
+    };
+  }
+  return {
+    usageScope: "main_agent",
+    usageStatus: "partial",
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...optionalFields,
+  };
 }

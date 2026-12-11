@@ -1,8 +1,7 @@
 import { WorkspaceTextGeneration } from "../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import { TextGeneration } from "../../../src/execution/provider/text-generation/TextGeneration.ts";
-// @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify real boundary isolation with pinned Pi and native search index.
+// @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify real boundary isolation with pinned Pi and workspace search index.
 import * as NodeFS from "node:fs";
-import * as NodeModule from "node:module";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -22,13 +21,13 @@ import { ExecutionSnapshot, ExecutionSnapshotId } from "@exodus/contracts/execut
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as SourceControlRateLimit from "@exodus/source-control-core/server/SourceControlRateLimit";
-import type * as FileFinderModule from "@ff-labs/fff-node";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { HttpRouter } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as LayerMap from "effect/LayerMap";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
@@ -40,7 +39,6 @@ import * as DocumentText from "../../../src/content/attachment/DocumentText.ts";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../../../src/host/perception/BackgroundPolicy.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
-import { CloudManagedEndpointRuntime } from "../../../src/host/connection/relay/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Device from "../../../src/workspace/device/service/DeviceService.ts";
 import * as ServerEnvironment from "../../../src/host/connection/endpoints/ServerEnvironment.ts";
@@ -50,7 +48,7 @@ import * as ServerActivation from "../../../src/platform/lifecycle/serverActivat
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import * as CheckpointCapture from "../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
-import * as CheckpointService from "../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as RunFinalizationService from "../../../src/execution/engine/execution/RunFinalizationService.ts";
@@ -118,9 +116,6 @@ const decodeSnapshot = Schema.decodeSync(
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
-const requireNativeFinder = NodeModule.createRequire(import.meta.url);
-const { FileFinder } = requireNativeFinder("@ff-labs/fff-node") as typeof FileFinderModule;
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -138,6 +133,7 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
   const enrichmentCalls = yield* Ref.make<Array<string>>([]);
   const enrichmentRefreshed = yield* Deferred.make<string>();
   const telemetrySampleCalls = yield* Ref.make(0);
+  const searchIndexCreates = yield* Ref.make(0);
 
   const layerSpyProjectEnrichment = Layer.mock(ProjectEnrichment.ProjectEnrichmentService)({
     getAvailable: () =>
@@ -170,7 +166,6 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
       shouldRunOpportunisticWork: Effect.succeed(true),
     }),
     Layer.succeed(ServerActivation.ServerActivation, Effect.void),
-    Layer.mock(CloudManagedEndpointRuntime)({}),
     Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
     Layer.mock(DocumentText.DocumentText)({}),
     Layer.mock(Preview.PreviewManager)({}),
@@ -289,13 +284,40 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
     } as unknown as PullRequestService.PullRequestService["Service"]),
   );
 
+  const layerSpySearchIndexMap = Layer.effect(
+    WorkspaceSearchIndex.WorkspaceSearchIndexMap,
+    LayerMap.make(
+      (key: string) => {
+        const sep = key.indexOf("\n");
+        return Layer.effect(
+          WorkspaceSearchIndex.WorkspaceSearchIndex,
+          Ref.update(searchIndexCreates, (count) => count + 1).pipe(
+            Effect.andThen(
+              WorkspaceSearchIndex.make(
+                key.slice(sep + 1),
+                key.slice(0, sep) as WorkspaceSearchIndex.WorkspaceSearchIndexVariant,
+              ),
+            ),
+          ),
+        );
+      },
+      { idleTimeToLive: WorkspaceSearchIndex.WORKSPACE_INDEX_IDLE_TTL },
+    ),
+  );
+
   const layerVcsCore = Layer.mergeAll(
     layerSpyGitVcsDriver,
     layerSpyVcsDriverRegistry,
     layerSourceControl,
     layerSpyPullRequestService,
-    WorkspaceEntries.layer,
+    Layer.effect(WorkspaceEntries.WorkspaceEntries, WorkspaceEntries.make).pipe(
+      Layer.provide(layerSpySearchIndexMap),
+      Layer.provide(layerSpyVcsDriverRegistry),
+    ),
     CheckpointStore.layer.pipe(Layer.provide(layerSpyVcsDriverRegistry)),
+    GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry.pipe(
+      Layer.provide(layerSpyVcsDriverRegistry),
+    ),
     RuntimeLayer.layerProjectService,
   ).pipe(Layer.provideMerge(layerPersistenceAndPaths));
 
@@ -407,7 +429,7 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
     RunFinalizationService.layer.pipe(
       Layer.provide(
         CheckpointCapture.layer.pipe(
-          Layer.provide(CheckpointService.layer),
+          Layer.provide(GitTurnCheckpointService.layer),
           Layer.provide(layerObserverReal),
         ),
       ),
@@ -429,6 +451,7 @@ const wrapTrackedServices = Effect.fn("ProjectlessDeAde.makeInstrumentedRuntime"
       enrichmentCalls,
       enrichmentRefreshed,
       telemetrySampleCalls,
+      searchIndexCreates,
     },
   };
 });
@@ -463,7 +486,6 @@ describe("projectless Main de-ADE runtime behavior", () => {
           const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
           const driver = yield* GitVcsDriver.GitVcsDriver;
 
-          const createFinderSpy = vi.spyOn(FileFinder, "create");
           yield* prSync.start();
           yield* EffectWorker.runDaemon.pipe(Effect.forkScoped);
 
@@ -663,7 +685,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           expect(yield* Ref.get(runtime.counters.prStackCalls)).toEqual([]);
           expect(yield* Ref.get(runtime.counters.enrichmentCalls)).toEqual([]);
           expect(yield* Ref.get(runtime.counters.broadcastProbes)).toEqual([]);
-          expect(createFinderSpy).toHaveBeenCalledTimes(0);
+          expect(yield* Ref.get(runtime.counters.searchIndexCreates)).toBe(0);
           expect(yield* telemetry.retainCount!).toBe(0);
           expect(yield* Ref.get(runtime.counters.telemetrySampleCalls)).toBe(0);
           expect(frozenMain).toBeDefined();
@@ -756,7 +778,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
             creationSource: "web",
           });
 
-          expect(createFinderSpy).toHaveBeenCalledTimes(0);
+          expect(yield* Ref.get(runtime.counters.searchIndexCreates)).toBe(0);
 
           const repoStatus = yield* gitWorkflow.status({ cwd: realProjectDir });
           expect(repoStatus.isRepo).toBe(true);
@@ -812,7 +834,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
             limit: 10,
           });
           expect(searchResult.entries.some((entry) => entry.path === "src/index.ts")).toBe(true);
-          expect(createFinderSpy).toHaveBeenCalledTimes(1);
+          expect(yield* Ref.get(runtime.counters.searchIndexCreates)).toBe(1);
 
           yield* Effect.gen(function* () {
             yield* telemetry.subscribe;

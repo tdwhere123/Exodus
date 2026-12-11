@@ -6,10 +6,10 @@ import { T, Var, useGT, useMessages } from "gt-react";
 import type { Json } from "effect/Schema";
 import { useState } from "react";
 
-import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { serverEnvironment } from "~/environments/server";
+import { useEnvironmentScope } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";

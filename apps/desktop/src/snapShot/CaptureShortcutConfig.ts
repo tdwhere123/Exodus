@@ -38,13 +38,6 @@ const decodeHyprlandBindings = Schema.decodeUnknownSync(
   ),
 );
 
-export function niriCaptureConfigPath(home: string, env = process.env) {
-  return (
-    env.NIRI_CONFIG ||
-    NodePath.join(env.XDG_CONFIG_HOME || NodePath.join(home, ".config"), "niri", "config.kdl")
-  );
-}
-
 async function readSnapshot(path: string) {
   const resolvedPath = await NodeFSP.realpath(path);
   const file = await NodeFSP.open(

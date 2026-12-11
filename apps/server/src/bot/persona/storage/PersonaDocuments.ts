@@ -24,8 +24,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import {
-  personaRootFromStateDir,
-  type PersonaFileContext,
+  personaFileContext,
   type PersonaRevisionNotFoundError,
   PersonaStorageError,
 } from "./PersonaFiles.ts";
@@ -107,7 +106,7 @@ export class PersonaDocuments extends Context.Service<
 const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
-  const files: PersonaFileContext = { path, root: personaRootFromStateDir(path, stateDir) };
+  const files = yield* personaFileContext(path, stateDir);
 
   const reads = personaReads(files);
   const mutations = personaMutations(files, reads);

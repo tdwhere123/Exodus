@@ -25,7 +25,7 @@ import {
   type SettledThreadSearch,
   type ThreadSearchResultsState,
   type ThreadSearchScope,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../legacy-ade/threadShell";
 import { messageSearchTokens } from "@exodus/shared/paletteSearch";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";

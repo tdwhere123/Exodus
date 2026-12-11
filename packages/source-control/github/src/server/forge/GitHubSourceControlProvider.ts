@@ -9,13 +9,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import {
-  GraphQL,
-  GraphQLClient,
-  GraphQLClientError,
-  GraphQLGroup,
-  GraphQLResolver,
-} from "effect/graphql";
 import * as Option from "effect/Option";
 import * as RequestResolver from "effect/RequestResolver";
 import * as Result from "effect/Result";
@@ -71,25 +64,12 @@ import {
 import * as GitHubClient from "../../shared/definition.ts";
 import { makeGhProcess } from "../auth/gitHubCliProcess.ts";
 import {
+  decodePullRequestNode,
+  LenientPullRequestsByHead,
   PullRequestByNumber,
-  PullRequestNode,
-  PullRequestsByHead,
-} from "../graphql/sourceControlProvider.graphql.ts";
-
-// Decode rows separately to isolate malformed PRs within shared documents.
-const LenientPullRequestsByHead = GraphQL.query(PullRequestsByHead.name, {
-  // `GraphQLResolver.aliased` needs a template per lookup.
-  document: PullRequestsByHead.template!,
-  variables: PullRequestsByHead.variables,
-  result: Schema.Struct({
-    repository: Schema.NullOr(
-      Schema.Struct({
-        pullRequests: Schema.Struct({ nodes: Schema.NullOr(Schema.Array(Schema.Unknown)) }),
-      }),
-    ),
-  }),
-});
-const decodePullRequestNode = Schema.decodeUnknownOption(PullRequestNode);
+  type PullRequestNode,
+} from "../pull-request/gitHubPullRequestBatches.ts";
+import type { PullRequestStateGql } from "../pull-request/gitHubPullRequestSchemas.ts";
 
 const decodeLinkSubject = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -482,10 +462,7 @@ function restPullRequestNode(entry: unknown) {
 
 type PullRequestListState = "open" | "closed" | "merged" | "all";
 
-const GRAPHQL_STATES: Record<
-  PullRequestListState,
-  NonNullable<PullRequestsByHead.Variables["states"]>
-> = {
+const GRAPHQL_STATES: Record<PullRequestListState, ReadonlyArray<PullRequestStateGql>> = {
   open: ["OPEN"],
   closed: ["CLOSED"],
   merged: ["MERGED"],
@@ -605,11 +582,7 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const client = yield* GraphQLClient.make(
-    GraphQLGroup.make(LenientPullRequestsByHead, PullRequestByNumber).middleware(
-      GitHubGraphQlClient.GitHubGraphQlAuth,
-    ),
-  ).pipe(Effect.provide(GitHubGraphQlClient.layer));
+  const client = yield* GitHubGraphQlClient.make;
 
   const graphqlRead = <A, E, R>(
     target: GitHubGraphQlClient.GitHubGraphQlTarget["Service"],
@@ -619,7 +592,7 @@ export const make = Effect.gen(function* () {
     effect.pipe(
       GitHubGraphQlClient.call(target),
       Effect.mapError((error) =>
-        GraphQLClientError.isGraphQLClientError(error)
+        GitHubGraphQlClient.isDecodeError(error)
           ? failure(decodeDetail, error)
           : fromGitHubApiError(error as GitHubRequestPolicy.GitHubApiError),
       ),
@@ -629,9 +602,9 @@ export const make = Effect.gen(function* () {
     api.rest(input).pipe(Effect.mapError((error) => fromGitHubApiError(error, notFoundDetail)));
 
   // Batch by host/credential; isolate missing repositories and interactive/background reserves.
-  const headResolver = GraphQLResolver.aliased(client.PullRequestsByHead, {
-    batchKey: GitHubGraphQlClient.batchKey,
-  }).pipe(RequestResolver.batchN(HEAD_LOOKUPS_PER_DOCUMENT));
+  const headResolver = client
+    .aliased(LenientPullRequestsByHead)
+    .pipe(RequestResolver.batchN(HEAD_LOOKUPS_PER_DOCUMENT));
   const interactiveHeadResolver = headResolver.pipe(
     RequestResolver.setDelay(HEAD_LOOKUP_BATCH_WINDOW),
   );
@@ -696,7 +669,7 @@ export const make = Effect.gen(function* () {
         maxResponseBytes: HEAD_LOOKUP_MAX_RESPONSE_BYTES,
       },
       "GitHub returned an invalid change request list.",
-      GraphQLResolver.request(
+      GitHubGraphQlClient.request(
         {
           owner: locator.owner,
           name: locator.name,
@@ -745,7 +718,7 @@ export const make = Effect.gen(function* () {
       const result = yield* graphqlRead(
         { host: locator.host, operation: "getPullRequest", allowReserve: true },
         decodeDetail,
-        client.PullRequestByNumber({
+        client.execute(PullRequestByNumber, {
           owner: locator.owner,
           name: locator.name,
           number: parsed.number,

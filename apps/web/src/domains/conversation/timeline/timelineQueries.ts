@@ -19,7 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomCommand } from "~/rpc/atomHooks";
 
 export class TimelineQueryTransportError extends Schema.TaggedError<TimelineQueryTransportError>()(
   "TimelineQueryTransportError",

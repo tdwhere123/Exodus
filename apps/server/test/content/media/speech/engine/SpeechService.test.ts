@@ -88,8 +88,10 @@ vi.mock("../../../../../src/content/media/speech/engine/native.ts", () => ({
 }));
 vi.mock("../../../../../src/content/media/speech/engine/model.ts", () => ({
   DEFAULT_SPEECH_MODEL_ID: "test-model",
-  SPEECH_MODELS: modelDefinitions,
-  getSpeechModel: (modelId: string) => modelDefinitions.find((model) => model.id === modelId),
+  loadSpeechModels: async () => modelDefinitions,
+  findSpeechModel: (models: typeof modelDefinitions, modelId: string) =>
+    models.find((model) => model.id === modelId),
+  getSpeechModel: async (modelId: string) => modelDefinitions.find((model) => model.id === modelId),
   effectiveSpeechLanguage: (model: { languages: string[] }, intent: string) =>
     intent !== "auto" && model.languages.includes(intent) ? intent : "en",
 }));

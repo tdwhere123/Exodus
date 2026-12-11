@@ -1,24 +1,22 @@
 import { isCommitSha } from "@exodus/source-control-core/server/pullRequestUtils";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import type {
   PullRequestAction,
   PullRequestCheck,
   PullRequestComment,
   PullRequestCommit,
   PullRequestListState,
-  PullRequestMergeMethod,
   PullRequestMergeability,
+  PullRequestMergeMethod,
   PullRequestReviewCommentDraft,
-  PullRequestReviewPosition,
   PullRequestReviewThread,
   PullRequestReviewVerdict,
   PullRequestReviewerCandidateList,
@@ -41,8 +39,15 @@ import {
   decodeWorkspaceMembersJson,
   type BitbucketDiffStat,
   type BitbucketPullRequest,
-  type BitbucketRawComment,
 } from "./bitbucketPullRequestJson.ts";
+import { makeBitbucketPullRequestWrites } from "./bitbucketPullRequestWrites.ts";
+import {
+  authorFilter,
+  filterLiteral,
+  searchFilter,
+  stateParams,
+  updatedBeforeFilter,
+} from "./bitbucketRepository.ts";
 import type { ProviderListCursor } from "@exodus/source-control-core/server/PullRequestProvider";
 
 export class BitbucketPullRequestReadError extends Schema.TaggedError<BitbucketPullRequestReadError>()(
@@ -297,70 +302,6 @@ function repositoryPathOf(segments: { readonly workspace: string; readonly slug:
   )}`;
 }
 
-function stateParams(state: PullRequestListState): ReadonlyArray<string> {
-  switch (state) {
-    case "open":
-      return ["OPEN"];
-    case "merged":
-      return ["MERGED"];
-    case "closed":
-      return ["DECLINED", "SUPERSEDED"];
-    case "all":
-      return ["OPEN", "MERGED", "DECLINED", "SUPERSEDED"];
-  }
-}
-
-function searchFilter(query: string): string {
-  const literal = filterLiteral(query);
-  return `(title ~ "${literal}" OR description ~ "${literal}")`;
-}
-
-function authorFilter(login: string): string {
-  const literal = filterLiteral(login);
-  return `(author.nickname = "${literal}" OR author.display_name = "${literal}")`;
-}
-
-/**
- * The backslash is escaped first, or escaping the quote would only produce a literal
- * backslash followed by a live quote.
- */
-function filterLiteral(value: string): string {
-  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-}
-
-// Bitbucket keeps microseconds; include the cursor's whole millisecond before excluding seen IDs.
-function updatedBeforeFilter(updatedBefore: string): string {
-  return Option.match(DateTime.make(updatedBefore), {
-    onNone: () => `updated_on <= ${updatedBefore}`,
-    onSome: (instant) =>
-      `updated_on < ${DateTime.formatIso(DateTime.add(instant, { milliseconds: 1 }))}`,
-  });
-}
-
-function mergeStrategy(method: PullRequestMergeMethod | undefined): string {
-  switch (method) {
-    case "squash":
-      return "squash";
-    case "rebase":
-      return "rebase_fast_forward";
-    default:
-      return "merge_commit";
-  }
-}
-
-function bitbucketReviewPosition(
-  position: PullRequestReviewPosition,
-): { readonly from: number } | { readonly to: number } {
-  switch (position.kind) {
-    case "added":
-      return { to: position.newLine };
-    case "deleted":
-      return { from: position.oldLine };
-    case "context":
-      return position.side === "left" ? { from: position.oldLine } : { to: position.newLine };
-  }
-}
-
 /** @public */
 export const make = Effect.gen(function* () {
   const bitbucket = yield* BitbucketApi.BitbucketApi;
@@ -378,35 +319,6 @@ export const make = Effect.gen(function* () {
       ? use(repositoryPathOf(segments.success), segments.success.workspace, segments.success.slug)
       : Effect.fail(segments.failure);
   };
-
-  const listPage = (input: {
-    readonly url: string;
-    readonly limit: number;
-    readonly page: number;
-    readonly collected: ReadonlyArray<BitbucketPullRequest>;
-  }): Effect.Effect<BitbucketPullRequestBatch, BitbucketPullRequestApiError> =>
-    bitbucket.request({ method: "GET", url: input.url }).pipe(
-      Effect.flatMap((response) => {
-        const decoded = decodePullRequestPageJson(response.body);
-        if (!Result.isSuccess(decoded)) {
-          return Effect.fail(
-            new BitbucketPullRequestReadError({
-              operation: "listPullRequests",
-              cause: decoded.failure,
-            }),
-          );
-        }
-        const collected = [...input.collected, ...decoded.success.items];
-        const next = decoded.success.next;
-        if (next === null || collected.length >= input.limit || input.page >= MAX_LIST_PAGES) {
-          return Effect.succeed({
-            items: collected.slice(0, input.limit),
-            truncated: next !== null || collected.length > input.limit,
-          });
-        }
-        return listPage({ ...input, url: next, page: input.page + 1, collected });
-      }),
-    );
 
   const readPage = <A>(input: {
     readonly operation: string;
@@ -427,12 +339,48 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  const paginateBitbucket = <Page extends { readonly next: string | null }, Item>(input: {
+    readonly operation: string;
+    readonly initialUrl: string;
+    readonly decode: (body: string) => Result.Result<Page, unknown>;
+    readonly pickItems: (page: Page) => ReadonlyArray<Item>;
+    readonly maxPages?: number | undefined;
+    readonly until?: ((items: ReadonlyArray<Item>) => boolean) | undefined;
+  }) =>
+    forgeHttp.paginateCursor({
+      initialCursor: input.initialUrl,
+      maxPages: input.maxPages ?? 50,
+      detectCycles: false,
+      until: input.until,
+      fetchPage: (cursor) =>
+        readPage({ operation: input.operation, url: cursor!, decode: input.decode }),
+      extract: (page) => ({
+        items: input.pickItems(page),
+        nextCursor: page.next,
+      }),
+    });
+
+  const listPage = (input: {
+    readonly url: string;
+    readonly limit: number;
+  }): Effect.Effect<BitbucketPullRequestBatch, BitbucketPullRequestApiError> =>
+    paginateBitbucket({
+      operation: "listPullRequests",
+      initialUrl: input.url,
+      decode: decodePullRequestPageJson,
+      pickItems: (page) => page.items,
+      maxPages: MAX_LIST_PAGES,
+      until: (collected) => collected.length >= input.limit,
+    }).pipe(
+      Effect.map((result) => ({
+        items: result.items.slice(0, input.limit),
+        truncated: result.truncated || result.items.length > input.limit,
+      })),
+    );
+
   /** Replies and parents can span pages; assemble threads after pagination. */
   const commentsPage = (input: {
     readonly url: string;
-    readonly page: number;
-    readonly comments: ReadonlyArray<PullRequestComment>;
-    readonly entries: ReadonlyArray<BitbucketRawComment>;
   }): Effect.Effect<
     {
       readonly comments: ReadonlyArray<PullRequestComment>;
@@ -441,19 +389,18 @@ export const make = Effect.gen(function* () {
     },
     BitbucketPullRequestApiError
   > =>
-    readPage({ operation: "listComments", url: input.url, decode: decodeCommentsJson }).pipe(
-      Effect.flatMap((page) => {
-        const comments = [...input.comments, ...page.comments];
-        const entries = [...input.entries, ...page.entries];
-        if (page.next !== null && input.page < CONVERSATION_PAGES) {
-          return commentsPage({ url: page.next, page: input.page + 1, comments, entries });
-        }
-        return Effect.succeed({
-          comments,
-          threads: buildReviewThreads(entries),
-          truncated: page.next !== null,
-        });
-      }),
+    paginateBitbucket({
+      operation: "listComments",
+      initialUrl: input.url,
+      decode: decodeCommentsJson,
+      pickItems: (page) => [page],
+      maxPages: CONVERSATION_PAGES,
+    }).pipe(
+      Effect.map((result) => ({
+        comments: result.items.flatMap((page) => page.comments),
+        threads: buildReviewThreads(result.items.flatMap((page) => page.entries)),
+        truncated: result.truncated,
+      })),
     );
 
   const itemPages = <A>(input: {
@@ -462,36 +409,37 @@ export const make = Effect.gen(function* () {
     readonly decode: (
       body: string,
     ) => Result.Result<{ readonly items: ReadonlyArray<A>; readonly next: string | null }, unknown>;
-    readonly items: ReadonlyArray<A>;
     /** Each commit page is oldest-first. */
     readonly prepend: boolean;
   }): Effect.Effect<ReadonlyArray<A>, BitbucketPullRequestApiError> =>
-    readPage({ operation: input.operation, url: input.url, decode: input.decode }).pipe(
-      Effect.flatMap((page) => {
-        const items = input.prepend
-          ? [...page.items, ...input.items]
-          : [...input.items, ...page.items];
-        return page.next === null
-          ? Effect.succeed(items)
-          : itemPages({ ...input, url: page.next, items });
-      }),
+    paginateBitbucket({
+      operation: input.operation,
+      initialUrl: input.url,
+      decode: input.decode,
+      pickItems: (page) => [page.items],
+    }).pipe(
+      Effect.map((result) => (input.prepend ? result.items.toReversed() : result.items).flat()),
     );
 
   const diffStatPages = (input: {
     readonly url: string;
-    readonly totals: BitbucketDiffStat;
   }): Effect.Effect<BitbucketDiffStat, BitbucketPullRequestApiError> =>
-    readPage({ operation: "getDiffStat", url: input.url, decode: decodeDiffstatJson }).pipe(
-      Effect.flatMap((page) => {
-        const totals = {
-          additions: input.totals.additions + page.additions,
-          deletions: input.totals.deletions + page.deletions,
-          changedFiles: input.totals.changedFiles + page.changedFiles,
-        };
-        return page.next === null
-          ? Effect.succeed(totals)
-          : diffStatPages({ url: page.next, totals });
-      }),
+    paginateBitbucket({
+      operation: "getDiffStat",
+      initialUrl: input.url,
+      decode: decodeDiffstatJson,
+      pickItems: (page) => [page],
+    }).pipe(
+      Effect.map((result) =>
+        result.items.reduce(
+          (totals, page) => ({
+            additions: totals.additions + page.additions,
+            deletions: totals.deletions + page.deletions,
+            changedFiles: totals.changedFiles + page.changedFiles,
+          }),
+          { additions: 0, deletions: 0, changedFiles: 0 },
+        ),
+      ),
     );
 
   const pullRequestDiff = (input: {
@@ -572,8 +520,6 @@ export const make = Effect.gen(function* () {
             predicates.length === 0 ? "" : `&q=${encodeURIComponent(predicates.join(" AND "))}`
           }`,
           limit: input.limit,
-          page: 1,
-          collected: [],
         });
       });
     }),
@@ -630,7 +576,6 @@ export const make = Effect.gen(function* () {
       return withRepository(input.repository, (path) =>
         diffStatPages({
           url: `${path}/pullrequests/${input.number}/diffstat?pagelen=${MAX_PAGE_SIZE}`,
-          totals: { additions: 0, deletions: 0, changedFiles: 0 },
         }),
       );
     }),
@@ -649,9 +594,6 @@ export const make = Effect.gen(function* () {
       return withRepository(input.repository, (path) =>
         commentsPage({
           url: `${path}/pullrequests/${input.number}/comments?pagelen=${CONVERSATION_PAGE_SIZE}`,
-          page: 1,
-          comments: [],
-          entries: [],
         }),
       );
     }),
@@ -662,7 +604,6 @@ export const make = Effect.gen(function* () {
           operation: "listCommits",
           url: `${path}/pullrequests/${input.number}/commits?pagelen=${CONVERSATION_PAGE_SIZE}`,
           decode: decodeCommitsJson,
-          items: [],
           prepend: true,
         }),
       );
@@ -674,7 +615,6 @@ export const make = Effect.gen(function* () {
           operation: "listChecks",
           url: `${path}/pullrequests/${input.number}/statuses?pagelen=${CONVERSATION_PAGE_SIZE}`,
           decode: decodeStatusesJson,
-          items: [],
           prepend: false,
         }).pipe(Effect.map(sortChecks)),
       );
@@ -716,163 +656,16 @@ export const make = Effect.gen(function* () {
       },
     ),
 
-    setReviewerRequest: Effect.fn("BitbucketPullRequestApi.setReviewerRequest")(function (input) {
-      return withRepository(input.repository, (path) => {
-        const pullRequest = `${path}/pullrequests/${input.number}`;
-        return readPage({
+    ...makeBitbucketPullRequestWrites<BitbucketPullRequestApiError>({
+      request: bitbucket.request,
+      withRepository,
+      readPullRequest: ({ path, number }) =>
+        readPage({
           operation: "getPullRequest",
-          url: pullRequest,
+          url: `${path}/pullrequests/${number}`,
           decode: decodePullRequestJson,
-        }).pipe(
-          Effect.flatMap((current) => {
-            // Bitbucket replaces the entire reviewer list.
-            const uuids = new Set(current.reviewerIds);
-            for (const reviewer of input.reviewers) {
-              if (input.requested) uuids.add(reviewer.id);
-              else uuids.delete(reviewer.id);
-            }
-            return bitbucket.request({
-              method: "PUT",
-              url: pullRequest,
-              body: JSON.stringify({ reviewers: [...uuids].map((uuid) => ({ uuid })) }),
-            });
-          }),
-          Effect.asVoid,
-        );
-      });
-    }),
-
-    runAction: Effect.fn("BitbucketPullRequestApi.runAction")(function (input) {
-      return withRepository(input.repository, (path) => {
-        const pullRequest = `${path}/pullrequests/${input.number}`;
-        // Both reply with the pull request; a merge that runs long replies with a task instead.
-        const reply = Effect.map((response: { readonly body: string }) => {
-          const decoded = decodePullRequestJson(response.body);
-          return Result.isSuccess(decoded) ? decoded.success : undefined;
-        });
-        if (input.action === "merge") {
-          return bitbucket
-            .request({
-              method: "POST",
-              url: `${pullRequest}/merge`,
-              body: JSON.stringify({ merge_strategy: mergeStrategy(input.mergeMethod) }),
-            })
-            .pipe(reply);
-        }
-        return bitbucket.request({ method: "POST", url: `${pullRequest}/decline` }).pipe(reply);
-      });
-    }),
-
-    updateChangeRequest: Effect.fn("BitbucketPullRequestApi.updateChangeRequest")(function (input) {
-      return withRepository(input.repository, (path) =>
-        // Partial PUTs preserve concurrent edits to unchanged fields.
-        bitbucket
-          .request({
-            method: "PUT",
-            url: `${path}/pullrequests/${input.number}`,
-            body: JSON.stringify({
-              ...(input.title === undefined ? {} : { title: input.title }),
-              ...(input.body === undefined ? {} : { description: input.body }),
-            }),
-          })
-          .pipe(Effect.asVoid),
-      );
-    }),
-
-    comment: Effect.fn("BitbucketPullRequestApi.comment")(function (input) {
-      return withRepository(input.repository, (path) =>
-        bitbucket
-          .request({
-            method: "POST",
-            url: `${path}/pullrequests/${input.number}/comments`,
-            body: JSON.stringify({ content: { raw: input.body } }),
-          })
-          .pipe(Effect.asVoid),
-      );
-    }),
-
-    updateComment: Effect.fn("BitbucketPullRequestApi.updateComment")(function (input) {
-      return withRepository(input.repository, (path) =>
-        bitbucket
-          .request({
-            method: "PUT",
-            url: `${path}/pullrequests/${input.number}/comments/${encodeURIComponent(
-              input.commentId,
-            )}`,
-            body: JSON.stringify({ content: { raw: input.body } }),
-          })
-          .pipe(Effect.asVoid),
-      );
-    }),
-
-    submitReview: Effect.fn("BitbucketPullRequestApi.submitReview")(function (input) {
-      return withRepository(input.repository, (path) =>
-        Effect.gen(function* () {
-          const pullRequest = `${path}/pullrequests/${input.number}`;
-          // A partially failed review must not leave an approval.
-          yield* Effect.forEach(
-            input.comments,
-            (comment) =>
-              bitbucket.request({
-                method: "POST",
-                url: `${pullRequest}/comments`,
-                body: JSON.stringify({
-                  content: { raw: comment.body },
-                  inline: {
-                    path: comment.path,
-                    ...bitbucketReviewPosition(comment.position),
-                  },
-                }),
-              }),
-            { discard: true },
-          );
-          if (input.body.trim().length > 0) {
-            yield* bitbucket.request({
-              method: "POST",
-              url: `${pullRequest}/comments`,
-              // @effect-diagnostics-next-line globalJsonInEffect:off
-              body: JSON.stringify({ content: { raw: input.body } }),
-            });
-          }
-          if (input.verdict === "approve") {
-            yield* bitbucket.request({ method: "POST", url: `${pullRequest}/approve` });
-          }
-          if (input.verdict === "request-changes") {
-            yield* bitbucket.request({ method: "POST", url: `${pullRequest}/request-changes` });
-          }
         }),
-      );
     }),
-
-    replyToComment: Effect.fn("BitbucketPullRequestApi.replyToComment")(function (input) {
-      return withRepository(input.repository, (path) =>
-        bitbucket
-          .request({
-            method: "POST",
-            url: `${path}/pullrequests/${input.number}/comments`,
-            body: JSON.stringify({
-              content: { raw: input.body },
-              parent: { id: Number(input.commentId) },
-            }),
-          })
-          .pipe(Effect.asVoid),
-      );
-    }),
-
-    setCommentResolution: Effect.fn("BitbucketPullRequestApi.setCommentResolution")(
-      function (input) {
-        return withRepository(input.repository, (path) =>
-          bitbucket
-            .request({
-              method: input.resolved ? "POST" : "DELETE",
-              url: `${path}/pullrequests/${input.number}/comments/${encodeURIComponent(
-                input.commentId,
-              )}/resolve`,
-            })
-            .pipe(Effect.asVoid),
-        );
-      },
-    ),
   });
 });
 

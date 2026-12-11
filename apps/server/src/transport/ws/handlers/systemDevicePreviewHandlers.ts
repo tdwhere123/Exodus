@@ -3,12 +3,15 @@ import {
   EnvironmentAuthorizationError,
 } from "@exodus/contracts/access";
 import { ProviderSetupError } from "@exodus/contracts/execution";
-import { BackupError, type ServerSettings as ServerSettingsValue } from "@exodus/contracts/host";
+import {
+  BackupError,
+  ServerProviderUpdateError,
+  type ServerSettings as ServerSettingsValue,
+} from "@exodus/contracts/host";
 import { RpcClientId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
-import * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
@@ -48,7 +51,6 @@ import * as ProjectService from "../../../workspace/project/store/ProjectService
 import * as ProviderAuthService from "../../../execution/provider/credentials/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../../../execution/provider/registry/ProviderRegistry.ts";
-import * as ProviderMaintenanceRunner from "../../../execution/provider/installation/providerMaintenanceRunner.ts";
 import * as HostResources from "../../../host/perception/telemetry/HostResources.ts";
 import * as ResourceTelemetry from "../../../host/perception/telemetry/ResourceTelemetry.ts";
 import * as SecretCheck from "../../../access/secrets/SecretCheck.ts";
@@ -72,7 +74,6 @@ import {
   subscribeServerConfigStream,
   subscribeServerLifecycleStream,
 } from "../streams/serverSubscriptions.ts";
-import { streamRelayClientInstall } from "../streams/subscriptionBridges.ts";
 import {
   makeWorkspacePreviewHandlers,
   workspaceConversionHandlers,
@@ -123,7 +124,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
     const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
     const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-    const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const npmRelease = yield* NpmRelease.NpmRelease;
@@ -164,7 +164,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
     const hostResources = yield* HostResources.HostResources;
     const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
     const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
-    const relayClient = yield* RelayClient.RelayClient;
     const loadServerConfig = makeServerConfigLoader({
       config,
       keybindings,
@@ -199,7 +198,13 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
           secretResolver,
           serverSettings,
         }),
-      [WS_METHODS.serverUpdateProvider]: (input) => providerMaintenanceRunner.updateProvider(input),
+      [WS_METHODS.serverUpdateProvider]: ({ provider }) =>
+        Effect.fail(
+          new ServerProviderUpdateError({
+            provider,
+            reason: "In-app provider updates are disabled; Exodus uses the pinned runtime.",
+          }),
+        ),
       [WS_METHODS.providerConsumeResetCredit]:
         /* Request instrumentation already owns the span; keep this helper in that context. */
         Effect.fnUntraced(function* (input) {
@@ -309,8 +314,6 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
             ),
           ),
         ),
-      [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
-      [WS_METHODS.cloudInstallRelayClient]: (_input) => streamRelayClientInstall(relayClient),
       ...workspacePreviewHandlers,
       [WS_METHODS.subscribeServerConfig]: (input) =>
         subscribeServerConfigStream(input, {

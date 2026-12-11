@@ -19,7 +19,7 @@ import { Atom } from "effect/reactivity";
 import { T } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
-import { environmentThreadDetails } from "~/state/threads";
+import { environmentThreadDetails } from "~/environments/threads";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { TimelineMessageAttachments } from "../../timeline/TimelineMessageAttachments";

@@ -53,6 +53,7 @@ import { WorkService, layer as workLayer } from "../../../src/work/item/workServ
 import { ThreadIssueService } from "../../../src/execution/engine/threads/ThreadIssueService.ts";
 import { ThreadLaunchService } from "../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { WorkflowThreadPort } from "../../../src/execution/engine/threads/WorkflowThreadPort.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
@@ -86,7 +87,7 @@ it.effect(
         }),
         Layer.mock(MainService)({ send: () => unexpected("main.send") }),
         Layer.mock(WorkService)({ startWorker: () => unexpected("WorkService.startWorker") }),
-        Layer.mock(ThreadManagementService)({ sendToThread: () => unexpected("native.send") }),
+        Layer.mock(WorkflowThreadPort)({}),
         Layer.mock(ThreadLaunchService)({ launch: () => unexpected("native.launch") }),
         Layer.mock(ThreadIssueService)({}),
         Layer.mock(ProviderRegistry)({}),
@@ -355,7 +356,7 @@ it.effect.each([
       }),
       Layer.mock(ProjectService)({}),
       Layer.mock(WorkService)({}),
-      Layer.mock(ThreadManagementService)({}),
+      Layer.mock(WorkflowThreadPort)({}),
       Layer.mock(PeerLinks)({}),
       Layer.mock(PeerMcpClient)({}),
       Layer.succeed(WorkflowForge, unavailable),
@@ -417,9 +418,7 @@ it.effect(
         }),
         Layer.mock(MainService)({ send: () => unexpected("main.send") }),
         Layer.mock(WorkService)({ startWorker: () => unexpected("WorkService.startWorker") }),
-        Layer.mock(ThreadManagementService)({
-          sendToThread: () => unexpected("native.send"),
-        }),
+        Layer.mock(WorkflowThreadPort)({}),
         Layer.mock(ThreadLaunchService)({ launch: () => unexpected("native.launch") }),
         Layer.mock(ThreadIssueService)({}),
         Layer.mock(ProviderRegistry)({}),
@@ -705,7 +704,7 @@ it.live.each(["before_check", "before_work_tx"] as const)(
               projects,
               Layer.mock(MainService)({}),
               workServiceLayer,
-              Layer.mock(ThreadManagementService)({}),
+              Layer.mock(WorkflowThreadPort)({}),
               Layer.mock(ThreadLaunchService)({}),
               Layer.mock(ThreadIssueService)({}),
               Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([piProvider]) }),

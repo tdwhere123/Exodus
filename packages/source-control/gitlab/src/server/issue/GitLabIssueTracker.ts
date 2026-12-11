@@ -5,11 +5,10 @@
  */
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import {
   IssueTrackerKind,
   type IssueCapabilities,
-  type IssueEvent,
   type IssueViewerPermissions,
 } from "@exodus/contracts/workspace";
 import {
@@ -19,6 +18,7 @@ import {
 } from "@exodus/source-control-core/server/IssueTracker";
 
 import * as GitLabCli from "../cli/GitLabCli.ts";
+import { createGlabTransport } from "../cli/gitLabTransport.ts";
 import {
   decodeCreatedIssueJson,
   decodeUserIdsJson,
@@ -39,12 +39,12 @@ import {
 } from "./gitLabIssueJson.ts";
 import {
   awardReactions,
-  decodeAwardEmojiJson,
   decodeAwardListJson,
   decodeOwnAwardIdJson,
   decodeViewerJson,
   gitLabAwardName,
 } from "../pull-request/gitLabMergeRequestJson.ts";
+import { decodeAwardEmojiJson } from "../pull-request/gitLabMergeRequestGraphQl.ts";
 
 const KIND = IssueTrackerKind.make("gitlab");
 /** How many pages of system notes the timeline reads before giving up on the rest. */
@@ -80,8 +80,6 @@ const VIEWER_PERMISSIONS: IssueViewerPermissions = {
 /** How many of a scope's templates are read in full; each one is a request of its own. */
 const TEMPLATE_LIMIT = 20;
 
-const encodeBody = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-
 /** The REST API addresses a project by its URL-encoded full path. */
 function projectPath(scope: string): string {
   return encodeURIComponent(scope.trim());
@@ -112,26 +110,6 @@ function parseCommentsCursor(
 function commentsCursor(notesNext: string | null, awardsNext: string | null): string | null {
   if (notesNext === null) return null;
   return awardsNext === null ? notesNext : `${notesNext}:${awardsNext}`;
-}
-
-/**
- * `glab api --include` output split into the body and GitLab's next page. GitLab can return a
- * short page when it hides notes the viewer may not see, so only `X-Next-Page` says whether more
- * exists; without headers a full page is taken as the sign.
- */
-function splitPagedResponse(raw: string): {
-  readonly body: string;
-  readonly nextPage: number | null | undefined;
-} {
-  if (!raw.startsWith("HTTP/")) return { body: raw, nextPage: undefined };
-  const end = /\r?\n\r?\n/.exec(raw);
-  const headers = end === null ? raw : raw.slice(0, end.index);
-  const body = end === null ? "" : raw.slice(end.index + end[0].length);
-  const next = /^x-next-page:[ \t]*([1-9]\d{0,6})?[ \t]*\r?$/im.exec(headers);
-  return {
-    body,
-    nextPage: next === null ? undefined : next[1] === undefined ? null : Number(next[1]),
-  };
 }
 
 function query(params: ReadonlyArray<readonly [string, string]>): string {
@@ -202,64 +180,38 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
     const refused = (operation: string, detail: string) =>
       new IssueTrackerError({ tracker: KIND, operation, reason: "failed", detail });
 
-    const api = (input: {
-      readonly cwd: string;
-      readonly host: string;
-      readonly operation: string;
-      readonly path: string;
-      readonly method?: string;
-      readonly body?: unknown;
-      readonly includeHeaders?: boolean;
-    }) =>
-      gitlab
-        .execute({
-          cwd: input.cwd,
-          host: input.host,
-          args: [
-            "api",
-            input.path,
-            ...(input.includeHeaders === true ? ["--include"] : []),
-            ...(input.method === undefined ? [] : ["--method", input.method]),
-            // A JSON body from stdin: argv is visible in process listings, and `glab api --input`
-            // sends no Content-Type of its own, which GitLab answers with HTTP 415.
-            ...(input.body === undefined
-              ? []
-              : ["--input", "-", "--header", "Content-Type: application/json"]),
-          ],
-          ...(input.body === undefined ? {} : { stdin: encodeBody(input.body) }),
-        })
-        .pipe(
-          Effect.map((result) => result.stdout.trim()),
-          Effect.mapError(fail(input.operation)),
-        );
+    const transport = createGlabTransport<IssueTrackerError>({
+      execute: gitlab.execute,
+      mapCliError: (operation, error) => fail(operation)(error),
+      mapDecodeError: (operation, cause) => unreadable(operation, cause),
+    });
 
     const read = <A>(input: {
       readonly cwd: string;
       readonly host: string;
       readonly operation: string;
       readonly path: string;
-      readonly method?: string;
+      readonly method?: "GET" | "POST" | "PUT" | "DELETE";
       readonly body?: unknown;
       readonly includeHeaders?: boolean;
-      readonly decode: (raw: string) => Result.Result<A, unknown>;
+      readonly decode: (
+        raw: string,
+        headers: forgeHttp.ForgeResponseHeaders,
+      ) => Result.Result<A, unknown>;
     }): Effect.Effect<A, IssueTrackerError> =>
-      api(input).pipe(
-        Effect.flatMap((raw) => {
-          const decoded = input.decode(raw);
-          return Result.isSuccess(decoded)
-            ? Effect.succeed(decoded.success)
-            : Effect.fail(unreadable(input.operation, decoded.failure));
-        }),
-      );
+      transport.readDecoded({
+        ...input,
+        allowTruncated: true,
+      });
 
     const write = (input: {
       readonly cwd: string;
       readonly host: string;
       readonly operation: string;
       readonly path: string;
-      readonly method: string;
+      readonly method: "POST" | "PUT" | "DELETE";
       readonly body?: unknown;
-    }) => api(input).pipe(Effect.asVoid);
+    }) => transport.write(input);
 
     /** The signed-in account; an answer naming nobody is a failure, since every comparison needs a login. */
     const viewer = (input: {
@@ -344,8 +296,8 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
           ...(input.onlyActivity === true ? [["activity_filter", "only_activity"] as const] : []),
         ])}`,
         includeHeaders: true,
-        decode: (raw) => {
-          const { body, nextPage } = splitPagedResponse(raw);
+        decode: (body, headers) => {
+          const nextPage = forgeHttp.parseNextPageHeader(headers);
           return Result.map(decodeIssueNotesJson(body), (notes) => {
             const next =
               nextPage === undefined
@@ -364,20 +316,21 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
       readonly host: string;
       readonly path: string;
     }) {
-      const events: Array<IssueEvent> = [];
-      let page = 1;
-      for (let count = 0; count < MAX_ACTIVITY_PAGES; count++) {
-        const notes = yield* notesPage({
-          ...input,
-          page,
-          operation: "getIssue",
-          onlyActivity: true,
-        });
-        events.push(...notes.events);
-        if (notes.nextCursor === null) break;
-        page = Number(notes.nextCursor);
-      }
-      return events;
+      const paged = yield* forgeHttp.paginatePageNumber({
+        maxPages: MAX_ACTIVITY_PAGES,
+        fetchPage: (page) =>
+          notesPage({
+            ...input,
+            page,
+            operation: "getIssue",
+            onlyActivity: true,
+          }),
+        extract: (notes) => ({
+          items: notes.events,
+          nextPage: notes.nextCursor === null ? null : Number(notes.nextCursor),
+        }),
+      });
+      return paged.items;
     });
 
     const awards = (input: {
@@ -388,28 +341,26 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
       readonly operation: string;
       readonly cursor?: string | undefined;
     }) =>
-      read({
-        cwd: input.cwd,
-        host: input.host,
-        operation: input.operation,
-        path: "graphql",
-        method: "POST",
-        body: {
+      transport
+        .graphql({
+          cwd: input.cwd,
+          host: input.host,
+          operation: input.operation,
           query: ISSUE_AWARD_EMOJI_GRAPHQL_QUERY,
           variables: {
             fullPath: input.scope.trim(),
             iid: String(input.number),
             cursor: input.cursor ?? null,
           },
-        },
-        decode: decodeAwardEmojiJson,
-      }).pipe(
-        // GitLab before 16.1 has no `Note.awardEmoji`; comments then load without reactions.
-        Effect.catchIf(
-          (error) => error.reason === "failed",
-          () => Effect.succeed(null),
-        ),
-      );
+          decode: decodeAwardEmojiJson,
+        })
+        .pipe(
+          // GitLab before 16.1 has no `Note.awardEmoji`; comments then load without reactions.
+          Effect.catchIf(
+            (error) => error.reason === "failed",
+            () => Effect.succeed(null),
+          ),
+        );
 
     const linked = (input: {
       readonly cwd: string;
@@ -742,25 +693,31 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
           host: input.host,
           operation: "setReaction",
         });
-        for (let page = 1; ; page++) {
-          const own = yield* read({
-            cwd: input.cwd,
-            host: input.host,
-            operation: "setReaction",
-            path: paged(subject, page),
-            decode: (raw) => decodeOwnAwardIdJson(raw, { content: input.content, viewer: login }),
-          });
-          if (own.id !== null) {
-            return yield* write({
+        const found = yield* forgeHttp.paginatePageNumber({
+          maxPages: 100,
+          fetchPage: (page) =>
+            read({
               cwd: input.cwd,
               host: input.host,
               operation: "setReaction",
-              path: `${subject}/${own.id}`,
-              method: "DELETE",
-            });
-          }
-          // An empty raw page establishes exhaustion even when the host caps page size.
-          if (own.empty) return;
+              path: paged(subject, page),
+              decode: (raw) => decodeOwnAwardIdJson(raw, { content: input.content, viewer: login }),
+            }),
+          extract: (own, page) => ({
+            items: own.id === null ? [] : [own.id],
+            // An empty raw page establishes exhaustion even when the host caps page size.
+            nextPage: own.id !== null || own.empty ? null : page + 1,
+          }),
+        });
+        const ownId = found.items[0];
+        if (ownId !== undefined) {
+          yield* write({
+            cwd: input.cwd,
+            host: input.host,
+            operation: "setReaction",
+            path: `${subject}/${ownId}`,
+            method: "DELETE",
+          });
         }
       }),
 

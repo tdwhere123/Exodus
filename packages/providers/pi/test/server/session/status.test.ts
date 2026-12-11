@@ -378,7 +378,11 @@ describe("PiProvider", () => {
           launchArgs: row.launchArgs ?? "",
         },
         { PI_CODING_AGENT_DIR: row.agentDir },
-      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      ).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Architecture, "x64"),
+      );
       assert.equal(snapshot.status, "ready");
       assert.equal(snapshot.auth.status, "authenticated");
       if (row.message === undefined) assert.isUndefined(snapshot.message);
@@ -534,6 +538,52 @@ describe("PiProvider", () => {
       assert.include(snapshot.message ?? "", "Native Windows supports protected chat");
       assert.include(snapshot.message ?? "", "Select a WSL2 environment explicitly");
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each(["arm64", "x64"] as const)(
+    "describes unavailable capabilities in the native macOS %s conversation tier",
+    (architecture) =>
+      Effect.gen(function* () {
+        const spawner = yield* piDiscoverySpawner({
+          models: [{ provider: "demo", id: "demo-model" }],
+        });
+        const snapshot = yield* checkPiProviderStatus(settings).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(HostProcess.Architecture, architecture),
+        );
+        assert.include(snapshot.message ?? "", "Native macOS supports protected chat");
+        assert.include(snapshot.message ?? "", "Pi Skills and custom extensions are unavailable");
+        assert.notInclude(snapshot.message ?? "", "WSL2");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each(["arm64", "x64"] as const)(
+    "keeps model diagnostics alongside macOS %s capability guidance",
+    (architecture) =>
+      Effect.gen(function* () {
+        const spawner = yield* piDiscoverySpawner(
+          { models: [{ provider: "anthropic", id: "claude-sonnet-4" }] },
+          undefined,
+          Effect.void,
+          {
+            version: "1.4.0",
+            state: { model: { provider: "openai", id: "gpt-5" } },
+            authCheck: '{"status":"not_ready","provider":"openai","reason":"provider_not_found"}',
+          },
+        );
+        const snapshot = yield* checkPiProviderStatus(settings).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(HostProcess.Architecture, architecture),
+        );
+        assert.equal(snapshot.status, "ready");
+        assert.include(
+          snapshot.message ?? "",
+          "Pi default (openai/gpt-5) uses openai, which has no available models in Pi.",
+        );
+        assert.include(snapshot.message ?? "", "Native macOS supports protected chat");
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("preserves normal discovery when the extension-free model listing times out", () =>

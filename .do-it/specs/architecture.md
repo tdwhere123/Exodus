@@ -34,7 +34,7 @@ Layer 3 · 自研 Agent Runtime Protocol（极窄运行时协议层，目标 ~35
   ├── 标准归一化事件：AgentRuntimeEvent（~9 种事件，零旧编排 V2 概念）
   └── 宿主反腐口：RuntimeHostPorts（ExecutionPermitPort · ResourceTrackerPort · ModelAuthPort · McpEndpointPort）
         ▲  实现（隔离进程 + OS/ESM 安全护栏）
-Layer 2 · Runtime Drivers（当前唯一启用 Pi 1.8.0 Driver；未来 DSH / 其他 Runtime 仅实现此层）
+Layer 2 · Runtime Drivers（当前唯一启用 Pi 1.9.0 Driver；未来 DSH / 其他 Runtime 仅实现此层）
   └── PiDriver：薄 RPC 会话 + 复用 Pi 原生 JSONL 树/压缩/工具循环/多模型目录/认证 + 子进程安全/MCP 预加载扩展
         │
         v
@@ -197,10 +197,10 @@ Room 共享正文是唯一正式记录，成员收到的是带引用的执行输
 - 物理资源投影暴露 `operationId`、阶段、等待原因、请求/可用/已预约字节、队列位置、epoch/revision、实证控制级别与受权执行引用。跨段 Main 每行保留 `conversationId / bindingId / threadId / runId / messageId`。
 - `EventSink` 共享扇出保持 `PubSub.unbounded`，`publishAll` 与 SQLite 提交路径不得因慢消费者阻塞，也不得把事务内原子写入拆成提交后异步监听。每条订阅的 live 尾有界（`LIVE_STREAM_MAX_ITEMS` / 序列化字节上限）。RPC `stream({ bounded: true })`（`streamStoredEventsFrom` 默认，含 WS `threadStreams`）溢出时失败，由客户端按最后序号重连；内部 `stream` / `streamDomainEvents` / reactions 与 `ProviderContinuationService` 的 `run.updated` 监视（`bounded: false`）溢出后按已投递持久序号分页追平并无缝接上 live 尾，禁止静默丢事件、乱序或对已投递序号重复投递。退订必须释放该订阅的 PubSub 与 buffer。
 
-## 7. 自研 Agent Runtime Protocol 与 Pi 1.8.0 Driver
+## 7. 自研 Agent Runtime Protocol 与 Pi 1.9.0 Driver
 
 - **职责清晰切分（不重复造 Pi，也不保留 T3 编排双轨）**：
-  - **由 Pi 1.8.0（`@earendil-works/pi-coding-agent`）原生承担**：JSONL 会话树与分支/分叉/回溯（`SessionManager`）、自动与手动压缩（`AgentSession.compact`）、内置编码工具循环与 `tool_call`/`tool_result` 钩子、原生 MCP 客户端（`registerMcpServer`）、`prompt`/`steer`/`followUp`/`abort`/`autoRetry`、多 LLM 供应商模型目录与认证（`ModelRuntime`/`ModelRegistry`/`AuthStorage`）、Agent Skills 加载与原始用量统计（合成报错/中止零填充由 Exodus 强制映射为 `unknown`）。
+  - **由 Pi 1.9.0（`@earendil-works/pi-coding-agent`）原生承担**：JSONL 会话树与分支/分叉/回溯（`SessionManager`）、自动与手动压缩（`AgentSession.compact`）、内置编码工具循环与 `tool_call`/`tool_result` 钩子、原生 MCP 客户端（`registerMcpServer`）、`prompt`/`steer`/`followUp`/`abort`/`autoRetry`、多 LLM 供应商模型目录与认证（`ModelRuntime`/`ModelRegistry`/`AuthStorage`）、Agent Skills 加载与原始用量统计（合成报错/中止零填充由 Exodus 强制映射为 `unknown`）。
   - **由 Exodus 核心牢牢拥有**：Bot 身份与人格、Main/Room/Fork/Worker 领域真相、SQLite + `EffectOutbox` 事务回执与恢复、项目/主机/来源三权分立授权、冻结工具上限、发送屏障与执行许可、受管子进程资源归属、审批/提问屏障、真实成本归因与 Alaya `SourceRef`。
   - **由自研极窄 `AgentRuntimeProtocol`（~350–450 行）承接**：替代紧耦合 `OrchestrationV2*` 的 853 行 `ProviderAdapterV2`、8.1k `providers/core` 与 5.5k `execution/provider`：
     - **10 项会话/执行原语**：`openSession`、`startTurn`、`steer`、`abort`、`respondToInteraction`、`compact`、`forkSession`、`readTranscript`、`setModel`/`observeAdoption`、`listCatalog`/`auth`/`completeText`；

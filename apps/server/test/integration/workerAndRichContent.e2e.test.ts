@@ -660,52 +660,81 @@ it.effect(
         conversationId: mainConversation.conversationId,
         projectId: null,
         title: "Private Excerpt Gate",
-        components: [
-          {
-            kind: "excerpt",
-            componentId: RichComponentId.make("comp-priv-excerpt"),
-            sourceRef: { sourceId: privSrcId, revision: Revision.make(1) },
-            author: { kind: "user" },
-            snippet: "Private rich excerpt",
-          },
+        state: {},
+        savedName: null,
+        pinned: false,
+        reusable: false,
+        savedAt: null,
+        nodes: [
+          [
+            "excerpt",
+            {
+              id: RichComponentId.make("comp-priv-excerpt"),
+              sourceRef: { sourceId: privSrcId, revision: Revision.make(1) },
+              author: { kind: "user" },
+              snippet: "Private rich excerpt",
+            },
+          ],
         ],
       });
       const unauthReplay = yield* rich.replayView({ viewId: privViewId });
       expect(unauthReplay.kind).toBe("ready");
       if (unauthReplay.kind === "ready") {
-        expect(unauthReplay.view.components[0]).toMatchObject({
-          kind: "invalidated",
-          reason: "unauthorized",
-        });
+        expect(unauthReplay.view.nodes[0]).toMatchObject([
+          "invalidated",
+          { reason: "unauthorized" },
+        ]);
       }
       const unauthList = yield* rich.listViews({ conversationId: mainConversation.conversationId });
       expect(unauthList.views).toHaveLength(1);
-      expect(unauthList.views[0]?.components[0]).toMatchObject({ kind: "invalidated" });
+      expect(unauthList.views[0]?.nodes[0]?.[0]).toBe("invalidated");
 
       const authPrivReplay = yield* rich.replayView({ viewId: privViewId, principal });
       expect(authPrivReplay.kind).toBe("ready");
       if (authPrivReplay.kind === "ready") {
-        expect(authPrivReplay.view.components[0]).toMatchObject({ kind: "excerpt" });
+        expect(authPrivReplay.view.nodes[0]?.[0]).toBe("excerpt");
       }
 
       const viewId = RichViewId.make("view:journey:checklist-1");
-      const componentId = RichComponentId.make("comp-options");
+      const choiceId = RichComponentId.make("comp-options");
+      const submitButtonId = RichComponentId.make("btn-submit");
+      const continueButtonId = RichComponentId.make("btn-continue");
       const createdView = yield* rich.createView({
         viewId,
         author: { kind: "system", originBindingId: mainSend.result.bindingId },
         conversationId: mainConversation.conversationId,
         projectId: mainSend.result.projectId,
         title: "Review Release Gate",
-        components: [
-          {
-            kind: "choice_checklist",
-            componentId,
-            selectionMode: "single",
-            options: [
-              { optionId: "approve", label: "Approve rollout" },
-              { optionId: "hold", label: "Hold for soak" },
-            ],
-          },
+        state: { choice: "approve" },
+        nodes: [
+          [
+            "choice",
+            {
+              id: choiceId,
+              bind: "choice",
+              mode: "single",
+              options: [
+                { optionId: "approve", label: "Approve rollout" },
+                { optionId: "hold", label: "Hold for soak" },
+              ],
+            },
+          ],
+          [
+            "button",
+            {
+              id: submitButtonId,
+              label: "Save choice",
+              action: ["@Submit", { include: ["choice"], actionKind: "submit" }],
+            },
+          ],
+          [
+            "button",
+            {
+              id: continueButtonId,
+              label: "Continue",
+              action: ["@Submit", { include: ["choice"], actionKind: "continue" }],
+            },
+          ],
         ],
       });
       expect(createdView.view.sourceVersion).toBe(1);
@@ -724,9 +753,9 @@ it.effect(
               actionId: RichActionId.make("act-1"),
               viewId,
               sourceVersion: EntityVersion.make(2),
-              componentId,
-              actionKind: "choice_submit",
-              payload: { selectedOptionIds: ["approve"] },
+              componentId: submitButtonId,
+              actionKind: "submit",
+              payload: { values: { choice: "approve" } },
             },
           },
         } satisfies CommandEnvelope),
@@ -743,9 +772,9 @@ it.effect(
             actionId: actId,
             viewId,
             sourceVersion: EntityVersion.make(1),
-            componentId,
-            actionKind: "choice_submit",
-            payload: { selectedOptionIds: ["approve"] },
+            componentId: submitButtonId,
+            actionKind: "submit",
+            payload: { values: { choice: "approve" } },
           },
         },
       } satisfies CommandEnvelope);
@@ -760,9 +789,9 @@ it.effect(
             actionId: actId,
             viewId,
             sourceVersion: EntityVersion.make(1),
-            componentId,
-            actionKind: "choice_submit",
-            payload: { selectedOptionIds: ["approve"] },
+            componentId: submitButtonId,
+            actionKind: "submit",
+            payload: { values: { choice: "approve" } },
           },
         },
       } satisfies CommandEnvelope);
@@ -779,9 +808,9 @@ it.effect(
               actionId: actId,
               viewId,
               sourceVersion: EntityVersion.make(1),
-              componentId,
-              actionKind: "choice_submit",
-              payload: { selectedOptionIds: ["hold"] },
+              componentId: submitButtonId,
+              actionKind: "submit",
+              payload: { values: { choice: "hold" } },
             },
           },
         } satisfies CommandEnvelope),
@@ -798,9 +827,9 @@ it.effect(
             actionId: continueId,
             viewId,
             sourceVersion: EntityVersion.make(1),
-            componentId,
-            actionKind: "continue_with_selection",
-            payload: { selectedOptionIds: ["hold"] },
+            componentId: continueButtonId,
+            actionKind: "continue",
+            payload: { values: { choice: "hold" } },
           },
         },
       } satisfies CommandEnvelope;
@@ -828,7 +857,7 @@ it.effect(
       expect(effect.threadId).toBe(mainSend.result.threadId);
       const request = effect.request;
       if (request.type !== "exodus.rich.continue") throw new Error("Missing continuation");
-      expect(request.text).toBe("Hold for soak");
+      expect(request.text).toContain("Hold for soak");
       const executeContinuation = yield* makeRichContinuationDispatch;
       yield* executeContinuation({ ...effect, request });
       yield* executeContinuation({ ...effect, request });
@@ -880,9 +909,9 @@ it.effect(
               actionId: RichActionId.make("act-after-invalidation"),
               viewId,
               sourceVersion: EntityVersion.make(1),
-              componentId,
-              actionKind: "choice_submit",
-              payload: { selectedOptionIds: ["hold"] },
+              componentId: submitButtonId,
+              actionKind: "submit",
+              payload: { values: { choice: "hold" } },
             },
           },
         } satisfies CommandEnvelope),

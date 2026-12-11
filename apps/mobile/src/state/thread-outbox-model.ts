@@ -6,7 +6,7 @@ import {
   fileAttachmentTooLargeMessage,
 } from "@exodus/client-runtime/content";
 import type { EnvironmentShellStatus } from "@exodus/client-runtime/execution";
-import type { ThreadFamilyRead } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import type { ThreadFamilyRead } from "../legacy-ade/threadShell";
 import {
   CommandId,
   EnvironmentId,

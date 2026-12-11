@@ -244,15 +244,26 @@ export const exodusTable3Ddl = [
       project_id TEXT CHECK (project_id IS NULL OR length(trim(project_id)) > 0),
       source_version INTEGER NOT NULL CHECK (source_version >= 1),
       title TEXT,
-      components_json TEXT NOT NULL CHECK (
-        json_valid(components_json)
-        AND json_type(components_json) = 'array'
-        AND length(components_json) <= 262144
+      state_json TEXT NOT NULL DEFAULT '{}' CHECK (
+        json_valid(state_json)
+        AND json_type(state_json) = 'object'
+        AND length(state_json) <= 32768
+      ),
+      nodes_json TEXT NOT NULL CHECK (
+        json_valid(nodes_json)
+        AND json_type(nodes_json) = 'array'
+        AND length(nodes_json) <= 262144
       ),
       referenced_sources_json TEXT NOT NULL DEFAULT '[]' CHECK (
         json_valid(referenced_sources_json)
         AND json_type(referenced_sources_json) = 'array'
       ),
+      saved_name TEXT CHECK (
+        saved_name IS NULL OR (length(trim(saved_name)) > 0 AND length(saved_name) <= 120)
+      ),
+      pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+      reusable INTEGER NOT NULL DEFAULT 0 CHECK (reusable IN (0, 1)),
+      saved_at TEXT CHECK ((saved_at IS NOT NULL) = (saved_name IS NOT NULL OR pinned = 1 OR reusable = 1)),
       status TEXT NOT NULL CHECK (status IN ('active', 'invalidated', 'deleted')),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,

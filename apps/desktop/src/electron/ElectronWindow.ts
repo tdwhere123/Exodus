@@ -18,8 +18,8 @@ import {
   activateWindowsForeground,
   isWindowsShellHostedForeground,
   loadWindowsForegroundApi,
+  startWindowsForegroundFocusThread,
 } from "./WindowsForeground.ts";
-import { startWindowsForegroundFocusThread } from "./WindowsForegroundFocusThread.ts";
 
 function windowsForegroundFocusTarget(window: Electron.BrowserWindow) {
   return {

@@ -25,7 +25,12 @@ import { constVoid } from "effect/Function";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import { BrowserControlInterrupted } from "../../session/SessionControl.ts";
+import {
+  PreviewHostOperationError,
+  executePreviewHostOperation,
+  type PreviewHostPort,
+} from "@exodus/preview-core/host";
+import { BrowserControlInterrupted } from "@exodus/preview-core/state";
 import * as ServerBrowserPage from "../ServerBrowserPage.ts";
 import {
   NAVIGATION_TIMEOUT_MS,
@@ -165,7 +170,7 @@ export const installAutomation = (rt: ServerBrowserRuntime) => {
           const desktop = sessions.some(
             (session) => session.tabId === request.tabId && session.runtime !== "server",
           );
-          throw new ServerBrowserPage.ServerBrowserOperationError({
+          throw new PreviewHostOperationError({
             tag: desktop ? "PreviewAutomationExecutionError" : "PreviewAutomationTabNotFoundError",
             message: desktop
               ? "This tab belongs to the desktop runtime. This environment's server browser cannot control desktop tabs. Omit tabId to open a server tab instead."
@@ -288,7 +293,7 @@ export const installAutomation = (rt: ServerBrowserRuntime) => {
           recordings.find((candidate) => candidate.tabId === targetTabId) ??
           (!request.tabIdExplicit && recordings.length === 1 ? recordings[0] : undefined);
         if (!tab) {
-          throw new ServerBrowserPage.ServerBrowserOperationError({
+          throw new PreviewHostOperationError({
             tag: "PreviewAutomationRecordingNotActiveError",
             message: "No recording is active for this thread.",
           });
@@ -441,7 +446,7 @@ export const installAutomation = (rt: ServerBrowserRuntime) => {
           to !== null &&
           (measured?.width !== to.width || measured?.height !== to.height);
         if (tab.desktopResizeUndrawn) {
-          throw new ServerBrowserPage.ServerBrowserOperationError({
+          throw new PreviewHostOperationError({
             tag: "PreviewAutomationExecutionError",
             message:
               "The desktop did not draw the page at the new size. Show or restore the T3 Code window and try again.",
@@ -531,25 +536,12 @@ export const installAutomation = (rt: ServerBrowserRuntime) => {
     }
   };
 
+  const hostPort: PreviewHostPort = { runOperation };
+
   const handleRequest = (connectionId: string, request: PreviewAutomationRequest) =>
-    Effect.tryPromise({
-      try: () =>
-        runOperation(request, performance.now() + request.timeoutMs).finally(() =>
-          markUsed(request),
-        ),
-      catch: ServerBrowserPage.toOperationError,
+    executePreviewHostOperation(hostPort, request, performance.now() + request.timeoutMs, () => {
+      markUsed(request);
     }).pipe(
-      Effect.match({
-        onSuccess: (result) => ({ ok: true as const, result }),
-        onFailure: (error) => ({
-          ok: false as const,
-          error: {
-            _tag: error.tag,
-            message: error.message,
-            ...(error.detail === undefined ? {} : { detail: error.detail }),
-          },
-        }),
-      }),
       Effect.flatMap((outcome) =>
         broker.respond({
           clientId: SERVER_HOST_CLIENT_ID,

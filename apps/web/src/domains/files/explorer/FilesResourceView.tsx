@@ -19,17 +19,17 @@ import { findViewLocation, resourcePanes } from "~/space/spaceLayout";
 import { replaceViewResource } from "~/space/layout/resourceTree";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { isProjectFilesRootPath, type ViewProps } from "~/space/viewRegistry";
-import { useThreadShellsForProjectRefs } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { useFilesystemReadAccess } from "~/state/filesystem";
-import { environmentProjects } from "~/state/projects";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useThreadShellsForProjectRefs } from "~/environments/entities";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { useFilesystemReadAccess } from "~/environments/workspace/filesystem";
+import { environmentProjects } from "~/environments/workspace/projects";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import {
   useDraftProposalSnapshot,
   useWriterLeaseSnapshot,
   workspaceCollaboration,
-} from "~/state/workspace/collaboration";
+} from "~/environments/workspace/collaboration";
 import { selectDraftForFile } from "~/domains/files/writer-status/DraftProposalReview";
 import { FilesExplorerWorkspace } from "./FilesExplorerWorkspace";
 import { FilesWorkspaceTools } from "./FilesWorkspaceTools";

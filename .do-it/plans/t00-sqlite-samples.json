@@ -1,0 +1,638 @@
+{
+  "id": "B7",
+  "scope": "one projectless Main.send through durable terminal (not a network latency measurement)",
+  "measurements": [
+    {
+      "mode": "control",
+      "outcome": {
+        "model": "local-contract/baseline",
+        "requests": 1,
+        "chunks": 3,
+        "projectless": true,
+        "terminal": "completed",
+        "finalReply": "B7 alpha B7 beta B7 omega."
+      },
+      "phases": {
+        "send": {
+          "begins": 16,
+          "commitStatements": 16,
+          "autocommitWriteStatements": 6,
+          "sqliteRowChanges": 106,
+          "rollbackStatements": 0,
+          "checkpointTriggerRows": null
+        },
+        "stream": {
+          "begins": 4,
+          "commitStatements": 4,
+          "autocommitWriteStatements": 0,
+          "sqliteRowChanges": 1,
+          "rollbackStatements": 0,
+          "checkpointTriggerRows": null
+        },
+        "settle": {
+          "begins": 13,
+          "commitStatements": 12,
+          "autocommitWriteStatements": 1,
+          "sqliteRowChanges": 76,
+          "rollbackStatements": 0,
+          "checkpointTriggerRows": null
+        }
+      },
+      "queryPlans": [
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_events",
+          "plan": [
+            "SCALAR SUBQUERY 1",
+            "SEARCH orchestration_events USING COVERING INDEX idx_orch_events_stream_version (aggregate_kind=? AND stream_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "COMPOUND QUERY",
+            "LEFT-MOST SUBQUERY",
+            "SEARCH orchestration_v2_projection_threads USING COVERING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)",
+            "UNION ALL",
+            "SEARCH orchestration_v2_effect_outbox USING INDEX orchestration_v2_effect_outbox_thread_status_idx (thread_id=? AND status=? AND effect_type=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_events",
+          "plan": [
+            "SCALAR SUBQUERY 1",
+            "SEARCH orchestration_events USING COVERING INDEX idx_orch_events_stream_version (aggregate_kind=? AND stream_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_events",
+          "plan": [
+            "SCALAR SUBQUERY 1",
+            "SEARCH orchestration_events USING COVERING INDEX idx_orch_events_stream_version (aggregate_kind=? AND stream_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_metadata",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_provider_threads",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "UPDATE",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "UPDATE",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SCAN touch VIRTUAL TABLE INDEX 1:",
+            "SEARCH thread USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_run_attempts",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_nodes",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_checkpoint_scopes",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_messages",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_turn_items",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_provider_sessions",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_provider_session_bindings",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH orchestration_v2_projection_runs USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_provider_turns",
+          "plan": [
+            "SEARCH orchestration_v2_projection_provider_turns USING INDEX sqlite_autoindex_orchestration_v2_projection_provider_turns_1 (provider_turn_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_provider_turns",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH snapshot USING INDEX sqlite_autoindex_exodus_execution_snapshots_2 (run_id=?)",
+            "SCALAR SUBQUERY 1",
+            "SEARCH orchestration_v2_projection_runs USING INDEX orchestration_v2_projection_runs_thread_ordinal_idx (thread_id=?)",
+            "SEARCH run USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?)",
+            "SEARCH thread USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH orchestration_v2_projection_runs USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_nodes",
+          "plan": [
+            "SEARCH orchestration_v2_projection_nodes USING INDEX sqlite_autoindex_orchestration_v2_projection_nodes_1 (node_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH orchestration_v2_projection_runs USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH orchestration_v2_projection_runs USING INDEX orchestration_v2_projection_runs_thread_ordinal_idx (thread_id=?)",
+            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_run_attempts",
+          "plan": [
+            "SEARCH orchestration_v2_projection_run_attempts USING INDEX orchestration_v2_projection_run_attempts_thread_idx (thread_id=?)",
+            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_turn_items",
+          "plan": [
+            "SEARCH item USING INDEX orchestration_v2_projection_turn_items_thread_ordinal_idx (thread_id=?)",
+            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:",
+            "SEARCH thread USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?) LEFT-JOIN",
+            "SEARCH msg USING INDEX sqlite_autoindex_orchestration_v2_projection_messages_1 (message_id=?) LEFT-JOIN",
+            "SEARCH run USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?) LEFT-JOIN"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_events",
+          "plan": [
+            "SEARCH thread VIRTUAL TABLE INDEX 1:",
+            "CORRELATED SCALAR SUBQUERY 1",
+            "SEARCH orchestration_events USING COVERING INDEX idx_orchestration_events_agent_stream_sequence (stream_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_events",
+          "plan": ["SCAN orchestration_events USING INDEX idx_orchestration_events_exodus_sequence"]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_checkpoints",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        }
+      ],
+      "note": "SQLite total_changes includes FTS physical shadow changes; triggerRows records logical row changes of the 11 baseline projection triggers; savepoint releases are not commits."
+    },
+    {
+      "mode": "observe-triggers",
+      "outcome": {
+        "model": "local-contract/baseline",
+        "requests": 1,
+        "chunks": 3,
+        "projectless": true,
+        "terminal": "completed",
+        "finalReply": "B7 alpha B7 beta B7 omega."
+      },
+      "phases": {
+        "send": {
+          "begins": 16,
+          "commitStatements": 16,
+          "autocommitWriteStatements": 6,
+          "sqliteRowChanges": 106,
+          "rollbackStatements": 0,
+          "checkpointTriggerRows": {
+            "orchestration_v2_message_search_insert": 1,
+            "orchestration_v2_thread_item_counts_count_insert": 1,
+            "orchestration_v2_thread_item_counts_run_insert": 0,
+            "orchestration_v2_turn_item_counts_insert": 1
+          }
+        },
+        "stream": {
+          "begins": 4,
+          "commitStatements": 4,
+          "autocommitWriteStatements": 0,
+          "sqliteRowChanges": 1,
+          "rollbackStatements": 0,
+          "checkpointTriggerRows": {}
+        },
+        "settle": {
+          "begins": 13,
+          "commitStatements": 12,
+          "autocommitWriteStatements": 1,
+          "sqliteRowChanges": 76,
+          "rollbackStatements": 0,
+          "checkpointTriggerRows": {
+            "orchestration_v2_message_search_insert": 1,
+            "orchestration_v2_thread_item_counts_count_update": 4,
+            "orchestration_v2_turn_item_counts_insert": 2
+          }
+        }
+      },
+      "queryPlans": [
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_events",
+          "plan": [
+            "SCALAR SUBQUERY 1",
+            "SEARCH orchestration_events USING COVERING INDEX idx_orch_events_stream_version (aggregate_kind=? AND stream_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "COMPOUND QUERY",
+            "LEFT-MOST SUBQUERY",
+            "SEARCH orchestration_v2_projection_threads USING COVERING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)",
+            "UNION ALL",
+            "SEARCH orchestration_v2_effect_outbox USING INDEX orchestration_v2_effect_outbox_thread_status_idx (thread_id=? AND status=? AND effect_type=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_events",
+          "plan": [
+            "SCALAR SUBQUERY 1",
+            "SEARCH orchestration_events USING COVERING INDEX idx_orch_events_stream_version (aggregate_kind=? AND stream_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_events",
+          "plan": [
+            "SCALAR SUBQUERY 1",
+            "SEARCH orchestration_events USING COVERING INDEX idx_orch_events_stream_version (aggregate_kind=? AND stream_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_metadata",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_provider_threads",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "UPDATE",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "UPDATE",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SCAN touch VIRTUAL TABLE INDEX 1:",
+            "SEARCH thread USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_run_attempts",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_nodes",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_checkpoint_scopes",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_messages",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_turn_items",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_provider_sessions",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_provider_session_bindings",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH orchestration_v2_projection_runs USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_provider_turns",
+          "plan": [
+            "SEARCH orchestration_v2_projection_provider_turns USING INDEX sqlite_autoindex_orchestration_v2_projection_provider_turns_1 (provider_turn_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_provider_turns",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH snapshot USING INDEX sqlite_autoindex_exodus_execution_snapshots_2 (run_id=?)",
+            "SCALAR SUBQUERY 1",
+            "SEARCH orchestration_v2_projection_runs USING INDEX orchestration_v2_projection_runs_thread_ordinal_idx (thread_id=?)",
+            "SEARCH run USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?)",
+            "SEARCH thread USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH orchestration_v2_projection_runs USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_nodes",
+          "plan": [
+            "SEARCH orchestration_v2_projection_nodes USING INDEX sqlite_autoindex_orchestration_v2_projection_nodes_1 (node_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH orchestration_v2_projection_runs USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_runs",
+          "plan": [
+            "SEARCH orchestration_v2_projection_runs USING INDEX orchestration_v2_projection_runs_thread_ordinal_idx (thread_id=?)",
+            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_run_attempts",
+          "plan": [
+            "SEARCH orchestration_v2_projection_run_attempts USING INDEX orchestration_v2_projection_run_attempts_thread_idx (thread_id=?)",
+            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_turn_items",
+          "plan": [
+            "SEARCH item USING INDEX orchestration_v2_projection_turn_items_thread_ordinal_idx (thread_id=?)",
+            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:",
+            "SEARCH thread USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?) LEFT-JOIN",
+            "SEARCH msg USING INDEX sqlite_autoindex_orchestration_v2_projection_messages_1 (message_id=?) LEFT-JOIN",
+            "SEARCH run USING INDEX sqlite_autoindex_orchestration_v2_projection_runs_1 (run_id=?) LEFT-JOIN"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_events",
+          "plan": [
+            "SEARCH thread VIRTUAL TABLE INDEX 1:",
+            "CORRELATED SCALAR SUBQUERY 1",
+            "SEARCH orchestration_events USING COVERING INDEX idx_orchestration_events_agent_stream_sequence (stream_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_events",
+          "plan": ["SCAN orchestration_events USING INDEX idx_orchestration_events_exodus_sequence"]
+        },
+        {
+          "kind": "plan",
+          "op": "INSERT",
+          "target": "orchestration_v2_projection_checkpoints",
+          "plan": []
+        },
+        {
+          "kind": "plan",
+          "op": "SELECT",
+          "target": "orchestration_v2_projection_threads",
+          "plan": [
+            "SEARCH orchestration_v2_projection_threads USING INDEX sqlite_autoindex_orchestration_v2_projection_threads_1 (thread_id=?)"
+          ]
+        }
+      ],
+      "note": "SQLite total_changes includes FTS physical shadow changes; triggerRows records logical row changes of the 11 baseline projection triggers; savepoint releases are not commits."
+    }
+  ],
+  "node": "v24.22.3",
+  "sqlite": "3.54.1",
+  "repeatEvidence": {
+    "matchingReportSha256": "19674b4ef50ecf113847fb511ee117f06c1c15fbf249158079ee8fa511d6741c",
+    "pairs": 2,
+    "instances": 4,
+    "captureBoundary": "durable terminal as seen by subscriber; excludes later idle settlement",
+    "note": "SHA-256 of original compact report before adding repeatEvidence and formatting"
+  }
+}

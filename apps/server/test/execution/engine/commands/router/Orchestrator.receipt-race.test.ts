@@ -32,7 +32,7 @@ import * as CommandReceiptStore from "../../../../../src/execution/engine/journa
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
@@ -48,7 +48,7 @@ const makeAdapter = (id: ProviderInstanceId) =>
       (capabilityGate ?? Effect.void).pipe(Effect.as(CodexProviderCapabilitiesV2)),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("No provider process needed for metadata controls"),
-  }) as ProviderAdapter.ProviderAdapterV2["Service"];
+  }) as ProviderRuntimeEntry;
 const adapter = makeAdapter(instanceId);
 const secondaryAdapter = makeAdapter(secondaryInstanceId);
 const layerDatabase = SqlitePersistence.layerMemory;

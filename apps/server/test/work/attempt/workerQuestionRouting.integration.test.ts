@@ -447,7 +447,9 @@ const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
     title: "Question project",
     commandId: CommandId.make("create-question-project"),
   });
-  yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
+  yield* runDaemonWithOptions({ concurrency: 8, livenessPollIntervalMs: 100 }).pipe(
+    Effect.forkScoped,
+  );
   const orchestration = yield* OrchestratorV2;
   const parent = yield* startBot(pi, "Origin");
   const parentState = orchestration.getThreadProjection(parent.threadId);
@@ -529,19 +531,23 @@ const withScenario = <E, R>(
             ]),
       ],
     });
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        parent.resolve();
-        worker.resolve();
-        laterBot.resolve();
-      }),
-    );
     yield* run(pi, {
       waitForModelRequest: (ordinal) =>
         Effect.promise(() => entered[ordinal].promise).pipe(Effect.timeout("15 seconds")),
       releaseParent: parent.resolve,
       releaseWorker: worker.resolve,
-    }).pipe(Effect.provide(layerQuestions.pipe(Layer.provideMerge(productionPiLayer(pi)))));
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          parent.resolve();
+          worker.resolve();
+          laterBot.resolve();
+        }),
+      ),
+      // Join the scenario daemon before releasing its SQLite connections and directory.
+      Effect.scoped,
+      Effect.provide(layerQuestions.pipe(Layer.provideMerge(productionPiLayer(pi)))),
+    );
   }).pipe(Effect.provide(piTestServices));
 
 it.live("queues a protected Worker question under a hold and records its origin Bot's answer", () =>

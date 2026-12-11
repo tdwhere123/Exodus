@@ -7,8 +7,8 @@ import { parsePatchFiles } from "@pierre/diffs";
 import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 
-import { pullRequestEnvironment as pr } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import type { PullRequestWorkbenchContext } from "./pullRequestWorkbenchModel";

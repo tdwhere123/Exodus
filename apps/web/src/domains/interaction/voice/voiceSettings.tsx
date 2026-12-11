@@ -12,7 +12,7 @@ import type {
   SpeechSettingsPatch,
   VoiceShortcutModePreference,
 } from "~/domains/settings/settingsTypes";
-import { useClientSettings } from "~/state/settings/clientSettings";
+import { useClientSettings } from "~/environments/settings/clientSettings";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";

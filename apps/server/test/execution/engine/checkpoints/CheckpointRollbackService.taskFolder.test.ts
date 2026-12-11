@@ -22,7 +22,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import * as CheckpointStore from "../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as GitWorkflow from "../../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
@@ -39,7 +38,8 @@ import {
 import * as WorkspaceFolders from "../../../../src/workspace/files/fs/WorkspaceFolders.ts";
 import * as CheckpointCaptureService from "../../../../src/execution/engine/checkpoints/CheckpointCaptureService.ts";
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
-import * as CheckpointService from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import * as CheckpointScopes from "../../../../src/execution/engine/checkpoints/CheckpointScopes.ts";
+import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -99,20 +99,20 @@ const layerFor = (state: State, options: Options) => {
   const layerProjects = Layer.mock(ProjectStore.ProjectStoreV2)({
     get: () => Effect.succeedNone,
   });
-  const layerCheckpointStore = CheckpointStore.layer.pipe(
-    Layer.provide(
-      VcsDriverRegistry.layer.pipe(Layer.provide(VcsProcess.layer.pipe(Layer.provide(layerNode)))),
-    ),
+  const layerVcsRegistry = VcsDriverRegistry.layer.pipe(
+    Layer.provide(VcsProcess.layer),
     Layer.provide(layerNode),
   );
-  const layerCheckpoints = CheckpointService.layer.pipe(
+  const layerWorkspaceFolders = WorkspaceFolders.layer.pipe(
+    Layer.provide(Layer.mergeAll(layerProjects, layerTaskFolders, layerNode)),
+  );
+  const layerCheckpoints = GitTurnCheckpointService.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        IdAllocator.layer,
         layerNode,
-        layerCheckpointStore,
-        WorkspaceFolders.layer.pipe(
-          Layer.provide(Layer.mergeAll(layerProjects, layerTaskFolders, layerNode)),
+        layerVcsRegistry,
+        GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry.pipe(
+          Layer.provide(layerVcsRegistry),
         ),
       ),
     ),
@@ -145,8 +145,10 @@ const layerFor = (state: State, options: Options) => {
     }),
   ).pipe(Layer.provide(layerGit));
   return Layer.mergeAll(
+    layerNode,
     layerGit,
     layerTaskFolders,
+    layerWorkspaceFolders,
     layerProjections,
     layerCheckpoints,
     IdAllocator.layer,
@@ -154,6 +156,7 @@ const layerFor = (state: State, options: Options) => {
       Layer.provide(
         Layer.mergeAll(
           layerCheckpoints,
+          layerWorkspaceFolders,
           layerEventSink,
           IdAllocator.layer,
           layerProjections,
@@ -165,6 +168,7 @@ const layerFor = (state: State, options: Options) => {
       Layer.provide(
         Layer.mergeAll(
           layerCheckpoints,
+          layerWorkspaceFolders,
           layerEventSink,
           layerWorkflow,
           IdAllocator.layer,
@@ -199,7 +203,8 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const taskFolders = yield* TaskFolders.TaskFolders;
-  const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+  const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+  const checkpoints = yield* GitTurnCheckpointService.GitTurnCheckpointService;
   const capture = yield* CheckpointCaptureService.CheckpointCaptureServiceV2;
   const rollbacks = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
@@ -251,7 +256,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     web: path.join(taskFolder.root, "web"),
   };
 
-  const rootScope = yield* checkpoints.prepareRootRunScope({
+  const rootScope = yield* CheckpointScopes.prepareRootRunScope(ids, {
     threadId,
     runId: RunId.make("run:rewind:1"),
     rootNodeId: NodeId.make("node:rewind:1"),
@@ -398,11 +403,20 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
         completedAt: now,
       },
     });
+    const repos = yield* CheckpointScopes.repositoryScopes({
+      workspaceFolders,
+      idAllocator: ids,
+      rootScope,
+      projectId,
+      worktreePath,
+    });
     yield* checkpoints
       .captureBaseline({
         scope: rootScope,
         ordinalWithinScope: ordinal - 1,
-        thread: { projectId, worktreePath },
+        repositories: repos.map((repo) => ({ id: repo.id, cwd: repo.cwd })),
+        projectId,
+        threadId,
       })
       .pipe(Effect.orDie);
     yield* edits;

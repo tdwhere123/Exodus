@@ -43,6 +43,7 @@ import { ConversationSearchBar } from "~/domains/conversation/history/Conversati
 import { conversationSearchOpenAnchor } from "~/domains/conversation/history/conversationSearchLogic";
 import { ConversationTimelineContent } from "~/domains/conversation/timeline/ConversationTimelineView";
 import { clearRetainedTimelineWindows } from "~/domains/conversation/timeline/useTimelineWindow";
+import { retainedScrollViewport } from "~/ui/dom/retainedScrollViewport";
 import {
   conversationId,
   createdAt,
@@ -64,11 +65,12 @@ vi.mock("~/domains/conversation/timeline/timelineQueries", async (importOriginal
   ...(await importOriginal<typeof import("~/domains/conversation/timeline/timelineQueries")>()),
   useTimelineQueries: vi.fn(),
 }));
-vi.mock("~/state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: vi.fn(),
 }));
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/exodus")>()),
   newExodusRequestId: vi.fn(),
   useExodusDispatchCommand: vi.fn(),
   useExodusDomainProjection: () => ({
@@ -77,8 +79,14 @@ vi.mock("~/state/exodus", () => ({
     error: null,
   }),
 }));
-vi.mock("~/state/entities", () => ({ useAssistantMessageText: () => null, useProjects: vi.fn() }));
-vi.mock("~/state/threads", () => ({ environmentThreadDetails: {}, useEnvironmentThread: vi.fn() }));
+vi.mock("~/environments/entities", () => ({
+  useAssistantMessageText: () => null,
+  useProjects: vi.fn(),
+}));
+vi.mock("~/environments/threads", () => ({
+  environmentThreadDetails: {},
+  useEnvironmentThread: vi.fn(),
+}));
 vi.mock("~/domains/conversation/markdown/blocks/ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <p>{text}</p>,
 }));
@@ -1264,6 +1272,7 @@ it.each([420, 920])(
     );
     const latest = screen.getByText("Room manual message 47", { exact: true });
     const list = screen.getByLabelText("Conversation timeline", { exact: true });
+    const initialListNode = list.element();
     const draft = screen.getByRole("textbox", { name: "Room draft" });
     const returnButton = screen.getByRole("button", { name: "Return to latest", exact: true });
     await expect.element(latest).toBeVisible();
@@ -1296,6 +1305,7 @@ it.each([420, 920])(
       .toBeGreaterThanOrEqual(8);
     await returnButton.click();
     await expect.element(latest).toBeVisible();
+    expect(list.element()).toBe(initialListNode);
     await expect
       .poll(() => {
         const viewport = list.element();
@@ -1307,3 +1317,59 @@ it.each([420, 920])(
     expect(view.dispatch).not.toHaveBeenCalled();
   },
 );
+
+it("a real click to the first Room row supersedes a clamped retained-viewport restore", async () => {
+  using view = fixture();
+  const roomId = RoomId.make("room-first-row-restore");
+  const botId = BotId.make("bot-first-row");
+  const messages: readonly RoomMessage[] = Array.from({ length: 48 }, (_, index) => {
+    const seq = index + 1;
+    return {
+      messageId: RoomMessage.fields.messageId.make(`room-restore-${seq}`),
+      roomId,
+      seq: PositiveInt.make(seq),
+      author: { kind: "bot", botId },
+      sourceId: SourceId.make(`room-restore-source:${seq}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed",
+      replyToMessageId: null,
+      mentions: [],
+      bodyText: `Room restore message ${seq}`,
+      nativeSource: null,
+      createdAt,
+      updatedAt: createdAt,
+    };
+  });
+  let viewport: HTMLElement | null = null;
+  const intents: Array<number | undefined> = [];
+
+  await using screen = await render(
+    view.timeline({
+      source: { kind: "room", roomId, messages, resolveBotName: () => "Lin" },
+      readState: null,
+      renderHeader: ({ openAnchor }) => (
+        <button
+          type="button"
+          onClick={() => {
+            const owner = retainedScrollViewport(viewport!)!;
+            owner.restoreAfterLayout(120, () => viewport?.isConnected === true);
+            viewport!.scrollTop = 0;
+            intents.push(owner.pendingTop());
+            openAnchor({ roomMessageKey: roomTimelineMessageKey(roomId, 1) });
+            intents.push(owner.pendingTop());
+          }}
+        >
+          Jump to first Room message
+        </button>
+      ),
+    }),
+  );
+
+  await expect.element(screen.getByText("Room restore message 48", { exact: true })).toBeVisible();
+  viewport = screen.container.querySelector('[data-slot="conversation-timeline-list"]');
+  expect(viewport).not.toBeNull();
+  expect(retainedScrollViewport(viewport!)).toBeDefined();
+  await screen.getByRole("button", { name: "Jump to first Room message" }).click();
+  expect(intents).toEqual([120, undefined]);
+  await expect.element(screen.getByText("Room restore message 1", { exact: true })).toBeVisible();
+});

@@ -320,7 +320,7 @@ export function projectDomainEventForWire(
 }
 
 // Keyed on the stored event PubSub hands every subscriber, so all of them share one projection
-// and LiveStreamBudget sizes it once. Consumers must not mutate the shared result.
+// and BoundedLiveDelivery sizes it once. Consumers must not mutate the shared result.
 const projectedStoredEvents = new WeakMap<OrchestrationV2StoredEvent, OrchestrationV2StoredEvent>();
 
 export function projectStoredEventForWire(

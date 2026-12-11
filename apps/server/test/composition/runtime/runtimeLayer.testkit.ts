@@ -15,13 +15,13 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { AgentRuntimeDriver } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 
 import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as SourceControlProviderRegistry from "../../../src/workspace/source-control/forge/SourceControlProviderRegistry.ts";
-import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
+import * as GitTurnCheckpointService from "../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as GitWorkflow from "../../../src/workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { ServerEnvironment } from "../../../src/platform/identity/ServerEnvironmentTag.ts";
@@ -44,8 +44,6 @@ import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore
 import { layerNoTaskFolders } from "../../testkit/execution/ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
 import * as PullRequestSharedObservation from "../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
-import * as ScratchThreadPromotion from "../../../src/legacy-ade/threads/ScratchThreadPromotion.ts";
 import * as DeviceHost from "../../../src/workspace/device/hosts/DeviceHost.ts";
 import * as DeviceService from "../../../src/workspace/device/service/DeviceService.ts";
 import * as PreviewManager from "../../../src/workspace/preview/session/Manager.ts";
@@ -85,9 +83,10 @@ const layerVcsDriverRegistryTest = VcsDriverRegistry.layer.pipe(
   Layer.provide(layerPlatformTest),
 );
 
-const layerCheckpointStoreTest = CheckpointStore.layer.pipe(
-  Layer.provide(layerVcsDriverRegistryTest),
-);
+const layerCheckpointStoreTest = Layer.mergeAll(
+  CheckpointStore.layer,
+  GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry,
+).pipe(Layer.provideMerge(layerVcsDriverRegistryTest));
 const layerGitWorkflowTest = Layer.merge(
   Layer.mock(GitWorkflow.GitWorkflowService)({
     pruneWorktrees: () => Effect.void,
@@ -100,13 +99,13 @@ const layerProjectServiceTest = Layer.mock(ProjectService.ProjectService)({
 });
 
 export const driver = ProviderDriverKind.make("pi");
-const orchestrationAdapter = {
-  instanceId: modelSelection.instanceId,
-  driver,
-  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
-  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+const makeTestRuntimeDriver = (instanceId: ProviderInstanceId): AgentRuntimeDriver => ({
+  driverKind: driver,
+  instanceId,
   openSession: () => Effect.die("sessions are not used by lifecycle tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+  listCatalog: () => Effect.die("catalog is not used by lifecycle tests"),
+  completeText: () => Effect.die("text generation is not used by lifecycle tests"),
+});
 const providerInstance = {
   instanceId: modelSelection.instanceId,
   driverKind: driver,
@@ -117,7 +116,7 @@ const providerInstance = {
   displayName: "Pi test",
   enabled: true,
   snapshot: { getSnapshot: Effect.succeed({}) } as unknown as ProviderInstance["snapshot"],
-  orchestrationAdapter,
+  runtimeDriver: makeTestRuntimeDriver(modelSelection.instanceId),
   textGeneration: {} as ProviderInstance["textGeneration"],
 } satisfies ProviderInstance;
 const alternateProviderInstance = {
@@ -128,10 +127,7 @@ const alternateProviderInstance = {
     continuationKey: "pi:test:alternate",
   },
   displayName: "Pi alternate test",
-  orchestrationAdapter: {
-    ...orchestrationAdapter,
-    instanceId: alternateInstanceId,
-  },
+  runtimeDriver: makeTestRuntimeDriver(alternateInstanceId),
 } satisfies ProviderInstance;
 
 const layerTestProviderInstanceRegistry = Layer.merge(
@@ -387,22 +383,6 @@ export const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerPlatformTest),
-);
-
-export const SCRATCH_ROOT = "/tmp/runtime-layer-promotion-scratch";
-export const SCRATCH_PROJECT_ID = ProjectId.make("runtime-layer-promotion-scratch");
-export const layerScratchPromotionTest = ScratchThreadPromotion.layer.pipe(
-  Layer.provide(
-    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-      scratchRoot: Effect.succeedSome(SCRATCH_ROOT),
-      isScratchProject: (projectId) => Effect.succeed(projectId === SCRATCH_PROJECT_ID),
-      namedProjectsRoot: "/projects",
-    }),
-  ),
-  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  Layer.provideMerge(layerProjectDeletionTest),
-  Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
-  Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 
 export const queueResumeDisabledInstanceProjectId = ProjectId.make(

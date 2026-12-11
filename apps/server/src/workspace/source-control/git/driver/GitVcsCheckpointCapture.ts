@@ -12,10 +12,12 @@ import {
 } from "@exodus/contracts/workspace";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { quoteGitPatchPath } from "@exodus/shared/gitPatchPath";
-import { splitNullSeparatedGitStdoutPaths } from "./GitVcsDriverCore.ts";
+import {
+  splitNullSeparatedGitStdoutPaths,
+  WORKSPACE_FILES_MAX_OUTPUT_BYTES,
+} from "./core/GitVcsExec.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
-import { WORKSPACE_FILES_MAX_OUTPUT_BYTES, type GitVcsWorkspace } from "./GitVcsWorkspace.ts";
 import { makeGitVcsCheckpointRestore } from "./GitVcsCheckpointRestore.ts";
 import * as CheckpointUntrackedBlobs from "../worktrees/checkpointUntrackedBlobs.ts";
 import {
@@ -35,7 +37,7 @@ import {
 } from "./GitVcsCheckpoint.ts";
 
 export const makeGitVcsCheckpoints = Effect.fn("makeGitVcsCheckpoints")(function* (
-  workspace: GitVcsWorkspace,
+  workspace: VcsDriver.GitVcsCheckpointsDeps,
 ) {
   const { execute, filterIgnoredPaths, fileSystem, path, vcsProcess } = workspace;
   const random = yield* SecureRandom.SecureRandom;

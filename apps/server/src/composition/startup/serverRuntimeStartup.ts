@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 
@@ -51,7 +52,7 @@ import * as ThreadManagement from "../../execution/engine/threads/ThreadManageme
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as ProjectStore from "../../workspace/project/store/ProjectStore.ts";
-import * as AgentAwarenessRelay from "../../host/connection/relay/AgentAwarenessRelay.ts";
+import * as RelayTransportPort from "../../host/connection/relay/RelayTransportPort.ts";
 import * as ServerLifecycleEvents from "../../platform/lifecycle/serverLifecycleEvents.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import { forkParked, forkParkedFiber } from "../../platform/lifecycle/serverActivation.ts";
@@ -208,6 +209,34 @@ export const autoPullProjects = Effect.fn("autoPullProjects")(function* (
       ),
     { concurrency: 4, discard: true },
   );
+});
+
+/** Deduplicated per-project auto-pull invoked lazily on first project activation instead of cold boot. */
+export const makeOnDemandProjectAutoPull = Effect.fn("makeOnDemandProjectAutoPull")(function* () {
+  const projects = yield* ProjectStore.ProjectStoreV2;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const git = yield* GitVcsDriver.GitVcsDriver;
+  const pulledRoots = new Set<string>();
+
+  return (cwd: string): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const found = yield* projects
+        .findActiveByWorkspaceRoot(cwd)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isNone(found)) return;
+      const row = found.value;
+      const settings = yield* serverSettings.getSettings;
+      if (!resolveProjectSettings(settings, row.projectId).settings.defaultAutoPull) return;
+      const workspaceRoot = row.workspaceRoot;
+      if (pulledRoots.has(workspaceRoot)) return;
+      pulledRoots.add(workspaceRoot);
+      yield* autoPullProjects(
+        [{ id: row.projectId, workspaceRoot, autoPull: row.autoPull }],
+        settings,
+      ).pipe(Effect.provideService(GitVcsDriver.GitVcsDriver, git));
+    }).pipe(
+      Effect.catch((cause) => Effect.logWarning("Failed on-demand automatic pull", { cwd, cause })),
+    );
 });
 
 const resolveWelcomeBase = Effect.gen(function* () {
@@ -409,7 +438,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* <E, R>(
   const keybindings = yield* Keybindings.Keybindings;
   const providerRuntimeRecovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-  const agentAwarenessRelay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
+  const relayTransport = yield* RelayTransportPort.RelayTransportPort;
   const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
@@ -503,7 +532,12 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* <E, R>(
       "orchestration-v2.effect-worker.start",
       startEffectWorkerWithRelay({
         runWorker: EffectWorker.runDaemon,
-        startRelay: agentAwarenessRelay.start(),
+        startRelay: relayTransport.startRelayAgent.pipe(
+          Effect.catchTags({
+            RelayTransportError: (error) =>
+              Effect.logWarning("Relay transport agent failed to start.", { error }),
+          }),
+        ),
         workerFiberRef: effectWorkerFiber,
       }),
     );
@@ -515,21 +549,6 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* <E, R>(
           ),
         )
       : {};
-    // Runs after activation: the status check fetches every enabled project's
-    // remote, and awaiting it here held command readiness for that long.
-    yield* runStartupPhase(
-      "projects.auto-pull",
-      Effect.gen(function* () {
-        const projects = yield* (yield* ProjectStore.ProjectStoreV2).listShells();
-        const settings = yield* serverSettings.getSettings;
-        yield* autoPullProjects(projects, settings);
-      }),
-    ).pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("Failed to load projects for automatic pull", { cause }),
-      ),
-      forkParked,
-    );
 
     yield* forkParked(
       Effect.gen(function* () {

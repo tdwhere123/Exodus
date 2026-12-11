@@ -16,7 +16,10 @@ import type { PreviewStreamHostSetup } from "@exodus/contracts/workspace";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { observeResize } from "~/ui/dom/observeResize";
-import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
+import {
+  refreshPreviewStreamAccess,
+  usePreviewStreamAccess,
+} from "~/environments/workspace/previewStream";
 import { ArrowClockwise, WarningCircle } from "~/ui/icons";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/ui/layout/empty";
 import { Spinner } from "~/ui/layout/spinner";

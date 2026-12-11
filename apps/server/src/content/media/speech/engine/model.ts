@@ -1,5 +1,4 @@
 import type { EnvironmentSpeechModel } from "@exodus/contracts/content";
-import catalog from "./catalog.json" with { type: "json" };
 
 export type SpeechModel = {
   readonly id: string;
@@ -19,15 +18,35 @@ export type SpeechModel = {
   readonly supportsTranslation: boolean;
 };
 
-// Scores remain required by the wire schema but are not displayed.
-export const SPEECH_MODELS: readonly SpeechModel[] = catalog.models.map((model) => ({
-  ...model,
-  accuracy: 0,
-  speed: 0,
-}));
+let cachedModelsPromise: Promise<readonly SpeechModel[]> | undefined;
+
+/** Loads and normalizes the bundled speech catalog on first use instead of at server boot. */
+export function loadSpeechModels(): Promise<readonly SpeechModel[]> {
+  if (cachedModelsPromise !== undefined) return cachedModelsPromise;
+  const loading = import("./catalog.json", { with: { type: "json" } }).then(
+    ({ default: catalog }) =>
+      catalog.models.map((model) => ({
+        ...model,
+        accuracy: 0,
+        speed: 0,
+      })),
+    (error) => {
+      if (cachedModelsPromise === loading) cachedModelsPromise = undefined;
+      throw error;
+    },
+  );
+  cachedModelsPromise = loading;
+  return loading;
+}
 
 export const DEFAULT_SPEECH_MODEL_ID = "handy-computer/parakeet-unified-en-0.6b-gguf";
-export const getSpeechModel = (modelId: string): SpeechModel | undefined =>
-  SPEECH_MODELS.find((model) => model.id === modelId);
+
+export const findSpeechModel = (
+  models: readonly SpeechModel[],
+  modelId: string,
+): SpeechModel | undefined => models.find((model) => model.id === modelId);
+
+export const getSpeechModel = async (modelId: string): Promise<SpeechModel | undefined> =>
+  findSpeechModel(await loadSpeechModels(), modelId);
 
 export { effectiveSpeechLanguage } from "@exodus/shared/speech";

@@ -10,22 +10,65 @@ import {
   serializeRenderedMarkdownFragment,
 } from "~/domains/conversation/markdown/syntax/markdown-clipboard";
 import { setMarkdownTaskChecked } from "@exodus/shared/markdownTaskEdits";
-import type { MarkdownExtensions } from "~/domains/conversation/markdown/syntax/wordsHast";
+import type { MarkdownExtensions } from "~/domains/conversation/markdown/syntax/markdownHast";
 
 import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
+import { splitMarkdownBlocks } from "~/domains/conversation/markdown/pipeline/markdownStreamBlocks";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ChatMarkdownImage } from "~/domains/conversation/markdown/blocks/ChatMarkdownMedia";
 
 const USER_MESSAGE: MarkdownExtensions = { userMessage: true };
 
-const parsedSources = vi.hoisted(() => [] as string[]);
-vi.mock(import("~/domains/conversation/markdown/syntax/wordsHast"), async (original) => {
+// Instrument only the local benchmark. Delegate all HAST and island decisions to production.
+const streamBench = vi.hoisted(() => ({
+  enabled: false,
+  closed: new Set<string>(),
+  sourceByTree: new WeakMap<object, string>(),
+  parses: 0,
+  closedParses: 0,
+  walks: 0,
+  closedWalks: 0,
+  closedNodes: 0,
+}));
+vi.mock(import("~/domains/conversation/markdown/pipeline/markdownIslands"), async (original) => {
   const actual = await original();
   return {
     ...actual,
-    wordsHast: (source, options) => {
+    renderHastWithIslands: (tree, options) => {
+      if (!streamBench.enabled) return actual.renderHastWithIslands(tree, options);
+      const source = streamBench.sourceByTree.get(tree);
+      const closed = source !== undefined && streamBench.closed.has(source);
+      let visited = false;
+      return actual.renderHastWithIslands(tree, {
+        ...options,
+        isIsland(node) {
+          if (!visited) {
+            streamBench.walks++;
+            if (closed) streamBench.closedWalks++;
+            visited = true;
+          }
+          if (closed) streamBench.closedNodes++;
+          return options.isIsland(node);
+        },
+      });
+    },
+  };
+});
+
+const parsedSources = vi.hoisted(() => [] as string[]);
+vi.mock(import("~/domains/conversation/markdown/syntax/markdownHast"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    renderMarkdownHast: (source, options) => {
       parsedSources.push(source);
-      return actual.wordsHast(source, options);
+      const tree = actual.renderMarkdownHast(source, options);
+      if (streamBench.enabled) {
+        streamBench.parses++;
+        if (streamBench.closed.has(source)) streamBench.closedParses++;
+        streamBench.sourceByTree.set(tree, source);
+      }
+      return tree;
     },
   };
 });
@@ -222,6 +265,128 @@ it("reuses the parse of a streaming reply's finished blocks and stable extension
   );
   expect(countStable()).toBe(2);
 });
+
+it("performs zero completed-block reparses or HAST re-walks across streaming deltas", async () => {
+  const full = [
+    "## Step 1: Setup",
+    "",
+    "Initial setup paragraph stays complete while following deltas arrive.",
+    "",
+    "```ts",
+    "export const ready = true;",
+    "```",
+    "",
+    "[Step 1]:Setup note stays a normal paragraph without whole-doc fallback.",
+    "",
+    "## Step 2: Verification",
+    "",
+    "Streaming tail paragraph that keeps growing across deltas before settlement.",
+  ].join("\n");
+
+  const splitPoints = [
+    full.indexOf("Initial"),
+    full.indexOf("```ts"),
+    full.indexOf("export const"),
+    full.indexOf("## Step 2: Verification"),
+    full.indexOf("that keeps growing"),
+    full.length,
+  ];
+
+  await using screen = await renderText("", { isStreaming: true });
+  let wholeDocumentFallbacks = 0;
+  streamBench.enabled = true;
+  streamBench.parses = 0;
+  streamBench.closedParses = 0;
+  streamBench.walks = 0;
+  streamBench.closedWalks = 0;
+  streamBench.closedNodes = 0;
+  try {
+    for (const end of splitPoints) {
+      const source = full.slice(0, end);
+      await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={source} isStreaming />);
+      const blocks = splitMarkdownBlocks(source);
+      if (!blocks) {
+        wholeDocumentFallbacks += 1;
+      } else {
+        for (const block of blocks.slice(0, -1)) {
+          streamBench.closed.add(block);
+        }
+      }
+    }
+    await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={full} isStreaming={false} />);
+    await expect.element(screen.getByText(/Streaming tail paragraph/)).toBeVisible();
+
+    expect(wholeDocumentFallbacks).toBe(0);
+    expect(streamBench.closed.size).toBeGreaterThanOrEqual(3);
+    expect(streamBench.closedParses).toBe(0);
+    expect(streamBench.closedWalks).toBe(0);
+    expect(streamBench.closedNodes).toBe(0);
+  } finally {
+    streamBench.enabled = false;
+    streamBench.closed.clear();
+  }
+});
+
+it.skipIf(import.meta.env.VITE_EXODUS_BENCH !== "navigation-markdown")(
+  "streams the benchmark Markdown fixture",
+  async () => {
+    using _parses = withRecordedParses();
+    const sections = Array.from({ length: 12 }, (_, i) =>
+      [
+        `## Baseline ${i + 1}: result`,
+        `Step ${i + 1} has **two values** to compare before moving on.`,
+        ["~~~text", `value ${i + 1} = ${i * 3}`, "~~~"].join("\n"),
+        `| item | score |\n| --- | ---: |\n| row-${i + 1} | ${i * 3} |`,
+      ].join("\n\n"),
+    );
+    const text = sections.join("\n\n") + "\n\nMarkdown stream finished.";
+    await using screen = await renderText("", { isStreaming: true });
+    const frames: number[] = [];
+    const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
+    let previous = await frame();
+    let wholeDocumentFallbacks = 0;
+    streamBench.enabled = true;
+    try {
+      for (let end = 64; end < text.length + 64; end += 64) {
+        const source = text.slice(0, end);
+        await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={source} isStreaming />);
+        const current = await frame();
+        frames.push(current - previous);
+        previous = current;
+        const blocks = splitMarkdownBlocks(source);
+        if (!blocks) wholeDocumentFallbacks++;
+        for (const block of blocks?.slice(0, -1) ?? []) streamBench.closed.add(block);
+      }
+      await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={text} isStreaming={false} />);
+      await expect.element(screen.getByText("Markdown stream finished.")).toBeVisible();
+      expect(screen.container.querySelectorAll("table")).toHaveLength(12);
+      expect(wholeDocumentFallbacks).toBe(0);
+      expect(streamBench.closedParses).toBe(0);
+      expect(streamBench.closedWalks).toBe(0);
+      expect(streamBench.parses).toBeGreaterThan(0);
+      expect(streamBench.walks).toBeGreaterThan(0);
+      console.info(
+        "[EXODUS_BENCH_STREAMING_MARKDOWN] " +
+          JSON.stringify({
+            browser: navigator.userAgent,
+            chunkCharacters: 64,
+            utf8Bytes: new TextEncoder().encode(text).length,
+            frames,
+            closedBlocks: streamBench.closed.size,
+            wholeDocumentFallbacks,
+            parseMisses: streamBench.parses,
+            closedBlockReparses: streamBench.closedParses,
+            traversals: streamBench.walks,
+            closedHastRewalks: streamBench.closedWalks,
+            closedVisitedNodes: streamBench.closedNodes,
+          }),
+      );
+    } finally {
+      streamBench.enabled = false;
+      streamBench.closed.clear();
+    }
+  },
+);
 
 describe("ChatMarkdown favicon privacy and link tooltips", () => {
   it("suppresses private link images while preserving public favicons across updates", async () => {

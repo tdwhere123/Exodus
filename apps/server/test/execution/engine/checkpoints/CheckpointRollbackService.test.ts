@@ -40,14 +40,15 @@ import {
   withWorkspaceLease,
 } from "../../../../src/workspace/files/leases/workspaceLease.ts";
 import { ProviderWorkspaceMissingError } from "../../../../src/execution/provider/registry/Errors.ts";
-import * as CheckpointService from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import * as CheckpointRollbackService from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { ProviderAdapterRollbackThreadError } from "../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2RollbackThreadInput } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as RuntimePolicy from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
 import { layerNoTaskFolders } from "../../../testkit/execution/ProviderTurnStartService.testkit.ts";
@@ -70,9 +71,7 @@ const countTerminalTurnsAfterBoundary = (
   ).length;
 };
 
-const resolveCodexRollbackTurnCount = (
-  input: ProviderAdapter.ProviderAdapterV2RollbackThreadInput,
-) =>
+const resolveCodexRollbackTurnCount = (input: ProviderAdapterV2RollbackThreadInput) =>
   Effect.gen(function* () {
     const providerTurns = input.providerThreadTurns;
     switch (input.target.type) {
@@ -80,7 +79,7 @@ const resolveCodexRollbackTurnCount = (
         return providerTurns.filter(isTerminalProviderTurn).length;
       case "provider_turn": {
         if (input.target.providerTurn.providerThreadId !== input.providerThread.id) {
-          return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
+          return yield* new ProviderAdapterRollbackThreadError({
             driver: ProviderDriverKind.make("codex"),
             providerThreadId: input.providerThread.id,
             cause: `Cannot roll back thread ${input.providerThread.id} to provider turn ${input.target.providerTurn.id}: target turn belongs to provider thread ${input.target.providerTurn.providerThreadId}.`,
@@ -91,7 +90,7 @@ const resolveCodexRollbackTurnCount = (
           input.target.providerTurn.id,
         );
         if (rollbackTurnCount === null) {
-          return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
+          return yield* new ProviderAdapterRollbackThreadError({
             driver: ProviderDriverKind.make("codex"),
             providerThreadId: input.providerThread.id,
             cause: `Cannot roll back thread ${input.providerThread.id} to provider turn ${input.target.providerTurn.id}: target turn was not found in durable provider turn history.`,
@@ -156,9 +155,9 @@ it.effect.each(["initial", "waiting"])(
       Layer.provide(
         Layer.mergeAll(
           ThreadCommandExecutor.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
             restore,
-            discardRepositorySnapshots: () => Effect.void,
+            discardScopeSnapshots: () => Effect.void,
           }),
           Layer.mock(EventSink.EventSinkV2)({}),
           IdAllocator.layer,
@@ -321,8 +320,8 @@ it.effect.each([
                 return {} as never;
               }),
           }),
-          Layer.mock(CheckpointService.CheckpointServiceV2)({
-            discardRepositorySnapshots: () => Effect.void,
+          Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+            discardScopeSnapshots: () => Effect.void,
             restore: () =>
               Effect.gen(function* () {
                 assert.isTrue(
@@ -522,8 +521,8 @@ it.effect.each([
             }),
             layerNoTaskFolders,
             Layer.mock(GitWorkflow.GitWorkflowService)({}),
-            Layer.mock(CheckpointService.CheckpointServiceV2)({
-              discardRepositorySnapshots: () => Effect.void,
+            Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
+              discardScopeSnapshots: () => Effect.void,
               restore: () =>
                 Deferred.succeed(restoreEntered, undefined).pipe(
                   Effect.andThen(Deferred.await(releaseRestore)),
@@ -857,18 +856,16 @@ const seedRollbackHistory = Effect.gen(function* () {
       Layer.mergeAll(
         ThreadCommandExecutor.layer,
         IdAllocator.layer,
-        Layer.mock(CheckpointService.CheckpointServiceV2)({
+        Layer.mock(GitTurnCheckpointService.GitTurnCheckpointService)({
           restore: ({ targets }) =>
             Effect.sync(() => {
-              restored.push(
-                ...targets.map((target) => checkpointId(target.checkpoint.ordinalWithinScope)),
-              );
+              restored.push(...targets.map((target) => checkpointId(target.ordinalWithinScope)));
             }),
-          deleteStaleRefs: ({ checkpoints }) =>
+          deleteRefs: ({ checkpointIds = [] }) =>
             Effect.sync(() => {
-              deletedRefs.push(...checkpoints.map((checkpoint) => checkpoint.id));
+              deletedRefs.push(...(checkpointIds as ReadonlyArray<CheckpointId>));
             }),
-          discardRepositorySnapshots: ({ ordinals }) =>
+          discardScopeSnapshots: ({ ordinals }) =>
             Effect.sync(() => {
               discardedRepositoryOrdinals.push(...ordinals);
             }),
@@ -892,7 +889,7 @@ const seedRollbackHistory = Effect.gen(function* () {
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open: () =>
             Effect.succeed({
-              rollbackThread: (input: ProviderAdapter.ProviderAdapterV2RollbackThreadInput) =>
+              rollbackThread: (input: ProviderAdapterV2RollbackThreadInput) =>
                 Effect.gen(function* () {
                   rollbackCounts.push(yield* resolveCodexRollbackTurnCount(input));
                   return { providerThread: input.providerThread };

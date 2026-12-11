@@ -327,10 +327,6 @@
       "types": "./src/host/terminal/terminalLabels.ts",
       "import": "./src/host/terminal/terminalLabels.ts"
     },
-    "./relayClient": {
-      "types": "./src/relay/relayClient.ts",
-      "import": "./src/relay/relayClient.ts"
-    },
     "./relayTracing": {
       "types": "./src/relay/relayTracing.ts",
       "import": "./src/relay/relayTracing.ts"
@@ -559,6 +555,10 @@
       "types": "./src/content/markdown/markdownPipeline.ts",
       "import": "./src/content/markdown/markdownPipeline.ts"
     },
+    "./markdownWebHast": {
+      "types": "./src/content/markdown/markdownWebHast.ts",
+      "import": "./src/content/markdown/markdownWebHast.ts"
+    },
     "./threadFindText": {
       "types": "./src/orchestration/threads/threadFindText.ts",
       "import": "./src/orchestration/threads/threadFindText.ts"
@@ -688,6 +688,7 @@
     "get-east-asian-width": "^1.6.0",
     "gt-i18n": "1.0.40",
     "hast-util-sanitize": "^5.0.2",
+    "katex": "catalog:",
     "mdast-util-directive": "catalog:",
     "mdast-util-to-hast": "^13.2.1",
     "micromark-extension-directive": "catalog:",

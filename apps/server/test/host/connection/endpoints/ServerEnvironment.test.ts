@@ -13,12 +13,9 @@ import { DEFAULT_SIGNAL_EXPORT } from "@exodus/shared/observability";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as OtelEnvironment from "@exodus/shared/otelEnvironment";
 
+import * as Ref from "effect/Ref";
 import * as ServerSecretStore from "../../../../src/access/secrets/ServerSecretStore.ts";
-import {
-  PUBLISH_AGENT_ACTIVITY_SECRET,
-  RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
-  RELAY_URL_SECRET,
-} from "../../../../src/host/connection/relay/config/config.ts";
+import * as RelayTransportPort from "../../../../src/host/connection/relay/RelayTransportPort.ts";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 
@@ -327,41 +324,35 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
     }),
   );
 
-  it.effect("reports agent activity publishing from the current secret state", () =>
+  it.effect("reads agent activity publishing capability dynamically from RelayTransportPort", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const baseDir = yield* fileSystem.makeTempDirectoryScoped({
         prefix: "t3-server-environment-publish-test-",
       });
-      const layerTest = Layer.mergeAll(
-        ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer)),
-        ServerSecretStore.layer,
-      ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)));
+      const active = yield* Ref.make(false);
+      const layerRelay = Layer.mock(RelayTransportPort.RelayTransportPort)({
+        ...RelayTransportPort.makeDisabledRelayTransport(),
+        isAgentActivityPublishingActive: Ref.get(active),
+      });
+      const layerTest = ServerEnvironment.layer.pipe(
+        Layer.provide(layerRelay),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+      );
 
       yield* Effect.gen(function* () {
-        const secrets = yield* ServerSecretStore.ServerSecretStore;
         const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
-        const encode = (value: string) => new TextEncoder().encode(value);
 
-        const unlinked = yield* serverEnvironment.getDescriptor;
-        expect(unlinked.capabilities.agentActivityPublishing).toBe(false);
-
-        yield* secrets.set(PUBLISH_AGENT_ACTIVITY_SECRET, encode("true"));
-        const withoutLink = yield* serverEnvironment.getDescriptor;
-        expect(withoutLink.capabilities.agentActivityPublishing).toBe(false);
-
-        yield* secrets.set(RELAY_URL_SECRET, encode(""));
-        yield* secrets.set(RELAY_ENVIRONMENT_CREDENTIAL_SECRET, encode("credential"));
-        const emptyUrl = yield* serverEnvironment.getDescriptor;
-        expect(emptyUrl.capabilities.agentActivityPublishing).toBe(false);
-
-        yield* secrets.set(RELAY_URL_SECRET, encode("https://relay.example"));
-        const linked = yield* serverEnvironment.getDescriptor;
-        expect(linked.capabilities.agentActivityPublishing).toBe(true);
-
-        yield* secrets.set(PUBLISH_AGENT_ACTIVITY_SECRET, encode("false"));
         const disabled = yield* serverEnvironment.getDescriptor;
         expect(disabled.capabilities.agentActivityPublishing).toBe(false);
+
+        yield* Ref.set(active, true);
+        const enabled = yield* serverEnvironment.getDescriptor;
+        expect(enabled.capabilities.agentActivityPublishing).toBe(true);
+
+        yield* Ref.set(active, false);
+        const reDisabled = yield* serverEnvironment.getDescriptor;
+        expect(reDisabled.capabilities.agentActivityPublishing).toBe(false);
       }).pipe(Effect.provide(layerTest));
     }),
   );

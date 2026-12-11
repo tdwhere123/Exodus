@@ -11,11 +11,11 @@ import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState, type FormEvent } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
-import { useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
-import { sourceControlEnvironment } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
-import { vcsEnvironment } from "~/state/vcs";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useEnvironmentScope } from "~/environments/access";
+import { sourceControlEnvironment } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { vcsEnvironment } from "~/environments/workspace/sourceControl";
 import {
   Dialog,
   DialogFooter,

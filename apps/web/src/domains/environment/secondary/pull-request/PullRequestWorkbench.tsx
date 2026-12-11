@@ -4,11 +4,11 @@ import type { PullRequestDetail, PullRequestRef } from "@exodus/contracts/worksp
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { useEnvironment } from "~/state/environments";
-import { useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
-import { pullRequestEnvironment as pr } from "~/state/sourceControl";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { useEnvironment } from "~/environments/environments";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useEnvironmentScope } from "~/environments/access";
+import { pullRequestEnvironment as pr } from "~/environments/workspace/sourceControl";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import type { PullRequestWorkbenchChangedFile } from "../pullRequestModel";

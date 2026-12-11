@@ -5,9 +5,9 @@
  *
  * @module source-control-gitlab/server/gitLabIssueJson
  */
-import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import type {
   IssueActor,
   IssueAssigneeCandidate,
@@ -108,13 +108,6 @@ const RawTemplateSchema = Schema.Struct({ content: Schema.optional(Schema.NullOr
 const decodeUnknownList = decodeJsonResult(Schema.Array(Schema.Unknown));
 const decodeIssue = decodeJsonResult(RawIssueSchema);
 const decodeIssueList = decodeJsonResult(Schema.Array(RawIssueSchema));
-const decodeIssueEntry = Schema.decodeUnknownExit(RawIssueSchema);
-const decodeNoteEntry = Schema.decodeUnknownExit(RawNoteSchema);
-const decodeLabelEventEntry = Schema.decodeUnknownExit(RawLabelEventSchema);
-const decodeLinkedMergeRequestEntry = Schema.decodeUnknownExit(RawLinkedMergeRequestSchema);
-const decodeProjectLabelEntry = Schema.decodeUnknownExit(RawProjectLabelSchema);
-const decodeUserEntry = Schema.decodeUnknownExit(RawUserSchema);
-const decodeTemplateEntry = Schema.decodeUnknownExit(RawTemplateEntrySchema);
 const decodeTemplate = decodeJsonResult(RawTemplateSchema);
 
 type DecodeFailure =
@@ -179,10 +172,7 @@ interface GitLabIssueList {
 
 export function decodeIssueListJson(raw: string): Result.Result<GitLabIssueList, DecodeFailure> {
   return Result.map(decodeUnknownList(raw), (rows) => ({
-    items: rows.flatMap((entry) => {
-      const issue = decodeIssueEntry(entry);
-      return Exit.isSuccess(issue) ? [toSummary(issue.value)] : [];
-    }),
+    items: forgeHttp.collectValidItems(RawIssueSchema, rows).map(toSummary),
     rawCount: rows.length,
   }));
 }
@@ -205,10 +195,9 @@ export function decodeUserIdsJson(
   raw: string,
 ): Result.Result<ReadonlyArray<number>, DecodeFailure> {
   return Result.map(decodeUnknownList(raw), (rows) =>
-    rows.flatMap((entry) => {
-      const user = decodeUserEntry(entry);
-      return Exit.isSuccess(user) && user.value.id !== undefined ? [user.value.id] : [];
-    }),
+    forgeHttp
+      .collectValidItems(RawUserSchema, rows)
+      .flatMap((user) => (user.id !== undefined ? [user.id] : [])),
   );
 }
 
@@ -296,10 +285,7 @@ export function decodeIssueNotesJson(raw: string): Result.Result<GitLabIssueNote
   return Result.map(decodeUnknownList(raw), (rows) => {
     const comments: IssueComment[] = [];
     const events: IssueEvent[] = [];
-    for (const entry of rows) {
-      const note = decodeNoteEntry(entry);
-      if (Exit.isFailure(note)) continue;
-      const value = note.value;
+    for (const value of forgeHttp.collectValidItems(RawNoteSchema, rows)) {
       const body = value.body ?? "";
       if (value.system === true) {
         const event = toSystemEvent(body);
@@ -330,18 +316,16 @@ export function decodeLabelEventsJson(
   raw: string,
 ): Result.Result<ReadonlyArray<IssueEvent>, DecodeFailure> {
   return Result.map(decodeUnknownList(raw), (rows) =>
-    rows.flatMap((entry) => {
-      const event = decodeLabelEventEntry(entry);
-      if (Exit.isFailure(event)) return [];
-      const action = event.value.action.trim().toLowerCase();
+    forgeHttp.collectValidItems(RawLabelEventSchema, rows).flatMap((event) => {
+      const action = event.action.trim().toLowerCase();
       if (action !== "add" && action !== "remove") return [];
       return [
         {
-          id: `label-${event.value.id}`,
+          id: `label-${event.id}`,
           kind: action === "add" ? ("labeled" as const) : ("unlabeled" as const),
-          actor: toActor(event.value.user),
-          createdAt: event.value.created_at,
-          detail: trimmed(event.value.label?.name),
+          actor: toActor(event.user),
+          createdAt: event.created_at,
+          detail: trimmed(event.label?.name),
         },
       ];
     }),
@@ -365,10 +349,7 @@ export function decodeLinkedMergeRequestsJson(
   closesIssue: boolean,
 ): Result.Result<ReadonlyArray<IssueLinkedPullRequest>, DecodeFailure> {
   return Result.map(decodeUnknownList(raw), (rows) =>
-    rows.flatMap((entry) => {
-      const mergeRequest = decodeLinkedMergeRequestEntry(entry);
-      if (Exit.isFailure(mergeRequest)) return [];
-      const value = mergeRequest.value;
+    forgeHttp.collectValidItems(RawLinkedMergeRequestSchema, rows).flatMap((value) => {
       const repository = trimmed(value.references?.full?.split("!")[0]);
       const title = trimmed(value.title);
       const url = trimmed(value.web_url);
@@ -392,19 +373,11 @@ export function decodeProjectLabelsJson(
   raw: string,
 ): Result.Result<ReadonlyArray<IssueLabelCandidate>, DecodeFailure> {
   return Result.map(decodeUnknownList(raw), (rows) =>
-    rows.flatMap((entry) => {
-      const label = decodeProjectLabelEntry(entry);
-      if (Exit.isFailure(label)) return [];
-      const name = trimmed(label.value.name);
+    forgeHttp.collectValidItems(RawProjectLabelSchema, rows).flatMap((label) => {
+      const name = trimmed(label.name);
       return name === null
         ? []
-        : [
-            {
-              name,
-              color: trimmed(label.value.color),
-              description: label.value.description ?? null,
-            },
-          ];
+        : [{ name, color: trimmed(label.color), description: label.description ?? null }];
     }),
   );
 }
@@ -418,11 +391,10 @@ export function decodeProjectMembersJson(
   raw: string,
 ): Result.Result<ReadonlyArray<IssueAssigneeCandidate>, DecodeFailure> {
   return Result.map(decodeUnknownList(raw), (rows) =>
-    rows.flatMap((entry) => {
-      const user = decodeUserEntry(entry);
-      if (Exit.isFailure(user) || user.value.id === undefined) return [];
-      const actor = toActor(user.value);
-      return actor === null ? [] : [{ ...actor, id: String(user.value.id) }];
+    forgeHttp.collectValidItems(RawUserSchema, rows).flatMap((user) => {
+      if (user.id === undefined) return [];
+      const actor = toActor(user);
+      return actor === null ? [] : [{ ...actor, id: String(user.id) }];
     }),
   );
 }
@@ -436,11 +408,9 @@ export function decodeTemplateEntriesJson(
   raw: string,
 ): Result.Result<ReadonlyArray<GitLabTemplateEntry>, DecodeFailure> {
   return Result.map(decodeUnknownList(raw), (rows) =>
-    rows.flatMap((entry) => {
-      const template = decodeTemplateEntry(entry);
-      if (Exit.isFailure(template)) return [];
-      const key = trimmed(template.value.key);
-      return key === null ? [] : [{ key, name: trimmed(template.value.name) ?? key }];
+    forgeHttp.collectValidItems(RawTemplateEntrySchema, rows).flatMap((template) => {
+      const key = trimmed(template.key);
+      return key === null ? [] : [{ key, name: trimmed(template.name) ?? key }];
     }),
   );
 }

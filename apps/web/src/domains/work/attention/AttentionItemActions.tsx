@@ -16,7 +16,7 @@ import {
   ApprovalDescription,
   ApprovalChoices,
 } from "~/domains/interaction/approval/ApprovalPrompt";
-import { newExodusRequestId } from "~/state/exodus";
+import { newExodusRequestId } from "~/environments/exodus";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
 import {

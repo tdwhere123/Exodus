@@ -12,7 +12,6 @@ import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStor
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
-import { CloudManagedEndpointRuntime } from "../../../src/host/connection/relay/ManagedEndpointRuntime.ts";
 import { PeerForwarding } from "../../../src/host/connection/peer/PeerForwarding.ts";
 import { PeerLinkRequests } from "../../../src/host/connection/peer/PeerLinkRequests.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
@@ -37,6 +36,7 @@ import * as SourceControl from "../../../src/workspace/source-control/forge/Sour
 import * as Terminals from "../../../src/workspace/terminal/Manager.ts";
 import * as TextGeneration from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 import * as GitVcsDriver from "../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
+import * as VcsDriverRegistry from "../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsStatusBroadcaster from "../../../src/workspace/source-control/git/status/VcsStatusBroadcaster.ts";
 import * as WorkflowForge from "../../../src/workflow/observation/WorkflowForge.ts";
 import * as TaskFolders from "../../../src/workspace/files/fs/TaskFolders.ts";
@@ -48,7 +48,6 @@ const dependencies = Layer.mergeAll(
   ModelManifest.layerTest,
   ProjectStore.layer,
   Layer.mock(CheckpointStore.CheckpointStore)({ isGitRepository: () => Effect.succeed(false) }),
-  Layer.mock(CloudManagedEndpointRuntime)({}),
   Layer.mock(Device.DeviceService)({ controlSnapshot: () => ({ devices: [] }) }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(PeerForwarding)({}),
@@ -56,6 +55,14 @@ const dependencies = Layer.mergeAll(
   Layer.mock(PeerLinks)({}),
   Layer.mock(RemoteDelegation)({}),
   Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+  Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
+    get: () =>
+      Effect.succeed({
+        kind: "git",
+        isInsideWorkTree: () => Effect.succeed(false),
+        checkpoints: {} as never,
+      } as never),
+  }),
   Layer.mock(GitWorkflow.GitWorkflowService)({ repositoryRoot: () => Effect.succeed(null) }),
   Layer.mock(Preview.PreviewManager)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
@@ -136,13 +143,15 @@ export const productionPiLayer = (
     options.pullRequestWatchLayer === undefined && options.withTaskStatus !== true
       ? layerRuntime
       : makeLayerRuntime(options.pullRequestWatchLayer, options.withTaskStatus);
+  const getProviders =
+    options.provider === undefined
+      ? pi.instance.snapshot.getSnapshot.pipe(Effect.map((provider) => [provider]))
+      : Effect.succeed([options.provider]);
   return runtime.pipe(
     Layer.provide(
       Layer.mock(ProviderRegistry.ProviderRegistry)({
-        getProviders:
-          options.provider === undefined
-            ? pi.instance.snapshot.getSnapshot.pipe(Effect.map((provider) => [provider]))
-            : Effect.succeed([options.provider]),
+        getProviders,
+        getProvidersAfterFirstCheck: () => getProviders,
       }),
     ),
     Layer.provide(

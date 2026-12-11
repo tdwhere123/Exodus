@@ -4,11 +4,11 @@ import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
 import * as Schema from "effect/Schema";
 import { T } from "gt-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { resolveDiffThemeName } from "./diffRendering";
+import { DIFF_THEME_NAMES } from "./diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "./syntaxHighlighting";
 
 class DiffWorkerError extends Schema.TaggedError<DiffWorkerError>()("DiffWorkerError", {
-  themeName: Schema.Literals(["pierre-dark", "t3-light"]),
+  themeName: Schema.String,
   cause: Schema.Defect(),
 }) {
   override get message(): string {
@@ -16,22 +16,26 @@ class DiffWorkerError extends Schema.TaggedError<DiffWorkerError>()("DiffWorkerE
   }
 }
 
+const MAX_DIFF_WORKERS = 2;
 const DIFF_WORKER_IDLE_TTL_MS = 30_000;
+
 function resolveDiffWorkerPoolSize() {
   const cores =
     typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
-  return Math.max(2, Math.min(6, Math.floor(cores / 2)));
+  return Math.max(1, Math.min(MAX_DIFF_WORKERS, Math.floor(cores / 2)));
 }
+
 type Appearance = "light" | "dark";
 interface SharedPool {
   readonly pool: WorkerPoolManager;
   consumers: number;
   idleTimer: ReturnType<typeof setTimeout> | undefined;
 }
-const pools: Partial<Record<Appearance, SharedPool>> = {};
 
-function createDiffWorkerPool(appearance: Appearance): SharedPool {
-  const themeName = resolveDiffThemeName(appearance);
+let sharedPool: SharedPool | undefined;
+
+function createDiffWorkerPool(): SharedPool {
+  const themeName = `${DIFF_THEME_NAMES.light}/${DIFF_THEME_NAMES.dark}`;
   const pool = new WorkerPoolManager(
     {
       workerFactory: () => {
@@ -45,7 +49,7 @@ function createDiffWorkerPool(appearance: Appearance): SharedPool {
       totalASTLRUCacheSize: 240,
     },
     {
-      theme: themeName,
+      theme: DIFF_THEME_NAMES,
       preferredHighlighter: PREFERRED_HIGHLIGHTER,
       tokenizeMaxLineLength: 1_000,
       useTokenTransformer: true,
@@ -58,8 +62,8 @@ function createDiffWorkerPool(appearance: Appearance): SharedPool {
   };
 }
 
-function acquireDiffWorkerPool(appearance: Appearance) {
-  const entry = (pools[appearance] ??= createDiffWorkerPool(appearance));
+function acquireDiffWorkerPool() {
+  const entry = (sharedPool ??= createDiffWorkerPool());
   clearTimeout(entry.idleTimer);
   entry.idleTimer = undefined;
   entry.consumers += 1;
@@ -104,58 +108,35 @@ function useDiffWorkerPoolReady(workerPool: WorkerPoolManager | undefined) {
   return ready;
 }
 
-function subscribeSharedWorkerPool(appearance: Appearance) {
-  return (onStoreChange: () => void) => {
-    if (typeof window === "undefined") return () => {};
-    const entry = acquireDiffWorkerPool(appearance);
-    onStoreChange();
-    return () => {
-      entry.consumers -= 1;
-      if (entry.consumers !== 0) return;
-      entry.idleTimer = setTimeout(() => {
-        entry.pool.terminate();
-        delete pools[appearance];
-      }, DIFF_WORKER_IDLE_TTL_MS);
-    };
+function subscribeSharedWorkerPool(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const entry = acquireDiffWorkerPool();
+  onStoreChange();
+  return () => {
+    entry.consumers -= 1;
+    if (entry.consumers !== 0) return;
+    entry.idleTimer = setTimeout(() => {
+      if (sharedPool !== entry || entry.consumers !== 0) return;
+      entry.pool.terminate();
+      sharedPool = undefined;
+    }, DIFF_WORKER_IDLE_TTL_MS);
   };
 }
 
-const subscribePool = {
-  light: subscribeSharedWorkerPool("light"),
-  dark: subscribeSharedWorkerPool("dark"),
-};
-const subscribeToNothing = () => () => {};
-const serverAppearance = () => "light" as const;
+const getSharedWorkerPool = () => sharedPool?.pool;
+const getServerWorkerPool = () => undefined;
 
-function subscribeAppearance(listener: () => void) {
-  const observer = new MutationObserver(listener);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-  return () => observer.disconnect();
-}
-
-function useDiffWorkerPool(requestedAppearance?: Appearance) {
-  const appearance = useSyncExternalStore(
-    requestedAppearance ? subscribeToNothing : subscribeAppearance,
-    () =>
-      requestedAppearance ??
-      (document.documentElement.classList.contains("dark") ? "dark" : "light"),
-    serverAppearance,
-  );
-  return useSyncExternalStore(
-    subscribePool[appearance],
-    () => pools[appearance]?.pool,
-    () => undefined,
-  );
+function useDiffWorkerPool() {
+  return useSyncExternalStore(subscribeSharedWorkerPool, getSharedWorkerPool, getServerWorkerPool);
 }
 
 export function DiffWorkerPoolProvider({
   children,
-  appearance,
 }: {
   children?: ReactNode;
   appearance?: Appearance | undefined;
 }) {
-  const workerPool = useDiffWorkerPool(appearance);
+  const workerPool = useDiffWorkerPool();
 
   return (
     <WorkerPoolContext value={workerPool}>

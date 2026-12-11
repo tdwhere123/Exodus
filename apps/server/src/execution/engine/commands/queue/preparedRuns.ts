@@ -12,7 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
+import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
 import { isActiveRun } from "../../policy/CommandPolicy.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type {
@@ -77,12 +77,10 @@ export function makePreparedRunCommands({
   projectionStore,
   idAllocator,
   runtimePolicy,
-  checkpointService,
 }: {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly runtimePolicy: Pick<RuntimePolicyV2["Service"], "resolve">;
-  readonly checkpointService: Pick<CheckpointServiceV2["Service"], "prepareRootRunScope">;
 }) {
   const emit = (events: CommandDispatchContext["events"], command: OrchestrationV2ServerCommand) =>
     emitCommandEvent(idAllocator, events, command);
@@ -153,16 +151,14 @@ export function makePreparedRunCommands({
       const resolvedRuntimePolicy = yield* runtimePolicy
         .resolve({ thread: projection.thread, modelSelection: state.run.modelSelection })
         .pipe(mapDispatchError(command));
-      const checkpointScope = yield* checkpointService
-        .prepareRootRunScope({
-          threadId: command.threadId,
-          runId: state.run.id,
-          rootNodeId: state.rootNode.id,
-          providerThreadId: state.providerThread.id,
-          cwd: resolvedRuntimePolicy.cwd ?? projection.thread.worktreePath ?? process.cwd(),
-          createdAt: now,
-        })
-        .pipe(mapDispatchError(command));
+      const checkpointScope = yield* prepareRootRunScope(idAllocator, {
+        threadId: command.threadId,
+        runId: state.run.id,
+        rootNodeId: state.rootNode.id,
+        providerThreadId: state.providerThread.id,
+        cwd: resolvedRuntimePolicy.cwd ?? projection.thread.worktreePath ?? process.cwd(),
+        createdAt: now,
+      }).pipe(mapDispatchError(command));
       const emitEvent = emit(events, command);
       yield* emitEvent({
         type: "checkpoint-scope.created",

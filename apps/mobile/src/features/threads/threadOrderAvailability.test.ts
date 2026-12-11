@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  generateSpreadPinOrderKeys,
-  pinOrderKeyBetween,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "../../legacy-ade/threadShell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 
 import {

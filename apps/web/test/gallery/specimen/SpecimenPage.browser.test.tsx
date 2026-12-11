@@ -374,17 +374,57 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "仍要编辑");
     expect(q(screen, '[data-slot="active-writer-veil"]')).toBeNull();
     const editor = screen.getByRole("textbox", { name: "文件内容" });
-    await userEvent.fill(editor, "本地笔记");
+    const save = screen.getByRole("button", { name: "保存", exact: true });
+    const draft = () =>
+      q(screen, '[data-slot="project-file-editor-source"]')?.getAttribute("data-draft");
+    await expect.element(editor).not.toHaveAttribute("aria-readonly");
+    await expect.element(editor).toHaveAttribute("contenteditable", "true");
+    const originalContents = draft();
+    expect(originalContents).toContain("离线批注同步设计笔记");
+    // Let CodeMirror own select-all before typing. fill() selects only the DOM;
+    // an editor reconfiguration can restore its old selection before text input.
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await expect
+      .poll(() => {
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount !== 1) return null;
+        const range = selection.getRangeAt(0);
+        const content = editor.element();
+        return content.contains(range.startContainer) && content.contains(range.endContainer)
+          ? range.cloneContents().textContent
+          : null;
+      })
+      .toBe(editor.element().textContent);
+    // Delete the selected document through CodeMirror before typing into an empty editor.
+    // Replacing the multiline DOM selection with insertText can leave a block break.
+    await userEvent.keyboard("{Backspace}");
+    await expect.poll(draft).toBe("");
+    await userEvent.keyboard("本地笔记");
+    await expect.poll(draft).toBe("本地笔记");
+    await expect.element(editor).toHaveTextContent("本地笔记");
+    await expect.element(save).toBeEnabled();
     await clickBtn(screen, "恢复只读");
     await expect.element(editor).toHaveAttribute("aria-readonly", "true");
+    await expect.element(save).toBeDisabled();
+    await expect.poll(draft).toBe("本地笔记");
     await clickBtn(screen, "仍要编辑");
+    await expect.element(editor).not.toHaveAttribute("aria-readonly");
+    await expect.element(save).toBeEnabled();
     await clickBtn(screen, "更多文件操作");
     await userEvent.click(page.getByRole("menuitem", { name: "模拟外部修改" }));
+    await expect.poll(draft).toBe("本地笔记");
     await expect.element(editor).toHaveTextContent("本地笔记");
-    await clickBtn(screen, "保存", true);
-    await clickBtn(screen, "对比 Diff");
+    await expect.element(save).toBeEnabled();
+    await userEvent.click(save);
+    const compare = screen.getByRole("button", { name: "对比 Diff" });
+    await expectVisible(compare);
+    await expect.element(save).toBeDisabled();
+    await expect.poll(draft).toBe("本地笔记");
+    await userEvent.click(compare);
     expect(q(screen, '[data-slot="project-file-editor"] [data-slot="diff-surface"]')).toBeTruthy();
     await clickBtn(screen, "重新加载");
+    await expect.poll(draft).toBe(`${originalContents}\n\n外部修订：已复核时间戳。`);
     await expect.poll(() => editor.element().textContent).toContain("外部修订：已复核时间戳。");
     expect(editor.element().textContent).not.toContain("本地笔记");
     await userEvent.click(screen.getByRole("button", { name: "带入当前对话" }).first());

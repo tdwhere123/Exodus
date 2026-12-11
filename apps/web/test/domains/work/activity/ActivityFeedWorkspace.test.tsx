@@ -84,11 +84,11 @@ vi.mock("~/ui/primitives/select", async (importOriginal) => ({
   ),
 }));
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => ENV_ID,
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   exodusStreams: {
     domainProjection: (args: unknown) => ({ kind: "domain", args }),
     observationProjection: (args: unknown) => ({ kind: "observation", args }),
@@ -125,7 +125,7 @@ vi.mock("~/state/exodus", () => ({
   }),
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: () => mocks.runAtomCommand,
 }));
 

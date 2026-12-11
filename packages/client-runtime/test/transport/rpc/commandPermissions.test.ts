@@ -20,7 +20,7 @@ import {
   AuthSourceControlWriteScope,
   type AuthSessionState,
 } from "@exodus/contracts/access";
-import { ThreadId, EnvironmentId, ScheduledTaskId } from "@exodus/contracts/protocol/identity";
+import { ThreadId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import type { PeerLinkSummary } from "@exodus/contracts/host";
@@ -63,7 +63,7 @@ const runtime = Atom.runtime(
     run: (_id: EnvironmentId, effect: Effect.Effect<unknown>) => effect,
   } as unknown as EnvironmentRegistry["Service"]),
 );
-const permissions = createCommandPermissions(runtime, WS_METHODS.scheduledTasksDelete);
+const permissions = createCommandPermissions(runtime, WS_METHODS.workflowsCancel);
 const setup = Effect.gen(function* () {
   const registry = AtomRegistry.make();
   registry.mount(sessions(env));
@@ -246,7 +246,6 @@ describe("command permissions", () => {
   );
 
   it.effect.each([
-    WS_METHODS.scheduledTasksDelete,
     ORCHESTRATION_V2_WS_METHODS.forceStopThread,
     WS_METHODS.workflowsAnswer,
     WS_METHODS.workflowsResume,
@@ -324,18 +323,18 @@ describe("command permissions", () => {
     });
     let calls = 0;
     const command = createEnvironmentRpcCommand(runtime, {
-      label: "test.delete",
-      tag: WS_METHODS.scheduledTasksDelete,
+      label: "test.cancel",
+      tag: WS_METHODS.workflowsCancel,
       concurrency: { mode: "serial", key: () => "target" },
       execute: () =>
         Effect.promise(async () => {
           calls++;
           started();
           await gate;
-          return { id: ScheduledTaskId.make("task") };
+          return undefined;
         }),
     });
-    const target = { environmentId: env, input: { id: ScheduledTaskId.make("task") } };
+    const target = { environmentId: env, input: { runId: "run-1" } };
     try {
       const quiet = { reportFailure: false, reportDefect: false };
       const first = runAtomCommand(registry, command, target, quiet);
@@ -608,10 +607,10 @@ it.effect("rejects protected unary and streamed RPCs outside a guarded command",
     let writes = 0;
     const session = {
       client: {
-        [WS_METHODS.scheduledTasksDelete]: () =>
+        [WS_METHODS.workflowsCancel]: () =>
           Effect.sync(() => {
             writes++;
-            return { id: ScheduledTaskId.make("task") };
+            return undefined;
           }),
         [WS_METHODS.gitRunStackedAction]: () =>
           Stream.fromEffect(
@@ -625,8 +624,8 @@ it.effect("rejects protected unary and streamed RPCs outside a guarded command",
       target: { environmentId: env, label: "target" },
       session: yield* SubscriptionRef.make(Option.some(session)),
     } as unknown as EnvironmentSupervisor["Service"];
-    const unary = yield* requestGuarded(WS_METHODS.scheduledTasksDelete, {
-      id: ScheduledTaskId.make("task"),
+    const unary = yield* requestGuarded(WS_METHODS.workflowsCancel, {
+      runId: "run-1",
     }).pipe(Effect.provideService(EnvironmentSupervisor, supervisor), Effect.flip);
     expect(unary._tag).toBe("EnvironmentAuthorizationError");
     const streamed = yield* runStreamGuarded(WS_METHODS.gitRunStackedAction, {

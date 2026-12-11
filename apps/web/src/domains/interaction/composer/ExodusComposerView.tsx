@@ -7,9 +7,7 @@ import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
-import { ComposerPromptEditorTiptap } from "../editor/ComposerPromptEditorTiptap";
-import type { ComposerPromptEditorHandle } from "../editor/composerPromptEditorTypes";
-import { collapseExpandedComposerCursor } from "../editor/composer-logic";
+import { ComposerMentionTextarea } from "./mention/ComposerMentionTextarea";
 import { ComposerDraftChips } from "../controls/attachments/ComposerDraftChips";
 import {
   buildComposerQueueBannerItems,
@@ -110,11 +108,7 @@ export function ExodusComposer({
   const inputId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const roomEditorRef = useRef<ComposerPromptEditorHandle | null>(null);
-  const focusInput = () =>
-    target?.kind === "room"
-      ? roomEditorRef.current?.focus()
-      : textareaRef.current?.focus({ preventScroll: true });
+  const focusInput = () => textareaRef.current?.focus({ preventScroll: true });
   const effectiveQueueState = queueStateProp ?? createDefaultQueueState(target, resourceWait);
   const queueAuthoritative = isQueueStateAuthoritative(effectiveQueueState);
   const scopeKey = getComposerScopeKey(target, effectiveQueueState.scope);
@@ -179,7 +173,6 @@ export function ExodusComposer({
     store.getDraftAttachmentUploads,
   );
   const [dragActive, setDragActive] = useState(false);
-  const [composing, setComposing] = useState(false);
   const [cursorState, setCursorState] = useState<{
     readonly conversationId: string;
     readonly offset: number;
@@ -509,138 +502,60 @@ export function ExodusComposer({
               }
             />
 
-            {target?.kind === "room" ? (
-              <ComposerPromptEditorTiptap
-                editorRef={roomEditorRef}
-                draftKey={conversationId ?? ""}
-                value={text}
-                cursor={collapseExpandedComposerCursor(text, activeCursor)}
-                richTextEnabled={false}
-                skills={[]}
-                disabled={isInputDisabled || Boolean(readOnlyReason)}
-                ariaLabel={gt("Message composer")}
-                placeholder={resolvedPlaceholder}
-                className="min-h-18 max-h-72 overflow-y-auto outline-none"
-                onPaste={(event) => {
-                  if (isInputDisabled || readOnlyReason) return;
-                  const pastedImages = extractClipboardImageFiles(event.clipboardData);
-                  if (pastedImages.length === 0) return;
-                  event.preventDefault();
-                  stageFiles(pastedImages);
-                }}
-                onChange={(
-                  nextValue,
-                  _collapsed,
-                  expandedCursor,
-                  _adjacent,
-                  _contextIds,
-                  textChanged,
-                ) => {
-                  if (conversationId === null) return;
-                  if (textChanged) store.setDraftText(conversationId, nextValue);
-                  setCursorState({ conversationId, offset: expandedCursor });
-                  onCursorOffsetChange?.(expandedCursor);
-                  if (textChanged) {
-                    setDismissedTriggerKey(null);
-                    setHighlightedMentionIndex(0);
-                    if (dispositionPrompt !== null) setDispositionPrompt(null);
-                    if (sendState.phase === "error")
-                      store.setComposerSendState(sendScope, IDLE_SEND_STATE);
-                  }
-                }}
-                onCommandKeyDown={(_key, event) =>
-                  handleComposerTextareaKeyDown({
-                    event,
-                    composing: event.isComposing || event.keyCode === 229,
-                    mentionOpen,
-                    mentionCount: triggerCandidates.length,
-                    highlightedIndex: highlightedMentionIndex,
-                    onMoveHighlight: (delta) =>
-                      setHighlightedMentionIndex((previous) => {
-                        const count = triggerCandidates.length;
-                        return count === 0 ? 0 : (previous + delta + count) % count;
-                      }),
-                    onSelectMention: handleSelectMention,
-                    onCloseMentions: () => setDismissedTriggerKey(triggerKey),
-                    onSubmit: () => handleSend(),
-                  })
+            <ComposerMentionTextarea
+              id={inputId}
+              textareaRef={textareaRef}
+              value={text}
+              cursor={activeCursor}
+              mentionOpen={mentionOpen}
+              disabled={isInputDisabled}
+              readOnly={Boolean(readOnlyReason)}
+              ariaLabel={gt("Message composer")}
+              ariaExpanded={mentionOpen}
+              placeholder={resolvedPlaceholder}
+              rows={2}
+              onPaste={(event) => {
+                if (isInputDisabled || readOnlyReason) return;
+                const pastedImages = extractClipboardImageFiles(event.clipboardData);
+                if (pastedImages.length === 0) return;
+                event.preventDefault();
+                stageFiles(pastedImages);
+              }}
+              onValueChange={(nextValue, nextCursor) => {
+                if (conversationId === null) return;
+                store.setDraftText(conversationId, nextValue);
+                setCursorState({ conversationId, offset: nextCursor });
+                onCursorOffsetChange?.(nextCursor);
+                setDismissedTriggerKey(null);
+                setHighlightedMentionIndex(0);
+                if (dispositionPrompt !== null) setDispositionPrompt(null);
+                if (sendState.phase === "error") {
+                  store.setComposerSendState(sendScope, IDLE_SEND_STATE);
                 }
-              />
-            ) : (
-              <textarea
-                ref={textareaRef}
-                id={inputId}
-                data-slot="composer-input"
-                aria-label={gt("Message composer")}
-                aria-expanded={mentionOpen}
-                placeholder={resolvedPlaceholder}
-                disabled={isInputDisabled}
-                readOnly={Boolean(readOnlyReason)}
-                value={text}
-                rows={2}
-                onPaste={(event) => {
-                  if (isInputDisabled) return;
-                  const pastedImages = extractClipboardImageFiles(event.clipboardData);
-                  if (pastedImages.length === 0) return;
-                  event.preventDefault();
-                  stageFiles(pastedImages);
-                }}
-                onChange={(event) => {
-                  if (conversationId === null) return;
-                  const nextOffset =
-                    event.currentTarget.selectionStart ?? event.currentTarget.value.length;
-                  store.setDraftText(conversationId, event.currentTarget.value);
-                  setCursorState({
-                    conversationId,
-                    offset: nextOffset,
-                  });
-                  onCursorOffsetChange?.(nextOffset);
-                  setDismissedTriggerKey(null);
-                  setHighlightedMentionIndex(0);
-                  if (dispositionPrompt !== null) setDispositionPrompt(null);
-                  if (sendState.phase === "error") {
-                    store.setComposerSendState(sendScope, IDLE_SEND_STATE);
-                  }
-                }}
-                onSelect={(event) => {
-                  if (conversationId === null) return;
-                  const nextOffset = event.currentTarget.selectionStart ?? text.length;
-                  setCursorState({
-                    conversationId,
-                    offset: nextOffset,
-                  });
-                  onCursorOffsetChange?.(nextOffset);
-                }}
-                onCompositionStart={() => setComposing(true)}
-                onCompositionEnd={() => setComposing(false)}
-                onKeyDown={(event) => {
-                  handleComposerTextareaKeyDown({
-                    event: {
-                      key: event.key,
-                      isComposing: event.nativeEvent.isComposing,
-                      keyCode: event.nativeEvent.keyCode,
-                      which: event.nativeEvent.which,
-                      shiftKey: event.shiftKey,
-                      metaKey: event.metaKey,
-                      ctrlKey: event.ctrlKey,
-                      preventDefault: () => event.preventDefault(),
-                    },
-                    composing,
-                    mentionOpen,
-                    mentionCount: triggerCandidates.length,
-                    highlightedIndex: highlightedMentionIndex,
-                    onMoveHighlight: (delta) =>
-                      setHighlightedMentionIndex((previous) => {
-                        const count = triggerCandidates.length;
-                        return count === 0 ? 0 : (previous + delta + count) % count;
-                      }),
-                    onSelectMention: handleSelectMention,
-                    onCloseMentions: () => setDismissedTriggerKey(triggerKey),
-                    onSubmit: () => handleSend(),
-                  });
-                }}
-              />
-            )}
+              }}
+              onCursorChange={(nextOffset) => {
+                if (conversationId === null) return;
+                setCursorState({ conversationId, offset: nextOffset });
+                onCursorOffsetChange?.(nextOffset);
+              }}
+              onCommandKeyDown={(event) => {
+                handleComposerTextareaKeyDown({
+                  event,
+                  composing: event.isComposing || event.keyCode === 229,
+                  mentionOpen,
+                  mentionCount: triggerCandidates.length,
+                  highlightedIndex: highlightedMentionIndex,
+                  onMoveHighlight: (delta) =>
+                    setHighlightedMentionIndex((previous) => {
+                      const count = triggerCandidates.length;
+                      return count === 0 ? 0 : (previous + delta + count) % count;
+                    }),
+                  onSelectMention: handleSelectMention,
+                  onCloseMentions: () => setDismissedTriggerKey(triggerKey),
+                  onSubmit: () => handleSend(),
+                });
+              }}
+            />
 
             <ComposerMentionPopover
               open={mentionOpen}

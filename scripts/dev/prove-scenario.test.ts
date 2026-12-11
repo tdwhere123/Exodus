@@ -161,7 +161,11 @@ describe("prove-scenario", () => {
     const files = discoverFiles(discovered.projectRoot, ["**/*.e2e.ts"]).filter((file) =>
       file.endsWith(".e2e.ts"),
     );
-    expect(files).toHaveLength(114);
+    // T02 retired scheduledTasks.upsert and its legacy webhook delivery-log journey.
+    expect(files).toHaveLength(113);
+    expect(files.some((file) => file.endsWith("/webhook-log-keeps-whole-emoji.e2e.ts"))).toBe(
+      false,
+    );
 
     const outputDir = proveE2eOutputDir(scriptsRoot, "base");
     const args = proveE2eRunArgs("/abs/scripts/scenarios/name.e2e.ts", "web", outputDir);

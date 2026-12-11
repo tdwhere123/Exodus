@@ -232,7 +232,7 @@ export const flushOwedOriginConfirmation = Effect.fn("WorkOriginConfirmation.flu
   yield* clearOriginObligationInTx(attempt.attemptId);
 });
 
-const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.flushOwed")(
+export const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.flushOwed")(
   function* (dispatch: ThreadManagementService["Service"]["dispatch"]) {
     const sql = yield* SqlClient.SqlClient;
     const owed = yield* sql<{ readonly threadId: ThreadId }>`
@@ -247,13 +247,16 @@ const flushOwedOriginConfirmations = Effect.fn("WorkOriginConfirmation.flushOwed
         ),
       );
     }
+    const remaining = yield* sql<{ readonly pending: number }>`
+      SELECT 1 AS pending
+      FROM exodus_work_origin_confirmations owed
+      JOIN exodus_work_attempts attempt ON attempt.attempt_id = owed.attempt_id
+      WHERE owed.kind = 'unconfirmed' OR attempt.phase = 'result_committed'
+      LIMIT 1
+    `;
+    return remaining.length > 0;
   },
-  Effect.catch((cause) => Effect.logWarning("Worker origin confirmation retry failed", cause)),
+  Effect.catch((cause) =>
+    Effect.logWarning("Worker origin confirmation retry failed", cause).pipe(Effect.as(true)),
+  ),
 );
-
-export const pollOwedOriginConfirmations = (
-  dispatch: ThreadManagementService["Service"]["dispatch"],
-) =>
-  Effect.forever(
-    Effect.sleep("1 second").pipe(Effect.andThen(flushOwedOriginConfirmations(dispatch))),
-  );

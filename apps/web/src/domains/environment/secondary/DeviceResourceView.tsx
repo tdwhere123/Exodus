@@ -4,7 +4,7 @@ import { T } from "gt-react";
 import { Button } from "~/ui/primitives/button";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { DeviceContainerView } from "../device/DeviceContainerView";
 import { DeviceWorkbench } from "../device/DeviceWorkbench";
 

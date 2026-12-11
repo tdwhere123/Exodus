@@ -17,7 +17,15 @@ import {
   latestNativeContextUsage,
 } from "@exodus/provider-core/server/handoffBudget";
 import { isSlashCommandMessage } from "../continuity/ContextHandoffDelivery.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterTurnStartError,
+  ProviderResumeUnsupportedError,
+} from "../policy/runtime/providerRuntimeErrors.ts";
+import {
+  resumeTurnInput,
+  type ProviderAdapterV2ResumeTurnInput,
+  type ProviderAdapterV2SessionRuntime,
+} from "../policy/runtime/providerRuntimeTypes.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 type TurnStartProjection = Effect.Success<
@@ -168,7 +176,7 @@ interface HandoffInputs {
   readonly projection: TurnStartProjection;
   readonly run: OrchestrationV2Run;
   readonly projectionStore: ProjectionStore.ProjectionStoreV2Shape;
-  readonly session: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  readonly session: ProviderAdapterV2SessionRuntime;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly cwd: string | null | undefined;
   readonly threadId: ThreadId;
@@ -292,15 +300,15 @@ export const makeHandoffContextForThread =
   };
 
 export const makeDeliverySession = (
-  session: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  session: ProviderAdapterV2SessionRuntime,
   startWithHandoffs: (
-    input: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>[0],
+    input: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
     compact?: boolean,
-  ) => ReturnType<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>,
+  ) => ReturnType<ProviderAdapterV2SessionRuntime["startTurn"]>,
 ) => {
   let deliver: typeof startWithHandoffs | undefined = startWithHandoffs;
   const start = (
-    input: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>[0],
+    input: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
     compact = false,
   ) =>
     Effect.suspend(() => {
@@ -319,21 +327,21 @@ export const makeDeliverySession = (
     ...session,
     startTurn: (input: Parameters<typeof session.startTurn>[0]) => start(input),
     // Pending context can prompt a resume, so even a session without native resume takes one.
-    resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
+    resumeTurn: (input: ProviderAdapterV2ResumeTurnInput) =>
       session.resumeTurn === undefined && deliver === undefined
         ? Effect.fail(
-            new ProviderAdapter.ProviderAdapterTurnStartError({
+            new ProviderAdapterTurnStartError({
               driver: session.driver,
               threadId: input.threadId,
               providerThreadId: input.providerThread.id,
               runId: input.runId,
-              cause: new ProviderAdapter.ProviderResumeUnsupportedError({
+              cause: new ProviderResumeUnsupportedError({
                 driver: session.driver,
                 providerThreadId: input.providerThread.id,
               }),
             }),
           )
-        : start(ProviderAdapter.resumeTurnInput(input)),
+        : start(resumeTurnInput(input)),
     ...(session.compactThread === undefined
       ? {}
       : {

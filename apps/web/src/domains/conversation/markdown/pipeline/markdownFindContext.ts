@@ -1,6 +1,6 @@
 import { createContext } from "react";
 
-export { markdownMathRanges } from "../syntax/wordsHast";
+export { markdownMathRanges } from "@exodus/shared/markdownMath";
 
 export type AssistantCitationSourceAnchor = {
   source: HTMLElement;

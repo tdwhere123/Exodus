@@ -1,5 +1,3 @@
-import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import type { EntityVersion } from "@exodus/contracts/protocol/identity";
 import {
   RichViewActionCommand,
   RichViewActionCommandPayload,
@@ -8,103 +6,110 @@ import {
   type RichActionId,
   type RichArtifactPreviewMode,
   type RichComponentId,
-  type RichFormFieldValue,
+  type RichPrimitiveStateValue,
+  type RichServerActionKind,
   type RichViewActionEnvelope,
   type RichViewId,
 } from "@exodus/contracts/content";
+import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
+import type { ConversationId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import * as Schema from "effect/Schema";
 
 import { makeCommandEnvelope } from "../../protocol/command/command.ts";
-import { type RichContentLocalUiState, applyRichViewLocalAction } from "./selectors.ts";
+import { applyRichViewLocalAction, type RichContentLocalUiState } from "./selectors.ts";
 
 const decodeLocalActionEnvelope = Schema.decodeSync(RichViewLocalActionEnvelope);
 const decodeServerActionEnvelope = Schema.decodeSync(RichViewServerActionEnvelope);
 const decodeRichViewCommandPayload = Schema.decodeSync(RichViewActionCommandPayload);
 const encodeRichViewCommandPayload = Schema.encodeSync(RichViewActionCommandPayload);
 
-export function makeSortTableEnvelope(input: {
+export function makeSetStateEnvelope(input: {
   readonly viewId: RichViewId;
   readonly componentId: RichComponentId;
-  readonly columnKey: string;
-  readonly direction: "asc" | "desc" | "none";
+  readonly key: string;
+  readonly value: RichPrimitiveStateValue;
 }): RichViewLocalActionEnvelope {
   return decodeLocalActionEnvelope({
     channel: "local",
-    actionKind: "sort",
+    actionKind: "@Set",
     viewId: input.viewId,
     componentId: input.componentId,
-    columnKey: input.columnKey,
-    direction: input.direction,
+    key: input.key,
+    value: input.value,
   });
 }
 
-export function makeFilterTableEnvelope(input: {
+export function makeToggleStateEnvelope(input: {
   readonly viewId: RichViewId;
   readonly componentId: RichComponentId;
-  readonly query: string;
-  readonly columnKey?: string;
+  readonly key: string;
+  readonly item?: string;
 }): RichViewLocalActionEnvelope {
   return decodeLocalActionEnvelope({
     channel: "local",
-    actionKind: "filter",
+    actionKind: "@Toggle",
     viewId: input.viewId,
     componentId: input.componentId,
-    query: input.query,
-    ...(input.columnKey !== undefined ? { columnKey: input.columnKey } : {}),
+    key: input.key,
+    ...(input.item !== undefined ? { item: input.item } : {}),
   });
 }
 
-export function makeCollapseComponentEnvelope(input: {
+export function makeResetStateEnvelope(input: {
   readonly viewId: RichViewId;
   readonly componentId: RichComponentId;
-  readonly collapsed: boolean;
+  readonly key?: string;
 }): RichViewLocalActionEnvelope {
   return decodeLocalActionEnvelope({
     channel: "local",
-    actionKind: "collapse",
+    actionKind: "@Reset",
     viewId: input.viewId,
     componentId: input.componentId,
-    collapsed: input.collapsed,
+    ...(input.key !== undefined ? { key: input.key } : {}),
   });
 }
 
-export function makeZoomComponentEnvelope(input: {
-  readonly viewId: RichViewId;
-  readonly componentId: RichComponentId;
-  readonly zoomLevel: number;
-}): RichViewLocalActionEnvelope {
-  return decodeLocalActionEnvelope({
-    channel: "local",
-    actionKind: "zoom",
-    viewId: input.viewId,
-    componentId: input.componentId,
-    zoomLevel: input.zoomLevel,
-  });
-}
-
-export function makeOpenArtifactPreviewEnvelope(input: {
+export function makeOpenArtifactEnvelope(input: {
   readonly viewId: RichViewId;
   readonly componentId: RichComponentId;
   readonly sourceRef: SourceRevisionRef;
-  readonly previewMode: RichArtifactPreviewMode;
+  readonly previewMode?: RichArtifactPreviewMode;
 }): RichViewLocalActionEnvelope {
   return decodeLocalActionEnvelope({
     channel: "local",
-    actionKind: "open_artifact_preview",
+    actionKind: "@OpenArtifact",
     viewId: input.viewId,
     componentId: input.componentId,
     sourceRef: input.sourceRef,
-    previewMode: input.previewMode,
+    ...(input.previewMode !== undefined ? { previewMode: input.previewMode } : {}),
   });
 }
 
-export function makeChoiceSubmitEnvelope(input: {
+export function makeJumpSourceEnvelope(input: {
+  readonly viewId: RichViewId;
+  readonly componentId: RichComponentId;
+  readonly sourceRef: SourceRevisionRef;
+}): RichViewLocalActionEnvelope {
+  return decodeLocalActionEnvelope({
+    channel: "local",
+    actionKind: "@JumpSource",
+    viewId: input.viewId,
+    componentId: input.componentId,
+    sourceRef: input.sourceRef,
+  });
+}
+
+export function makeSubmitActionEnvelope(input: {
   readonly actionId: RichActionId;
   readonly viewId: RichViewId;
   readonly sourceVersion: EntityVersion;
   readonly componentId: RichComponentId;
-  readonly selectedOptionIds: ReadonlyArray<string>;
+  readonly actionKind?: RichServerActionKind;
+  readonly values: Readonly<Record<string, RichPrimitiveStateValue>>;
+  readonly include?: ReadonlyArray<string>;
+  readonly summary?: string;
+  readonly conversationId?: ConversationId;
 }): RichViewServerActionEnvelope {
   return decodeServerActionEnvelope({
     channel: "server",
@@ -112,52 +117,13 @@ export function makeChoiceSubmitEnvelope(input: {
     viewId: input.viewId,
     sourceVersion: input.sourceVersion,
     componentId: input.componentId,
-    actionKind: "choice_submit",
-    payload: {
-      selectedOptionIds: [...input.selectedOptionIds],
-    },
-  });
-}
-
-export function makeContinueWithSelectionEnvelope(input: {
-  readonly actionId: RichActionId;
-  readonly viewId: RichViewId;
-  readonly sourceVersion: EntityVersion;
-  readonly componentId: RichComponentId;
-  readonly selectedOptionIds: ReadonlyArray<string>;
-  readonly note?: string;
-}): RichViewServerActionEnvelope {
-  return decodeServerActionEnvelope({
-    channel: "server",
-    actionId: input.actionId,
-    viewId: input.viewId,
-    sourceVersion: input.sourceVersion,
-    componentId: input.componentId,
-    actionKind: "continue_with_selection",
-    payload: {
-      selectedOptionIds: [...input.selectedOptionIds],
-      ...(input.note !== undefined ? { note: input.note } : {}),
-    },
-  });
-}
-
-export function makeFormSubmitEnvelope(input: {
-  readonly actionId: RichActionId;
-  readonly viewId: RichViewId;
-  readonly sourceVersion: EntityVersion;
-  readonly componentId: RichComponentId;
-  readonly values: Readonly<Record<string, RichFormFieldValue>>;
-}): RichViewServerActionEnvelope {
-  return decodeServerActionEnvelope({
-    channel: "server",
-    actionId: input.actionId,
-    viewId: input.viewId,
-    sourceVersion: input.sourceVersion,
-    componentId: input.componentId,
-    actionKind: "form_submit",
+    actionKind: input.actionKind ?? "submit",
     payload: {
       values: { ...input.values },
+      ...(input.include !== undefined ? { include: [...input.include] } : {}),
+      ...(input.summary !== undefined ? { summary: input.summary } : {}),
     },
+    ...(input.conversationId !== undefined ? { conversationId: input.conversationId } : {}),
   });
 }
 

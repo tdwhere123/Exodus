@@ -64,8 +64,8 @@ vi.mock("~/connection/catalog", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/shell", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/shell")>();
+vi.mock("~/environments/shell", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/shell")>();
   const { Atom: ReactivityAtom } = await import("effect/reactivity");
   return {
     ...actual,
@@ -74,8 +74,8 @@ vi.mock("~/state/shell", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/projects", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/projects")>();
+vi.mock("~/environments/workspace/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/workspace/projects")>();
   const { Atom: ReactivityAtom } = await import("effect/reactivity");
   const projects = [
     {
@@ -96,8 +96,8 @@ vi.mock("~/state/projects", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/session", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/session")>();
+vi.mock("~/environments/access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/access")>();
   const { benchmarkSessionFor } = await import("./benchmarkUiFixtures");
   return {
     ...actual,
@@ -109,8 +109,8 @@ vi.mock("~/state/session", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/environments", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/environments")>();
+vi.mock("~/environments/environments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/environments/environments")>();
   return {
     ...actual,
     usePrimaryEnvironmentId: () => mocked.api!.envId,
@@ -119,11 +119,13 @@ vi.mock("~/state/environments", async (importOriginal) => {
   };
 });
 
-vi.mock("~/state/queries", () => ({
+vi.mock("~/environments/workspace/filesystem", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/environments/workspace/filesystem")>()),
   useComposerPathSearch: () => ({ entries: [], loading: false }),
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: () => vi.fn(async () => ({ _tag: "Success" as const, value: undefined })),
 }));
 
@@ -162,7 +164,7 @@ vi.mock("~/domains/conversation/rich-content/registry/RichContentHost", async (i
 });
 
 import { act, render } from "../render";
-import { serializeBotMention } from "~/domains/interaction/editor/doc/botMention";
+import { serializeBotMention } from "~/domains/interaction/controls/botMention";
 import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
@@ -264,7 +266,13 @@ describe("Frontend hotspot behavioral regressions", () => {
       await userEvent.keyboard(`{End} @${member.name}`);
       await page.getByRole("option", { name: `${member.name} Bot`, exact: true }).click();
       await expect
-        .poll(() => editor.element().querySelector(`[data-bot-id="${member.botId}"]`)?.textContent)
+        .poll(
+          () =>
+            editor
+              .element()
+              .closest("[data-slot='composer-mention-editor']")
+              ?.querySelector(`[data-bot-id="${member.botId}"]`)?.textContent,
+        )
         .toBe(`@${member.name}`);
       expect(draft()?.text).toContain(
         serializeBotMention({ botId: member.botId, label: member.name }),
@@ -273,7 +281,7 @@ describe("Frontend hotspot behavioral regressions", () => {
         screen.getByRole("button", { name: `Remove ${member.name} from recipients` }).elements(),
       ).toHaveLength(0);
     }
-    expect(editor.element().textContent).not.toContain("@{bot:");
+    expect((editor.element() as HTMLTextAreaElement).value).not.toContain("@{bot:");
     expect(defaultHint.elements()).toHaveLength(0);
 
     await editor.click();

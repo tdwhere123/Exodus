@@ -1,5 +1,5 @@
 import type { RunId } from "@exodus/contracts/protocol/identity";
-import type { ProviderAdapterV2SessionRuntime } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2SessionRuntime } from "../engine/policy/runtime/providerRuntimeTypes.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -5,15 +5,15 @@ import type { ReactElement } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
 import {
-  wordsHast,
+  renderMarkdownHast,
   type MarkdownExtensions,
-  type WordsHastOptions,
-} from "~/domains/conversation/markdown/syntax/wordsHast";
+  type MarkdownHastOptions,
+} from "~/domains/conversation/markdown/syntax/markdownHast";
 
 export type MarkdownUrlTransform = (url: string, key: string, node: Element) => string;
 
 interface MarkdownRendererOptions {
-  readonly markdown: WordsHastOptions;
+  readonly markdown: MarkdownHastOptions;
   readonly components: Partial<Components>;
   readonly urlTransform: MarkdownUrlTransform;
 }
@@ -46,7 +46,7 @@ function remember(key: string, entry: Rendered) {
   }
 }
 
-/** Renders markdown with Words, keeping one parse cache per option set. */
+/** Renders markdown to HAST, keeping one parse cache per option set. */
 export function createMarkdownRenderer({
   markdown,
   components,
@@ -80,7 +80,7 @@ export function createMarkdownRenderer({
       rendered.set(key, cached);
       return cached;
     }
-    const tree = wordsHast(text, markdown);
+    const tree = renderMarkdownHast(text, markdown);
     prepare(tree);
     return { tree };
   };
@@ -105,13 +105,16 @@ export function createMarkdownRenderer({
   };
 }
 
-const markdownOptionsByExtension = new WeakMap<MarkdownExtensions, Map<string, WordsHastOptions>>();
+const markdownOptionsByExtension = new WeakMap<
+  MarkdownExtensions,
+  Map<string, MarkdownHastOptions>
+>();
 
 /** One options object per configuration, so equal messages share a renderer and its cache. */
-export function resolveWordsOptions(
+export function resolveMarkdownOptions(
   extensions: MarkdownExtensions,
-  flags: Omit<WordsHastOptions, "extensions">,
-): WordsHastOptions {
+  flags: Omit<MarkdownHastOptions, "extensions">,
+): MarkdownHastOptions {
   let byFlags = markdownOptionsByExtension.get(extensions);
   if (!byFlags) markdownOptionsByExtension.set(extensions, (byFlags = new Map()));
   const key = `${+flags.math}${+flags.breaks}${+flags.escapeHtml}${+flags.insights}`;
@@ -121,7 +124,7 @@ export function resolveWordsOptions(
 }
 
 const markdownRenderers = new WeakMap<
-  WordsHastOptions,
+  MarkdownHastOptions,
   ReturnType<typeof createMarkdownRenderer>
 >();
 

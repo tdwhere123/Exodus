@@ -379,27 +379,12 @@ const trySettleWakeReceiptOrUnknown = Effect.fn("ObservationRecovery.settleWakeR
   },
 );
 
-// Upgraded databases may retain scheduled-task subscriptions. Deny pending wakes
-// unless the matching enabled scheduled_tasks row remains; other readers and webhook FKs still need the table.
-const leftoverScheduledTaskEnabled = Effect.fn("ObservationRecovery.leftoverScheduledTaskEnabled")(
-  function* (subscription: ObservationSubscription | undefined) {
-    if (
-      subscription === undefined ||
-      subscription.credentialScopeKey !== subscription.subscriptionId ||
-      !subscription.subscriptionId.startsWith('["scheduled-task",')
-    ) {
-      return true;
-    }
-    const sql = yield* SqlClient.SqlClient;
-    const [activeTask] = yield* sql`
-      SELECT 1 FROM scheduled_tasks
-      WHERE task_id = ${subscription.targetKey} AND project_id IS ${subscription.projectId}
-        AND json_array('scheduled-task', task_id, created_at) = ${subscription.subscriptionId}
-        AND enabled = 1
-    `;
-    return activeTask !== undefined;
-  },
-);
+// Upgraded databases may retain retired native scheduled-task subscriptions.
+// Since scheduled_tasks is retired from the schema, reject any leftover wakes.
+const isRetiredScheduledTaskSubscription = (subscription: ObservationSubscription | undefined) =>
+  subscription !== undefined &&
+  subscription.credentialScopeKey === subscription.subscriptionId &&
+  subscription.subscriptionId.startsWith('["scheduled-task",');
 
 const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflinePendingWake")(
   function* (
@@ -455,13 +440,13 @@ const evaluateOfflinePendingWake = Effect.fn("ObservationRecovery.evaluateOfflin
       return { outcome: "withheld_rule_paused" as const, changed };
     }
 
-    const scheduledTaskActive = yield* leftoverScheduledTaskEnabled(subscription);
+    const retiredScheduledTask = isRetiredScheduledTaskSubscription(subscription);
 
     if (
       subscription?.status !== "active" ||
       !matchesVersions ||
       rule.status !== "active" ||
-      !scheduledTaskActive ||
+      retiredScheduledTask ||
       canonicalObservationSourceKind(subscription.sourceKind) === builtins.workflow ||
       (yield* authorizeObservationRuleTarget(subscription, rule)) === undefined
     ) {

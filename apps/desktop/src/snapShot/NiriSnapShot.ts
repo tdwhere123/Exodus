@@ -9,7 +9,8 @@ import * as NodeURL from "node:url";
 import * as Schema from "effect/Schema";
 
 import type { LinuxWindowSnapshot } from "./LinuxSnapShot.ts";
-import { readPortalPng } from "./linuxCaptureSession.ts";
+import { niriSocketPath, readPortalPng } from "./linuxCaptureSession.ts";
+export { niriSocketPath };
 
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
 const TIMEOUT_MS = 5_000;
@@ -47,13 +48,6 @@ const isWindowsChanged = Schema.is(WindowsChanged);
 const isWindowChanged = Schema.is(WindowChanged);
 const isWindowClosed = Schema.is(WindowClosed);
 const isScreenshotCaptured = Schema.is(ScreenshotCaptured);
-
-export function niriSocketPath(env = process.env): string | undefined {
-  if (env.FLATPAK_ID || env.SNAP) return undefined;
-  if (!env.XDG_CURRENT_DESKTOP?.split(":").some((name) => name.toLowerCase() === "niri"))
-    return undefined;
-  return env.NIRI_SOCKET && NodePath.isAbsolute(env.NIRI_SOCKET) ? env.NIRI_SOCKET : undefined;
-}
 
 class NiriConnection {
   private readonly socket: NodeNet.Socket;

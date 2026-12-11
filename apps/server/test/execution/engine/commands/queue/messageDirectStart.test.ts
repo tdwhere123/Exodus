@@ -54,13 +54,11 @@ describe("direct message run start", () => {
         runtimePolicy: {
           resolve: () => Effect.succeed({ cwd: "/tmp" }),
         } as never,
-        checkpointService: {
-          prepareRootRunScope: () =>
-            Effect.sync(() => {
-              prepared += 1;
-              return { id: "scope:direct" };
-            }),
-        } as never,
+        prepareRootRunScope: () =>
+          Effect.sync(() => {
+            prepared += 1;
+            return { id: "scope:direct" };
+          }) as never,
       });
       const started = yield* prepareDirectStart({
         command,

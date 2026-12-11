@@ -20,14 +20,14 @@ import { isElectron } from "./env";
 import { startI18n, subscribeI18n } from "./i18n/runtime";
 import { getRouter, type AppRouter } from "./router";
 import { appAtomRegistry } from "./rpc/atomRegistry";
-import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
-import { primaryServerConfigAtom } from "./state/server";
-import { startBrowserProfileReporting } from "./state/settings/browserProfileReporter";
+import { startHostEnvironmentLookup } from "./environments/primaryEnvironment";
+import { primaryServerConfigAtom } from "./environments/server";
+import { startBrowserProfileReporting } from "./environments/settings/browserProfileReporter";
 import {
   getClientSettings,
   startModelPreferencesMigration,
   subscribeClientSettings,
-} from "./state/settings/clientSettings";
+} from "./environments/settings/clientSettings";
 
 function startDocumentTitle(): void {
   const write = () => {

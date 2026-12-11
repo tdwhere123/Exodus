@@ -18,6 +18,7 @@ import {
   type ProviderDiffFilePaths,
   type PullRequestProviderError,
 } from "@exodus/source-control-core/server/PullRequestProvider";
+import { createStaleWhileRevalidateCache, setBoundedMap } from "../ForgeMemoryCache.ts";
 import { observeRead } from "./PullRequestServiceShared.ts";
 import {
   type CredentialRef,
@@ -28,7 +29,6 @@ import {
 const DIFF_CACHE_TTL = Duration.seconds(60);
 const COMMIT_DIFF_CACHE_TTL = Duration.minutes(10);
 const DIFF_STALE_WINDOW = Duration.minutes(10);
-const DIFF_SWEEP_INTERVAL = Duration.minutes(1);
 const DIFF_CACHE_CAPACITY = 128;
 const DIFF_CACHE_PATCH_BUDGET_BYTES = 32 * 1024 * 1024;
 
@@ -47,55 +47,6 @@ const diffCacheEvictions = (entries: Iterable<readonly [string, PullRequestDiffR
     }
   }
   return evictions;
-};
-
-const makeStaleDiff = (armDiffSweep: () => void) => {
-  const staleMs = Duration.toMillis(DIFF_STALE_WINDOW);
-  const held = new Map<string, { readonly at: number; readonly value: PullRequestDiffResult }>();
-  const record = (key: string, value: PullRequestDiffResult) =>
-    Effect.map(Clock.currentTimeMillis, (at) => {
-      held.delete(key);
-      if (!canCacheDiff(value)) return;
-      if (held.size >= DIFF_CACHE_CAPACITY) {
-        const oldest = held.keys().next().value;
-        if (oldest !== undefined) held.delete(oldest);
-      }
-      held.set(key, { at, value });
-      for (const evicted of diffCacheEvictions(
-        Array.from(held, ([heldKey, snapshot]) => [heldKey, snapshot.value] as const),
-      )) {
-        held.delete(evicted);
-      }
-      armDiffSweep();
-    });
-  const revalidate = <E>(
-    read: Effect.Effect<PullRequestDiffResult, E>,
-    runFork: (effect: Effect.Effect<void>) => unknown,
-  ) =>
-    Effect.context<never>().pipe(
-      Effect.flatMap((caller) =>
-        Effect.sync(() => runFork(Effect.ignore(read).pipe(Effect.provideContext(caller)))),
-      ),
-    );
-  const serve = <E>(
-    key: string,
-    read: Effect.Effect<PullRequestDiffResult, E>,
-    runFork: (effect: Effect.Effect<void>) => unknown,
-  ) => {
-    const recorded = read.pipe(Effect.tap((value) => record(key, value)));
-    return Effect.flatMap(Clock.currentTimeMillis, (now) => {
-      const snapshot = held.get(key);
-      if (snapshot === undefined || now - snapshot.at > staleMs) return recorded;
-      return revalidate(recorded, runFork).pipe(Effect.as(snapshot.value));
-    });
-  };
-  const dropExpired = Effect.map(Clock.currentTimeMillis, (now) => {
-    for (const [key, snapshot] of held) {
-      if (now - snapshot.at > staleMs) held.delete(key);
-    }
-    return held.size;
-  });
-  return { serve, dropExpired };
 };
 
 export type PullRequestDiffSweepInput = {
@@ -190,8 +141,20 @@ export const makePullRequestDiffSweep = Effect.gen(function* () {
       PullRequestError
     >;
   };
-  let armDiffSweep = () => {};
-  const staleDiff = makeStaleDiff(() => armDiffSweep());
+  const staleDiff = createStaleWhileRevalidateCache<PullRequestDiffResult, PullRequestError>({
+    capacity: DIFF_CACHE_CAPACITY,
+    staleWindowMs: Duration.toMillis(DIFF_STALE_WINDOW),
+    enforceStaleWindowOnServe: true,
+    runFork: input.runFork,
+    canCache: canCacheDiff,
+    onAfterRecord: (held) => {
+      for (const evicted of diffCacheEvictions(
+        Array.from(held, ([heldKey, snapshot]) => [heldKey, snapshot.value] as const),
+      )) {
+        held.delete(evicted);
+      }
+    },
+  });
   const diffCache = yield* Cache.makeWith(
     (key: string) => {
       const [reference, cursor, commit, , path] = JSON.parse(key) as [
@@ -228,26 +191,6 @@ export const makePullRequestDiffSweep = Effect.gen(function* () {
       },
     },
   );
-  let diffSweepPending = false;
-  const sweepDiffs: Effect.Effect<void> = Effect.sleep(DIFF_SWEEP_INTERVAL).pipe(
-    Effect.andThen(
-      Effect.suspend(() => {
-        diffSweepPending = false;
-        return staleDiff.dropExpired;
-      }),
-    ),
-    Effect.flatMap((stale) =>
-      Effect.map(Cache.keys(diffCache), (keys) => stale + Array.from(keys).length),
-    ),
-    Effect.map((held) => {
-      if (held > 0) armDiffSweep();
-    }),
-  );
-  armDiffSweep = () => {
-    if (diffSweepPending) return;
-    diffSweepPending = true;
-    input.runFork(Effect.forkIn(sweepDiffs, input.scope));
-  };
   readDiff = (diffInput: PullRequestDiffInput) => {
     const key = JSON.stringify([
       input.refCacheKey(diffInput),
@@ -269,16 +212,13 @@ export const makePullRequestDiffSweep = Effect.gen(function* () {
       ),
       Effect.uninterruptible,
     );
-    const read = Cache.get(diffCache, key).pipe(
-      Effect.ensuring(evictDiffs),
-      Effect.ensuring(Effect.sync(armDiffSweep)),
-    );
+    const read = Cache.get(diffCache, key).pipe(Effect.ensuring(evictDiffs));
     return { key, read };
   };
 
   const diff = (diffInput: PullRequestDiffInput) => {
     const { key, read } = readDiff(diffInput);
-    return staleDiff.serve(key, read.pipe(Effect.map((held) => held.value)), input.runFork);
+    return staleDiff.serveHeld(key, read.pipe(Effect.map((held) => held.value)));
   };
 
   const changesFile = (contentsInput: PullRequestDiffFileContentsInput) => {
@@ -370,12 +310,7 @@ const makeDiffFiles = (
       files: new Set(slice.files.map((file) => fileKey(file.oldPath, file.newPath))),
       nextCursor: slice.nextCursor,
     };
-    held.delete(key);
-    if (held.size >= DIFF_CACHE_CAPACITY) {
-      const oldest = held.keys().next().value;
-      if (oldest !== undefined) held.delete(oldest);
-    }
-    held.set(key, entry);
+    setBoundedMap(held, key, entry, DIFF_CACHE_CAPACITY);
     return entry;
   };
   const record = (key: string, slice: PullRequestDiffResult, at: number) =>

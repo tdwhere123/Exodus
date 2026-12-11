@@ -50,7 +50,18 @@ import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts
 import * as CommandReceiptStore from "../../../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "../../../../../src/execution/engine/policy/messages/UserFacingErrors.ts";
 import { checkpointWorkspace } from "@exodus/provider-testing/replayWorkspace";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterSteerDeclinedError,
+  ProviderAdapterSteerRunError,
+  ProviderAdapterV2Error,
+} from "../../../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2Event } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type {
+  ProviderAdapterV2SteerClear,
+  ProviderAdapterV2SteerInput,
+  ProviderAdapterV2TurnInput,
+} from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 
 const driver = ProviderDriverKind.make("pi");
@@ -79,8 +90,8 @@ it.effect.each(
 )("delivers $label when completion wins $timing", ({ mailbox, question, timing }) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace(`steering-completion-${timing.replaceAll(" ", "-")}`);
-    const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-    const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
+    const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
+    const started: ProviderAdapterV2TurnInput[] = [];
     const steerEntered = yield* Deferred.make<void>();
     const rejectSteer = yield* Deferred.make<void>();
     let steerCalls = 0;
@@ -92,7 +103,7 @@ it.effect.each(
         activeSteeringInterruptsTools: timing === "with interrupting native steering",
       },
     };
-    const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+    const adapter: ProviderRuntimeEntry = {
       instanceId,
       driver,
       getCapabilities: () => Effect.succeed(capabilities),
@@ -165,7 +176,7 @@ it.effect.each(
                 if (timing === "after delivery" || timing === "during continuation") return;
                 yield* Deferred.succeed(steerEntered, undefined);
                 yield* Deferred.await(rejectSteer);
-                return yield* new ProviderAdapter.ProviderAdapterSteerRunError({
+                return yield* new ProviderAdapterSteerRunError({
                   driver,
                   providerThreadId: turn.providerThread.id,
                   providerTurnId: turn.providerTurnId,
@@ -521,19 +532,17 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
   name: string,
   canRestart = false,
   canSteer = true,
-  interruptTurn: Effect.Effect<void | ProviderAdapter.ProviderAdapterV2SteerClear> = Effect.void,
+  interruptTurn: Effect.Effect<void | ProviderAdapterV2SteerClear> = Effect.void,
   steeringAcceptsAttachments = true,
   nativeGoals?: boolean,
-  onSteer?: (
-    turn: ProviderAdapter.ProviderAdapterV2SteerInput,
-  ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>,
-  extraAdapters: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]> = [],
+  onSteer?: (turn: ProviderAdapterV2SteerInput) => Effect.Effect<void, ProviderAdapterV2Error>,
+  extraAdapters: ReadonlyArray<ProviderRuntimeEntry> = [],
 ) {
   const cwd = yield* checkpointWorkspace(name);
   const threadId = ThreadId.make(`thread:${name}`);
-  const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+  const events = yield* Queue.unbounded<ProviderAdapterV2Event>();
   const threadEvents = new Map([[threadId, events]]);
-  const started: ProviderAdapter.ProviderAdapterV2TurnInput[] = [];
+  const started: ProviderAdapterV2TurnInput[] = [];
   const steered: string[] = [];
   const steeredSelections: Array<ModelSelection | undefined> = [];
   const interrupted: ProviderTurnId[] = [];
@@ -547,7 +556,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       ...(nativeGoals === undefined ? {} : { supportsNativeGoals: nativeGoals }),
     },
   };
-  const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+  const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
     getCapabilities: () => Effect.succeed(capabilities),
@@ -556,15 +565,12 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       Effect.gen(function* () {
         let sessionEvents = threadEvents.get(input.threadId);
         if (sessionEvents === undefined) {
-          sessionEvents = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+          sessionEvents = yield* Queue.unbounded<ProviderAdapterV2Event>();
           threadEvents.set(input.threadId, sessionEvents);
         }
         const eventQueue = sessionEvents;
         const now = yield* DateTime.now;
-        const turnUpdated = (
-          turn: ProviderAdapter.ProviderAdapterV2TurnInput,
-          status: "running" | "interrupted",
-        ) =>
+        const turnUpdated = (turn: ProviderAdapterV2TurnInput, status: "running" | "interrupted") =>
           Queue.offer(eventQueue, {
             type: "provider_turn.updated",
             driver,
@@ -584,7 +590,7 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
               completedAt: status === "running" ? null : now,
             },
           });
-        const startTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+        const startTurn = (turn: ProviderAdapterV2TurnInput) =>
           Effect.gen(function* () {
             started.push(turn);
             yield* turnUpdated(turn, "running");
@@ -1362,7 +1368,7 @@ it.effect.each(declinedSteerTimings)(
           Effect.suspend(() => beforeDecline).pipe(
             Effect.andThen(
               Effect.fail(
-                new ProviderAdapter.ProviderAdapterSteerDeclinedError({
+                new ProviderAdapterSteerDeclinedError({
                   driver,
                   providerThreadId: turn.providerThread.id,
                   providerTurnId: turn.providerTurnId,
@@ -1784,7 +1790,7 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
       Stream.runDrain,
       Effect.forkScoped,
     );
-  const finishTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+  const finishTurn = (turn: ProviderAdapterV2TurnInput) =>
     Effect.gen(function* () {
       const providerTurn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns.find(
         (candidate) => candidate.runAttemptId === turn.attemptId,
@@ -2158,7 +2164,7 @@ it.effect("keeps a held commentary draft before the steer when turn end flushes 
             text,
             streaming,
           },
-        }) satisfies ProviderAdapter.ProviderAdapterV2Event;
+        }) satisfies ProviderAdapterV2Event;
       const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
         orchestrator.streamDomainEvents.pipe(
           Stream.filter(predicate),

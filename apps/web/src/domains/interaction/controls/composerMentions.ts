@@ -14,7 +14,8 @@ import {
   type RankedSearchResult,
 } from "@exodus/shared/searchRanking";
 
-import { collectComposerPromptInlineTokens } from "../editor/doc/composer-editor-mentions";
+import { collectComposerPromptInlineTokens } from "./composerPromptTokens";
+export { serializeBotMention } from "./botMention";
 
 const DEFAULT_FILE_MENTION_LIMIT = 50;
 const MAX_MENTION_PATH_LENGTH = 2_048;

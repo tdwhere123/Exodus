@@ -106,7 +106,7 @@ import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
-import type { ComposerEnvironmentCandidate } from "@exodus/client-runtime/legacy-ade/thread-ui";
+import type { ComposerEnvironmentCandidate } from "../../legacy-ade/threadUi";
 import { offersLinkedEnvironments } from "@exodus/client-runtime/host/connection";
 import {
   ComposerDictationCancelAction,

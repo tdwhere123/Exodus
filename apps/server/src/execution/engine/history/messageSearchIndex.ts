@@ -1,5 +1,8 @@
 import { assistantCitationsToPlainText } from "@exodus/shared/assistantCitations";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@exodus/shared/composerContextReferences";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  isAttachmentOnlyBootstrapPrompt,
+} from "@exodus/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
@@ -19,7 +22,7 @@ export const nonPlaceholderMessageCondition = (sql: SqlClient.SqlClient, row = "
 /**
  * Exclude attachment placeholders, generated notices and subagent threads. ACP subagents
  * rewrite their finished answer while it streams.
- * Migration triggers, backfill, rebuild and scans share this predicate; `row` may be `new`.
+ * Backfill, rebuild and scans share this predicate; `row` may be `new`.
  */
 export const indexedMessageCondition = (sql: SqlClient.SqlClient, row = "messages") =>
   sql`
@@ -52,19 +55,41 @@ const readableText = (row: string) =>
 // holds the label as it reads, so search can find the name as typed.
 const LINK_LABEL = /(!?\[)([^\]\n]*)(\]\([^)\s]*\))/g;
 
-/**
- * What search_text holds for a message: its text as it reads, a quote's
- * percent-encoded link replaced by its words and comment. NULL when that is
- * the stored text, so most messages store nothing extra.
- */
-export const readableSearchText = (text: string) => {
-  const readable = assistantCitationsToPlainText(text).replace(
+const toReadableText = (text: string) =>
+  assistantCitationsToPlainText(text).replace(
     LINK_LABEL,
     (_link, open: string, label: string, close: string) =>
       open + label.replace(/\\([*_])/g, "$1") + close,
   );
-  return readable === text ? null : readable;
-};
+
+/** Whether a non-streaming message should be entered into the FTS5 message search index. */
+export const isSearchEligibleMessage = (message: {
+  readonly role: string;
+  readonly text: string;
+  readonly streaming: boolean;
+  readonly createdBy?: string | null;
+}) =>
+  !message.streaming &&
+  (message.role === "assistant" ||
+    (message.role === "user" && (message.createdBy ?? "user") === "user")) &&
+  !isAttachmentOnlyBootstrapPrompt(message.text);
+
+/**
+ * Normalized searchable text written to `orchestration_v2_projection_messages.search_text`,
+ * or `null` when the message is excluded from FTS5 indexing so SQLite triggers never parse JSON.
+ */
+export const normalizeMessageSearchText = (
+  message: {
+    readonly role: string;
+    readonly text: string;
+    readonly streaming: boolean;
+    readonly createdBy?: string | null;
+  },
+  options: { readonly isSubagentThread: boolean },
+): string | null =>
+  options.isSubagentThread || !isSearchEligibleMessage(message)
+    ? null
+    : toReadableText(message.text).replace(/[’‘]/g, "'");
 
 /** A message's text as it reads, for thread search. */
 export const messageSearchText = (sql: SqlClient.SqlClient) =>

@@ -38,7 +38,7 @@ import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import {
@@ -851,7 +851,7 @@ it.effect.each([
                   return { matched: input.taskIds.filter((taskId) => taskId === "tests") };
                 }),
             }),
-      } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      } as unknown as ProviderAdapterV2SessionRuntime;
       const layerTest = ThreadManagementService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(

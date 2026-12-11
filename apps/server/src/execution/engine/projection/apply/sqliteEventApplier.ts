@@ -18,7 +18,10 @@ import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import { applyThreadPullRequestLinkUpdate } from "../../../../workspace/source-control/forge/threadPullRequests.ts";
-import { readableSearchText } from "../../history/messageSearchIndex.ts";
+import {
+  isSearchEligibleMessage,
+  normalizeMessageSearchText,
+} from "../../history/messageSearchIndex.ts";
 import {
   booleanInt,
   encodeCheckpointPayload,
@@ -188,6 +191,22 @@ const applyQueuePause = Effect.fn("ProjectionStore.applyQueuePause")(function* (
             `;
 });
 
+const resolveMessageSearchText = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  message: OrchestrationV2ConversationMessage,
+) {
+  if (!isSearchEligibleMessage(message)) return null;
+  // Primary-key lookup only when finalizing a search-eligible message, never during streaming deltas.
+  const rows = yield* sql<{ readonly present: number }>`
+    SELECT 1 AS present
+    FROM orchestration_v2_projection_threads
+    WHERE thread_id = ${message.threadId}
+      AND json_extract(payload_json, '$.lineage.relationshipToParent') = 'subagent'
+    LIMIT 1
+  `;
+  return normalizeMessageSearchText(message, { isSubagentThread: rows.length > 0 });
+});
+
 export function makeSqliteEventApplier(deps: {
   readonly sql: SqlClient.SqlClient;
   readonly getThread: (
@@ -204,6 +223,7 @@ export function makeSqliteEventApplier(deps: {
     const payloadJson = yield* encodeMessagePayload(message);
     const createdAt = yield* encodePayloadTimestamp(message.createdAt);
     const updatedAt = yield* encodePayloadTimestamp(message.updatedAt);
+    const searchText = yield* resolveMessageSearchText(sql, message);
     yield* sql`
       INSERT INTO orchestration_v2_projection_messages (
         message_id,
@@ -227,7 +247,7 @@ export function makeSqliteEventApplier(deps: {
         ${createdAt},
         ${updatedAt},
         ${payloadJson},
-        ${readableSearchText(message.text)}
+        ${searchText}
       )
       ON CONFLICT(message_id)
       DO UPDATE SET

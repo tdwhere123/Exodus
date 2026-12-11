@@ -6,7 +6,7 @@ import {
   chatMarkdownClipboardPayload,
   serializeRenderedMarkdownFragment,
 } from "~/domains/conversation/markdown/syntax/markdown-clipboard";
-import type { MarkdownExtensions } from "~/domains/conversation/markdown/syntax/wordsHast";
+import type { MarkdownExtensions } from "~/domains/conversation/markdown/syntax/markdownHast";
 
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { MarkdownCodeBlock } from "~/domains/conversation/markdown/blocks/MarkdownCodeBlock";
@@ -258,5 +258,29 @@ describe("markdown copy without async clipboard and rich table HTML", () => {
     await vi.waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]!["text/plain"]).toMatch(/^<table[\s>]/);
     expect(writes[0]!["text/html"]).toContain('<meta charset="utf-8">');
+  });
+
+  it("renders KaTeX formulas with accessible MathML and copies the original LaTeX", async () => {
+    await using screen = await renderMarkdown("Area $\\pi r^2$ and\n\n$$\nE = mc^2\n$$");
+    const mathNodes = [...screen.container.querySelectorAll<HTMLElement>("[data-markdown-math]")];
+    expect(mathNodes.map((node) => node.dataset.markdownMath)).toEqual(["inline", "display"]);
+    for (const node of mathNodes) {
+      expect(node.querySelector(".katex")).not.toBeNull();
+      expect(node.querySelector(".katex-mathml math")).not.toBeNull();
+      expect(node.querySelector(".katex-html[aria-hidden='true']")).not.toBeNull();
+      const box = node.getBoundingClientRect();
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.height).toBeGreaterThan(0);
+    }
+
+    const paragraph = screen.container.querySelector("p")!;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const payload = chatMarkdownClipboardPayload(selection);
+    expect(payload?.text).toBe("Area \\(\\pi r^2\\) and");
+    selection.removeAllRanges();
   });
 });

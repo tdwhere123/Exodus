@@ -30,7 +30,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { HttpServerRequest } from "effect/http";
 
-import { hostedAppUrlConfig } from "../../../host/connection/relay/config/publicConfig.ts";
+import * as RelayTransportPort from "../../../host/connection/relay/RelayTransportPort.ts";
 import * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as McpHttpServer from "../../mcp/server/McpHttpServer.ts";
@@ -597,8 +597,15 @@ export const layerMcpClientAuthenticator = Layer.effect(
   Effect.gen(function* () {
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const environment = yield* ServerEnvironment.ServerEnvironment;
+    const relayTransport = yield* Effect.serviceOption(RelayTransportPort.RelayTransportPort);
     const environmentId = yield* environment.getEnvironmentId;
-    const hostedAppUrl = yield* hostedAppUrlConfig.pipe(Effect.orElseSucceed(() => ""));
+    const hostedAppUrl = Option.getOrElse(
+      yield* Option.match(relayTransport, {
+        onNone: () => Effect.succeedNone,
+        onSome: (transport) => transport.getHostedApprovalAppUrl,
+      }),
+      () => "",
+    );
     return McpHttpServer.McpClientAuthenticator.of({
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {

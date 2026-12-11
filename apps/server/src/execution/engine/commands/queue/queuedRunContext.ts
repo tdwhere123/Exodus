@@ -11,18 +11,20 @@ import {
 } from "@exodus/contracts/execution";
 import type { ProviderInstanceId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
+import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import {
   type ContextHandoffServiceV2,
   readInheritedHandoffItems,
 } from "../../continuity/ContextHandoffService.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
+import type {
+  ProviderAdapterRegistryV2,
+  ProviderRuntimeEntry,
+} from "../../sessions/ProviderAdapterRegistry.ts";
 import type { RuntimePolicyV2 } from "../../projects/RuntimePolicy.ts";
 import {
   appendContextHandoffId,
@@ -98,7 +100,7 @@ const makeGoalDriverFor = (providerAdapters: ProviderAdapterRegistryV2["Service"
 const makeProviderSessionIdFor =
   (idAllocator: IdAllocatorV2["Service"]) =>
   (input: {
-    readonly adapter: ProviderAdapterV2["Service"];
+    readonly adapter: ProviderRuntimeEntry;
     readonly providerInstanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
   }) =>
@@ -158,7 +160,6 @@ function makeHandoffItemReaders(projectionStore: ProjectionStoreV2["Service"]) {
 }
 
 export function makeQueuedRunContext({
-  checkpointService,
   commandPolicy,
   contextHandoffService,
   idAllocator,
@@ -166,7 +167,6 @@ export function makeQueuedRunContext({
   providerAdapters,
   runtimePolicy,
 }: {
-  readonly checkpointService: CheckpointServiceV2["Service"];
   readonly commandPolicy: CommandPolicyV2["Service"];
   readonly contextHandoffService: ContextHandoffServiceV2["Service"];
   readonly idAllocator: IdAllocatorV2["Service"];
@@ -305,16 +305,14 @@ export function makeQueuedRunContext({
       storedCheckpointScope?.cwd === executionCwd ? storedCheckpointScope : undefined;
     const checkpointScope =
       reusableCheckpointScope ??
-      (yield* checkpointService
-        .prepareRootRunScope({
-          threadId,
-          runId: queuedRun.id,
-          rootNodeId: rootNode.id,
-          providerThreadId: queuedProviderThread.id,
-          cwd: executionCwd,
-          createdAt: now,
-        })
-        .pipe(mapStartError));
+      (yield* prepareRootRunScope(idAllocator, {
+        threadId,
+        runId: queuedRun.id,
+        rootNodeId: rootNode.id,
+        providerThreadId: queuedProviderThread.id,
+        cwd: executionCwd,
+        createdAt: now,
+      }).pipe(mapStartError));
     const providerSessionId =
       (resumedProviderThread === undefined &&
       queuedProviderThread.providerSessionId !== null &&

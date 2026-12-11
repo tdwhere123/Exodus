@@ -30,6 +30,30 @@ import {
   type ViewProps,
 } from "./viewRegistry";
 
+export interface SpaceShellViewLoaders {
+  readonly contacts: () => Promise<{ readonly default: ComponentType<ViewProps<"contacts">> }>;
+  readonly conversation: () => Promise<{
+    readonly default: ComponentType<ViewProps<"conversation">>;
+  }>;
+}
+
+let registeredShellViewLoaders: SpaceShellViewLoaders | null = null;
+
+export function registerShellViewLoaders(loaders: SpaceShellViewLoaders): void {
+  registeredShellViewLoaders = loaders;
+}
+
+function loadRegisteredShellView<Kind extends keyof SpaceShellViewLoaders>(
+  kind: Kind,
+): ReturnType<SpaceShellViewLoaders[Kind]> {
+  if (!registeredShellViewLoaders) {
+    return Promise.reject(
+      new Error(`Shell view loader "${kind}" was requested before shell views were registered.`),
+    ) as ReturnType<SpaceShellViewLoaders[Kind]>;
+  }
+  return registeredShellViewLoaders[kind]() as ReturnType<SpaceShellViewLoaders[Kind]>;
+}
+
 export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
   defineViewManifest<"contacts">({
     kind: "contacts",
@@ -42,10 +66,7 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     singleton: true,
     defaultEnabled: true,
     disableable: false,
-    load: () =>
-      import("~/shell/ConnectedContactsWorkspace").then((module) => ({
-        default: module.ConnectedContactsWorkspace,
-      })),
+    load: () => loadRegisteredShellView("contacts"),
   }),
   defineViewManifest({
     kind: "bot-profile",
@@ -71,10 +92,7 @@ export const EXODUS_VIEW_MANIFESTS: readonly AnyViewManifest[] = [
     keepAlive: true,
     defaultEnabled: true,
     disableable: false,
-    load: () =>
-      import("~/shell/ConnectedConversationWorkspace").then((module) => ({
-        default: module.ConnectedConversationWorkspace,
-      })),
+    load: () => loadRegisteredShellView("conversation"),
   }),
   defineViewManifest({
     kind: "attention",

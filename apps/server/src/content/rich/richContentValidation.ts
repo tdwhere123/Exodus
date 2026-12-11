@@ -1,237 +1,360 @@
 import {
-  getRichUiComponentSpec,
-  isRichUiComponentKind,
-  isSafeRichUiText,
-  parseRichViewComponents,
-  RICH_UI_COMPONENT_KINDS,
-  SafeRichNonEmptyText,
-  validateRichChoiceSelection,
-  validateRichFormSubmission,
+  RICH_UI_STATE_MAX_BYTES,
+  RICH_UI_STATE_MAX_KEYS,
+  RICH_UI_VIEW_MAX_BYTES,
+  RICH_UI_VIEW_MAX_DEPTH,
+  RICH_UI_VIEW_MAX_NODES,
+  RichPrimitiveStateMap,
   type RichActionContinuation,
-  type RichComponentId,
-  type RichUiPersistedComponent,
+  type RichChoiceProps,
+  type RichFieldProps,
+  type RichPrimitiveStateValue,
+  type RichUiNode,
+  type RichUiPersistedNode,
   type RichViewCreateError,
+  type RichViewInvalidActionReason,
   type RichViewInvalidationReason,
   type RichViewPermissionDenyReason,
   type RichViewServerActionEnvelope,
 } from "@exodus/contracts/content";
-import type { SourceRevisionRef } from "@exodus/contracts/source";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-export function extractReferencedSourcesFromComponents(
-  components: ReadonlyArray<RichUiPersistedComponent>,
-): ReadonlyArray<SourceRevisionRef> {
-  const seen = new Set<string>();
-  const refs: Array<SourceRevisionRef> = [];
-  for (const component of components) {
-    if (component.kind !== "excerpt" && component.kind !== "artifact_preview") continue;
-    const key = `${component.sourceRef.sourceId}\0${component.sourceRef.revision}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    refs.push(component.sourceRef);
+import {
+  DISALLOWED_PROP_KEYS,
+  collectRichUiNodes,
+  findRichUiNodeById,
+  hasRenderableRichComponent,
+  isSafeRichUiText,
+  parseRichViewNodes,
+  utf8ByteLength,
+} from "./richPrimitiveValidation.ts";
+
+const decodeStateMap = Schema.decodeUnknownResult(RichPrimitiveStateMap);
+
+export function validateRichViewWriteInput(input: {
+  readonly title?: string | null | undefined;
+  readonly state?: unknown;
+  readonly nodes: unknown;
+  readonly savedName?: string | null | undefined;
+}):
+  | {
+      readonly ok: true;
+      readonly nodes: ReadonlyArray<RichUiPersistedNode>;
+      readonly state: Readonly<Record<string, RichPrimitiveStateValue>>;
+      readonly title: string | null;
+      readonly savedName: string | null;
+    }
+  | { readonly ok: false; readonly error: RichViewCreateError } {
+  const parsedNodes = parseRichViewNodes(input.nodes);
+  if (!parsedNodes.ok) return parsedNodes;
+
+  if (!hasRenderableRichComponent(parsedNodes.nodes)) {
+    return {
+      ok: false,
+      error: { _tag: "invalid_view", reason: "no_renderable_component" },
+    };
   }
-  return refs;
+
+  let title: string | null = null;
+  if (input.title !== undefined && input.title !== null) {
+    const trimmed = input.title.trim();
+    if (trimmed.length === 0 || trimmed.length > 160 || !isSafeRichUiText(trimmed)) {
+      return { ok: false, error: { _tag: "invalid_view", reason: "invalid_title" } };
+    }
+    title = trimmed;
+  }
+
+  let savedName: string | null = null;
+  if (input.savedName !== undefined && input.savedName !== null) {
+    const trimmed = input.savedName.trim();
+    if (trimmed.length === 0 || trimmed.length > 120 || !isSafeRichUiText(trimmed)) {
+      return { ok: false, error: { _tag: "invalid_view", reason: "invalid_saved_name" } };
+    }
+    savedName = trimmed;
+  }
+
+  const state = validateRichStateMap(input.state);
+  if (!state.ok) {
+    return { ok: false, error: { _tag: "invalid_view", reason: "invalid_state" } };
+  }
+
+  return {
+    ok: true,
+    nodes: parsedNodes.nodes,
+    state: state.state,
+    title,
+    savedName,
+  };
 }
 
-/** Format a deterministic selection-continuation summary string without exceeding hard limits. */
-export function formatRichSelectionContinuationSummary(
-  selectedLabels: ReadonlyArray<string>,
-  note?: string | null,
-  maxLength = 2_000,
-): string {
-  const baseSummary = selectedLabels
-    .map((label) => label.trim())
-    .filter((label) => label.length > 0)
-    .join(", ");
-  const normalizedBase = baseSummary.length > 0 ? baseSummary : "none";
-  const trimmedNote = typeof note === "string" ? note.trim() : "";
-  if (trimmedNote.length === 0 || !isSafeRichUiText(trimmedNote)) {
-    return normalizedBase.slice(0, maxLength);
+function validateRichStateMap(
+  rawState: unknown,
+):
+  | { readonly ok: true; readonly state: Readonly<Record<string, RichPrimitiveStateValue>> }
+  | { readonly ok: false } {
+  if (rawState === undefined) return { ok: true, state: {} };
+  if (!Predicate.isObject(rawState)) return { ok: false };
+  const keys = Object.keys(rawState);
+  if (keys.length > RICH_UI_STATE_MAX_KEYS) return { ok: false };
+  if (utf8ByteLength(JSON.stringify(rawState)) > RICH_UI_STATE_MAX_BYTES) return { ok: false };
+  for (const key of keys) {
+    if (
+      key.trim().length === 0 ||
+      key.length > 64 ||
+      DISALLOWED_PROP_KEYS.has(key) ||
+      !isSafeRichUiText(key)
+    ) {
+      return { ok: false };
+    }
   }
-  return `${normalizedBase} (${trimmedNote})`.slice(0, maxLength);
+  const decoded = decodeStateMap(rawState);
+  if (Result.isFailure(decoded)) return { ok: false };
+  for (const val of Object.values(decoded.success)) {
+    if (typeof val === "string" && !isSafeRichUiText(val)) return { ok: false };
+    if (Array.isArray(val) && val.some((entry) => !isSafeRichUiText(entry))) return { ok: false };
+  }
+  return { ok: true, state: decoded.success };
+}
+
+export function validateSavedViewName(
+  savedName: string | null | undefined,
+): { readonly ok: true; readonly value: string | null } | { readonly ok: false } {
+  if (savedName === undefined || savedName === null) return { ok: true, value: null };
+  const trimmed = savedName.trim();
+  if (trimmed.length === 0 || trimmed.length > 120 || !isSafeRichUiText(trimmed)) {
+    return { ok: false };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function formatRichViewWriteFailure(
+  rawNodes: unknown,
+  reason: RichViewCreateError & { readonly _tag: "invalid_view" } extends {
+    readonly reason: infer R;
+  }
+    ? R
+    : string,
+): string {
+  switch (reason) {
+    case "nodes_not_array":
+      return "View nodes must be a non-empty array of [tag, props, ...] tuples.";
+    case "empty_nodes":
+      return "View nodes cannot be empty; include at least one primitive tuple.";
+    case "too_many_nodes":
+      return `View exceeds maximum node count (${RICH_UI_VIEW_MAX_NODES}).`;
+    case "depth_exceeded":
+      return `View exceeds maximum nesting depth (${RICH_UI_VIEW_MAX_DEPTH}).`;
+    case "view_size_exceeded":
+      return `View exceeds maximum byte budget (${RICH_UI_VIEW_MAX_BYTES} bytes).`;
+    case "invalid_title":
+      return "Title must be non-empty plain text <= 160 characters.";
+    case "invalid_saved_name":
+      return "savedName must be non-empty plain text <= 120 characters.";
+    case "invalid_state":
+      return "state must be a plain key-value map of scalar or string[] values.";
+    case "no_renderable_component": {
+      if (Array.isArray(rawNodes)) {
+        const parsed = parseRichViewNodes(rawNodes);
+        if (parsed.ok) {
+          const degraded = collectRichUiNodes(parsed.nodes).filter(
+            (node) => node[0] === "degraded",
+          );
+          if (degraded.length > 0) {
+            return degraded
+              .map((node) => {
+                const props = node[1] as {
+                  originalKind?: string | null;
+                  reason: string;
+                  message?: string;
+                };
+                return `${props.originalKind ?? "node"}: ${props.message ?? props.reason}`;
+              })
+              .join("; ");
+          }
+        }
+      }
+      return "No renderable primitive node remained after validation.";
+    }
+  }
+}
+
+export function displayableSubmittedValues(
+  nodes: ReadonlyArray<RichUiNode>,
+  buttonComponentId: string,
+  values: Readonly<Record<string, RichPrimitiveStateValue>>,
+): Readonly<Record<string, RichPrimitiveStateValue>> | undefined {
+  const buttonNode = findRichUiNodeById(nodes, buttonComponentId);
+  if (buttonNode?.[0] !== "button" || buttonNode[1].action[0] !== "@Submit") return undefined;
+  const include = buttonNode[1].action[1]?.include;
+  const includeSet = include !== undefined ? new Set(include) : undefined;
+  const allowedBindings = new Set<string>();
+  for (const node of collectRichUiNodes(nodes)) {
+    if (node[0] === "field" || node[0] === "choice") {
+      if (includeSet === undefined || includeSet.has(node[1].bind)) {
+        allowedBindings.add(node[1].bind);
+      }
+    }
+  }
+  const result: Record<string, RichPrimitiveStateValue> = {};
+  for (const [key, val] of Object.entries(values)) {
+    if (allowedBindings.has(key) || includeSet?.has(key)) {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+function validateChoiceSubmissions(
+  choices: ReadonlyArray<RichChoiceProps>,
+  state: Readonly<Record<string, RichPrimitiveStateValue>>,
+  lines: Array<string>,
+): RichViewInvalidActionReason | null {
+  for (const choice of choices) {
+    const raw = state[choice.bind];
+    const selected: Array<string> =
+      typeof raw === "string" && raw.length > 0 ? [raw] : Array.isArray(raw) ? raw : [];
+    const seen = new Set<string>();
+    const byId = new Map(choice.options.map((opt) => [opt.optionId, opt]));
+    const selectedLabels: Array<string> = [];
+    for (const optionId of selected) {
+      if (seen.has(optionId)) return "invalid_selection";
+      seen.add(optionId);
+      const opt = byId.get(optionId);
+      if (opt === undefined || opt.disabled) return "invalid_selection";
+      selectedLabels.push(opt.label);
+    }
+    const min = choice.min ?? 0;
+    const max = choice.mode === "single" ? 1 : (choice.max ?? choice.options.length);
+    if (selected.length < min || selected.length > max) return "invalid_selection";
+    if (selectedLabels.length > 0) {
+      lines.push(`${choice.label ?? choice.bind}: ${selectedLabels.join(", ")}`);
+    }
+  }
+  return null;
+}
+
+function validateSingleFieldValue(
+  field: RichFieldProps,
+  val: RichPrimitiveStateValue | undefined,
+): { readonly ok: true; readonly summaryLine?: string } | { readonly ok: false } {
+  if (val === undefined || val === null || val === "") {
+    return field.required ? { ok: false } : { ok: true };
+  }
+  if (field.fieldType === "text" || field.fieldType === "textarea") {
+    if (typeof val !== "string" || !isSafeRichUiText(val)) return { ok: false };
+    if (field.required && val.trim().length === 0) return { ok: false };
+    if (field.minLength !== undefined && val.length < field.minLength) return { ok: false };
+    if (field.maxLength !== undefined && val.length > field.maxLength) return { ok: false };
+    return { ok: true, summaryLine: `${field.label}: ${val}` };
+  }
+  if (field.fieldType === "number" || field.fieldType === "range") {
+    if (typeof val !== "number" || !Number.isFinite(val)) return { ok: false };
+    if (field.min !== undefined && val < field.min) return { ok: false };
+    if (field.max !== undefined && val > field.max) return { ok: false };
+    return { ok: true, summaryLine: `${field.label}: ${val}` };
+  }
+  if (field.fieldType === "checkbox" || field.fieldType === "toggle") {
+    if (typeof val !== "boolean") return { ok: false };
+    return { ok: true, summaryLine: `${field.label}: ${val ? "yes" : "no"}` };
+  }
+  if (field.fieldType === "select") {
+    const opt = (field.options ?? []).find((entry) => entry.value === val);
+    if (typeof val !== "string" || opt === undefined) return { ok: false };
+    return { ok: true, summaryLine: `${field.label}: ${opt.label}` };
+  }
+  return { ok: true };
 }
 
 export function validateRichViewActionContinuation(
   envelope: RichViewServerActionEnvelope,
-  components: ReadonlyArray<RichUiPersistedComponent>,
+  nodes: ReadonlyArray<RichUiNode>,
+  initialState: Readonly<Record<string, RichPrimitiveStateValue>>,
 ):
   | { readonly ok: true; readonly continuation: RichActionContinuation | null }
-  | {
-      readonly ok: false;
-      readonly reason:
-        | "component_not_found"
-        | "component_not_interactive"
-        | "invalid_selection"
-        | "invalid_form_values";
-    } {
-  const matching = components.filter((entry) => entry.componentId === envelope.componentId);
-  const component =
-    matching.find((entry) => entry.kind !== "degraded" && entry.kind !== "invalidated") ??
-    matching[0];
-  if (component === undefined) return { ok: false, reason: "component_not_found" };
-
+  | { readonly ok: false; readonly reason: RichViewInvalidActionReason } {
+  const targetNode = findRichUiNodeById(nodes, envelope.componentId);
+  if (targetNode === undefined) return { ok: false, reason: "component_not_found" };
   if (
-    envelope.actionKind === "choice_submit" ||
-    envelope.actionKind === "continue_with_selection"
+    targetNode[0] !== "button" ||
+    targetNode[1].action[0] !== "@Submit" ||
+    targetNode[1].disabled
   ) {
-    if (component.kind !== "choice_checklist" && component.kind !== "option_compare") {
-      return { ok: false, reason: "component_not_interactive" };
-    }
-    if (envelope.actionKind === "continue_with_selection" && component.allowContinue === false) {
-      return { ok: false, reason: "component_not_interactive" };
-    }
-    const checked = validateRichChoiceSelection(component, envelope.payload.selectedOptionIds);
-    if (!checked.ok) return { ok: false, reason: "invalid_selection" };
-    if (envelope.actionKind === "choice_submit") return { ok: true, continuation: null };
-    return {
-      ok: true,
-      continuation: {
-        kind: "user_turn_input",
-        viewId: envelope.viewId,
-        componentId: envelope.componentId,
-        selectedOptionIds: checked.selectedOptionIds,
-        selectedLabels: checked.selectedLabels,
-        summaryText: formatRichSelectionContinuationSummary(
-          checked.selectedLabels,
-          envelope.payload.note,
-        ),
-      },
-    };
+    return { ok: false, reason: "component_not_interactive" };
+  }
+  const actionOptions = targetNode[1].action[1];
+  if ((actionOptions?.actionKind ?? "submit") !== envelope.actionKind) {
+    return { ok: false, reason: "component_not_interactive" };
   }
 
-  if (component.kind !== "form") return { ok: false, reason: "component_not_interactive" };
-  return validateRichFormSubmission(component, envelope.payload.values)
-    ? { ok: true, continuation: null }
-    : { ok: false, reason: "invalid_form_values" };
-}
+  const stateCheck = validateRichStateMap(envelope.payload.values);
+  if (!stateCheck.ok) return { ok: false, reason: "invalid_form_values" };
 
-const decodeSafeRichTitle = Schema.decodeUnknownResult(SafeRichNonEmptyText(160));
+  const includeSet =
+    actionOptions?.include !== undefined ? new Set(actionOptions.include) : undefined;
+  const allowedKeys = new Set<string>([...Object.keys(initialState), ...(includeSet ?? [])]);
+  const choices: Array<RichChoiceProps> = [];
+  const fields: Array<RichFieldProps> = [];
 
-export function validateRichViewWriteInput(input: {
-  readonly components: unknown;
-  readonly title?: string | null;
-}):
-  | {
-      readonly ok: true;
-      readonly components: ReadonlyArray<RichUiPersistedComponent>;
-      readonly title: string | null;
-    }
-  | { readonly ok: false; readonly error: RichViewCreateError } {
-  const parsed = parseRichViewComponents(input.components);
-  if (!parsed.ok) return { ok: false, error: { _tag: "invalid_view", reason: parsed.reason } };
-  if (!hasRenderableRichComponent(parsed.components)) {
-    return { ok: false, error: { _tag: "invalid_view", reason: "no_renderable_component" } };
-  }
-  if (input.title === undefined || input.title === null) {
-    return { ok: true, components: parsed.components, title: null };
-  }
-  const decoded = decodeSafeRichTitle(input.title.trim());
-  if (Result.isFailure(decoded)) {
-    return { ok: false, error: { _tag: "invalid_view", reason: "invalid_title" } };
-  }
-  return { ok: true, components: parsed.components, title: decoded.success };
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const componentLabel = (raw: unknown, index: number): string => {
-  const id =
-    isRecord(raw) && typeof raw.componentId === "string" && raw.componentId.length > 0
-      ? raw.componentId
-      : "(missing componentId)";
-  const kind = isRecord(raw) ? raw.kind : undefined;
-  const kindText = typeof kind === "string" ? kind : "(missing kind)";
-  return `components[${index}] ${kindText} "${id}"`;
-};
-
-// Keep each kind's decoder so invalid tool input reports the original field-specific errors.
-const componentDecoders = new Map(
-  RICH_UI_COMPONENT_KINDS.map(
-    (kind) =>
-      [
-        kind,
-        Schema.decodeUnknownResult(getRichUiComponentSpec(kind).schema, { errors: "all" }),
-      ] as const,
-  ),
-);
-
-const explainComponent = (raw: unknown, index: number): string => {
-  const label = componentLabel(raw, index);
-  if (!isRecord(raw) || !isRichUiComponentKind(raw.kind)) {
-    return `${label} is not a supported component. Use one of: ${RICH_UI_COMPONENT_KINDS.join(", ")}.`;
-  }
-  const decoded = componentDecoders.get(raw.kind)!(raw);
-  if (Result.isSuccess(decoded)) {
-    return `${label} matched its kind but cannot be shown. Check duplicate componentId values and sourceRef.`;
-  }
-  const detail = decoded.failure.message.replace(/\s+/g, " ").trim();
-  return `${label}: ${detail.length > 768 ? detail.slice(0, 767) + "…" : detail}`;
-};
-
-/**
- * Field-level tool error for a view write the service rejected.
- * Fully invalid views are not stored; the text names the fields to fix.
- */
-export function formatRichViewWriteFailure(components: unknown, reason: string): string {
-  switch (reason) {
-    case "invalid_title":
-      return "title must be plain text of at most 160 characters, without HTML or markup. Nothing was stored.";
-    case "components_not_array":
-      return "components must be an array of component objects. Nothing was stored.";
-    case "empty_components":
-      return "components must contain at least one component. Nothing was stored.";
-    case "too_many_components":
-      return "components exceed the maximum count. Nothing was stored.";
-    case "view_size_exceeded":
-      return "The view is larger than the size limit. Nothing was stored.";
-    default: {
-      const parsed = parseRichViewComponents(components);
-      if (
-        parsed.ok &&
-        parsed.components.some(
-          (component) => component.kind !== "degraded" && component.kind !== "invalidated",
-        )
-      ) {
-        return "The view was not saved because source checks left no component that can render. Check sourceRef on excerpt and artifact_preview. Nothing was stored.";
-      }
-      if (!Array.isArray(components) || components.length === 0) {
-        return "The view was not saved because it has no component that can render. Nothing was stored.";
-      }
-      const lines = components.map((component, index) => explainComponent(component, index));
-      return `The view was not saved and nothing was stored.\n${lines.join("\n")}`;
+  for (const node of collectRichUiNodes(nodes)) {
+    if (node[0] === "choice") {
+      allowedKeys.add(node[1].bind);
+      if (includeSet === undefined || includeSet.has(node[1].bind)) choices.push(node[1]);
+    } else if (node[0] === "field") {
+      allowedKeys.add(node[1].bind);
+      if (includeSet === undefined || includeSet.has(node[1].bind)) fields.push(node[1]);
     }
   }
+  if (Object.keys(stateCheck.state).some((key) => !allowedKeys.has(key))) {
+    return { ok: false, reason: "invalid_form_values" };
+  }
+
+  const submittedLines: Array<string> = [];
+  const choiceErr = validateChoiceSubmissions(choices, stateCheck.state, submittedLines);
+  if (choiceErr !== null) return { ok: false, reason: choiceErr };
+
+  for (const field of fields) {
+    const check = validateSingleFieldValue(field, stateCheck.state[field.bind]);
+    if (!check.ok) return { ok: false, reason: "invalid_form_values" };
+    if (check.summaryLine !== undefined) submittedLines.push(check.summaryLine);
+  }
+
+  if (envelope.actionKind === "submit") return { ok: true, continuation: null };
+
+  const summary =
+    typeof envelope.payload.summary === "string" &&
+    envelope.payload.summary.trim().length > 0 &&
+    isSafeRichUiText(envelope.payload.summary)
+      ? envelope.payload.summary.trim().slice(0, 2_000)
+      : submittedLines.length > 0
+        ? submittedLines.join("; ").slice(0, 2_000)
+        : targetNode[1].label;
+
+  const submittedValues = displayableSubmittedValues(nodes, envelope.componentId, stateCheck.state);
+  return {
+    ok: true,
+    continuation: {
+      kind: "user_turn_input",
+      viewId: envelope.viewId,
+      componentId: envelope.componentId,
+      summaryText: summary,
+      ...(submittedValues === undefined ? {} : { submittedValues }),
+    },
+  };
 }
 
-/** Collect componentIds that degraded or invalidated during validation or live source checks. */
-export function hasRenderableRichComponent(
-  components: ReadonlyArray<{ readonly kind: string }>,
-): boolean {
-  return components.some(
-    (component) => component.kind !== "degraded" && component.kind !== "invalidated",
-  );
-}
-
-export function extractDegradedRichComponentIds(
-  components: ReadonlyArray<{ readonly kind: string; readonly componentId: RichComponentId }>,
-): ReadonlyArray<RichComponentId> {
-  return components
-    .filter((component) => component.kind === "degraded" || component.kind === "invalidated")
-    .map((component) => component.componentId);
-}
-
-/** Map a permission denial reason onto the corresponding view invalidation reason on replay. */
 export function toRichViewInvalidationReason(
   reason: RichViewPermissionDenyReason,
 ): RichViewInvalidationReason {
   switch (reason) {
+    case "project_grant_missing":
+    case "project_grant_revoked":
+      return "project_grant_revoked";
+    case "bot_not_active":
+      return "author_bot_inactive";
     case "room_membership_denied":
       return "room_membership_denied";
-    case "project_grant_revoked":
-    case "project_grant_missing":
-      return "project_grant_revoked";
     case "conversation_unreachable":
       return "conversation_unreachable";
     default:

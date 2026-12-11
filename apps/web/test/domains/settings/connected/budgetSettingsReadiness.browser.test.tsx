@@ -19,7 +19,7 @@ const controls = vi.hoisted(() => ({
   botsAtom: null as unknown,
 }));
 
-vi.mock(import("~/state/server"), async (original) => {
+vi.mock(import("~/environments/server"), async (original) => {
   const actual = await original();
   return {
     ...actual,
@@ -34,13 +34,14 @@ vi.mock(import("~/state/server"), async (original) => {
   };
 });
 
-vi.mock(import("~/state/session"), async (original) => {
+vi.mock(import("~/environments/access"), async (original) => {
   const actual = await original();
   return { ...actual, useEnvironmentScope: () => true };
 });
 
-vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: (command: { readonly label?: string }) => async (input: unknown) => {
+vi.mock(import("~/rpc/atomHooks"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: ((command: { readonly label?: string }) => async (input: unknown) => {
     controls.patches.push({ label: command.label, input });
     if (command.label === "environment-data:server:update-settings") {
       return { _tag: "Success" as const, value: {} };
@@ -52,10 +53,10 @@ vi.mock("~/state/use-atom-command", () => ({
       };
     }
     return { _tag: "Failure" as const };
-  },
+  }) as never,
 }));
 
-vi.mock(import("~/state/exodus"), async (original) => {
+vi.mock(import("~/environments/exodus"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
   const { useAtomValue } = await import("@effect/atom-react");

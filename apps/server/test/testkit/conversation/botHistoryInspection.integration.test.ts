@@ -25,6 +25,7 @@ import {
   SourceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { extractHistoryLinks } from "@exodus/shared/historyLinks";
 import * as DateTime from "effect/DateTime";
@@ -42,6 +43,7 @@ import { McpObservationRuleAuthorizer } from "../../../src/access/session/McpAcc
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import * as PersonaLoader from "../../../src/bot/persona/service/personaLoader.ts";
 import * as PersonaDocuments from "../../../src/bot/persona/storage/PersonaDocuments.ts";
+import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import {
   layerMcpObservationRuleAuthorizer,
   layerSourceAccessLookupPort,
@@ -291,6 +293,7 @@ const startPiScenario = Effect.fn("BotHistoryPi.start")(function* (
         Layer.succeed(McpObservationRuleAuthorizer, mcpObservationRuleAuthorizer),
         Layer.succeed(McpProviderSessions.McpProviderSessions, providerSessions),
         Layer.succeed(BotHistoryService.BotHistoryService, botHistory),
+        NodeCrypto.layer,
       ),
     ),
   );
@@ -319,22 +322,28 @@ const startPiScenario = Effect.fn("BotHistoryPi.start")(function* (
       runtimeMode: "full-access",
       interactionMode: "default",
     } as const;
-    const runtime = yield* harness.adapter.openSession({
-      threadId: input.caller.threadId,
-      providerSessionId: ProviderSessionId.make(
-        `local-pi-${input.caller.threadId}-${input.ordinal}`,
-      ),
-      modelSelection,
-      runtimePolicy,
-      execution: {
-        identity: {
-          runId,
-          bindingId: snapshot.bindingId,
-          bindingGeneration: snapshot.bindingGeneration,
+    const runtime = yield* openAgentRuntimeSession({
+      driver: harness.instance.driverKind,
+      instanceId: harness.instanceId,
+      runtimeDriver: harness.runtimeDriver,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      openInput: {
+        threadId: input.caller.threadId,
+        providerSessionId: ProviderSessionId.make(
+          `local-pi-${input.caller.threadId}-${input.ordinal}`,
+        ),
+        modelSelection,
+        runtimePolicy,
+        execution: {
+          identity: {
+            runId,
+            bindingId: snapshot.bindingId,
+            bindingGeneration: snapshot.bindingGeneration,
+          },
+          projectId: input.caller.projectId,
+          allowedToolIds: snapshot.allowedToolIds,
+          skills: [],
         },
-        projectId: input.caller.projectId,
-        allowedToolIds: snapshot.allowedToolIds,
-        skills: [],
       },
     });
     const thread = yield* runtime.ensureThread({

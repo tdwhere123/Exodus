@@ -1,0 +1,103 @@
+{
+  "workflowRunId": 48254163244,
+  "artifactId": 16260971036,
+  "artifactZipDigest": "sha256:b0f56c291279b3317ca141db8570453a972e6690b068a6b8ec414c5f4d95c912",
+  "outcome": "partial-b1-measured-b8-not-verified",
+  "reports": {
+    "launch.json": {
+      "schemaVersion": 1,
+      "metric": "host-startup",
+      "fixture": "isolated synthetic profile, no user accounts",
+      "scenario": "desktop",
+      "sourceSha": "08df873dfa871161de79bea303b7d85a4b97a665",
+      "sourceVerification": "claimed build source; verify against artifact build manifest before baselining",
+      "environment": {
+        "platform": "linux",
+        "release": "7.0.0-1020-azure",
+        "arch": "x64",
+        "node": "v26.13.1",
+        "logicalCpus": 4,
+        "cpu": "AMD EPYC 7763 64-Core Processor"
+      },
+      "warmup": 0,
+      "repetitions": 2,
+      "samples": [
+        {
+          "run": 1,
+          "name": "windowActionable",
+          "value": 4504.72,
+          "unit": "ms"
+        },
+        {
+          "run": 1,
+          "name": "rendererNavigationToFcp",
+          "value": 504,
+          "unit": "ms"
+        },
+        {
+          "run": 1,
+          "name": "launchToFcpWallApproximation",
+          "value": 1782,
+          "unit": "ms"
+        },
+        {
+          "run": 2,
+          "name": "windowActionable",
+          "value": 4237.2,
+          "unit": "ms"
+        },
+        {
+          "run": 2,
+          "name": "rendererNavigationToFcp",
+          "value": 420,
+          "unit": "ms"
+        },
+        {
+          "run": 2,
+          "name": "launchToFcpWallApproximation",
+          "value": 1390,
+          "unit": "ms"
+        }
+      ],
+      "status": "measured",
+      "prerequisites": [],
+      "artifactSha256": "7722b3b95b0a31e24906f8046c1bf29cb03c1b99f67058b0b9a4c0e8681c0d87",
+      "definition": "fresh private profile/process; OS file caches not cleared; descriptor HTTP readiness and Electron first actionable control are separate; Playwright trial does not measure first user click latency"
+    },
+    "manifest.json": {
+      "revision": "08df873dfa871161de79bea303b7d85a4b97a665",
+      "collectorRevision": "b9edaec04cbf055d32e8905f59e22fffa6a1c28d",
+      "executableSha256": "7722b3b95b0a31e24906f8046c1bf29cb03c1b99f67058b0b9a4c0e8681c0d87",
+      "debSha256": "c3cdc537a4a783276f190ce49359fa5bed7b7f9825b46ecde414055008044389",
+      "installation": "official-deb",
+      "node": "v26.13.1",
+      "kernel": "Linux 7.0.0-1020-azure"
+    },
+    "status.jsonl": [
+      {
+        "probe": "opt",
+        "status": "confirmed-writable-and-restricted"
+      },
+      {
+        "probe": "install",
+        "status": "verified",
+        "profile": "official-deb"
+      },
+      {
+        "probe": "launch",
+        "status": "collected"
+      },
+      {
+        "probe": "idle",
+        "status": "NOT_VERIFIED",
+        "exitCode": 1,
+        "failureStage": "failed:renderer-verification",
+        "nativeCategory": "not-classified"
+      }
+    ]
+  },
+  "windowActionableRangeMs": {
+    "min": 4237.2,
+    "max": 4504.72
+  }
+}

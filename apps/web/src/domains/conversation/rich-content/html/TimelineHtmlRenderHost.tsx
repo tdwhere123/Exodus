@@ -1,5 +1,4 @@
 import type { RichArtifactPreviewSelection } from "@exodus/client-runtime/content";
-import type { RichViewServerActionEnvelope } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { HtmlRenderReference } from "@exodus/shared/htmlRender";
 
@@ -14,7 +13,7 @@ import type {
   RichComponentActionFeedback,
   RichContentRegistry,
 } from "../registry/richContentRegistry";
-import type { RichHtmlRenderView } from "./RichHtmlRenderCard";
+import type { RichHtmlRenderView } from "../../html-frame/HtmlRenderFrame";
 
 export interface ExtractedL3HtmlRender {
   readonly viewId: string;
@@ -42,9 +41,7 @@ export function ConnectedHtmlRenderHost({
   readonly onJumpToSource?: RichContentHostProps["onJumpToSource"];
   readonly onOpenArtifactPreview?: ((selection: RichArtifactPreviewSelection) => void) | undefined;
   readonly htmlFrameOptions?: RichContentHostProps["htmlFrameOptions"];
-  readonly onServerAction?:
-    | ((envelope: RichViewServerActionEnvelope) => void | Promise<unknown>)
-    | undefined;
+  readonly onServerAction?: RichContentHostProps["onServerAction"];
   readonly actionFeedbackByComponentId?:
     | Readonly<Record<string, RichComponentActionFeedback>>
     | undefined;

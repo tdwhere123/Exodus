@@ -14,8 +14,8 @@ import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-} from "~/state/exodus";
-import { environmentThreadDetails } from "~/state/threads";
+} from "~/environments/exodus";
+import { environmentThreadDetails } from "~/environments/threads";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { RoomPendingApprovals } from "./RoomPendingApprovals";

@@ -9,7 +9,7 @@ import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import { observeSessionActivity as observeActivity, sessionKey } from "../IdleCompactionSession.ts";
 import type { LiveSessionEntry } from "../liveSessionEntry.ts";
@@ -67,10 +67,7 @@ export const makeProviderSessionEventPump = ({
   )(
     function* (
       entry: LiveSessionEntry,
-      event: Extract<
-        ProviderAdapter.ProviderAdapterV2Event,
-        { readonly type: "provider_session.updated" }
-      >,
+      event: Extract<ProviderAdapterV2Event, { readonly type: "provider_session.updated" }>,
     ) {
       const current = (yield* Ref.get(sessions)).get(sessionKey(entry.runtime.providerSessionId));
       if (current?.runtime !== entry.runtime) {
@@ -101,7 +98,7 @@ export const makeProviderSessionEventPump = ({
     // Claude and Pi keep the retry row running while a recovered reply streams, so any
     // event on the retry's thread counts as the provider being alive.
     const activeSinceCheck = new Set<ProviderTurnId>();
-    const noteThreadActivity = (event: ProviderAdapter.ProviderAdapterV2Event) => {
+    const noteThreadActivity = (event: ProviderAdapterV2Event) => {
       if (runningRetries.size === 0) return;
       const threadId =
         event.type === "turn_item.updated"
@@ -167,9 +164,9 @@ export const makeProviderSessionEventPump = ({
       return fiber === undefined ? Effect.void : Fiber.interrupt(fiber);
     };
     const trackProviderRetry = (
-      event: ProviderAdapter.ProviderAdapterV2Event,
+      event: ProviderAdapterV2Event,
     ): {
-      readonly event: ProviderAdapter.ProviderAdapterV2Event;
+      readonly event: ProviderAdapterV2Event;
       readonly armed?: ProviderRetryItem;
       readonly settled?: ProviderTurnId;
     } => {

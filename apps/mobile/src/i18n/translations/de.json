@@ -324,7 +324,6 @@
   "0108edbdb5f27c83": "Dieser Browser kann den Stream dieses Geräts nicht decodieren (WebCodecs nicht verfügbar).",
   "eabffa063b9244f8": "Dein DNS oder deine Firewall blockiert möglicherweise T3 Connect. Versuche ein anderes Netzwerk, etwa ein anderes WLAN oder mobile Daten.",
   "c039a54c8238eafe": "Er ist möglicherweise überlastet, im Ruhezustand oder nicht im Netzwerk.",
-  "3c4391a7f6421455": "{host} hat die Nachricht nicht innerhalb von 60 Sekunden bestätigt.",
   "204ac030de627c0a": "Git-URL",
   "68b989c06486c4e0": "URL",
   "b0f180f236623386": "Gib den vollständigen Namen im Format Besitzer/Repository ein.",
@@ -449,7 +448,6 @@
   "a242fe71fb5f579e": "{count} KB",
   "dda5dec2ba19575c": "{count, plural, one {{count} Byte} other {{count} Bytes}}",
   "133aaa0f98c2ea49": "„{name}“ überschreitet das Anhanglimit von {size}.",
-  "16ebaeabe59a4857": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
   "7e19512f1ce2b686": "Die Versionen der Geräte-Tools wurden nicht geprüft.",
   "7bdc8e41c92e24b7": "Geräte-Hub",
   "7c2dbfeeb5981501": "Agenten-Tools",
@@ -515,8 +513,6 @@
   "3eb9a01099aaf799": "{count} s",
   "3618302947c280f0": "{count} Min.",
   "a856dc3afb8272cb": "{hours} Std. {minutes} Min.",
-  "a38af621f8debde9": "Die Umgebung hat keine Sitzung.",
-  "824399675009e523": "Die Quellumgebung ist nicht verbunden.",
   "c67f4c995f7463d0": "Der Ordner für Threads ohne Projekt ist noch nicht auf diesem Gerät angekommen. Versuche es erneut.",
   "29d8f46d9cf75b32": "Kein Projekt",
   "0c4f94983b71ebde": "{count, plural, one {Checkout „{label}“ entfernen und seinen {count} Thread löschen?} other {Checkout „{label}“ entfernen und seine {count} Threads löschen?}}",
@@ -5353,5 +5349,6 @@
   "3cfef94388e05c2b": "Ausführung der Automatisierung",
   "6c7ba7b63afea33e": "Diese Version kann sich über den gespeicherten Updatekanal nicht selbst aktualisieren. Wechsle zurück zum stabilen Kanal oder versuche das Update erneut.",
   "8cf7f4198228b20b": "Die schreibgeschützte Android-Ansicht erfordert ein Hostgerät mit WebRTC.",
-  "42ae7ac00c78e04c": "Exodus, Unterhaltungen"
+  "42ae7ac00c78e04c": "Exodus, Unterhaltungen",
+  "ccb086c1dc069a33": "Die Verbindung über das Relay bleibt deaktiviert, bis Exodus Connect eingerichtet ist."
 }

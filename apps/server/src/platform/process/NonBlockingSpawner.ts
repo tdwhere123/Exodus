@@ -4,11 +4,15 @@ import * as NodeFSP from "node:fs/promises";
 
 import { envTrampoline, supportsEnvChdir } from "@exodus/shared/envTrampoline";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import * as KeyedLock from "@exodus/shared/KeyedLock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
+import * as Semaphore from "effect/Semaphore";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as CommandLine from "effect/process/CommandLine";
@@ -20,37 +24,6 @@ const DEFAULT_PATH = "/usr/bin:/bin";
 // pool's four threads also compress every WebSocket frame. Checks therefore run one at a time
 // per directory and two at a time overall; the rest wait without holding a thread.
 const CHECK_LIMIT = 2;
-const directoryTails = new Map<string, Promise<unknown>>();
-const waiting: Array<() => void> = [];
-let running = 0;
-
-const access = async (path: string, mode: number) => {
-  if (running < CHECK_LIMIT) running++;
-  else await new Promise<void>((resume) => waiting.push(resume));
-  try {
-    await NodeFSP.access(path, mode);
-    return undefined;
-  } catch (error) {
-    return error as NodeJS.ErrnoException;
-  } finally {
-    // A waiter takes over the slot.
-    const next = waiting.shift();
-    if (next === undefined) running--;
-    else next();
-  }
-};
-
-/** The errno error of `access(path, mode)`, or undefined when it passes. */
-const check = (directory: string, path: string, mode: number) => {
-  const result = (directoryTails.get(directory) ?? Promise.resolve()).then(() =>
-    access(path, mode),
-  );
-  directoryTails.set(directory, result);
-  void result.then(() => {
-    if (directoryTails.get(directory) === result) directoryTails.delete(directory);
-  });
-  return Effect.promise(() => result);
-};
 
 // The PATH the child searches, from the environment Effect's Node spawner gives it.
 const childPath = ({ env, extendEnv }: ChildProcess.CommandOptions) => {
@@ -105,6 +78,11 @@ const cwdFailure = (cwd: string, cause: NodeJS.ErrnoException) =>
 const findExecutable = Effect.fnUntraced(function* (
   command: ChildProcess.StandardCommand,
   cwd: string | undefined,
+  check: (
+    directory: string,
+    path: string,
+    mode: number,
+  ) => Effect.Effect<NodeJS.ErrnoException | undefined>,
 ) {
   // Joined as text: the kernel resolves `..` after a symlink differently from a normalized path.
   const fromCwd = (path: string) =>
@@ -133,6 +111,44 @@ const make = Effect.gen(function* () {
   if ((yield* HostProcess.Platform) !== "linux") return native;
   if (!(yield* Effect.promise(supportsEnvChdir))) return native;
   const path = yield* Path.Path;
+  const layerScope = yield* Effect.scope;
+  const globalSemaphore = yield* Semaphore.make(CHECK_LIMIT);
+  const directoryLock = yield* KeyedLock.make<string>();
+
+  /** The errno error of `access(path, mode)`, or undefined when it passes. */
+  const check = (directory: string, targetPath: string, mode: number) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        let started = false;
+        const done = yield* Deferred.make<NodeJS.ErrnoException | undefined>();
+        // Keep an in-flight libuv access holding its permits until the OS call settles so hung mounts cannot leak threads on caller timeout.
+        const worker = yield* directoryLock
+          .withLock(
+            directory,
+            globalSemaphore.withPermit(
+              Effect.flatMap(
+                Effect.sync(() => {
+                  started = true;
+                }),
+                () =>
+                  Effect.promise(() =>
+                    NodeFSP.access(targetPath, mode).then(
+                      () => undefined,
+                      (error) => error as NodeJS.ErrnoException,
+                    ),
+                  ),
+              ),
+            ),
+          )
+          .pipe(
+            Effect.onExit((exit) => Deferred.done(done, exit)),
+            Effect.forkIn(layerScope, { startImmediately: true }),
+          );
+        return yield* restore(Deferred.await(done)).pipe(
+          Effect.onInterrupt(() => (started ? Effect.void : Fiber.interrupt(worker))),
+        );
+      }),
+    );
 
   // Runs inside the NonBlockingSpawner.spawn span.
   const prepareStandard = Effect.fnUntraced(function* (input: ChildProcess.StandardCommand) {
@@ -151,7 +167,7 @@ const make = Effect.gen(function* () {
       const error = yield* check(cwd, givenCwd, NodeFS.constants.F_OK);
       if (error !== undefined) return yield* cwdFailure(givenCwd, error);
     }
-    yield* findExecutable(ChildProcess.make(command.command, command.args, options), cwd);
+    yield* findExecutable(ChildProcess.make(command.command, command.args, options), cwd, check);
     return ChildProcess.make(trampoline.command, trampoline.args, options);
   });
 

@@ -1,5 +1,6 @@
 // @effect-diagnostics globalFetchInEffect:off - exercise the actual MCP HTTP boundary.
 import { expect, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   MessageId,
   ProviderInstanceId,
@@ -64,6 +65,7 @@ const toolkits = Layer.mergeAll(
   McpHttpServer.layerExodusToolkit,
   McpHttpServer.layerToolSearch,
 ).pipe(
+  Layer.provide(NodeCrypto.layer),
   Layer.provide(Layer.mock(BotService)({})),
   Layer.provide(
     Layer.mock(ThreadManagement.ThreadManagementService)({

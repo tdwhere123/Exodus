@@ -19,8 +19,6 @@ const controls = vi.hoisted(() => ({
   confirm: vi.fn(),
   configure: vi.fn(),
   testHost: vi.fn(),
-  easAccount: vi.fn(),
-  simlockIdentity: vi.fn(),
   list: vi.fn(),
   open: vi.fn(),
   close: vi.fn(),
@@ -39,10 +37,10 @@ const controls = vi.hoisted(() => ({
   stream: vi.fn(),
 }));
 
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (command: typeof controls.open) => command,
 }));
-vi.mock("~/state/workspace/collaboration", () => ({
+vi.mock("~/environments/workspace/collaboration", () => ({
   workspaceCollaboration: {
     takeDeviceControl: controls.open,
     releaseDeviceControl: controls.close,
@@ -56,23 +54,23 @@ vi.mock("~/state/workspace/collaboration", () => ({
 vi.mock("~/host/localApi", () => ({
   ensureLocalApi: () => ({ dialogs: { confirm: controls.confirm } }),
 }));
-vi.mock("~/state/session", async (original) => ({
-  ...(await original<typeof import("~/state/session")>()),
+vi.mock("~/environments/access", async (original) => ({
+  ...(await original<typeof import("~/environments/access")>()),
   useEnvironmentScope: () => useSyncExternalStore(subscribe, () => controls.operation),
 }));
-vi.mock("~/state/environments", async (original) => ({
-  ...(await original<typeof import("~/state/environments")>()),
+vi.mock("~/environments/environments", async (original) => ({
+  ...(await original<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => environmentId,
 }));
-vi.mock("~/state/exodus", async (original) => ({
-  ...(await original<typeof import("~/state/exodus")>()),
+vi.mock("~/environments/exodus", async (original) => ({
+  ...(await original<typeof import("~/environments/exodus")>()),
   useExodusDomainProjection: () => ({ state: {} }),
 }));
 vi.mock("~/domains/environment/preview/previewSessionAdapter", () => ({
   resolveCandidateThreadIds: () => [threadId],
 }));
-vi.mock("~/state/server", async (original) => {
-  const actual = await original<typeof import("~/state/server")>();
+vi.mock("~/environments/server", async (original) => {
+  const actual = await original<typeof import("~/environments/server")>();
   const settings = Atom.make({
     enableDeviceSupport: true,
     enableAgentDeviceAccess: false,
@@ -110,8 +108,8 @@ vi.mock("~/domains/environment/device/deviceRuntime", async (original) => ({
     };
   },
 }));
-vi.mock("~/state/query", async (original) => ({
-  ...(await original<typeof import("~/state/query")>()),
+vi.mock("~/rpc/environmentQuery", async (original) => ({
+  ...(await original<typeof import("~/rpc/environmentQuery")>()),
   useEnvironmentQuery: (query: string) => ({
     data:
       query === "access"
@@ -173,8 +171,8 @@ const inventory = {
   sessions: [],
   onboardingCompleted: true,
   agentAccessEnabled: false,
-  supportsEasHosts: true,
-  supportsSimlockHosts: true,
+  supportsEasHosts: false,
+  supportsSimlockHosts: false,
   hubBasePath: "/api/device-hub",
   revision: 1,
 } satisfies DeviceServiceState;
@@ -373,19 +371,9 @@ it("surfaces denied commands, drops input on operate revocation, and stops media
   expect(controls.client.stop).toHaveBeenCalledTimes(2);
 });
 
-it("configures device support, tests and saves SSH hosts, and reports cloud credential results", async () => {
+it("configures device support and tests and saves SSH hosts", async () => {
   resetDeviceFixture();
   controls.testHost.mockResolvedValue(AsyncResult.success({ ...host, kind: "ssh" }));
-  controls.easAccount.mockResolvedValue(
-    AsyncResult.fail(new Error("No Expo credential is configured")),
-  );
-  controls.simlockIdentity.mockResolvedValue(
-    AsyncResult.success({
-      signedInAs: "test-agent",
-      gatewayUrl: "https://simlock.invalid",
-      tokenSource: "env",
-    }),
-  );
   await using screen = await render(
     <DeviceHostsSettings
       environmentId={environmentId}
@@ -417,23 +405,6 @@ it("configures device support, tests and saves SSH hosts, and reports cloud cred
       },
     },
   });
-  await screen.getByRole("button", { name: "Add Expo host" }).click();
-  await screen.getByLabelText("Host ID").fill("expo");
-  await screen.getByLabelText("Host name").fill("Expo");
-  await screen.getByRole("button", { name: "Check Expo account" }).click();
-  await expect
-    .element(screen.getByRole("alert"))
-    .toHaveTextContent("No Expo credential is configured");
-  await screen.getByRole("button", { name: "Add Simlock host" }).click();
-  await screen.getByLabelText("Host ID").fill("simlock");
-  await screen.getByLabelText("Host name").fill("Simlock");
-  await screen.getByLabelText("Simlock gateway origin").fill("https://simlock.invalid");
-  await screen.getByRole("button", { name: "Check Simlock identity" }).click();
-  expect(controls.simlockIdentity).toHaveBeenCalledWith({
-    environmentId,
-    input: { gatewayUrl: "https://simlock.invalid" },
-  });
-  await expect.element(screen.getByText(/Signed in as test-agent/)).toBeVisible();
 });
 
 it("keeps a listed device unavailable when the host reports missing platform tools", async () => {

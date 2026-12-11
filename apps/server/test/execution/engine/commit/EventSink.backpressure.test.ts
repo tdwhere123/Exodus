@@ -34,7 +34,7 @@ import { isTerminalRunStatus } from "../../../../src/execution/engine/threads/ma
 import {
   LIVE_STREAM_MAX_ITEMS,
   LiveStreamBufferError,
-} from "../../../../src/platform/sqlite/LiveStreamBudget.ts";
+} from "../../../../src/platform/sqlite/Errors.ts";
 
 const layer = EventSink.layer.pipe(
   Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),

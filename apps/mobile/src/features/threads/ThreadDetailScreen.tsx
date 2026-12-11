@@ -12,7 +12,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@exodus/client-runtime/protocol/identity";
-import { createThreadVisitTracker } from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { createThreadVisitTracker } from "../../legacy-ade/threadControls";
 import { useChildThreadInputs, useThreadReportedModelSelection } from "../../state/entities";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
@@ -22,7 +22,7 @@ import {
   threadWokeAt,
   isThreadWokeUnseen,
   snoozeWakeLabel,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../../legacy-ade/threadShell";
 import type { WorktreeSetupCardProps } from "./worktree-setup-card";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import type { EnvironmentConnectionPhase } from "@exodus/client-runtime/host/connection";
@@ -30,7 +30,7 @@ import {
   type EnvironmentThreadShell,
   resolveProviderSkillsForCwd,
 } from "@exodus/client-runtime/execution";
-import { childThreadInputsTitle } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { childThreadInputsTitle } from "../../legacy-ade/threadShell";
 import {
   type HandoffEndpoints,
   queuedRunEditBlockedReason,

@@ -13,6 +13,7 @@ import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import { runMigrateDevDb } from "./migrate-dev-db.ts";
 import {
   blobRelativePath,
+  personaFileContext,
   personaRootFromStateDir,
   preparePersonaBody,
   sha256Hex,
@@ -138,18 +139,6 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
       yield* sql`INSERT INTO orchestration_v2_projection_context_transfers
         (context_transfer_id, source_thread_id, target_thread_id, type, status, updated_at, payload_json)
         VALUES ('transfer-1', 'archived-thread', 'stopped-thread', 'provider_handoff', 'completed', '2026-08-01', '{}')`;
-      yield* sql`INSERT INTO scheduled_tasks
-        (task_id, title, prompt, enabled, schedule_json, project_id, workspace_strategy_json,
-          model_selection_json, runtime_mode, interaction_mode, created_by, creation_source,
-          created_at, updated_at, last_run_status, run_count)
-        VALUES ('task-1', 'Nightly', 'Run it', 1, '{}', 'project-kept', '{}', '{}',
-          'full-access', 'default', 'user', 'user', '2026-08-01', '2026-08-01', 'never', 0)`;
-      yield* sql`INSERT INTO scheduled_task_webhook_replay_keys
-        (task_id, replay_key, delivery_id, expires_at)
-        VALUES ('task-1', 'replay-1', 'delivery-1', 1900000000000)`;
-      yield* sql`INSERT INTO scheduled_task_webhook_pending
-        (delivery_id, task_id, coalesce_key, due_at, task_json, request_json, delivery_ids_json)
-        VALUES ('delivery-1', 'task-1', 'key-1', 1900000000000, '{}', '{}', '[]')`;
       yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
         VALUES ('session-1', 'user', '[]', 'pairing', '2026-08-01', '2027-08-01')`;
       yield* insertPeerLink(sql);
@@ -176,7 +165,7 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
     );
   const earlier = yield* prepareBody("Earlier custom habits.");
   const current = yield* prepareBody("\uFEFFCustom habits — keep this revision.");
-  const root = personaRootFromStateDir(path, stateDir);
+  const files = yield* personaFileContext(path, stateDir);
   yield* withDatabase(
     databasePath,
     Effect.gen(function* () {
@@ -189,7 +178,7 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
       const initial = yield* prepareBody("Initial release-fixture habits.");
       yield* writePersonaBlob({
         ...initial.body,
-        files: { root, path },
+        files,
         relativePath: initial.relativePath,
         documentKind,
       });
@@ -216,7 +205,7 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
         }),
       );
       for (const [index, { body, relativePath }] of [earlier, current].entries()) {
-        yield* writePersonaBlob({ ...body, files: { root, path }, relativePath, documentKind });
+        yield* writePersonaBlob({ ...body, files, relativePath, documentKind });
         assert.isTrue(
           yield* insertVersion({
             ...body,
@@ -242,7 +231,7 @@ const createPersonaFixtureSource = Effect.fn("createMigrateDevDbPersonaFixtureSo
       );
     }),
   );
-  return { databasePath, root, ...current, earlier };
+  return { databasePath, root: files.root, ...current, earlier };
 });
 
 const migrationTestLayer = Layer.effect(
@@ -284,16 +273,11 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
             SELECT scripts_json FROM projection_projects WHERE project_id = 'project-kept'`;
           const [leftovers] = yield* sql<{
             auth: number;
-            tasks: number;
-            webhooks: number;
             transfers: number;
             links: number;
           }>`
             SELECT
               (SELECT COUNT(*) FROM auth_sessions) AS auth,
-              (SELECT COUNT(*) FROM scheduled_tasks) AS tasks,
-              (SELECT COUNT(*) FROM scheduled_task_webhook_replay_keys) +
-                (SELECT COUNT(*) FROM scheduled_task_webhook_pending) AS webhooks,
               (SELECT COUNT(*) FROM orchestration_v2_projection_context_transfers) AS transfers,
               (SELECT COUNT(*) FROM peer_environment_links) AS links`;
           return { threads, events, sessions, pullRequest, project, leftovers };
@@ -338,8 +322,6 @@ it.layer(migrationTestLayer)("migrate-dev-db", (it) => {
       );
       assert.deepStrictEqual(kept.leftovers, {
         auth: 0,
-        tasks: 0,
-        webhooks: 0,
         transfers: 0,
         links: 0,
       });

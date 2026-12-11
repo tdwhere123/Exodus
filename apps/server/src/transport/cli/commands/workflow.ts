@@ -7,10 +7,8 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import * as Workflows from "../../../workflow/run/Workflows.ts";
 import { WorkflowRun, WorkflowStep } from "../../../workflow/run/WorkflowStore.ts";
-import { projectLocationFlags } from "../runtime/config.ts";
+import { jsonFlag, printJson, projectLocationFlags } from "../runtime/config.ts";
 import {
-  jsonFlag,
-  printJson,
   reportThreadErrors,
   type ThreadTools,
   ThreadUsageError,

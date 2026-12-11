@@ -79,7 +79,9 @@ describe("RPC authorization scopes", () => {
       ]);
     }
     for (const method of [
-      ...Object.values(EXODUS_RICH_CONTENT_QUERY_METHODS),
+      EXODUS_RICH_CONTENT_QUERY_METHODS.list,
+      EXODUS_RICH_CONTENT_QUERY_METHODS.replay,
+      EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved,
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
       ...Object.values(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS),
       ...Object.values(EXODUS_USAGE_QUERY_METHODS),
@@ -87,6 +89,16 @@ describe("RPC authorization scopes", () => {
       ...Object.values(EXODUS_MILESTONE_DEEP_LINK_METHODS),
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+  });
+
+  it("requires operate scope for saving or reusing rich views on both sides", () => {
+    for (const method of [
+      EXODUS_RICH_CONTENT_QUERY_METHODS.save,
+      EXODUS_RICH_CONTENT_QUERY_METHODS.reuse,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+      expect(clientRpcRequiredScopes(method, {})).toEqual([AuthOrchestrationOperateScope]);
     }
   });
 
@@ -98,16 +110,6 @@ describe("RPC authorization scopes", () => {
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthEnvironmentMaintainScope);
       expect(clientRpcRequiredScopes(method, {})).toEqual([AuthEnvironmentMaintainScope]);
-    }
-  });
-
-  it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
-    for (const method of [
-      WS_METHODS.scheduledTasksListWebhookDeliveries,
-      WS_METHODS.scheduledTasksGetWebhookDelivery,
-      WS_METHODS.scheduledTasksRotateWebhookToken,
-    ]) {
-      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
   });
 

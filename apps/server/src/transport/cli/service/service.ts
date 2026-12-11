@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import { Command, Flag, Prompt } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
 import packageJson from "../../../../package.json" with { type: "json" };
@@ -18,7 +18,7 @@ import {
 } from "../../../host/connection/service/launcher/serviceProtocol.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
-import { projectLocationFlags, resolveCliAuthConfig } from "../runtime/config.ts";
+import { projectLocationFlags, resolveCliConfig } from "../runtime/config.ts";
 import { resolveEntryPath, resolveHostCliHint } from "../../../platform/lifecycle/invocation.ts";
 
 export const layer = (config: ServerConfig.ServerConfig["Service"]) =>
@@ -230,11 +230,10 @@ function formatServiceStatus(
 }
 
 const runServiceCommand = Effect.fn("cli.service.run")(function* <A, E, R>(
-  flags: { readonly baseDir: Parameters<typeof resolveCliAuthConfig>[0]["baseDir"] },
+  flags: Parameters<typeof resolveCliConfig>[0],
   run: Effect.Effect<A, E, R>,
 ) {
-  const logLevel = yield* GlobalFlag.LogLevel;
-  const config = yield* resolveCliAuthConfig(flags, logLevel);
+  const config = yield* resolveCliConfig(flags);
   return yield* run.pipe(Effect.provide(Layer.merge(layer(config), ServerConfig.layer(config))));
 });
 

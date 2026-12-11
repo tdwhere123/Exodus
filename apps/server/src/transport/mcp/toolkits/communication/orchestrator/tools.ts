@@ -1,21 +1,12 @@
 import {
-  OrchestratorMcpCapabilitiesInput,
-  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpEnvironmentLinkInput,
   OrchestratorMcpEnvironmentLinkResult,
   OrchestratorMcpEnvironmentLinksResult,
   OrchestratorMcpEnvironmentUnlinkInput,
   OrchestratorMcpEnvironmentUnlinkResult,
-  OrchestratorMcpCreateThreadsInput,
-  OrchestratorMcpCreateThreadsResult,
-  OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpRequestSecretInput,
-  OrchestratorMcpRequestSecretResult,
   OrchestratorMcpFailure,
-  OrchestratorMcpTaskCancelInput,
-  OrchestratorMcpTaskCancelResult,
   OrchestratorMcpTaskStatusInput,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
@@ -69,67 +60,21 @@ const threadMetadataDependencies = [
   ThreadMetadataMcpService.ThreadMetadataMcpService,
 ];
 
-const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
-  description:
-    "List providers, models, options, and runtime modes for `delegate_task`. Short list. `search` finds others. Any catalog model works.",
-  parameters: OrchestratorMcpCapabilitiesInput,
-  success: OrchestratorMcpCapabilitiesResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Get orchestration capabilities")
-  .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
-  .annotate(ExodusToolCategoryTag, "project_orchestration")
-  .annotate(ExodusToolExposureHintsTag, { nativeDirect: true });
-
-const DelegateTaskTool = Tool.make("delegate_task", {
-  description:
-    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
-  parameters: OrchestratorMcpDelegateTaskInput,
-  success: OrchestratorMcpDelegateTaskResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Delegate a child task")
-  .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(ExodusToolCategoryTag, "project_orchestration")
-  .annotate(ExodusToolExposureHintsTag, { nativeDirect: true })
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
 const TaskStatusTool = Tool.make("task_status", {
   description:
-    "Read one delegated task you started. Do not call it on a running task before its completion wakes you. `workState`: working, waiting_for_children, result_available. A finished turn with live child work is not done. `summary`: final result. Reading it marks it delivered.",
+    "Read one background Worker or child task result. Do not call it on a running task before its completion wakes you. `workState`: working, waiting_for_children, result_available. A finished turn with live child work is not done. `summary`: final result. Reading it marks it delivered.",
   parameters: OrchestratorMcpTaskStatusInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies,
 })
-  .annotate(Tool.Title, "Get delegated task status")
+  .annotate(Tool.Title, "Get task status")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(ExodusToolExposureHintsTag, { nativeDirect: true })
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const TaskCancelTool = Tool.make("task_cancel", {
-  description:
-    "Stop one delegated task by `taskId`. Stops its running and queued turns, its delegates, and its PR watches, including later runs in its child thread. A finished task keeps its result.",
-  parameters: OrchestratorMcpTaskCancelInput,
-  success: OrchestratorMcpTaskCancelResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Cancel delegated task")
-  .annotate(Tool.Destructive, true)
-  .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const BackgroundWaitTool = Tool.make("exodus_background_wait", {
@@ -156,37 +101,6 @@ const BackgroundWaitTool = Tool.make("exodus_background_wait", {
   .annotate(Tool.Destructive, false)
   .annotate(ExodusToolCategoryTag, "project_orchestration")
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutBackgroundWait);
-
-const RequestSecretTool = Tool.make("request_secret", {
-  description:
-    'Ask for secrets in a private card, one value per single-line input; never combine values in one. Open it, don\'t offer it. Returns one-use `secretRef`, or `delivery: "file"` a file read only in its command, e.g. `adb pair <ip:port> "$(cat <file>)"`. Asked how: call now. Sign-in link: `url`. Pasted secret for child/script: `value`. Never from an old thread.',
-  parameters: OrchestratorMcpRequestSecretInput,
-  success: OrchestratorMcpRequestSecretResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Request a secret from the user")
-  .annotate(Tool.Destructive, false)
-  // Claude Code defers MCP tools behind ToolSearch; agents that never load this one ask in chat.
-  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
-  .annotate(ExodusToolCategoryTag, "conversation_core")
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const CreateThreadsTool = Tool.make("create_threads", {
-  description:
-    "Create new top-level threads in this checkout. Not delegation. One thread or its own worktree: `exodus_thread_launch`. Project, branch, and worktree inherit.",
-  parameters: OrchestratorMcpCreateThreadsInput,
-  success: OrchestratorMcpCreateThreadsResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Title, "Create Exodus threads")
-  .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(ExodusToolCategoryTag, "project_orchestration")
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ThreadListTool = Tool.make("exodus_thread_list", {
   description:
@@ -268,7 +182,7 @@ const ThreadWaitTool = Tool.make("exodus_thread_wait", {
 
 const ThreadInterruptTool = Tool.make("exodus_thread_interrupt", {
   description:
-    "Interrupt a top-level thread's running turn. No `runId`: newest running turn. No effect when idle. For a delegate, use `task_cancel`.",
+    "Interrupt a top-level thread's running turn. No `runId`: newest running turn. No effect when idle.",
   parameters: OrchestratorMcpThreadInterruptInput,
   success: OrchestratorMcpThreadInterruptResult,
   failure: OrchestratorMcpFailure,
@@ -281,7 +195,7 @@ const ThreadInterruptTool = Tool.make("exodus_thread_interrupt", {
 
 const EnvironmentLinksTool = Tool.make("exodus_environment_links", {
   description:
-    "List linked environments (the user's other machines) and whether each answers now. Pass one's `environmentId` to a tool to act there; `delegate_task` takes `target.environmentId`. Expired: link it again with `exodus_environment_link`.",
+    "List linked environments (the user's other machines) and whether each answers now. Pass one's `environmentId` to a tool to act there. Expired: link it again with `exodus_environment_link`.",
   success: OrchestratorMcpEnvironmentLinksResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -325,13 +239,8 @@ const EnvironmentUnlinkTool = Tool.make("exodus_environment_unlink", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 export const OrchestratorToolkit = Toolkit.make(
-  OrchestratorCapabilitiesTool,
-  DelegateTaskTool,
   TaskStatusTool,
-  TaskCancelTool,
   BackgroundWaitTool,
-  RequestSecretTool,
-  CreateThreadsTool,
   ThreadListTool,
   ThreadReadTool,
   ThreadUpdateTool,

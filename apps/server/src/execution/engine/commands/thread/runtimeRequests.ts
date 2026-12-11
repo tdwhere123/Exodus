@@ -27,10 +27,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   hasEphemeralWorkerExecutionBinding,
   isNonWakingWorkerSubagent,
-  isWorkerQuestionOrigin,
   runtimeResponseMessageId,
   RuntimeRequestActor,
-  RuntimeRequestBotActor,
   workerQuestionEscalation,
   workerOverrideMessageId,
   workerResponseDispatchModel,
@@ -43,6 +41,7 @@ import { decodeMessagePayload } from "../../projection/codecs.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../../sessions/ProviderSessionManager.ts";
 import { emitCommandEvent } from "../router/context.ts";
+import { resolveRuntimeResponseActor } from "./runtimeResponseActor.ts";
 import {
   appendRuntimeResponseEvents,
   makeRuntimeResponseDeliveryFailure,
@@ -164,76 +163,6 @@ export interface RuntimeRequestCommandDeps {
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
 }
-
-const enforceHumanOnlyWorkerActor = Effect.fn("Orchestrator.enforceHumanOnlyWorkerActor")(
-  function* (
-    projectionStore: ProjectionStoreV2["Service"],
-    thread: OrchestrationV2AppThread,
-    nodeRunId: RunId | null | undefined,
-    command: RuntimeResponse,
-    request: OrchestrationV2RuntimeRequest,
-  ): Effect.fn.Return<RuntimeRequestAnswerActor | undefined, OrchestratorV2Error> {
-    let worker = workerResponseDispatchModel(command) !== undefined;
-    if (!worker && thread.lineage.parentThreadId !== null) {
-      let runTaskId: string | undefined;
-      if (nodeRunId !== undefined && nodeRunId !== null) {
-        const childRecords = yield* projectionStore
-          .getThreadRecords(thread.id, ["runs"], { runIds: [nodeRunId] })
-          .pipe(mapProjectionError(thread.id));
-        runTaskId = childRecords.runs.find((run) => run.id === nodeRunId)?.delegatedTaskId;
-      }
-      const parentRecords = yield* projectionStore
-        .getThreadRecords(thread.lineage.parentThreadId, ["subagents"])
-        .pipe(mapProjectionError(thread.lineage.parentThreadId));
-      worker = isNonWakingWorkerSubagent({
-        childThreadId: thread.id,
-        forkedFrom: thread.forkedFrom,
-        parentSubagents: parentRecords.subagents,
-        ...(runTaskId === undefined ? {} : { taskIds: [runTaskId] }),
-      });
-    }
-    if (!worker) {
-      worker = yield* hasEphemeralWorkerExecutionBinding(thread.id).pipe(
-        mapProjectionError(thread.id),
-      );
-    }
-    if (!worker) return;
-    const actor = yield* RuntimeRequestActor;
-    const modeLimit = yield* DispatchModeLimit;
-    const bot = yield* RuntimeRequestBotActor;
-    const commandActor = (command as { readonly createdBy?: unknown }).createdBy;
-    if (
-      actor === "user" &&
-      modeLimit === undefined &&
-      bot === undefined &&
-      command.answeredBy?.kind !== "bot" &&
-      (commandActor === undefined || commandActor === "user")
-    ) {
-      return { kind: "user" };
-    }
-    if (
-      request.kind === "user_input" &&
-      actor === "agent" &&
-      bot !== undefined &&
-      thread.lineage.parentThreadId === bot.threadId &&
-      thread.lineage.relationshipToParent === "subagent" &&
-      command.decision === undefined &&
-      command.feedback === undefined &&
-      (request.escalatedToUserAt == null || workerQuestionEscalation in command) &&
-      (yield* isWorkerQuestionOrigin(thread.id, bot).pipe(mapProjectionError(thread.id)))
-    ) {
-      return { kind: "bot", botId: bot.botId };
-    }
-    return yield* new OrchestratorDispatchError({
-      commandId: command.commandId,
-      commandType: command.type,
-      cause:
-        request.kind === "user_input"
-          ? "Only a human user or the dispatching Bot can answer this Worker question."
-          : "Only a human user can answer runtime requests for a worker thread.",
-    });
-  },
-);
 
 const recordWorkerQuestionEscalation = Effect.fn("Orchestrator.recordWorkerQuestionEscalation")(
   function* (
@@ -525,7 +454,7 @@ export function makeRuntimeRequestCommands(deps: RuntimeRequestCommandDeps) {
         .getThread(command.threadId)
         .pipe(mapProjectionError(command.threadId));
       const requestNode = context.node;
-      const answeredBy = yield* enforceHumanOnlyWorkerActor(
+      const answeredBy = yield* resolveRuntimeResponseActor(
         projectionStore,
         thread,
         requestNode?.runId,

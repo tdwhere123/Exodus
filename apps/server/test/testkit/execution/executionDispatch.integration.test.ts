@@ -104,7 +104,7 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
   });
   const runtime = yield* ProviderReplayHarness.layerWithRegistry(
     { name: "protected-execution-dispatch" },
-    ProviderAdapterRegistry.layerFromAdapters([pi.adapter]),
+    ProviderAdapterRegistry.layerFromRuntimeDrivers([pi.runtimeDriver]),
     {
       databaseLayer: database,
       providerInstances: {

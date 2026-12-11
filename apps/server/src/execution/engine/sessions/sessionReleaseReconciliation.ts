@@ -27,7 +27,7 @@ import {
   mergeRestartCancelledBackgroundWork,
 } from "../policy/messages/RestartBackgroundNote.ts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2SessionRuntime } from "../policy/runtime/providerRuntimeTypes.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -123,7 +123,7 @@ export const writeProviderSessionEvents = Effect.fn(
 )(function* (
   services: SessionRecordServices,
   input: {
-    readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    readonly runtime: ProviderAdapterV2SessionRuntime;
     readonly threadIds: Iterable<ThreadId>;
     readonly type: "provider-session.attached" | "provider-session.updated";
     readonly payload: OrchestrationV2ProviderSession;

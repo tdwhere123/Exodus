@@ -176,6 +176,53 @@
   color: var(--ex-text-muted);
 }
 
+[data-slot="composer-mention-editor"] {
+  display: grid;
+  width: 100%;
+  position: relative;
+}
+
+[data-slot="composer-mention-editor"] > [data-slot="composer-input"],
+[data-slot="composer-mention-backdrop"] {
+  grid-area: 1 / 1;
+  margin: 0;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  tab-size: inherit;
+  letter-spacing: inherit;
+}
+
+[data-slot="composer-mention-backdrop"] {
+  box-sizing: border-box;
+  min-height: 54px;
+  max-block-size: min(31dvh, 9lh);
+  padding: 10px 18px 8px;
+  border: 0;
+  font: inherit;
+  font-size: var(--ex-text-body);
+  line-height: 1.58;
+  color: var(--ex-text);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+[data-slot="exodus-composer"][data-target-kind="main"] [data-slot="composer-mention-backdrop"] {
+  padding-top: 14px;
+}
+
+[data-slot="composer-input"][data-has-mentions="true"] {
+  color: transparent;
+  caret-color: var(--ex-text);
+}
+
+[data-slot="composer-bot-mention"] {
+  color: var(--ex-accent);
+  border-radius: var(--ex-radius-inline);
+  background-color: color-mix(in srgb, var(--ex-accent) 14%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ex-accent) 22%, transparent);
+}
+
 [data-slot="composer-mention-popover"] {
   position: absolute;
   inset-inline: 12px;

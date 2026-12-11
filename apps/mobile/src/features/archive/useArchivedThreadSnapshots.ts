@@ -3,7 +3,7 @@ import {
   type ArchivedSnapshotEntry,
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../../legacy-ade/threadShell";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useMemo } from "react";
 

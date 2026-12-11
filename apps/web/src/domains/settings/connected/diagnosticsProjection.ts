@@ -1,6 +1,5 @@
 import type {
   DatabaseStorageStatus,
-  HostResourcesSnapshot,
   ResourceTelemetrySnapshot,
   ServerConfig,
   ServerProcessDiagnosticsResult,
@@ -15,16 +14,14 @@ import {
   readGpuCapacity,
   type CapacityReading,
 } from "~/domains/environment/resources/hostCapacity";
+import type { ExodusPhysicalResourceState } from "~/environments/exodus";
 import { APP_DISPLAY_NAME, APP_VERSION } from "~/host/branding";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { formatBytes } from "~/ui/formatBytes";
-import type { ExodusPhysicalResourceState } from "~/state/exodus";
-import {
-  UNKNOWN_METRIC,
-  type DiagnosticsSettingsData,
-  type StorageMetricRow,
-} from "../settingsTypes";
+import { UNKNOWN_METRIC, type DiagnosticsSettingsData } from "../settingsTypes";
 import type { UsageProjectionResult } from "./personaProfileAdapter";
+
+type StorageMetricRow = NonNullable<DiagnosticsSettingsData["extraMetrics"]>[number];
 
 export interface MapDiagnosticsInput {
   readonly physicalResource?: ExodusPhysicalResourceState | null | undefined;
@@ -40,334 +37,278 @@ export interface MapDiagnosticsInput {
   readonly translate?: MessageResolver | undefined;
 }
 
-function readOptionalStringField(value: unknown, key: string): string | null {
-  if (value === null || typeof value !== "object") return null;
-  const candidate = (value as Record<string, unknown>)[key];
-  return typeof candidate === "string" && candidate.trim().length > 0 ? candidate.trim() : null;
-}
+const ALERT_KINDS: Record<string, HostAlertRow["kind"]> = {
+  oom_confirmed: "oom",
+  pressure_threshold: "pressure",
+  workspace_conflict: "workspace_conflict",
+};
+const readStr = (v: unknown, key: string) => {
+  const c = v !== null && typeof v === "object" ? (v as Record<string, unknown>)[key] : undefined;
+  return typeof c === "string" && c.trim().length > 0 ? c.trim() : null;
+};
+const metricRow = (
+  id: string,
+  label: string,
+  sizeLabel: string,
+  detail?: string,
+): StorageMetricRow => ({ id, label, sizeLabel, ...(detail ? { detail } : {}) });
+
+const readNum = (obj: Record<string, unknown>, ...keys: string[]) =>
+  keys.map((k) => obj[k]).find((v): v is number => typeof v === "number") ?? null;
 
 function readEventLoopStallSummary(
   telemetry: ResourceTelemetrySnapshot,
-  translate: MessageResolver,
+  tr: MessageResolver,
 ): StorageMetricRow | null {
-  const record = telemetry as unknown as Record<string, unknown>;
-  const stalls = record.eventLoopStalls ?? record.eventLoop;
+  const rec = telemetry as unknown as Record<string, unknown>;
+  const stalls = rec.eventLoopStalls ?? rec.eventLoop;
+  const lbl = tr(msg("Event-loop stalls"));
   if (stalls && typeof stalls === "object" && !Array.isArray(stalls)) {
-    const stallObj = stalls as Record<string, unknown>;
-    const count =
-      typeof stallObj.count === "number"
-        ? stallObj.count
-        : typeof stallObj.stallCount === "number"
-          ? stallObj.stallCount
-          : null;
-    const maxMs =
-      typeof stallObj.maxDurationMs === "number"
-        ? stallObj.maxDurationMs
-        : typeof stallObj.maxMs === "number"
-          ? stallObj.maxMs
-          : null;
-    if (count !== null) {
-      return {
-        id: "host-event-loop-stalls",
-        label: translate(msg("Event-loop stalls")),
-        sizeLabel: String(count),
-        ...(maxMs !== null
-          ? {
-              detail: translate(msg("Max stall: {ms} ms", { ms: String(Math.round(maxMs)) })),
-            }
-          : {}),
-      };
-    }
+    const o = stalls as Record<string, unknown>;
+    const [count, maxMs] = [
+      readNum(o, "count", "stallCount"),
+      readNum(o, "maxDurationMs", "maxMs"),
+    ];
+    if (count !== null)
+      return metricRow(
+        "host-event-loop-stalls",
+        lbl,
+        String(count),
+        maxMs !== null
+          ? tr(msg("Max stall: {ms} ms", { ms: String(Math.round(maxMs)) }))
+          : undefined,
+      );
   }
-  const directCount = record.eventLoopStallCount;
-  if (typeof directCount === "number" && Number.isFinite(directCount)) {
-    return {
-      id: "host-event-loop-stalls",
-      label: translate(msg("Event-loop stalls")),
-      sizeLabel: String(directCount),
-    };
-  }
-  return null;
+  const direct = rec.eventLoopStallCount;
+  return typeof direct === "number" && Number.isFinite(direct)
+    ? metricRow("host-event-loop-stalls", lbl, String(direct))
+    : null;
 }
+
+const capMetric = (
+  id: string,
+  label: string,
+  r: CapacityReading,
+  source: string,
+  tr: MessageResolver,
+) =>
+  r.state === "unknown"
+    ? metricRow(id, label, tr(msg("Not detected")), tr(msg("No measurement. This is not zero.")))
+    : metricRow(id, label, formatBytes(r.bytes), tr(msg("Measured by {source}.", { source })));
 
 function buildHostResourceMetrics(
   physical: ExodusPhysicalResourceState,
-  translate: MessageResolver,
+  tr: MessageResolver,
 ): StorageMetricRow[] {
-  const rows: StorageMetricRow[] = [];
-  const wait = physical.waitSummary;
-  const host: HostResourcesSnapshot | null = physical.hostResources.state;
-  const telemetry: ResourceTelemetrySnapshot | null = physical.telemetry.state;
-
-  rows.push({
-    id: "host-resources-pressure",
-    label: translate(msg("Host resource status")),
-    sizeLabel: wait.status,
-    detail: translate(
-      msg("{domain} ({containment}), freshness: {freshness}", {
-        domain: wait.memoryDomain,
-        containment: wait.containment,
-        freshness: wait.freshnessStatus,
-      }),
-    ),
-  });
-
-  if (host) {
-    const headroomBytes = host.limitingHeadroomBytes ?? wait.limitingHeadroomBytes;
-    const swapFreeBytes = host.swapFreeBytes ?? null;
-    rows.push({
-      id: "host-memory-headroom",
-      label: translate(msg("Available / headroom memory")),
-      sizeLabel: `${formatBytes(host.availableMemoryBytes)} / ${formatBytes(host.totalMemoryBytes)}`,
-      detail: translate(
-        msg("Limiting headroom: {headroom}, swap free: {swap}", {
-          headroom: headroomBytes !== null ? formatBytes(headroomBytes) : UNKNOWN_METRIC,
-          swap: swapFreeBytes !== null ? formatBytes(swapFreeBytes) : UNKNOWN_METRIC,
+  const {
+    waitSummary: w,
+    hostResources: { state: h },
+    telemetry: { state: t },
+  } = physical;
+  const rows: StorageMetricRow[] = [
+    metricRow(
+      "host-resources-pressure",
+      tr(msg("Host resource status")),
+      w.status,
+      tr(
+        msg("{domain} ({containment}), freshness: {freshness}", {
+          domain: w.memoryDomain,
+          containment: w.containment,
+          freshness: w.freshnessStatus,
         }),
       ),
-    });
-    const cpuDetail =
-      host.cpuQuotaPercent !== undefined && host.cpuQuotaPercent !== null
-        ? translate(msg("CPU quota limit: {quota}%", { quota: String(host.cpuQuotaPercent) }))
-        : undefined;
-    rows.push({
-      id: "host-cpu-utilization",
-      label: translate(msg("Host CPU utilization")),
-      sizeLabel:
-        host.cpuUtilization !== null
-          ? translate(
+    ),
+  ];
+  if (h) {
+    const headroom = h.limitingHeadroomBytes ?? w.limitingHeadroomBytes;
+    rows.push(
+      metricRow(
+        "host-memory-headroom",
+        tr(msg("Available / headroom memory")),
+        `${formatBytes(h.availableMemoryBytes)} / ${formatBytes(h.totalMemoryBytes)}`,
+        tr(
+          msg("Limiting headroom: {headroom}, swap free: {swap}", {
+            headroom: headroom !== null ? formatBytes(headroom) : UNKNOWN_METRIC,
+            swap: h.swapFreeBytes != null ? formatBytes(h.swapFreeBytes) : UNKNOWN_METRIC,
+          }),
+        ),
+      ),
+      metricRow(
+        "host-cpu-utilization",
+        tr(msg("Host CPU utilization")),
+        h.cpuUtilization !== null
+          ? tr(
               msg("{cpu}% ({cores} cores)", {
-                cpu: host.cpuUtilization.toFixed(1),
-                cores: String(host.cpuCount),
+                cpu: h.cpuUtilization.toFixed(1),
+                cores: String(h.cpuCount),
               }),
             )
-          : translate(msg("{cores} cores", { cores: String(host.cpuCount) })),
-      ...(cpuDetail !== undefined ? { detail: cpuDetail } : {}),
-    });
-  }
-
-  rows.push(
-    capacityMetric(
-      "host-disk-available",
-      translate(msg("Disk available")),
-      readDiskCapacity(host),
-      translate(msg("Measured by {source}.", { source: "statfs" })),
-      translate,
-    ),
-  );
-  rows.push(
-    capacityMetric(
-      "host-gpu-available",
-      translate(msg("GPU memory available")),
-      readGpuCapacity(host),
-      translate(msg("Measured by {source}.", { source: "nvidia-smi" })),
-      translate,
-    ),
-  );
-
-  if (telemetry) {
-    rows.push({
-      id: "host-telemetry-processes",
-      label: translate(msg("Tracked workspace processes")),
-      sizeLabel: `${telemetry.groups.allT3.processCount}`,
-      detail: translate(
-        msg("RSS {rss} (peak {peak}), CPU {cpu}%", {
-          rss: formatBytes(telemetry.groups.allT3.currentRssBytes),
-          peak: formatBytes(telemetry.groups.allT3.peakRssBytes),
-          cpu: telemetry.groups.allT3.currentCpuPercent.toFixed(1),
-        }),
+          : tr(msg("{cores} cores", { cores: String(h.cpuCount) })),
+        h.cpuQuotaPercent != null
+          ? tr(msg("CPU quota limit: {quota}%", { quota: String(h.cpuQuotaPercent) }))
+          : undefined,
       ),
-    });
-    const stallRow = readEventLoopStallSummary(telemetry, translate);
+    );
+  }
+  rows.push(
+    capMetric("host-disk-available", tr(msg("Disk available")), readDiskCapacity(h), "statfs", tr),
+    capMetric(
+      "host-gpu-available",
+      tr(msg("GPU memory available")),
+      readGpuCapacity(h),
+      "nvidia-smi",
+      tr,
+    ),
+  );
+  if (t) {
+    const { allT3 } = t.groups;
+    rows.push(
+      metricRow(
+        "host-telemetry-processes",
+        tr(msg("Tracked workspace processes")),
+        `${allT3.processCount}`,
+        tr(
+          msg("RSS {rss} (peak {peak}), CPU {cpu}%", {
+            rss: formatBytes(allT3.currentRssBytes),
+            peak: formatBytes(allT3.peakRssBytes),
+            cpu: allT3.currentCpuPercent.toFixed(1),
+          }),
+        ),
+      ),
+    );
+    const stallRow = readEventLoopStallSummary(t, tr);
     if (stallRow) rows.push(stallRow);
   }
-
   return rows;
 }
 
-function capacityMetric(
-  id: string,
-  label: string,
-  reading: CapacityReading,
-  measuredDetail: string,
-  translate: MessageResolver,
-): StorageMetricRow {
-  if (reading.state === "unknown") {
-    return {
-      id,
-      label,
-      sizeLabel: translate(msg("Not detected")),
-      detail: translate(msg("No measurement. This is not zero.")),
-    };
-  }
-  return {
-    id,
-    label,
-    sizeLabel: formatBytes(reading.bytes),
-    detail: measuredDetail,
-  };
-}
-
-function sumCleanupEntryBytes(
+const sumCleanupBytes = (
   report: StorageCleanupReport | null | undefined,
   kind: StorageCleanupReport["entries"][number]["kind"],
-): number | null {
-  if (!report) return null;
-  let total = 0;
-  let hasMeasured = false;
-  for (const entry of report.entries) {
-    if (entry.kind === kind && entry.bytes !== null) {
-      total += entry.bytes;
-      hasMeasured = true;
-    }
-  }
-  return hasMeasured ? total : null;
-}
-
-function buildDiagnosticsSummaryText(input: {
-  readonly appDisplayName: string;
-  readonly appVersion: string;
-  readonly serverVersion: string | null;
-  readonly sqlitePath: string;
-  readonly sqliteSizeLabel: string;
-  readonly cacheSizeLabel: string;
-  readonly logsSizeLabel: string;
-  readonly logsDirectoryPath: string | null;
-  readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
-  readonly telemetryMetrics: ReadonlyArray<StorageMetricRow>;
-}): string {
-  const lines: string[] = [
-    `App: ${input.appDisplayName} ${input.appVersion}`,
-    `Server: ${input.serverVersion ?? UNKNOWN_METRIC}`,
-    `SQLite database: ${input.sqlitePath} (${input.sqliteSizeLabel})`,
-    `Media cache: ${input.cacheSizeLabel}`,
-    `Logs: ${input.logsSizeLabel}${input.logsDirectoryPath ? ` (${input.logsDirectoryPath})` : ""}`,
-  ];
-
-  if (input.providers && input.providers.length > 0) {
-    const providerLines = input.providers.map((provider) => {
-      const version = provider.version?.trim() ? ` v${provider.version.trim()}` : "";
-      return `${provider.displayName ?? provider.driver}${version} [${provider.status}, ${provider.models.length} models]`;
-    });
-    lines.push(`Runtimes & providers: ${providerLines.join("; ")}`);
-  }
-
-  for (const row of input.telemetryMetrics) {
-    lines.push(`${row.label}: ${row.sizeLabel}${row.detail ? ` (${row.detail})` : ""}`);
-  }
-
-  return lines.join("\n");
-}
+) => {
+  const vals = (report?.entries ?? []).filter((e) => e.kind === kind && e.bytes !== null);
+  return vals.length > 0 ? vals.reduce((a, b) => a + (b.bytes ?? 0), 0) : null;
+};
 
 export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): DiagnosticsSettingsData {
-  const translate = input.translate ?? m;
-  const telemetryMetrics: StorageMetricRow[] = [];
-
-  if (input.physicalResource) {
-    telemetryMetrics.push(...buildHostResourceMetrics(input.physicalResource, translate));
-  }
+  const tr = input.translate ?? m;
+  const telemetryMetrics = input.physicalResource
+    ? buildHostResourceMetrics(input.physicalResource, tr)
+    : [];
 
   if (input.usage) {
-    const completenessText =
-      input.usage.completeness === "complete"
-        ? translate(msg("Complete"))
-        : input.usage.completeness === "partial"
-          ? translate(msg("Partial ({metric})", { metric: UNKNOWN_METRIC }))
-          : translate(msg("Unknown ({metric})", { metric: UNKNOWN_METRIC }));
-    const usageDetail =
-      input.usage.knownRunCount !== null
-        ? translate(
-            msg("Known runs: {known}, partial: {partial}, unknown: {unknown}", {
-              known: String(input.usage.knownRunCount),
-              partial: String(input.usage.partialRunCount ?? 0),
-              unknown: String(input.usage.unknownRunCount ?? 0),
-            }),
-          )
-        : undefined;
-    telemetryMetrics.push({
-      id: "usage-completeness",
-      label: translate(msg("Usage attribution completeness")),
-      sizeLabel: completenessText,
-      ...(usageDetail !== undefined ? { detail: usageDetail } : {}),
-    });
+    const {
+      completeness: c,
+      knownRunCount: k,
+      partialRunCount: p,
+      unknownRunCount: u,
+    } = input.usage;
+    const unk = UNKNOWN_METRIC;
+    telemetryMetrics.push(
+      metricRow(
+        "usage-completeness",
+        tr(msg("Usage attribution completeness")),
+        c === "complete"
+          ? tr(msg("Complete"))
+          : c === "partial"
+            ? tr(msg("Partial ({metric})", { metric: unk }))
+            : tr(msg("Unknown ({metric})", { metric: unk })),
+        k !== null
+          ? tr(
+              msg("Known runs: {known}, partial: {partial}, unknown: {unknown}", {
+                known: String(k),
+                partial: String(p ?? 0),
+                unknown: String(u ?? 0),
+              }),
+            )
+          : undefined,
+      ),
+    );
   }
 
   const appDisplayName = input.appDisplayName ?? APP_DISPLAY_NAME;
   const appVersion = input.appVersion ?? APP_VERSION;
   const serverVersion = input.serverConfig?.environment.serverVersion ?? null;
-  const versionAndLicensesRow: StorageMetricRow = {
-    id: "app-version-and-licenses",
-    label: translate(msg("Version & Open-Source Licenses")),
-    sizeLabel: `${appDisplayName} ${appVersion}`,
-    detail:
-      input.thirdPartyLicenseCount !== undefined && input.thirdPartyLicenseCount !== null
-        ? translate(
-            msg("Server {server} · {count} third-party licenses attributed", {
-              server: serverVersion ?? UNKNOWN_METRIC,
-              count: String(input.thirdPartyLicenseCount),
+  const lic = input.thirdPartyLicenseCount;
+  const verDetail =
+    lic !== undefined && lic !== null
+      ? tr(
+          msg("Server {server} · {count} third-party licenses attributed", {
+            server: serverVersion ?? UNKNOWN_METRIC,
+            count: String(lic),
+          }),
+        )
+      : serverVersion
+        ? tr(
+            msg("Server {server} · Third-party notices available at /third-party-licenses.json", {
+              server: serverVersion,
             }),
           )
-        : serverVersion
-          ? translate(
-              msg("Server {server} · Third-party notices available at /third-party-licenses.json", {
-                server: serverVersion,
-              }),
-            )
-          : translate(msg("Third-party notices available at /third-party-licenses.json")),
-  };
-  const extraMetrics: StorageMetricRow[] = [...telemetryMetrics, versionAndLicensesRow];
+        : tr(msg("Third-party notices available at /third-party-licenses.json"));
 
-  const resolvedSqlitePath =
+  const extraMetrics = [
+    ...telemetryMetrics,
+    metricRow(
+      "app-version-and-licenses",
+      tr(msg("Version & Open-Source Licenses")),
+      `${appDisplayName} ${appVersion}`,
+      verDetail,
+    ),
+  ];
+
+  const sqlitePath =
     input.sqlitePath?.trim() ||
-    readOptionalStringField(input.serverConfig, "databasePath") ||
-    readOptionalStringField(input.serverConfig?.observability, "databasePath") ||
-    readOptionalStringField(input.databaseStorage, "databasePath") ||
+    readStr(input.serverConfig, "databasePath") ||
+    readStr(input.serverConfig?.observability, "databasePath") ||
+    readStr(input.databaseStorage, "databasePath") ||
     UNKNOWN_METRIC;
-
   const logsDirectoryPath = input.serverConfig?.observability.logsDirectoryPath?.trim() || null;
   const sqliteBytes = input.databaseStorage?.databaseBytes ?? null;
-  const reclaimableBytes = input.databaseStorage?.reclaimableBytes ?? null;
+  const reclaimBytes = input.databaseStorage?.reclaimableBytes ?? null;
   const reclaimableSizeLabel =
-    reclaimableBytes !== null && reclaimableBytes > 0 ? formatBytes(reclaimableBytes) : null;
-  const canReclaimDatabase = Boolean(
-    input.databaseStorage?.canReclaim && reclaimableBytes !== null && reclaimableBytes > 0,
-  );
+    reclaimBytes !== null && reclaimBytes > 0 ? formatBytes(reclaimBytes) : null;
+  const canReclaimDatabase = Boolean(input.databaseStorage?.canReclaim && reclaimableSizeLabel);
   const cleanupBytes =
-    sumCleanupEntryBytes(input.storageCleanupReport, "browser-artifacts") ??
+    sumCleanupBytes(input.storageCleanupReport, "browser-artifacts") ??
     (input.storageCleanupReport && input.storageCleanupReport.bytesFreed > 0
       ? input.storageCleanupReport.bytesFreed
       : null);
-  const logsBytes = sumCleanupEntryBytes(input.storageCleanupReport, "logs");
-
+  const logsBytes = sumCleanupBytes(input.storageCleanupReport, "logs");
   const sqliteSizeLabel =
-    sqliteBytes !== null
-      ? reclaimableSizeLabel
-        ? translate(
+    sqliteBytes === null
+      ? UNKNOWN_METRIC
+      : reclaimableSizeLabel
+        ? tr(
             msg("{total} ({reclaimable} reclaimable)", {
               total: formatBytes(sqliteBytes),
               reclaimable: reclaimableSizeLabel,
             }),
           )
-        : formatBytes(sqliteBytes)
-      : UNKNOWN_METRIC;
+        : formatBytes(sqliteBytes);
   const cacheSizeLabel = cleanupBytes !== null ? formatBytes(cleanupBytes) : UNKNOWN_METRIC;
   const logsSizeLabel = logsBytes !== null ? formatBytes(logsBytes) : UNKNOWN_METRIC;
 
-  const diagnosticsSummaryText = buildDiagnosticsSummaryText({
-    appDisplayName,
-    appVersion,
-    serverVersion,
-    sqlitePath: resolvedSqlitePath,
-    sqliteSizeLabel,
-    cacheSizeLabel,
-    logsSizeLabel,
-    logsDirectoryPath,
-    providers: input.serverProviders,
-    telemetryMetrics,
-  });
+  const summaryLines = [
+    `App: ${appDisplayName} ${appVersion}`,
+    `Server: ${serverVersion ?? UNKNOWN_METRIC}`,
+    `SQLite database: ${sqlitePath} (${sqliteSizeLabel})`,
+    `Media cache: ${cacheSizeLabel}`,
+    `Logs: ${logsSizeLabel}${logsDirectoryPath ? ` (${logsDirectoryPath})` : ""}`,
+    ...(input.serverProviders?.length
+      ? [
+          `Runtimes & providers: ${input.serverProviders
+            .map(
+              (p) =>
+                `${p.displayName ?? p.driver}${p.version?.trim() ? ` v${p.version.trim()}` : ""} [${p.status}, ${p.models.length} models]`,
+            )
+            .join("; ")}`,
+        ]
+      : []),
+    ...telemetryMetrics.map((r) => `${r.label}: ${r.sizeLabel}${r.detail ? ` (${r.detail})` : ""}`),
+  ];
 
   return {
-    sqlitePath: resolvedSqlitePath,
+    sqlitePath,
     sqliteSizeLabel,
     reclaimableSizeLabel,
     canReclaimDatabase,
@@ -379,7 +320,7 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
     serverVersion,
     telemetryMetrics,
     extraMetrics,
-    diagnosticsSummaryText,
+    diagnosticsSummaryText: summaryLines.join("\n"),
   };
 }
 
@@ -407,6 +348,13 @@ export interface HostProcessSampleInput {
   readonly signalable: boolean;
 }
 
+export interface HostAlertRow {
+  readonly id: string;
+  readonly kind: "oom" | "pressure" | "workspace_conflict" | "other";
+  readonly summary: string;
+  readonly occurredAtLabel: string;
+}
+
 export interface HostResourcePanelModel {
   readonly historyState: "unknown" | "empty" | "ready";
   readonly historySource: "tracked-processes" | "backend-processes" | null;
@@ -415,36 +363,56 @@ export interface HostResourcePanelModel {
   readonly processes: readonly HostProcessSampleInput[];
   readonly processState: "unknown" | "empty" | "ready";
   readonly botShareState: "unknown" | "local-roots";
-  readonly localPiRoots?: readonly LocalPiResourceRow[];
+  readonly localPiRoots?: readonly {
+    readonly botLabel: string;
+    readonly pid: number;
+    readonly cpuPercent: number | null;
+    readonly rssBytes: number | null;
+  }[];
   readonly queueState: "unknown" | "empty" | "ready";
-  readonly queue: readonly HostAdmissionRow[];
+  readonly queue: readonly {
+    readonly id: string;
+    readonly phase: string;
+    readonly waitReason: string | null;
+    readonly queuePosition: number | null;
+    readonly botLabel: string | null;
+  }[];
   readonly alerts: readonly HostAlertRow[];
   readonly alertState: "unknown" | "empty" | "ready";
 }
 
-interface LocalPiResourceRow {
-  readonly botLabel: string;
-  readonly pid: number;
-  readonly cpuPercent: number | null;
-  readonly rssBytes: number | null;
+const finiteOrNull = (v: number | null | undefined): number | null =>
+  v !== null && v !== undefined && Number.isFinite(v) && v >= 0 ? v : null;
+
+function seriesFromHistory(history: HostResourceSeriesInput | null, failed: boolean) {
+  if (failed || history === null)
+    return {
+      state: "unknown" as const,
+      cpu: [] as (number | null)[],
+      memory: [] as (number | null)[],
+    };
+  if (
+    history.buckets.length === 0 ||
+    history.retainedSampleCount === 0 ||
+    history.buckets.every((b) => b.sampleCount === 0)
+  ) {
+    return {
+      state:
+        history.nativeStatus === "unavailable" || history.nativeStatus === "stopped"
+          ? ("unknown" as const)
+          : ("empty" as const),
+      cpu: [],
+      memory: [],
+    };
+  }
+  return {
+    state: "ready" as const,
+    cpu: history.buckets.map((b) => (b.sampleCount === 0 ? null : finiteOrNull(b.avgCpuPercent))),
+    memory: history.buckets.map((b) => (b.sampleCount === 0 ? null : finiteOrNull(b.maxRssBytes))),
+  };
 }
 
-export interface HostAdmissionRow {
-  readonly id: string;
-  readonly phase: string;
-  readonly waitReason: string | null;
-  readonly queuePosition: number | null;
-  readonly botLabel: string | null;
-}
-
-export interface HostAlertRow {
-  readonly id: string;
-  readonly kind: "oom" | "pressure" | "workspace_conflict" | "other";
-  readonly summary: string;
-  readonly occurredAtLabel: string;
-}
-
-export interface MapHostResourcePanelInput {
+export function mapHostResourcePanel(input: {
   readonly telemetryHistory: HostResourceSeriesInput | null;
   readonly telemetryHistoryFailed: boolean;
   readonly processHistory: HostResourceSeriesInput | null;
@@ -468,132 +436,74 @@ export interface MapHostResourcePanelInput {
   }> | null;
   readonly botNames: ReadonlyMap<string, string>;
   readonly runBotIds: ReadonlyMap<string, string>;
-}
-
-function finiteOrNull(value: number | null | undefined): number | null {
-  if (value === null || value === undefined || !Number.isFinite(value) || value < 0) return null;
-  return value;
-}
-
-function seriesFromHistory(
-  history: HostResourceSeriesInput | null,
-  failed: boolean,
-): {
-  readonly state: "unknown" | "empty" | "ready";
-  readonly cpu: readonly (number | null)[];
-  readonly memory: readonly (number | null)[];
-} {
-  if (failed || history === null) return { state: "unknown", cpu: [], memory: [] };
-  if (
-    history.buckets.length === 0 ||
-    history.retainedSampleCount === 0 ||
-    history.buckets.every((bucket) => bucket.sampleCount === 0)
-  ) {
-    const unavailable =
-      history.nativeStatus === "unavailable" || history.nativeStatus === "stopped";
-    return { state: unavailable ? "unknown" : "empty", cpu: [], memory: [] };
-  }
-
-  return {
-    state: "ready",
-    // Keep empty slots on the time axis. Legacy peers lack sampleCount; retain their values.
-    cpu: history.buckets.map((bucket) =>
-      bucket.sampleCount === 0 ? null : finiteOrNull(bucket.avgCpuPercent),
-    ),
-    memory: history.buckets.map((bucket) =>
-      bucket.sampleCount === 0 ? null : finiteOrNull(bucket.maxRssBytes),
-    ),
-  };
-}
-
-function alertKind(kind: string): HostAlertRow["kind"] {
-  if (kind === "oom_confirmed") return "oom";
-  if (kind === "pressure_threshold") return "pressure";
-  if (kind === "workspace_conflict") return "workspace_conflict";
-  return "other";
-}
-
-export function mapHostResourcePanel(input: MapHostResourcePanelInput): HostResourcePanelModel {
-  const telemetry = seriesFromHistory(input.telemetryHistory, input.telemetryHistoryFailed);
-  const processSeries = seriesFromHistory(input.processHistory, input.processHistoryFailed);
-  // Use an available measured series as a whole: do not splice the fallback’s
-  // narrower backend samples into gaps in the all-Exodus-process series.
+}): HostResourcePanelModel {
+  const [telemetry, processSeries] = [
+    seriesFromHistory(input.telemetryHistory, input.telemetryHistoryFailed),
+    seriesFromHistory(input.processHistory, input.processHistoryFailed),
+  ];
   const useFallback =
     telemetry.state === "unknown" ||
     (telemetry.state === "empty" && processSeries.state === "ready");
   const history = useFallback ? processSeries : telemetry;
-  const cpuSeries = history.cpu;
-  const memorySeries = history.memory;
-
-  let processes: HostProcessSampleInput[] = [];
-  let processState: HostResourcePanelModel["processState"] = "unknown";
-  if (!input.processSamplesFailed && input.processSamples) {
-    processes = input.processSamples.map((sample) => ({
-      ...sample,
-      cpuPercent: finiteOrNull(sample.cpuPercent),
-      rssBytes: finiteOrNull(sample.rssBytes),
-    }));
-    processState = processes.length === 0 ? "empty" : "ready";
-  }
-
+  const processesReady = !input.processSamplesFailed && input.processSamples;
+  const processes = processesReady
+    ? processesReady.map((s) => ({
+        ...s,
+        cpuPercent: finiteOrNull(s.cpuPercent),
+        rssBytes: finiteOrNull(s.rssBytes),
+      }))
+    : [];
   const queueKnown = input.admissionStatus === "ready";
   const queue = queueKnown
-    ? input.operations.map((operation) => {
-        const botId = operation.runId ? input.runBotIds.get(operation.runId) : undefined;
-        const botLabel = botId ? (input.botNames.get(botId) ?? botId) : null;
+    ? input.operations.map((op) => {
+        const botId = op.runId ? input.runBotIds.get(op.runId) : undefined;
         return {
-          id: operation.operationId,
-          phase: operation.phase,
-          waitReason: operation.waitReason,
-          queuePosition: operation.queuePosition,
-          botLabel,
+          id: op.operationId,
+          phase: op.phase,
+          waitReason: op.waitReason,
+          queuePosition: op.queuePosition,
+          botLabel: botId ? (input.botNames.get(botId) ?? botId) : null,
         };
       })
     : [];
-
-  let alerts: HostAlertRow[] = [];
-  let alertState: HostResourcePanelModel["alertState"] = "unknown";
-  if (queueKnown && input.notices) {
-    alerts = input.notices.map((notice) => ({
-      id: notice.noticeId,
-      kind: alertKind(notice.kind),
-      summary: notice.summary,
-      occurredAtLabel: DateTime.formatIso(notice.occurredAt),
-    }));
-    alertState = alerts.length === 0 ? "empty" : "ready";
-  }
-
-  const localPiRoots = (input.localPiRoots ?? []).flatMap((root): LocalPiResourceRow[] => {
-    const botLabel = input.botNames.get(root.botId);
+  const alerts: HostAlertRow[] =
+    queueKnown && input.notices
+      ? input.notices.map((n) => ({
+          id: n.noticeId,
+          kind: ALERT_KINDS[n.kind] ?? "other",
+          summary: n.summary,
+          occurredAtLabel: DateTime.formatIso(n.occurredAt),
+        }))
+      : [];
+  const localPiRoots = (input.localPiRoots ?? []).flatMap((r) => {
+    const botLabel = input.botNames.get(r.botId);
     return botLabel
       ? [
           {
             botLabel,
-            pid: root.pid,
-            cpuPercent: finiteOrNull(root.cpuPercent),
-            rssBytes: finiteOrNull(root.rssBytes),
+            pid: r.pid,
+            cpuPercent: finiteOrNull(r.cpuPercent),
+            rssBytes: finiteOrNull(r.rssBytes),
           },
         ]
       : [];
   });
-
   return {
     historyState: history.state,
     historySource:
       history.state !== "ready" ? null : useFallback ? "backend-processes" : "tracked-processes",
-    cpuSeries,
-    memorySeries,
+    cpuSeries: history.cpu,
+    memorySeries: history.memory,
     processes,
-    processState,
+    processState: processesReady ? (processes.length === 0 ? "empty" : "ready") : "unknown",
     botShareState: localPiRoots.length > 0 ? "local-roots" : "unknown",
     localPiRoots,
     queueState: queueKnown ? (queue.length === 0 ? "empty" : "ready") : "unknown",
     queue,
     alerts,
-    alertState,
+    alertState: queueKnown && input.notices ? (alerts.length === 0 ? "empty" : "ready") : "unknown",
   };
 }
 
-export function shouldMountHostResourceLive(open: boolean, environmentId: string | null): boolean {
-  return open && environmentId !== null;
-}
+export const shouldMountHostResourceLive = (open: boolean, environmentId: string | null) =>
+  open && environmentId !== null;

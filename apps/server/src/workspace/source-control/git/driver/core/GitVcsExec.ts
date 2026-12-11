@@ -42,6 +42,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const gitProcesses = Semaphore.makeUnsafe(8);
 const backgroundGitProcesses = Semaphore.makeUnsafe(2);
 const DEFAULT_MAX_OUTPUT_BYTES = 1_000_000;
+export const WORKSPACE_FILES_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 export const REF_SNAPSHOT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 export const REVIEW_METADATA_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 const OUTPUT_TRUNCATED_MARKER = "\n\n[truncated]";

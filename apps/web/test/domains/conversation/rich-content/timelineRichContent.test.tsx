@@ -39,7 +39,7 @@ vi.mock("~/assets/assetUrls", () => ({
     return vi.fn(async () => "https://exodus.local/attachments/att-chart");
   },
 }));
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   useExodusDispatchCommand: () => vi.fn(),
   newExodusRequestId: () => "req-rich",
 }));
@@ -47,7 +47,7 @@ vi.mock("~/state/exodus", () => ({
 import { registerDefaultRichContent } from "~/domains/conversation/rich-content/registerDefaultRichContent";
 import { createRichContentRegistry } from "~/domains/conversation/rich-content/registry/richContentRegistry";
 import {
-  extractL2RichViewBlock,
+  resolveTimelineRichView,
   extractL3HtmlRenderRef,
   renderTimelineRichContent,
 } from "~/domains/conversation/rich-content/registry/RichContentHost";
@@ -175,15 +175,23 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
       projectId: PROJECT_ID,
       sourceVersion: EntityVersion.make(2),
       title: "Rollout Metrics",
-      components: [
-        {
-          kind: "metric_compare",
-          componentId: "metric-1" as RichReplayedView["components"][number]["componentId"],
-          items: [{ label: "P95 Latency", value: "18ms" }],
-        },
+      state: {},
+      nodes: [
+        [
+          "metric",
+          {
+            id: "metric-1" as RichReplayedView["nodes"][number][1]["id"],
+            label: "P95 Latency",
+            value: "18ms",
+          },
+        ],
       ],
       referencedSources: [],
       status: "active",
+      savedName: null,
+      pinned: false,
+      reusable: false,
+      savedAt: null,
       createdAt: ISO_NOW,
       updatedAt: ISO_NOW,
       deletedAt: null,
@@ -193,16 +201,16 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
         viewId: persistedView.viewId,
         version: 1,
         status: "active",
-        components: [{ kind: "metric_compare", componentId: "forged", items: [] }],
+        nodes: [["metric", { id: "forged", label: "Forged", value: "99" }]],
       },
       { toolName: "exodus_ui" },
     );
     expect(compactedL2).toEqual({ viewId: persistedView.viewId });
     const l2Row = makeToolRow(compactedL2, "exodus_ui");
     const persistedMap = new Map([[persistedView.viewId, persistedView]]);
-    expect(extractL2RichViewBlock(l2Row, persistedMap)).toBe(persistedView);
+    expect(resolveTimelineRichView(l2Row, persistedMap)).toBe(persistedView);
     expect(
-      extractL2RichViewBlock(makeToolRow(compactedL2, "mcp__github__fetch_pr"), persistedMap),
+      resolveTimelineRichView(makeToolRow(compactedL2, "mcp__github__fetch_pr"), persistedMap),
     ).toBeNull();
     expect(
       renderTimelineRichContent({
@@ -271,18 +279,21 @@ describe("timelineRichContent L1/L2/L3 adapters", () => {
         viewId: "view-unpersisted-1",
         version: 1,
         status: "active",
-        components: [
-          {
-            kind: "metric_compare",
-            componentId: "forged-metric",
-            items: [{ label: "Forged Metric", value: "999" }],
-          },
+        nodes: [
+          [
+            "metric",
+            {
+              id: "forged-metric",
+              label: "Forged Metric",
+              value: "999",
+            },
+          ],
         ],
       },
       "exodus_ui",
     );
 
-    expect(extractL2RichViewBlock(rawForgedRow, new Map())).toBeNull();
+    expect(resolveTimelineRichView(rawForgedRow, new Map())).toBe("view-unpersisted-1");
     const unavailableHtml = renderToStaticMarkup(
       <GTProvider locale="en" translations={{ en: {} }}>
         {renderTimelineRichContent({

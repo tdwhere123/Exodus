@@ -89,7 +89,6 @@ import { ThreadManagementService } from "../../../../../src/execution/engine/thr
 import * as ThreadCommandExecutor from "../../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import { limitRecoveryCommand } from "../../../../../src/execution/engine/reactions/UsageLimitRecoveryWorker.ts";
 import * as ProviderTurnStartServiceTestkit from "../../../../testkit/execution/ProviderTurnStartService.testkit.ts";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@exodus/provider-core/server/ProviderContinuationRequests";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { PROVIDER_STOP_REASON_SIGNAL } from "@exodus/provider-core/server/subagentProjection";
@@ -122,13 +121,6 @@ const layerCheckpointStoreTest = CheckpointStore.layer.pipe(
 );
 
 const driver = ProviderDriverKind.make("pi");
-const orchestrationAdapter = {
-  instanceId: modelSelection.instanceId,
-  driver,
-  getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
-  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
-  openSession: () => Effect.die("sessions are not used by delegated completion tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
 const providerInstance = {
   instanceId: modelSelection.instanceId,
   driverKind: driver,
@@ -139,7 +131,7 @@ const providerInstance = {
   displayName: "Pi test",
   enabled: true,
   snapshot: { getSnapshot: Effect.succeed({}) } as unknown as ProviderInstance["snapshot"],
-  orchestrationAdapter,
+  runtimeDriver: {} as ProviderInstance["runtimeDriver"],
   textGeneration: {} as ProviderInstance["textGeneration"],
 } satisfies ProviderInstance;
 
@@ -193,6 +185,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(McpProviderSessions.layer),
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
+  Layer.provide(layerVcsDriverRegistryTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),

@@ -27,9 +27,9 @@ import {
   strokeBounds,
   type StrokeGeometry,
 } from "./AnnotationStroke.ts";
+import { installRecordingCursor } from "@exodus/preview-core/cursor";
+import { DEFAULT_RECORDING_INPUT_OPTIONS } from "@exodus/preview-core/page";
 import { previewAnnotationStyles } from "./AnnotationStyles.generated.ts";
-import { installRecordingCursor } from "./RecordingCursor.ts";
-import { DEFAULT_RECORDING_INPUT_OPTIONS } from "./RecordingInput.ts";
 import {
   ANNOTATION_CAPTURED_CHANNEL,
   ANNOTATION_SEND_ENABLED_CHANNEL,

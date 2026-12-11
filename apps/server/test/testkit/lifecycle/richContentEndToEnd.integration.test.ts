@@ -34,12 +34,16 @@ import {
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2AppThread } from "@exodus/contracts/execution";
+import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import { ExecutionCallerContext } from "@exodus/contracts/access";
 import { RichActionId, RichComponentId, RichViewId } from "@exodus/contracts/content";
 import type { SourceResourceMetadata } from "@exodus/contracts/source";
+import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as DateTime from "effect/DateTime";
+import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -50,18 +54,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import {
-  makeFilterTableEnvelope,
-  makeOpenArtifactPreviewEnvelope,
-  makeSortTableEnvelope,
-} from "../../../../../packages/client-runtime/src/content/rich/envelopes.ts";
-import {
   applyRichViewLocalAction,
   INITIAL_RICH_CONTENT_LOCAL_UI_STATE,
+  makeOpenArtifactEnvelope,
+  makeSetStateEnvelope,
   selectActiveArtifactPreview,
-  selectComponentLocalState,
+  selectRichViewStateValues,
   selectTableDisplayRows,
   upsertRichViewInLocalState,
-} from "../../../../../packages/client-runtime/src/content/rich/selectors.ts";
+} from "../../../../../packages/client-runtime/src/content/index.ts";
+import type { RichTableProps } from "@exodus/contracts/content";
 import { issueAssetUrl, resolveAsset } from "../../../src/content/media/AssetAccess.ts";
 import * as NativeAppIconResolver from "../../../src/content/media/NativeAppIconResolver.ts";
 import * as AssetSignerLive from "../../../src/content/media/AssetSigner.ts";
@@ -227,76 +229,92 @@ const declaredToolNames = (body: unknown): ReadonlyArray<string> =>
     .map((entry) => entry.name ?? entry.function?.name ?? "")
     .filter((name) => name.length > 0);
 
-const sampleTable = {
-  kind: "table" as const,
-  componentId: RichComponentId.make("tbl-main"),
-  columns: [
-    { key: "item", label: "Item", valueType: "text" as const, sortable: true },
-    { key: "score", label: "Score", valueType: "number" as const, sortable: true },
-  ],
-  rows: [
-    { rowId: "row-a", cells: { item: "alpha", score: 10 } },
-    { rowId: "row-b", cells: { item: "beta", score: 20 } },
-  ],
-};
-const sampleMetrics = {
-  kind: "metric_compare" as const,
-  componentId: RichComponentId.make("metrics-main"),
-  items: [{ label: "Throughput", value: 120, unit: "req/s", trend: "up" as const }],
-};
-const sampleChecklist = {
-  kind: "choice_checklist" as const,
-  componentId: RichComponentId.make("choice-main"),
-  selectionMode: "single" as const,
-  minSelections: 1,
-  maxSelections: 1,
-  allowContinue: true,
-  options: [
-    { optionId: "opt-a", label: "Use WAL", selected: true },
-    { optionId: "opt-b", label: "Keep Rollback" },
-  ],
-};
-const sampleForm = {
-  kind: "form" as const,
-  componentId: RichComponentId.make("form-main"),
-  fields: [
-    {
-      name: "branchName",
-      label: "Branch",
-      fieldKind: "text" as const,
-      required: true,
-      minLength: 2,
-    },
-  ],
-};
-
-const mixedViewComponents = (excerptRef: unknown, previewRef: unknown) => [
-  sampleTable,
-  sampleMetrics,
+const sampleTableNode = [
+  "table",
   {
-    kind: "excerpt" as const,
-    componentId: RichComponentId.make("excerpt-main"),
-    sourceRef: excerptRef,
-    author: { kind: "user" as const },
-    snippet: "Ship the structured view behind tool_search.",
+    id: RichComponentId.make("tbl-main"),
+    columns: [
+      { key: "item", label: "Item", valueType: "text" as const, sortable: true },
+      { key: "score", label: "Score", valueType: "number" as const, sortable: true },
+    ],
+    rows: [
+      { rowId: "row-a", cells: { item: "alpha", score: 10 } },
+      { rowId: "row-b", cells: { item: "beta", score: 20 } },
+    ],
+    filterKey: "filterQuery",
+    sortKey: "sortCol",
+    sortDirKey: "sortDir",
   },
-  sampleChecklist,
-  sampleForm,
+] as const;
+const sampleMetricNode = [
+  "metric",
   {
-    kind: "artifact_preview" as const,
-    componentId: RichComponentId.make("preview-main"),
-    title: "Verification Report",
-    sourceRef: previewRef,
-    previewMode: "file" as const,
+    id: RichComponentId.make("metrics-main"),
+    label: "Throughput",
+    value: 120,
+    unit: "req/s",
+    trend: "up" as const,
   },
+] as const;
+const sampleChoiceNode = [
+  "choice",
   {
-    kind: "option_compare" as const,
-    componentId: RichComponentId.make("compare-main"),
+    id: RichComponentId.make("choice-main"),
+    bind: "decision",
+    mode: "single" as const,
+    min: 1,
+    max: 1,
     options: [
-      { optionId: "wal", label: "Use WAL" },
-      { optionId: "rollback", label: "Keep Rollback" },
+      { optionId: "opt-a", label: "Use WAL" },
+      { optionId: "opt-b", label: "Keep Rollback" },
     ],
   },
+] as const;
+const sampleFieldNode = [
+  "field",
+  {
+    id: RichComponentId.make("form-main"),
+    name: "branchName",
+    label: "Branch",
+    fieldType: "text" as const,
+    bind: "branchName",
+    required: true,
+    minLength: 2,
+  },
+] as const;
+const sampleSubmitNode = [
+  "button",
+  {
+    id: RichComponentId.make("btn-submit"),
+    label: "Submit",
+    action: ["@Submit", { include: ["decision", "branchName"], actionKind: "submit" }],
+  },
+] as const;
+
+const mixedViewNodes = (excerptRef: unknown, previewRef: unknown) => [
+  sampleTableNode,
+  sampleMetricNode,
+  [
+    "excerpt",
+    {
+      id: RichComponentId.make("excerpt-main"),
+      sourceRef: excerptRef,
+      author: { kind: "user" as const },
+      snippet: "Ship the structured view behind tool_search.",
+    },
+  ],
+  sampleChoiceNode,
+  sampleFieldNode,
+  [
+    "artifact",
+    {
+      id: RichComponentId.make("preview-main"),
+      title: "Verification Report",
+      sourceRef: previewRef,
+      previewMode: "file" as const,
+    },
+  ],
+  sampleSubmitNode,
 ];
 
 const RICH_SESSION_TOOLS = [
@@ -485,22 +503,28 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
       runtimeMode: "full-access",
       interactionMode: "default",
     } as const;
-    const runtime = yield* harness.adapter.openSession({
-      threadId: turnInput.caller.threadId,
-      providerSessionId: ProviderSessionId.make(
-        `local-pi-${turnInput.caller.threadId}-${turnInput.ordinal}`,
-      ),
-      modelSelection,
-      runtimePolicy,
-      execution: {
-        identity: {
-          runId,
-          bindingId: snapshot.bindingId,
-          bindingGeneration: snapshot.bindingGeneration,
+    const runtime = yield* openAgentRuntimeSession({
+      driver: harness.instance.driverKind,
+      instanceId: harness.instanceId,
+      runtimeDriver: harness.runtimeDriver,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      openInput: {
+        threadId: turnInput.caller.threadId,
+        providerSessionId: ProviderSessionId.make(
+          `local-pi-${turnInput.caller.threadId}-${turnInput.ordinal}`,
+        ),
+        modelSelection,
+        runtimePolicy,
+        execution: {
+          identity: {
+            runId,
+            bindingId: snapshot.bindingId,
+            bindingGeneration: snapshot.bindingGeneration,
+          },
+          projectId: turnInput.caller.projectId,
+          allowedToolIds: snapshot.allowedToolIds,
+          skills: [],
         },
-        projectId: turnInput.caller.projectId,
-        allowedToolIds: snapshot.allowedToolIds,
-        skills: [],
       },
     });
     const thread = yield* runtime.ensureThread({
@@ -632,31 +656,18 @@ it.live(
           toolReply(
             call("incomplete-view", "mcp__exodus__exodus_ui", {
               title: "Incomplete Decision",
-              components: [sampleTable, { kind: "option_compare", componentId: "missing-options" }],
+              nodes: [["choice", { id: "missing-options", bind: "env", mode: "single" }]],
             }),
             call("incomplete-form", "mcp__exodus__exodus_ui", {
-              title: "Incomplete Form",
-              components: [
-                sampleTable,
-                { kind: "form", componentId: "missing-fields", title: "Form" },
-              ],
-            }),
-            call("incomplete-select", "mcp__exodus__exodus_ui", {
-              title: "Incomplete Select",
-              components: [
-                {
-                  ...sampleForm,
-                  fields: [
-                    { fieldKind: "select", name: "branchName", label: "Branch", required: true },
-                  ],
-                },
-              ],
+              title: "Invalid Non-Tuple",
+              nodes: ["not-a-tuple"],
             }),
           ),
           toolReply(
             call("create-view", "mcp__exodus__exodus_ui", {
               title: "Release Decision",
-              components: mixedViewComponents(excerptRef, previewRef),
+              state: { decision: "opt-a", branchName: "main" },
+              nodes: mixedViewNodes(excerptRef, previewRef),
             }),
           ),
           done,
@@ -720,9 +731,8 @@ it.live(
       expect(discovered).toContain("Use exodus_ui whenever");
       expect(discovered).toContain("Use html_render for read-only freeform");
       expect(discovered).toContain("Use plain Markdown");
-      expect(discovered).toContain("optionId");
-      expect(discovered).toContain("columns");
-      expect(discovered).toContain("compare-main");
+      expect(discovered).toContain("@Set");
+      expect(discovered).toContain("@Submit");
 
       const correctionRequest = scenario.harness.endpoint.requests[2]?.body as
         | { messages?: ReadonlyArray<{ role?: string; content?: unknown; tool_call_id?: string }> }
@@ -730,32 +740,51 @@ it.live(
       const rejection = correctionRequest?.messages?.find(
         (message) => message.role === "tool" && message.tool_call_id === "incomplete-view",
       );
-      expect(JSON.stringify(rejection?.content)).toContain("components.1.options: missing");
+      expect(JSON.stringify(rejection?.content)).toContain("choice");
       const validationFor = (id: string) =>
         JSON.stringify(
           correctionRequest?.messages?.find(
             (message) => message.role === "tool" && message.tool_call_id === id,
           )?.content,
         );
-      expect(validationFor("incomplete-form")).toContain("components.1.fields: missing");
-      expect(validationFor("incomplete-form")).not.toContain("selectionMode");
-      expect(validationFor("incomplete-select")).toContain(
-        "components.0.fields.0.options: missing",
-      );
+      expect(validationFor("incomplete-form")).toContain("Unsupported UI primitive");
 
       const service = yield* RichContentService;
       const listed = yield* service.listConversationViews(mainCaller.conversationId);
       expect(listed).toHaveLength(1);
       const view = listed[0]!;
       expect(view.title).toBe("Release Decision");
-      expect(view.components.map((component) => component.kind)).toEqual([
+      const createMessages = (
+        scenario.harness.endpoint.requests.at(-1)?.body as
+          | {
+              readonly messages?: ReadonlyArray<{
+                readonly role?: string;
+                readonly tool_call_id?: string;
+                readonly content?: string;
+              }>;
+            }
+          | undefined
+      )?.messages;
+      const createReceipt = createMessages?.find(
+        (m) => m.role === "tool" && m.tool_call_id === "create-view",
+      )?.content;
+      expect(typeof createReceipt).toBe("string");
+      expect(Buffer.byteLength(createReceipt!, "utf8")).toBeLessThanOrEqual(200);
+      expect(JSON.parse(createReceipt!)).toEqual({
+        viewId: view.viewId,
+        status: "active",
+        sourceVersion: 1,
+        summary: "7 components ready",
+      });
+      expect(createReceipt).not.toContain('"nodes"');
+      expect(view.nodes.map((node) => node[0])).toEqual([
         "table",
-        "metric_compare",
+        "metric",
         "excerpt",
-        "choice_checklist",
-        "form",
-        "artifact_preview",
-        "option_compare",
+        "choice",
+        "field",
+        "artifact",
+        "button",
       ]);
 
       const requestCount = scenario.harness.endpoint.requests.length;
@@ -772,30 +801,41 @@ it.live(
         const replayed = yield* restarted.replayView({ viewId: view.viewId });
         expect(replayed.kind).toBe("ready");
         if (replayed.kind !== "ready") return;
-        const table = replayed.view.components.find((component) => component.kind === "table");
-        expect(table?.kind).toBe("table");
-        if (table?.kind !== "table") return;
+        const table = replayed.view.nodes.find((node) => node[0] === "table");
+        expect(table?.[0]).toBe("table");
+        if (table?.[0] !== "table") return;
+        const tableProps = table[1] as RichTableProps;
         let local = upsertRichViewInLocalState(INITIAL_RICH_CONTENT_LOCAL_UI_STATE, replayed.view);
         local = applyRichViewLocalAction(
           local,
-          makeSortTableEnvelope({
+          makeSetStateEnvelope({
             viewId: view.viewId,
-            componentId: table.componentId,
-            columnKey: "score",
-            direction: "desc",
+            componentId: tableProps.id,
+            key: "sortCol",
+            value: "score",
           }),
         );
         local = applyRichViewLocalAction(
           local,
-          makeFilterTableEnvelope({
+          makeSetStateEnvelope({
             viewId: view.viewId,
-            componentId: table.componentId,
-            query: "alpha",
+            componentId: tableProps.id,
+            key: "sortDir",
+            value: "desc",
           }),
         );
         local = applyRichViewLocalAction(
           local,
-          makeOpenArtifactPreviewEnvelope({
+          makeSetStateEnvelope({
+            viewId: view.viewId,
+            componentId: tableProps.id,
+            key: "filterQuery",
+            value: "alpha",
+          }),
+        );
+        local = applyRichViewLocalAction(
+          local,
+          makeOpenArtifactEnvelope({
             viewId: view.viewId,
             componentId: RichComponentId.make("preview-main"),
             sourceRef: { sourceId: previewSourceId, revision: Revision.make(1) },
@@ -803,16 +843,85 @@ it.live(
           }),
         );
         expect(
-          selectTableDisplayRows(
-            table,
-            selectComponentLocalState(local, view.viewId, table.componentId),
-          ).map((row) => row.rowId),
+          selectTableDisplayRows(tableProps, selectRichViewStateValues(local, view.viewId)).map(
+            (row) => row.rowId,
+          ),
         ).toEqual(["row-a"]);
         expect(selectActiveArtifactPreview(local)?.componentId).toBe(
           RichComponentId.make("preview-main"),
         );
       }).pipe(Effect.provide(restartLayer));
       expect(scenario.harness.endpoint.requests.length).toBe(requestCount);
+      if (
+        (yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "rich-wire"
+      ) {
+        const last = scenario.harness.endpoint.requests.at(-1)!.body as {
+          messages: Array<{
+            role: string;
+            tool_call_id?: string;
+            content?: string;
+            tool_calls?: Array<{ id: string; function: { arguments: string } }>;
+          }>;
+        };
+        const calls = last.messages.flatMap((m) => m.tool_calls ?? []);
+        const receiptFor = (id: string) => {
+          const text = last.messages.find(
+            (m) => m.role === "tool" && m.tool_call_id === id,
+          )?.content;
+          if (typeof text !== "string" || !text)
+            throw new Error("Missing recorded tool response: " + id);
+          return text;
+        };
+        const argsFor = (id: string) => {
+          const args = calls.find((c) => c.id === id)?.function.arguments;
+          if (typeof args !== "string" || !args)
+            throw new Error("Missing recorded tool argument: " + id);
+          return args;
+        };
+        const receipt = receiptFor("create-view");
+        const payload = JSON.parse(receipt) as {
+          viewId: string;
+          status: string;
+          nodes?: unknown[];
+        };
+        expect(payload.viewId).toBe(view.viewId);
+        expect(payload.status).toBe("active");
+        const echoedNodes = payload.nodes;
+        if (echoedNodes !== undefined) {
+          expect(echoedNodes).toEqual(view.nodes);
+        }
+        const retryIds = ["incomplete-view", "incomplete-form"];
+        const envelope = {
+          channel: "server" as const,
+          actionId: RichActionId.make("rich-pick-01"),
+          viewId: view.viewId,
+          sourceVersion: view.sourceVersion,
+          componentId: RichComponentId.make("btn-submit"),
+          actionKind: "submit" as const,
+          payload: {
+            values: { decision: "opt-a", branchName: "main" },
+            include: ["decision", "branchName"],
+          },
+        };
+        const committed = yield* service.submitAction({ envelope });
+        expect(committed.status).toBe("committed");
+        const byteSize = (text: string) => Buffer.byteLength(text, "utf8");
+        yield* Console.info(
+          "[EXODUS_BENCH_RICH_WIRE] " +
+            JSON.stringify({
+              generatedArgumentsBytes: byteSize(argsFor("create-view")),
+              toolResultContentBytes: byteSize(receipt),
+              echoedNodesValueBytes:
+                echoedNodes === undefined ? 0 : byteSize(JSON.stringify(echoedNodes)),
+              rejectedArgumentBytes: retryIds.map((id) => byteSize(argsFor(id))),
+              correctionResultBytes: retryIds.map((id) => byteSize(receiptFor(id))),
+              allRequestBodyBytesIncludingAccumulatedHistory:
+                scenario.harness.endpoint.requests.map((r) => byteSize(r.rawBody)),
+              actionEnvelopeBytes: byteSize(JSON.stringify(envelope)),
+              actionReceiptBytes: byteSize(JSON.stringify(committed)),
+            }),
+        );
+      }
       expect(scenario.harness.cwd).toBe(cwd);
       expect(process.cwd()).toBe(processCwd);
     }).pipe(Effect.provide(richRuntimeLayer)),
@@ -830,7 +939,8 @@ it.effect(
       yield* service.createView({
         viewId,
         credential: yield* seedViewCredential(mainCaller),
-        components: [sampleChecklist, sampleForm],
+        state: { decision: "opt-a", branchName: "main" },
+        nodes: [sampleChoiceNode, sampleFieldNode, sampleSubmitNode],
       });
       const choiceActionId = RichActionId.make("act-choice-1");
       const envelope = {
@@ -838,9 +948,12 @@ it.effect(
         actionId: choiceActionId,
         viewId,
         sourceVersion: EntityVersion.make(1),
-        componentId: RichComponentId.make("choice-main"),
-        actionKind: "choice_submit" as const,
-        payload: { selectedOptionIds: ["opt-a"] },
+        componentId: RichComponentId.make("btn-submit"),
+        actionKind: "submit" as const,
+        payload: {
+          values: { decision: "opt-a", branchName: "main" },
+          include: ["decision", "branchName"],
+        },
       };
       const first = yield* service.submitAction({ envelope });
       expect(first.status).toBe("committed");
@@ -852,20 +965,33 @@ it.effect(
             actionId: RichActionId.make("act-form-ok"),
             viewId,
             sourceVersion: EntityVersion.make(1),
-            componentId: RichComponentId.make("form-main"),
-            actionKind: "form_submit",
-            payload: { values: { branchName: "feat/rich-ui" } },
+            componentId: RichComponentId.make("btn-submit"),
+            actionKind: "submit",
+            payload: {
+              values: { decision: "opt-a", branchName: "feat/rich-ui" },
+              include: ["decision", "branchName"],
+            },
           },
         })).status,
       ).toBe("committed");
       expect(
         (yield* Effect.flip(
           service.submitAction({
-            envelope: { ...envelope, payload: { selectedOptionIds: ["opt-b"] } },
+            envelope: {
+              ...envelope,
+              payload: {
+                values: { decision: "opt-b", branchName: "main" },
+                include: ["decision", "branchName"],
+              },
+            },
           }),
         ))._tag,
       ).toBe("action_payload_conflict");
-      yield* service.reviseView({ viewId, components: [sampleChecklist, sampleForm] });
+      yield* service.reviseView({
+        viewId,
+        state: { decision: "opt-a", branchName: "main" },
+        nodes: [sampleChoiceNode, sampleFieldNode, sampleSubmitNode],
+      });
       expect(
         (yield* Effect.flip(
           service.submitAction({
@@ -914,7 +1040,8 @@ it.effect(
       yield* service.createView({
         viewId: roomViewId,
         credential: yield* seedViewCredential(roomActor),
-        components: [sampleChecklist],
+        state: { decision: "opt-a", branchName: "main" },
+        nodes: [sampleChoiceNode, sampleFieldNode, sampleSubmitNode],
       });
       yield* sql`UPDATE exodus_room_members SET status = 'removed', removed_at = ${timestamp} WHERE room_id = ${roomId} AND bot_id = ${botId}`;
       expect(
@@ -926,9 +1053,12 @@ it.effect(
               actionId: RichActionId.make("act-room-removed"),
               viewId: roomViewId,
               sourceVersion: EntityVersion.make(1),
-              componentId: RichComponentId.make("choice-main"),
-              actionKind: "choice_submit",
-              payload: { selectedOptionIds: ["opt-a"] },
+              componentId: RichComponentId.make("btn-submit"),
+              actionKind: "submit",
+              payload: {
+                values: { decision: "opt-a", branchName: "main" },
+                include: ["decision", "branchName"],
+              },
             },
           }),
         ),
@@ -1270,22 +1400,26 @@ it.live(
           toolReply(
             call("create-view", "mcp__exodus__exodus_ui", {
               title: "Source Verification View",
-              components: [
-                sampleTable,
-                {
-                  kind: "excerpt",
-                  componentId: RichComponentId.make("ex-valid"),
-                  sourceRef: validRef,
-                  author: { kind: "user" },
-                  snippet: "Authorized project source snippet.",
-                },
-                {
-                  kind: "excerpt",
-                  componentId: RichComponentId.make("ex-forged"),
-                  sourceRef: missingRef,
-                  author: { kind: "user" },
-                  snippet: "Forged missing snippet should not persist.",
-                },
+              nodes: [
+                sampleTableNode,
+                [
+                  "excerpt",
+                  {
+                    id: RichComponentId.make("ex-valid"),
+                    sourceRef: validRef,
+                    author: { kind: "user" },
+                    snippet: "Authorized project source snippet.",
+                  },
+                ],
+                [
+                  "excerpt",
+                  {
+                    id: RichComponentId.make("ex-forged"),
+                    sourceRef: missingRef,
+                    author: { kind: "user" },
+                    snippet: "Forged missing snippet should not persist.",
+                  },
+                ],
               ],
             }),
           ),
@@ -1328,15 +1462,30 @@ it.live(
         (message) => message.role === "tool" && message.tool_call_id === "create-view",
       )?.content;
       expect(typeof createViewToolContent).toBe("string");
-      expect(createViewToolContent).toContain('"ex-forged"');
-      expect(createViewToolContent).toContain('"invalidated"');
-      expect(createViewToolContent).toContain('"degradedCount":1');
+      expect(Buffer.byteLength(createViewToolContent!, "utf8")).toBeLessThanOrEqual(200);
+      const parsedReceipt = JSON.parse(createViewToolContent!) as {
+        readonly viewId: string;
+        readonly status: string;
+        readonly sourceVersion: number;
+        readonly summary: string;
+      };
+      expect(Object.keys(parsedReceipt).sort()).toEqual([
+        "sourceVersion",
+        "status",
+        "summary",
+        "viewId",
+      ]);
+      expect(parsedReceipt.status).toBe("active");
+      expect(parsedReceipt.sourceVersion).toBe(1);
+      expect(parsedReceipt.summary).toContain("ex-forged");
+      expect(parsedReceipt.summary).toContain("invalidated");
       expect(createViewToolContent).not.toContain("Forged missing snippet should not persist.");
+      expect(createViewToolContent).not.toContain('"nodes"');
 
       const service = yield* RichContentService;
       const beforeRevoke = yield* service.listConversationViews(mainCaller.conversationId);
       expect(beforeRevoke).toHaveLength(1);
-      expect(beforeRevoke[0]?.components.map((c) => c.kind)).toEqual([
+      expect(beforeRevoke[0]?.nodes.map((node) => node[0])).toEqual([
         "table",
         "excerpt",
         "invalidated",
@@ -1348,7 +1497,7 @@ it.live(
         "invalidated",
       );
       const afterRevoke = yield* service.listConversationViews(mainCaller.conversationId);
-      expect(afterRevoke[0]).toMatchObject({ status: "invalidated", components: [] });
+      expect(afterRevoke[0]).toMatchObject({ status: "invalidated", nodes: [] });
       expect(JSON.stringify(afterRevoke)).not.toContain("Authorized project source snippet.");
     }).pipe(Effect.provide(richRuntimeLayer)),
 );

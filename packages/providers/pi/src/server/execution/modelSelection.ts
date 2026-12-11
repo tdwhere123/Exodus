@@ -1,5 +1,5 @@
 import type { ModelSelection } from "@exodus/contracts/execution";
-import type { ProviderAdapterProtocolError } from "@exodus/provider-core/server/ProviderAdapter";
+import type { AgentRuntimeSessionError } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -15,7 +15,7 @@ import {
   type PiRpcRecord,
   type PiRpcTimeoutError,
 } from "../protocol/rpc.ts";
-import { nonNegativeInteger } from "./streamProjection.ts";
+import { nonNegativeInteger } from "./usage.ts";
 
 // Inherit Pi's configured defaultProvider/defaultModel without calling set_model.
 const PI_INHERIT_MODEL_SLUG = "default";
@@ -34,13 +34,26 @@ export interface PiSelectionState {
   serviceTierMayBeSet: boolean;
 }
 
+export function createPiSelectionState(): PiSelectionState {
+  return {
+    appliedModel: null,
+    appliedThinking: null,
+    baselineModel: null,
+    baselineThinking: null,
+    contextWindow: null,
+    modelContextWindows: new Map(),
+    discoveredModels: null,
+    serviceTierMayBeSet: false,
+  };
+}
+
 type PiSelectionRequest = (
   record: PiRpcRecord,
-) => Effect.Effect<unknown, PiRpcError | PiRpcTimeoutError | ProviderAdapterProtocolError>;
+) => Effect.Effect<unknown, PiRpcError | PiRpcTimeoutError | AgentRuntimeSessionError>;
 
 interface PiSelectionContext {
   readonly request: PiSelectionRequest;
-  readonly protocolError: (detail: string) => ProviderAdapterProtocolError;
+  readonly protocolError: (detail: string) => AgentRuntimeSessionError;
   readonly publishModel: (model: string, updatedAt: DateTime.Utc) => Effect.Effect<void>;
 }
 
@@ -155,7 +168,10 @@ export const applySelection = Effect.fnUntraced(function* (
     });
     // Pi resets thinking to the target model's configured default on set_model.
     state.appliedThinking = null;
-    state.contextWindow = rememberModelContextWindow(state, selectedModel);
+    state.contextWindow =
+      rememberModelContextWindow(state, selectedModel) ??
+      getModelContextWindow(state, modelSelection.model) ??
+      null;
     state.appliedModel = modelSelection.model;
     const updatedAt = yield* DateTime.now;
     yield* publishModel(modelSelection.model, updatedAt);

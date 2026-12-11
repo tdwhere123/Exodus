@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -34,6 +35,10 @@ export class EventLoopMonitor extends Context.Reference<{
    * first, so a stall that ended just before a client reconnected is included.
    */
   readonly latestNoticeableStall: Effect.Effect<ServerEventLoopStall | undefined>;
+  /**
+   * Retain periodic event-loop monitoring while a diagnostics or metrics consumer is active.
+   */
+  readonly retainSubscriber?: Effect.Effect<void, never, Scope.Scope>;
 }>("@exodus/server/host/diagnostics/metrics/EventLoopMonitor", {
   defaultValue: () => ({ latestNoticeableStall: Effect.undefined }),
 }) {}
@@ -136,9 +141,14 @@ export interface StallLogOptions {
   readonly maxBytes: number;
 }
 
+export interface EventLoopMonitorOptions {
+  readonly otlpMetricsEnabled?: boolean | undefined;
+}
+
 const layerWith = (
   makeSampler: Effect.Effect<Effect.Effect<EventLoopReadings>, never, Scope.Scope>,
   stallLog: StallLogOptions,
+  options?: EventLoopMonitorOptions,
 ) =>
   Layer.effect(
     EventLoopMonitor,
@@ -146,7 +156,12 @@ const layerWith = (
       const sample = yield* makeSampler;
       // Clients sample on connect as well as the timer, and the sampler resets shared state.
       const sampling = yield* Semaphore.make(1);
-      const warmedUp = yield* Ref.make(false);
+      const metricsEnabled = options?.otlpMetricsEnabled ?? false;
+      const warmedUp = yield* Ref.make(!metricsEnabled);
+      const wakes = yield* Queue.sliding<void>(1);
+      const wake = Queue.offer(wakes, undefined).pipe(Effect.asVoid);
+      let subscriberCount = 0;
+      const isPeriodicActive = () => metricsEnabled || subscriberCount > 0;
       const latestNoticeableStall = yield* Ref.make<
         { readonly stall: ServerEventLoopStall; readonly detectedAtMs: number } | undefined
       >(undefined);
@@ -226,16 +241,44 @@ const layerWith = (
           );
         }
       }).pipe(sampling.withPermits(1));
-      const wait = Effect.sleep(SAMPLE_INTERVAL);
-      // The first sample includes migrations and bootstrap; skip expected startup stalls.
-      yield* wait.pipe(
-        Effect.andThen(sampling.withPermits(1)(sample)),
-        Effect.andThen(Ref.set(warmedUp, true)),
-        Effect.andThen(wait.pipe(Effect.andThen(tick), Effect.forever)),
-        Effect.forkScoped,
-      );
+      // Periodic sampling runs only when OTLP metrics export or a diagnostic subscriber
+      // demands it; idle servers incur 0 timers and still sample on demand when queried.
+      yield* Effect.gen(function* () {
+        while (true) {
+          if (!isPeriodicActive()) {
+            yield* Queue.take(wakes);
+            continue;
+          }
+          yield* Queue.clear(wakes);
+          if (!isPeriodicActive()) continue;
+          if (!(yield* Ref.get(warmedUp))) {
+            yield* Queue.take(wakes).pipe(Effect.timeoutOption(SAMPLE_INTERVAL), Effect.asVoid);
+            if (!isPeriodicActive()) continue;
+            yield* sampling.withPermits(1)(sample);
+            yield* Ref.set(warmedUp, true);
+            continue;
+          }
+          yield* Queue.take(wakes).pipe(Effect.timeoutOption(SAMPLE_INTERVAL), Effect.asVoid);
+          if (!isPeriodicActive()) continue;
+          yield* tick;
+        }
+      }).pipe(Effect.forkScoped);
+
+      const retainSubscriber: Effect.Effect<void, never, Scope.Scope> = Effect.acquireRelease(
+        Effect.sync(() => {
+          const shouldWake = subscriberCount === 0 && !metricsEnabled;
+          subscriberCount += 1;
+          return shouldWake;
+        }).pipe(Effect.flatMap((shouldWake) => (shouldWake ? wake : Effect.void))),
+        () =>
+          Effect.sync(() => {
+            subscriberCount = Math.max(0, subscriberCount - 1);
+            return subscriberCount === 0 && !metricsEnabled;
+          }).pipe(Effect.flatMap((shouldPark) => (shouldPark ? wake : Effect.void))),
+      ).pipe(Effect.asVoid);
 
       return EventLoopMonitor.of({
+        retainSubscriber,
         latestNoticeableStall: Effect.gen(function* () {
           if (yield* Ref.get(warmedUp)) yield* tick;
           const latest = yield* Ref.get(latestNoticeableStall);
@@ -249,11 +292,17 @@ const layerWith = (
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
-    const { serverTracePath } = yield* ServerConfig.ServerConfig;
+    const { serverTracePath, otlpMetricsUrl } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
-    return layerWith(makeNodeSampler, {
-      filePath: path.join(path.dirname(serverTracePath), "event-loop-stalls.ndjson"),
-      maxBytes: STALL_LOG_MAX_BYTES,
-    });
+    return layerWith(
+      makeNodeSampler,
+      {
+        filePath: path.join(path.dirname(serverTracePath), "event-loop-stalls.ndjson"),
+        maxBytes: STALL_LOG_MAX_BYTES,
+      },
+      { otlpMetricsEnabled: otlpMetricsUrl !== undefined },
+    );
   }),
 );
+
+export const __testing = { layerWith };

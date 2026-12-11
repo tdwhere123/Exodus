@@ -39,9 +39,6 @@ vi.mock("./WindowsForeground.ts", () => ({
   activateWindowsForeground: activateWindowsForegroundMock,
   isWindowsShellHostedForeground: shellHostedForegroundMock,
   loadWindowsForegroundApi: loadWindowsForegroundApiMock,
-}));
-
-vi.mock("./WindowsForegroundFocusThread.ts", () => ({
   startWindowsForegroundFocusThread: startWindowsForegroundFocusThreadMock,
 }));
 

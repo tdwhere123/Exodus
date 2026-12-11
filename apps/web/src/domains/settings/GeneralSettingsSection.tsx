@@ -1,33 +1,15 @@
 import { T, useGT, useLocale } from "gt-react";
-import { useId } from "react";
+import type { ReactNode } from "react";
 
-import { FormRow } from "~/ui/form/FormRow";
-import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "~/ui/primitives/select";
-import { Switch } from "~/ui/primitives/switch";
-import type {
-  FollowUpBehaviorPreference,
-  GeneralSettingsData,
-  NotificationModePreference,
-  QuitConfirmationPreference,
-  SendShortcutPreference,
-  ToolCallVisibilityPreference,
-} from "./settingsTypes";
-
-export interface GeneralSettingsSectionProps {
-  readonly locale?: "zh" | "en" | undefined;
-  readonly onLocaleChange?: ((locale: "zh" | "en") => void) | undefined;
-  readonly general?: GeneralSettingsData | undefined;
-  readonly onChangeGeneral?: ((patch: Partial<GeneralSettingsData>) => void) | undefined;
-}
+  SettingsDisclosure,
+  SettingsGroup,
+  SettingsSegmentedRow,
+  SettingsSelectRow,
+  SettingsSwitchRow,
+} from "./fields/SettingsFields";
+import type { GeneralSettingsData, SettingsSurfaceProps } from "./settingsTypes";
 
 const DEFAULT_GENERAL: GeneralSettingsData = {
   sendShortcut: "enter",
@@ -41,298 +23,176 @@ const DEFAULT_GENERAL: GeneralSettingsData = {
   keepAwakeWhileAgentsWork: true,
 };
 
-function isApplePlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  const source = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`;
-  return /Mac|iPhone|iPad|iPod/iu.test(source);
-}
+const modKey = () =>
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad|iPod/iu.test(`${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`)
+    ? "⌘"
+    : "Ctrl";
 
 export function GeneralSettingsSection({
   locale,
   onLocaleChange,
-  general: providedGeneral,
+  general: provided,
   onChangeGeneral,
-}: GeneralSettingsSectionProps) {
+}: Pick<SettingsSurfaceProps, "locale" | "onLocaleChange" | "general" | "onChangeGeneral">) {
   const gt = useGT();
   const currentLocale = useLocale();
-  const promptSuggestionsId = useId();
-  const inAppNotificationsId = useId();
-  const confirmTerminalId = useId();
-  const keepAwakeId = useId();
-
-  const general = providedGeneral ?? DEFAULT_GENERAL;
-  const isApple = isApplePlatform();
-  const modKey = isApple ? "⌘" : "Ctrl";
+  const g = provided ?? DEFAULT_GENERAL;
   const resolvedLocale: "zh" | "en" = locale ?? (currentLocale.startsWith("zh") ? "zh" : "en");
+  const toolVisibility: GeneralSettingsData["toolCallVisibility"] =
+    g.toolCallVisibility === "zen" ? "hideAll" : g.toolCallVisibility;
+  const off = !onChangeGeneral;
 
-  const sendShortcutItems: ReadonlyArray<SegmentedControlItem<SendShortcutPreference>> = [
-    { id: "enter", label: <T>Enter</T>, disabled: !onChangeGeneral },
-    {
-      id: "mod-enter",
-      label: gt("{mod}+Enter", { mod: modKey }),
-      disabled: !onChangeGeneral,
-    },
-  ];
-  const resolvedSendShortcut: SendShortcutPreference =
-    general.sendShortcut === "enter" ? "enter" : "mod-enter";
-
-  const followUpItems: ReadonlyArray<SegmentedControlItem<FollowUpBehaviorPreference>> = [
-    { id: "steer", label: <T>Steer</T>, disabled: !onChangeGeneral },
-    { id: "queue", label: <T>Queue</T>, disabled: !onChangeGeneral },
-  ];
-
-  const toolVisibilityLabel = (value: ToolCallVisibilityPreference) => {
-    switch (value) {
-      case "showAll":
-        return gt("Expanded");
-      case "hideSuccessful":
-        return gt("Compact");
-      case "hideAll":
-      case "zen":
-        return gt("Minimal");
-    }
-  };
-  const resolvedToolVisibility: ToolCallVisibilityPreference =
-    general.toolCallVisibility === "zen" ? "hideAll" : general.toolCallVisibility;
-
-  const notificationModeLabel = (value: NotificationModePreference) => {
-    switch (value) {
-      case "off":
-        return gt("Off");
-      case "notifications":
-        return gt("System alerts");
-      case "sound":
-        return gt("Sound only");
-      case "notifications-and-sound":
-        return gt("Alerts and sound");
-    }
-  };
-
-  const confirmQuitItems: ReadonlyArray<SegmentedControlItem<QuitConfirmationPreference>> = [
-    { id: "direct", label: <T>Immediate</T>, disabled: !onChangeGeneral },
-    { id: "hold", label: <T>Hold to quit</T>, disabled: !onChangeGeneral },
-    { id: "double-click", label: <T>Press twice</T>, disabled: !onChangeGeneral },
-  ];
+  const sw = (
+    k:
+      | "promptSuggestionsEnabled"
+      | "inAppNotificationsEnabled"
+      | "confirmTerminalClose"
+      | "keepAwakeWhileAgentsWork",
+    label: ReactNode,
+    description: ReactNode,
+  ) => (
+    <SettingsSwitchRow
+      label={label}
+      description={description}
+      disabled={off}
+      checked={g[k]}
+      onCheckedChange={(v) => onChangeGeneral?.({ [k]: v })}
+    />
+  );
 
   return (
     <>
-      <FormSection title={<T>Language &amp; input</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Interface language</T>}
-            description={<T>Applies across menus, settings, and workspace chrome.</T>}
-            control={
-              <SegmentedControl
-                ariaLabel={gt("Interface language")}
-                items={[
-                  // oxlint-disable-next-line exodus/no-untranslated-copy -- show each language in its own native script
-                  { id: "en", label: "English", disabled: !onLocaleChange },
-                  // oxlint-disable-next-line exodus/no-untranslated-copy -- show each language in its own native script
-                  { id: "zh", label: "中文", disabled: !onLocaleChange },
-                ]}
-                value={resolvedLocale}
-                onValueChange={(next) => onLocaleChange?.(next)}
-              />
-            }
-          />
-          <FormRow
-            label={<T>Send shortcut</T>}
-            description={<T>Choose which key combination submits a message from the composer.</T>}
-            control={
-              <SegmentedControl
-                ariaLabel={gt("Send shortcut")}
-                items={sendShortcutItems}
-                value={resolvedSendShortcut}
-                onValueChange={(sendShortcut) => onChangeGeneral?.({ sendShortcut })}
-              />
-            }
-          />
-          <FormRow
-            label={<T>Follow-up behavior</T>}
-            description={
-              <T>Steer redirects an active turn; queue sends your message after it finishes.</T>
-            }
-            control={
-              <SegmentedControl
-                ariaLabel={gt("Follow-up behavior")}
-                items={followUpItems}
-                value={general.followUpBehavior}
-                onValueChange={(followUpBehavior) => onChangeGeneral?.({ followUpBehavior })}
-              />
-            }
-          />
-        </InsetGroup>
-      </FormSection>
+      <SettingsGroup title={<T>Language &amp; input</T>}>
+        <SettingsSegmentedRow
+          label={<T>Interface language</T>}
+          ariaLabel={gt("Interface language")}
+          description={<T>Applies across menus, settings, and workspace chrome.</T>}
+          value={resolvedLocale}
+          disabled={!onLocaleChange}
+          items={[
+            ["en", "English"],
+            ["zh", "中文"],
+          ]}
+          onValueChange={(next) => onLocaleChange?.(next)}
+        />
+        <SettingsSegmentedRow
+          label={<T>Send shortcut</T>}
+          ariaLabel={gt("Send shortcut")}
+          description={<T>Choose which key combination submits a message from the composer.</T>}
+          value={g.sendShortcut === "enter" ? "enter" : "mod-enter"}
+          disabled={off}
+          items={[
+            ["enter", <T key="enter">Enter</T>],
+            ["mod-enter", gt("{mod}+Enter", { mod: modKey() })],
+          ]}
+          onValueChange={(sendShortcut) => onChangeGeneral?.({ sendShortcut })}
+        />
+        <SettingsSegmentedRow
+          label={<T>Follow-up behavior</T>}
+          ariaLabel={gt("Follow-up behavior")}
+          description={
+            <T>Steer redirects an active turn; queue sends your message after it finishes.</T>
+          }
+          value={g.followUpBehavior}
+          disabled={off}
+          items={[
+            ["steer", <T key="steer">Steer</T>],
+            ["queue", <T key="queue">Queue</T>],
+          ]}
+          onValueChange={(followUpBehavior) => onChangeGeneral?.({ followUpBehavior })}
+        />
+      </SettingsGroup>
 
-      <FormSection title={<T>Conversation display</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Tool call visibility</T>}
-            description={<T>Control how much tool activity stays visible in the conversation.</T>}
-            control={
-              <Select
-                value={resolvedToolVisibility}
-                disabled={!onChangeGeneral}
-                onValueChange={(value) => {
-                  if (value === "showAll" || value === "hideSuccessful" || value === "hideAll") {
-                    onChangeGeneral?.({ toolCallVisibility: value });
-                  }
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  data-slot="settings-select-trigger"
-                  aria-label={gt("Tool call visibility")}
-                >
-                  <SelectValue>{toolVisibilityLabel(resolvedToolVisibility)}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="showAll">
-                    <T>Expanded</T>
-                  </SelectItem>
-                  <SelectItem value="hideSuccessful">
-                    <T>Compact</T>
-                  </SelectItem>
-                  <SelectItem value="hideAll">
-                    <T>Minimal</T>
-                  </SelectItem>
-                </SelectPopup>
-              </Select>
-            }
-          />
-          <FormRow
-            label={<T>Prompt suggestions</T>}
-            description={<T>Suggest likely follow-up prompts after completed turns.</T>}
-            htmlFor={promptSuggestionsId}
-            control={
-              <Switch
-                id={promptSuggestionsId}
-                disabled={!onChangeGeneral}
-                checked={general.promptSuggestionsEnabled}
-                onCheckedChange={(promptSuggestionsEnabled) =>
-                  onChangeGeneral?.({ promptSuggestionsEnabled })
-                }
-              />
-            }
-          />
-        </InsetGroup>
-      </FormSection>
+      <SettingsGroup title={<T>Conversation display</T>}>
+        <SettingsSelectRow<GeneralSettingsData["toolCallVisibility"]>
+          label={<T>Tool call visibility</T>}
+          ariaLabel={gt("Tool call visibility")}
+          description={<T>Control how much tool activity stays visible in the conversation.</T>}
+          value={toolVisibility}
+          disabled={off}
+          selectedLabel={
+            toolVisibility === "showAll"
+              ? gt("Expanded")
+              : toolVisibility === "hideSuccessful"
+                ? gt("Compact")
+                : gt("Minimal")
+          }
+          options={[
+            ["showAll", <T key="showAll">Expanded</T>],
+            ["hideSuccessful", <T key="hideSuccessful">Compact</T>],
+            ["hideAll", <T key="hideAll">Minimal</T>],
+          ]}
+          onValueChange={(toolCallVisibility) => onChangeGeneral?.({ toolCallVisibility })}
+        />
+        {sw(
+          "promptSuggestionsEnabled",
+          <T>Prompt suggestions</T>,
+          <T>Suggest likely follow-up prompts after completed turns.</T>,
+        )}
+      </SettingsGroup>
 
-      <FormSection title={<T>Notifications</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>Notification mode</T>}
-            description={<T>Controls desktop alerts and sound when a turn needs your attention.</T>}
-            control={
-              <Select
-                value={general.notificationMode}
-                disabled={!onChangeGeneral}
-                onValueChange={(value) => {
-                  if (
-                    value === "off" ||
-                    value === "notifications" ||
-                    value === "sound" ||
-                    value === "notifications-and-sound"
-                  ) {
-                    onChangeGeneral?.({ notificationMode: value });
-                  }
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  data-slot="settings-select-trigger"
-                  aria-label={gt("Notification mode")}
-                >
-                  <SelectValue>{notificationModeLabel(general.notificationMode)}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="off">
-                    <T>Off</T>
-                  </SelectItem>
-                  <SelectItem value="notifications">
-                    <T>System alerts</T>
-                  </SelectItem>
-                  <SelectItem value="sound">
-                    <T>Sound only</T>
-                  </SelectItem>
-                  <SelectItem value="notifications-and-sound">
-                    <T>Alerts and sound</T>
-                  </SelectItem>
-                </SelectPopup>
-              </Select>
-            }
-          />
-          <FormRow
-            label={<T>In-app notifications</T>}
-            description={<T>Show subtle banners inside the workspace for attention items.</T>}
-            htmlFor={inAppNotificationsId}
-            control={
-              <Switch
-                id={inAppNotificationsId}
-                disabled={!onChangeGeneral}
-                checked={general.inAppNotificationsEnabled}
-                onCheckedChange={(inAppNotificationsEnabled) =>
-                  onChangeGeneral?.({ inAppNotificationsEnabled })
-                }
-              />
-            }
-          />
-        </InsetGroup>
-      </FormSection>
+      <SettingsGroup title={<T>Notifications</T>}>
+        <SettingsSelectRow<GeneralSettingsData["notificationMode"]>
+          label={<T>Notification mode</T>}
+          ariaLabel={gt("Notification mode")}
+          description={<T>Controls desktop alerts and sound when a turn needs your attention.</T>}
+          value={g.notificationMode}
+          disabled={off}
+          selectedLabel={
+            g.notificationMode === "off"
+              ? gt("Off")
+              : g.notificationMode === "notifications"
+                ? gt("System alerts")
+                : g.notificationMode === "sound"
+                  ? gt("Sound only")
+                  : gt("Alerts and sound")
+          }
+          options={[
+            ["off", <T key="off">Off</T>],
+            ["notifications", <T key="notifications">System alerts</T>],
+            ["sound", <T key="sound">Sound only</T>],
+            ["notifications-and-sound", <T key="notifications-and-sound">Alerts and sound</T>],
+          ]}
+          onValueChange={(notificationMode) => onChangeGeneral?.({ notificationMode })}
+        />
+        {sw(
+          "inAppNotificationsEnabled",
+          <T>In-app notifications</T>,
+          <T>Show subtle banners inside the workspace for attention items.</T>,
+        )}
+      </SettingsGroup>
 
-      <FormSection title={<T>Desktop & window safety</T>}>
+      <SettingsGroup title={<T>Desktop & window safety</T>}>
+        <SettingsSegmentedRow<GeneralSettingsData["confirmQuit"]>
+          label={<T>Quit confirmation</T>}
+          ariaLabel={gt("Quit confirmation")}
+          description={<T>Prevent accidentally closing the desktop window during active work.</T>}
+          value={g.confirmQuit}
+          disabled={off}
+          items={[
+            ["direct", <T key="direct">Immediate</T>],
+            ["hold", <T key="hold">Hold to quit</T>],
+            ["double-click", <T key="double-click">Press twice</T>],
+          ]}
+          onValueChange={(confirmQuit) => onChangeGeneral?.({ confirmQuit })}
+        />
+        {sw(
+          "confirmTerminalClose",
+          <T>Confirm before closing active terminals</T>,
+          <T>Ask for confirmation when closing a running terminal session.</T>,
+        )}
+      </SettingsGroup>
+
+      <SettingsDisclosure summary={<T>Power and background work</T>}>
         <InsetGroup>
-          <FormRow
-            label={<T>Quit confirmation</T>}
-            description={<T>Prevent accidentally closing the desktop window during active work.</T>}
-            control={
-              <SegmentedControl
-                ariaLabel={gt("Quit confirmation")}
-                items={confirmQuitItems}
-                value={general.confirmQuit}
-                onValueChange={(confirmQuit) => onChangeGeneral?.({ confirmQuit })}
-              />
-            }
-          />
-          <FormRow
-            label={<T>Confirm before closing active terminals</T>}
-            description={<T>Ask for confirmation when closing a running terminal session.</T>}
-            htmlFor={confirmTerminalId}
-            control={
-              <Switch
-                id={confirmTerminalId}
-                disabled={!onChangeGeneral}
-                checked={general.confirmTerminalClose}
-                onCheckedChange={(confirmTerminalClose) =>
-                  onChangeGeneral?.({ confirmTerminalClose })
-                }
-              />
-            }
-          />
+          {sw(
+            "keepAwakeWhileAgentsWork",
+            <T>Keep host awake while agents work</T>,
+            <T>Prevents idle system sleep while a turn or worker is running.</T>,
+          )}
         </InsetGroup>
-        <details data-slot="settings-secondary-disclosure">
-          <summary>
-            <T>Power and background work</T>
-          </summary>
-          <InsetGroup>
-            <FormRow
-              label={<T>Keep host awake while agents work</T>}
-              description={<T>Prevents idle system sleep while a turn or worker is running.</T>}
-              htmlFor={keepAwakeId}
-              control={
-                <Switch
-                  id={keepAwakeId}
-                  disabled={!onChangeGeneral}
-                  checked={general.keepAwakeWhileAgentsWork}
-                  onCheckedChange={(keepAwakeWhileAgentsWork) =>
-                    onChangeGeneral?.({ keepAwakeWhileAgentsWork })
-                  }
-                />
-              }
-            />
-          </InsetGroup>
-        </details>
-      </FormSection>
+      </SettingsDisclosure>
     </>
   );
 }

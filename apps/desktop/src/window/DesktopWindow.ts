@@ -14,7 +14,6 @@ import { msg } from "gt-i18n";
 import { DEFAULT_CLIENT_SETTINGS, type DesktopSnapShotEvent } from "@exodus/contracts/host";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
-import * as DesktopClerk from "../app/DesktopClerk.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
@@ -953,7 +952,6 @@ export const make = Effect.gen(function* () {
         {
           desktopOrigin: getDesktopOrigin(environment.isDevelopment),
           mainWebContentsId: window.webContents.id,
-          clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
           devServerOrigin: Option.getOrUndefined(
             Option.map(environment.devServerUrl, (url) => url.origin),
           ),

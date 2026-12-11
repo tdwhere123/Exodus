@@ -4,7 +4,7 @@ T3 Code snapshot: `pingdotgg/t3code@b9c310971001a4b0ca3010ddb13af4d028c60acc`.
 Upstream is not tracked. Every T3/Pi core change lands in the ledger below.
 
 Toolchain pins: [`pins.json`](../../pins.json) (Node `26.13.1`, pnpm
-`12.14.0`, Pi `1.8.0` from `earendil-works/pi@867444aa64f64a5dd69efe74a620530fa5fd37ea`,
+`12.14.0`, Pi `1.9.0` from `earendil-works/pi@1a6ac0bd5f435e21e35f1f9314ac24765664820d`,
 Linux x64 CLI SHA-256 `e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774`).
 
 T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
@@ -84,6 +84,14 @@ credentials back. A real Google Cloud browser callback stays `NOT_VERIFIED`.
 | `apps/server/src/platform/http/outboundUrlGuard.ts`                             | Shared SSRF guard, streaming body cap, credential transport                       | `guardOutboundUrl`, `pinnedOutboundFetch`, `credentialOutboundFetch` | `apps/server/test/platform/http/outboundUrlGuard.test.ts`            |
 | `apps/server/src/access/secrets/oauthTokenManager.ts`                           | PKCE, single-flight refresh, retryable revoke                                     | `OAuthTokenManager`                                                  | `apps/server/test/access/secrets/externalAccount.test.ts`            |
 | `apps/server/src/composition/startup/migrations/access/028_ExternalAccounts.ts` | External accounts occupy id 28                                                    | `migrationManifest`                                                  | `apps/server/test/composition/startup/migrations/Migrations.test.ts` |
+
+### Pi 1.9.0 runtime upgrade
+
+Updated both workspace consumers and `pins.json` / `transportGuardSource.ts`
+chunk digests to Pi `1.9.0` (`earendil-works/pi@1a6ac0bd5f435e21e35f1f9314ac24765664820d`).
+All 23 Run-bound transport guard patch sites remain intact; `google-ai-ultra`
+(`google-interactions`) stays fail-closed in `transportModelRouteSource.ts`
+pending an Exodus-registered Google OAuth client.
 
 ### Pi 1.8.0 runtime upgrade
 

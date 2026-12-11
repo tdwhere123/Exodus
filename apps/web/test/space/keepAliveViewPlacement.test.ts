@@ -4,7 +4,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveKeepAlivePlacements, useRetainedKeepAliveKeys } from "~/space/KeepAliveViewHost";
+import {
+  DEFAULT_KEEP_ALIVE_WARM_LRU_LIMIT,
+  KEEP_ALIVE_IDLE_TTL_MS,
+  KEEP_ALIVE_WARM_LRU_LIMITS,
+  resolveKeepAlivePlacements,
+  resolveViewLifecycleState,
+  useRetainedKeepAliveKeys,
+} from "~/space/KeepAliveViewHost";
 import {
   createDefaultSpaceLayout,
   createPaneNode,
@@ -171,9 +178,81 @@ describe("Space KeepAlive group selection", () => {
       anchor.identityKey,
       selectedTab.identityKey,
       ...siblingViews.map((view) => view.identityKey),
-      floatingOtherTab.identityKey,
       floatingTab.identityKey,
     ]);
     expect(rootReads()).toBe(1);
+  });
+
+  it("drops disabled keepAlive views from retained keys and models all 5 lifecycle states", () => {
+    const { snapshot } = inputFixture();
+    const disabledSnapshot: SpaceStoreSnapshot = {
+      ...snapshot,
+      viewAvailabilityOverrides: { file: false },
+    };
+    const registry = createViewRegistry([
+      defineViewManifest({
+        kind: "file",
+        domain: "files",
+        title: (ref) => ref.path,
+        icon: File,
+        containers: ["activity", "resources", "focus"],
+        identityKey: resourceRefIdentityKey,
+        persistenceKey: resourceRefIdentityKey,
+        keepAlive: true,
+        load: async () => ({ default: () => null }),
+        defaultEnabled: true,
+        disableable: true,
+      }),
+    ]);
+    function DisabledProbe() {
+      const retained = useRetainedKeepAliveKeys(disabledSnapshot, registry, anchor);
+      return encodeURIComponent(JSON.stringify([...retained]));
+    }
+    const markup = renderToStaticMarkup(createElement(DisabledProbe));
+    expect(JSON.parse(decodeURIComponent(markup))).toEqual([]);
+
+    expect(KEEP_ALIVE_WARM_LRU_LIMITS).toEqual({ conversation: 3, terminal: 2, preview: 1 });
+    expect(DEFAULT_KEEP_ALIVE_WARM_LRU_LIMIT).toBe(2);
+    expect(KEEP_ALIVE_IDLE_TTL_MS).toBe(5 * 60 * 1000);
+    expect(
+      resolveViewLifecycleState({
+        disabled: true,
+        mounted: true,
+        visible: true,
+        backgroundAlive: true,
+      }),
+    ).toBe("disabled");
+    expect(
+      resolveViewLifecycleState({
+        disabled: false,
+        mounted: true,
+        visible: true,
+        backgroundAlive: false,
+      }),
+    ).toBe("visible");
+    expect(
+      resolveViewLifecycleState({
+        disabled: false,
+        mounted: true,
+        visible: false,
+        backgroundAlive: false,
+      }),
+    ).toBe("hidden-warm");
+    expect(
+      resolveViewLifecycleState({
+        disabled: false,
+        mounted: false,
+        visible: false,
+        backgroundAlive: true,
+      }),
+    ).toBe("background-alive");
+    expect(
+      resolveViewLifecycleState({
+        disabled: false,
+        mounted: false,
+        visible: false,
+        backgroundAlive: false,
+      }),
+    ).toBe("unmounted-snapshotted");
   });
 });

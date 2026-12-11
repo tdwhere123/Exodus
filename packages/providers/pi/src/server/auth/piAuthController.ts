@@ -7,6 +7,7 @@ import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import type { ProviderAuthController } from "@exodus/provider-core/server/auth";
 import { randomUuidV4 } from "@exodus/provider-core/server/randomUuid";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -69,7 +70,11 @@ export interface MakePiAuthControllerInput {
 }
 
 const isProviderSetupError = Schema.is(ProviderSetupError);
-const AGENT_DIR_LOCKS = new Map<string, PiAgentDirLockEntry>();
+
+class PiAgentDirLocks extends Context.Reference<Map<string, PiAgentDirLockEntry>>(
+  "@exodus/provider-pi/server/auth/PiAgentDirLocks",
+  { defaultValue: () => new Map() },
+) {}
 
 function normalizeAgentDirKey(
   pathService: Path.Path,
@@ -80,21 +85,24 @@ function normalizeAgentDirKey(
   return platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-function acquireAgentDirLock(key: string): PiAgentDirLockEntry {
-  let entry = AGENT_DIR_LOCKS.get(key);
+function acquireAgentDirLock(
+  locks: Map<string, PiAgentDirLockEntry>,
+  key: string,
+): PiAgentDirLockEntry {
+  let entry = locks.get(key);
   if (!entry) {
     entry = { semaphore: Semaphore.makeUnsafe(1), refCount: 0, changingCount: 0 };
-    AGENT_DIR_LOCKS.set(key, entry);
+    locks.set(key, entry);
   }
   entry.refCount += 1;
   return entry;
 }
 
-function releaseAgentDirLock(key: string): void {
-  const entry = AGENT_DIR_LOCKS.get(key);
+function releaseAgentDirLock(locks: Map<string, PiAgentDirLockEntry>, key: string): void {
+  const entry = locks.get(key);
   if (!entry) return;
   entry.refCount -= 1;
-  if (entry.refCount <= 0 && entry.changingCount === 0) AGENT_DIR_LOCKS.delete(key);
+  if (entry.refCount <= 0 && entry.changingCount === 0) locks.delete(key);
 }
 
 const closeAllAccessLeases = Effect.fn("PiAuthGate.closeAll")(function* (
@@ -460,10 +468,11 @@ export const makePiAuthController = Effect.fn("PiAuthController.make")(function*
 > {
   const pathService = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
+  const dirLocks = yield* PiAgentDirLocks;
   const dirKey = normalizeAgentDirKey(pathService, platform, input.agentDir);
   const dirLock = yield* Effect.acquireRelease(
-    Effect.sync(() => acquireAgentDirLock(dirKey)),
-    () => Effect.sync(() => releaseAgentDirLock(dirKey)),
+    Effect.sync(() => acquireAgentDirLock(dirLocks, dirKey)),
+    () => Effect.sync(() => releaseAgentDirLock(dirLocks, dirKey)),
   );
   const changingRef = yield* Ref.make(false);
   const ctx: PiAuthRuntimeContext = {

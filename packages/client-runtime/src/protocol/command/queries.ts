@@ -14,6 +14,9 @@ function bindQuery<K extends keyof ExodusEnvironmentStreams>(key: K) {
 export const createExodusEvidenceQueryCommand = bindQuery("evidenceQuery");
 export const createExodusRichContentListCommand = bindQuery("richContentList");
 export const createExodusRichContentReplayCommand = bindQuery("richContentReplay");
+export const createExodusRichContentListSavedCommand = bindQuery("richContentListSaved");
+export const createExodusRichContentSaveCommand = bindQuery("richContentSave");
+export const createExodusRichContentReuseCommand = bindQuery("richContentReuse");
 export const createExodusObservationSnapshotCommand = bindQuery("observationSnapshot");
 export const createExodusObservationSummaryCommand = bindQuery("observationSummary");
 export const createExodusObservationHistoryCommand = bindQuery("observationHistory");

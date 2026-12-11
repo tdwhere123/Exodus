@@ -18,7 +18,7 @@ import type {
 } from "@exodus/contracts/execution";
 import type { IdAllocatorV2, IdAllocatorV2Error } from "@exodus/provider-core/server/IdAllocator";
 import { notificationTurnItem } from "@exodus/provider-core/server/notification";
-import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../sessions/ProviderAdapterRegistry.ts";
 import { latestExecutedRun } from "@exodus/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -81,7 +81,7 @@ export interface QueuedRunClaim {
   readonly ordinal: number;
   readonly commandId: CommandId;
   readonly now: DateTime.Utc;
-  readonly targetAdapter: Pick<ProviderAdapterV2["Service"], "getCapabilities">;
+  readonly targetAdapter: Pick<ProviderRuntimeEntry, "getCapabilities">;
 }
 
 const readProcessLosses = Effect.fn("QueuedRunRecovery.readProcessLossCount")(function* (

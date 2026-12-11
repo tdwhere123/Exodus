@@ -3,7 +3,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Error } from "../../policy/runtime/providerRuntimeErrors.ts";
 import type { LiveSessionEntry, ProviderSessionEventSignal } from "../liveSessionEntry.ts";
 import { eventStreamError } from "./providerSessionTypes.ts";
 import type { captureProviderSessionState } from "./providerSessionState.ts";
@@ -47,7 +47,7 @@ export const makeSessionSubscribers = ({
     entry: LiveSessionEntry,
     detail: string,
     afterDrain: Effect.Effect<void>,
-    cause?: Cause.Cause<ProviderAdapter.ProviderAdapterV2Error>,
+    cause?: Cause.Cause<ProviderAdapterV2Error>,
     detachedThreadId?: ThreadId,
   ) {
     const signal: ProviderSessionEventSignal = {

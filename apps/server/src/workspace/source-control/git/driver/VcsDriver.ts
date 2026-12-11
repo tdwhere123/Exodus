@@ -1,5 +1,7 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
 
 import type {
   VcsError,
@@ -116,3 +118,11 @@ export class VcsDriver extends Context.Service<
     readonly initRepository: (input: VcsInitInput) => Effect.Effect<void, VcsError>;
   }
 >()("@exodus/server/workspace/source-control/git/driver/VcsDriver") {}
+
+export interface GitVcsCheckpointsDeps {
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly vcsProcess: VcsProcess.VcsProcess["Service"];
+  readonly execute: VcsDriver["Service"]["execute"];
+  readonly filterIgnoredPaths: VcsDriver["Service"]["filterIgnoredPaths"];
+}

@@ -64,15 +64,15 @@ vi.mock("~/ui/primitives/select", () => ({
     createElement("div", { "data-slot": "select-item", "data-value": value }, children),
 }));
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   usePrimaryEnvironmentId: () => null,
 }));
 
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useProjects: () => [],
 }));
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => RequestId.make("req-test-room"),
   useExodusDispatchCommand: () => vi.fn(async () => undefined),
   useExodusDomainProjection: () => ({

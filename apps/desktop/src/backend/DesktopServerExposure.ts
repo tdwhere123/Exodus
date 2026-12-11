@@ -1,3 +1,4 @@
+import * as NodeOS from "node:os";
 import {
   createAdvertisedEndpoint,
   type CreateAdvertisedEndpointInput,
@@ -24,8 +25,21 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
-import * as DesktopNetworkInterfaces from "./DesktopNetworkInterfaces.ts";
 import { resolveTailscaleAdvertisedEndpoints } from "./tailscaleEndpointProvider.ts";
+
+export interface DesktopNetworkInterfaceInfo {
+  readonly address: string;
+  readonly family: string | number;
+  readonly internal: boolean;
+  readonly netmask?: string;
+  readonly mac?: string;
+  readonly cidr?: string | null;
+  readonly scopeid?: number;
+}
+
+export type NetworkInterfaces = Readonly<
+  Record<string, readonly DesktopNetworkInterfaceInfo[] | undefined>
+>;
 
 const TAILSCALE_STATUS_CACHE_TTL = Duration.seconds(60);
 
@@ -84,7 +98,7 @@ const isHttpsEndpointUrl = (value: string): boolean => {
 };
 
 const resolveLanAdvertisedHost = (
-  networkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces,
+  networkInterfaces: NetworkInterfaces,
   explicitHost: string | undefined,
 ): string | null => {
   const normalizedExplicitHost = normalizeOptionalHost(explicitHost);
@@ -108,7 +122,7 @@ const resolveLanAdvertisedHost = (
 const resolveDesktopServerExposure = (input: {
   readonly mode: DesktopServerExposureMode;
   readonly port: number;
-  readonly networkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces;
+  readonly networkInterfaces: NetworkInterfaces;
   readonly advertisedHostOverride?: string;
 }): ResolvedDesktopServerExposure => {
   const localHttpUrl = `http://${DESKTOP_LOOPBACK_HOST}:${input.port}`;
@@ -370,7 +384,7 @@ function resolveRuntimeState(input: {
   readonly requestedMode: DesktopServerExposureMode;
   readonly settings: DesktopAppSettings.DesktopSettings;
   readonly port: number;
-  readonly networkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces;
+  readonly networkInterfaces: NetworkInterfaces;
   readonly advertisedHostOverride: Option.Option<string>;
 }): ResolvedRuntimeState {
   const advertisedHostOverride = Option.getOrUndefined(input.advertisedHostOverride);
@@ -413,7 +427,7 @@ function resolveRuntimeState(input: {
 // or DHCP lease changes only the address worth advertising, not the binding.
 const withCurrentAdvertisedHost = (
   state: RuntimeState,
-  networkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces,
+  networkInterfaces: NetworkInterfaces,
   advertisedHostOverride: Option.Option<string>,
 ): RuntimeState => {
   if (state.mode !== "network-accessible") {
@@ -433,9 +447,7 @@ const withCurrentAdvertisedHost = (
   };
 };
 
-const tailscaleIpv4AddressKey = (
-  networkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces,
-): string =>
+const tailscaleIpv4AddressKey = (networkInterfaces: NetworkInterfaces): string =>
   [
     ...new Set(
       Object.values(networkInterfaces)
@@ -458,9 +470,10 @@ const requiresBackendRelaunch = (previous: RuntimeState, next: RuntimeState): bo
   previous.localHttpUrl !== next.localHttpUrl;
 
 /** @public */
-export const make = Effect.gen(function* () {
+export const makeWith = Effect.fn("DesktopServerExposure.makeWith")(function* (
+  readInterfaces: () => NetworkInterfaces = () => NodeOS.networkInterfaces(),
+) {
   const config = yield* DesktopConfig.DesktopConfig;
-  const networkInterfaces = yield* DesktopNetworkInterfaces.DesktopNetworkInterfaces;
   const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const httpClient = yield* HttpClient.HttpClient;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
@@ -480,9 +493,9 @@ export const make = Effect.gen(function* () {
       ),
   });
 
-  const readNetworkInterfaces = networkInterfaces.read;
+  const readNetworkInterfaces = Effect.sync(() => readInterfaces());
 
-  const readCurrentState = (currentNetworkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces) =>
+  const readCurrentState = (currentNetworkInterfaces: NetworkInterfaces) =>
     Ref.get(stateRef).pipe(
       Effect.map((state) =>
         withCurrentAdvertisedHost(state, currentNetworkInterfaces, config.desktopLanHostOverride),
@@ -628,4 +641,9 @@ export const make = Effect.gen(function* () {
   });
 });
 
+const make = makeWith();
+
 export const layer = Layer.effect(DesktopServerExposure, make);
+
+export const layerTest = (readInterfaces: () => NetworkInterfaces) =>
+  Layer.effect(DesktopServerExposure, makeWith(readInterfaces));

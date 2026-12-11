@@ -2,7 +2,8 @@ import { T, useGT, useMessages } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { SettingsJumpContext } from "./navigation/SettingsJumpTarget";
+import { AutomationSettingsContext } from "~/domains/work/automation/GlobalAutomationsList";
+import { ExternalAccountsSettingsGate } from "~/domains/work/automation/sources/ExternalAccountsPanel";
 import { cn } from "~/ui/cn";
 import { observeResize } from "~/ui/dom/observeResize";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
@@ -33,14 +34,6 @@ import { AppearanceSection } from "./AppearanceSection";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
 import { PersonalCenterSection } from "./PersonalCenterSection";
 import { ProvidersModelsSection } from "./ProvidersModelsSection";
-import {
-  SETTINGS_NAVIGATION,
-  SETTINGS_SECTIONS,
-  type SettingsNavSectionId,
-  type SettingsSurfaceProps,
-} from "./settingsTypes";
-import { AutomationSettingsContext } from "~/domains/work/automation/GlobalAutomationsList";
-import { ExternalAccountsSettingsGate } from "~/domains/work/automation/sources/ExternalAccountsPanel";
 import { UsageSettingsSection } from "./UsageSettingsSection";
 import {
   DevicesSettingsSection,
@@ -48,10 +41,17 @@ import {
   ProjectsSettingsSection,
   SpacesSettingsSection,
 } from "./WorkspaceSections";
+import { SettingsJumpContext } from "./navigation/SettingsJumpTarget";
 import { BackupSettingsSection } from "./sections/BackupSettingsSection";
+import {
+  SETTINGS_NAVIGATION,
+  SETTINGS_SECTIONS,
+  type SettingsNavSectionId,
+  type SettingsSurfaceProps,
+} from "./settingsTypes";
 import "./settings.css";
 
-const sectionIcons = {
+const SECTION_ICONS = {
   general: SlidersHorizontal,
   profile: UserCircle,
   appearance: Palette,
@@ -65,24 +65,25 @@ const sectionIcons = {
   backup: Archive,
 } satisfies Record<SettingsNavSectionId, typeof Cpu>;
 
+const STATE_CARD_CLS =
+  "flex flex-col items-start gap-2.5 rounded-(--ex-radius-card) border-0 bg-(--ex-well-bg) p-5";
+const STATE_TITLE_CLS = "m-0 text-(length:--ex-text-ui) font-medium text-(--ex-text)";
+
 function revealSettingsNavItem(nav: HTMLElement, item: HTMLElement) {
-  const overflowsHorizontally = nav.scrollWidth > nav.clientWidth;
-  const overflowsVertically = nav.scrollHeight > nav.clientHeight;
-  if (!overflowsHorizontally && !overflowsVertically) return;
-  const viewport = nav.getBoundingClientRect();
-  const bounds = item.getBoundingClientRect();
-  if (overflowsVertically) {
-    const top = viewport.top + nav.clientTop;
+  const [horiz, vert] = [nav.scrollWidth > nav.clientWidth, nav.scrollHeight > nav.clientHeight];
+  if (!horiz && !vert) return;
+  const [vp, bounds] = [nav.getBoundingClientRect(), item.getBoundingClientRect()];
+  if (vert) {
+    const top = vp.top + nav.clientTop;
     const bottom = top + nav.clientHeight;
     if (bounds.top < top) nav.scrollTop += bounds.top - top;
     else if (bounds.bottom > bottom) nav.scrollTop += bounds.bottom - bottom;
   }
-  if (!overflowsHorizontally) return;
+  if (!horiz) return;
   const fade =
     Number.parseFloat(getComputedStyle(nav).getPropertyValue("--settings-nav-edge")) || 0;
-  const gutter = Math.min(fade, Math.max(0, (viewport.width - bounds.width) / 2));
-  const left = viewport.left + gutter;
-  const right = viewport.right - gutter;
+  const gutter = Math.min(fade, Math.max(0, (vp.width - bounds.width) / 2));
+  const [left, right] = [vp.left + gutter, vp.right - gutter];
   if (bounds.left < left) nav.scrollLeft += bounds.left - left;
   else if (bounds.right > right) nav.scrollLeft += bounds.right - right;
 }
@@ -98,49 +99,52 @@ function SettingsNavigation({
 }) {
   const gt = useGT();
   const translate = useMessages();
-  const navigation = useRef<HTMLElement>(null);
-
+  const navRef = useRef<HTMLElement>(null);
   const [overflow, setOverflow] = useState(NO_HORIZONTAL_OVERFLOW);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep edge cues synchronized with native scrolling and measured rail geometry.
   useLayoutEffect(() => {
-    const nav = navigation.current;
+    const nav = navRef.current;
     if (!nav) return;
     const measure = () => {
       const next = computeHorizontalOverflowState(nav);
-      setOverflow((current) => (isSameOverflowState(current, next) ? current : next));
+      setOverflow((cur) => (isSameOverflowState(cur, next) ? cur : next));
     };
     const resize = () => {
-      const focused = document.activeElement;
+      const f = document.activeElement;
       const shown =
-        focused instanceof HTMLElement &&
-        focused.matches('[data-slot="settings-nav-item"]') &&
-        nav.contains(focused)
-          ? focused
+        f instanceof HTMLElement && f.matches('[data-slot="settings-nav-item"]') && nav.contains(f)
+          ? f
           : nav.querySelector<HTMLElement>('[aria-current="page"]');
       if (shown) revealSettingsNavItem(nav, shown);
       measure();
     };
     measure();
     nav.addEventListener("scroll", measure, { passive: true });
-    const stopObserving = observeResize([nav, ...nav.children], resize);
-    return () => {
-      nav.removeEventListener("scroll", measure);
-      stopObserving();
-    };
+    const stop = observeResize([nav, ...nav.children], resize);
+    return () => (nav.removeEventListener("scroll", measure), stop());
   }, []);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- An external section change reveals the selected item, without moving focus.
   useLayoutEffect(() => {
-    const nav = navigation.current;
+    const nav = navRef.current;
     const selected = nav?.querySelector<HTMLElement>(`[data-section="${currentSection}"]`);
     if (nav && selected) revealSettingsNavItem(nav, selected);
   }, [currentSection]);
 
   return (
-    <aside data-slot="settings-nav-pane">
-      <div data-slot="settings-nav-header">
-        <h2 data-slot="settings-nav-title">
+    <aside
+      className="box-border flex w-62 flex-none flex-col border-0 bg-(--ex-rail) px-2.5 pt-4.5 pb-4"
+      data-slot="settings-nav-pane"
+    >
+      <div
+        className="flex items-center justify-between gap-2 px-2.5 pb-3.5"
+        data-slot="settings-nav-header"
+      >
+        <h2
+          className="m-0 text-(length:--ex-text-title) leading-(--ex-leading-title) font-medium tracking-(--ex-tracking-title) text-(--ex-text)"
+          data-slot="settings-nav-title"
+        >
           <T>Settings</T>
         </h2>
         {onClose ? (
@@ -156,46 +160,57 @@ function SettingsNavigation({
         ) : null}
       </div>
       <nav
-        ref={navigation}
+        ref={navRef}
         aria-label={gt("Settings sections")}
+        className="flex min-h-0 min-w-0 flex-col gap-4.5 overflow-y-auto"
         data-slot="settings-nav-list"
         data-overflow-start={overflow.canScrollStart ? "" : undefined}
         data-overflow-end={overflow.canScrollEnd ? "" : undefined}
-        onFocus={(event) => {
-          if (event.target.matches('[data-slot="settings-nav-item"]:focus-visible')) {
-            revealSettingsNavItem(event.currentTarget, event.target);
-          }
-        }}
+        onFocus={(e) =>
+          e.target.matches('[data-slot="settings-nav-item"]:focus-visible') &&
+          revealSettingsNavItem(e.currentTarget, e.target)
+        }
       >
         {SETTINGS_NAVIGATION.map((group) => (
           <div
             key={group.id}
             role="group"
             aria-label={translate(group.title)}
+            className="flex min-w-0 flex-col gap-0.5"
             data-slot="settings-nav-group"
             data-group={group.id}
           >
-            <h3 data-slot="settings-nav-group-title" aria-hidden="true">
+            <h3
+              className="m-0 px-2.5 pt-px pb-1 text-(length:--ex-text-caption) leading-(--ex-leading-caption) font-medium text-(--ex-text-muted)"
+              data-slot="settings-nav-group-title"
+              aria-hidden="true"
+            >
               {translate(group.title)}
             </h3>
-            <div data-slot="settings-nav-group-items">
+            <div className="flex min-w-0 flex-col gap-0.5" data-slot="settings-nav-group-items">
               {group.sections.map(({ id: sectionId, title }) => {
                 const active = sectionId === currentSection;
-                const Icon = sectionIcons[sectionId];
+                const Icon = SECTION_ICONS[sectionId];
                 return (
                   <button
                     key={sectionId}
                     type="button"
                     aria-current={active ? "page" : undefined}
+                    className="flex min-h-8 w-full items-center gap-2.25 rounded-(--ex-radius-row) px-2.5 text-start text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(--ex-text-muted) transition-[background-color,color,transform]"
                     data-slot="settings-nav-item"
                     data-section={sectionId}
                     data-active={active ? "" : undefined}
                     onClick={() => onSelect(sectionId)}
                   >
-                    <span data-slot="settings-nav-icon">
+                    <span
+                      className="inline-flex flex-none items-center justify-center text-current"
+                      data-slot="settings-nav-icon"
+                    >
                       <Icon size={15} weight="regular" aria-hidden="true" />
                     </span>
-                    <span data-slot="settings-nav-label">{translate(title)}</span>
+                    <span className="truncate" data-slot="settings-nav-label">
+                      {translate(title)}
+                    </span>
                   </button>
                 );
               })}
@@ -215,46 +230,42 @@ function SettingsState({
   const gt = useGT();
   if (status === "loading") {
     return (
-      <div aria-busy="true" aria-label={gt("Loading settings")} data-slot="settings-skeleton-stack">
+      <div
+        aria-busy="true"
+        aria-label={gt("Loading settings")}
+        className="flex min-w-0 flex-col gap-4"
+        data-slot="settings-skeleton-stack"
+      >
         <Skeleton className="h-7 w-40" />
         <Skeleton className="h-28 w-full" shape="card" />
         <Skeleton className="h-40 w-full" shape="card" />
       </div>
     );
   }
-
-  if (status === "error") {
-    return (
-      <div role="alert" data-slot="settings-state-surface">
-        <h2 data-slot="settings-state-title">
-          <T>Unable to load settings</T>
-        </h2>
-        <p data-slot="settings-state-description">
-          {errorMessage ?? <T>Check the local host connection and try again.</T>}
-        </p>
-        {onRetry ? (
-          <Button size="sm" variant="secondary" onClick={onRetry}>
-            <T>Retry</T>
-          </Button>
-        ) : null}
-      </div>
-    );
-  }
-
-  if (status === "empty") {
-    return (
-      <div data-slot="settings-state-surface">
-        <h2 data-slot="settings-state-title">
-          <T>Settings unavailable</T>
-        </h2>
-        <p data-slot="settings-state-description">
+  if (status !== "error" && status !== "empty") return null;
+  return (
+    <div
+      role={status === "error" ? "alert" : undefined}
+      className={STATE_CARD_CLS}
+      data-slot="settings-state-surface"
+    >
+      <h2 className={STATE_TITLE_CLS} data-slot="settings-state-title">
+        {status === "error" ? <T>Unable to load settings</T> : <T>Settings unavailable</T>}
+      </h2>
+      <p className="m-0" data-slot="settings-state-description">
+        {status === "error" ? (
+          (errorMessage ?? <T>Check the local host connection and try again.</T>)
+        ) : (
           <T>Connect to a workspace host to view and edit preferences.</T>
-        </p>
-      </div>
-    );
-  }
-
-  return null;
+        )}
+      </p>
+      {status === "error" && onRetry ? (
+        <Button size="sm" variant="secondary" onClick={onRetry}>
+          <T>Retry</T>
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 function SettingsPane({
@@ -264,74 +275,66 @@ function SettingsPane({
   readonly section: SettingsNavSectionId;
   readonly settings: SettingsSurfaceProps;
 }) {
-  switch (section) {
-    case "general":
-      return <GeneralSettingsSection {...settings} />;
-    case "profile":
-      return <PersonalCenterSection {...settings} />;
-    case "appearance":
-      return <AppearanceSection {...settings} />;
-    case "models":
-      return <ProvidersModelsSection {...settings} />;
-    case "spaces":
-      return <SpacesSettingsSection {...settings} />;
-    case "projects":
-      return (
-        <>
-          <ProjectsSettingsSection {...settings} />
-          {settings.issueTrackersSlot}
-        </>
-      );
-    case "usage":
-      return <UsageSettingsSection {...settings} />;
-    case "devices":
-      return <DevicesSettingsSection {...settings} />;
-    case "backup":
-      return (
-        <BackupSettingsSection
-          actions={settings.backupActions}
-          environmentLabel={settings.environmentLabel}
-        />
-      );
-    case "diagnostics":
-      return <DiagnosticsSettingsSection {...settings} />;
-    case "automations":
-      return (
-        <AutomationSettingsContext value={true}>
-          {settings.automationsError ? (
-            <div role="alert" data-slot="settings-inline-error-banner">
-              <span data-slot="settings-state-description">{settings.automationsError}</span>
-              <div data-slot="settings-inline-actions">
-                {settings.onRetryAutomations ? (
-                  <Button size="xs" variant="secondary" onClick={settings.onRetryAutomations}>
-                    <T>Retry</T>
-                  </Button>
-                ) : null}
-                {settings.onDismissAutomationsError ? (
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    onClick={settings.onDismissAutomationsError}
-                  >
-                    <T>Dismiss</T>
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-          {settings.automationsSlot ?? (
-            <div data-slot="settings-state-surface">
-              <h2 data-slot="settings-state-title">
-                <T>No automations configured</T>
-              </h2>
-            </div>
-          )}
-          <div data-slot="settings-accounts-section">
-            <ExternalAccountsSettingsGate />
+  if (section === "general") return <GeneralSettingsSection {...settings} />;
+  if (section === "profile") return <PersonalCenterSection {...settings} />;
+  if (section === "appearance") return <AppearanceSection {...settings} />;
+  if (section === "models") return <ProvidersModelsSection {...settings} />;
+  if (section === "spaces") return <SpacesSettingsSection {...settings} />;
+  if (section === "projects")
+    return (
+      <>
+        <ProjectsSettingsSection {...settings} />
+        {settings.issueTrackersSlot}
+      </>
+    );
+  if (section === "usage") return <UsageSettingsSection {...settings} />;
+  if (section === "devices") return <DevicesSettingsSection {...settings} />;
+  if (section === "backup")
+    return (
+      <BackupSettingsSection
+        actions={settings.backupActions}
+        environmentLabel={settings.environmentLabel}
+      />
+    );
+  if (section === "diagnostics") return <DiagnosticsSettingsSection {...settings} />;
+  return (
+    <AutomationSettingsContext value={true}>
+      {settings.automationsError ? (
+        <div
+          role="alert"
+          className="mb-3.5 flex items-center justify-between gap-3 rounded-(--ex-radius-card) bg-(--ex-diff-del-bg) px-3.5 py-2.5 text-(--ex-error)"
+          data-slot="settings-inline-error-banner"
+        >
+          <span data-slot="settings-state-description">{settings.automationsError}</span>
+          <div data-slot="settings-inline-actions">
+            {settings.onRetryAutomations ? (
+              <Button size="xs" variant="secondary" onClick={settings.onRetryAutomations}>
+                <T>Retry</T>
+              </Button>
+            ) : null}
+            {settings.onDismissAutomationsError ? (
+              <Button size="xs" variant="ghost-muted" onClick={settings.onDismissAutomationsError}>
+                <T>Dismiss</T>
+              </Button>
+            ) : null}
           </div>
-        </AutomationSettingsContext>
-      );
-  }
+        </div>
+      ) : null}
+      {settings.automationsSlot ?? (
+        <div className={STATE_CARD_CLS} data-slot="settings-state-surface">
+          <h2 className={STATE_TITLE_CLS} data-slot="settings-state-title">
+            <T>No automations configured</T>
+          </h2>
+        </div>
+      )}
+      <div
+        className="mt-8 border-t border-(--ex-border) pt-6"
+        data-slot="settings-accounts-section"
+      >
+        <ExternalAccountsSettingsGate />
+      </div>
+    </AutomationSettingsContext>
+  );
 }
 
 export function SettingsSurface(settings: SettingsSurfaceProps) {
@@ -356,28 +359,17 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
 
   if (activeSection !== lastExternalSection) {
     setLastExternalSection(activeSection);
-    if (activeSection !== undefined) {
-      setSelection(activeSection);
-    }
+    if (activeSection !== undefined) setSelection(activeSection);
   }
 
   const section = selection;
   const sectionTitle = SETTINGS_SECTIONS.find(({ id }) => id === section)?.title;
-
   const select = (next: SettingsNavSectionId) => {
     if (section === next) return;
     setSelection(next);
     onSelectNavSection?.(next);
     onSelectSection?.(next);
   };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (dialog && event.key === "Escape" && !event.defaultPrevented && onClose) {
-      event.stopPropagation();
-      onClose();
-    }
-  };
-
   const paneTransition = prefersReducedMotion
     ? { duration: 0 }
     : { duration: 0.18, ease: EXODUS_EASE_CRISP };
@@ -389,20 +381,32 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
         role={dialog ? "dialog" : undefined}
         aria-modal={dialog ? "true" : undefined}
         tabIndex={dialog ? -1 : undefined}
-        onKeyDown={dialog ? handleKeyDown : undefined}
+        onKeyDown={
+          dialog
+            ? (e: KeyboardEvent<HTMLElement>) => {
+                if (e.key === "Escape" && !e.defaultPrevented && onClose) {
+                  e.stopPropagation();
+                  onClose();
+                }
+              }
+            : undefined
+        }
         data-slot="settings-surface"
         data-active-section={section}
         data-status={status}
         data-bio-empty={
           status === "ready" && settings.profile.bio.trim().length === 0 ? "" : undefined
         }
-        className={cn(settings.className)}
+        className={cn("block size-full min-h-0 min-w-0 flex-1", settings.className)}
       >
-        <div data-slot="settings-layout">
+        <div className="flex h-full min-h-0 min-w-0 flex-row" data-slot="settings-layout">
           <SettingsNavigation currentSection={section} onSelect={select} onClose={onClose} />
-          <div data-slot="settings-main">
+          <div
+            className="mr-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--ex-radius-floating) bg-(--ex-canvas)"
+            data-slot="settings-main"
+          >
             <TooltipScrollDismissArea key={section} data-slot="settings-scroll">
-              <div data-slot="settings-content">
+              <div className="mx-auto w-full max-w-3xl min-w-0" data-slot="settings-content">
                 {status === "ready" ? (
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -417,11 +421,20 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                       transition={paneTransition}
                     >
                       {section !== "profile" && (
-                        <header data-slot="settings-page-header">
-                          <h1 data-slot="settings-page-title">
+                        <header
+                          className="mb-6.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5"
+                          data-slot="settings-page-header"
+                        >
+                          <h1
+                            className="m-0 text-(length:--ex-text-display) leading-(--ex-leading-display) font-medium tracking-(--ex-tracking-display) text-(--ex-text)"
+                            data-slot="settings-page-title"
+                          >
                             {sectionTitle && translate(sectionTitle)}
                           </h1>
-                          <div data-slot="settings-page-status">
+                          <div
+                            className="inline-flex min-w-0 items-center gap-2"
+                            data-slot="settings-page-status"
+                          >
                             <AutosaveStatus
                               status={settings.autosaveStatus ?? "idle"}
                               {...(settings.autosaveError === undefined

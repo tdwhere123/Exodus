@@ -1,7 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the watch handle and inotify ceiling are host filesystem operations
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
-import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -59,7 +58,6 @@ export interface WorkspaceFileObservationReads {
   >;
 }
 
-const requireForFff = NodeModule.createRequire(import.meta.url);
 const decodeFact = Schema.decodeUnknownOption(NormalizedObservationFactInput);
 const decodeStoredJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -75,8 +73,7 @@ export interface WorkspaceFileWatchOptions {
 
 interface NativeWatchEvent {
   readonly path: string;
-  readonly kind: "created" | "modified" | "removed" | "rescan" | "renamed";
-  readonly from?: string;
+  readonly kind: "modified" | "rescan";
 }
 
 interface WatchMount {
@@ -141,88 +138,20 @@ const historyGap = (
   detectedAt: now,
 });
 
-const mountFinder = async (
-  root: string,
-  onEvents: (events: ReadonlyArray<NativeWatchEvent>) => void,
-  own: (mount: WatchMount) => void,
-): Promise<WatchMount | undefined> => {
-  let finder: { destroy: () => void } | undefined;
-  let unsubscribe: (() => void) | undefined;
-  let closed = false;
-  const mount = {
-    close: () => {
-      if (closed) return;
-      closed = true;
-      try {
-        unsubscribe?.();
-      } finally {
-        finder?.destroy();
-      }
-    },
-  };
-  try {
-    const loaded = requireForFff("@ff-labs/fff-node") as {
-      FileFinder: {
-        create: (options: {
-          readonly basePath: string;
-          readonly disableMmapCache?: boolean;
-          readonly disableContentIndexing?: boolean;
-          readonly aiMode?: boolean;
-          readonly followSymlinks?: boolean;
-        }) =>
-          | {
-              ok: true;
-              value: {
-                destroy: () => void;
-                watchAsync?: (
-                  callback: (events: ReadonlyArray<NativeWatchEvent>) => void,
-                ) => Promise<{ ok: boolean; value?: () => void }>;
-              };
-            }
-          | { ok: false; error: string };
-      };
-    };
-    const created = loaded.FileFinder.create({
-      basePath: root,
-      disableMmapCache: true,
-      disableContentIndexing: true,
-      aiMode: false,
-      followSymlinks: false,
-    });
-    if (!created.ok || created.value.watchAsync === undefined) {
-      if (created.ok) created.value.destroy();
-      return undefined;
-    }
-    finder = created.value;
-    // The handle already exists while watchAsync waits for native indexing.
-    // Publish its cleanup synchronously; Promise interruption cannot cancel FFI.
-    own(mount);
-    const subscribed = await created.value.watchAsync(onEvents);
-    if (closed) return undefined;
-    if (!subscribed.ok || subscribed.value === undefined) {
-      mount.close();
-      return undefined;
-    }
-    unsubscribe = subscribed.value;
-    return mount;
-  } catch {
-    mount.close();
-    return undefined;
-  }
-};
-
 const mountFsWatch = (
   root: string,
   recursive: boolean,
   onEvents: (events: ReadonlyArray<NativeWatchEvent>) => void,
 ): WatchMount | undefined => {
   try {
+    if (!NodeFS.statSync(root).isDirectory()) return undefined;
     const watcher = NodeFS.watch(root, { recursive }, (_event, filename) => {
       if (filename === null) return onEvents([{ kind: "rescan", path: root }]);
       const relative = toPosix(filename.toString());
       if (!pathWithinRoot(relative)) return;
       onEvents([{ kind: "modified", path: NodePath.join(root, relative) }]);
     });
+    watcher.on("error", () => onEvents([{ kind: "rescan", path: root }]));
     return { close: () => watcher.close() };
   } catch {
     return undefined;
@@ -457,7 +386,6 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   let ready = false;
   let dirtyTick = 0;
   const dirtyTicks = new Map<string, number>();
-  const forcedRenames: { from: string; to: string }[] = [];
   // A scan gap is already on the cursor. A later snapshot must not replace it.
   let overflowGeneration = 0;
   let coveredOverflow = 0;
@@ -485,7 +413,6 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     const generation = ruleGeneration;
     const capturedOverflow = overflowGeneration;
     const generations = new Map(dirtyTicks);
-    const renames = forcedRenames.slice();
     const delta = await readWorkspaceFileDelta({
       resolved,
       config,
@@ -494,7 +421,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       fileBudget,
       index,
       inodes,
-      renames,
+      renames: [],
       paths: [...generations.keys()],
       refreshRules: generation !== appliedRuleGeneration,
       now: () => clock.currentTimeMillisUnsafe(),
@@ -507,7 +434,6 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     return {
       ...delta,
       generations,
-      renames,
       ruleGeneration: generation,
       overflowGeneration: capturedOverflow,
       gap:
@@ -527,10 +453,6 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     for (const [relativePath, ino] of batch.inodeUpdates) inodes.set(relativePath, ino);
     for (const [relativePath, state] of batch.indexUpdates) index.set(relativePath, state);
     if (overflowGeneration === batch.overflowGeneration) coveredOverflow = batch.overflowGeneration;
-    for (const rename of batch.renames) {
-      const at = forcedRenames.indexOf(rename);
-      if (at >= 0) forcedRenames.splice(at, 1);
-    }
     for (const [relativePath, generation] of batch.generations) {
       if (batch.retain.has(relativePath)) continue;
       if (dirtyTicks.get(relativePath) === generation) {
@@ -568,10 +490,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const flush = async () => {
     if (
       pending === null &&
-      (closed ||
-        (dirtyTicks.size === 0 &&
-          forcedRenames.length === 0 &&
-          overflowGeneration === coveredOverflow))
+      (closed || (dirtyTicks.size === 0 && overflowGeneration === coveredOverflow))
     ) {
       return;
     }
@@ -629,11 +548,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       return;
     }
     settleFlush(batch);
-    if (
-      !closed &&
-      (dirtyTicks.size > 0 || forcedRenames.length > 0 || overflowGeneration !== coveredOverflow)
-    )
-      schedule();
+    if (!closed && (dirtyTicks.size > 0 || overflowGeneration !== coveredOverflow)) schedule();
   };
 
   const onEvents = (events: ReadonlyArray<NativeWatchEvent>) => {
@@ -642,23 +557,12 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       if (
         config.respectGitignore &&
         (event.kind === "rescan" ||
-          [event.path, event.from].some(
-            (p) =>
-              p !== undefined &&
-              relativeFrom(resolved.root, p) !== undefined &&
-              [".gitignore", ".ignore"].includes(NodePath.basename(p)),
-          ))
+          (relativeFrom(resolved.root, event.path) !== undefined &&
+            [".gitignore", ".ignore"].includes(NodePath.basename(event.path))))
       )
         ruleGeneration += 1;
       const relative = relativeFrom(resolved.root, event.path);
       if (relative !== undefined) markDirty(relative);
-      if (event.kind === "renamed" && event.from !== undefined) {
-        const from = relativeFrom(resolved.root, event.from);
-        if (from !== undefined && relative !== undefined) {
-          markDirty(from);
-          forcedRenames.push({ from, to: relative });
-        }
-      }
     }
     if (ready) schedule();
   };
@@ -679,15 +583,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     }
   };
   yield* Effect.gen(function* () {
-    mount =
-      recursive && config.respectGitignore
-        ? yield* Effect.promise(() =>
-            mountFinder(resolved.root, onEvents, (owned) => {
-              mount = owned;
-            }),
-          )
-        : undefined;
-    if (mount === undefined) mount = mountFsWatch(resolved.root, recursive, onEvents);
+    mount = mountFsWatch(resolved.root, recursive, onEvents);
     let degraded = !recursive;
     if (mount === undefined && recursive) {
       mount = mountFsWatch(resolved.root, false, onEvents);
@@ -782,7 +678,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
         })) ?? cursor;
     }
     ready = true;
-    if (dirtyTicks.size > 0 || forcedRenames.length > 0 || overflowGeneration > 0) schedule();
+    if (dirtyTicks.size > 0 || overflowGeneration > 0) schedule();
   }).pipe(Effect.onError(() => drainClose(close)));
 });
 

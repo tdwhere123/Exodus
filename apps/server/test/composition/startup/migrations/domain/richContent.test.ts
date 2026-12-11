@@ -83,12 +83,15 @@ it.effect("enforces CHECK and foreign key constraints on views and action receip
       INSERT INTO exodus_ui_views (
         view_id, author_kind, author_bot_id, origin_binding_id, conversation_id,
         room_id, work_item_id, project_id, source_version, title,
-        components_json, referenced_sources_json, status, created_at, updated_at, deleted_at
+        state_json, nodes_json, referenced_sources_json,
+        saved_name, pinned, reusable, saved_at,
+        status, created_at, updated_at, deleted_at
       ) VALUES (
         'view-1', 'bot', 'bot-1', 'bind-main', 'conv-main',
         NULL, NULL, NULL, 1, 'Comparison',
-        '[{"kind":"metric_compare","componentId":"c1","items":[{"label":"Latency","value":12}]}]',
-        '[]', 'active', ${timestamp}, ${timestamp}, NULL
+        '{}', '[["metric",{"id":"c1","label":"Latency","value":12}]]', '[]',
+        'Latency Snapshot', 1, 1, ${timestamp},
+        'active', ${timestamp}, ${timestamp}, NULL
       )
     `;
 
@@ -97,8 +100,8 @@ it.effect("enforces CHECK and foreign key constraints on views and action receip
         action_id, view_id, source_version, payload_digest, action_kind,
         payload_json, result_json, created_at
       ) VALUES (
-        'action-1', 'view-1', 1, 'digest-1', 'choice_submit',
-        '{"selectedOptionIds":["a"]}', '{"status":"committed"}', ${timestamp}
+        'action-1', 'view-1', 1, 'digest-1', 'submit',
+        '{"values":{"choice":"a"}}', '{"status":"committed"}', ${timestamp}
       )
     `;
 
@@ -106,7 +109,7 @@ it.effect("enforces CHECK and foreign key constraints on views and action receip
       sql`
         INSERT INTO exodus_ui_views (
           view_id, author_kind, author_bot_id, origin_binding_id, conversation_id,
-          source_version, components_json, referenced_sources_json, status, created_at, updated_at
+          source_version, nodes_json, referenced_sources_json, status, created_at, updated_at
         ) VALUES (
           'view-bad-bot', 'bot', NULL, 'bind-main', 'conv-main',
           1, '[]', '[]', 'active', ${timestamp}, ${timestamp}
@@ -119,7 +122,7 @@ it.effect("enforces CHECK and foreign key constraints on views and action receip
       sql`
         INSERT INTO exodus_ui_views (
           view_id, author_kind, author_bot_id, origin_binding_id, conversation_id,
-          source_version, components_json, referenced_sources_json, status, created_at, updated_at, deleted_at
+          source_version, nodes_json, referenced_sources_json, status, created_at, updated_at, deleted_at
         ) VALUES (
           'view-bad-deleted', 'system', NULL, NULL, 'conv-room',
           1, '[]', '[]', 'deleted', ${timestamp}, ${timestamp}, NULL
@@ -127,6 +130,20 @@ it.effect("enforces CHECK and foreign key constraints on views and action receip
       `,
     );
     expect(invalidDeletedAt._tag).toBe("Failure");
+
+    const invalidSavedAt = yield* Effect.exit(
+      sql`
+        INSERT INTO exodus_ui_views (
+          view_id, author_kind, author_bot_id, origin_binding_id, conversation_id,
+          source_version, nodes_json, referenced_sources_json,
+          saved_name, pinned, reusable, saved_at, status, created_at, updated_at
+        ) VALUES (
+          'view-bad-saved', 'system', NULL, NULL, 'conv-room',
+          1, '[]', '[]', 'Pinned', 1, 0, NULL, 'active', ${timestamp}, ${timestamp}
+        )
+      `,
+    );
+    expect(invalidSavedAt._tag).toBe("Failure");
 
     const invalidActionKind = yield* Effect.exit(
       sql`
@@ -147,7 +164,7 @@ it.effect("enforces CHECK and foreign key constraints on views and action receip
           action_id, view_id, source_version, payload_digest, action_kind,
           payload_json, result_json, created_at
         ) VALUES (
-          'action-orphan', 'view-missing', 1, 'digest-3', 'form_submit',
+          'action-orphan', 'view-missing', 1, 'digest-3', 'submit',
           '{}', '{}', ${timestamp}
         )
       `,

@@ -18,19 +18,19 @@ import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { useLocale, useMessages } from "gt-react";
 
-import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
-import { dispatchOrchestrationCommand } from "~/state/use-orchestration-command";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
+import { dispatchOrchestrationCommand } from "~/environments/access";
 import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusObservationProjection,
-} from "~/state/exodus";
-import { environmentShell } from "~/state/shell";
-import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
-import { environmentThreadDetails } from "~/state/threads";
-import { useAtomCommand } from "~/state/use-atom-command";
+} from "~/environments/exodus";
+import { environmentShell } from "~/environments/shell";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { serverEnvironment } from "~/environments/server";
+import { useEnvironmentScope } from "~/environments/access";
+import { environmentThreadDetails } from "~/environments/threads";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import {
   projectAttention,
   type AttentionThread,

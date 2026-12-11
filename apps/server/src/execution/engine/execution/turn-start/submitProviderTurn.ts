@@ -9,7 +9,11 @@ import {
   protectedSegmentDelivery,
   withInlineContext,
 } from "../../continuity/ContextHandoffDelivery.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterTurnStartError,
+  ProviderResumeUnsupportedError,
+} from "../../policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2HistoricalContext } from "../../policy/runtime/providerRuntimeTypes.ts";
 import * as RunExecutionService from "../RunExecutionService.ts";
 import { makeDeliverySession } from "../turnHandoffContext.ts";
 import { refusedBeforePrompt, isAdapterTurnStartError, RESUME_PROMPT } from "./turnStartTypes.ts";
@@ -161,7 +165,7 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
         ...(protectedExecution || session.injectHistory === undefined
           ? {}
           : {
-              inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
+              inject: (history: ProviderAdapterV2HistoricalContext) =>
                 session.injectHistory!({
                   providerThread: runningProviderThread,
                   ...history,
@@ -229,7 +233,7 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
         turnInput.resume && !prompted
           ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
             Effect.fail(
-              new ProviderAdapter.ProviderResumeUnsupportedError({
+              new ProviderResumeUnsupportedError({
                 driver: session.driver,
                 providerThreadId: providerThread.id,
               }),
@@ -286,7 +290,7 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
     Effect.mapError((cause) =>
       isAdapterTurnStartError(cause)
         ? cause
-        : new ProviderAdapter.ProviderAdapterTurnStartError({
+        : new ProviderAdapterTurnStartError({
             driver: session.driver,
             threadId: projection.thread.id,
             providerThreadId: providerThread.id,

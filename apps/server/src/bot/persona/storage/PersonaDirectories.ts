@@ -13,6 +13,7 @@ import {
   type PersonaStagedRollbackExpectation,
   type PinnedPersonaDirectory,
 } from "./PersonaFiles.ts";
+import { withinDarwinPersonaDirectories } from "./PersonaDarwinDirectories.ts";
 import { withinWindowsPersonaDirectories } from "./PersonaWindowsDirectories.ts";
 
 async function readLinuxRegularFile(target: string, maxBytes: number) {
@@ -182,8 +183,14 @@ export async function withinPersonaDirectories<T>(
   if (platform === "linux") {
     return withinLinuxPersonaDirectories(files, children, create, use);
   }
+  if (platform === "darwin") {
+    const { architecture } = files;
+    if (architecture !== "arm64" && architecture !== "x64")
+      throw new Error("Darwin persona storage requires native macOS arm64 or x64.");
+    return withinDarwinPersonaDirectories(files, architecture, children, create, use);
+  }
   if (platform === "win32") {
     return withinWindowsPersonaDirectories(files, children, create, use);
   }
-  throw new Error("Persona storage requires Linux or Windows handle-relative filesystem access.");
+  throw new Error("Persona storage requires native handle-relative filesystem access.");
 }

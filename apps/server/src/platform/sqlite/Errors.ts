@@ -118,3 +118,11 @@ export type IssueTrackerBindingsRepositoryError = PersistenceSqlError | Persiste
 export type PullRequestReviewGuideRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 
 export type ProjectionRepositoryError = PersistenceSqlError | PersistenceDecodeError;
+
+export const LIVE_STREAM_MAX_ITEMS = 1_000;
+export const LIVE_STREAM_MAX_SERIALIZED_BYTES = 8 * 1024 * 1024;
+
+export class LiveStreamBufferError extends Schema.TaggedError<LiveStreamBufferError>()(
+  "LiveStreamBufferError",
+  { message: Schema.String },
+) {}

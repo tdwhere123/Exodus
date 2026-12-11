@@ -2,7 +2,7 @@ import type { RichAnyView } from "@exodus/client-runtime/content";
 import type {
   RichComponentDegradeReason,
   RichComponentInvalidationReason,
-  RichUiInvalidatedComponent,
+  RichInvalidatedNode,
 } from "@exodus/contracts/content";
 import { T, useGT, Var } from "gt-react";
 import { Component, useId, type ErrorInfo, type ReactNode } from "react";
@@ -23,13 +23,15 @@ export interface RichComponentFallbackCardProps {
 
 function describeFallbackDetail(reason: FallbackReason, gt: ReturnType<typeof useGT>): string {
   switch (reason) {
-    case "unsupported_kind":
+    case "unsupported_primitive":
     case "unregistered_renderer":
       return gt("This component type is not supported in this workspace.");
     case "unsafe_content":
       return gt("Unsafe markup or expressions were blocked for this component.");
     case "size_limit_exceeded":
       return gt("This component exceeded the inline size limit.");
+    case "depth_limit_exceeded":
+      return gt("This component exceeded the nesting depth limit.");
     case "duplicate_component_id":
       return gt("Duplicate component identifiers prevented rendering this item.");
     case "invalid_schema":
@@ -51,7 +53,7 @@ export function RichComponentFallbackCard({
     reason === "invalid_schema"
       ? originalKind === "table"
         ? gt("Table unavailable")
-        : originalKind === "option_compare"
+        : originalKind === "choice"
           ? gt("Comparison unavailable")
           : null
       : null;
@@ -59,7 +61,7 @@ export function RichComponentFallbackCard({
   const isSecurity = reason === "unsafe_content";
   const tone = compact
     ? "neutral"
-    : reason === "unsupported_kind" || reason === "unregistered_renderer"
+    : reason === "unsupported_primitive" || reason === "unregistered_renderer"
       ? "warning"
       : "error";
   const IconComponent = compact ? Info : isSecurity ? Lock : WarningCircle;
@@ -125,17 +127,18 @@ function describeInvalidationDetail(
 export function InvalidatedComponentCard({
   component,
 }: {
-  readonly component: RichUiInvalidatedComponent;
+  readonly component: RichInvalidatedNode;
 }) {
   const gt = useGT();
   const title = gt("Source reference invalidated");
+  const props = component[1];
 
   return (
     <div
       data-slot="rich-component-fallback"
-      data-component-id={component.componentId}
-      data-original-kind={component.originalKind}
-      data-reason={component.reason}
+      data-component-id={props.id}
+      data-original-kind={props.originalKind}
+      data-reason={props.reason}
       data-tone="warning"
       role="status"
       aria-label={title}
@@ -144,10 +147,10 @@ export function InvalidatedComponentCard({
         <Info size={15} weight="regular" aria-hidden="true" data-slot="rich-fallback-icon" />
         <div data-slot="rich-fallback-copy">
           <p data-slot="rich-fallback-title">{title}</p>
-          <p data-slot="rich-fallback-detail">{describeInvalidationDetail(component.reason, gt)}</p>
+          <p data-slot="rich-fallback-detail">{describeInvalidationDetail(props.reason, gt)}</p>
         </div>
       </div>
-      <span data-slot="rich-fallback-meta">{component.originalKind}</span>
+      <span data-slot="rich-fallback-meta">{props.originalKind}</span>
     </div>
   );
 }

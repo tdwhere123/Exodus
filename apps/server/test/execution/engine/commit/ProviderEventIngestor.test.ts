@@ -53,7 +53,7 @@ import * as ProviderEventIngestor from "../../../../src/execution/engine/commit/
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as ProviderInstanceRegistry from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import * as ProviderRuntimeEvents from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
@@ -172,7 +172,7 @@ const modelSelection = {
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
-const isProviderEvent = Schema.is(ProviderAdapter.ProviderAdapterV2Event);
+const isProviderEvent = Schema.is(ProviderRuntimeEvents.ProviderAdapterV2Event);
 
 function threadCreatedEvent(
   now: DateTime.Utc,
@@ -239,14 +239,6 @@ const layer = it.layer(layerTest);
 it.effect("refreshes the usage snapshot for a usage_limit failure", () =>
   Effect.gen(function* () {
     const refreshed = yield* Deferred.make<void>();
-    const adapter = yield* ProviderAdapter.ProviderAdapterV2.pipe(
-      Effect.provide(
-        Layer.mock(ProviderAdapter.ProviderAdapterV2)({
-          instanceId: ProviderInstanceId.make("cursor-work"),
-          driver: ProviderDriverKind.make("cursor"),
-        }),
-      ),
-    );
     const instance: ProviderInstance = {
       instanceId: ProviderInstanceId.make("cursor-work"),
       driverKind: ProviderDriverKind.make("cursor"),
@@ -256,7 +248,7 @@ it.effect("refreshes the usage snapshot for a usage_limit failure", () =>
       },
       enabled: true,
       displayName: undefined,
-      orchestrationAdapter: adapter,
+      runtimeDriver: {} as ProviderInstance["runtimeDriver"],
       textGeneration: {
         generateBranchName: () => Effect.die("unused"),
         generateCommitMessage: () => Effect.die("unused"),
@@ -455,7 +447,7 @@ it.effect(
         type: "turn_item.updated",
         driver: ProviderDriverKind.make("pi"),
         turnItem: item,
-      } satisfies ProviderAdapter.ProviderAdapterV2Event;
+      } satisfies ProviderRuntimeEvents.ProviderAdapterV2Event;
       const input = { providerSessionId, providerInstanceId, threadId, event };
 
       assert.isFalse(isProviderEvent(event));
@@ -1744,7 +1736,7 @@ layer("ProviderEventIngestorV2", (it) => {
         attachments: [],
       };
       yield* eventSink.write({ events: [threadEvent] });
-      const ingest = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+      const ingest = (event: ProviderRuntimeEvents.ProviderAdapterV2Event) =>
         ingestor.ingestNormalized({
           providerSessionId,
           providerInstanceId: modelSelection.instanceId,

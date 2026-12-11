@@ -1,8 +1,4 @@
-import {
-  isReasoningSelect,
-  resolveProviderInstanceDisplayName,
-  selectableProviderOptionChoices,
-} from "@exodus/client-runtime/execution";
+import { resolveProviderInstanceDisplayName } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
@@ -13,7 +9,6 @@ import type {
 } from "@exodus/contracts/content";
 import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
-import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import {
   DEFAULT_KEYBINDINGS,
   parseKeybindingShortcut,
@@ -22,10 +17,11 @@ import {
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import { countSpaceViews, type SpaceLayout } from "~/space/spaceLayout";
+import { countSpaceViews } from "~/space/spaceLayout";
 import type { SpaceStoreSnapshot } from "~/space/spaceStore";
 import { describeResourceKind, type ViewRegistry } from "~/space/viewRegistry";
-import { extractModelContextWindow } from "../providers/providerAuthModel";
+import { VIEW_CATALOG_SPECS } from "../navigation/settingsNavigation";
+import { mapServerModelToEntry } from "../providers/providerAuthModel";
 import {
   UNKNOWN_METRIC,
   type AppearanceSettingsData,
@@ -33,24 +29,17 @@ import {
   type DevicesSettingsData,
   type GeneralSettingsData,
   type HostConnectionStatus,
-  type IdleCompactionPreference,
   type ModelOption,
   type ModelProviderItem,
   type ModelsSettingsData,
   type PairedDeviceItem,
-  type ProjectBotGrantItem,
   type ProjectsSettingsData,
   type ProviderConnectionStatus,
   type ProviderModelEntry,
   type ReasoningEffortLevel,
   type RuntimeHealthStatus,
   type SettingsKeybindingRow,
-  type SpaceSummaryItem,
-  type SpacesSettingsData,
-  type ViewCapabilityCategory,
-  type ViewCapabilityIconId,
   type ViewCapabilityToggle,
-  type WorktreeDefaultsData,
 } from "../settingsTypes";
 
 export {
@@ -59,10 +48,6 @@ export {
   resolveUsageTotalsAndCompleteness,
   serializeAboutMePersonaDocument,
   type MapProfileInput,
-  type ParsedAboutMeDocument,
-  type ProfileProjectionOutput,
-  type ResolvedUsageCompleteness,
-  type UsageProjectionResult,
 } from "./personaProfileAdapter";
 export { mapDiagnosticsFromResources, type MapDiagnosticsInput } from "./diagnosticsProjection";
 export {
@@ -72,37 +57,273 @@ export {
   runBotIdsFromAttribution,
 } from "./usageProjection";
 
-export interface SpaceViewCapabilityMetadata {
-  readonly kind: ResourceRefKind;
-  readonly disableable: boolean;
-  readonly comingSoon: boolean;
-  readonly domain: string;
-  readonly permissionNote: string;
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+const mapProviderStatus = (p: ServerProvider): ProviderConnectionStatus =>
+  !p.enabled || p.status === "disabled"
+    ? "disconnected"
+    : p.status === "error"
+      ? "error"
+      : p.auth.status === "unauthenticated"
+        ? "needs_auth"
+        : "connected";
+
+export function readCustomModelsFromInstance(
+  serverSettings: Partial<ServerSettings> | null | undefined,
+  instanceId: ProviderInstanceId,
+): ReadonlyArray<{ readonly slug: string; readonly name: string }> {
+  const cfg = serverSettings?.providerInstances?.[instanceId]?.config;
+  const raw = isRecord(cfg) && Array.isArray(cfg.customModels) ? cfg.customModels : [];
+  return raw.flatMap((item) => {
+    if (typeof item === "string" && item.trim()) return [{ slug: item.trim(), name: item.trim() }];
+    if (isRecord(item) && typeof item.slug === "string" && item.slug.trim()) {
+      const slug = item.slug.trim();
+      const n = typeof item.name === "string" ? item.name.trim() : "";
+      return [{ slug, name: n || slug }];
+    }
+    return [];
+  });
 }
 
-export interface MapSpacesOutput {
-  readonly spaces: SpacesSettingsData;
-  readonly viewCapabilities: ReadonlyArray<
-    ViewCapabilityToggle & { readonly disableable: boolean }
-  >;
-  readonly metadataByKind: Readonly<Record<string, SpaceViewCapabilityMetadata>>;
-}
+const normEffort = (v: unknown): ReasoningEffortLevel =>
+  v === "low" || v === "medium" || v === "high" || v === "xhigh" ? v : "medium";
+const normCompaction = (v: unknown): NonNullable<ModelsSettingsData["idleCompaction"]> =>
+  v === "onReturn" || v === "beforeCacheExpires" || v === "off" ? v : "onReturn";
 
-export interface MapModelsInput {
+export const mapGeneralFromSettings = ({
+  clientSettings: c,
+  serverSettings: s,
+  isDesktop,
+}: {
+  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
+  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly isDesktop?: boolean | undefined;
+}): GeneralSettingsData => ({
+  sendShortcut: c?.sendShortcut ?? "enter",
+  followUpBehavior: c?.followUpBehavior ?? "steer",
+  toolCallVisibility: c?.toolCallVisibility ?? "showAll",
+  promptSuggestionsEnabled: Boolean(s?.promptSuggestionsEnabled),
+  notificationMode: c?.notificationMode ?? "off",
+  inAppNotificationsEnabled: Boolean(c?.inAppNotificationsEnabled),
+  confirmQuit: c?.confirmQuit ?? "hold",
+  confirmTerminalClose: c?.confirmTerminalClose ?? true,
+  keepAwakeWhileAgentsWork: s?.keepAwakeWhileAgentsWork ?? true,
+  isDesktop,
+});
+
+export const mapAppearanceFromSettings = ({
+  base,
+  clientSettings: c,
+}: {
+  readonly base: Pick<AppearanceSettingsData, "theme" | "typographyScale" | "reducedMotion">;
+  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
+}): AppearanceSettingsData => ({
+  ...base,
+  chatWidth: c?.chatWidth ?? "comfortable",
+  timestampFormat: c?.timestampFormat ?? "locale",
+  mathRenderingEnabled: Boolean(c?.mathRenderingEnabled),
+  fontSizeCode: c?.fontSizeCode ?? 13,
+  fontSizeTerminal: c?.fontSizeTerminal ?? 12,
+  wordWrap: c?.wordWrap ?? true,
+  diffLayout: c?.diffLayout ?? "stacked",
+  diffColorScheme: c?.diffColorScheme ?? "red-green",
+  diffIgnoreWhitespace: c?.diffIgnoreWhitespace ?? true,
+});
+
+export function mapModelsFromProviders(input: {
   readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
   readonly clientSettings?: Partial<ClientSettings> | null | undefined;
   readonly runtimeVersion?: string | null | undefined;
+}): ModelsSettingsData {
+  const list = input.providers ?? [];
+  const favs = new Set(
+    (input.clientSettings?.favorites ?? []).map((e) => `${e.provider}:${e.model}`),
+  );
+  const prefs = input.clientSettings?.providerModelPreferences ?? {};
+  const providers: ModelProviderItem[] = [];
+  const availableModels: ModelOption[] = [];
+
+  for (const sp of list) {
+    const providerName = resolveProviderInstanceDisplayName(sp);
+    const hidden = new Set(prefs[sp.instanceId]?.hiddenModels ?? []);
+    const models: ProviderModelEntry[] = [];
+    const seen = new Set<string>();
+    const push = (e: ProviderModelEntry) => {
+      models.push(e);
+      if (e.visible) availableModels.push({ id: e.id, label: e.name, providerName });
+    };
+    for (const mEntry of sp.models) {
+      seen.add(mEntry.slug);
+      push(mapServerModelToEntry(mEntry, hidden, favs, sp.instanceId));
+    }
+    for (const c of readCustomModelsFromInstance(input.serverSettings, sp.instanceId)) {
+      if (seen.has(c.slug)) continue;
+      seen.add(c.slug);
+      push({
+        id: c.slug,
+        name: c.name,
+        visible: !hidden.has(c.slug),
+        favorite: favs.has(`${sp.instanceId}:${c.slug}`),
+        isCustom: true,
+      });
+    }
+    providers.push({
+      id: sp.instanceId,
+      name: providerName,
+      status: mapProviderStatus(sp),
+      modelCount: models.length,
+      models,
+      ...(sp.auth.label ? { authKindLabel: sp.auth.label } : {}),
+      ...(sp.auth.type ? { accountLabel: sp.auth.type } : {}),
+    });
+  }
+
+  const pi = list.find((p) => p.driver === PI_DRIVER_KIND);
+  const runtimeStatus: RuntimeHealthStatus =
+    !pi?.installed || !pi.enabled || pi.status === "disabled"
+      ? "offline"
+      : pi.status === "error" || (pi.status === "warning" && pi.auth.status !== "unauthenticated")
+        ? "degraded"
+        : "healthy";
+  const sel = input.serverSettings?.textGenerationModelSelection;
+  return {
+    runtime: {
+      version: input.runtimeVersion?.trim() || pi?.version?.trim() || "Pi",
+      status: runtimeStatus,
+      ...(runtimeStatus !== "healthy" && pi?.message ? { detail: pi.message } : {}),
+    },
+    providers,
+    availableModels,
+    defaultModelId: sel?.model ?? availableModels[0]?.id ?? "",
+    fallbackModelId: input.serverSettings?.fallbackModelSelection?.model ?? null,
+    reasoningEffort: normEffort(sel?.options?.find((o) => o.id === "reasoningEffort")?.value),
+    idleCompaction: normCompaction(input.serverSettings?.idleCompaction),
+    enableProviderUpdateChecks: input.serverSettings?.enableProviderUpdateChecks ?? true,
+  };
 }
 
-export interface MapProjectsInput {
+export function mapSpacesFromStore(
+  snapshot: SpaceStoreSnapshot,
+  registry: ViewRegistry,
+  translate: MessageResolver = m,
+) {
+  const spaces = snapshot.spaces.map((s) => ({
+    id: s.id,
+    name: s.name,
+    isDefault: s.isDefault,
+    viewCount: countSpaceViews(s.saved),
+  }));
+  const metadataByKind: Record<
+    string,
+    {
+      readonly kind: string;
+      readonly disableable: boolean;
+      readonly comingSoon: boolean;
+      readonly domain: string;
+      readonly permissionNote: string;
+    }
+  > = {};
+  const viewCapabilities: Array<ViewCapabilityToggle & { readonly disableable: boolean }> = [];
+
+  for (const manifest of registry.list()) {
+    const enabled = registry.isEnabled(manifest.kind);
+    metadataByKind[manifest.kind] = {
+      kind: manifest.kind,
+      disableable: manifest.disableable,
+      comingSoon: false,
+      domain: manifest.domain,
+      permissionNote: translate(
+        manifest.disableable
+          ? msg(
+              "Disabling stops loading this view bundle and pauses its subscriptions without revoking Bot permissions.",
+            )
+          : msg(
+              "Core workspace view stays enabled. View availability never alters Bot permissions.",
+            ),
+      ),
+    };
+    if (!manifest.disableable) continue;
+    const spec = VIEW_CATALOG_SPECS[manifest.kind];
+    viewCapabilities.push({
+      id: manifest.kind,
+      name: spec ? translate(spec[0]) : describeResourceKind(manifest.kind).label,
+      description: spec
+        ? translate(spec[1])
+        : translate(msg("Optional panel that loads on demand in your spaces.")),
+      enabled,
+      category: spec?.[2] ?? "runtime",
+      icon: spec?.[3] ?? "files",
+      builtIn: true,
+      disableable: true,
+    });
+  }
+  return { spaces: { spaces, viewCapabilities }, viewCapabilities, metadataByKind };
+}
+
+export function mapProjectsFromState(input: {
   readonly projects?: ReadonlyArray<EnvironmentProject> | null | undefined;
   readonly domainProjection?: DomainProjectionState | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
   readonly translate?: MessageResolver | undefined;
+}): ProjectsSettingsData {
+  const translate = input.translate ?? m;
+  const grants = Object.values(input.domainProjection?.grants ?? {});
+  const bots = Object.values(input.domainProjection?.bots ?? {})
+    .filter((b) => b.lifecycle === "active")
+    .sort((l, r) => (l.isMain !== r.isMain ? (l.isMain ? -1 : 1) : l.name.localeCompare(r.name)));
+
+  const folders: AuthorizedProjectItem[] = (input.projects ?? [])
+    .filter((p) => p.isScratch !== true)
+    .map((p) => {
+      const granted = new Set(
+        grants.filter((g) => g.projectId === p.id && g.status === "active").map((g) => g.botId),
+      );
+      const n = granted.size;
+      const scopeLabel =
+        n === 1
+          ? translate(msg("1 Bot granted"))
+          : n > 1
+            ? translate(msg("{count} Bots granted", { count: String(n) }))
+            : translate(msg("No Bots granted"));
+      const botGrants = bots.map((b) => ({
+        botId: b.botId,
+        botName: b.name,
+        granted: granted.has(b.botId),
+      }));
+      return {
+        id: p.id,
+        name: p.title,
+        path: p.workspaceRoot,
+        scopeLabel,
+        activeGrantCount: n,
+        ...(botGrants.length > 0 ? { botGrants } : {}),
+      };
+    });
+
+  const server = input.serverSettings;
+  const cleanup = server?.worktreeCleanup;
+  return {
+    folders,
+    ...(server
+      ? {
+          worktreeDefaults: {
+            worktreesDirectory: server.worktreesDirectory ?? "",
+            worktreeCleanupEnabled: cleanup?.mode === "custom",
+            worktreeCleanupAfterDays:
+              (cleanup?.mode === "custom" ? cleanup.rules.worktreeAfterDays : null) ?? 14,
+            defaultAutoPull: Boolean(server.defaultAutoPull),
+            defaultThreadEnvMode:
+              server.defaultThreadEnvMode === "local" || server.defaultThreadEnvMode === "worktree"
+                ? server.defaultThreadEnvMode
+                : "inherit",
+          },
+        }
+      : {}),
+  };
 }
 
-export interface MapDevicesInput {
+export function mapDevicesFromHost(input: {
   readonly hostName?: string | null | undefined;
   readonly hostAddress?: string | null | undefined;
   readonly hostStatus?: HostConnectionStatus | undefined;
@@ -112,482 +333,10 @@ export interface MapDevicesInput {
   readonly clientSettings?: Partial<ClientSettings> | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
   readonly translate?: MessageResolver | undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function mapProviderStatus(provider: ServerProvider): ProviderConnectionStatus {
-  if (!provider.enabled || provider.status === "disabled") return "disconnected";
-  if (provider.status === "error") return "error";
-  if (provider.auth.status === "unauthenticated") return "needs_auth";
-  if (provider.status === "ready") return "connected";
-  return "disconnected";
-}
-
-export function readCustomModelsFromInstance(
-  serverSettings: Partial<ServerSettings> | null | undefined,
-  instanceId: ProviderInstanceId,
-): ReadonlyArray<{ slug: string; name: string }> {
-  const instance = serverSettings?.providerInstances?.[instanceId];
-  if (!instance || !isRecord(instance.config)) return [];
-  const raw = instance.config.customModels;
-  if (!Array.isArray(raw)) return [];
-  const entries: Array<{ slug: string; name: string }> = [];
-  for (const item of raw) {
-    if (typeof item === "string" && item.trim().length > 0) {
-      const slug = item.trim();
-      entries.push({ slug, name: slug });
-    } else if (isRecord(item) && typeof item.slug === "string" && item.slug.trim().length > 0) {
-      const slug = item.slug.trim();
-      const name = typeof item.name === "string" && item.name.trim().length > 0 ? item.name : slug;
-      entries.push({ slug, name });
-    }
-  }
-  return entries;
-}
-
-function normalizeReasoningEffort(value: unknown): ReasoningEffortLevel {
-  if (value === "low" || value === "medium" || value === "high" || value === "xhigh") {
-    return value;
-  }
-  return "medium";
-}
-
-function normalizeIdleCompaction(value: unknown): IdleCompactionPreference {
-  if (value === "onReturn" || value === "beforeCacheExpires" || value === "off") {
-    return value;
-  }
-  return "onReturn";
-}
-
-export function mapGeneralFromSettings(input: {
-  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
-  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
-  readonly isDesktop?: boolean | undefined;
-}): GeneralSettingsData {
-  const client = input.clientSettings;
-  const server = input.serverSettings;
-  return {
-    sendShortcut: client?.sendShortcut ?? "enter",
-    followUpBehavior: client?.followUpBehavior ?? "steer",
-    toolCallVisibility: client?.toolCallVisibility ?? "showAll",
-    promptSuggestionsEnabled: Boolean(server?.promptSuggestionsEnabled),
-    notificationMode: client?.notificationMode ?? "off",
-    inAppNotificationsEnabled: Boolean(client?.inAppNotificationsEnabled),
-    confirmQuit: client?.confirmQuit ?? "hold",
-    confirmTerminalClose: client?.confirmTerminalClose ?? true,
-    keepAwakeWhileAgentsWork: server?.keepAwakeWhileAgentsWork ?? true,
-    isDesktop: input.isDesktop,
-  };
-}
-
-export function mapAppearanceFromSettings(input: {
-  readonly base: Pick<AppearanceSettingsData, "theme" | "typographyScale" | "reducedMotion">;
-  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
-}): AppearanceSettingsData {
-  const client = input.clientSettings;
-  return {
-    ...input.base,
-    chatWidth: client?.chatWidth ?? "comfortable",
-    timestampFormat: client?.timestampFormat ?? "locale",
-    mathRenderingEnabled: Boolean(client?.mathRenderingEnabled),
-    fontSizeCode: client?.fontSizeCode ?? 13,
-    fontSizeTerminal: client?.fontSizeTerminal ?? 12,
-    wordWrap: client?.wordWrap ?? true,
-    diffLayout: client?.diffLayout ?? "stacked",
-    diffColorScheme: client?.diffColorScheme ?? "red-green",
-    diffIgnoreWhitespace: client?.diffIgnoreWhitespace ?? true,
-  };
-}
-
-export function mapModelsFromProviders(input: MapModelsInput): ModelsSettingsData {
-  const serverProviders = input.providers ?? [];
-  const clientFavorites = input.clientSettings?.favorites ?? [];
-  const favoriteSet = new Set(clientFavorites.map((entry) => `${entry.provider}:${entry.model}`));
-  const providerModelPrefs = input.clientSettings?.providerModelPreferences ?? {};
-
-  const providers: ModelProviderItem[] = [];
-  const availableModels: ModelOption[] = [];
-
-  for (const serverProvider of serverProviders) {
-    const providerName = resolveProviderInstanceDisplayName(serverProvider);
-    const hiddenSet = new Set(providerModelPrefs[serverProvider.instanceId]?.hiddenModels ?? []);
-    const customEntries = readCustomModelsFromInstance(
-      input.serverSettings,
-      serverProvider.instanceId,
-    );
-    const seenSlugs = new Set<string>();
-    const modelEntries: ProviderModelEntry[] = [];
-
-    for (const model of serverProvider.models) {
-      seenSlugs.add(model.slug);
-      const isVisible = !hiddenSet.has(model.slug);
-      const isFavorite = favoriteSet.has(`${serverProvider.instanceId}:${model.slug}`);
-      const descriptors = model.capabilities?.optionDescriptors ?? [];
-      const reasoningDescriptor = descriptors.find(isReasoningSelect);
-      const effortCount = reasoningDescriptor
-        ? selectableProviderOptionChoices(reasoningDescriptor).length
-        : 0;
-      const supportsFastMode = descriptors.some(
-        (descriptor) =>
-          descriptor.id === "fastMode" ||
-          (descriptor.id === "serviceTier" &&
-            descriptor.type === "select" &&
-            descriptor.options.some((option) => option.id === "fast" || option.label === "Fast")),
-      );
-      const contextWindow = extractModelContextWindow(model);
-      modelEntries.push({
-        id: model.slug,
-        name: model.name,
-        visible: isVisible,
-        favorite: isFavorite,
-        isCustom: model.isCustom === true,
-        ...(contextWindow ? { contextWindow } : {}),
-        ...(effortCount > 0 ? { effortCount } : {}),
-        ...(supportsFastMode ? { supportsFastMode: true } : {}),
-      });
-      if (isVisible) {
-        availableModels.push({
-          id: model.slug,
-          label: model.name,
-          providerName,
-        });
-      }
-    }
-
-    for (const custom of customEntries) {
-      if (seenSlugs.has(custom.slug)) continue;
-      seenSlugs.add(custom.slug);
-      const isVisible = !hiddenSet.has(custom.slug);
-      const isFavorite = favoriteSet.has(`${serverProvider.instanceId}:${custom.slug}`);
-      modelEntries.push({
-        id: custom.slug,
-        name: custom.name,
-        visible: isVisible,
-        favorite: isFavorite,
-        isCustom: true,
-      });
-      if (isVisible) {
-        availableModels.push({
-          id: custom.slug,
-          label: custom.name,
-          providerName,
-        });
-      }
-    }
-
-    providers.push({
-      id: serverProvider.instanceId,
-      name: providerName,
-      status: mapProviderStatus(serverProvider),
-      modelCount: modelEntries.length,
-      models: modelEntries,
-      ...(serverProvider.auth.label ? { authKindLabel: serverProvider.auth.label } : {}),
-      ...(serverProvider.auth.type ? { accountLabel: serverProvider.auth.type } : {}),
-    });
-  }
-
-  const piProvider = serverProviders.find((provider) => provider.driver === PI_DRIVER_KIND);
-  const runtimeStatus: RuntimeHealthStatus =
-    !piProvider?.installed || !piProvider.enabled || piProvider.status === "disabled"
-      ? "offline"
-      : piProvider.status === "error" ||
-          (piProvider.status === "warning" && piProvider.auth.status !== "unauthenticated")
-        ? "degraded"
-        : "healthy";
-
-  const selection = input.serverSettings?.textGenerationModelSelection;
-  const reasoningOption = selection?.options?.find((opt) => opt.id === "reasoningEffort");
-  const defaultModelId = selection?.model ?? availableModels[0]?.id ?? "";
-  const fallbackModelId = input.serverSettings?.fallbackModelSelection?.model ?? null;
-
-  return {
-    runtime: {
-      version: input.runtimeVersion?.trim() || piProvider?.version?.trim() || "Pi",
-      status: runtimeStatus,
-      ...(runtimeStatus !== "healthy" && piProvider?.message ? { detail: piProvider.message } : {}),
-    },
-    providers,
-    availableModels,
-    defaultModelId,
-    fallbackModelId,
-    reasoningEffort: normalizeReasoningEffort(reasoningOption?.value),
-    idleCompaction: normalizeIdleCompaction(input.serverSettings?.idleCompaction),
-    enableProviderUpdateChecks: input.serverSettings?.enableProviderUpdateChecks ?? true,
-  };
-}
-
-function countLayoutViews(layout: SpaceLayout): number {
-  return countSpaceViews(layout);
-}
-
-interface CatalogPluginDescriptor {
-  readonly name: string;
-  readonly description: string;
-  readonly category: ViewCapabilityCategory;
-  readonly icon: ViewCapabilityIconId;
-  readonly comingSoon?: boolean | undefined;
-}
-
-const PLANNED_VIEW_KINDS: ReadonlySet<string> = new Set();
-
-function describeCatalogPlugin(
-  kind: ResourceRefKind,
-  fallbackLabel: string,
-  translate: MessageResolver,
-): CatalogPluginDescriptor {
-  switch (kind) {
-    case "file":
-      return {
-        name: translate(msg("Files Explorer & Editor")),
-        description: translate(
-          msg("Browse repository files, inspect code, and edit workspace documents."),
-        ),
-        category: "code-files",
-        icon: "files",
-      };
-    case "diff":
-      return {
-        name: translate(msg("Diff Inspector")),
-        description: translate(
-          msg("Review uncommitted changes, branch diffs, and line-by-line patches."),
-        ),
-        category: "code-files",
-        icon: "diff",
-      };
-    case "git":
-      return {
-        name: translate(msg("Git Workbench")),
-        description: translate(
-          msg(
-            "Stage hunks and files, commit, amend, switch branches, cherry-pick, and manage worktrees.",
-          ),
-        ),
-        category: "source-control",
-        icon: "git",
-      };
-    case "pr":
-      return {
-        name: translate(msg("Pull Requests")),
-        description: translate(msg("Inspect project PRs, CI checks, review threads, and diffs.")),
-        category: "source-control",
-        icon: "pr",
-      };
-    case "issue":
-      return {
-        name: translate(msg("Issues")),
-        description: translate(
-          msg("Browse project issue trackers, view threads, comment, and update status."),
-        ),
-        category: "source-control",
-        icon: "issue",
-      };
-    case "terminal":
-      return {
-        name: translate(msg("Integrated Terminal")),
-        description: translate(msg("Interactive host shell scoped to the active project.")),
-        category: "runtime",
-        icon: "terminal",
-      };
-    case "preview":
-      return {
-        name: translate(msg("Browser Preview")),
-        description: translate(
-          msg("Live interactive dev-server and web preview inside the workspace."),
-        ),
-        category: "runtime",
-        icon: "browser",
-      };
-    case "workflow":
-      return {
-        name: translate(msg("Workflows")),
-        description: translate(
-          msg(
-            "Turn this on to create a workflow file when the host folder is empty, start an authorized run, and answer a waiting question with an optional reason. The plugin stays unloaded until you enable it.",
-          ),
-        ),
-        category: "workflow",
-        icon: "workflow",
-      };
-    case "artifact":
-      return {
-        name: translate(msg("Artifacts")),
-        description: translate(msg("Open a produced artifact from its source identity.")),
-        category: "code-files",
-        icon: "files",
-      };
-    case "observation":
-      return {
-        name: translate(msg("Observations")),
-        description: translate(
-          msg(
-            "See a subscription’s status and recent event titles. Connector history comes later.",
-          ),
-        ),
-        category: "runtime",
-        icon: "search",
-      };
-    case "device":
-      return {
-        name: translate(msg("Mobile Devices")),
-        description: translate(
-          msg("Discover devices on configured hosts and open interactive sessions."),
-        ),
-        category: "runtime",
-        icon: "device",
-      };
-    default:
-      return {
-        name: fallbackLabel,
-        description: translate(msg("Optional panel that loads on demand in your spaces.")),
-        category: "runtime",
-        icon: "files",
-      };
-  }
-}
-
-export function mapSpacesFromStore(
-  snapshot: SpaceStoreSnapshot,
-  registry: ViewRegistry,
-  translate: MessageResolver = m,
-): MapSpacesOutput {
-  const spaces: SpaceSummaryItem[] = snapshot.spaces.map((space) => ({
-    id: space.id,
-    name: space.name,
-    isDefault: space.isDefault,
-    viewCount: countLayoutViews(space.saved),
-  }));
-
-  const manifests = registry.list();
-  const metadataByKind: Record<string, SpaceViewCapabilityMetadata> = {};
-  const viewCapabilities: Array<ViewCapabilityToggle & { readonly disableable: boolean }> = [];
-
-  for (const manifest of manifests) {
-    const enabled = registry.isEnabled(manifest.kind);
-    const kindInfo = describeResourceKind(manifest.kind);
-    const comingSoon = PLANNED_VIEW_KINDS.has(manifest.kind);
-    const permissionNote = manifest.disableable
-      ? translate(
-          msg(
-            "Disabling stops loading this view bundle and pauses its subscriptions without revoking Bot permissions.",
-          ),
-        )
-      : translate(
-          msg("Core workspace view stays enabled. View availability never alters Bot permissions."),
-        );
-
-    metadataByKind[manifest.kind] = {
-      kind: manifest.kind,
-      disableable: manifest.disableable,
-      comingSoon,
-      domain: manifest.domain,
-      permissionNote,
-    };
-
-    // Core non-disableable views are part of the shell and never listed as optional plugins.
-    if (!manifest.disableable) {
-      continue;
-    }
-
-    const descriptor = describeCatalogPlugin(manifest.kind, kindInfo.label, translate);
-    viewCapabilities.push({
-      id: manifest.kind,
-      name: descriptor.name,
-      description: descriptor.description,
-      enabled: comingSoon ? false : enabled,
-      category: descriptor.category,
-      icon: descriptor.icon,
-      builtIn: true,
-      disableable: true,
-      ...(comingSoon ? { comingSoon: true } : {}),
-    });
-  }
-
-  return {
-    spaces: {
-      spaces,
-      viewCapabilities,
-    },
-    viewCapabilities,
-    metadataByKind,
-  };
-}
-
-export function mapProjectsFromState(input: MapProjectsInput): ProjectsSettingsData {
+}): DevicesSettingsData {
   const translate = input.translate ?? m;
-  const projects = input.projects ?? [];
-  const grants = Object.values(input.domainProjection?.grants ?? {});
-  const activeBots = Object.values(input.domainProjection?.bots ?? {})
-    .filter((bot) => bot.lifecycle === "active")
-    .sort((left, right) => {
-      if (left.isMain !== right.isMain) return left.isMain ? -1 : 1;
-      return left.name.localeCompare(right.name);
-    });
-
-  const folders: AuthorizedProjectItem[] = projects
-    .filter((project) => project.isScratch !== true)
-    .map((project) => {
-      const activeGrants = grants.filter(
-        (grant) => grant.projectId === project.id && grant.status === "active",
-      );
-      const grantedBotIds = new Set(activeGrants.map((grant) => grant.botId));
-      const scopeLabel =
-        activeGrants.length === 1
-          ? translate(msg("1 Bot granted"))
-          : activeGrants.length > 1
-            ? translate(msg("{count} Bots granted", { count: String(activeGrants.length) }))
-            : translate(msg("No Bots granted"));
-      const botGrants: ReadonlyArray<ProjectBotGrantItem> = activeBots.map((bot) => ({
-        botId: bot.botId,
-        botName: bot.name,
-        granted: grantedBotIds.has(bot.botId),
-      }));
-      return {
-        id: project.id,
-        name: project.title,
-        path: project.workspaceRoot,
-        scopeLabel,
-        activeGrantCount: activeGrants.length,
-        ...(botGrants.length > 0 ? { botGrants } : {}),
-      };
-    });
-
-  const server = input.serverSettings;
-  const cleanup = server?.worktreeCleanup;
-  const worktreeDefaults: WorktreeDefaultsData | undefined = server
-    ? {
-        worktreesDirectory: server.worktreesDirectory ?? "",
-        worktreeCleanupEnabled: cleanup?.mode === "custom",
-        worktreeCleanupAfterDays:
-          (cleanup?.mode === "custom" ? cleanup.rules.worktreeAfterDays : null) ?? 14,
-        defaultAutoPull: Boolean(server.defaultAutoPull),
-        defaultThreadEnvMode:
-          server.defaultThreadEnvMode === "local" || server.defaultThreadEnvMode === "worktree"
-            ? server.defaultThreadEnvMode
-            : "inherit",
-      }
-    : undefined;
-
-  return {
-    folders,
-    ...(worktreeDefaults ? { worktreeDefaults } : {}),
-  };
-}
-
-export function mapDevicesFromHost(input: MapDevicesInput): DevicesSettingsData {
-  const translate = input.translate ?? m;
-  const client = input.clientSettings;
-  const server = input.serverSettings;
-  const speechLanguage = client?.speechLanguage;
-  const voiceMicrophone =
-    client?.voiceMicrophones?.find((entry) => entry.kind === "device")?.deviceId ??
-    client?.voiceMicrophone ??
-    "";
-  const speechCustomWords = (client?.speechCustomWords ?? []).map((entry) => entry.term);
-  const bgProfile = server?.backgroundActivityProfile;
-
+  const { clientSettings: c, serverSettings: s } = input;
+  const bg = s?.backgroundActivityProfile;
   return {
     hostName: input.hostName?.trim() || translate(msg("Local host")),
     hostAddress: input.hostAddress?.trim() || UNKNOWN_METRIC,
@@ -595,28 +344,45 @@ export function mapDevicesFromHost(input: MapDevicesInput): DevicesSettingsData 
     ...(input.serverVersion !== undefined ? { serverVersion: input.serverVersion } : {}),
     ...(input.canPairClient !== undefined ? { canPairClient: input.canPairClient } : {}),
     pairedDevices: input.pairedDevices ?? [],
-    ...(server !== undefined
+    ...(s !== undefined && s !== null
       ? {
-          requireConnectDeviceApproval: Boolean(server?.requireConnectDeviceApproval),
+          requireConnectDeviceApproval: Boolean(s.requireConnectDeviceApproval),
           backgroundActivityProfile:
-            bgProfile === "performance" || bgProfile === "battery-saver" ? bgProfile : "balanced",
-          speechModelId: server?.speechModelId,
-          speechAcceleration: server?.speechAcceleration,
+            bg === "performance" || bg === "battery-saver" ? bg : "balanced",
+          speechModelId: s.speechModelId,
+          speechAcceleration: s.speechAcceleration,
         }
       : {}),
     // Dictation state strictly follows the speech setting; never OR with unrelated enableDeviceSupport.
-    speechEnabled: Boolean(client?.speechStreaming),
-    ...(speechLanguage ? { speechLanguage } : {}),
-    ...(client !== undefined
+    speechEnabled: Boolean(c?.speechStreaming),
+    ...(c?.speechLanguage ? { speechLanguage: c.speechLanguage } : {}),
+    ...(c !== undefined && c !== null
       ? {
-          voiceMicrophone,
-          voiceShortcutMode: client?.voiceShortcutMode ?? "auto",
-          speechRemoveFillerWords: client?.speechRemoveFillerWords ?? true,
-          speechCustomWords,
+          voiceMicrophone:
+            c.voiceMicrophones?.find((e) => e.kind === "device")?.deviceId ??
+            c.voiceMicrophone ??
+            "",
+          voiceShortcutMode: c.voiceShortcutMode ?? "auto",
+          speechRemoveFillerWords: c.speechRemoveFillerWords ?? true,
+          speechCustomWords: (c.speechCustomWords ?? []).map((e) => e.term),
         }
       : {}),
   };
 }
+
+export const findModelProviderInstance = ({
+  modelId,
+  providers,
+  serverSettings,
+}: {
+  readonly modelId: string;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly serverSettings?: ServerSettings | undefined;
+}): ServerProvider | undefined =>
+  providers.find((p) => p.models.some((mEntry) => mEntry.slug === modelId)) ??
+  providers.find((p) =>
+    readCustomModelsFromInstance(serverSettings, p.instanceId).some((e) => e.slug === modelId),
+  );
 
 export function buildModelVisibilityPatch(input: {
   readonly modelId: string;
@@ -625,19 +391,19 @@ export function buildModelVisibilityPatch(input: {
   readonly serverSettings: ServerSettings;
   readonly clientSettings: ClientSettings;
 }): Pick<ClientSettings, "providerModelPreferences"> | null {
-  const providerId = findModelProviderInstance(input)?.instanceId;
-  if (!providerId) return null;
-  const currentPrefs = input.clientSettings.providerModelPreferences[providerId] ?? {
+  const id = findModelProviderInstance(input)?.instanceId;
+  if (!id) return null;
+  const cur = input.clientSettings.providerModelPreferences[id] ?? {
     hiddenModels: [],
     modelOrder: [],
   };
-  const nextHidden = input.visible
-    ? currentPrefs.hiddenModels.filter((slug) => slug !== input.modelId)
-    : Array.from(new Set([...currentPrefs.hiddenModels, input.modelId]));
+  const hiddenModels = input.visible
+    ? cur.hiddenModels.filter((s) => s !== input.modelId)
+    : Array.from(new Set([...cur.hiddenModels, input.modelId]));
   return {
     providerModelPreferences: {
       ...input.clientSettings.providerModelPreferences,
-      [providerId]: { hiddenModels: nextHidden, modelOrder: [...currentPrefs.modelOrder] },
+      [id]: { hiddenModels, modelOrder: [...cur.modelOrder] },
     },
   };
 }
@@ -648,78 +414,55 @@ export function buildModelFavoritePatch(input: {
   readonly serverSettings?: ServerSettings | undefined;
   readonly clientSettings: ClientSettings;
 }): Pick<ClientSettings, "favorites"> | null {
-  const providerId = findModelProviderInstance(input)?.instanceId;
-  if (!providerId) return null;
-  const isFavorite = input.clientSettings.favorites.some(
-    (entry) => entry.provider === providerId && entry.model === input.modelId,
+  const id = findModelProviderInstance(input)?.instanceId;
+  if (!id) return null;
+  const hit = input.clientSettings.favorites.some(
+    (e) => e.provider === id && e.model === input.modelId,
   );
   const filtered = input.clientSettings.favorites.filter(
-    (entry) => !(entry.provider === providerId && entry.model === input.modelId),
+    (e) => !(e.provider === id && e.model === input.modelId),
   );
-  return {
-    favorites: isFavorite
-      ? filtered
-      : [...filtered, { provider: providerId, model: input.modelId }],
-  };
+  return { favorites: hit ? filtered : [...filtered, { provider: id, model: input.modelId }] };
 }
 
-export function findModelProviderInstance(input: {
-  readonly modelId: string;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly serverSettings?: ServerSettings | undefined;
-}): ServerProvider | undefined {
-  const { modelId, providers, serverSettings } = input;
-  return (
-    providers.find((provider) => provider.models.some((model) => model.slug === modelId)) ??
-    providers.find((provider) =>
-      readCustomModelsFromInstance(serverSettings, provider.instanceId).some(
-        (model) => model.slug === modelId,
-      ),
-    )
-  );
+export const resolveHostConnectionStatus = (phase: string | undefined): HostConnectionStatus =>
+  phase === "connected"
+    ? "online"
+    : phase === "connecting" || phase === "reconnecting"
+      ? "starting"
+      : "offline";
+
+function encodeShortcut(s: KeybindingShortcut): string | null {
+  if (!s.key || (s.key !== "+" && s.key.includes("+"))) return null;
+  const mods = [
+    s.modKey && "mod",
+    s.metaKey && "meta",
+    s.ctrlKey && "ctrl",
+    s.altKey && "alt",
+    s.shiftKey && "shift",
+  ].filter(Boolean) as string[];
+  return [...mods, s.key === " " ? "space" : s.key].join("+");
 }
 
-export function resolveHostConnectionStatus(phase: string | undefined): HostConnectionStatus {
-  if (phase === "connected") return "online";
-  if (phase === "connecting" || phase === "reconnecting") return "starting";
-  return "offline";
+function encodeWhen(n: KeybindingWhenNode): string {
+  return n.type === "identifier"
+    ? n.name
+    : n.type === "not"
+      ? `!(${encodeWhen(n.node)})`
+      : n.type === "and"
+        ? `(${encodeWhen(n.left)} && ${encodeWhen(n.right)})`
+        : `(${encodeWhen(n.left)} || ${encodeWhen(n.right)})`;
 }
 
-function encodeShortcut(shortcut: KeybindingShortcut): string | null {
-  const modifiers: string[] = [];
-  if (shortcut.modKey) modifiers.push("mod");
-  if (shortcut.metaKey) modifiers.push("meta");
-  if (shortcut.ctrlKey) modifiers.push("ctrl");
-  if (shortcut.altKey) modifiers.push("alt");
-  if (shortcut.shiftKey) modifiers.push("shift");
-  if (!shortcut.key) return null;
-  if (shortcut.key !== "+" && shortcut.key.includes("+")) return null;
-  const key = shortcut.key === " " ? "space" : shortcut.key;
-  return [...modifiers, key].join("+");
-}
+export const canonicalShortcut = (value: string) => {
+  const p = parseKeybindingShortcut(value);
+  return p ? encodeShortcut(p) : null;
+};
 
-function encodeWhen(node: KeybindingWhenNode): string {
-  switch (node.type) {
-    case "identifier":
-      return node.name;
-    case "not":
-      return `!(${encodeWhen(node.node)})`;
-    case "and":
-      return `(${encodeWhen(node.left)} && ${encodeWhen(node.right)})`;
-    case "or":
-      return `(${encodeWhen(node.left)} || ${encodeWhen(node.right)})`;
-  }
-}
-
-export function canonicalShortcut(value: string): string | null {
-  const parsed = parseKeybindingShortcut(value);
-  return parsed ? encodeShortcut(parsed) : null;
-}
-
-export function canonicalWhen(value: string): string | null {
-  const parsed = parseKeybindingWhenExpression(value);
-  return parsed ? encodeWhen(parsed) : null;
-}
+export const canonicalWhen = (value: string) => {
+  const p = parseKeybindingWhenExpression(value);
+  return p ? encodeWhen(p) : null;
+};
 
 const defaultKeybindingIdentities = new Set(
   DEFAULT_KEYBINDINGS.map((rule) =>
@@ -743,8 +486,6 @@ export function keybindingRowsFromConfig(
       source: "default",
     }));
   }
-  // The host sends its effective configuration, including inherited defaults and any retained
-  // sibling contexts. Preserve that exact resolved set instead of merging defaults again.
   return resolved.flatMap((rule): SettingsKeybindingRow[] => {
     const key = encodeShortcut(rule.shortcut);
     if (key === null) return [];

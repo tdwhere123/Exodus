@@ -18,9 +18,13 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
 
@@ -178,6 +182,8 @@ export class HostResources extends Context.Service<
       readonly latest: Effect.Effect<ResourceSample>;
       readonly history: Effect.Effect<ReadonlyArray<ResourceSample>>;
       readonly setHeavyActivity: (active: boolean) => Effect.Effect<void>;
+      readonly retainSubscriber?: Effect.Effect<void, never, Scope.Scope>;
+      readonly changes?: Stream.Stream<ResourceSample>;
     };
   }
 >()("@exodus/server/host/perception/telemetry/HostResources") {}
@@ -531,24 +537,60 @@ const make = Effect.fn("makeHostResources")(function* () {
   const history: ResourceSample[] = [];
   const first = yield* Deferred.make<ResourceSample>();
   const sampling = yield* Semaphore.make(1);
+  const wakes = yield* Queue.sliding<void>(1);
+  const wakeSampler = Queue.offer(wakes, undefined).pipe(Effect.asVoid);
+  const changes = yield* PubSub.sliding<ResourceSample>(1);
+  let subscriberCount = 0;
+  const isSamplingActive = () => heavyActivity || subscriberCount > 0;
   const refresh = sampling.withPermit(
     Effect.gen(function* () {
       const value = yield* sample();
       history.push(value);
       if (history.length > 120) history.shift();
       yield* Deferred.succeed(first, value);
+      yield* PubSub.publish(changes, value);
       return value;
     }),
   );
   yield* Effect.gen(function* () {
+    // Take one startup sample so initial reads never block, then park until heavy activity
+    // or a live telemetry subscriber demands periodic sampling.
+    yield* refresh;
     while (true) {
-      yield* refresh;
-      for (let tick = 0; tick < 5; tick++) {
-        yield* Effect.sleep(heavyActivity ? "800 millis" : "960 millis");
-        if (heavyActivity) break;
+      if (!isSamplingActive()) {
+        yield* Queue.take(wakes);
+        if (!isSamplingActive()) continue;
+        yield* refresh;
+        continue;
+      }
+      yield* Queue.clear(wakes);
+      if (!isSamplingActive()) continue;
+      const tickLimit = heavyActivity ? 1 : 5;
+      for (let tick = 0; tick < tickLimit; tick++) {
+        const woke = Option.isSome(
+          yield* Queue.take(wakes).pipe(
+            Effect.timeoutOption(heavyActivity ? "800 millis" : "960 millis"),
+          ),
+        );
+        if (!isSamplingActive() || heavyActivity || woke) break;
+      }
+      if (isSamplingActive()) {
+        yield* refresh;
       }
     }
   }).pipe(Effect.forkScoped);
+  const retainSubscriber: Effect.Effect<void, never, Scope.Scope> = Effect.acquireRelease(
+    Effect.sync(() => {
+      const shouldWake = subscriberCount === 0 && !heavyActivity;
+      subscriberCount += 1;
+      return shouldWake;
+    }).pipe(Effect.flatMap((shouldWake) => (shouldWake ? wakeSampler : Effect.void))),
+    () =>
+      Effect.sync(() => {
+        subscriberCount = Math.max(0, subscriberCount - 1);
+        return subscriberCount === 0 && !heavyActivity;
+      }).pipe(Effect.flatMap((shouldPark) => (shouldPark ? wakeSampler : Effect.void))),
+  ).pipe(Effect.asVoid);
   const latest = Effect.gen(function* () {
     const value = history.at(-1) ?? (yield* Deferred.await(first));
     const age = (yield* Clock.currentTimeMillis) - value.sampledAt;
@@ -567,8 +609,12 @@ const make = Effect.fn("makeHostResources")(function* () {
       history: Effect.sync(() => history.slice()),
       setHeavyActivity: (active) =>
         Effect.sync(() => {
+          const changed = heavyActivity !== active;
           heavyActivity = active;
-        }),
+          return changed;
+        }).pipe(Effect.flatMap((changed) => (changed ? wakeSampler : Effect.void))),
+      retainSubscriber,
+      changes: Stream.fromPubSub(changes),
     },
   });
 });

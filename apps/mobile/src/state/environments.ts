@@ -4,7 +4,7 @@ import {
   hasRelayRoute,
   type EnvironmentPresentation as BaseEnvironmentPresentation,
 } from "@exodus/client-runtime/host/connection";
-import type { ComposerEnvironmentCandidate } from "@exodus/client-runtime/legacy-ade/thread-ui";
+import type { ComposerEnvironmentCandidate } from "../legacy-ade/threadUi";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 

@@ -11,7 +11,7 @@ interface MarkdownPosition {
 interface MarkdownAstNode {
   readonly type: string;
   readonly value?: unknown;
-  readonly position?: MarkdownPosition;
+  position?: MarkdownPosition | undefined;
   children?: MarkdownAstNode[];
 }
 
@@ -116,6 +116,11 @@ function blocksFromIndentedCode(node: MarkdownAstNode, parser: MarkdownParser): 
   };
 }
 
+function stripRecoveredPositions(node: MarkdownAstNode): void {
+  delete node.position;
+  node.children?.forEach(stripRecoveredPositions);
+}
+
 // CommonMark treats four or more spaces after a list marker as code.
 function attachListItemIndentationNormalizer(this: MarkdownParser) {
   return (tree: MarkdownAstNode, file: MarkdownFile) => {
@@ -138,6 +143,16 @@ function attachListItemIndentationNormalizer(this: MarkdownParser) {
           for (const block of recovered.blocks) {
             visit(block, recovered.source);
           }
+          // Recovered children hold offsets into the synthetic prefix source, not `markdown`.
+          const [first, ...rest] = recovered.blocks;
+          if (first) {
+            const firstPosition = first.position;
+            stripRecoveredPositions(first);
+            if (firstPosition === child.position && child.position) {
+              first.position = child.position;
+            }
+          }
+          for (const block of rest) stripRecoveredPositions(block);
           return recovered.blocks;
         }
         visit(child, source);

@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -369,6 +370,9 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       Effect.orElseSucceed(() => DEFAULT_RESOURCE_ADMISSION_SETTINGS),
     );
   });
+  const waiterWakes = yield* Queue.sliding<void>(1);
+  let waitersActive = false;
+
   const publish = Effect.fn("PhysicalResourceAdmission.publish")(function* () {
     let position = 0;
     const items = [...operations.values()].map((op) => ({
@@ -389,6 +393,10 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
       notices: notices.slice(),
     });
     yield* host?.setHeavyActivity(items.length > 0) ?? Effect.void;
+    if (items.length > 0 || waitersActive) {
+      waitersActive = items.length > 0;
+      yield* Queue.offer(waiterWakes, undefined);
+    }
   });
   const transition = (op: Operation, phase: Phase, reason: string) => {
     op.phase = phase;
@@ -727,8 +735,14 @@ const make = Effect.fn("PhysicalResourceAdmission.make")(function* (
   if (host !== undefined && sampleEpoch !== undefined) {
     yield* Effect.gen(function* () {
       while (true) {
-        yield* Effect.sleep("1 second");
-        if (!operations.size) continue;
+        if (operations.size === 0) {
+          yield* Queue.take(waiterWakes);
+          continue;
+        }
+        yield* Queue.clear(waiterWakes);
+        if (operations.size === 0) continue;
+        yield* Queue.take(waiterWakes).pipe(Effect.timeoutOption("1 second"), Effect.asVoid);
+        if (operations.size === 0) continue;
         const sample = yield* host.latest;
         yield* guard.withPermits(1)(updateWaiters(sample, sampleEpoch));
       }

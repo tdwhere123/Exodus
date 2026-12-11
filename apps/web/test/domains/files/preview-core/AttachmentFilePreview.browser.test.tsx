@@ -8,7 +8,7 @@ import { readInlineSelectionSource } from "~/domains/interaction/selection/Inlin
 vi.mock(import("~/ui/layout/toast"), () => {
   throw new Error("The attachment preview loaded the toast provider");
 });
-vi.mock(import("~/state/settings/clientSettings"), () => {
+vi.mock(import("~/environments/settings/clientSettings"), () => {
   throw new Error("The attachment preview loaded legacy client settings");
 });
 

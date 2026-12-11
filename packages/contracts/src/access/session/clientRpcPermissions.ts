@@ -61,6 +61,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_TIMELINE_QUERY_METHODS.search]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.list]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.replay]: AuthOrchestrationReadScope,
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: AuthOrchestrationReadScope,
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.save]: AuthOrchestrationOperateScope,
+  [EXODUS_RICH_CONTENT_QUERY_METHODS.reuse]: AuthOrchestrationOperateScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.summary]: AuthOrchestrationReadScope,
@@ -122,7 +125,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
-  [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlStar]: AuthSourceControlWriteScope,
   // Signing in replaces the server's GitHub credential, as saving a token in Settings does.
@@ -149,11 +151,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vcsSwitchRef]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsInit]: AuthSourceControlWriteScope,
 
-  [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
-  [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
-  [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,
-  [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
-  [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
   // An answer, a resume, a cancel and a start each decide what a run's agents do next.
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.workflowsResume]: AuthOrchestrationOperateScope,

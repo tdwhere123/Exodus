@@ -21,6 +21,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import type * as Electron from "electron";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as DesktopRendererHistory from "./DesktopRendererHistory.ts";
@@ -29,8 +30,6 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 const LIVE_SAMPLE_INTERVAL = Duration.seconds(1);
 const BATTERY_SAMPLE_INTERVAL = Duration.seconds(5);
 const CONSTRAINED_SAMPLE_INTERVAL = Duration.seconds(15);
-const DEFAULT_HOST_POWER_ACTIVE_INTERVAL = Duration.seconds(30);
-const DEFAULT_HOST_POWER_IDLE_INTERVAL = Duration.minutes(2);
 const IDLE_THRESHOLD_SECONDS = 60;
 const encodeMessage = Schema.encodeSync(Schema.fromJsonString(DesktopHostTelemetryMessage));
 const textEncoder = new TextEncoder();
@@ -52,11 +51,6 @@ interface PowerState {
   readonly onBatteryEventPending: boolean;
   readonly thermalState: HostPowerSnapshot["thermalState"];
   readonly speedLimitPercent: Option.Option<number>;
-}
-
-interface HostPowerIntervals {
-  readonly active: Duration.Duration;
-  readonly idle: Duration.Duration;
 }
 
 export class DesktopTelemetryPublisher extends Context.Service<
@@ -120,16 +114,7 @@ function updatePowerState(state: PowerState, event: PowerEvent): PowerState {
   }
 }
 
-function sampleInterval(
-  power: PowerState,
-  diagnosticsDemand: boolean,
-  hostPowerIntervals: HostPowerIntervals,
-): Duration.Duration {
-  if (!diagnosticsDemand) {
-    return power.suspended || power.locked === "true" || power.idle === "true"
-      ? hostPowerIntervals.idle
-      : hostPowerIntervals.active;
-  }
+function activeSampleInterval(power: PowerState): Duration.Duration {
   if (
     power.suspended ||
     power.locked === "true" ||
@@ -162,10 +147,6 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
     speedLimitPercent: Option.none(),
   };
   const powerState = yield* Ref.make(initialPowerState);
-  const hostPowerIntervals = yield* Ref.make<HostPowerIntervals>({
-    active: DEFAULT_HOST_POWER_ACTIVE_INTERVAL,
-    idle: DEFAULT_HOST_POWER_IDLE_INTERVAL,
-  });
   const powerEvents = yield* Queue.unbounded<PowerEvent>();
   const sampleTriggers = yield* Queue.sliding<void>(1);
   const diagnosticsDemandSources = yield* Ref.make<ReadonlySet<string>>(new Set());
@@ -214,12 +195,16 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
             powerMonitor.getSystemIdleTime,
             powerMonitor.getSystemIdleState(IDLE_THRESHOLD_SECONDS),
             powerMonitor.isOnBatteryPower,
-            electronApp.getAppMetrics,
+            demand
+              ? electronApp.getAppMetrics
+              : Effect.succeed<ReadonlyArray<Electron.ProcessMetric>>([]),
           ],
           { concurrency: "unbounded" },
         );
-        // One Electron sampler preserves the shared CPU measurement interval.
-        yield* rendererHistory.recordMetrics(metrics);
+        if (demand) {
+          // One Electron sampler preserves the shared CPU measurement interval while diagnostics are active.
+          yield* rendererHistory.recordMetrics(metrics);
+        }
         const polledLocked =
           systemIdleState === "unknown"
             ? currentPower.locked
@@ -274,7 +259,7 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
             updatedAt: sampledAt,
           },
           speedLimitPercent: observedPower.speedLimitPercent,
-          electronProcesses: (demand ? metrics : []).map((metric) => ({
+          electronProcesses: metrics.map((metric) => ({
             pid: metric.pid,
             creationTimeMs: Math.max(0, Math.round(metric.creationTime)),
             type: metric.type,
@@ -302,19 +287,23 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
       ),
     );
 
+  const waitForNextActiveSample = Effect.fnUntraced(function* (power: PowerState) {
+    return yield* Effect.raceFirst(
+      Queue.take(sampleTriggers).pipe(Effect.as(false)),
+      Effect.sleep(activeSampleInterval(power)).pipe(Effect.as(true)),
+    );
+  });
+
   yield* Effect.gen(function* () {
     yield* sampleOnce(false);
     while (true) {
-      const [currentPower, demand, intervals] = yield* Effect.all([
+      const [currentPower, demand] = yield* Effect.all([
         Ref.get(powerState),
         Ref.get(diagnosticsDemandSources).pipe(Effect.map((sources) => sources.size > 0)),
-        Ref.get(hostPowerIntervals),
       ]);
-      // @effect-diagnostics-next-line raceFirstWithSleepToTimeout:off - races a trigger queue against the interval; both arms are real outcomes, not a timeout
-      const allowSuspendRecovery = yield* Effect.raceFirst(
-        Queue.take(sampleTriggers).pipe(Effect.as(false)),
-        Effect.sleep(sampleInterval(currentPower, demand, intervals)).pipe(Effect.as(true)),
-      );
+      const allowSuspendRecovery = demand
+        ? yield* waitForNextActiveSample(currentPower)
+        : yield* Queue.take(sampleTriggers).pipe(Effect.as(false));
       yield* sampleOnce(allowSuspendRecovery);
     }
   }).pipe(Effect.forkScoped);
@@ -341,17 +330,13 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
               : Queue.offer(sampleTriggers, undefined).pipe(Effect.asVoid),
           ),
         );
-      case "setHostPowerIntervals":
-        return Ref.set(hostPowerIntervals, {
-          active: Duration.millis(message.activeIntervalMs),
-          idle: Duration.millis(message.idleIntervalMs),
-        }).pipe(Effect.andThen(Queue.offer(sampleTriggers, undefined)), Effect.asVoid);
       case "requestDesktopUpdate":
         return Queue.offer(updateRequestQueue, message).pipe(Effect.asVoid);
       case "commitDesktopUpdate":
         return Queue.offer(updateCommitQueue, message).pipe(Effect.asVoid);
       case "cancelDesktopUpdate":
         return Queue.offer(updateCancellationQueue, message).pipe(Effect.asVoid);
+      case "setHostPowerIntervals":
       case "serverReady":
         return Effect.void;
     }

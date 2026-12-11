@@ -209,15 +209,23 @@ export const l2View: RichReplayedView = {
   projectId,
   sourceVersion: EntityVersion.make(1),
   title: "Metrics",
-  components: [
-    {
-      kind: "metric_compare",
-      componentId: "cmp-1" as RichReplayedView["components"][number]["componentId"],
-      items: [{ label: "Latency", value: "42ms" }],
-    },
+  state: {},
+  nodes: [
+    [
+      "metric",
+      {
+        id: "cmp-1" as RichReplayedView["nodes"][number][1]["id"],
+        label: "Latency",
+        value: "42ms",
+      },
+    ],
   ],
   referencedSources: [],
   status: "active",
+  savedName: null,
+  pinned: false,
+  reusable: false,
+  savedAt: null,
   createdAt: ISO_NOW,
   updatedAt: ISO_NOW,
   deletedAt: null,
@@ -232,26 +240,33 @@ export const artifactView: RichReplayedView = {
   projectId,
   sourceVersion: EntityVersion.make(1),
   title: "Artifact",
-  components: [
-    {
-      kind: "artifact_preview",
-      componentId: "art-1" as RichReplayedView["components"][number]["componentId"],
-      sourceRef: { sourceId: SourceId.make("src-1"), revision: Revision.make(1) },
-      previewMode: "file",
-      metadata: {
-        resourceKind: "text",
-        mimeType: "text/plain",
-        byteSize: NonNegativeInt.make(42),
-        location: {
-          kind: "project_relative",
-          projectId,
-          relativePath: "README.md" as never,
+  state: {},
+  nodes: [
+    [
+      "artifact",
+      {
+        id: "art-1" as RichReplayedView["nodes"][number][1]["id"],
+        sourceRef: { sourceId: SourceId.make("src-1"), revision: Revision.make(1) },
+        previewMode: "file",
+        metadata: {
+          resourceKind: "text",
+          mimeType: "text/plain",
+          byteSize: NonNegativeInt.make(42),
+          location: {
+            kind: "project_relative",
+            projectId,
+            relativePath: "README.md" as never,
+          },
         },
       },
-    },
+    ],
   ],
   referencedSources: [],
   status: "active",
+  savedName: null,
+  pinned: false,
+  reusable: false,
+  savedAt: null,
   createdAt: ISO_NOW,
   updatedAt: ISO_NOW,
   deletedAt: null,

@@ -7,8 +7,8 @@ import { useContext, useEffect, useState } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useExodusObservationProjection } from "~/state/exodus";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useExodusObservationProjection } from "~/environments/exodus";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { Button } from "~/ui/primitives/button";
 import { readObservationHistory, useObservationSourceCatalog } from "./observationQueries";
 import {

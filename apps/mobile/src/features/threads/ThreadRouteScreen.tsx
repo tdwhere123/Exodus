@@ -93,7 +93,7 @@ import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-s
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
-import { resolveMergeBackTargetThreadId } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { resolveMergeBackTargetThreadId } from "../../legacy-ade/threadShell";
 import { resolveLatestMergeBackRun } from "@exodus/client-runtime/execution";
 import { threadEnvironment } from "../../state/threads";
 import { EMPTY_ENVIRONMENT_THREAD_STATE, threadErrorText } from "@exodus/client-runtime/execution";

@@ -32,7 +32,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type {
+  ProviderAdapterV2RollbackThreadInput,
+  ProviderAdapterV2SessionRuntime,
+} from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 
 import * as ProviderEventIngestor from "../../../src/execution/engine/commit/ProviderEventIngestor.ts";
 import { PiProviderCapabilitiesV2 } from "../../testkit/execution/testProviderCapabilities.ts";
@@ -165,23 +168,22 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const fileSystem = yield* FileSystem.FileSystem;
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-non-git-rewind-" });
       const threadId = ThreadId.make("runtime-non-git-rewind");
-      const rollbackThread = vi.fn(
-        ({ providerThread }: ProviderAdapter.ProviderAdapterV2RollbackThreadInput) =>
-          Effect.succeed({
-            providerThread: {
-              ...providerThread,
-              nativeThreadRef: {
-                driver,
-                nativeId: "rewound-native-thread",
-                strength: "strong" as const,
-              },
+      const rollbackThread = vi.fn(({ providerThread }: ProviderAdapterV2RollbackThreadInput) =>
+        Effect.succeed({
+          providerThread: {
+            ...providerThread,
+            nativeThreadRef: {
+              driver,
+              nativeId: "rewound-native-thread",
+              strength: "strong" as const,
             },
-          }),
+          },
+        }),
       );
       const sessionSpy = vi.spyOn(sessions, "open").mockReturnValue(
         Effect.succeed({
           rollbackThread,
-        } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+        } as unknown as ProviderAdapterV2SessionRuntime),
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => sessionSpy.mockRestore()));
       yield* orchestrator.dispatch({
@@ -675,7 +677,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         const sessionSpy = vi.spyOn(sessions, "get").mockReturnValue(
           Effect.succeedSome({
             providerSession,
-          } as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+          } as ProviderAdapterV2SessionRuntime),
         );
         yield* Effect.addFinalizer(() => Effect.sync(() => sessionSpy.mockRestore()));
 

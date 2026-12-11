@@ -10,10 +10,14 @@ import * as Ref from "effect/Ref";
 import type * as ProviderMcpCredentialPort from "@exodus/provider-core/server/ProviderMcpCredentialPort";
 import type * as PreviewAgentActivity from "../../../workspace/preview/session/PreviewAgentActivity.ts";
 import type * as ServerSettings from "../../../host/settings/serverSettings.ts";
-import type * as CheckpointService from "../checkpoints/CheckpointService.ts";
+import type * as GitTurnCheckpointService from "../../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import type * as EventSink from "../commit/EventSink.ts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterTurnStartError,
+  ProviderCompactionUnsupportedError,
+  ProviderResumeUnsupportedError,
+} from "../policy/runtime/providerRuntimeErrors.ts";
 import type * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
@@ -62,7 +66,7 @@ export const layer: Layer.Layer<
   RunExecutionServiceV2,
   never,
   | ProviderMcpCredentialPort.ProviderMcpCredentialPort
-  | CheckpointService.CheckpointServiceV2
+  | GitTurnCheckpointService.GitTurnCheckpointService
   | EventSink.EventSinkV2
   | IdAllocator.IdAllocatorV2
   | ProviderEventIngestor.ProviderEventIngestorV2
@@ -254,12 +258,12 @@ export const layer: Layer.Layer<
           input.resume === true
             ? (input.session.resumeTurn?.({ ...resumeInput, messageId: input.message.messageId }) ??
               Effect.fail(
-                new ProviderAdapter.ProviderAdapterTurnStartError({
+                new ProviderAdapterTurnStartError({
                   driver: input.session.driver,
                   threadId: input.run.threadId,
                   providerThreadId: input.providerThread.id,
                   runId: input.run.id,
-                  cause: new ProviderAdapter.ProviderResumeUnsupportedError({
+                  cause: new ProviderResumeUnsupportedError({
                     driver: input.session.driver,
                     providerThreadId: input.providerThread.id,
                   }),
@@ -268,12 +272,12 @@ export const layer: Layer.Layer<
             : compact
               ? (input.session.compactThread?.(turnInput) ??
                 Effect.fail(
-                  new ProviderAdapter.ProviderAdapterTurnStartError({
+                  new ProviderAdapterTurnStartError({
                     driver: input.session.driver,
                     threadId: input.run.threadId,
                     providerThreadId: input.providerThread.id,
                     runId: input.run.id,
-                    cause: new ProviderAdapter.ProviderCompactionUnsupportedError({
+                    cause: new ProviderCompactionUnsupportedError({
                       driver: input.session.driver,
                       providerThreadId: input.providerThread.id,
                     }),

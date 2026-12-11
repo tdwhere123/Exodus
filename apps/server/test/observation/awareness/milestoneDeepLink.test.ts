@@ -782,12 +782,16 @@ it.effect(
         conversationId: mainCaller.conversationId,
         projectId: projectA,
         title: "Artifact RichView",
-        components: [
-          {
-            kind: "metric_compare",
-            componentId: RichComponentId.make("metric-1"),
-            items: [{ label: "Latency", value: 12, unit: "ms" }],
-          },
+        nodes: [
+          [
+            "metric",
+            {
+              id: RichComponentId.make("metric-1"),
+              label: "Latency",
+              value: 12,
+              unit: "ms",
+            },
+          ],
         ],
       });
 

@@ -3,7 +3,7 @@
 本文件是当前唯一活跃架构重构总计划（含目标架构、双基线与 12 域互斥减码账本、9 项性能基准、全仓依赖/补丁审计、发版前 `NOT_VERIFIED` 与后置边界）；11 张独立任务卡集中在 [tasks.md](tasks.md)，历史验收与逐版本证据在 [acceptance.md](acceptance.md)。
 
 - **推进节奏**：[PR #46](https://github.com/tdwhere123/Exodus/pull/46)（分支 `work/p1-p2-closeout`，版本统一 `0.1.0`）已于 `70bb395b7` 实现 **18/18 CI 全绿**。本轮规划合入 PR #46 后先合并至 `main`，随后 `T00–T10` 按波次开干净的新 PR 分阶段推进与验收。
-- **配套权威规范**：[产品决定 D01–D37](../specs/product.md)、[目标 Agent OS 架构](../specs/architecture.md)、[对话与 Conversational UX](../specs/conversations.md)、[富内容与生成式 UI Runtime](../specs/rich-content.md)、[前端 5 层架构与 View Lifecycle](../ui-ux/space-architecture.md)。
+- **配套权威规范**：[产品决定 D01–D37](../specs/product.md)、[目标 Agent OS 架构](../specs/architecture.md)、[对话与 Conversational UX](../specs/conversations.md)、[富内容与生成式 UI Runtime](../specs/rich-content.md)、[前端 5 层架构与 View Lifecycle](../../docs/internals/web-ui.md)、[设计纲领](../ui-ux/DESIGN.md)。
 
 ---
 
@@ -35,7 +35,7 @@ Layer 4 · Exodus Agent Core (Minimal Autonomous Kernel — Single Authority)
         v
 Layer 3 · Self-Owned Agent Runtime Protocol (~350–450L: 10 ops · 9 events · 4 Host Ports)
         ▲ implements (isolated subprocess + OS/ESM security guards)
-Layer 2 · Runtime Drivers (Pi 1.8.0 Driver today; future DSH / others plug in cleanly here)
+Layer 2 · Runtime Drivers (Pi 1.9.0 Driver today; future DSH / others plug in cleanly here)
         │
         v
 Layer 1 · Host Runtime & Security Infrastructure (Auth · Grants · SourceAuthorization · ExecutionPermit · HostResourceAdmission · WorkspaceFileSystem CAS)
@@ -48,7 +48,7 @@ Layer 0 · Effect 4.1.5 Native Primitives + Minimal Platform Adapters (1-worker 
 
 | 关注点                       | 目标唯一所有者 / 新机制                                                                                            | 彻底消除的重复 / 旧机制（源码实证）                                                                                                                       |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| LLM 执行、会话树与多模型目录 | 极窄自研 `AgentRuntimeProtocol`（~400L）+ 精简 Pi 1.8.0 Driver（~5.5k，保隔离安全护栏）                            | `providers/core`（8.1k）、`execution/provider`（5.5k）、`providers/pi` 9–10.5k V2 胶水、`IdAllocator`、`TextGeneration` 叠层                              |
+| LLM 执行、会话树与多模型目录 | 极窄自研 `AgentRuntimeProtocol`（~400L）+ 精简 Pi 1.9.0 Driver（~5.5k，保隔离安全护栏）                            | `providers/core`（8.1k）、`execution/provider`（5.5k）、`providers/pi` 9–10.5k V2 胶水、`IdAllocator`、`TextGeneration` 叠层                              |
 | 会话绑定、执行核与 0.1.0 DB  | Exodus 原生执行核（~4–6k）+ 单一投影流 + Clean 0.1.0 DB（~89 表，保 `EX01` 守卫）                                  | `execution/engine`（77.6k）、`client-runtime/engine`（15.5k）、`legacy-ade`（7.2k，方案 A）、22 张 T3 投影表 + 5 张退役 `scheduled_tasks*` + 11 触发器    |
 | MCP 与 Effect 原生基础设施   | 未打补丁 Effect 4.1.5 `effect/ai` + 标准 HTTP SSE 里程碑 + 1-Worker SQLite + 作用域调度                            | `patches/effect@4.1.5.patch`（**4,086L** SEP-3415）、`mcp/orchestrator`（5k）、6 常驻 SQLite Worker、`NonBlockingSpawner` 手写信号量、`DueHint` 全局态    |
 | 非核心内置应用与桌面壳层     | 静态 `BuiltInAppDescriptor` + Effect `LayerMap`/`RcMap` 按需激活与空闲回收 + 事件驱动                              | `serverDependencies`/`runtimeLayer` 急切全量装配、15+ 空载 1s–60s 轮询、Electron 急切加载 Clerk/`Passkeys`/`SnapShot`                                     |
@@ -111,7 +111,7 @@ node scripts/exodus/measure-p1-p2-maintenance.mjs 70bb395b7f4393312c78cca5522237
 ## 4. 全仓依赖/机制 4 档审计与 34 补丁处置
 
 1. **必须牢牢掌握的核心自研**：Exodus Agent Core（Bot/Persona/Main/Room/Fork/Worker、SQLite + `EffectOutbox`、四道安全闸门、WorkspaceFileSystem CAS、`FormalSourceCatalog` + `UnifiedSourceReader`）、极窄 `AgentRuntimeProtocol` + Pi 2.4k OS/ESM 护栏、以及轻量受控特例（`connectors/mail` 1.2k、系统 `git` CLI 薄封装、`KeyedLock` 86L、`StaleWhileRevalidate` 81L）。
-2. **直接复用 Effect 4.1.5 / Pi 1.8.0 原生能力**：Pi 原生 JSONL 会话树/压缩/工具循环/重试/`ModelRuntime`/`AuthStorage`/`registerMcpServer`（`T01`/`T02`）；未打补丁 Effect `effect/ai` MCP、`Semaphore`/`KeyedLock`/`RcMap`/`LayerMap`/`Effect.retry`/`Schedule.exponential`、1-Worker SQLite + `wal_autocheckpoint`、Node 原生 `readline` 取代 `stream-json`（`T03`/`T04`）。
+2. **直接复用 Effect 4.1.5 / Pi 1.9.0 原生能力**：Pi 原生 JSONL 会话树/压缩/工具循环/重试/`ModelRuntime`/`AuthStorage`/`registerMcpServer`（`T01`/`T02`）；未打补丁 Effect `effect/ai` MCP、`Semaphore`/`KeyedLock`/`RcMap`/`LayerMap`/`Effect.retry`/`Schedule.exponential`、1-Worker SQLite + `wal_autocheckpoint`、Node 原生 `readline` 取代 `stream-json`（`T03`/`T04`）。
 3. **按 5 关实验评估复用的外围开源方案**：生成式 UI（`@openuidev/lang-core` 限 12–16 原语 vs 自研紧凑 DSL，`T10`）；Multi-Forge/Linear（`@octokit/core`+`@gitbeaker/rest`+`@linear/sdk` vs 共享薄 Effect `HttpClient`，`T06`）；Office 离线预览（`mammoth`/虚拟表/`pdfjs-dist` + `content/conversion` vs 精简 `@betteroffice`，`T07`）；检索（`rg`+`git ls-files` vs `fff-node`，`T07`）；终端（`@xterm/xterm`+WebGL vs 精简 Ghostty，`T07`）；流式 Markdown（修复现有 vs 替代 `wordsHast`，`T09`）；统一单 ZIP（`fflate`）/单 XML/单实体/轻模糊与 QR 包（`T05`/`T07`）。
 4. **确认直删的历史死代码/冗余实现**：3D Device Viewer（2.5k + `three`，0 调用者）、`apps/desktop` 零引用 `playwright-core`、重复 `heic-to` chunk、7.4k Room-only Tiptap 编辑器、桌面死 T3 Cloud/Clerk/`cloudflared` 栈（~20k + 7 `@clerk/*`）、5 张退役 `scheduled_tasks*` 表、22 张 T3 投影表 + 77.6k `execution/engine` + 7.2k `legacy-ade`、`codexMarkdownDirectives` + `shared/usage` 多订阅爬虫、投机 `jj` 多 VCS 层、`exodus_ui` 2× 回显。
 5. **34 个上游补丁（`11,112` 行）处置**：
@@ -126,7 +126,7 @@ node scripts/exodus/measure-p1-p2-maintenance.mjs 70bb395b7f4393312c78cca5522237
 | 卡号  | 任务主题（点击跳转 [tasks.md](tasks.md)）                                                                                                                                | 性质（已定架构 vs 实验选型）                   | 前置依赖              | 对应互斥域（减码区间）                                        |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | --------------------- | ------------------------------------------------------------- |
 | `T00` | [9 项量化基准套件固化与 Wave 1 启航准备](tasks.md#t00--9-项量化基准套件固化与-wave-1-启航准备)                                                                           | **已定架构**                                   | 无（PR #46 已绿）     | —（建 `B1–B9` 标尺并落盘 `70bb395b7` 实测真值）               |
-| `T01` | [自研极窄 Agent Runtime Protocol 与精简 Pi 1.8.0 Driver](tasks.md#t01--自研极窄-agent-runtime-protocol-与精简-pi-180-driver)                                             | **已定架构**（保隔离安全护栏）                 | `T00`                 | `D1`（`-22k ~ -24k`）                                         |
+| `T01` | [自研极窄 Agent Runtime Protocol 与精简 Pi 1.9.0 Driver](tasks.md#t01--自研极窄-agent-runtime-protocol-与精简-pi-190-driver)                                             | **已定架构**（保隔离安全护栏）                 | `T00`                 | `D1`（`-22k ~ -24k`）                                         |
 | `T02` | [拆除 `execution/engine` + `legacy-ade`、0.1.0 洁净库与检查点迁出](tasks.md#t02--拆除-executionengine--legacy-ade010-洁净库与检查点迁出)                                 | **已定架构**（方案 A + 保留改造 Git 检查点）   | `T01`                 | `D2` 核心 + `D4`（`-103k ~ -118k`）                           |
 | `T03` | [移除 `effect@4.1.5.patch`、回归 Effect 原生原语与单 Worker SQLite](tasks.md#t03--移除-effect415patch回归-effect-原生原语与单-worker-sqlite)                             | **已定架构**                                   | `T00` / `T02`         | `D2` MCP + `D3` Platform（`-12k ~ -17k` + **-4,086L patch**） |
 | `T04` | [静态内置应用按需激活、事件驱动与 Electron 瘦身](tasks.md#t04--静态内置应用按需激活事件驱动与-electron-瘦身)                                                             | **已定架构**（无 Cordis/热插拔）               | `T02`、`T03`          | `D3` Comp + `D11`（`-16k ~ -23k`）                            |

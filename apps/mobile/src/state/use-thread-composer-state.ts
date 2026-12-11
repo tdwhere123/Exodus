@@ -12,10 +12,7 @@ import {
 import { resolvePendingHandoff } from "@exodus/client-runtime/conversation";
 import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
-import {
-  announcedRun,
-  isDetailBehindShell,
-} from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { announcedRun, isDetailBehindShell } from "../legacy-ade/threadControls";
 import {
   canResumeThread,
   deriveProviderSubagentStatus,
@@ -44,7 +41,7 @@ import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
 import type { ScopedThreadRef } from "@exodus/contracts/host";
 
 import { resolveThreadWorkingStartedAt } from "@exodus/client-runtime/execution";
-import { deriveThreadTitleSeed } from "@exodus/client-runtime/legacy-ade/thread-controls";
+import { deriveThreadTitleSeed } from "../legacy-ade/threadControls";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@exodus/shared/composerContextReferences";
 import { composerDraftFromReviewCommentXml } from "../features/review/reviewCommentSelection";
 import {

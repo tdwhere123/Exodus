@@ -12,7 +12,6 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { m } from "../i18n/messages.ts";
 import { PASSKEY_CREATE_CHANNEL, PASSKEY_GET_CHANNEL } from "./GuestProtocol.ts";
 import type { PasskeyBackend, PasskeyCeremonyContext } from "./PasskeyBackend.ts";
-import { macPasskeyBackend } from "./PasskeyBackendMac.ts";
 import type { PasskeyCeremonyResult } from "./PasskeyBridge.ts";
 
 const PasskeyPackageMetadata = Schema.Struct({
@@ -111,13 +110,24 @@ const isTrustworthyOrigin = (origin: string) => {
   );
 };
 
+let macPasskeyBackendPromise: Promise<PasskeyBackend> | undefined;
+
+const loadMacPasskeyBackend = () =>
+  (macPasskeyBackendPromise ??= import("./PasskeyBackendMac.ts").then(
+    (module) => module.macPasskeyBackend,
+  ));
+
 // Chromium already delegates to Windows Hello.
-const backendFor = (platform: NodeJS.Platform): PasskeyBackend | undefined =>
-  platform === "darwin" ? macPasskeyBackend : undefined;
+const backendLoaderFor = (
+  platform: NodeJS.Platform,
+): (() => Promise<PasskeyBackend>) | undefined =>
+  platform === "darwin" ? loadMacPasskeyBackend : undefined;
 
 const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
+  const context = yield* Effect.context<never>();
+  const runSync = Effect.runSyncWith(context);
 
   const metadata =
     environment.platform === "darwin" && environment.isPackaged
@@ -130,20 +140,29 @@ const make = Effect.gen(function* () {
           )
       : undefined;
   const keychainAccessGroup = metadata?.touchIdKeychainAccessGroup;
-  const backend = metadata?.browserPasskeys === true ? backendFor(environment.platform) : undefined;
-  const bridgeEnabled = backend !== undefined;
+  const backendLoader =
+    metadata?.browserPasskeys === true ? backendLoaderFor(environment.platform) : undefined;
+  const bridgeEnabled = backendLoader !== undefined;
   const sessionsWithHandlers = new WeakSet<Session>();
+  let webAuthnConfigured = false;
+  const ensureWebAuthnConfigured = (): void => {
+    if (webAuthnConfigured || keychainAccessGroup === undefined) return;
+    webAuthnConfigured = true;
+    try {
+      app.configureWebAuthn({ touchID: { keychainAccessGroup } });
+    } catch (cause) {
+      const error = new PreviewPasskeysConfigureError({ keychainAccessGroup, cause });
+      runSync(Effect.logWarning(error.message, { cause: error.cause }));
+    }
+  };
 
   return PreviewPasskeys.of({
     bridgeEnabled,
-    configure: Effect.gen(function* () {
-      if (keychainAccessGroup === undefined) return;
-      yield* Effect.try({
-        try: () => app.configureWebAuthn({ touchID: { keychainAccessGroup } }),
-        catch: (cause) => new PreviewPasskeysConfigureError({ keychainAccessGroup, cause }),
-      }).pipe(Effect.catch((error) => Effect.logWarning(error.message, { cause: error.cause })));
-    }).pipe(Effect.withSpan("desktop.previewPasskeys.configure")),
+    configure: Effect.sync(ensureWebAuthnConfigured).pipe(
+      Effect.withSpan("desktop.previewPasskeys.configure"),
+    ),
     installSessionHandlers: (session) => {
+      ensureWebAuthnConfigured();
       if (sessionsWithHandlers.has(session)) return;
       sessionsWithHandlers.add(session);
       session.on("select-webauthn-account", (_event, details, callback) => {
@@ -155,7 +174,8 @@ const make = Effect.gen(function* () {
       });
     },
     attachGuest: (guest) => {
-      if (backend === undefined) return () => {};
+      ensureWebAuthnConfigured();
+      if (backendLoader === undefined) return () => {};
       let ceremonyPending = false;
       const serve = async (
         event: IpcMainInvokeEvent,
@@ -202,10 +222,12 @@ const make = Effect.gen(function* () {
       guest.ipc.handle(
         PASSKEY_CREATE_CHANNEL,
         (event, publicKey: PublicKeyCredentialCreationOptions) =>
-          serve(event, publicKey, (context) => backend.create(publicKey, context)),
+          serve(event, publicKey, async (context) =>
+            (await backendLoader()).create(publicKey, context),
+          ),
       );
       guest.ipc.handle(PASSKEY_GET_CHANNEL, (event, publicKey: PublicKeyCredentialRequestOptions) =>
-        serve(event, publicKey, (context) => backend.get(publicKey, context)),
+        serve(event, publicKey, async (context) => (await backendLoader()).get(publicKey, context)),
       );
       return detach;
     },

@@ -18,7 +18,17 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import type { NetworkInterfaces } from "./DesktopNetworkInterfaces.ts";
+type TailscaleNetworkInterfaces = Readonly<
+  Record<
+    string,
+    | readonly {
+        readonly address: string;
+        readonly family: string | number;
+        readonly internal: boolean;
+      }[]
+    | undefined
+  >
+>;
 
 const TAILSCALE_ENDPOINT_PROVIDER: AdvertisedEndpointProvider = {
   id: "tailscale",
@@ -29,7 +39,7 @@ const TAILSCALE_ENDPOINT_PROVIDER: AdvertisedEndpointProvider = {
 
 function resolveTailscaleIpAdvertisedEndpoints(input: {
   readonly port: number;
-  readonly networkInterfaces: NetworkInterfaces;
+  readonly networkInterfaces: TailscaleNetworkInterfaces;
   readonly status: TailscaleStatus | null;
 }): readonly AdvertisedEndpoint[] {
   const seen = new Set<string>();
@@ -127,7 +137,7 @@ export const resolveTailscaleAdvertisedEndpoints = Effect.fn("resolveTailscaleAd
     readonly port: number;
     readonly serveEnabled?: boolean;
     readonly servePort?: number;
-    readonly networkInterfaces: NetworkInterfaces;
+    readonly networkInterfaces: TailscaleNetworkInterfaces;
     readonly statusJson?: string | null;
     readonly readStatus?: Effect.Effect<
       TailscaleStatus | null,

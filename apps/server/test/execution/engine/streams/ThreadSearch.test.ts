@@ -975,9 +975,9 @@ it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
       const insertBusy = (count: number) => sql`
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count})
         INSERT INTO orchestration_v2_projection_messages
-          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
         SELECT 'kestrel-busy-' || i, ${busy}, 'assistant', 0, ${DateTime.formatIso(at(5))},
-          ${DateTime.formatIso(at(5))}, json_object('text', 'kestrel packages')
+          ${DateTime.formatIso(at(5))}, json_object('text', 'kestrel packages'), 'kestrel packages'
         FROM n
       `;
       const threadIds = (query: string) =>
@@ -1024,9 +1024,9 @@ it.effect.each([true, false])(
       yield* sql`
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
         INSERT INTO orchestration_v2_projection_messages
-          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
         SELECT 'short-newer-' || i || '-' || word, ${newer}, 'assistant', 0,
-          ${DateTime.formatIso(at(5))}, ${DateTime.formatIso(at(5))}, json_object('text', text)
+          ${DateTime.formatIso(at(5))}, ${DateTime.formatIso(at(5))}, json_object('text', text), text
         FROM n, (SELECT 'ru' AS word, 'ошибка здесь' AS text UNION ALL SELECT 'fr', 'fermée ici')
       `;
       const threadIds = (query: string) =>
@@ -1409,9 +1409,9 @@ it.layer(layerTest)("ThreadSearch.searchThreads", (it) => {
       yield* sql`
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
         INSERT INTO orchestration_v2_projection_messages
-          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+          (message_id, thread_id, role, streaming, created_at, updated_at, payload_json, search_text)
         SELECT 'grebe-titled-' || i, ${titled}, 'assistant', 0, ${DateTime.formatIso(at(5))},
-          ${DateTime.formatIso(at(5))}, json_object('text', 'grebe again')
+          ${DateTime.formatIso(at(5))}, json_object('text', 'grebe again'), 'grebe again'
         FROM n
       `;
       const { matches } = yield* search.searchThreads({ query: "grebe", limit: 5 });

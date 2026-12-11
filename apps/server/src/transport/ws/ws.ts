@@ -42,7 +42,6 @@ import * as DeviceService from "../../workspace/device/service/DeviceService.ts"
 import * as SpaceLayoutStore from "../../host/settings/spaceLayout.ts";
 import * as DraftProposalStore from "../../workspace/files/leases/draftProposalStore.ts";
 import * as ResourceWriterLease from "../../workspace/files/leases/resourceWriterLease.ts";
-import * as ProviderMaintenanceRunner from "../../execution/provider/installation/providerMaintenanceRunner.ts";
 import * as PullRequestMutationCoordinator from "../../workspace/source-control/pull-request/core/PullRequestMutationCoordinator.ts";
 import * as PullRequestService from "../../workspace/source-control/pull-request/core/PullRequestService.ts";
 import { requestUrl } from "../../platform/http/requestUrl.ts";
@@ -243,7 +242,6 @@ export const layer = Layer.unwrap(
                   Layer.succeed(DeviceService.DeviceService, devices),
                 ),
               ),
-              Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.

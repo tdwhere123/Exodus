@@ -1,42 +1,44 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 
 import {
-  GitManagerError,
-  GitCommandError,
-  type VcsSwitchRefInput,
-  type VcsSwitchRefResult,
+  type GitCommandError,
+  type GitManagerServiceError,
+  type GitPreparePullRequestThreadInput,
+  type GitPreparePullRequestThreadResult,
+  type GitPullRequestRefInput,
+  type GitResolvePullRequestResult,
+  type GitRunStackedActionInput,
+  type GitRunStackedActionResult,
   type VcsCreateRefInput,
   type VcsCreateRefResult,
   type VcsCreateWorktreeInput,
   type VcsCreateWorktreeResult,
   type VcsListRefsInput,
   type VcsListRefsResult,
-  type GitManagerServiceError,
-  type GitPreparePullRequestThreadInput,
-  type GitPreparePullRequestThreadResult,
-  type GitPullRequestRefInput,
   type VcsPullResult,
   type VcsRemoveWorktreeInput,
-  type GitResolvePullRequestResult,
-  type GitRunStackedActionInput,
-  type GitRunStackedActionResult,
   type VcsStatusInput,
   type VcsStatusLocalResult,
   type VcsStatusRemoteResult,
   type VcsStatusResult,
+  type VcsSwitchRefInput,
+  type VcsSwitchRefResult,
 } from "@exodus/contracts/workspace";
 
-import { assertCheckoutIdle } from "../admission/sharedCheckoutGuard.ts";
-import * as GitManager from "./GitManager.ts";
 import * as RuntimePolicy from "../../../project/store/WorkspaceRuntimePolicy.ts";
 import * as GitVcsDriver from "../driver/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../driver/VcsDriverRegistry.ts";
-import { withWorkspaceLease } from "../../../files/leases/workspaceLease.ts";
+import {
+  makeGitWorkflowOps,
+  nonRepositoryLocalStatus,
+  nonRepositoryStatus,
+  type CheckoutGuardServices,
+} from "../GitService.ts";
+import * as GitManager from "./GitManager.ts";
 
-type CheckoutGuardServices = Effect.Services<ReturnType<typeof assertCheckoutIdle>>;
 type GitDriver = GitVcsDriver.GitVcsDriver["Service"];
 
 export class GitWorkflowService extends Context.Service<
@@ -76,8 +78,8 @@ export class GitWorkflowService extends Context.Service<
     readonly invalidateRemoteStatus: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateLocalStatusReads: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateRemoteStatusReads: (cwd: string) => Effect.Effect<void, never>;
-    readonly readLocalStatusRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readLocalStatusRefSnapshot"];
-    readonly readRefSnapshot: GitVcsDriver.GitVcsDriver["Service"]["readRefSnapshot"];
+    readonly readLocalStatusRefSnapshot: GitDriver["readLocalStatusRefSnapshot"];
+    readonly readRefSnapshot: GitDriver["readRefSnapshot"];
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateStatusReads: (cwd: string) => Effect.Effect<void, never>;
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
@@ -143,7 +145,7 @@ export class GitWorkflowService extends Context.Service<
       { readonly commitSha: string; readonly remoteRefName: string },
       GitCommandError
     >;
-    readonly resolveWorktreeBaseRemote: GitVcsDriver.GitVcsDriver["Service"]["resolveWorktreeBaseRemote"];
+    readonly resolveWorktreeBaseRemote: GitDriver["resolveWorktreeBaseRemote"];
     readonly fetchWorktreeBaseCommit: (input: {
       readonly cwd: string;
       readonly refName: string;
@@ -180,42 +182,6 @@ export class GitWorkflowService extends Context.Service<
   }
 >()("@exodus/server/workspace/source-control/git/workflows/GitWorkflowService") {}
 
-function nonRepositoryLocalStatus(): VcsStatusLocalResult {
-  return {
-    isRepo: false,
-    hasPrimaryRemote: false,
-    isDefaultRef: false,
-    refName: null,
-    hasWorkingTreeChanges: false,
-    workingTree: {
-      files: [],
-      insertions: 0,
-      deletions: 0,
-    },
-  };
-}
-
-function nonRepositoryStatus(): VcsStatusResult {
-  return {
-    ...nonRepositoryLocalStatus(),
-    hasUpstream: false,
-    aheadCount: 0,
-    behindCount: 0,
-    aheadOfDefaultCount: 0,
-    pr: null,
-  };
-}
-
-function nonRepositoryListRefs(): VcsListRefsResult {
-  return {
-    refs: [],
-    isRepo: false,
-    hasPrimaryRemote: false,
-    nextCursor: null,
-    totalCount: 0,
-  };
-}
-
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
@@ -223,426 +189,85 @@ export const make = Effect.gen(function* () {
   const gitManager = yield* GitManager.GitManager;
   const fileSystem = yield* FileSystem.FileSystem;
   const scopeServices = yield* RuntimePolicy.captureProjectScopeServices();
-  const isProjectlessCwd = (cwd: string) => RuntimePolicy.isProjectlessCwd(cwd, scopeServices);
 
-  // Nested projects and path aliases must share the checkout's branch-mutation lease.
-  const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
-    fileSystem.realPath(rootPath).pipe(
-      Effect.orElseSucceed(() => rootPath),
-      Effect.flatMap((cwd) => withWorkspaceLease(cwd, effect)),
-    );
-
-  const ensureGit = Effect.fn("GitWorkflowService.ensureGit")(function* (
-    operation: string,
-    cwd: string,
-  ) {
-    const handle = yield* registry.resolve({ cwd }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new GitManagerError({
-            operation,
-            cwd,
-            detail: "Failed to resolve the VCS driver for this Git workflow.",
-            cause,
-          }),
-      ),
-    );
-    return handle;
+  const { guard, ...gitOps } = makeGitWorkflowOps({
+    fileSystem,
+    git,
+    scopeServices,
+    detectRepository: (cwd) =>
+      registry.detect({ cwd }).pipe(Effect.map((handle) => handle?.repository ?? null)),
+    resolveRepository: (cwd) =>
+      registry.resolve({ cwd }).pipe(Effect.map((handle) => handle.repository)),
   });
-
-  const ensureGitCommand = Effect.fn("GitWorkflowService.ensureGitCommand")(function* (
-    operation: string,
-    cwd: string,
-  ) {
-    const handle = yield* registry.resolve({ cwd }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new GitCommandError({
-            operation,
-            command: "vcs-route",
-            cwd,
-            detail: "Failed to resolve the VCS driver for this Git command.",
-            cause,
-          }),
-      ),
-    );
-    return handle;
-  });
-
-  const detectGitRepositoryForStatus = Effect.fn("GitWorkflowService.detectGitRepositoryForStatus")(
-    function* (operation: string, cwd: string) {
-      if (yield* isProjectlessCwd(cwd)) {
-        return false;
-      }
-      const handle = yield* registry.detect({ cwd }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new GitManagerError({
-              operation,
-              cwd,
-              detail: "Failed to detect a VCS repository for this Git workflow.",
-              cause,
-            }),
-        ),
-      );
-      if (!handle) {
-        return false;
-      }
-      return true;
-    },
-  );
-
-  const detectGitRepositoryForCommand = Effect.fn(
-    "GitWorkflowService.detectGitRepositoryForCommand",
-  )(function* (operation: string, cwd: string) {
-    if (yield* isProjectlessCwd(cwd)) {
-      return false;
-    }
-    const handle = yield* registry.detect({ cwd }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new GitCommandError({
-            operation,
-            command: "vcs-route",
-            cwd,
-            detail: "Failed to detect a VCS repository for this Git command.",
-            cause,
-          }),
-      ),
-    );
-    if (!handle) {
-      return false;
-    }
-    return true;
-  });
-
-  const routeGitManager =
-    <Input extends { readonly cwd: string }, Output>(
-      operation: string,
-      run: (input: Input) => Effect.Effect<Output, GitManagerServiceError>,
-    ) =>
-    (input: Input) =>
-      ensureGit(operation, input.cwd).pipe(Effect.andThen(run(input)));
-
-  const repositoryRoot = Effect.fn("GitWorkflowService.repositoryRoot")(function* (cwd: string) {
-    if (yield* isProjectlessCwd(cwd)) return null;
-    return yield* registry.detect({ cwd }).pipe(
-      Effect.map((handle) => (handle?.kind === "git" ? handle.repository.rootPath : null)),
-      Effect.mapError(
-        (cause) =>
-          new GitManagerError({
-            operation: "GitWorkflowService.repositoryRoot",
-            cwd,
-            detail: "Failed to detect a VCS repository for this Git workflow.",
-            cause,
-          }),
-      ),
-    );
-  });
-
-  const mutateCheckout = <A, R>(
-    operation: string,
-    cwd: string,
-    mutate: (root: string) => Effect.Effect<A, GitCommandError, R>,
-  ) =>
-    ensureGitCommand(operation, cwd).pipe(
-      Effect.flatMap(({ repository: { rootPath } }) =>
-        withCheckoutLease(rootPath, mutate(rootPath)),
-      ),
-    );
 
   return GitWorkflowService.of({
-    repositoryRoot,
-    hasCommit: Effect.fn("GitWorkflowService.hasCommit")(function (input) {
-      return ensureGitCommand("GitWorkflowService.hasCommit", input.cwd).pipe(
-        Effect.andThen(
-          git.execute({
-            operation: "GitWorkflowService.hasCommit",
-            cwd: input.cwd,
-            args: ["rev-parse", "--verify", `${input.refName}^{commit}`],
-            allowNonZeroExit: true,
-          }),
-        ),
-        Effect.map((result) => result.exitCode === 0),
-      );
-    }),
-    hasRefNamed: Effect.fn("GitWorkflowService.hasRefNamed")(function (input) {
-      // Pattern characters would widen the ref match.
-      return /[*?[\\]/.test(input.refName)
-        ? Effect.succeed(false)
-        : ensureGitCommand("GitWorkflowService.hasRefNamed", input.cwd).pipe(
-            Effect.andThen(
-              git.execute({
-                operation: "GitWorkflowService.hasRefNamed",
-                cwd: input.cwd,
-                args: [
-                  "for-each-ref",
-                  "--count=1",
-                  "--format=%(refname)",
-                  `refs/**/${input.refName}`,
-                ],
-              }),
-            ),
-            Effect.map((result) => result.stdout.trim().length > 0),
-          );
-    }),
+    ...gitOps,
     status: Effect.fn("GitWorkflowService.status")(function (input) {
-      return detectGitRepositoryForStatus("GitWorkflowService.status", input.cwd).pipe(
-        Effect.flatMap((isGitRepository) =>
-          isGitRepository ? gitManager.status(input) : Effect.succeed(nonRepositoryStatus()),
-        ),
-      );
+      return guard
+        .detectForStatus("GitWorkflowService.status", input.cwd)
+        .pipe(
+          Effect.flatMap((isRepo) =>
+            isRepo ? gitManager.status(input) : Effect.succeed(nonRepositoryStatus()),
+          ),
+        );
     }),
     localStatus: Effect.fn("GitWorkflowService.localStatus")(function (input, options) {
-      return detectGitRepositoryForStatus("GitWorkflowService.localStatus", input.cwd).pipe(
-        Effect.flatMap((isGitRepository) =>
-          isGitRepository
-            ? gitManager.localStatus(input, options)
-            : Effect.succeed(nonRepositoryLocalStatus()),
-        ),
-      );
-    }),
-    currentBranch: Effect.fn("GitWorkflowService.currentBranch")(function* (cwd) {
-      if (!(yield* detectGitRepositoryForStatus("GitWorkflowService.currentBranch", cwd))) {
-        return null;
-      }
-      const result = yield* git.execute({
-        operation: "GitWorkflowService.currentBranch",
-        cwd,
-        args: ["symbolic-ref", "--quiet", "HEAD"],
-        allowNonZeroExit: true,
-        timeoutMs: 5_000,
-      });
-      if (result.exitCode === 0) {
-        return result.stdout.trim().replace(/^refs\/heads\//, "") || null;
-      }
-      if (result.exitCode === 1) return null;
-      return yield* new GitCommandError({
-        operation: "GitWorkflowService.currentBranch",
-        command: "git symbolic-ref",
-        cwd,
-        argumentCount: 3,
-        ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
-        stdoutLength: result.stdout.length,
-        stderrLength: result.stderr.length,
-        detail: "Failed to read the checked-out branch.",
-      });
-    }),
-    upstreamDivergence: Effect.fn("GitWorkflowService.upstreamDivergence")(function* (cwd) {
-      if (yield* isProjectlessCwd(cwd)) return null;
-      const details = yield* git.statusDetailsRemote(cwd, { refreshUpstream: false });
-      return details.hasUpstream && details.branch !== null
-        ? {
-            refName: details.branch,
-            aheadCount: details.aheadCount,
-            behindCount: details.behindCount,
-            details,
-          }
-        : null;
+      return guard
+        .detectForStatus("GitWorkflowService.localStatus", input.cwd)
+        .pipe(
+          Effect.flatMap((isRepo) =>
+            isRepo
+              ? gitManager.localStatus(input, options)
+              : Effect.succeed(nonRepositoryLocalStatus()),
+          ),
+        );
     }),
     remoteStatus: Effect.fn("GitWorkflowService.remoteStatus")(function (input, options) {
-      return detectGitRepositoryForStatus("GitWorkflowService.remoteStatus", input.cwd).pipe(
-        Effect.flatMap((isGitRepository) =>
-          isGitRepository ? gitManager.remoteStatus(input, options) : Effect.succeed(null),
-        ),
-      );
+      return guard
+        .detectForStatus("GitWorkflowService.remoteStatus", input.cwd)
+        .pipe(
+          Effect.flatMap((isRepo) =>
+            isRepo ? gitManager.remoteStatus(input, options) : Effect.succeed(null),
+          ),
+        );
     }),
     invalidateLocalStatus: gitManager.invalidateLocalStatus,
     invalidateRemoteStatus: gitManager.invalidateRemoteStatus,
     invalidateLocalStatusReads: gitManager.invalidateLocalStatusReads,
     invalidateRemoteStatusReads: gitManager.invalidateRemoteStatusReads,
-    readLocalStatusRefSnapshot: Effect.fn("GitWorkflowService.readLocalStatusRefSnapshot")(
-      function* (cwd) {
-        return (yield* isProjectlessCwd(cwd)) ? null : yield* git.readLocalStatusRefSnapshot(cwd);
-      },
-    ),
-    readRefSnapshot: Effect.fn("GitWorkflowService.readRefSnapshot")(function* (cwd, refs) {
-      return (yield* isProjectlessCwd(cwd)) ? null : yield* git.readRefSnapshot(cwd, refs);
-    }),
     invalidateStatus: gitManager.invalidateStatus,
     invalidateStatusReads: gitManager.invalidateStatusReads,
-    headPath: Effect.fn("GitWorkflowService.headPath")(function* (cwd) {
-      if (yield* isProjectlessCwd(cwd)) return null;
-      // Clients keep watching threads whose worktree was removed; spawning there fails noisily.
-      if (!(yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true)))) return null;
-      return yield* git
-        .execute({
-          operation: "GitWorkflowService.headPath",
-          cwd,
-          args: ["rev-parse", "--path-format=absolute", "--git-path", "HEAD"],
-          allowNonZeroExit: true,
-        })
+    runStackedAction: Effect.fn("GitWorkflowService.runStackedAction")(function (input, options) {
+      return guard
+        .ensureGitManager("GitWorkflowService.runStackedAction", input.cwd)
         .pipe(
-          Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() || null : null)),
-          Effect.orElseSucceed(() => null),
+          Effect.flatMap((repo) =>
+            guard.withCheckoutLease(repo.rootPath, gitManager.runStackedAction(input, options)),
+          ),
         );
     }),
-    pullCurrentBranch: Effect.fn("GitWorkflowService.pullCurrentBranch")(function (cwd) {
-      return ensureGitCommand("GitWorkflowService.pullCurrentBranch", cwd).pipe(
-        Effect.andThen(git.pullCurrentBranch(cwd)),
-      );
+    resolvePullRequest: Effect.fn("GitWorkflowService.resolvePullRequest")(function (input) {
+      return guard
+        .ensureGitManager("GitWorkflowService.resolvePullRequest", input.cwd)
+        .pipe(Effect.andThen(gitManager.resolvePullRequest(input)));
     }),
-    stageFiles: Effect.fn("GitWorkflowService.stageFiles")((input) =>
-      mutateCheckout("GitWorkflowService.stageFiles", input.cwd, (cwd) =>
-        git.stageFiles({ ...input, cwd }),
-      ),
-    ),
-    unstageFiles: Effect.fn("GitWorkflowService.unstageFiles")((input) =>
-      mutateCheckout("GitWorkflowService.unstageFiles", input.cwd, (cwd) =>
-        git.unstageFiles({ ...input, cwd }),
-      ),
-    ),
-    discardFiles: Effect.fn("GitWorkflowService.discardFiles")((input) =>
-      mutateCheckout("GitWorkflowService.discardFiles", input.cwd, (cwd) =>
-        assertCheckoutIdle("GitWorkflowService.discardFiles", input.cwd, repositoryRoot, cwd).pipe(
-          Effect.andThen(git.discardFiles({ ...input, cwd })),
-        ),
-      ),
-    ),
-    cherryPick: Effect.fn("GitWorkflowService.cherryPick")((input) =>
-      mutateCheckout("GitWorkflowService.cherryPick", input.cwd, (cwd) =>
-        assertCheckoutIdle("GitWorkflowService.cherryPick", input.cwd, repositoryRoot, cwd).pipe(
-          Effect.andThen(git.cherryPick({ ...input, cwd })),
-        ),
-      ),
-    ),
-    mergeBranch: Effect.fn("GitWorkflowService.mergeBranch")((input) =>
-      mutateCheckout("GitWorkflowService.mergeBranch", input.cwd, (cwd) =>
-        assertCheckoutIdle("GitWorkflowService.mergeBranch", input.cwd, repositoryRoot, cwd).pipe(
-          Effect.andThen(git.mergeBranch({ ...input, cwd })),
-        ),
-      ),
-    ),
-    runStackedAction: Effect.fn("GitWorkflowService.runStackedAction")(function (input, options) {
-      return ensureGit("GitWorkflowService.runStackedAction", input.cwd).pipe(
-        Effect.flatMap((handle) =>
-          withCheckoutLease(
-            handle.repository.rootPath,
-            gitManager.runStackedAction(input, options),
-          ),
-        ),
-      );
-    }),
-    resolvePullRequest: routeGitManager(
-      "GitWorkflowService.resolvePullRequest",
-      gitManager.resolvePullRequest,
-    ),
     preparePullRequestThread: Effect.fn("GitWorkflowService.preparePullRequestThread")(
       function (input) {
-        return ensureGit("GitWorkflowService.preparePullRequestThread", input.cwd).pipe(
-          Effect.flatMap((handle) =>
-            input.mode === "local"
-              ? withCheckoutLease(
-                  handle.repository.rootPath,
-                  gitManager.preparePullRequestThread(input),
-                )
-              : gitManager.preparePullRequestThread(input),
-          ),
-        );
+        return guard
+          .ensureGitManager("GitWorkflowService.preparePullRequestThread", input.cwd)
+          .pipe(
+            Effect.flatMap((repo) =>
+              input.mode === "local"
+                ? guard.withCheckoutLease(repo.rootPath, gitManager.preparePullRequestThread(input))
+                : gitManager.preparePullRequestThread(input),
+            ),
+          );
       },
     ),
-    listRefs: Effect.fn("GitWorkflowService.listRefs")(function (input) {
-      return detectGitRepositoryForCommand("GitWorkflowService.listRefs", input.cwd).pipe(
-        Effect.flatMap((isGitRepository) =>
-          isGitRepository ? git.listRefs(input) : Effect.succeed(nonRepositoryListRefs()),
-        ),
-      );
-    }),
     createWorktree: Effect.fn("GitWorkflowService.createWorktree")(function (input, options) {
-      return ensureGitCommand("GitWorkflowService.createWorktree", input.cwd).pipe(
-        Effect.andThen(gitManager.createWorktree(input, options)),
-      );
-    }),
-    listLocalBranchNames: Effect.fn("GitWorkflowService.listLocalBranchNames")(function (cwd) {
-      return ensureGitCommand("GitWorkflowService.listLocalBranchNames", cwd).pipe(
-        Effect.andThen(git.listLocalBranchNames(cwd)),
-      );
-    }),
-    fetchRemote: Effect.fn("GitWorkflowService.fetchRemote")(function (input) {
-      return ensureGitCommand("GitWorkflowService.fetchRemote", input.cwd).pipe(
-        Effect.andThen(git.fetchRemote(input)),
-      );
-    }),
-    remoteExists: Effect.fn("GitWorkflowService.remoteExists")(function (input) {
-      return ensureGitCommand("GitWorkflowService.remoteExists", input.cwd).pipe(
-        Effect.andThen(git.remoteExists(input)),
-      );
-    }),
-    remoteBranchExists: Effect.fn("GitWorkflowService.remoteBranchExists")(function (input) {
-      return ensureGitCommand("GitWorkflowService.remoteBranchExists", input.cwd).pipe(
-        Effect.andThen(git.remoteBranchExists(input)),
-      );
-    }),
-    resolvePrimaryRemoteName: Effect.fn("GitWorkflowService.resolvePrimaryRemoteName")(
-      function (cwd) {
-        return ensureGitCommand("GitWorkflowService.resolvePrimaryRemoteName", cwd).pipe(
-          Effect.andThen(git.resolvePrimaryRemoteName(cwd)),
-        );
-      },
-    ),
-    resolveRemoteTrackingCommit: Effect.fn("GitWorkflowService.resolveRemoteTrackingCommit")(
-      function (input) {
-        return ensureGitCommand("GitWorkflowService.resolveRemoteTrackingCommit", input.cwd).pipe(
-          Effect.andThen(git.resolveRemoteTrackingCommit(input)),
-        );
-      },
-    ),
-    resolveWorktreeBaseRemote: Effect.fn("GitWorkflowService.resolveWorktreeBaseRemote")(
-      function (input) {
-        return ensureGitCommand("GitWorkflowService.resolveWorktreeBaseRemote", input.cwd).pipe(
-          Effect.andThen(git.resolveWorktreeBaseRemote(input)),
-        );
-      },
-    ),
-    fetchWorktreeBaseCommit: Effect.fn("GitWorkflowService.fetchWorktreeBaseCommit")(
-      function (input) {
-        return ensureGitCommand("GitWorkflowService.fetchWorktreeBaseCommit", input.cwd).pipe(
-          Effect.andThen(git.fetchWorktreeBaseCommit(input)),
-        );
-      },
-    ),
-    resolveDefaultBranchName: Effect.fn("GitWorkflowService.resolveDefaultBranchName")(
-      function (cwd, remoteName) {
-        return ensureGitCommand("GitWorkflowService.resolveDefaultBranchName", cwd).pipe(
-          Effect.andThen(git.resolveDefaultBranchName(cwd, remoteName)),
-        );
-      },
-    ),
-    removeWorktree: Effect.fn("GitWorkflowService.removeWorktree")(function (input) {
-      return ensureGitCommand("GitWorkflowService.removeWorktree", input.cwd).pipe(
-        Effect.andThen(git.removeWorktree(input)),
-      );
-    }),
-    pruneWorktrees: Effect.fn("GitWorkflowService.pruneWorktrees")(function (input) {
-      return ensureGitCommand("GitWorkflowService.pruneWorktrees", input.cwd).pipe(
-        Effect.andThen(git.pruneWorktrees(input)),
-      );
-    }),
-    deleteLocalBranch: Effect.fn("GitWorkflowService.deleteLocalBranch")(function (input) {
-      return ensureGitCommand("GitWorkflowService.deleteLocalBranch", input.cwd).pipe(
-        Effect.andThen(git.deleteLocalBranch(input)),
-      );
-    }),
-    createRef: Effect.fn("GitWorkflowService.createRef")(function (input) {
-      return ensureGitCommand("GitWorkflowService.createRef", input.cwd).pipe(
-        Effect.flatMap((handle) =>
-          input.switchRef
-            ? withCheckoutLease(handle.repository.rootPath, git.createRef(input))
-            : git.createRef(input),
-        ),
-      );
-    }),
-    switchRef: Effect.fn("GitWorkflowService.switchRef")(function (input) {
-      return ensureGitCommand("GitWorkflowService.switchRef", input.cwd).pipe(
-        Effect.flatMap((handle) =>
-          withCheckoutLease(handle.repository.rootPath, Effect.scoped(git.switchRef(input))),
-        ),
-      );
-    }),
-    renameBranch: Effect.fn("GitWorkflowService.renameBranch")(function (input) {
-      return ensureGit("GitWorkflowService.renameBranch", input.cwd).pipe(
-        Effect.andThen(git.renameBranch(input)),
-      );
+      return guard
+        .ensureGitCommand("GitWorkflowService.createWorktree", input.cwd)
+        .pipe(Effect.andThen(gitManager.createWorktree(input, options)));
     }),
   });
 });

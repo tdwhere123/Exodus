@@ -25,13 +25,13 @@ import {
 } from "~/domains/interaction/target/interactionTargetStore";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useProjects, useQuietThreadShells } from "~/state/entities";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
+import { useProjects, useQuietThreadShells } from "~/environments/entities";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   useExodusDomainProjection,
   useExodusObservationProjection,
   useExodusPhysicalResource,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { ContactsRail } from "./ContactsRail";
 import { mapDomainProjectionToContacts } from "./contactsProjection";

@@ -6,7 +6,7 @@ import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConf
 import ContactsView from "~/domains/relations/contacts/ContactsView";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { CompactNavigation } from "./CompactNavigation";
 import { WorkspaceBotAutomations } from "./workspace/WorkspaceBotAutomations";
 import {

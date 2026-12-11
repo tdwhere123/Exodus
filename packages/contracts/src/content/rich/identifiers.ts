@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
-import { TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
 import { AuthorizationDenyReason } from "../../access/authorization.ts";
+import { TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
 
 export const RichViewActionCommand = "rich_view.action";
 export type RichViewActionCommand = typeof RichViewActionCommand;

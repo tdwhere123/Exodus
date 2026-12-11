@@ -394,20 +394,6 @@ export {
 } from "./connection/relay/relayErrorsAndAuth.ts";
 
 export {
-  RelayClientInstallFailedError,
-  RelayClientInstallFailureReasonSchema,
-  RelayClientInstallProgressEventSchema,
-  RelayClientInstallProgressStageSchema,
-  RelayClientStatusSchema,
-} from "./connection/relayClient.ts";
-export type {
-  RelayClientInstallFailureReason,
-  RelayClientInstallProgressEvent,
-  RelayClientInstallProgressStage,
-  RelayClientStatus,
-} from "./connection/relayClient.ts";
-
-export {
   AdvertisedEndpoint,
   AdvertisedEndpointCompatibility,
   AdvertisedEndpointHostedHttpsCompatibility,

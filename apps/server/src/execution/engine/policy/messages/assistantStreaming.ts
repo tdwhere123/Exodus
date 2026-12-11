@@ -1,5 +1,5 @@
 import type { ResponseStreamingMode } from "@exodus/contracts/host";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 
 // List fences can open at any indentation; closers may be at most three spaces deeper.
 // A backtick fence's info string cannot contain a backtick, so "```npm test``` runs" is inline code.
@@ -123,12 +123,12 @@ interface StreamTrack {
   readonly text: string;
   readonly at: number;
   // Latest snapshot whose text has not all been delivered yet.
-  readonly held: ProviderAdapter.ProviderAdapterV2Event | null;
+  readonly held: ProviderAdapterV2Event | null;
   readonly dueAt: number;
   readonly scan: AssistantTextScan;
 }
 
-function streamedMessage(event: ProviderAdapter.ProviderAdapterV2Event): StreamedMessage | null {
+function streamedMessage(event: ProviderAdapterV2Event): StreamedMessage | null {
   if (event.type === "message.updated" && event.message.role === "assistant") return event.message;
   if (
     event.type === "turn_item.updated" &&
@@ -138,10 +138,7 @@ function streamedMessage(event: ProviderAdapter.ProviderAdapterV2Event): Streame
   return null;
 }
 
-function withText(
-  event: ProviderAdapter.ProviderAdapterV2Event,
-  text: string,
-): ProviderAdapter.ProviderAdapterV2Event {
+function withText(event: ProviderAdapterV2Event, text: string): ProviderAdapterV2Event {
   if (event.type === "message.updated") return { ...event, message: { ...event.message, text } };
   if (
     event.type === "turn_item.updated" &&
@@ -170,10 +167,7 @@ export function makeAssistantStreamingFilter(
       nextDueAt = value.dueAt;
   };
   return {
-    filter(
-      event: ProviderAdapter.ProviderAdapterV2Event,
-      now: number,
-    ): ProviderAdapter.ProviderAdapterV2Event | null {
+    filter(event: ProviderAdapterV2Event, now: number): ProviderAdapterV2Event | null {
       if (
         event.type === "node.updated" &&
         event.node.kind === "assistant_message" &&
@@ -218,8 +212,8 @@ export function makeAssistantStreamingFilter(
     },
     nextIdleFlushAt: (): number | null => nextDueAt,
     /** Returns the held snapshots due by `now` and counts them as delivered. */
-    takeIdleFlushes(now: number): ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> {
-      const due: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+    takeIdleFlushes(now: number): ReadonlyArray<ProviderAdapterV2Event> {
+      const due: Array<ProviderAdapterV2Event> = [];
       nextDueAt = null;
       for (const [key, current] of tracks) {
         const event = current.held;

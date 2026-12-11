@@ -13,20 +13,16 @@ import { APP_DISPLAY_NAME, APP_VERSION } from "../host/branding";
 import { isExodusDebugBarEnabled } from "../observability/debug/debugGate";
 import { ConfirmDialogHost } from "../host/overlays/ConfirmDialogHost";
 import { SshPasswordPromptDialog } from "../host/overlays/SshPasswordPromptDialog";
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { ConnectDeviceApprovalCoordinator } from "./-coordinators/ConnectDeviceApprovalCoordinator";
 import { DesktopAppActivationCoordinator } from "./-coordinators/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "./-coordinators/DesktopWebLinkCoordinator";
 import { ProjectCloneToastCoordinator } from "./-coordinators/ProjectCloneToastCoordinator";
-import { RelayClientInstallDialog } from "./-coordinators/RelayClientInstallDialog";
-import { RunningThreadKeepAlive } from "./-coordinators/RunningThreadKeepAlive";
 import { SnapShotCoordinator } from "./-coordinators/SnapShotCoordinator";
 import { useCopyToClipboard } from "~/ui/hooks/useCopyToClipboard";
 import { Check, Copy } from "~/ui/icons";
 import { StandalonePage, StandalonePageHeader } from "~/ui/layout/standalone-page";
 import { AnchoredToastProvider, ToastProvider } from "~/ui/layout/toast";
 import { Button } from "~/ui/primitives/button";
-import { isElectron } from "../env";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../host/hostedPairing";
@@ -34,12 +30,6 @@ import { isLocalEnvironmentDisabled } from "../host/localEnvironment";
 import { isChunkLoadError } from "~/host/boot/chunkReloadGuard";
 import { isGalleryPathname } from "../gallery/galleryGate";
 import { EnvironmentMarkdownProvider } from "~/shell/markdown/EnvironmentMarkdownProvider";
-
-const ConnectOnboardingDialog = lazy(() =>
-  import("./-connect/ConnectOnboardingDialog").then((module) => ({
-    default: module.ConnectOnboardingDialog,
-  })),
-);
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -138,12 +128,7 @@ function RootRouteBranch() {
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
 
-  if (
-    pathname === "/pair" ||
-    pathname === "/connect" ||
-    pathname === "/connect-agent" ||
-    pathname === "/approve-agent"
-  ) {
+  if (pathname === "/pair" || pathname === "/connect-agent") {
     return <Outlet />;
   }
 
@@ -158,13 +143,6 @@ function RootRouteBranch() {
           <DesktopAppActivationCoordinator />
           <DesktopWebLinkCoordinator />
         </>
-      ) : null}
-      {isElectron ? <RunningThreadKeepAlive /> : null}
-      <RelayClientInstallDialog />
-      {hasCloudPublicConfig() ? (
-        <Suspense fallback={null}>
-          <ConnectOnboardingDialog />
-        </Suspense>
       ) : null}
       <SshPasswordPromptDialog />
       <SnapShotCoordinator />

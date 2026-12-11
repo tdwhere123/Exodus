@@ -8,7 +8,7 @@ import {
   type EnvironmentShellState,
   type EnvironmentShellStatus,
 } from "@exodus/client-runtime/execution";
-import { createEnvironmentThreadShellAtoms } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { createEnvironmentThreadShellAtoms } from "../legacy-ade/threadShell";
 import {
   v2ShellSnapshot,
   v2ThreadShell,

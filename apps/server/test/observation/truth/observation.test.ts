@@ -552,7 +552,10 @@ it.effect("admits an active webhook directly through the fact sink without a sch
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const sub = yield* seedWebhook();
-    assert.deepEqual(yield* sql`SELECT task_id FROM scheduled_tasks`, []);
+    assert.deepEqual(
+      yield* sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'scheduled_task%'`,
+      [],
+    );
     assert.equal(
       yield* recordWebhookObservation({
         ...webhookInput,

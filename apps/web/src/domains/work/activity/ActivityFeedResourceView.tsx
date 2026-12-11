@@ -12,15 +12,15 @@ import { defaultInteractionTargetStore } from "~/domains/interaction/target/inte
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/state/environments";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   exodusStreams,
   useExodusDomainProjection,
   useExodusObservationProjection,
   useExodusPhysicalResource,
-} from "~/state/exodus";
-import { updateClientSettings, useClientSettings } from "~/state/settings/clientSettings";
-import { useAtomCommand } from "~/state/use-atom-command";
+} from "~/environments/exodus";
+import { updateClientSettings, useClientSettings } from "~/environments/settings/clientSettings";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { X } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { ActivityFeedWorkspace, type ActivityFeedWorkspaceStatus } from "./ActivityFeedWorkspace";

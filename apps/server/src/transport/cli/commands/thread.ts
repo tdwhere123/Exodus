@@ -22,11 +22,10 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import { expandHomePath } from "../../../platform/process/os-jank.ts";
 import * as ProcessRunner from "../../../platform/process/processRunner.ts";
-import { projectLocationFlags } from "../runtime/config.ts";
+import { jsonFlag, printJson, projectLocationFlags } from "../runtime/config.ts";
 import {
   finishRun,
   latestRunError,
-  printJson,
   readFullText,
   readLatestMessages,
   reportThreadErrors,
@@ -39,7 +38,6 @@ import {
 
 export {
   latestRunError,
-  printJson,
   readLatestMessages,
   reportThreadErrors,
   ThreadNeedsInputError,
@@ -263,10 +261,6 @@ export const launchModelSelection = Effect.fn("cli.thread.launchModelSelection")
   };
 });
 
-export const jsonFlag = Flag.Boolean("json").pipe(
-  Flag.withDescription("Print JSON instead of text."),
-  Flag.withDefault(false),
-);
 const waitFlag = Flag.Boolean("wait").pipe(
   Flag.withDescription(
     "Wait for the agent to finish and print its reply. Exits 1 if the run fails and 2 if it waits for an answer.",

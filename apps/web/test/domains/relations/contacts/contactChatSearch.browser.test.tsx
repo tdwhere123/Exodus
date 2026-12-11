@@ -16,7 +16,8 @@ import { act, render } from "../../../render";
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
 const search = vi.hoisted(() => vi.fn());
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/rpc/atomHooks")>()),
   useAtomCommand: () => search,
 }));
 

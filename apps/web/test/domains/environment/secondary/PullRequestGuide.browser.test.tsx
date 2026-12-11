@@ -11,15 +11,15 @@ const calls = vi.hoisted(() => ({
   generate: vi.fn(async () => ({ _tag: "Success" as const, value: { guide: null } })),
 }));
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   useEnvironment: () => ({ connection: { phase: "connected" } }),
 }));
-vi.mock("~/state/session", () => ({
+vi.mock("~/environments/access", () => ({
   useEnvironmentScope: (_environmentId: string, scope: string) =>
     scope === AuthSourceControlWriteScope,
 }));
-vi.mock("~/state/query", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/state/query")>();
+vi.mock("~/rpc/environmentQuery", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/rpc/environmentQuery")>();
   return {
     ...actual,
     useEnvironmentQuery: () => ({
@@ -32,10 +32,10 @@ vi.mock("~/state/query", async (importOriginal) => {
     }),
   };
 });
-vi.mock("~/state/use-atom-command", () => ({
+vi.mock("~/rpc/atomHooks", () => ({
   useAtomCommand: (command: unknown) => command,
 }));
-vi.mock("~/state/sourceControl", () => ({
+vi.mock("~/environments/workspace/sourceControl", () => ({
   pullRequestEnvironment: {
     activity: () => "activity",
     reviewGuide: () => "guide",

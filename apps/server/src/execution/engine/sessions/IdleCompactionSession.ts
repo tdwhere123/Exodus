@@ -6,11 +6,9 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { IdAllocatorV2 } from "@exodus/provider-core/server/IdAllocator";
 import type { McpProviderSessions } from "@exodus/provider-core/server/McpProviderSessions";
-import type {
-  MaintenanceCompactionOutcome,
-  ProviderAdapterV2Error,
-  ProviderAdapterV2SessionRuntime,
-} from "@exodus/provider-core/server/ProviderAdapter";
+import type { MaintenanceCompactionOutcome } from "@exodus/provider-core/server/maintenanceCompaction";
+import type { ProviderAdapterV2Error } from "../policy/runtime/providerRuntimeErrors.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../policy/runtime/providerRuntimeTypes.ts";
 import type {
   ExecutionRunIdentity,
   McpProviderSessionConfig,
@@ -135,24 +133,27 @@ const resume = Effect.fn("IdleCompactionSession.resume")(function* (
           const modelSelection = executionDispatchSelection(snapshot.modelSelection);
           const runtime = yield* deps.installationGate.execute(
             providerInstanceId,
-            adapter.value.openSession({
-              threadId,
-              providerSessionId,
-              modelSelection,
-              runtimePolicy: {
-                cwd: snapshot.workspaceIdentity.cwd,
-                runtimeMode: "approval-required",
-                interactionMode: "default",
+            adapter.value.openSession(
+              {
+                threadId,
+                providerSessionId,
+                modelSelection,
+                runtimePolicy: {
+                  cwd: snapshot.workspaceIdentity.cwd,
+                  runtimeMode: "approval-required",
+                  interactionMode: "default",
+                },
+                execution: {
+                  identity: execution,
+                  projectId: snapshot.projectId,
+                  allowedToolIds: [],
+                  skills: [],
+                },
+                maintenanceOperationId: operationId,
+                initialNativeThreadId: sessionFile,
               },
-              execution: {
-                identity: execution,
-                projectId: snapshot.projectId,
-                allowedToolIds: [],
-                skills: [],
-              },
-              maintenanceOperationId: operationId,
-              initialNativeThreadId: sessionFile,
-            }),
+              deps.idAllocator,
+            ),
           );
           if (runtime.compactIdle === undefined) return undefined;
           yield* runtime.observeExecution ?? Effect.void;

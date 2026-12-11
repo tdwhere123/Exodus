@@ -101,20 +101,6 @@ export function projectRefsEqual(
   );
 }
 
-export function threadRefsEqual(
-  left: ReadonlyArray<ScopedThreadRef>,
-  right: ReadonlyArray<ScopedThreadRef>,
-): boolean {
-  return (
-    left.length === right.length &&
-    left.every(
-      (ref, index) =>
-        ref.environmentId === right[index]?.environmentId &&
-        ref.threadId === right[index]?.threadId,
-    )
-  );
-}
-
 export function arrayElementsEqual<A>(left: ReadonlyArray<A>, right: ReadonlyArray<A>): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }

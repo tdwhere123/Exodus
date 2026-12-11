@@ -12,7 +12,15 @@ import {
   providerTurnsTotal,
   withMetrics,
 } from "../../../../platform/observability/Metrics.ts";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import {
+  ProviderAdapterInterruptTimeoutError,
+  ProviderAdapterTurnStartError,
+} from "../../policy/runtime/providerRuntimeErrors.ts";
+import type {
+  ProviderAdapterV2EventSubscription,
+  ProviderAdapterV2RuntimePolicy,
+  ProviderAdapterV2SessionRuntime,
+} from "../../policy/runtime/providerRuntimeTypes.ts";
 import { observeSessionActivity as observeActivity } from "../IdleCompactionSession.ts";
 import { type ProviderSessionEventSignal, providerThreadLoadKey } from "../liveSessionEntry.ts";
 import { PROVIDER_INTERRUPT_TIMEOUT_MS, busyTurnKey } from "./providerSessionTypes.ts";
@@ -61,7 +69,7 @@ export const makeProviderSessionRuntime = ({
       subscribers: Ref.Ref<
         ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
       >,
-    ): Effect.fn.Return<ProviderAdapter.ProviderAdapterV2EventSubscription> {
+    ): Effect.fn.Return<ProviderAdapterV2EventSubscription> {
       const queue = yield* Queue.unbounded<ProviderSessionEventSignal, Cause.Done>();
       const subscriberId = yield* Ref.getAndUpdate(nextSubscriberId, (value) => value + 1);
       yield* Ref.update(subscribers, (current) => new Map(current).set(subscriberId, queue));
@@ -91,16 +99,16 @@ export const makeProviderSessionRuntime = ({
         ),
         Stream.ensuring(close),
       );
-      return { events, close } satisfies ProviderAdapter.ProviderAdapterV2EventSubscription;
+      return { events, close } satisfies ProviderAdapterV2EventSubscription;
     },
   );
 
   const decorateRuntime = (
-    runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    runtime: ProviderAdapterV2SessionRuntime,
     eventSubscribers: Ref.Ref<
       ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
     >,
-  ): ProviderAdapter.ProviderAdapterV2SessionRuntime => {
+  ): ProviderAdapterV2SessionRuntime => {
     const providerSessionId = runtime.providerSessionId;
     const subscribeEvents = makeEventSubscription(eventSubscribers);
     const attachObserved = (threadId: ThreadId) =>
@@ -128,11 +136,11 @@ export const makeProviderSessionRuntime = ({
       });
     const loadKeyFor = (
       providerThread: Parameters<
-        ProviderAdapter.ProviderAdapterV2SessionRuntime["resumeThread"]
+        ProviderAdapterV2SessionRuntime["resumeThread"]
       >[0]["providerThread"],
       selection?: {
         readonly modelSelection?: ModelSelection;
-        readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+        readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
       },
     ) =>
       providerThreadLoadKey({
@@ -241,7 +249,7 @@ export const makeProviderSessionRuntime = ({
                   marked
                     ? Effect.void
                     : Effect.fail(
-                        new ProviderAdapter.ProviderAdapterTurnStartError({
+                        new ProviderAdapterTurnStartError({
                           driver: runtime.driver,
                           threadId: input.threadId,
                           providerThreadId: input.providerThread.id,
@@ -281,7 +289,7 @@ export const makeProviderSessionRuntime = ({
               duration: PROVIDER_INTERRUPT_TIMEOUT_MS,
               orElse: () =>
                 Effect.fail(
-                  new ProviderAdapter.ProviderAdapterInterruptTimeoutError({
+                  new ProviderAdapterInterruptTimeoutError({
                     driver: runtime.driver,
                     providerThreadId: input.providerThread.id,
                     providerTurnId: input.providerTurnId,

@@ -51,7 +51,7 @@ const action: CommandEnvelope<typeof RichViewActionCommand> = {
       viewId: "view",
       sourceVersion: 1,
       componentId: "form",
-      actionKind: "form_submit",
+      actionKind: "submit",
       payload: { values: {} },
     }),
   },

@@ -1,5 +1,4 @@
 import {
-  CHECKPOINT_DIFF_TRUNCATED_MARKER,
   OrchestrationGetTurnDiffResult,
   type OrchestrationGetFullThreadDiffInput,
   type OrchestrationGetFullThreadDiffResult,
@@ -17,10 +16,11 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES } from "../../../workspace/source-control/git/driver/VcsDriver.ts";
+import * as GitTurnCheckpointService from "../../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import {
   checkpointRefForScopeOrdinal,
   nestedScopePaths,
-} from "../checkpoints/CheckpointService.ts";
+} from "../../../workspace/source-control/git/gitCheckpointDiff.ts";
 import type { ProjectionCheckpointContext } from "../projection/ProjectionStore.ts";
 import * as ThreadManagement from "../threads/ThreadManagementService.ts";
 import {
@@ -31,31 +31,8 @@ import {
   CheckpointWorkspacePathMissingError,
   type CheckpointServiceError,
 } from "./Errors.ts";
-import * as CheckpointStore from "./CheckpointStore.ts";
-import { isGitImport, parseTurnDiffFilesFromNumstat, type TurnDiffFileSummary } from "./Diffs.ts";
 
-// Windows limits a command line to 32,767 characters. Leave room for the rest of git's arguments.
-const MAX_PATHSPEC_CHARS = 24_000;
 const REPOSITORY_DIFF_CONCURRENCY = 6;
-
-function batchFilePaths(files: ReadonlyArray<TurnDiffFileSummary>) {
-  const batches: string[][] = [];
-  let batch: string[] = [];
-  let length = 0;
-  for (const file of files) {
-    const paths = file.previousPath === undefined ? [file.path] : [file.previousPath, file.path];
-    const size = paths.reduce((total, path) => total + path.length + 16, 0);
-    if (batch.length > 0 && length + size > MAX_PATHSPEC_CHARS) {
-      batches.push(batch);
-      batch = [];
-      length = 0;
-    }
-    batch.push(...paths);
-    length += size;
-  }
-  if (batch.length > 0) batches.push(batch);
-  return batches;
-}
 
 export class CheckpointDiffQuery extends Context.Service<
   CheckpointDiffQuery,
@@ -117,7 +94,7 @@ function repositoryDiffRange(
 /** @public */
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const checkpointStore = yield* CheckpointStore.CheckpointStore;
+  const checkpoints = yield* GitTurnCheckpointService.GitTurnCheckpointService;
   const digest = yield* Digest.Digest;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -131,61 +108,17 @@ export const make = Effect.gen(function* () {
     readonly excludePaths?: ReadonlyArray<string>;
   }
 
-  // What a pull or rebase brought in is not the turn's work. Null keeps every changed file.
-  const retainedFilePaths = Effect.fn("CheckpointDiffQuery.retainedFilePaths")(function* (
-    comparison: Comparison,
-  ) {
-    const authoredPaths = yield* checkpointStore
-      .listAuthoredPaths(comparison)
-      .pipe(Effect.orElseSucceed(() => null));
-    const files =
-      authoredPaths === null
-        ? []
-        : yield* checkpointStore.diffCheckpoints({ ...comparison, format: "numstat" }).pipe(
-            Effect.map(parseTurnDiffFilesFromNumstat),
-            Effect.orElseSucceed(() => []),
-          );
-    const retainedFiles = files.filter((file) => !isGitImport(file, authoredPaths));
-    return retainedFiles.length === files.length ? null : retainedFiles;
-  });
-
-  // Selects retained paths before generating a patch, so imported bulk cannot exhaust the limit.
-  const patchBetween = Effect.fn("CheckpointDiffQuery.patchBetween")(function* (
-    comparison: Comparison,
-    maxBytes: number,
-  ) {
-    const retainedFiles = yield* retainedFilePaths(comparison);
-    const pathBatches = retainedFiles === null ? [undefined] : batchFilePaths(retainedFiles);
-    let diff = "";
-    let remainingBytes = maxBytes;
-    for (const filePaths of pathBatches) {
-      const patch = yield* checkpointStore
-        .diffCheckpoints({
-          ...comparison,
-          ...(filePaths === undefined ? {} : { filePaths }),
-          // One extra byte distinguishes an exact fit from a truncated patch.
-          maxOutputBytes: remainingBytes + 1,
-        })
-        .pipe(Effect.withSpan("checkpoint.turnDiff.diffCheckpoints"));
-      const patchBytes = Buffer.byteLength(patch);
-      diff += patch;
-      if (patchBytes > remainingBytes) {
-        // Reserve marker space only on overflow, which may trim an earlier batch.
-        // Streaming decode drops an incomplete final UTF-8 character at the byte boundary.
-        diff =
-          new TextDecoder().decode(
-            Buffer.from(diff).subarray(
-              0,
-              Math.max(0, maxBytes - Buffer.byteLength(CHECKPOINT_DIFF_TRUNCATED_MARKER)),
-            ),
-            { stream: true },
-          ) + CHECKPOINT_DIFF_TRUNCATED_MARKER;
-        break;
-      }
-      remainingBytes -= patchBytes;
-    }
-    return diff;
-  });
+  const patchBetween = (comparison: Comparison, maxBytes: number) =>
+    checkpoints
+      .patchBetween({
+        cwd: comparison.cwd,
+        fromCheckpointRef: comparison.fromCheckpointRef,
+        toCheckpointRef: comparison.toCheckpointRef,
+        ignoreWhitespace: comparison.ignoreWhitespace,
+        ...(comparison.excludePaths === undefined ? {} : { excludePaths: comparison.excludePaths }),
+        maxOutputBytes: maxBytes,
+      })
+      .pipe(Effect.withSpan("checkpoint.turnDiff.diffCheckpoints"));
 
   // Most tracked repositories are untouched in a turn. A numstat finds the few that changed
   // before any patch is built, and those patches then share what the thread's own patch left.
@@ -215,7 +148,7 @@ export const make = Effect.gen(function* () {
           ignoreWhitespace: input.ignoreWhitespace,
           ...(excludePaths === undefined ? {} : { excludePaths }),
         };
-        return checkpointStore.diffCheckpoints({ ...comparison, format: "numstat" }).pipe(
+        return checkpoints.diffCheckpoints({ ...comparison, format: "numstat" }).pipe(
           Effect.map((numstat) => (numstat === "" ? [] : [{ scope, comparison }])),
           Effect.catch((cause) =>
             Effect.logWarning("checkpoint repository diff unavailable", {

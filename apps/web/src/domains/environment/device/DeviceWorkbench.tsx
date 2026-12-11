@@ -7,14 +7,17 @@ import { useRef, useState } from "react";
 
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import { ensureLocalApi } from "~/host/localApi";
-import { authEnvironment } from "~/state/auth";
-import { useExodusDomainProjection } from "~/state/exodus";
-import { useEnvironmentQuery } from "~/state/query";
-import { useEnvironmentScope } from "~/state/session";
-import { useAtomCommand } from "~/state/use-atom-command";
+import { authEnvironment } from "~/environments/access";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { useEnvironmentScope } from "~/environments/access";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { AiOperationTakeoverBar } from "~/domains/files/writer-status/FileWriterBanner";
 import { Button } from "~/ui/primitives/button";
-import { useDeviceControlSnapshot, workspaceCollaboration } from "~/state/workspace/collaboration";
+import {
+  useDeviceControlSnapshot,
+  workspaceCollaboration,
+} from "~/environments/workspace/collaboration";
 import { resolveCandidateThreadIds } from "../preview/previewSessionAdapter";
 import {
   currentConnectionSessionId,
@@ -489,11 +492,6 @@ function DeviceControls({
           <T>Open a conversation with an active runtime before starting a device session.</T>
         </p>
       )}
-      {host?.kind === "eas" && !session && (
-        <p>
-          <T>Expo simulator sessions may incur charges on the Expo account.</T>
-        </p>
-      )}
       {operation.pending && (
         <p role="status">
           <T>Waiting for the device host…</T>
@@ -517,7 +515,7 @@ function DeviceControls({
           session={session}
           hubBasePath={state.hubBasePath}
           canOperate={canOperate}
-          serveSimOnly={host?.kind === "simlock"}
+          serveSimOnly={false}
           {...(canOperate ? { onHumanIntent: requestControl } : {})}
         />
       )}

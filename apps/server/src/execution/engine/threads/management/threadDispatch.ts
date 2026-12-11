@@ -135,7 +135,7 @@ const siblingCreateFailed = (
   cause: unknown,
 ) => new ThreadManagementSiblingCreateError({ phase, index, cause });
 
-export const makeCreateSiblingThread = ({
+const makeCreateSiblingThread = ({
   dispatch,
   getThreadRecords,
 }: {

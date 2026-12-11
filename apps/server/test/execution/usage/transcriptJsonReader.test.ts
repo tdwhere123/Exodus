@@ -41,12 +41,36 @@ describe("transcript JSON projection", () => {
     });
   });
 
-  it.each(['{"a":', '{"a":1} trailing', '{"a":1}{"a":2}', '{"a":"bad\\x"}', '{"a":[1,]}'])(
-    "rejects malformed input %s",
-    (text) => {
-      expect(read(text, 1)).toBeUndefined();
-    },
-  );
+  it.each([
+    '{"a":',
+    '{"a":1} trailing',
+    '{"a":1}{"a":2}',
+    '{"a":"bad\\x"}',
+    '{"a":[1,]}',
+    '{"a":01}',
+    '{"a":1.}',
+    '{"a":-}',
+    '{"a":1e+}',
+    '{"a":[}]',
+    '{"a":"line\nbreak"}',
+    '{"a":"\\u123"}',
+  ])("rejects malformed input %s", (text) => {
+    expect(read(text, 1)).toBeUndefined();
+  });
+
+  it("ignores allocation budget inside unselected huge subtrees while enforcing depth limit", () => {
+    let reserved = 0;
+    const reader = createTranscriptJsonReader(
+      (bytes) => {
+        reserved += bytes;
+        if (reserved > 512) throw new TranscriptJsonLimitError({ message: "budget" });
+      },
+      (path) => path[0] !== "drop",
+    );
+    const payload = `{"keep":42,"drop":{"bigKey":"${"x".repeat(10_000)}","nested":[1,2,3]}}`;
+    for (let i = 0; i < payload.length; i += 7) reader.write(payload.slice(i, i + 7));
+    expect(reader.finish()).toEqual({ keep: 42 });
+  });
 
   it("retains the import allocation and depth limits", () => {
     const limited = createTranscriptJsonReader(

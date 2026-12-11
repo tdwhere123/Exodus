@@ -10,7 +10,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2RuntimeRequestResponseInput } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as RuntimeRequestService from "../../../../src/execution/engine/execution/RuntimeRequestService.ts";
@@ -22,7 +22,7 @@ it.effect.each(["expired", "resolved"] as const)(
     const providerSessionId = ProviderSessionId.make("provider-session-runtime-request-expired");
     const requestId = RuntimeRequestId.make("request-expired");
     const respondToRuntimeRequest = vi.fn(
-      (_input: ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput) => Effect.void,
+      (_input: ProviderAdapterV2RuntimeRequestResponseInput) => Effect.void,
     );
     const getSession = vi.fn(() =>
       Effect.succeedSome({

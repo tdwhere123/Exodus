@@ -20,11 +20,12 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
-import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import { ProviderAdapterDriverCreateError } from "@exodus/provider-core/server/adapterDriver";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
+import { ProviderDriverError } from "@exodus/provider-core/server/errors";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import type { OrchestratorV2ProviderReplayHarness } from "./ProviderReplayHarness.ts";
-import { PI_PROVIDER, PiAdapterV2Driver } from "@exodus/provider-pi/server";
+import { PI_PROVIDER, PiDriver } from "@exodus/provider-pi/server";
 
 export const PI_RPC_REPLAY_PROTOCOL = "pi.rpc-jsonl";
 export const PI_REPLAY_ANY = "<any>";
@@ -92,7 +93,7 @@ function entryLabel(entry: ProviderReplayEntryType | undefined): string | undefi
 
 const PiOrchestratorReplayHarnessError = Schema.Union([
   PiReplayTranscriptDecodeError,
-  ProviderAdapterDriverCreateError,
+  ProviderDriverError,
 ]);
 type PiOrchestratorReplayHarnessError = typeof PiOrchestratorReplayHarnessError.Type;
 
@@ -352,6 +353,21 @@ function makePiReplaySpawner(
 ): ChildProcessSpawner.ChildProcessSpawner["Service"] {
   return ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
+      if (ChildProcess.isStandardCommand(command) && command.args.includes("--version")) {
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(REPLAY_PID),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: Stream.succeed(new TextEncoder().encode("1.9.0\n")),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }
       if (ChildProcess.isStandardCommand(command) && typeof command.options.cwd === "string") {
         onSpawnCwd?.(command.options.cwd);
       }
@@ -424,25 +440,34 @@ export function layer<E, R>(input: {
             };
           }),
         ).pipe(Layer.provideMerge(NodeServices.layer));
-  return ProviderAdapterRegistry.layerFromAdaptersEffect(
-    PiAdapterV2Driver.create({
+  return ProviderAdapterRegistry.layerFromRuntimeDriversEffect(
+    PiDriver.create({
       instanceId: ProviderInstanceId.make(PI_PROVIDER),
       environment: input.environment ?? [],
       displayName: undefined,
       enabled: true,
       config: {
-        ...PiAdapterV2Driver.defaultConfig(),
+        ...PiDriver.defaultConfig(),
         binaryPath: input.binaryPath,
         launchArgs: input.launchArgs,
       },
-    }).pipe(Effect.map((adapter) => [adapter])),
+    }).pipe(Effect.map((instance) => [instance.runtimeDriver])),
   ).pipe(
     Layer.provide(input.spawner),
     Layer.provide(
       Layer.mergeAll(
-        TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
+        Layer.effect(
+          ProviderHost.ProviderHost,
+          Effect.gen(function* () {
+            const host = yield* ProviderHost.ProviderHost;
+            return {
+              ...host,
+              awaitServerReady: Effect.never,
+            };
+          }),
+        ).pipe(Layer.provide(TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)))),
         replayFsLayer,
-        IdAllocator.layer,
+        McpProviderSessions.layer,
       ),
     ),
   );

@@ -8,10 +8,12 @@
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import type {
   IssueActor,
   IssueComment,
   IssueEvent,
+  IssueInvolvement,
   IssueLabel,
   IssueReaction,
   IssueReactionContent,
@@ -98,11 +100,187 @@ const WorkItem = Schema.Struct({
   relations: Schema.optional(Schema.NullOr(Schema.Array(Relation))),
 });
 
-const decodeWorkItemEntry = Schema.decodeUnknownExit(WorkItem);
 const decodeWorkItemList = decodeJsonResult(
   Schema.Struct({ value: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))) }),
 );
 const decodeWorkItem = decodeJsonResult(WorkItem);
+
+const ISSUE_REST_API_VERSION = "7.1";
+
+/** A `wit` REST route, addressed by resource and route parameters rather than by URL. */
+export function witInvokeArgs(input: {
+  readonly organization: string;
+  readonly project: string;
+  readonly resource: string;
+  readonly route?: ReadonlyArray<string>;
+  readonly query?: ReadonlyArray<string>;
+  readonly method?: string;
+  readonly apiVersion?: string;
+}): ReadonlyArray<string> {
+  return [
+    "devops",
+    "invoke",
+    "--detect",
+    "false",
+    "--organization",
+    input.organization,
+    "--area",
+    "wit",
+    "--resource",
+    input.resource,
+    "--api-version",
+    input.apiVersion ?? ISSUE_REST_API_VERSION,
+    "--route-parameters",
+    `project=${input.project}`,
+    ...(input.route ?? []),
+    ...(input.query === undefined || input.query.length === 0
+      ? []
+      : ["--query-parameters", ...input.query]),
+    ...(input.method === undefined ? [] : ["--http-method", input.method]),
+  ];
+}
+
+export const ISSUE_LIST_FIELDS = [
+  "System.Id",
+  "System.Title",
+  "System.State",
+  "System.CreatedDate",
+  "System.ChangedDate",
+  "System.CreatedBy",
+  "System.AssignedTo",
+  "System.CommentCount",
+  "System.Tags",
+  "System.TeamProject",
+  "Microsoft.VSTS.Common.ClosedDate",
+];
+
+export const decodeWiqlJson = decodeJsonResult(
+  Schema.Struct({
+    workItems: Schema.optional(Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.Int })))),
+  }),
+);
+export const decodeWorkItemTypesJson = decodeJsonResult(
+  Schema.Struct({
+    value: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        isDisabled: Schema.optional(Schema.Boolean),
+        states: Schema.optional(
+          Schema.Array(Schema.Struct({ name: Schema.String, category: Schema.String })),
+        ),
+      }),
+    ),
+  }),
+);
+export const decodeTagsJson = decodeJsonResult(
+  Schema.Struct({ value: Schema.Array(Schema.Struct({ name: Schema.String })) }),
+);
+export const decodeTeamsJson = decodeJsonResult(Schema.Array(Schema.Struct({ id: Schema.String })));
+export const decodeMembersJson = decodeJsonResult(
+  Schema.Array(
+    Schema.Struct({
+      identity: Schema.Struct({
+        uniqueName: Schema.String,
+        displayName: Schema.optional(Schema.NullOr(Schema.String)),
+        imageUrl: Schema.optional(Schema.NullOr(Schema.String)),
+        isContainer: Schema.optional(Schema.Boolean),
+      }),
+    }),
+  ),
+);
+
+/** The parts of an `organization/project` scope, as the organization URL and the project name. */
+export function parseScope(
+  host: string,
+  scope: string,
+): { readonly organization: string; readonly project: string } | null {
+  const parts = scope.split("/").flatMap((part) => part.trim() || []);
+  // `az` replaces a value starting with `@` by the contents of that local file.
+  if (parts.some((part) => part.startsWith("@"))) return null;
+  // A legacy organization is its hostname, so its scope may be the project alone.
+  if (host.toLowerCase().endsWith(".visualstudio.com")) {
+    const project = parts.length === 1 || parts.length === 2 ? parts.at(-1) : undefined;
+    return project === undefined ? null : { organization: `https://${host}`, project };
+  }
+  if (parts.length !== 2) return null;
+  const [organization, project] = parts as [string, string];
+  return { organization: `https://${host}/${encodeURIComponent(organization)}`, project };
+}
+
+export function parseWorkItemNumber(key: string): number | null {
+  return /^[1-9]\d{0,9}$/.test(key) ? Number(key) : null;
+}
+
+/** WIQL string literals are single-quoted and escape a quote by doubling it. */
+export function wiqlQuoted(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+export function wiqlInvolvementClause(involvement: IssueInvolvement): string {
+  switch (involvement) {
+    case "assigned":
+      return " AND [System.AssignedTo] = @Me";
+    case "authored":
+      return " AND [System.CreatedBy] = @Me";
+    // WIQL over REST has no way to ask who was mentioned (`@RecentMentions` is a web portal
+    // macro), so a mention filter has nothing to narrow by.
+    case "mentioned":
+    case "all":
+      return "";
+  }
+}
+
+export function wiqlStateClause(
+  state: "all" | "open" | "closed",
+  closedStates: ClosedStates,
+): string {
+  const closed = `(${[...closedStates].map(wiqlQuoted).join(", ")})`;
+  switch (state) {
+    case "open":
+      return ` AND [System.State] NOT IN ${closed}`;
+    case "closed":
+      return ` AND [System.State] IN ${closed}`;
+    case "all":
+      return "";
+  }
+}
+
+/** `<iso date the list is sorted by>|<id>` of the last row handed over, where the next page starts. */
+export function parseIssueListCursor(
+  cursor: string,
+): { readonly date: string; readonly id: number } | null {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\|([1-9]\d{0,9})$/.exec(cursor);
+  return match === null ? null : { date: match[1]!, id: Number(match[2]) };
+}
+
+export function toAssigneeCandidates(
+  members: ReadonlyArray<
+    ReadonlyArray<{
+      readonly identity: {
+        readonly uniqueName: string;
+        readonly displayName?: string | null | undefined;
+        readonly imageUrl?: string | null | undefined;
+        readonly isContainer?: boolean | undefined;
+      };
+    }>
+  >,
+) {
+  const byLogin = new Map<
+    string,
+    { id: string; login: string; name: string | null; avatarUrl: string | null }
+  >();
+  for (const { identity } of members.flat()) {
+    const login = identity.uniqueName.trim();
+    if (identity.isContainer || login.length === 0 || byLogin.has(login.toLowerCase())) continue;
+    byLogin.set(login.toLowerCase(), {
+      id: login,
+      login,
+      name: identity.displayName?.trim() || null,
+      avatarUrl: identity.imageUrl?.trim() || null,
+    });
+  }
+  return [...byLogin.values()];
+}
 
 type DecodeFailure =
   ReturnType<typeof decodeWorkItem> extends Result.Result<unknown, infer E> ? E : never;
@@ -241,11 +419,9 @@ export function decodeWorkItemsJson(
   closed: ClosedStates,
 ): Result.Result<ReadonlyArray<AzureDevOpsWorkItem>, DecodeFailure> {
   return Result.map(decodeWorkItemList(raw), (page) =>
-    (page.value ?? []).flatMap((entry) => {
-      const item = decodeWorkItemEntry(entry);
-      if (Exit.isFailure(item)) return [];
-      return toWorkItem(item.value, closed) ?? [];
-    }),
+    forgeHttp
+      .collectValidItems(WorkItem, page.value ?? [])
+      .flatMap((item) => toWorkItem(item, closed) ?? []),
   );
 }
 
@@ -296,7 +472,6 @@ const CommentsPage = Schema.Struct({
 });
 
 const decodeCommentsPage = decodeJsonResult(CommentsPage);
-const decodeCommentEntry = Schema.decodeUnknownExit(Comment);
 
 function toReactions(raw: (typeof Comment.Type)["reactions"]): ReadonlyArray<IssueReaction> {
   return (raw ?? []).flatMap((reaction) => {
@@ -322,20 +497,20 @@ export function decodeCommentsJson(
   DecodeFailure
 > {
   return Result.map(decodeCommentsPage(raw), (page) => ({
-    comments: (page.comments ?? []).flatMap((entry) => {
-      const comment = decodeCommentEntry(entry);
-      if (Exit.isFailure(comment) || comment.value.isDeleted === true) return [];
-      return [
-        {
-          id: String(comment.value.id),
-          author: toActor(comment.value.createdBy),
-          body: comment.value.text ?? "",
-          createdAt: comment.value.createdDate,
-          url: null,
-          reactions: toReactions(comment.value.reactions),
-        },
-      ];
-    }),
+    comments: forgeHttp.collectValidItems(Comment, page.comments ?? []).flatMap((comment) =>
+      comment.isDeleted === true
+        ? []
+        : [
+            {
+              id: String(comment.id),
+              author: toActor(comment.createdBy),
+              body: comment.text ?? "",
+              createdAt: comment.createdDate,
+              url: null,
+              reactions: toReactions(comment.reactions),
+            },
+          ],
+    ),
     nextCursor: trimmed(page.continuationToken),
   }));
 }
@@ -355,8 +530,7 @@ const Update = Schema.Struct({
 const decodeUpdatesPage = decodeJsonResult(
   Schema.Struct({ value: Schema.optional(Schema.NullOr(Schema.Array(Schema.Unknown))) }),
 );
-const decodeUpdateEntry = Schema.decodeUnknownExit(Update);
-const decodeIdentityValue = Schema.decodeUnknownExit(IdentityValue);
+const decodeIdentityValue = forgeHttp.cachedUnknownExitDecoder(IdentityValue);
 
 function identityLogin(value: unknown): string | null {
   const decoded = decodeIdentityValue(value);
@@ -377,11 +551,10 @@ export function decodeUpdatesJson(
 > {
   return Result.map(decodeUpdatesPage(raw), (page) => ({
     count: (page.value ?? []).length,
-    events: (page.value ?? []).flatMap((entry) => {
-      const update = decodeUpdateEntry(entry);
-      if (Exit.isFailure(update) || update.value.id === 1) return [];
-      const { id, revisedBy, revisedDate } = update.value;
-      const fields = update.value.fields ?? {};
+    events: forgeHttp.collectValidItems(Update, page.value ?? []).flatMap((update) => {
+      if (update.id === 1) return [];
+      const { id, revisedBy, revisedDate } = update;
+      const fields = update.fields ?? {};
       const changedDate = fields["System.ChangedDate"]?.newValue;
       const createdAt = typeof changedDate === "string" ? changedDate : revisedDate;
       const events: IssueEvent[] = [];

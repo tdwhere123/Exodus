@@ -23,7 +23,7 @@ import {
 } from "~/host/desktop/desktopSnapShot";
 import { playSnapShotSound } from "~/host/desktop/snapShotSound";
 import { m } from "~/i18n/messages";
-import { getClientSettings, useClientSettings } from "~/state/settings/clientSettings";
+import { getClientSettings, useClientSettings } from "~/environments/settings/clientSettings";
 import { toastManager } from "~/ui/layout/toast";
 
 const CHAT_ATTACHMENT_ID_MAX_CHARS = 128;

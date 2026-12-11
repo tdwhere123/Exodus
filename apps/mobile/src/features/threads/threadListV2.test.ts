@@ -2,7 +2,7 @@ import {
   threadSearchMatchKey,
   createInboxReturnTracker,
   planPinnedReorder,
-} from "@exodus/client-runtime/legacy-ade/thread-shell";
+} from "../../legacy-ade/threadShell";
 import { presentThreadShell } from "@exodus/client-runtime/execution";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -16,7 +16,7 @@ import {
   type ThreadMoveAvailability,
 } from "./threadOrder";
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
-import { canSnooze, resolveSnoozePresets } from "@exodus/client-runtime/legacy-ade/thread-shell";
+import { canSnooze, resolveSnoozePresets } from "../../legacy-ade/threadShell";
 import {
   CommandId,
   EnvironmentId,

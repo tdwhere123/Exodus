@@ -1,0 +1,776 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import {
+  BindingId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
+import {
+  AgentRuntimeSessionError,
+  ExecutionPermitPort,
+  McpEndpointPort,
+  ResourceTrackerPort,
+  type AgentRuntimeEvent,
+  type AgentRuntimeSession,
+} from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type { McpCredentialRequest } from "@exodus/provider-core/server/ProviderMcpCredentialPort";
+import * as McpProviderSessions from "@exodus/provider-core/server/McpProviderSessions";
+import * as ProviderHost from "@exodus/provider-core/server/ProviderHost";
+import { makePiRuntimeDriver } from "../../src/server/piRuntime.ts";
+import { buildInitialPiProviderSnapshot } from "../../src/server/session/status.ts";
+import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import {
+  setFileToolPhaseListener,
+  type FileToolPhaseNote,
+} from "../../src/server/execution/fileToolPhase.ts";
+import { PiSettings } from "../../src/settings.ts";
+
+const decodeRpcLine = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+const decodePiSettings = Schema.decodeSync(PiSettings);
+const isSessionError = Schema.is(AgentRuntimeSessionError);
+const encoder = new TextEncoder();
+
+interface FakePiHarness {
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly received: Array<Record<string, unknown>>;
+  readonly pushEvent: (record: Record<string, unknown>) => Effect.Effect<void>;
+  readonly awaitRequest: (
+    predicate: (req: Record<string, unknown>) => boolean,
+  ) => Effect.Effect<Record<string, unknown>>;
+}
+
+const makeFakePiHarness = (): Effect.Effect<FakePiHarness> =>
+  Effect.sync(() => {
+    const received: Array<Record<string, unknown>> = [];
+    const waiters: Array<{
+      readonly predicate: (req: Record<string, unknown>) => boolean;
+      readonly done: Deferred.Deferred<Record<string, unknown>>;
+    }> = [];
+    let activeStdout: Queue.Queue<Uint8Array> | undefined;
+    const entries = [
+      { id: "e1", parentId: null, type: "message", timestamp: "2026-01-01T00:00:00.000Z" },
+    ];
+
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.gen(function* () {
+        assert.isTrue(ChildProcess.isStandardCommand(command));
+        if (!ChildProcess.isStandardCommand(command))
+          return yield* Effect.die("unexpected pipeline");
+        const isVersion = command.args.includes("--version");
+        const stdout = yield* Queue.unbounded<Uint8Array>();
+        if (!isVersion) activeStdout = stdout;
+        const emitLine = (obj: Record<string, unknown>) =>
+          Queue.offer(stdout, encoder.encode(`${JSON.stringify(obj)}\n`)).pipe(Effect.asVoid);
+
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(999_999_998),
+          exitCode: isVersion ? Effect.succeed(ChildProcessSpawner.ExitCode(0)) : Effect.never,
+          isRunning: Effect.succeed(!isVersion),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.forEach((chunk: Uint8Array) =>
+            Effect.gen(function* () {
+              for (const raw of new TextDecoder().decode(chunk).split("\n")) {
+                const line = raw.trim();
+                if (!line) continue;
+                const req = decodeRpcLine(line);
+                received.push(req);
+                for (let i = waiters.length - 1; i >= 0; i--) {
+                  const waiter = waiters[i]!;
+                  if (waiter.predicate(req)) {
+                    waiters.splice(i, 1);
+                    yield* Deferred.succeed(waiter.done, req);
+                  }
+                }
+                const type = String(req.type ?? "");
+                const data =
+                  type === "get_state"
+                    ? {
+                        sessionId: "native-pi-sess-1",
+                        sessionFile: "/tmp/pi-sess-1.jsonl",
+                        model: { provider: "anthropic", id: "claude-sonnet-4-5" },
+                        thinkingLevel: "medium",
+                        isStreaming: false,
+                        isCompacting: false,
+                      }
+                    : type === "get_available_models"
+                      ? {
+                          models: [
+                            {
+                              provider: "anthropic",
+                              id: "claude-sonnet-4-5",
+                              contextWindow: 200_000,
+                            },
+                          ],
+                        }
+                      : type === "get_commands"
+                        ? { commands: [] }
+                        : type === "get_entries"
+                          ? { leafId: "e1", entries }
+                          : type === "compact"
+                            ? {
+                                summary: "compacted summary",
+                                tokensBefore: 1200,
+                                firstKeptEntryId: "e1",
+                              }
+                            : type === "fork" || type === "clone"
+                              ? { cancelled: false }
+                              : req.streamingBehavior
+                                ? { disposition: "queued" }
+                                : {};
+                yield* emitLine({
+                  type: "response",
+                  ...(req.id !== undefined ? { id: req.id } : {}),
+                  command: type,
+                  success: true,
+                  data,
+                });
+              }
+            }),
+          ),
+          stdout: isVersion
+            ? Stream.succeed(encoder.encode("pi 1.9.0\n"))
+            : Stream.fromQueue(stdout),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }),
+    );
+
+    return {
+      spawner,
+      received,
+      pushEvent: (record: Record<string, unknown>) =>
+        activeStdout
+          ? Queue.offer(activeStdout, encoder.encode(`${JSON.stringify(record)}\n`)).pipe(
+              Effect.asVoid,
+            )
+          : Effect.void,
+      awaitRequest: (predicate) =>
+        Effect.gen(function* () {
+          const existing = received.find(predicate);
+          if (existing) return existing;
+          const done = yield* Deferred.make<Record<string, unknown>>();
+          waiters.push({ predicate, done });
+          return yield* Deferred.await(done);
+        }),
+    } satisfies FakePiHarness;
+  });
+
+const driverKind = ProviderDriverKind.make("pi");
+const instanceId = ProviderInstanceId.make("pi");
+const threadId = ThreadId.make("thread-pi-runtime-test");
+
+const buildDriver = Effect.fn("PiRuntimeTest.buildDriver")(function* (
+  completeResult = "generated",
+) {
+  const host = yield* ProviderHost.ProviderHost;
+  const piSettings = decodePiSettings({ enabled: true });
+  const draft = yield* buildInitialPiProviderSnapshot(piSettings);
+  return makePiRuntimeDriver({
+    instanceId,
+    settings: piSettings,
+    processEnv: {
+      PI_CODING_AGENT_DIR: "/tmp/pi-agent-test",
+      PI_CODING_AGENT_SESSION_DIR: "/tmp/pi-sess-test",
+    },
+    host,
+    listCatalogSnapshot: Effect.succeed({
+      ...draft,
+      instanceId,
+      driver: driverKind,
+      status: "ready",
+    }),
+    completeText: (req) => Effect.succeed({ text: `${completeResult}:${req.prompt}` }),
+  });
+});
+
+const baseOpenInput = {
+  sessionId: "prov-sess-1",
+  threadId,
+  instanceId,
+  environmentId: EnvironmentId.make("local"),
+  cwd: process.cwd(),
+  modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
+  runtimeMode: "full-access" as const,
+  interactionMode: "default" as const,
+};
+
+const baseLayer = TestProviderHost.layer({
+  cwd: process.cwd(),
+  settings: { ...DEFAULT_SERVER_SETTINGS, enableProviderUpdateChecks: false },
+  runBackgroundWork: false,
+}).pipe(Layer.provideMerge(McpProviderSessions.layer), Layer.provideMerge(NodeServices.layer));
+
+describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
+  it.layer(baseLayer)("protocol ops, normalized events, and Host Ports", (it) => {
+    it.effect(
+      "wires ExecutionPermitPort + ResourceTrackerPort + McpEndpointPort, executes all 10 ops, and emits normalized events",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const harness = yield* makeFakePiHarness();
+            let trackedAgentCount = 0;
+            let releasedAgentCount = 0;
+            let trackedRoots = 0;
+            let issuedMcp = 0;
+            let activeMcp = 0;
+            let armedContexts = 0;
+            let registeredSteers = 0;
+            let finishedContexts = 0;
+            let finishedSteers = 0;
+            const fileToolNotes: Array<FileToolPhaseNote> = [];
+            setFileToolPhaseListener((note) =>
+              Effect.sync(() => {
+                fileToolNotes.push(note);
+              }),
+            );
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => setFileToolPhaseListener(undefined)),
+            );
+
+            const portsLayer = Layer.mergeAll(
+              Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, harness.spawner),
+              Layer.succeed(ExecutionPermitPort, {
+                fromSessionConfig: () => ({
+                  runIdentity: {
+                    runId: RunId.make("run-1"),
+                    bindingId: BindingId.make("bind-1"),
+                    bindingGeneration: 1,
+                  },
+                  barrierEndpoint: "http://127.0.0.1:41000/barrier",
+                  barrierToken: "test-barrier-token",
+                  armContext: () =>
+                    Effect.sync(() => {
+                      armedContexts += 1;
+                      return "deliv-main-1";
+                    }),
+                  registerSteerContext: () =>
+                    Effect.sync(() => {
+                      registeredSteers += 1;
+                      return true;
+                    }),
+                  finishSteerContext: () =>
+                    Effect.sync(() => {
+                      finishedSteers += 1;
+                    }),
+                  finishContext: () =>
+                    Effect.sync(() => {
+                      finishedContexts += 1;
+                    }),
+                }),
+              }),
+              Layer.succeed(ResourceTrackerPort, {
+                trackAgent: () => {
+                  trackedAgentCount += 1;
+                  return () => {
+                    releasedAgentCount += 1;
+                  };
+                },
+                trackLocalPiRoot: () =>
+                  Effect.sync(() => {
+                    trackedRoots += 1;
+                  }).pipe(Effect.as(Effect.void)),
+              }),
+              Layer.succeed(McpEndpointPort, {
+                issue: (req: McpCredentialRequest) =>
+                  Effect.sync(() => {
+                    issuedMcp += 1;
+                    return {
+                      environmentId: baseOpenInput.environmentId,
+                      threadId: req.threadId,
+                      providerSessionId: "prov-sess-1",
+                      providerInstanceId: req.providerInstanceId,
+                      endpoint: "http://127.0.0.1:41000/mcp",
+                      authorizationHeader: "Bearer test-token",
+                      browserToolsAvailable: false,
+                      ...(req.execution
+                        ? {
+                            execution: {
+                              ...req.execution,
+                              barrierEndpoint: "http://127.0.0.1:41000/barrier",
+                              barrierToken: "test-barrier-token",
+                            },
+                          }
+                        : {}),
+                    };
+                  }),
+                setActive: () =>
+                  Effect.sync(() => {
+                    activeMcp += 1;
+                  }),
+                clearActive: () => Effect.void,
+                touch: () => Effect.void,
+                revokeSession: () => Effect.void,
+                revokeThread: () => Effect.void,
+              }),
+            );
+
+            const driver = yield* buildDriver("summary").pipe(Effect.provide(portsLayer));
+            assert.strictEqual(driver.driverKind, "pi");
+            const cat = yield* driver.listCatalog({});
+            assert.strictEqual(cat.provider.instanceId, instanceId);
+            const textGen = yield* driver.completeText({
+              cwd: process.cwd(),
+              prompt: "hello",
+              modelSelection: baseOpenInput.modelSelection,
+            });
+            assert.strictEqual(textGen.text, "summary:hello");
+
+            const collected: Array<AgentRuntimeEvent> = [];
+            const settled = yield* Deferred.make<void>();
+            let session!: AgentRuntimeSession;
+
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                session = yield* driver
+                  .openSession({
+                    ...baseOpenInput,
+                    projectId: ProjectId.make("proj-1"),
+                    executionIdentity: {
+                      runId: RunId.make("run-1"),
+                      bindingId: BindingId.make("bind-1"),
+                      bindingGeneration: 1,
+                    },
+                  })
+                  .pipe(Effect.provide(portsLayer));
+
+                yield* Stream.runForEach(session.events, (ev) =>
+                  Effect.sync(() => {
+                    collected.push(ev);
+                    if (ev.type === "turn.settled") Deferred.doneUnsafe(settled, Exit.void);
+                  }),
+                ).pipe(Effect.forkScoped);
+
+                assert.isAbove(trackedAgentCount, 0);
+                assert.isAbove(trackedRoots, 0);
+                assert.strictEqual(issuedMcp, 1);
+                assert.strictEqual(activeMcp, 1);
+
+                const missingCtxErr = yield* Effect.flip(
+                  session.startTurn({ turnId: "t-missing-ctx", prompt: "Inspect files" }),
+                );
+                assert.isTrue(isSessionError(missingCtxErr));
+
+                const startRes = yield* session.startTurn({
+                  turnId: "t1",
+                  prompt: "Inspect files",
+                  contextAssembly: {
+                    assemblyId: "asm-start-1",
+                    stablePrefix: "System",
+                    dynamicContext: "Dynamic",
+                    currentRequest: "Inspect files",
+                  },
+                });
+                assert.strictEqual(startRes.disposition, "started");
+
+                yield* session.steer({
+                  turnId: "t1",
+                  messageId: MessageId.make("msg-steer-1"),
+                  prompt: "Focus tests",
+                  mode: "steer",
+                  contextAssembly: {
+                    assemblyId: "asm-steer-1",
+                    stablePrefix: "System",
+                    currentRequest: "Focus tests",
+                  },
+                });
+                yield* harness.pushEvent({
+                  type: "queue_update",
+                  steering: ["Focus tests"],
+                  followUp: [],
+                });
+                yield* harness.pushEvent({ type: "agent_start" });
+                yield* harness.pushEvent({
+                  type: "message_start",
+                  message: { role: "user", content: "Focus tests" },
+                });
+                yield* harness.pushEvent({
+                  type: "message_update",
+                  assistantMessageEvent: {
+                    type: "thinking_delta",
+                    contentIndex: 0,
+                    delta: "ponder ",
+                  },
+                });
+                yield* harness.pushEvent({
+                  type: "message_update",
+                  assistantMessageEvent: {
+                    type: "thinking_end",
+                    contentIndex: 0,
+                    content: "ponder ",
+                  },
+                });
+                yield* harness.pushEvent({
+                  type: "message_update",
+                  assistantMessageEvent: { type: "text_delta", contentIndex: 1, delta: "Done." },
+                });
+                yield* harness.pushEvent({
+                  type: "message_update",
+                  assistantMessageEvent: { type: "text_end", contentIndex: 1, content: "Done." },
+                });
+                yield* harness.pushEvent({
+                  type: "tool_execution_start",
+                  toolCallId: "tc-1",
+                  toolName: "bash",
+                  args: { command: "echo hi" },
+                });
+                yield* harness.pushEvent({
+                  type: "tool_execution_update",
+                  toolCallId: "tc-1",
+                  toolName: "bash",
+                  partialResult: { content: [{ type: "text", text: "hi\n" }] },
+                });
+                yield* harness.pushEvent({
+                  type: "tool_execution_end",
+                  toolCallId: "tc-1",
+                  toolName: "bash",
+                  isError: false,
+                  result: { content: [{ type: "text", text: "hi\n" }] },
+                });
+                yield* harness.pushEvent({
+                  type: "message_end",
+                  message: {
+                    role: "assistant",
+                    stopReason: "stop",
+                    content: [{ type: "text", text: "Done." }],
+                    usage: {
+                      input: 100,
+                      output: 25,
+                      cacheRead: 10,
+                      cacheWrite: 5,
+                      reasoning: 8,
+                      totalTokens: 140,
+                    },
+                  },
+                });
+                yield* harness.pushEvent({ type: "agent_end" });
+                yield* Deferred.await(settled);
+                assert.strictEqual(armedContexts, 1);
+                assert.strictEqual(registeredSteers, 1);
+                assert.strictEqual(finishedContexts, 1);
+                assert.strictEqual(finishedSteers, 1);
+
+                const setRes = yield* session.setModel({
+                  modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
+                });
+                assert.strictEqual(setRes.modelSlug, "anthropic/claude-sonnet-4-5");
+                const tr = yield* session.readTranscript();
+                assert.strictEqual(tr.activeModel, "anthropic/claude-sonnet-4-5");
+                assert.strictEqual(tr.entries.length, 1);
+                const cmp = yield* session.compact({ instructions: "brief" });
+                assert.strictEqual(cmp.summary, "compacted summary");
+                assert.strictEqual(cmp.tokensBefore, 1200);
+                const forked = yield* session.forkSession({ entryId: "e1" });
+                assert.isFalse(forked.cancelled);
+              }),
+            );
+
+            assert.strictEqual(releasedAgentCount, trackedAgentCount);
+            const types = new Set(collected.map((e) => e.type));
+            for (const expected of [
+              "turn.started",
+              "content.delta",
+              "content.completed",
+              "tool.started",
+              "tool.delta",
+              "tool.completed",
+              "steer.updated",
+              "turn.settled",
+            ] as const) {
+              assert.isTrue(types.has(expected), `expected event ${expected}`);
+            }
+            const settledEv = collected.find(
+              (e): e is Extract<AgentRuntimeEvent, { readonly type: "turn.settled" }> =>
+                e.type === "turn.settled",
+            )!;
+            assert.strictEqual(settledEv.outcome, "completed");
+            assert.strictEqual(settledEv.tokenUsage?.usageStatus, "complete");
+            assert.strictEqual(settledEv.tokenUsage?.inputTokens, 115);
+            assert.strictEqual(settledEv.tokenUsage?.outputTokens, 25);
+            assert.strictEqual(fileToolNotes.length, 2);
+          }),
+        ),
+    );
+
+    it.effect(
+      "never coerces unknown/error usage to 0 and maps barrier/permit errors to AgentRuntimeSessionError",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const harness = yield* makeFakePiHarness();
+            let failPermit = false;
+            const portsLayer = Layer.mergeAll(
+              Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, harness.spawner),
+              Layer.succeed(ExecutionPermitPort, {
+                fromSessionConfig: () => ({
+                  runIdentity: {
+                    runId: RunId.make("run-permit"),
+                    bindingId: BindingId.make("bind-permit"),
+                    bindingGeneration: 1,
+                  },
+                  barrierEndpoint: "http://127.0.0.1:41000/barrier",
+                  barrierToken: "tok",
+                  armContext: () =>
+                    failPermit ? Effect.die("403 barrier denied") : Effect.succeed("deliv-1"),
+                  finishContext: () => Effect.void,
+                }),
+              }),
+            );
+            const driver = yield* buildDriver().pipe(Effect.provide(portsLayer));
+            const collected: Array<AgentRuntimeEvent> = [];
+            const settled = yield* Deferred.make<void>();
+            const session = yield* driver
+              .openSession({
+                ...baseOpenInput,
+                mcpConfig: {
+                  environmentId: baseOpenInput.environmentId,
+                  threadId,
+                  providerSessionId: "prov-sess-2",
+                  providerInstanceId: instanceId,
+                  endpoint: "http://127.0.0.1:41000/mcp",
+                  authorizationHeader: "Bearer tok",
+                  browserToolsAvailable: false,
+                  execution: {
+                    runId: RunId.make("run-permit"),
+                    bindingId: BindingId.make("bind-permit"),
+                    bindingGeneration: 1,
+                    barrierEndpoint: "http://127.0.0.1:41000/barrier",
+                    barrierToken: "tok",
+                  },
+                },
+              })
+              .pipe(Effect.provide(portsLayer));
+
+            yield* Stream.runForEach(session.events, (ev) =>
+              Effect.sync(() => {
+                collected.push(ev);
+                if (ev.type === "turn.settled") Deferred.doneUnsafe(settled, Exit.void);
+              }),
+            ).pipe(Effect.forkScoped);
+
+            // Turn 1: zero-filled or absent usage -> tokenUsage MUST remain undefined (never 0).
+            yield* session.startTurn({ turnId: "t-unknown-usage", prompt: "hello" });
+            yield* harness.pushEvent({ type: "agent_start" });
+            yield* harness.pushEvent({
+              type: "message_end",
+              message: {
+                role: "assistant",
+                stopReason: "stop",
+                usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+              },
+            });
+            yield* harness.pushEvent({ type: "agent_end" });
+            yield* Deferred.await(settled);
+
+            const settledUnknown = collected.find(
+              (e): e is Extract<AgentRuntimeEvent, { readonly type: "turn.settled" }> =>
+                e.type === "turn.settled",
+            )!;
+            assert.isUndefined(settledUnknown.tokenUsage);
+
+            // Turn 2: permit denial fails with AgentRuntimeSessionError.
+            failPermit = true;
+            const err = yield* Effect.flip(
+              session.startTurn({
+                turnId: "t-blocked",
+                prompt: "blocked",
+                contextAssembly: { assemblyId: "asm-1", stablePrefix: "prefix" },
+              }),
+            );
+            assert.isTrue(isSessionError(err));
+          }),
+        ),
+    );
+
+    it.effect("handles interactions, compaction queuing, retry progression, and abort", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeFakePiHarness();
+          const spawnerLayer = Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            harness.spawner,
+          );
+          const driver = yield* buildDriver().pipe(Effect.provide(spawnerLayer));
+          const session = yield* driver
+            .openSession(baseOpenInput)
+            .pipe(Effect.provide(spawnerLayer));
+          const events: Array<AgentRuntimeEvent> = [];
+          const settled = yield* Deferred.make<void>();
+          const sawCompactStart = yield* Deferred.make<void>();
+          const sawConfirm = yield* Deferred.make<void>();
+          const sawRetryEnd = yield* Deferred.make<void>();
+
+          yield* Stream.runForEach(session.events, (ev) =>
+            Effect.sync(() => {
+              events.push(ev);
+              if (ev.type === "compaction.started") Deferred.doneUnsafe(sawCompactStart, Exit.void);
+              if (ev.type === "interaction.requested" && ev.requestId === "ui-1")
+                Deferred.doneUnsafe(sawConfirm, Exit.void);
+              if (ev.type === "retry.updated" && ev.status === "exhausted")
+                Deferred.doneUnsafe(sawRetryEnd, Exit.void);
+              if (ev.type === "turn.settled") Deferred.doneUnsafe(settled, Exit.void);
+            }),
+          ).pipe(Effect.forkScoped);
+
+          // Pre-turn notify & status notices get distinct monotonic IDs even in same millisecond.
+          yield* harness.pushEvent({
+            type: "extension_ui_request",
+            method: "notify",
+            notifyType: "info",
+            message: "one",
+          });
+          yield* harness.pushEvent({
+            type: "extension_ui_request",
+            method: "notify",
+            notifyType: "info",
+            message: "two",
+          });
+          yield* harness.pushEvent({
+            type: "extension_ui_request",
+            method: "setStatus",
+            statusKey: "mcp",
+            statusText: "ready",
+          });
+
+          // Compaction holds new prompts until compaction_end fires.
+          yield* harness.pushEvent({ type: "compaction_start", reason: "manual" });
+          yield* Deferred.await(sawCompactStart);
+          const heldTurn = yield* session.startTurn({ turnId: "t-held", prompt: "after compact" });
+          assert.strictEqual(heldTurn.disposition, "queued");
+          assert.isUndefined(
+            harness.received.find((r) => r.type === "prompt" && r.message === "after compact"),
+          );
+
+          yield* harness.pushEvent({
+            type: "compaction_end",
+            reason: "manual",
+            aborted: false,
+            willRetry: false,
+            result: { summary: "ok", tokensBefore: 500, firstKeptEntryId: "e1" },
+          });
+          yield* harness.awaitRequest((r) => r.type === "prompt" && r.message === "after compact");
+
+          // Extension confirm + retry progression + abort -> interrupted.
+          yield* harness.pushEvent({
+            type: "extension_ui_request",
+            id: "ui-1",
+            method: "confirm",
+            title: "Run?",
+            message: "Proceed?",
+          });
+          yield* harness.pushEvent({
+            type: "auto_retry_start",
+            attempt: 1,
+            maxAttempts: 3,
+            delayMs: 100,
+            errorMessage: "rate limit",
+          });
+          yield* harness.pushEvent({
+            type: "auto_retry_end",
+            attempt: 1,
+            success: false,
+            finalError: "aborted",
+          });
+          yield* Deferred.await(sawConfirm);
+          yield* Deferred.await(sawRetryEnd);
+
+          yield* session.respondToInteraction({
+            requestId: "ui-1",
+            method: "confirm",
+            decision: "accept",
+            confirmed: true,
+          });
+          yield* harness.awaitRequest((r) => r.type === "extension_ui_response" && r.id === "ui-1");
+
+          yield* session.abort();
+          yield* harness.pushEvent({ type: "agent_end" });
+          yield* Deferred.await(settled);
+
+          const notifyIds = events
+            .filter(
+              (e): e is Extract<AgentRuntimeEvent, { readonly type: "interaction.requested" }> =>
+                e.type === "interaction.requested" && e.requestId.startsWith("notify:"),
+            )
+            .map((e) => e.requestId);
+          assert.strictEqual(new Set(notifyIds).size, 2);
+          assert.isTrue(
+            events.some(
+              (e) =>
+                e.type === "interaction.resolved" &&
+                e.requestId === "ui-1" &&
+                e.origin === "response" &&
+                e.status === "responded",
+            ),
+          );
+          assert.isTrue(events.some((e) => e.type === "compaction.started"));
+          assert.isTrue(events.some((e) => e.type === "compaction.completed"));
+          assert.isTrue(events.some((e) => e.type === "retry.updated" && e.status === "scheduled"));
+          assert.isTrue(events.some((e) => e.type === "retry.updated" && e.status === "exhausted"));
+          const finalTurn = events.find(
+            (e): e is Extract<AgentRuntimeEvent, { readonly type: "turn.settled" }> =>
+              e.type === "turn.settled",
+          )!;
+          assert.strictEqual(finalTurn.outcome, "interrupted");
+        }),
+      ),
+    );
+
+    it.effect("routes /compact vs /compacted properly in startTurn", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* makeFakePiHarness();
+          const spawnerLayer = Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            harness.spawner,
+          );
+          const driver = yield* buildDriver().pipe(Effect.provide(spawnerLayer));
+          const session = yield* driver
+            .openSession(baseOpenInput)
+            .pipe(Effect.provide(spawnerLayer));
+          const settledCompact = yield* Deferred.make<void>();
+          yield* Stream.runForEach(session.events, (e) =>
+            Effect.sync(() => {
+              if (e.type === "turn.settled" && e.turnId === "t-cmp")
+                Deferred.doneUnsafe(settledCompact, Exit.void);
+            }),
+          ).pipe(Effect.forkScoped);
+
+          yield* session.startTurn({ turnId: "t-cmp", prompt: "/compact focus errors" });
+          yield* Deferred.await(settledCompact);
+          assert.isDefined(
+            harness.received.find(
+              (r) => r.type === "compact" && r.customInstructions === "focus errors",
+            ),
+          );
+
+          yield* session.startTurn({ turnId: "t-txt", prompt: "/compacted notes" });
+          yield* harness.awaitRequest(
+            (r) => r.type === "prompt" && r.message === "/compacted notes",
+          );
+        }),
+      ),
+    );
+  });
+});

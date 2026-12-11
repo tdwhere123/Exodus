@@ -12,7 +12,6 @@ import type * as Ref from "effect/Ref";
 
 import type { ServerSettingsService } from "../../../../host/settings/serverSettings.ts";
 import type { TaskFolderStore } from "../../../../workspace/files/fs/TaskFolderStore.ts";
-import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import type { EffectOutboxV2 } from "../../journal/EffectOutbox.ts";
@@ -94,7 +93,6 @@ const dispatchUnsupported = (command: OrchestrationV2ServerCommand) =>
 
 export function makeCommandRouter({
   workspaceIsHeld,
-  checkpointService,
   commandPolicy,
   contextHandoffService,
   effectOutbox,
@@ -118,7 +116,6 @@ export function makeCommandRouter({
   dispatchWithReceipt,
 }: {
   readonly workspaceIsHeld: ContextTransferCommandDeps["workspaceIsHeld"];
-  readonly checkpointService: CheckpointServiceV2["Service"];
   readonly commandPolicy: CommandPolicyV2["Service"];
   readonly contextHandoffService: ContextHandoffServiceV2["Service"];
   readonly effectOutbox: EffectOutboxV2["Service"];
@@ -153,7 +150,6 @@ export function makeCommandRouter({
     readHandoffItems,
     readInheritedItems,
   } = makeQueuedRunContext({
-    checkpointService,
     commandPolicy,
     contextHandoffService,
     idAllocator,
@@ -283,7 +279,6 @@ export function makeCommandRouter({
     commandPolicy,
     contextHandoffService,
     runtimePolicy,
-    checkpointService,
     nextTurnItemOrdinal,
     stopReachedRun,
     notificationTasks,
@@ -351,7 +346,6 @@ export function makeCommandRouter({
     commandPolicy,
     contextHandoffService,
     runtimePolicy,
-    checkpointService,
     dispatchSteerIntoRun,
     releaseUserStopPause,
     goalDriverFor,
@@ -441,7 +435,7 @@ export function makeCommandRouter({
     dispatchPreparedRunRelease,
     dispatchPreparedRunFail,
     dispatchPreparedRunRetry,
-  } = makePreparedRunCommands({ projectionStore, idAllocator, runtimePolicy, checkpointService });
+  } = makePreparedRunCommands({ projectionStore, idAllocator, runtimePolicy });
   const { dispatchThreadVisit, dispatchThreadOrganizationMutation } =
     makeThreadOrganizationCommands({
       projectionStore,

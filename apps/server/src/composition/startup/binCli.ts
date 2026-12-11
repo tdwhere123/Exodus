@@ -7,7 +7,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Argument, Command, TerminalCapabilities } from "effect/cli";
+import { Command, TerminalCapabilities } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import * as NetService from "@exodus/shared/Net";
@@ -27,7 +27,6 @@ import { environmentCommand } from "../../transport/cli/runtime/environment.ts";
 import { appCommand } from "../../transport/cli/runtime/app.ts";
 import { browserCommand } from "../../transport/cli/commands/browser.ts";
 import { pairCommand } from "../../transport/cli/auth/pair.ts";
-import { hasCloudPublicConfig } from "../../host/connection/relay/config/publicConfig.ts";
 import {
   extendConnectionAttemptTimeout,
   keepOutboundFetchOnHttp1,
@@ -56,7 +55,7 @@ import { serviceCommand } from "../../transport/cli/service/service.ts";
 import { servicePreflightCommand } from "../../transport/cli/service/servicePreflight.ts";
 import { themeCommand } from "../../transport/cli/commands/theme.ts";
 import { traceCommand } from "../../transport/cli/commands/trace.ts";
-import { connectCommand, statusCommand, upCommand } from "../../transport/cli/server/up.ts";
+import { statusCommand, upCommand } from "../../transport/cli/server/up.ts";
 
 const layerCliBaseRuntime = Layer.mergeAll(
   NodeServices.layer,
@@ -140,31 +139,7 @@ const layerCliCompositionPorts = Layer.mergeAll(
 
 export const layerCliRuntime = Layer.merge(layerCliBaseRuntime, layerCliCompositionPorts);
 
-const connectPublicConfigMissingMessage =
-  "T3 Connect commands are unavailable: this build is missing T3 Connect public configuration.";
-
-class ConnectPublicConfigMissingError extends CliError.UserError {
-  override get message() {
-    return connectPublicConfigMissingMessage;
-  }
-}
-
-const connectUnavailableCommand = Command.make("connect", {
-  command: Argument.String("command").pipe(Argument.variadic),
-}).pipe(
-  Command.withDescription("T3 Connect is unavailable in builds without public configuration."),
-  Command.unlisted,
-  Command.withHandler(() =>
-    Effect.fail(
-      new CliError.ShowHelp({
-        commandPath: ["exodus", "connect"],
-        errors: [new ConnectPublicConfigMissingError({ cause: connectPublicConfigMissingMessage })],
-      }),
-    ),
-  ),
-);
-
-export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
+export const makeCli = () =>
   Command.make("exodus", { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
       "Run Exodus in this terminal and open it in your browser. To use it from your other devices, run `exodus up`.",
@@ -207,7 +182,6 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       traceCommand,
       doctorCommand,
       makeBackupCommand(Migrations.BUILD_MIGRATION_HEAD),
-      cloudEnabled ? connectCommand : connectUnavailableCommand,
     ]),
   );
 

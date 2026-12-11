@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import type {
   PullRequestAction,
   PullRequestCheck,
@@ -18,6 +18,17 @@ import { sortChecks } from "@exodus/source-control-core/server/pullRequestChecks
 
 import * as AzureDevOpsCli from "../cli/AzureDevOpsCli.ts";
 import { blobContent, readBlobZip } from "./azureDevOpsBlobZip.ts";
+import {
+  actionArgs,
+  type AzureDevOpsPullRequestCliError,
+  AzureDevOpsPullRequestIncompleteError,
+  AzureDevOpsPullRequestReadError,
+  AzureDevOpsReviewerNameError,
+  AzureDevOpsViewerUnavailableError,
+  involvementArgs,
+  isReviewerName,
+  statusArgs,
+} from "./azureDevOpsPullRequestErrors.ts";
 import {
   decodeItemContentJson,
   decodeIterationChangesJson,
@@ -36,79 +47,13 @@ import {
 } from "./azureDevOpsPullRequestJson.ts";
 import type { ProviderListCursor } from "@exodus/source-control-core/server/PullRequestProvider";
 
-export class AzureDevOpsPullRequestReadError extends Schema.TaggedError<AzureDevOpsPullRequestReadError>()(
-  "AzureDevOpsPullRequestReadError",
-  {
-    command: Schema.Literal("az"),
-    cwd: Schema.String,
-    operation: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  get detail(): string {
-    return `Azure CLI returned an unreadable ${this.operation} response.`;
-  }
-
-  override get message(): string {
-    return `Azure CLI failed in ${this.operation}: ${this.detail}`;
-  }
-}
-
-export class AzureDevOpsViewerUnavailableError extends Schema.TaggedError<AzureDevOpsViewerUnavailableError>()(
-  "AzureDevOpsViewerUnavailableError",
-  {
-    command: Schema.Literal("az"),
-    cwd: Schema.String,
-  },
-) {
-  get detail(): string {
-    return "Azure CLI could not name the signed-in account. Run `az login` and retry.";
-  }
-
-  override get message(): string {
-    return `Azure CLI failed in getViewer: ${this.detail}`;
-  }
-}
-
-export class AzureDevOpsPullRequestIncompleteError extends Schema.TaggedError<AzureDevOpsPullRequestIncompleteError>()(
-  "AzureDevOpsPullRequestIncompleteError",
-  {
-    command: Schema.Literal("az"),
-    cwd: Schema.String,
-    number: Schema.Int,
-  },
-) {
-  get detail(): string {
-    return "Azure DevOps returned no branch or link for the pull request.";
-  }
-
-  override get message(): string {
-    return `Azure CLI failed in getPullRequest: ${this.detail}`;
-  }
-}
-
-export class AzureDevOpsReviewerNameError extends Schema.TaggedError<AzureDevOpsReviewerNameError>()(
-  "AzureDevOpsReviewerNameError",
-  {
-    command: Schema.Literal("az"),
-    cwd: Schema.String,
-  },
-) {
-  get detail(): string {
-    return "A reviewer is named by an email address or an identity id.";
-  }
-
-  override get message(): string {
-    return `Azure CLI failed in setPullRequestReviewers: ${this.detail}`;
-  }
-}
-
-export type AzureDevOpsPullRequestCliError =
-  | AzureDevOpsCli.AzureDevOpsCliError
-  | AzureDevOpsPullRequestReadError
-  | AzureDevOpsPullRequestIncompleteError
-  | AzureDevOpsReviewerNameError
-  | AzureDevOpsViewerUnavailableError;
+export {
+  type AzureDevOpsPullRequestCliError,
+  AzureDevOpsPullRequestIncompleteError,
+  AzureDevOpsPullRequestReadError,
+  AzureDevOpsReviewerNameError,
+  AzureDevOpsViewerUnavailableError,
+};
 
 const REST_API_VERSION = "7.1";
 const PULL_REQUEST_LIST_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
@@ -252,72 +197,6 @@ export class AzureDevOpsPullRequestCli extends Context.Service<
   }
 >()("@exodus/source-control-azure-devops/server/pull-request/AzureDevOpsPullRequestCli") {}
 
-function statusArgs(state: PullRequestListState): ReadonlyArray<string> {
-  switch (state) {
-    case "open":
-      return ["--status", "active"];
-    case "merged":
-      return ["--status", "completed"];
-    case "closed":
-      return ["--status", "abandoned"];
-    case "all":
-      return ["--status", "all"];
-  }
-}
-
-function involvementArgs(input: {
-  readonly involvement: PullRequestInvolvement;
-  readonly viewer: string;
-}): ReadonlyArray<string> {
-  switch (input.involvement) {
-    case "authored":
-      return ["--creator", input.viewer];
-    case "reviewing":
-      return ["--reviewer", input.viewer];
-    case "all":
-      return [];
-  }
-}
-
-function actionArgs(
-  action: PullRequestAction,
-  mergeMethod: PullRequestMergeMethod | undefined,
-): ReadonlyArray<string> {
-  switch (action) {
-    case "merge":
-      return ["--status", "completed", "--squash", mergeMethod === "squash" ? "true" : "false"];
-    case "enable-auto-merge":
-      return [
-        "--auto-complete",
-        "true",
-        ...(mergeMethod === undefined
-          ? []
-          : ["--squash", mergeMethod === "squash" ? "true" : "false"]),
-      ];
-    case "disable-auto-merge":
-      return ["--auto-complete", "false"];
-    case "ready":
-      return ["--draft", "false"];
-    case "draft":
-      return ["--draft", "true"];
-    case "close":
-      return ["--status", "abandoned"];
-    case "update-branch":
-      return [];
-    case "reopen":
-      return ["--status", "active"];
-    case "revert":
-    case "approve-workflows":
-    case "delete-branch":
-      throw new Error(`Azure DevOps pull request action ${action} is unsupported`);
-  }
-}
-
-function isReviewerName(value: string): boolean {
-  const name = value.trim();
-  return name.length > 0 && !name.startsWith("-");
-}
-
 /** @public */
 export const make = Effect.gen(function* () {
   const azure = yield* AzureDevOpsCli.AzureDevOpsCli;
@@ -346,8 +225,9 @@ export const make = Effect.gen(function* () {
     readonly maxOutputBytes?: number;
     readonly decode: (raw: string) => Result.Result<A, unknown>;
   }): Effect.Effect<A, AzureDevOpsPullRequestCliError> =>
-    executeJson({
+    readJson({
       cwd: input.cwd,
+      operation: input.operation,
       ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
       args: [
         "devops",
@@ -365,7 +245,17 @@ export const make = Effect.gen(function* () {
           ? []
           : ["--query-parameters", ...input.queryParameters]),
       ],
-    }).pipe(
+      decode: input.decode,
+    });
+
+  const readJson = <A>(input: {
+    readonly cwd: string;
+    readonly operation: string;
+    readonly args: ReadonlyArray<string>;
+    readonly maxOutputBytes?: number;
+    readonly decode: (raw: string) => Result.Result<A, unknown>;
+  }): Effect.Effect<A, AzureDevOpsPullRequestCliError> =>
+    executeJson(input).pipe(
       Effect.flatMap((result) => {
         const decoded = input.decode(result.stdout.trim());
         return Result.isSuccess(decoded)
@@ -398,96 +288,73 @@ export const make = Effect.gen(function* () {
   ];
 
   /** Decoding can shorten a non-final page; advance by raw rows. */
-  const listPullRequestPage = (input: {
-    readonly cwd: string;
-    readonly repository: string;
-    readonly state: PullRequestListState;
-    readonly involvement: PullRequestInvolvement;
-    readonly viewer: string;
-    readonly author?: string | undefined;
-    readonly limit: number;
-    readonly skip: number;
-    readonly cursorAdvance: number;
-    readonly items: ReadonlyArray<AzureDevOpsPullRequest>;
-  }): Effect.Effect<
-    {
-      readonly items: ReadonlyArray<AzureDevOpsPullRequest>;
-      readonly truncated: boolean;
-      readonly cursorAdvance: number;
+  const paginatePullRequests = Effect.fn("AzureDevOpsPullRequestCli.listPullRequests")(
+    function* (input: {
+      readonly cwd: string;
+      readonly repository: string;
+      readonly state: PullRequestListState;
+      readonly involvement: PullRequestInvolvement;
+      readonly viewer: string;
+      readonly author?: string | undefined;
+      readonly limit: number;
+      readonly cursor?: ProviderListCursor | undefined;
+    }) {
+      const initialSkip = input.cursor?.delivered ?? 0;
+      let collectedCount = 0;
+      let cursorAdvance = 0;
+      let hitLimit = false;
+      const paged = yield* forgeHttp.paginateCursor({
+        initialCursor: String(initialSkip),
+        maxPages: 50,
+        detectCycles: false,
+        fetchPage: (cursor) => {
+          const skip = Number(cursor ?? initialSkip);
+          const remaining = input.limit - collectedCount;
+          const top = remaining + 1;
+          return readJson({
+            cwd: input.cwd,
+            operation: "listPullRequests",
+            maxOutputBytes: PULL_REQUEST_LIST_MAX_OUTPUT_BYTES,
+            args: [
+              "repos",
+              "pr",
+              "list",
+              ...detectArgs,
+              "--repository",
+              input.repository,
+              ...statusArgs(input.state),
+              ...involvementArgs(input),
+              ...(input.author === undefined || input.involvement === "authored"
+                ? []
+                : ["--creator", input.author]),
+              "--include-links",
+              ...(skip === 0 ? [] : ["--skip", String(skip)]),
+              "--top",
+              String(top),
+            ],
+            decode: (raw) =>
+              raw.length === 0 ? Result.succeed(null) : decodePullRequestListJson(raw),
+          }).pipe(Effect.map((batch) => ({ batch, skip, remaining, top })));
+        },
+        extract: ({ batch, skip, remaining, top }) => {
+          if (batch === null) return { items: [], nextCursor: null };
+          const lastItemIndex = batch.rawIndexes[remaining - 1];
+          if (lastItemIndex !== undefined) {
+            const consumed = lastItemIndex + 1;
+            cursorAdvance += consumed;
+            collectedCount += remaining;
+            hitLimit = consumed < batch.rawCount || batch.rawCount === top;
+            return { items: batch.items.slice(0, remaining), nextCursor: null };
+          }
+          cursorAdvance += batch.rawCount;
+          collectedCount += batch.items.length;
+          if (batch.rawCount < top) return { items: batch.items, nextCursor: null };
+          return { items: batch.items, nextCursor: String(skip + batch.rawCount) };
+        },
+      });
+      return { items: paged.items, truncated: hitLimit || paged.truncated, cursorAdvance };
     },
-    AzureDevOpsPullRequestCliError
-  > => {
-    const remaining = input.limit - input.items.length;
-    const top = remaining + 1;
-    return executeJson({
-      cwd: input.cwd,
-      maxOutputBytes: PULL_REQUEST_LIST_MAX_OUTPUT_BYTES,
-      args: [
-        "repos",
-        "pr",
-        "list",
-        ...detectArgs,
-        "--repository",
-        input.repository,
-        ...statusArgs(input.state),
-        ...involvementArgs(input),
-        ...(input.author === undefined || input.involvement === "authored"
-          ? []
-          : ["--creator", input.author]),
-        "--include-links",
-        ...(input.skip === 0 ? [] : ["--skip", String(input.skip)]),
-        "--top",
-        String(top),
-      ],
-    }).pipe(
-      Effect.flatMap((result) => {
-        const raw = result.stdout.trim();
-        if (raw.length === 0) {
-          return Effect.succeed({
-            items: input.items,
-            truncated: false,
-            cursorAdvance: input.cursorAdvance,
-          });
-        }
-        const decoded = decodePullRequestListJson(raw);
-        if (!Result.isSuccess(decoded)) {
-          return Effect.fail(
-            new AzureDevOpsPullRequestReadError({
-              command: "az",
-              cwd: input.cwd,
-              operation: "listPullRequests",
-              cause: decoded.failure,
-            }),
-          );
-        }
-
-        const lastItemIndex = decoded.success.rawIndexes[remaining - 1];
-        if (lastItemIndex !== undefined) {
-          const consumed = lastItemIndex + 1;
-          return Effect.succeed({
-            items: [...input.items, ...decoded.success.items.slice(0, remaining)],
-            truncated: consumed < decoded.success.rawCount || decoded.success.rawCount === top,
-            cursorAdvance: input.cursorAdvance + consumed,
-          });
-        }
-
-        const items = [...input.items, ...decoded.success.items];
-        if (decoded.success.rawCount < top) {
-          return Effect.succeed({
-            items,
-            truncated: false,
-            cursorAdvance: input.cursorAdvance + decoded.success.rawCount,
-          });
-        }
-        return listPullRequestPage({
-          ...input,
-          skip: input.skip + decoded.success.rawCount,
-          cursorAdvance: input.cursorAdvance + decoded.success.rawCount,
-          items,
-        });
-      }),
-    );
-  };
+  );
 
   return AzureDevOpsPullRequestCli.of({
     getViewer: Effect.fn("AzureDevOpsPullRequestCli.getViewer")(function (input) {
@@ -543,49 +410,23 @@ export const make = Effect.gen(function* () {
       );
     }),
 
-    listPullRequests: Effect.fn("AzureDevOpsPullRequestCli.listPullRequests")(function (input) {
-      return listPullRequestPage({
-        cwd: input.cwd,
-        repository: input.repository,
-        state: input.state,
-        involvement: input.involvement,
-        viewer: input.viewer,
-        author: input.author,
-        limit: input.limit,
-        skip: input.cursor?.delivered ?? 0,
-        cursorAdvance: 0,
-        items: [],
-      });
-    }),
+    listPullRequests: paginatePullRequests,
 
     getPullRequest: Effect.fn("AzureDevOpsPullRequestCli.getPullRequest")(function (input) {
-      return executeJson({
+      return readJson({
         cwd: input.cwd,
+        operation: "getPullRequest",
         args: ["repos", "pr", "show", ...detectArgs, "--id", String(input.number)],
+        decode: decodePullRequestJson,
       }).pipe(
-        Effect.flatMap(
-          (result): Effect.Effect<AzureDevOpsPullRequest, AzureDevOpsPullRequestCliError> => {
-            const decoded = decodePullRequestJson(result.stdout.trim());
-            if (!Result.isSuccess(decoded)) {
-              return Effect.fail(
-                new AzureDevOpsPullRequestReadError({
-                  command: "az",
-                  cwd: input.cwd,
-                  operation: "getPullRequest",
-                  cause: decoded.failure,
-                }),
-              );
-            }
-            return decoded.success === null
-              ? Effect.fail(
-                  new AzureDevOpsPullRequestIncompleteError({
-                    command: "az",
-                    cwd: input.cwd,
-                    number: input.number,
-                  }),
-                )
-              : Effect.succeed(decoded.success);
-          },
+        Effect.filterOrFail(
+          (pr) => pr !== null,
+          () =>
+            new AzureDevOpsPullRequestIncompleteError({
+              command: "az",
+              cwd: input.cwd,
+              number: input.number,
+            }),
         ),
       );
     }),
@@ -598,31 +439,42 @@ export const make = Effect.gen(function* () {
           operation: "listPolicyChecks",
           cause,
         });
-      const checks: PullRequestCheck[] = [];
-      for (let skip = 0; skip < MAX_POLICY_EVALUATIONS; skip += POLICY_EVALUATIONS_PER_PAGE) {
-        const result = yield* executeJson({
-          cwd: input.cwd,
-          args: [
-            "repos",
-            "pr",
-            "policy",
-            "list",
-            ...detectArgs,
-            "--id",
-            String(input.number),
-            "--top",
-            String(POLICY_EVALUATIONS_PER_PAGE),
-            "--skip",
-            String(skip),
-          ],
-        });
-        if (result.stdoutTruncated) return yield* unreadable("Policy output was truncated");
-        const page = decodePolicyChecksJson(result.stdout.trim(), { isDraft: input.isDraft });
-        if (!Result.isSuccess(page)) return yield* unreadable(page.failure);
-        checks.push(...page.success.checks);
-        if (page.success.rawCount < POLICY_EVALUATIONS_PER_PAGE) return sortChecks(checks);
-      }
-      return yield* unreadable("Policy evaluations exceeded the read limit");
+      const paged = yield* forgeHttp.paginatePageNumber({
+        initialPage: 0,
+        maxPages: Math.floor(MAX_POLICY_EVALUATIONS / POLICY_EVALUATIONS_PER_PAGE),
+        fetchPage: (pageIndex) =>
+          executeJson({
+            cwd: input.cwd,
+            args: [
+              "repos",
+              "pr",
+              "policy",
+              "list",
+              ...detectArgs,
+              "--id",
+              String(input.number),
+              "--top",
+              String(POLICY_EVALUATIONS_PER_PAGE),
+              "--skip",
+              String(pageIndex * POLICY_EVALUATIONS_PER_PAGE),
+            ],
+          }).pipe(
+            Effect.flatMap((result) => {
+              if (result.stdoutTruncated)
+                return Effect.fail(unreadable("Policy output was truncated"));
+              const page = decodePolicyChecksJson(result.stdout.trim(), { isDraft: input.isDraft });
+              return Result.isSuccess(page)
+                ? Effect.succeed(page.success)
+                : Effect.fail(unreadable(page.failure));
+            }),
+          ),
+        extract: (page, pageIndex) => ({
+          items: page.checks,
+          nextPage: page.rawCount < POLICY_EVALUATIONS_PER_PAGE ? null : pageIndex + 1,
+        }),
+      });
+      if (paged.truncated) return yield* unreadable("Policy evaluations exceeded the read limit");
+      return sortChecks(paged.items);
     }),
 
     listThreads: Effect.fn("AzureDevOpsPullRequestCli.listThreads")(function (input) {
@@ -658,31 +510,34 @@ export const make = Effect.gen(function* () {
     }),
 
     listIterationChanges: Effect.fn("AzureDevOpsPullRequestCli.listIterationChanges")(
-      function (input) {
-        const page = (skip: number) =>
-          invoke({
-            cwd: input.cwd,
-            operation: "listIterationChanges",
-            resource: "pullRequestIterationChanges",
-            routeParameters: [...pullRequestRoute(input), `iterationId=${input.iterationId}`],
-            queryParameters: [`$top=${CHANGE_ENTRIES_PER_PAGE}`, `$skip=${skip}`],
-            maxOutputBytes: CHANGE_ENTRIES_MAX_OUTPUT_BYTES,
-            decode: decodeIterationChangesJson,
-          });
-        const from = (
-          skip: number,
-          collected: ReadonlyArray<AzureDevOpsChangeEntry>,
-        ): Effect.Effect<AzureDevOpsIterationChanges, AzureDevOpsPullRequestCliError> =>
-          page(skip).pipe(
-            Effect.flatMap((answer) => {
-              const changes = [...collected, ...answer.changes];
-              if (answer.nextSkip === null) return Effect.succeed({ changes, truncated: false });
-              return answer.nextSkip <= skip || answer.nextSkip >= MAX_CHANGE_ENTRIES
-                ? Effect.succeed({ changes, truncated: true })
-                : from(answer.nextSkip, changes);
-            }),
-          );
-        return from(0, []);
+      function* (input) {
+        let hitLimit = false;
+        const paged = yield* forgeHttp.paginateCursor({
+          initialCursor: "0",
+          maxPages: 50,
+          detectCycles: false,
+          fetchPage: (cursor) => {
+            const skip = Number(cursor ?? "0");
+            return invoke({
+              cwd: input.cwd,
+              operation: "listIterationChanges",
+              resource: "pullRequestIterationChanges",
+              routeParameters: [...pullRequestRoute(input), `iterationId=${input.iterationId}`],
+              queryParameters: [`$top=${CHANGE_ENTRIES_PER_PAGE}`, `$skip=${skip}`],
+              maxOutputBytes: CHANGE_ENTRIES_MAX_OUTPUT_BYTES,
+              decode: decodeIterationChangesJson,
+            }).pipe(Effect.map((answer) => ({ answer, skip })));
+          },
+          extract: ({ answer, skip }) => {
+            if (answer.nextSkip === null) return { items: answer.changes, nextCursor: null };
+            if (answer.nextSkip <= skip || answer.nextSkip >= MAX_CHANGE_ENTRIES) {
+              hitLimit = true;
+              return { items: answer.changes, nextCursor: null };
+            }
+            return { items: answer.changes, nextCursor: String(answer.nextSkip) };
+          },
+        });
+        return { changes: paged.items, truncated: hitLimit || paged.truncated };
       },
     ),
 

@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as NodePath from "node:path";
 
-import * as ServerBrowserPage from "./ServerBrowserPage.ts";
+import { PreviewHostOperationError } from "@exodus/preview-core/host";
 import type { ProfileReporter } from "./host/ServerBrowserTab.ts";
 import type { ServerBrowserRuntime } from "./host/ServerBrowserRuntime.ts";
 
@@ -175,7 +175,7 @@ export const installProfiles: (
         findBrowserProfile(profiles, requested) ??
         profiles.find((profile) => profile.name.toLowerCase() === wanted);
       if (match) return match.id;
-      throw new ServerBrowserPage.ServerBrowserOperationError({
+      throw new PreviewHostOperationError({
         tag: "PreviewAutomationUnknownProfileError",
         message: `No browser profile is named "${requested}". Use one of: ${profiles
           .map((profile) => `${profile.name} (id ${profile.id})`)

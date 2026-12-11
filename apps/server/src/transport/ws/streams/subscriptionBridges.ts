@@ -11,11 +11,6 @@ import type {
   TerminalMetadataStreamEvent,
   TerminalObserveInput,
 } from "@exodus/contracts/workspace";
-import {
-  RelayClientInstallFailedError,
-  type RelayClientInstallProgressEvent,
-} from "@exodus/contracts/host";
-import type * as RelayClient from "@exodus/shared/relayClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
@@ -105,35 +100,6 @@ export function subscribeTerminalMetadataStream(
       terminalManager.subscribeMetadata((event) => Queue.offer(queue, event)),
       (unsubscribe) => Effect.sync(unsubscribe),
     ),
-  );
-}
-
-export function streamRelayClientInstall(
-  relayClient: Pick<RelayClient.RelayClient["Service"], "installWithProgress">,
-) {
-  return Stream.callback<RelayClientInstallProgressEvent, RelayClientInstallFailedError>((queue) =>
-    relayClient
-      .installWithProgress((event) => Queue.offer(queue, event).pipe(Effect.asVoid))
-      .pipe(
-        Effect.flatMap((status) =>
-          Queue.offer(queue, {
-            type: "complete",
-            status,
-          }),
-        ),
-        Effect.catchTags({
-          RelayClientInstallError: (error) =>
-            Queue.fail(
-              queue,
-              new RelayClientInstallFailedError({
-                reason: error.reason,
-                message: error.message,
-              }),
-            ),
-        }),
-        Effect.andThen(Queue.end(queue)),
-        Effect.forkScoped,
-      ),
   );
 }
 

@@ -52,13 +52,13 @@ const mocked = vi.hoisted(() => ({
   canFocus: true,
 }));
 
-vi.mock("~/state/environments", () => ({
+vi.mock("~/environments/environments", () => ({
   readPrimaryEnvironmentId: () => mocked.primaryEnvId,
 }));
-vi.mock("~/state/entities", () => ({
+vi.mock("~/environments/entities", () => ({
   useQuietThreadProjection: () => null,
 }));
-vi.mock("~/state/threads", () => ({
+vi.mock("~/environments/threads", () => ({
   useEnvironmentThread: () => mocked.threadState ?? EMPTY_ENVIRONMENT_THREAD_STATE,
   environmentThreadDetails: {
     stateAtom: mocked.stateAtomSpy,
@@ -71,7 +71,7 @@ vi.mock("~/rpc/atomRegistry", () => ({
     },
   },
 }));
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => RequestId.make("req-fork-test"),
   useExodusDispatchCommand: () => mocked.dispatch,
 }));

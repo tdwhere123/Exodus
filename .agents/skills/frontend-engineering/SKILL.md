@@ -11,12 +11,11 @@ for general research, task execution, code quality, and review coordination.
 ## Read the current contract
 
 - Start with [AGENTS.md](../../../AGENTS.md) and the assigned plan or issue.
-- Use [UI constraints](../../../.do-it/ui-ux/README.md),
-  [space architecture](../../../.do-it/ui-ux/space-architecture.md), and
-  [web implementation rules](../../../docs/internals/web-ui.md) for the affected boundary.
+- Use the [frontend architecture](../../../docs/internals/web-ui.md) for layers,
+  state ownership, view lifecycle, motion ownership, dependencies, and budgets.
 - Read [DESIGN.md](../../../.do-it/ui-ux/DESIGN.md) when changing primitives,
-  tokens, layout, or interaction. Read only relevant product specs from the
-  [document map](../../../.do-it/README.md).
+  tokens, layout, or interaction; its §3 contracts bind implementation. Read only
+  relevant product specs from the [document map](../../../.do-it/README.md).
 - Follow the current [verification gates](../../../docs/handbook/README.md).
   Read [engineering cases](references/engineering-cases.md) when changing
   composition, subscriptions, retained views, or a measured slow path.
@@ -88,6 +87,18 @@ the approved offline fonts, themes, and tokens.
 
 Apply external React guidance only after checking this stack. Next.js server
 components, server caching, and a new UI SDK are not automatic migration targets.
+
+## Carry a design into production
+
+When implementing a direction chosen through frontend-design, change the owning
+token, motion token, or `ui/` primitive and update its consumers instead of
+restyling locally. Choose the motion mechanism by the order in
+[web-ui.md](../../../docs/internals/web-ui.md#styles-overlays-and-motion), with one
+transition owner per element. A Chromium-only or experimental technique must pass
+the [adoption gate](../frontend-design/references/techniques.md#adoption-gate):
+lab evidence of benefit, a plain fallback, measured cost on the real flow, and no
+second engine. Production code never imports `gallery/lab`; delete the experiment
+once its decision ships.
 
 ## Optimize a demonstrated cost
 

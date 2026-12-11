@@ -1,17 +1,26 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { beforeEach, vi } from "vite-plus/test";
 
-const { getSystemLocaleMock, getUserDefaultMock } = vi.hoisted(() => ({
-  getSystemLocaleMock: vi.fn(() => "en-GB"),
-  getUserDefaultMock: vi.fn((_key: string) => false),
-}));
+const { getAppMetricsMock, getSystemLocaleMock, getUserDefaultMock, appEmitter } = vi.hoisted(
+  () => {
+    const EventEmitter = process.getBuiltinModule("node:events").EventEmitter;
+    return {
+      getAppMetricsMock: vi.fn(),
+      getSystemLocaleMock: vi.fn(() => "en-GB"),
+      getUserDefaultMock: vi.fn((_key: string) => false),
+      appEmitter: new EventEmitter(),
+    };
+  },
+);
 
 vi.mock("electron", () => ({
-  app: {
+  app: Object.assign(appEmitter, {
     getSystemLocale: getSystemLocaleMock,
-  },
+    getAppMetrics: getAppMetricsMock,
+  }),
   systemPreferences: {
     getUserDefault: getUserDefaultMock,
   },
@@ -87,3 +96,53 @@ it.effect("reads both macOS hour preferences without overriding explicit formats
     }
   }),
 );
+
+describe("ElectronApp.restartAudio", () => {
+  const audio = { pid: 42, type: "Utility", serviceName: "audio.mojom.AudioService" };
+  const kill = vi.fn();
+
+  it.effect("coalesces recovery and waits for its own audio utility to exit", () =>
+    Effect.gen(function* () {
+      getAppMetricsMock.mockReturnValue([
+        { pid: 1, type: "Utility", serviceName: "network.mojom.NetworkService" },
+        { pid: 2, type: "Browser", serviceName: audio.serviceName },
+        audio,
+      ]);
+      const started = Promise.withResolvers<void>();
+      kill.mockReset().mockImplementation(() => {
+        started.resolve();
+      });
+      const restart = ElectronApp.makeRestartAudio(kill);
+      const pending = yield* Effect.forkChild(
+        Effect.all([restart(), restart()], { concurrency: "unbounded" }),
+      );
+      yield* Effect.promise(() => started.promise);
+      appEmitter.emit(
+        "child-process-gone",
+        {},
+        { type: "Utility", serviceName: "network.mojom.NetworkService" },
+      );
+      expect(appEmitter.listenerCount("child-process-gone")).toBe(1);
+      appEmitter.emit("child-process-gone", {}, audio);
+      expect(yield* Fiber.join(pending)).toEqual([true, true]);
+      expect(kill.mock.calls).toEqual([[42, "SIGTERM"]]);
+      expect(appEmitter.listenerCount("child-process-gone")).toBe(0);
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
+  it.effect.each(["linux", "darwin", "win32"] as const)(
+    "leaves other processes alone on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        getAppMetricsMock.mockReturnValue([
+          { pid: 1, type: "Utility", serviceName: "network.mojom.NetworkService" },
+        ]);
+        kill.mockReset();
+        const restart = ElectronApp.makeRestartAudio(kill);
+        expect(yield* restart().pipe(Effect.provideService(HostProcess.Platform, platform))).toBe(
+          false,
+        );
+        expect(kill).not.toHaveBeenCalled();
+      }),
+  );
+});

@@ -1,18 +1,24 @@
-import { T, useGT, Var } from "gt-react";
-import { useId, useState, type FormEvent } from "react";
+import { T, Var } from "gt-react";
+import { useId, useState } from "react";
 
 import { ProviderMark } from "~/ui/brand/ProviderMark";
-import { CaretRight, Plus } from "~/ui/icons";
+import { CaretRight } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
-import { Button } from "~/ui/primitives/button";
-import { Input } from "~/ui/primitives/input";
 import { formatCountValue, type ProviderModelEntry } from "../settingsTypes";
 import type { ProviderAuthActions, UpstreamProviderAuthItem } from "./providerAuthModel";
 import { ProviderInlineSetupTray } from "./ProviderInlineSetupTray";
-import { ProviderModelRow, renderProviderStatus } from "./ProviderModelsAccordion";
-import "./providers.css";
+import {
+  ProviderAuthBadge,
+  ProviderModelsPanel,
+  renderProviderStatus,
+  useLocalModelOverrides,
+} from "./ProviderModelsAccordion";
+import "../settings.css";
 
-export interface ProviderAuthDirectoryProps {
+const EMPTY_MSG_CLS =
+  "mx-2.5 my-2 text-(length:--ex-text-caption) leading-(--ex-leading-caption) text-(--ex-text-muted)";
+
+interface ProviderAuthDirectoryProps {
   readonly items: ReadonlyArray<UpstreamProviderAuthItem>;
   readonly auth?: ProviderAuthActions | undefined;
   readonly mode?: "settings" | "onboarding" | undefined;
@@ -26,62 +32,16 @@ export interface ProviderAuthDirectoryProps {
   readonly initialExpandedProviderId?: string | null | undefined;
 }
 
-function matchesProviderQuery(item: UpstreamProviderAuthItem, normalizedQuery: string): boolean {
-  if (!normalizedQuery) return true;
-  return (
-    item.name.toLowerCase().includes(normalizedQuery) ||
-    item.id.toLowerCase().includes(normalizedQuery) ||
-    (item.accountLabel?.toLowerCase().includes(normalizedQuery) ?? false) ||
-    (item.authKindLabel?.toLowerCase().includes(normalizedQuery) ?? false)
-  );
-}
-
-function matchesModelQuery(
-  entry: ProviderModelEntry,
-  item: UpstreamProviderAuthItem,
-  normalizedQuery: string,
-): boolean {
-  if (!normalizedQuery) return true;
-  return (
-    entry.name.toLowerCase().includes(normalizedQuery) ||
-    entry.id.toLowerCase().includes(normalizedQuery) ||
-    item.name.toLowerCase().includes(normalizedQuery)
-  );
-}
-
-function ownsActiveFlow(
-  item: UpstreamProviderAuthItem,
-  auth: ProviderAuthActions | undefined,
-): boolean {
+function ownsActiveFlow(item: UpstreamProviderAuthItem, auth: ProviderAuthActions | undefined) {
   const flow = auth?.activeFlow;
-  if (!flow) return false;
-  if (flow.phase !== "starting" && flow.phase !== "waiting" && flow.phase !== "verifying") {
-    return false;
-  }
-  if (flow.providerId === item.id) return true;
-  if (flow.methodId !== null) {
-    return item.methods.some((method) => method.methodId === flow.methodId);
-  }
-  return false;
+  if (!flow || !["starting", "waiting", "verifying"].includes(flow.phase)) return false;
+  return (
+    flow.providerId === item.id ||
+    (flow.methodId !== null && item.methods.some((m) => m.methodId === flow.methodId))
+  );
 }
 
-interface ProviderDirectoryRowProps {
-  readonly item: UpstreamProviderAuthItem;
-  readonly filteredModels: ReadonlyArray<ProviderModelEntry>;
-  readonly expanded: boolean;
-  readonly hasSearchFilter: boolean;
-  readonly mode: "settings" | "onboarding";
-  readonly auth?: ProviderAuthActions | undefined;
-  readonly defaultModelId: string;
-  readonly visibilityOverrides: Readonly<Record<string, boolean>>;
-  readonly favoriteOverrides: Readonly<Record<string, boolean>>;
-  readonly onToggleExpand: () => void;
-  readonly onChangeDefaultModel?: ((modelId: string) => void) | undefined;
-  readonly onToggleModelVisibility: (modelId: string, visible: boolean) => void;
-  readonly onToggleModelFavorite: (modelId: string, currentFavorite: boolean) => void;
-  readonly onAddCustomModel?: ((providerId: string, slug: string) => void) | undefined;
-  readonly onDeleteCustomModel?: ((providerId: string, modelId: string) => void) | undefined;
-}
+type ModelOverrides = ReturnType<typeof useLocalModelOverrides>;
 
 function ProviderDirectoryRow({
   item,
@@ -91,40 +51,31 @@ function ProviderDirectoryRow({
   mode,
   auth,
   defaultModelId,
-  visibilityOverrides,
-  favoriteOverrides,
+  overrides,
+  dir,
   onToggleExpand,
-  onChangeDefaultModel,
-  onToggleModelVisibility,
-  onToggleModelFavorite,
-  onAddCustomModel,
-  onDeleteCustomModel,
-}: ProviderDirectoryRowProps) {
-  const gt = useGT();
+}: {
+  readonly item: UpstreamProviderAuthItem;
+  readonly filteredModels: ReadonlyArray<ProviderModelEntry>;
+  readonly expanded: boolean;
+  readonly hasSearchFilter: boolean;
+  readonly mode: "settings" | "onboarding";
+  readonly auth?: ProviderAuthActions | undefined;
+  readonly defaultModelId: string;
+  readonly overrides: ModelOverrides;
+  readonly dir: Pick<
+    ProviderAuthDirectoryProps,
+    "onChangeDefaultModel" | "onAddCustomModel" | "onDeleteCustomModel"
+  >;
+  readonly onToggleExpand: () => void;
+}) {
   const panelId = useId();
-  const [addingCustom, setAddingCustom] = useState(false);
-  const [customSlug, setCustomSlug] = useState("");
-
-  const isDisconnected = !item.connected;
-  const showModelsSection = mode === "settings" && (item.models.length > 0 || item.connected);
-  const subtitleParts: Array<string> = [];
-  if (item.accountLabel) {
-    subtitleParts.push(item.accountLabel);
-  } else if (item.unavailableReason && item.modelCount === 0) {
-    subtitleParts.push(item.unavailableReason);
-  }
-
-  const handleSubmitCustomModel = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = customSlug.trim();
-    if (!trimmed || !onAddCustomModel) return;
-    onAddCustomModel(item.customProviderId ?? item.id, trimmed);
-    setCustomSlug("");
-    setAddingCustom(false);
-  };
+  const subtitle =
+    item.accountLabel || (item.modelCount === 0 ? item.unavailableReason : undefined);
 
   return (
     <div
+      className="group/prow rounded-(--ex-radius-card) transition-colors duration-(--ex-duration-card) ease-(--ex-ease-crisp) data-[open]:bg-(--ex-well-bg)"
       data-slot="provider-row"
       data-testid={`provider-row-${item.id}`}
       data-open={expanded ? "" : undefined}
@@ -132,22 +83,30 @@ function ProviderDirectoryRow({
     >
       <button
         type="button"
+        className="group/trig grid min-h-11 w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2.75 rounded-(--ex-radius-card) px-2.5 py-1.75 text-start text-(--ex-text) group-not-data-[open]/prow:hover:bg-(--ex-well-bg)"
         data-slot="provider-row-trigger"
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={onToggleExpand}
       >
         <span
+          className={`inline-flex size-5 flex-none items-center justify-center ${item.connected ? "text-(--ex-text)" : "text-(--ex-text-muted)"}`}
           data-slot="provider-row-mark"
-          data-muted={isDisconnected ? "" : undefined}
+          data-muted={!item.connected ? "" : undefined}
           aria-hidden="true"
         >
           <ProviderMark id={item.markId} size={16} />
         </span>
 
-        <span data-slot="provider-row-heading">
-          <span data-slot="provider-row-title-line">
-            <span data-slot="provider-row-title">
+        <span className="flex min-w-0 flex-col gap-0.5" data-slot="provider-row-heading">
+          <span
+            className="inline-flex min-w-0 items-center gap-1.5"
+            data-slot="provider-row-title-line"
+          >
+            <span
+              className="min-w-0 truncate text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(--ex-text)"
+              data-slot="provider-row-title"
+            >
               {item.id === "custom-endpoint" ? (
                 <T>Custom OpenAI-compatible endpoint</T>
               ) : item.id === "other" ? (
@@ -156,25 +115,34 @@ function ProviderDirectoryRow({
                 item.name
               )}
             </span>
-            {item.authKindLabel ? (
-              <span data-slot="provider-auth-badge">{item.authKindLabel}</span>
-            ) : null}
+            {item.authKindLabel ? <ProviderAuthBadge label={item.authKindLabel} /> : null}
           </span>
-          {subtitleParts.length > 0 && !(expanded && item.connected && auth) ? (
-            <span data-slot="provider-row-subtitle">{subtitleParts.join(" · ")}</span>
+          {subtitle && !(expanded && item.connected && auth) ? (
+            <span
+              className="min-w-0 truncate text-(length:--ex-text-micro) leading-(--ex-leading-micro) text-(--ex-text-muted)"
+              data-slot="provider-row-subtitle"
+            >
+              {subtitle}
+            </span>
           ) : null}
         </span>
 
-        <span data-slot="provider-row-right">
+        <span className="inline-flex flex-none items-center gap-2" data-slot="provider-row-right">
           {item.modelCount > 0 ? (
-            <span data-slot="provider-row-count">
+            <span
+              className="text-(length:--ex-text-caption) whitespace-nowrap text-(--ex-text-muted) tabular-nums"
+              data-slot="provider-row-count"
+            >
               <T>
                 <Var>{formatCountValue(item.modelCount)}</Var> models
               </T>
             </span>
           ) : null}
           {renderProviderStatus(item.status)}
-          <span data-slot="provider-row-cue">
+          <span
+            className="inline-flex h-6 items-center rounded-(--ex-radius-pill) bg-(--ex-btn-surface-bg) px-2.5 text-(length:--ex-text-micro) font-medium whitespace-nowrap text-(--ex-text) group-hover/trig:bg-(--ex-btn-surface-hover-bg)"
+            data-slot="provider-row-cue"
+          >
             {expanded ? (
               <T>Close</T>
             ) : auth?.catalogUnavailable ? (
@@ -189,86 +157,30 @@ function ProviderDirectoryRow({
       </button>
 
       <RevealDisclosure open={expanded} id={panelId}>
-        <div data-slot="provider-row-body">
+        <div className="px-2.5 pb-2.5" data-slot="provider-row-body">
           {auth && (!auth.catalogUnavailable || ownsActiveFlow(item, auth)) ? (
             <ProviderInlineSetupTray provider={item} auth={auth} open={expanded} />
           ) : null}
-
-          {showModelsSection ? (
-            <div data-slot="provider-directory-models" data-has-tray={auth ? "" : undefined}>
-              {filteredModels.length > 0 ? (
-                <div data-slot="provider-model-list">
-                  {filteredModels.map((entry) => {
-                    const isVisible = visibilityOverrides[entry.id] ?? entry.visible ?? true;
-                    const isFavorite = favoriteOverrides[entry.id] ?? entry.favorite ?? false;
-                    return (
-                      <ProviderModelRow
-                        key={entry.id}
-                        model={entry}
-                        isDefault={entry.id === defaultModelId}
-                        isVisible={isVisible}
-                        isFavorite={isFavorite}
-                        onChangeDefaultModel={onChangeDefaultModel}
-                        onToggleVisibility={(visible) => onToggleModelVisibility(entry.id, visible)}
-                        onToggleFavorite={() => onToggleModelFavorite(entry.id, isFavorite)}
-                        onDeleteCustomModel={
-                          entry.isCustom && onDeleteCustomModel
-                            ? () => onDeleteCustomModel(item.customProviderId ?? item.id, entry.id)
-                            : undefined
-                        }
-                      />
-                    );
-                  })}
-                </div>
-              ) : (
-                <p data-slot="provider-model-empty">
-                  {hasSearchFilter ? (
-                    <T>No models match the current filter.</T>
-                  ) : (
-                    <T>No models discovered yet.</T>
-                  )}
-                </p>
-              )}
-
-              {onAddCustomModel && item.connected ? (
-                <div data-slot="provider-custom-model-area">
-                  {addingCustom ? (
-                    <form data-slot="provider-custom-model-form" onSubmit={handleSubmitCustomModel}>
-                      <Input
-                        size="compact"
-                        font="mono"
-                        value={customSlug}
-                        aria-label={gt("Custom model slug")}
-                        placeholder={gt("provider/model-slug")}
-                        onValueChange={setCustomSlug}
-                      />
-                      <Button
-                        type="submit"
-                        size="xs"
-                        variant="default"
-                        disabled={!customSlug.trim()}
-                      >
-                        <T>Add</T>
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="ghost-muted"
-                        onClick={() => {
-                          setAddingCustom(false);
-                          setCustomSlug("");
-                        }}
-                      >
-                        <T>Cancel</T>
-                      </Button>
-                    </form>
-                  ) : (
-                    <Button size="xs" variant="ghost-muted" onClick={() => setAddingCustom(true)}>
-                      <Plus size={12} weight="regular" aria-hidden="true" />
-                      <T>Add custom model</T>
-                    </Button>
-                  )}
-                </div>
-              ) : null}
+          {mode === "settings" && (item.models.length > 0 || item.connected) ? (
+            <div
+              className={auth ? "mt-2.5 px-1 pt-2.5 pb-0.5" : "px-1 pt-1.5 pb-0.5"}
+              data-slot="provider-directory-models"
+              data-has-tray={auth ? "" : undefined}
+            >
+              <ProviderModelsPanel
+                providerId={item.customProviderId ?? item.id}
+                filteredModels={filteredModels}
+                hasSearchFilter={hasSearchFilter}
+                allowCustomModel={item.connected}
+                defaultModelId={defaultModelId}
+                visibilityOverrides={overrides.visibilityOverrides}
+                favoriteOverrides={overrides.favoriteOverrides}
+                onChangeDefaultModel={dir.onChangeDefaultModel}
+                onToggleModelVisibility={overrides.handleToggleVisibility}
+                onToggleModelFavorite={overrides.handleToggleFavorite}
+                onAddCustomModel={dir.onAddCustomModel}
+                onDeleteCustomModel={dir.onDeleteCustomModel}
+              />
             </div>
           ) : null}
         </div>
@@ -292,127 +204,104 @@ export function ProviderAuthDirectory({
 }: ProviderAuthDirectoryProps) {
   const [expandedId, setExpandedId] = useState<string | null>(initialExpandedProviderId);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [localVisibility, setLocalVisibility] = useState<Readonly<Record<string, boolean>>>({});
-  const [localFavorites, setLocalFavorites] = useState<Readonly<Record<string, boolean>>>({});
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const hasSearchFilter = normalizedQuery.length > 0;
-  const catalogFailure = auth?.catalogUnavailable ? (
-    <p role="alert" data-slot="provider-directory-empty">
-      <T>Could not read provider authentication settings.</T>
-    </p>
-  ) : null;
+  const overrides = useLocalModelOverrides(onToggleModelVisibility, onToggleModelFavorite);
+  const q = searchQuery.trim().toLowerCase();
+  const hasSearchFilter = q.length > 0;
 
   const projected = items.map((item) => {
-    const filteredModels = item.models.filter((entry) =>
-      matchesModelQuery(entry, item, normalizedQuery),
+    const filteredModels = item.models.filter(
+      (e) => !q || [e.name, e.id, item.name].some((s) => s.toLowerCase().includes(q)),
     );
-    const providerMatches = matchesProviderQuery(item, normalizedQuery);
-    return {
-      item,
-      filteredModels,
-      matchesSearch: providerMatches || filteredModels.length > 0,
-    };
+    const matches =
+      !q ||
+      [item.name, item.id, item.accountLabel ?? "", item.authKindLabel ?? ""].some((s) =>
+        s.toLowerCase().includes(q),
+      ) ||
+      filteredModels.length > 0;
+    return { item, filteredModels, matches };
   });
 
-  const handleToggleVisibility = (modelId: string, visible: boolean) => {
-    if (!onToggleModelVisibility) {
-      setLocalVisibility((current) => ({ ...current, [modelId]: visible }));
-    }
-    onToggleModelVisibility?.(modelId, visible);
-  };
+  const renderRow = ({ item, filteredModels }: (typeof projected)[number]) => (
+    <ProviderDirectoryRow
+      key={item.id}
+      item={item}
+      filteredModels={filteredModels}
+      expanded={
+        expandedId === item.id ||
+        ownsActiveFlow(item, auth) ||
+        (hasSearchFilter && mode === "settings" && filteredModels.length > 0)
+      }
+      hasSearchFilter={hasSearchFilter}
+      mode={mode}
+      auth={auth}
+      defaultModelId={defaultModelId}
+      overrides={overrides}
+      dir={{ onChangeDefaultModel, onAddCustomModel, onDeleteCustomModel }}
+      onToggleExpand={() => setExpandedId((cur) => (cur === item.id ? null : item.id))}
+    />
+  );
 
-  const handleToggleFavorite = (modelId: string, currentFavorite: boolean) => {
-    if (!onToggleModelFavorite) {
-      setLocalFavorites((current) => ({ ...current, [modelId]: !currentFavorite }));
-    }
-    onToggleModelFavorite?.(modelId);
-  };
-
-  const toggleExpand = (providerId: string) => {
-    setExpandedId((current) => (current === providerId ? null : providerId));
-  };
-
-  const renderRow = (entry: (typeof projected)[number]) => {
-    const { item, filteredModels } = entry;
-    const flowActive = ownsActiveFlow(item, auth);
-    const expanded =
-      expandedId === item.id ||
-      flowActive ||
-      (hasSearchFilter && mode === "settings" && filteredModels.length > 0);
-    return (
-      <ProviderDirectoryRow
-        key={item.id}
-        item={item}
-        filteredModels={filteredModels}
-        expanded={expanded}
-        hasSearchFilter={hasSearchFilter}
-        mode={mode}
-        auth={auth}
-        defaultModelId={defaultModelId}
-        visibilityOverrides={localVisibility}
-        favoriteOverrides={localFavorites}
-        onToggleExpand={() => toggleExpand(item.id)}
-        onChangeDefaultModel={onChangeDefaultModel}
-        onToggleModelVisibility={handleToggleVisibility}
-        onToggleModelFavorite={handleToggleFavorite}
-        onAddCustomModel={onAddCustomModel}
-        onDeleteCustomModel={onDeleteCustomModel}
-      />
-    );
-  };
-
-  if (hasSearchFilter) {
-    const matching = projected.filter((entry) => entry.matchesSearch);
-    return (
-      <div data-slot="provider-directory" data-mode={mode}>
-        {catalogFailure}
-        {matching.length > 0 ? (
-          matching.map(renderRow)
-        ) : (
-          <p data-slot="provider-directory-empty">
-            <T>No matching providers or models.</T>
-          </p>
-        )}
-      </div>
-    );
-  }
-
-  const mainEntries = projected.filter(({ item }) => item.tier !== "more" || item.connected);
-  const moreEntries = projected.filter(({ item }) => item.tier === "more" && !item.connected);
+  const matching = hasSearchFilter ? projected.filter((e) => e.matches) : null;
+  const mainEntries = matching
+    ? []
+    : projected.filter(({ item }) => item.tier !== "more" || item.connected);
+  const moreEntries = matching
+    ? []
+    : projected.filter(({ item }) => item.tier === "more" && !item.connected);
 
   return (
-    <div data-slot="provider-directory" data-mode={mode}>
-      {catalogFailure}
-      {mainEntries.map(renderRow)}
-
-      {moreEntries.length > 0 ? (
-        <div data-slot="provider-directory-more">
-          <button
-            type="button"
-            data-slot="provider-directory-more-toggle"
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((current) => !current)}
-          >
-            <CaretRight
-              size={11}
-              weight="regular"
-              aria-hidden="true"
-              data-slot="provider-disclosure-caret"
-              data-expanded={moreOpen ? "" : undefined}
-            />
-            <span>
-              <T>
-                More providers (<Var>{moreEntries.length}</Var>)
-              </T>
-            </span>
-          </button>
-
-          <RevealDisclosure open={moreOpen}>
-            <div data-slot="provider-directory-more-list">{moreEntries.map(renderRow)}</div>
-          </RevealDisclosure>
-        </div>
+    <div
+      className="-mx-2.5 flex min-w-0 flex-col gap-1"
+      data-slot="provider-directory"
+      data-mode={mode}
+    >
+      {auth?.catalogUnavailable ? (
+        <p role="alert" className={EMPTY_MSG_CLS} data-slot="provider-directory-empty">
+          <T>Could not read provider authentication settings.</T>
+        </p>
       ) : null}
+      {matching ? (
+        matching.length > 0 ? (
+          matching.map(renderRow)
+        ) : (
+          <p className={EMPTY_MSG_CLS} data-slot="provider-directory-empty">
+            <T>No matching providers or models.</T>
+          </p>
+        )
+      ) : (
+        <>
+          {mainEntries.map(renderRow)}
+          {moreEntries.length > 0 ? (
+            <div className="mt-1" data-slot="provider-directory-more">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.25 rounded-(--ex-radius-control) px-2.5 py-1 text-(length:--ex-text-caption) font-medium whitespace-nowrap text-(--ex-text-muted) transition-colors duration-(--ex-duration-micro) ease-(--ex-ease-crisp) hover:text-(--ex-text)"
+                data-slot="provider-directory-more-toggle"
+                aria-expanded={moreOpen}
+                onClick={() => setMoreOpen((c) => !c)}
+              >
+                <CaretRight
+                  size={11}
+                  weight="regular"
+                  aria-hidden="true"
+                  data-slot="provider-disclosure-caret"
+                  data-expanded={moreOpen ? "" : undefined}
+                />
+                <span>
+                  <T>
+                    More providers (<Var>{moreEntries.length}</Var>)
+                  </T>
+                </span>
+              </button>
+              <RevealDisclosure open={moreOpen}>
+                <div className="flex flex-col gap-1 pt-1" data-slot="provider-directory-more-list">
+                  {moreEntries.map(renderRow)}
+                </div>
+              </RevealDisclosure>
+            </div>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

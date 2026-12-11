@@ -3,9 +3,9 @@ import {
   normalizeRefName,
 } from "@exodus/source-control-core/server/pullRequestUtils";
 import * as Cause from "effect/Cause";
-import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import type {
   PullRequestActor,
   PullRequestCheck,
@@ -282,13 +282,10 @@ function toPullRequest(
 }
 
 const decodeUnknownList = decodeJsonResult(Schema.Array(Schema.Unknown));
-const decodePullRequestEntry = Schema.decodeUnknownExit(RawPullRequestSchema);
 const decodePullRequest = decodeJsonResult(RawPullRequestSchema);
 const decodeThreadPage = decodeJsonResult(RawThreadPageSchema);
-const decodeThreadEntry = Schema.decodeUnknownExit(RawThreadSchema);
 const decodeViewer = decodeJsonResult(RawViewerSchema);
 const decodeLabelPage = decodeJsonResult(Schema.Struct({ value: Schema.Array(Schema.Unknown) }));
-const decodeLabelEntry = Schema.decodeUnknownExit(RawLabelSchema);
 const decodePolicyEvaluations = decodeJsonResult(Schema.Array(RawPolicyEvaluationSchema));
 
 type DecodeFailure = Cause.Cause<Schema.SchemaError>;
@@ -309,10 +306,11 @@ export function decodePullRequestListJson(
   }
   const items: AzureDevOpsPullRequest[] = [];
   const rawIndexes: number[] = [];
-  for (const [rawIndex, entry] of decoded.success.entries()) {
-    const item = decodePullRequestEntry(entry);
-    if (Exit.isFailure(item)) continue;
-    const pullRequest = toPullRequest(item.value);
+  for (const { item, index: rawIndex } of forgeHttp.collectValidItemsWithIndexes(
+    RawPullRequestSchema,
+    decoded.success,
+  )) {
+    const pullRequest = toPullRequest(item);
     if (pullRequest !== null) {
       items.push(pullRequest);
       rawIndexes.push(rawIndex);
@@ -344,12 +342,7 @@ export function decodeLabelsJson(
   const decoded = decodeLabelPage(raw);
   if (!Result.isSuccess(decoded)) return Result.fail(decoded.failure);
   return Result.succeed(
-    toLabels(
-      decoded.success.value.flatMap((entry) => {
-        const label = decodeLabelEntry(entry);
-        return Exit.isFailure(label) ? [] : [label.value];
-      }),
-    ),
+    toLabels(forgeHttp.collectValidItems(RawLabelSchema, decoded.success.value)),
   );
 }
 
@@ -361,10 +354,7 @@ export function decodeThreadsJson(
     return Result.fail(decoded.failure);
   }
   const comments: PullRequestComment[] = [];
-  for (const entry of decoded.success.value) {
-    const decodedThread = decodeThreadEntry(entry);
-    if (Exit.isFailure(decodedThread)) continue;
-    const thread = decodedThread.value;
+  for (const thread of forgeHttp.collectValidItems(RawThreadSchema, decoded.success.value)) {
     if (thread.isDeleted === true) continue;
     const path = toRepositoryPath(thread.threadContext?.filePath);
     for (const comment of thread.comments ?? []) {
@@ -555,9 +545,7 @@ export interface AzureDevOpsItemContent {
 }
 
 const decodeIterationPage = decodeJsonResult(RawIterationPageSchema);
-const decodeIterationEntry = Schema.decodeUnknownExit(RawIterationSchema);
 const decodeChangePage = decodeJsonResult(RawChangePageSchema);
-const decodeChangeEntry = Schema.decodeUnknownExit(RawChangeEntrySchema);
 const decodeItemContent = decodeJsonResult(RawItemContentSchema);
 
 /** Preserve whitespace to match patch paths and viewed marks. */
@@ -590,10 +578,7 @@ export function decodeIterationsJson(
   const decoded = decodeIterationPage(raw);
   if (!Result.isSuccess(decoded)) return Result.fail(decoded.failure);
   const iterations: AzureDevOpsIteration[] = [];
-  for (const entry of decoded.success.value) {
-    const decodedIteration = decodeIterationEntry(entry);
-    if (Exit.isFailure(decodedIteration)) continue;
-    const iteration = decodedIteration.value;
+  for (const iteration of forgeHttp.collectValidItems(RawIterationSchema, decoded.success.value)) {
     const headCommit = trimmed(iteration.sourceRefCommit?.commitId);
     const mergeBaseCommit = trimmed(iteration.commonRefCommit?.commitId);
     if (headCommit === null || mergeBaseCommit === null) continue;
@@ -608,10 +593,10 @@ export function decodeIterationChangesJson(
   const decoded = decodeChangePage(raw);
   if (!Result.isSuccess(decoded)) return Result.fail(decoded.failure);
   const changes: AzureDevOpsChangeEntry[] = [];
-  for (const entry of decoded.success.changeEntries) {
-    const decodedChange = decodeChangeEntry(entry);
-    if (Exit.isFailure(decodedChange)) continue;
-    const change = decodedChange.value;
+  for (const change of forgeHttp.collectValidItems(
+    RawChangeEntrySchema,
+    decoded.success.changeEntries,
+  )) {
     // Azure uses either field for renames, depending on route/version.
     const sourcePath =
       toRepositoryPath(change.sourceServerItem) ?? toRepositoryPath(change.originalPath);

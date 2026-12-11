@@ -19,7 +19,7 @@ import { contextBoundaryOrdinal } from "../../policy/messages/contextBoundary.ts
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import type { CheckpointServiceV2 } from "../../checkpoints/CheckpointService.ts";
+import { prepareRootRunScope } from "../../checkpoints/CheckpointScopes.ts";
 import { notificationTurnItem } from "@exodus/provider-core/server/notification";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { ProviderSwitchServiceV2 } from "../../sessions/ProviderSwitchService.ts";
@@ -54,7 +54,6 @@ import { makeMessageDirectStart } from "./messageDirectStart.ts";
 export function makeMessageRunStart(
   dependencies: Parameters<typeof makeMessageHandoffStart>[0] & {
     readonly providerSwitchService: Pick<ProviderSwitchServiceV2["Service"], "plan">;
-    readonly checkpointService: Pick<CheckpointServiceV2["Service"], "prepareRootRunScope">;
     readonly nextRunOrdinal: (projection: Pick<OrchestrationV2ThreadProjection, "runs">) => number;
     readonly nextTurnItemOrdinal: (
       projection: Parameters<typeof nextTurnItemOrdinalForProjection>[1],
@@ -79,7 +78,6 @@ export function makeMessageRunStart(
     idAllocator,
     providerSwitchService,
     sessionHasBackgroundWork,
-    checkpointService,
     nextRunOrdinal,
     nextTurnItemOrdinal,
     notificationTasks,
@@ -258,16 +256,14 @@ export function makeMessageRunStart(
     const checkpointScope =
       start.kind === "direct"
         ? start.checkpointScope
-        : yield* checkpointService
-            .prepareRootRunScope({
-              threadId: command.threadId,
-              runId,
-              rootNodeId,
-              providerThreadId: providerThread.id,
-              cwd: start.checkpointCwd,
-              createdAt: now,
-            })
-            .pipe(mapDispatchError(command));
+        : yield* prepareRootRunScope(idAllocator, {
+            threadId: command.threadId,
+            runId,
+            rootNodeId,
+            providerThreadId: providerThread.id,
+            cwd: start.checkpointCwd,
+            createdAt: now,
+          }).pipe(mapDispatchError(command));
     const run: OrchestrationV2Run = {
       id: runId,
       threadId: command.threadId,

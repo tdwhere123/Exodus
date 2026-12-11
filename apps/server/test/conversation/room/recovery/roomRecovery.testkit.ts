@@ -10,7 +10,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type { ServerProvider } from "@exodus/contracts/host";
 import { RoomSendMessageCommand } from "@exodus/contracts/conversation";
-import type { ProviderAdapterV2 } from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import type { ProviderInstance } from "@exodus/provider-core/server/driver";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as Effect from "effect/Effect";
@@ -111,7 +111,7 @@ export function recoveryLayer(directory: string) {
       getCapabilities: () => Effect.succeed(PiProviderCapabilitiesV2),
       planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
       openSession: () => Effect.die("The Room crash fixture stops short of model execution"),
-    } as ProviderAdapterV2["Service"]),
+    } as ProviderRuntimeEntry),
     { databaseLayer: database, runEffectWorker: false },
   );
   const folders = Layer.unwrap(

@@ -36,6 +36,7 @@ import {
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
+import * as PeerThreadReadPort from "../../../../src/execution/engine/threads/PeerThreadReadPort.ts";
 import * as LinkThreadHttp from "../../../../src/transport/http/peer/linkThreadHttp.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
@@ -81,7 +82,10 @@ const serveBox = Effect.gen(function* () {
   });
   const peer = yield* servePeer(box, Layer.empty, LinkThreadHttp.layer).pipe(
     Effect.provide(
-      Layer.merge(threads, Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({})),
+      Layer.mergeAll(
+        PeerThreadReadPort.layer.pipe(Layer.provideMerge(threads)),
+        Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
+      ),
     ),
   );
   return { ...peer, live, closed };

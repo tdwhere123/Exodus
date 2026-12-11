@@ -30,7 +30,7 @@ import {
 import { InboxCard } from "~/domains/work/inbox/InboxCard";
 import type { InboxPendingItem, RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => RequestId.make("decision-from-inbox"),
 }));
 vi.mock("~/domains/work/attention/useAttentionController", () => ({

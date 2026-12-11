@@ -1,9 +1,5 @@
 import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
-import type {
-  OrchestrationV2ProviderRef,
-  OrchestrationV2ProviderTurn,
-} from "@exodus/contracts/execution";
-import * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import { AgentRuntimeSessionError } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -18,16 +14,32 @@ const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 const decodeSessionLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 function unprovableForkBoundary() {
-  return new ProviderAdapter.ProviderAdapterProtocolError({
-    driver: PI_DRIVER_KIND,
+  return new AgentRuntimeSessionError({
+    driver: "pi",
+    operation: "forkSession",
     detail: "Pi could not prove the closed native fork boundary in the source session tree",
   });
 }
 
-function providerRef(
-  nativeId: string,
-  strength: "strong" | "weak" = "strong",
-): OrchestrationV2ProviderRef {
+export interface PiTreeRef {
+  readonly driver: string;
+  readonly nativeId: string | null;
+  readonly strength: "none" | "strong" | "weak";
+}
+
+export interface PiTreeTurnRecord {
+  readonly id: string;
+  readonly providerThreadId: string;
+  readonly ordinal: number;
+  readonly status: string;
+  readonly startedAt: DateTime.Utc | null;
+  readonly completedAt: DateTime.Utc | null;
+  readonly promptDropped?: boolean | undefined;
+  readonly nativeTurnRef: PiTreeRef | null;
+  readonly nativeThreadRef?: PiTreeRef | null | undefined;
+}
+
+function providerRef(nativeId: string, strength: "strong" | "weak" = "strong"): PiTreeRef {
   return { driver: PI_DRIVER_KIND, nativeId, strength };
 }
 
@@ -51,7 +63,7 @@ export interface PiBranchWalk {
 
 export interface PiTurnTreeRefs {
   /** Omitted keeps the synthetic ref; null means the turn left nothing on the active branch. */
-  readonly nativeTurnRef: OrchestrationV2ProviderRef | null | undefined;
+  readonly nativeTurnRef: PiTreeRef | null | undefined;
   readonly leafId: string | null;
   readonly retainedNativeTurnIds: ReadonlyArray<string> | undefined;
 }
@@ -121,7 +133,7 @@ function piUserEntryInWindow(entry: PiSessionEntry | undefined, from: number, to
   );
 }
 
-function piTurnEntryId(turn: OrchestrationV2ProviderTurn | null | undefined): string | undefined {
+function piTurnEntryId(turn: PiTreeTurnRecord | null | undefined): string | undefined {
   const ref = turn?.nativeTurnRef;
   return ref?.strength === "strong" ? (ref.nativeId ?? undefined) : undefined;
 }
@@ -219,8 +231,9 @@ export const piSessionHeaderNamesCwd = Effect.fn("PiSessionTree.headerNamesCwd")
           (yield* Effect.try({
             try: () => decoder.decode(),
             catch: (cause) =>
-              new ProviderAdapter.ProviderAdapterProtocolError({
+              new AgentRuntimeSessionError({
                 driver: PI_DRIVER_KIND,
+                operation: "readTranscript",
                 detail: "Could not decode Pi session header",
                 cause,
               }),
@@ -232,8 +245,9 @@ export const piSessionHeaderNamesCwd = Effect.fn("PiSessionTree.headerNamesCwd")
       text += yield* Effect.try({
         try: () => decoder.decode(bytes, { stream: newline < 0 }),
         catch: (cause) =>
-          new ProviderAdapter.ProviderAdapterProtocolError({
+          new AgentRuntimeSessionError({
             driver: PI_DRIVER_KIND,
+            operation: "readTranscript",
             detail: "Could not decode Pi session header",
             cause,
           }),
@@ -245,8 +259,9 @@ export const piSessionHeaderNamesCwd = Effect.fn("PiSessionTree.headerNamesCwd")
     Effect.scoped,
     Effect.mapError(
       (cause) =>
-        new ProviderAdapter.ProviderAdapterProtocolError({
+        new AgentRuntimeSessionError({
           driver: PI_DRIVER_KIND,
+          operation: "readTranscript",
           detail: "Could not read Pi session header",
           cause,
         }),
@@ -256,8 +271,9 @@ export const piSessionHeaderNamesCwd = Effect.fn("PiSessionTree.headerNamesCwd")
     header === undefined ? undefined : Option.getOrUndefined(decodeSessionLine(header));
   const sessionCwd = recordString(record, "cwd");
   if (recordField(record, "type") !== "session" || !sessionCwd?.trim()) {
-    return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+    return yield* new AgentRuntimeSessionError({
       driver: PI_DRIVER_KIND,
+      operation: "readTranscript",
       detail: "Cannot establish cwd from the Pi session header",
     });
   }
@@ -356,27 +372,21 @@ export type PiForkBoundary =
   | {
       readonly type: "entry";
       readonly entryId: string;
-      readonly turn: OrchestrationV2ProviderTurn;
-      readonly target: OrchestrationV2ProviderTurn | null;
+      readonly turn: PiTreeTurnRecord;
+      readonly target: PiTreeTurnRecord | null;
     }
   | { readonly type: "nothing" }
   | {
       readonly type: "uncaptured";
-      readonly turn: OrchestrationV2ProviderTurn;
-      readonly target: OrchestrationV2ProviderTurn | null;
+      readonly turn: PiTreeTurnRecord;
+      readonly target: PiTreeTurnRecord | null;
     };
 
-/**
- * Turns without a ref left nothing on the active branch, so the boundary is the first discarded
- * turn that has one. `uncaptured` is a boundary turn still carrying its synthetic ref (only
- * `capturePiTurnTreeRefs` records strong ones); `piForkEntry` locates it in the session tree.
- */
 export function piForkBoundary(input: {
   readonly target:
     | { readonly type: "thread_start" }
-    | { readonly type: "provider_turn"; readonly providerTurn: OrchestrationV2ProviderTurn };
-  readonly providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
-  /** Only turns recorded in this session can bound a fork from it. */
+    | { readonly type: "provider_turn"; readonly providerTurn: PiTreeTurnRecord };
+  readonly providerThreadTurns: ReadonlyArray<PiTreeTurnRecord>;
   readonly sessionFile?: string | undefined;
 }): PiForkBoundary {
   const target = input.target.type === "thread_start" ? null : input.target.providerTurn;
@@ -432,8 +442,8 @@ export function provesPiForkCut(
 }
 
 export const provePiStrictForkCut = Effect.fn("PiSessionTree.proveStrictForkCut")(function* (
-  target: OrchestrationV2ProviderTurn,
-  providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  target: PiTreeTurnRecord,
+  providerThreadTurns: ReadonlyArray<PiTreeTurnRecord>,
 ) {
   const session = target.nativeThreadRef;
   if (
@@ -463,68 +473,12 @@ export const provePiStrictForkCut = Effect.fn("PiSessionTree.proveStrictForkCut"
   return { sessionFile: session.nativeId, boundary } satisfies PiStrictForkCut;
 });
 
-export type PiForkThreadInput = ProviderAdapter.ProviderAdapterV2ForkThreadInput & {
-  readonly strictNativeFork?: boolean;
-  readonly expectedForkCut?: { readonly sessionFile: string; readonly entryId: string };
-};
-
-export const preparePiForkSource = Effect.fn("PiSessionTree.prepareForkSource")(function* (
-  input: PiForkThreadInput,
-) {
-  const source = input.sourceProviderThread;
-  const currentFile = source.nativeThreadRef?.nativeId;
-  if (currentFile == null) {
-    return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-      driver: PI_DRIVER_KIND,
-      detail: "Pi fork source has no session file",
-    });
-  }
-  const turns = (input.sourceProviderTurns ?? []).filter(
-    (turn) => turn.providerThreadId === source.id,
-  );
-  const target = turns.find((turn) => turn.id === input.providerTurnId);
-  if (target === undefined && (input.providerTurnId !== undefined || input.strictNativeFork)) {
-    return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-      driver: PI_DRIVER_KIND,
-      detail: "Pi fork target turn is missing",
-    });
-  }
-  if (input.strictNativeFork && target !== undefined) {
-    const cut = yield* provePiStrictForkCut(target, turns);
-    if (
-      input.expectedForkCut !== undefined &&
-      (cut.sessionFile !== input.expectedForkCut.sessionFile ||
-        cut.boundary.entryId !== input.expectedForkCut.entryId)
-    ) {
-      return yield* unprovableForkBoundary();
-    }
-    return { ...cut, currentFile, allowHistoricalSearch: false };
-  }
-  const targetFile = target?.nativeThreadRef?.nativeId ?? undefined;
-  const boundary: PiForkBoundary =
-    target === undefined
-      ? { type: "nothing" }
-      : piForkBoundary({
-          target: { type: "provider_turn", providerTurn: target },
-          providerThreadTurns: turns,
-          sessionFile: targetFile,
-        });
-  const boundaryFile =
-    boundary.type === "nothing" ? undefined : boundary.turn.nativeThreadRef?.nativeId;
-  return {
-    sessionFile: targetFile ?? boundaryFile ?? currentFile,
-    boundary,
-    currentFile,
-    allowHistoricalSearch: boundaryFile == null,
-  };
-});
-
 /** Reads the session tree only for an uncaptured boundary. */
 export function piForkEntry<E>(
   boundary: Exclude<PiForkBoundary, { type: "nothing" }>,
   providerThreadCreatedAt: DateTime.Utc,
   readEntries: Effect.Effect<unknown, E>,
-): Effect.Effect<string, E | ProviderAdapter.ProviderAdapterProtocolError> {
+): Effect.Effect<string, E | AgentRuntimeSessionError> {
   if (boundary.type === "entry") return Effect.succeed(boundary.entryId);
   return readEntries.pipe(
     Effect.flatMap((data) => {
@@ -535,8 +489,9 @@ export function piForkEntry<E>(
           : piUncapturedForkEntry(listing, boundary, providerThreadCreatedAt);
       return entryId === undefined
         ? Effect.fail(
-            new ProviderAdapter.ProviderAdapterProtocolError({
-              driver: PI_DRIVER_KIND,
+            new AgentRuntimeSessionError({
+              driver: "pi",
+              operation: "forkSession",
               detail: `Pi turn ${boundary.turn.ordinal} has no captured session-tree entry and none was found in the session tree`,
             }),
           )

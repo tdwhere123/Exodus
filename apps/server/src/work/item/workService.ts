@@ -38,6 +38,7 @@ import type { DomainProjectionChange } from "@exodus/contracts/protocol/projecti
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -48,6 +49,7 @@ import {
   type PendingWorkerDispatchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
+import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   CommandAdmission,
   type PreconditionError,
@@ -470,6 +472,10 @@ const make = Effect.gen(function* () {
             Effect.logWarning("Remote worker dispatch will be retried by reconciliation", cause),
           ),
         );
+        const events = yield* Effect.serviceOption(OrchestrationEventStore);
+        if (Option.isSome(events)) {
+          yield* events.value.notifyExodusCommitted;
+        }
       }
       return decoded;
     },
@@ -678,6 +684,10 @@ const make = Effect.gen(function* () {
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.ignore,
             );
+            const events = yield* Effect.serviceOption(OrchestrationEventStore);
+            if (Option.isSome(events)) {
+              yield* events.value.notifyExodusCommitted;
+            }
           }
         }
         return receipt;

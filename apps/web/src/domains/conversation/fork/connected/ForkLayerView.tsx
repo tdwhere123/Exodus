@@ -16,13 +16,13 @@ import { useState, type ReactNode, type Ref } from "react";
 
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { randomUUID } from "~/host/identity/clientIds";
-import { useProjects } from "~/state/entities";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/state/environments";
+import { useProjects } from "~/environments/entities";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { CaretDown, Check, WarningCircle } from "~/ui/icons";
 import {

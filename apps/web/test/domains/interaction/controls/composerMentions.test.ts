@@ -6,7 +6,7 @@ import { serializeComposerFileLink } from "@exodus/shared/composerTrigger";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { serializeBotMention } from "~/domains/interaction/editor/doc/botMention";
+import { serializeBotMention } from "~/domains/interaction/controls/botMention";
 import {
   buildUnifiedMentionCandidates,
   extractStructuredMentions,

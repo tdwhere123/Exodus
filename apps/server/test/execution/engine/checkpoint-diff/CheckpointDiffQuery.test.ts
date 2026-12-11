@@ -12,14 +12,16 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import { checkpointRefForScopeOrdinal } from "../../../../src/execution/engine/checkpoints/CheckpointService.ts";
+import { checkpointRefForScopeOrdinal } from "../../../../src/workspace/source-control/git/gitCheckpointDiff.ts";
+import { GitCheckpointPort } from "../../../../src/workspace/source-control/git/GitCheckpointPort.ts";
+import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
+import type * as VcsDriver from "../../../../src/workspace/source-control/git/driver/VcsDriver.ts";
 import { OrchestratorProjectionError } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import type { ProjectionCheckpointContext } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as VcsDriverRegistry from "../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as CheckpointDiffQuery from "../../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
-import * as CheckpointStore from "../../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
 import {
   CheckpointRefUnavailableError,
   CheckpointTurnRangeUnavailableError,
@@ -57,7 +59,7 @@ function makeProjection(): ProjectionCheckpointContext {
 
 function layerFor(input: {
   readonly projection: Effect.Effect<ProjectionCheckpointContext, OrchestratorProjectionError>;
-  readonly diffCheckpoints?: CheckpointStore.CheckpointStore["Service"]["diffCheckpoints"];
+  readonly diffCheckpoints?: VcsDriver.VcsCheckpointOps["diffCheckpoints"];
   readonly authoredPaths?: ReadonlySet<string>;
 }) {
   return CheckpointDiffQuery.layer.pipe(
@@ -66,10 +68,14 @@ function layerFor(input: {
         Layer.mock(ThreadManagement.ThreadManagementService)({
           getCheckpointContext: () => input.projection,
         }),
-        Layer.mock(CheckpointStore.CheckpointStore)({
-          diffCheckpoints: input.diffCheckpoints ?? (() => Effect.succeed("diff")),
-          listAuthoredPaths: () => Effect.succeed(input.authoredPaths ?? null),
-        }),
+        GitTurnCheckpointService.layer.pipe(
+          Layer.provide(
+            Layer.mock(GitCheckpointPort)({
+              diffCheckpoints: input.diffCheckpoints ?? (() => Effect.succeed("diff")),
+              listAuthoredPaths: () => Effect.succeed(input.authoredPaths ?? null),
+            }),
+          ),
+        ),
       ),
     ),
     Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
@@ -154,7 +160,7 @@ function makeProjectionAfterStoppedRun(stoppedRunCheckpoint: boolean) {
 it.effect.each([false, true])(
   "diffs the turn after a stopped run from its parent checkpoint (stopped run captured: %s)",
   (stoppedRunCheckpoint) => {
-    const diffCheckpoints = vi.fn((_input: CheckpointStore.DiffCheckpointsInput) =>
+    const diffCheckpoints = vi.fn((_input: VcsDriver.VcsDiffCheckpointsInput) =>
       Effect.succeed("diff --git a/file b/file"),
     );
     const layer = layerFor({
@@ -199,11 +205,12 @@ it.effect.each([false, true])(
 );
 
 const layerVcsProcess = VcsProcess.layer.pipe(Layer.provide(NodeServices.layer));
-const layerStore = CheckpointStore.layer.pipe(
-  Layer.provide(VcsDriverRegistry.layer.pipe(Layer.provide(layerVcsProcess))),
+const layerVcsRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(layerVcsProcess));
+const layerPort = GitTurnCheckpointService.layerCheckpointPortFromVcsRegistry.pipe(
+  Layer.provide(layerVcsRegistry),
   Layer.provide(NodeServices.layer),
 );
-const layerTest = Layer.merge(layerStore, layerVcsProcess).pipe(
+const layerTest = Layer.mergeAll(layerPort, layerVcsRegistry, layerVcsProcess).pipe(
   Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(NodeCrypto.layer),
 );
@@ -213,7 +220,7 @@ it.effect("shares the turn and full-thread diff budget across real Git batches",
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const process = yield* VcsProcess.VcsProcess;
-    const store = yield* CheckpointStore.CheckpointStore;
+    const port = yield* GitCheckpointPort;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-diff-aggregate-" });
     const git = (args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) =>
       process.run({
@@ -238,7 +245,7 @@ it.effect("shares the turn and full-thread diff budget across real Git batches",
       ordinalWithinScope: 0,
     });
     const toCheckpointRef = CheckpointRef.make("refs/t3/test/aggregate-after");
-    yield* store.captureCheckpoint({ cwd, checkpointRef: fromCheckpointRef });
+    yield* port.captureCheckpoint({ cwd, checkpointRef: fromCheckpointRef });
     // The old commit models files imported by a pull after the baseline was captured.
     yield* fs.writeFileString(path.join(cwd, "upstream.ts"), "imported\n");
     yield* git(["add", "."]);
@@ -256,42 +263,48 @@ it.effect("shares the turn and full-thread diff budget across real Git batches",
         }),
       { concurrency: 16, discard: true },
     );
-    yield* store.captureCheckpoint({ cwd, checkpointRef: toCheckpointRef });
+    yield* port.captureCheckpoint({ cwd, checkpointRef: toCheckpointRef });
 
     const patchSizes: number[] = [];
     const query = yield* CheckpointDiffQuery.make.pipe(
       Effect.provide(
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          getCheckpointContext: () =>
-            Effect.succeed({
-              runs: [{ id: runId, ordinal: 1, status: "completed" }],
-              checkpointScopes: [{ id: scopeId, runId, kind: "root_run", cwd }],
-              checkpoints: [
-                {
-                  scopeId,
-                  runId,
-                  ordinalWithinScope: 1,
-                  appRunOrdinal: 1,
-                  status: "ready",
-                  ref: toCheckpointRef,
-                },
-              ],
-            }),
-        }),
-      ),
-      Effect.provideService(CheckpointStore.CheckpointStore, {
-        ...store,
-        diffCheckpoints: (input) =>
-          store.diffCheckpoints(input).pipe(
-            Effect.tap((patch) =>
-              Effect.sync(() => {
-                if (input.format !== "numstat") {
-                  patchSizes.push(Buffer.byteLength(patch));
-                }
+        Layer.mergeAll(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getCheckpointContext: () =>
+              Effect.succeed({
+                runs: [{ id: runId, ordinal: 1, status: "completed" }],
+                checkpointScopes: [{ id: scopeId, runId, kind: "root_run", cwd }],
+                checkpoints: [
+                  {
+                    scopeId,
+                    runId,
+                    ordinalWithinScope: 1,
+                    appRunOrdinal: 1,
+                    status: "ready",
+                    ref: toCheckpointRef,
+                  },
+                ],
+              }),
+          }),
+          GitTurnCheckpointService.layer.pipe(
+            Layer.provide(
+              Layer.succeed(GitCheckpointPort, {
+                ...port,
+                diffCheckpoints: (input) =>
+                  port.diffCheckpoints(input).pipe(
+                    Effect.tap((patch) =>
+                      Effect.sync(() => {
+                        if (input.format !== "numstat") {
+                          patchSizes.push(Buffer.byteLength(patch));
+                        }
+                      }),
+                    ),
+                  ),
               }),
             ),
           ),
-      }),
+        ),
+      ),
     );
     const turn = yield* query.getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 1 });
     const turnPatchSizes = patchSizes.splice(0);
@@ -382,7 +395,7 @@ it.effect("adds a patch for each tracked repository that changed in the range", 
   const nested = repository("ui", "/work/app/packages/ui", [2]);
   // Became a repository after the range, so the thread's own patch still covers its folder.
   const later = repository("later", "/work/app/packages/later", [3]);
-  const diffCheckpoints = vi.fn((input: CheckpointStore.DiffCheckpointsInput) =>
+  const diffCheckpoints = vi.fn((input: VcsDriver.VcsDiffCheckpointsInput) =>
     Effect.succeed(input.format === "numstat" ? "1\t0\tfile.ts\0" : `patch of ${input.cwd}`),
   );
   const layer = layerFor({

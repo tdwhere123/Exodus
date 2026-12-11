@@ -11,13 +11,12 @@ import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import type { MessageResolver } from "~/i18n/messages";
-
+import { serverEnvironment } from "~/environments/server";
 import { isWebUrl } from "~/host/desktop/webUrl";
 import { ensureLocalApi } from "~/host/localApi";
-import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
-import { useAtomCommand } from "~/state/use-atom-command";
+import type { MessageResolver } from "~/i18n/messages";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import {
   buildUpstreamProviderAuthItems,
@@ -26,307 +25,234 @@ import {
 } from "../../providers/providerAuthModel";
 import { readCustomModelsFromInstance } from "../settingsProjection";
 
-interface ProviderAuthControllerOptions {
-  readonly environmentId: EnvironmentId | null;
-  readonly serverProviders: ReadonlyArray<ServerProvider>;
-  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
-  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
-  readonly onSaved?: (() => void) | undefined;
-  readonly onError?: ((message: string) => void) | undefined;
-}
-
-interface AuthTarget {
-  readonly scope: string;
-  readonly environmentId: EnvironmentId;
-  readonly instanceId: ProviderInstanceId;
-}
-
-interface FlowOwner {
+type FlowOwner = {
   readonly scope: string;
   readonly providerId: string;
   readonly methodId: string;
   readonly flowId: string | null;
-}
+};
 
-interface AuthObservation {
-  readonly scope: string;
-  readonly state: ProviderAuthState;
-}
-
-interface AuthSettlement {
-  readonly scope: string;
-  readonly flowId: string | null;
-}
-
-const QUIET_AUTH_COMMAND = { reportFailure: false, reportDefect: false };
-
-export function resolvePrimaryPiProvider(
-  providers: ReadonlyArray<ServerProvider>,
-): ServerProvider | null {
-  return (
-    providers.find(
-      (provider) => provider.driver === PI_DRIVER_KIND || provider.instanceId === "pi",
-    ) ??
-    providers[0] ??
-    null
-  );
-}
-
+const QUIET = { reportFailure: false, reportDefect: false };
 const isProviderSetupError = Schema.is(ProviderSetupError);
+
+export const resolvePrimaryPiProvider = (
+  providers: ReadonlyArray<ServerProvider>,
+): ServerProvider | null =>
+  providers.find((p) => p.driver === PI_DRIVER_KIND || p.instanceId === "pi") ??
+  providers[0] ??
+  null;
 
 export function safeProviderAuthError(
   failure: unknown,
   fallback: string,
-  submittedSecrets: ReadonlyArray<string> = [],
+  secrets: ReadonlyArray<string> = [],
 ): string {
   if (!isProviderSetupError(failure)) return fallback;
-  const rawDetail = failure.detail.trim();
+  const raw = failure.detail.trim();
   if (
-    !rawDetail ||
-    submittedSecrets.some((secret) => secret.trim() && rawDetail.includes(secret.trim())) ||
-    /https?:\/\/|\bBearer\s+(?!\[REDACTED\])\S|\b(?:sk-|gh[pousr]_|AIza)[\w.-]{6,}/i.test(rawDetail)
-  ) {
+    !raw ||
+    secrets.some((s) => s.trim() && raw.includes(s.trim())) ||
+    /https?:\/\/|\bBearer\s+(?!\[REDACTED\])\S|\b(?:sk-|gh[pousr]_|AIza)[\w.-]{6,}/i.test(raw)
+  )
     return fallback;
-  }
-  return rawDetail.replace(/\s+/g, " ").slice(0, 300);
+  return raw.replace(/\s+/g, " ").slice(0, 300);
 }
 
-function authorizationUrl(state: ProviderAuthState): string | null {
-  return (
-    state.authorizationUrl ?? (state.interaction?.type === "browser" ? state.interaction.url : null)
-  );
-}
+const authUrl = (s: ProviderAuthState): string | null =>
+  s.authorizationUrl ?? (s.interaction?.type === "browser" ? s.interaction.url : null);
 
 export function projectProviderAuthFlow(
   scope: string | null,
   owner: FlowOwner | null,
-  authState: ProviderAuthState | null,
+  auth: ProviderAuthState | null,
 ): ProviderAuthActiveFlow | null {
-  if (
-    scope === null ||
-    owner?.scope !== scope ||
-    !owner.flowId ||
-    authState?.flowId !== owner.flowId
-  ) {
+  if (scope === null || owner?.scope !== scope || !owner.flowId || auth?.flowId !== owner.flowId)
     return null;
-  }
   return {
     providerId: owner.providerId,
     methodId: owner.methodId,
-    phase: authState.phase,
-    flowId: authState.flowId,
-    authorizationUrl: authorizationUrl(authState),
-    expiresAt: authState.expiresAt,
+    phase: auth.phase,
+    flowId: auth.flowId,
+    authorizationUrl: authUrl(auth),
+    expiresAt: auth.expiresAt,
     message: null,
-    interaction: authState.interaction ?? null,
+    interaction: auth.interaction ?? null,
   };
 }
 
-function authResultValue<A>(result: AtomCommandResult<A, unknown>): A {
-  if (result._tag === "Failure") throw Cause.squash(result.cause);
-  return result.value;
-}
+const unwrap = <A>(res: AtomCommandResult<A, unknown>): A => {
+  if (res._tag === "Failure") throw Cause.squash(res.cause);
+  return res.value;
+};
 
 function projectProviderDirectory(
   provider: ServerProvider,
   authState: Pick<ProviderAuthState, "catalogStatus" | "methods" | "phase"> | null,
-  serverSettings: ProviderAuthControllerOptions["serverSettings"],
-  clientSettings: ProviderAuthControllerOptions["clientSettings"],
+  serverSettings: Partial<ServerSettings> | null | undefined,
+  clientSettings: Partial<ClientSettings> | null | undefined,
   translate: MessageResolver,
 ) {
   // Pi's settings-only custom models carry their upstream identity in the qualified slug.
-  const models = provider.models.map((model) => {
-    const separator = model.slug.indexOf("/");
-    return model.isCustom && !model.subProvider && separator > 0
-      ? { ...model, subProvider: model.slug.slice(0, separator) }
-      : model;
+  const models = provider.models.map((m) => {
+    const sep = m.slug.indexOf("/");
+    return m.isCustom && !m.subProvider && sep > 0
+      ? { ...m, subProvider: m.slug.slice(0, sep) }
+      : m;
   });
-  const catalogSlugs = new Set(models.map((model) => model.slug));
-  for (const model of readCustomModelsFromInstance(serverSettings, provider.instanceId)) {
-    const separator = model.slug.indexOf("/");
-    if (separator < 1 || catalogSlugs.has(model.slug)) continue;
-    catalogSlugs.add(model.slug);
-    models.push({
-      ...model,
-      subProvider: model.slug.slice(0, separator),
-      isCustom: true,
-      capabilities: null,
-    });
+  const slugs = new Set(models.map((m) => m.slug));
+  for (const m of readCustomModelsFromInstance(serverSettings, provider.instanceId)) {
+    const sep = m.slug.indexOf("/");
+    if (sep < 1 || slugs.has(m.slug)) continue;
+    slugs.add(m.slug);
+    models.push({ ...m, subProvider: m.slug.slice(0, sep), isCustom: true, capabilities: null });
   }
   return buildUpstreamProviderAuthItems({
     serverProvider: { ...provider, models },
     authState,
     hiddenModelSlugs: clientSettings?.providerModelPreferences?.[provider.instanceId]?.hiddenModels,
     favoriteModelSlugs: (clientSettings?.favorites ?? [])
-      .filter((favorite) => favorite.provider === provider.instanceId)
-      .map((favorite) => favorite.model),
+      .filter((f) => f.provider === provider.instanceId)
+      .map((f) => f.model),
     translate,
   });
 }
 
-export function useProviderAuthController({
-  environmentId,
-  serverProviders,
-  serverSettings,
-  clientSettings,
-  onSaved,
-  onError,
-}: ProviderAuthControllerOptions) {
+type ScopeTarget = { scope: string; envId: EnvironmentId; instId: ProviderInstanceId };
+
+export function useProviderAuthController(opts: {
+  readonly environmentId: EnvironmentId | null;
+  readonly serverProviders: ReadonlyArray<ServerProvider>;
+  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly clientSettings?: Partial<ClientSettings> | null | undefined;
+  readonly onSaved?: (() => void) | undefined;
+  readonly onError?: ((message: string) => void) | undefined;
+}) {
+  const { environmentId, serverProviders, serverSettings, clientSettings, onSaved, onError } = opts;
   const gt = useGT();
   const translate = useMessages();
-  const piProvider = resolvePrimaryPiProvider(serverProviders);
-  const instanceId = piProvider?.instanceId;
+  const pi = resolvePrimaryPiProvider(serverProviders);
+  const instanceId = pi?.instanceId;
   const scope = environmentId && instanceId ? JSON.stringify([environmentId, instanceId]) : null;
   const refreshScope = scope ?? JSON.stringify([environmentId, null]);
-  const canAuthenticate = Boolean(scope && piProvider?.setup?.canAuthenticate);
-  const {
-    data: authState,
-    failure: authReadFailure,
-    refresh: refreshAuthState,
-  } = useEnvironmentQuery(
-    environmentId && instanceId && canAuthenticate
+  const canAuth = Boolean(scope && pi?.setup?.canAuthenticate);
+  const authQuery = useEnvironmentQuery(
+    environmentId && instanceId && canAuth
       ? serverEnvironment.providerAuthState({ environmentId, input: { instanceId } })
       : null,
   );
-  const catalogUnavailable = authState?.catalogStatus === "unavailable" || authReadFailure !== null;
-  const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, QUIET_AUTH_COMMAND);
-  const respondAuth = useAtomCommand(serverEnvironment.respondProviderAuth, QUIET_AUTH_COMMAND);
-  const completeAuth = useAtomCommand(serverEnvironment.completeProviderAuth, QUIET_AUTH_COMMAND);
-  const cancelAuth = useAtomCommand(serverEnvironment.cancelProviderAuth, QUIET_AUTH_COMMAND);
-  const removeAuthMethod = useAtomCommand(
-    serverEnvironment.removeProviderAuthMethod,
-    QUIET_AUTH_COMMAND,
-  );
-  const logoutAuth = useAtomCommand(serverEnvironment.logoutProviderAuth, QUIET_AUTH_COMMAND);
-  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, QUIET_AUTH_COMMAND);
+  const authState = authQuery.data;
+  const catalogDown = authState?.catalogStatus === "unavailable" || authQuery.failure !== null;
 
-  const [activeFlowOwner, setActiveFlowOwner] = useState<FlowOwner | null>(null);
-  const [commandState, setCommandState] = useState<{
-    readonly scope: string | null;
-    readonly busy: boolean;
-    readonly error: string | null;
-  }>({ scope: null, busy: false, error: null });
+  const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, QUIET);
+  const respondAuth = useAtomCommand(serverEnvironment.respondProviderAuth, QUIET);
+  const completeAuth = useAtomCommand(serverEnvironment.completeProviderAuth, QUIET);
+  const cancelAuth = useAtomCommand(serverEnvironment.cancelProviderAuth, QUIET);
+  const removeMethod = useAtomCommand(serverEnvironment.removeProviderAuthMethod, QUIET);
+  const logoutAuth = useAtomCommand(serverEnvironment.logoutProviderAuth, QUIET);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, QUIET);
+
+  const [flowOwner, setFlowOwner] = useState<FlowOwner | null>(null);
+  const [cmdState, setCmdState] = useState({
+    scope: null as string | null,
+    busy: false,
+    error: null as string | null,
+  });
   const [refreshState, setRefreshState] = useState<{
-    readonly scope: string;
-    readonly refreshing: boolean;
-    readonly error: string | null;
+    scope: string;
+    refreshing: boolean;
+    error: string | null;
   } | null>(null);
-  const activeCommand = useRef<{ readonly scope: string } | null>(null);
-  const activeRefresh = useRef<{
-    readonly scope: string;
-    readonly promise: Promise<boolean>;
-  } | null>(null);
-  const lastObservation = useRef<AuthObservation | null>(null);
-  const pendingSuccessObservation = useRef<AuthSettlement | null>(null);
-  const pendingSuccessReceipt = useRef<AuthSettlement | null>(null);
-  const isCurrentScope = useStableCallback((target: string | null) => scope === target);
-  const isCurrentRefreshScope = useStableCallback((target: string) => refreshScope === target);
-  const busy = commandState.scope === scope && commandState.busy;
-  const error = commandState.scope === scope ? commandState.error : null;
-  const activeFlow = projectProviderAuthFlow(scope, activeFlowOwner, authState);
+
+  const activeCmd = useRef<{ scope: string } | null>(null);
+  const activeRefresh = useRef<{ scope: string; promise: Promise<boolean> } | null>(null);
+  const lastObs = useRef<{ scope: string; state: ProviderAuthState } | null>(null);
+  const pendingObs = useRef<{ scope: string; flowId: string | null } | null>(null);
+  const pendingReceipt = useRef<{ scope: string; flowId: string | null } | null>(null);
+
+  const isScope = useStableCallback((t: string | null) => scope === t);
+  const isRefScope = useStableCallback((t: string) => refreshScope === t);
+  const busy = cmdState.scope === scope && cmdState.busy;
+  const error = cmdState.scope === scope ? cmdState.error : null;
+  const activeFlow = projectProviderAuthFlow(scope, flowOwner, authState);
 
   const reportError = (target: string | null, message: string) => {
-    if (!isCurrentScope(target)) return;
-    setCommandState((current) => ({
-      scope: target,
-      busy: current.scope === target && current.busy,
-      error: message,
-    }));
+    if (!isScope(target)) return;
+    setCmdState((c) => ({ scope: target, busy: c.scope === target && c.busy, error: message }));
     onError?.(message);
   };
 
   const refreshCatalog = async (
-    targetEnvironment: EnvironmentId,
-    targetInstance: ProviderInstanceId | undefined,
+    envId: EnvironmentId,
+    instId: ProviderInstanceId | undefined,
     targetScope: string,
     refreshModels: boolean,
   ) => {
     if (activeRefresh.current?.scope === targetScope) return activeRefresh.current.promise;
-    const refresh = {
+    const item = {
       scope: targetScope,
       promise: refreshProviders({
-        environmentId: targetEnvironment,
-        input: targetInstance === undefined ? {} : { instanceId: targetInstance, refreshModels },
+        environmentId: envId,
+        input: instId === undefined ? {} : { instanceId: instId, refreshModels },
       }).then(
-        (result) => result._tag === "Success",
+        (r) => r._tag === "Success",
         () => false,
       ),
     };
-    activeRefresh.current = refresh;
+    activeRefresh.current = item;
     setRefreshState({ scope: targetScope, refreshing: true, error: null });
-    const refreshed = await refresh.promise;
-    if (activeRefresh.current === refresh) {
+    const ok = await item.promise;
+    if (activeRefresh.current === item) {
       activeRefresh.current = null;
-      const error = refreshed ? null : gt("Could not recheck providers. Try refreshing again.");
-      setRefreshState({ scope: targetScope, refreshing: false, error });
-      if (error && isCurrentRefreshScope(targetScope)) onError?.(error);
+      const msg = ok ? null : gt("Could not recheck providers. Try refreshing again.");
+      setRefreshState({ scope: targetScope, refreshing: false, error: msg });
+      if (msg && isRefScope(targetScope)) onError?.(msg);
     }
-    return refreshed;
+    return ok;
   };
 
-  const finishAuth = async (target: AuthTarget, refreshModels = true) => {
-    // A recheck already in flight may have started before credentials changed.
-    const previousRefresh = activeRefresh.current;
-    if (previousRefresh?.scope === target.scope) await previousRefresh.promise;
-    if (!isCurrentScope(target.scope)) return;
+  const finishAuth = async (t: ScopeTarget, refreshModels = true) => {
+    if (activeRefresh.current?.scope === t.scope) await activeRefresh.current.promise;
     if (
-      (await refreshCatalog(
-        target.environmentId,
-        target.instanceId,
-        target.scope,
-        refreshModels,
-      )) &&
-      isCurrentScope(target.scope)
-    ) {
+      isScope(t.scope) &&
+      (await refreshCatalog(t.envId, t.instId, t.scope, refreshModels)) &&
+      isScope(t.scope)
+    )
       onSaved?.();
-    }
   };
 
   const observeAuth = useEffectEvent(
-    (
-      nextScope: string | null,
-      nextAuthState: ProviderAuthState | null | undefined,
-      isBusy: boolean,
-    ) => {
-      if (lastObservation.current?.scope !== nextScope) lastObservation.current = null;
-      if (pendingSuccessObservation.current?.scope !== nextScope)
-        pendingSuccessObservation.current = null;
-      if (pendingSuccessReceipt.current?.scope !== nextScope) pendingSuccessReceipt.current = null;
+    (nextScope: string | null, next: ProviderAuthState | null | undefined, isBusy: boolean) => {
+      if (lastObs.current?.scope !== nextScope) lastObs.current = null;
+      if (pendingObs.current?.scope !== nextScope) pendingObs.current = null;
+      if (pendingReceipt.current?.scope !== nextScope) pendingReceipt.current = null;
       if (!nextScope || !environmentId || !instanceId) return;
-      const previous = lastObservation.current?.state;
-      if (nextAuthState && nextAuthState !== previous) {
-        lastObservation.current = { scope: nextScope, state: nextAuthState };
-        if (nextAuthState.phase === "succeeded") {
-          // The terminal push can be the first render of this flow, and Pi clears its flowId.
-          pendingSuccessObservation.current = {
-            scope: nextScope,
-            flowId: nextAuthState.flowId ?? previous?.flowId ?? null,
-          };
-        } else if (
-          nextAuthState.phase === "failed" &&
+      const prev = lastObs.current?.state;
+      if (next && next !== prev) {
+        lastObs.current = { scope: nextScope, state: next };
+        if (next.phase === "succeeded")
+          pendingObs.current = { scope: nextScope, flowId: next.flowId ?? prev?.flowId ?? null };
+        else if (
+          next.phase === "failed" &&
           !isBusy &&
           error === null &&
-          previous?.flowId &&
-          previous.flowId === activeFlowOwner?.flowId
-        ) {
+          prev?.flowId &&
+          prev.flowId === flowOwner?.flowId
+        )
           reportError(nextScope, gt("Provider sign-in failed. Try again."));
-        }
       }
-      // Keep a push received during a command until its receipt can account for the same success.
-      const settlement = pendingSuccessObservation.current;
+      const settlement = pendingObs.current;
       if (!settlement || isBusy) return;
-      pendingSuccessObservation.current = null;
-      const receipt = pendingSuccessReceipt.current;
-      pendingSuccessReceipt.current = null;
+      pendingObs.current = null;
+      const receipt = pendingReceipt.current;
+      pendingReceipt.current = null;
       if (
         receipt &&
         (settlement.flowId === null ||
           receipt.flowId === null ||
           receipt.flowId === settlement.flowId)
-      ) {
+      )
         return;
-      }
-      void finishAuth({ environmentId, instanceId, scope: nextScope });
+      void finishAuth({ envId: environmentId, instId: instanceId, scope: nextScope });
     },
   );
 
@@ -335,89 +261,87 @@ export function useProviderAuthController({
     observeAuth(scope, authState, busy);
   }, [scope, authState, busy]);
 
-  const openExternalUrl = async (url: string) => {
-    if (!isWebUrl(url)) {
-      reportError(scope, gt("Could not open the provider sign-in page."));
-      return;
-    }
+  const openUrl = async (url: string) => {
+    const failed = gt("Could not open the provider sign-in page.");
+    if (!isWebUrl(url)) return reportError(scope, failed);
     try {
       await ensureLocalApi().shell.openExternal(url);
     } catch {
-      reportError(scope, gt("Could not open the provider sign-in page."));
+      reportError(scope, failed);
     }
   };
 
   const runAction = async (
-    run: (target: AuthTarget) => Promise<void>,
-    failureCopy: string,
-    submittedSecrets?: ReadonlyArray<string>,
+    run: (t: ScopeTarget) => Promise<void>,
+    failCopy: string,
+    secrets?: ReadonlyArray<string>,
   ) => {
-    if (!environmentId || !instanceId || !scope || !canAuthenticate) {
-      const message = gt("Provider authentication is unavailable on this host.");
-      reportError(scope, message);
-      return { ok: false, error: message };
+    if (!environmentId || !instanceId || !scope || !canAuth) {
+      const msg = gt("Provider authentication is unavailable on this host.");
+      reportError(scope, msg);
+      return { ok: false, error: msg };
     }
-    if (activeCommand.current?.scope === scope) {
+    if (activeCmd.current?.scope === scope)
       return { ok: false, error: gt("A provider action is already in progress.") };
-    }
-    const command = { scope };
-    activeCommand.current = command;
-    setCommandState({ scope, busy: true, error: null });
-    let outcome: { readonly ok: boolean; readonly error?: string | undefined };
+    const token = { scope };
+    activeCmd.current = token;
+    setCmdState({ scope, busy: true, error: null });
+    let outcome: { ok: boolean; error?: string };
     try {
-      await run({ environmentId, instanceId, scope });
+      await run({ scope, envId: environmentId, instId: instanceId });
       outcome = { ok: true };
     } catch (failure) {
-      const message = safeProviderAuthError(failure, failureCopy, submittedSecrets);
-      reportError(scope, message);
-      outcome = { ok: false, error: message };
+      const msg = safeProviderAuthError(failure, failCopy, secrets);
+      reportError(scope, msg);
+      outcome = { ok: false, error: msg };
     }
-    if (activeCommand.current === command) {
-      activeCommand.current = null;
-      setCommandState((current) =>
-        current.scope === scope ? { ...current, busy: false } : current,
-      );
+    if (activeCmd.current === token) {
+      activeCmd.current = null;
+      setCmdState((c) => (c.scope === scope ? { ...c, busy: false } : c));
     }
     return outcome;
   };
 
-  const acceptAuthReceipt = async (
-    target: AuthTarget,
-    state: ProviderAuthState,
-    flowId: string | null,
-  ) => {
+  const acceptReceipt = async (t: ScopeTarget, state: ProviderAuthState, flowId: string | null) => {
     if (state.phase === "failed" || state.phase === "cancelled") throw new Error();
     if (state.phase !== "succeeded") return;
-    if (isCurrentScope(target.scope)) {
-      pendingSuccessReceipt.current = { scope: target.scope, flowId };
-    }
-    await finishAuth(target);
+    if (isScope(t.scope)) pendingReceipt.current = { scope: t.scope, flowId };
+    await finishAuth(t);
   };
 
-  const saveCredentials: ProviderAuthActions["onSaveApiKey"] = (_providerId, methodId, values) =>
+  const onFlowCmd = async (
+    pid: string,
+    fid: string,
+    failCopy: string,
+    exec: (t: ScopeTarget) => Promise<AtomCommandResult<ProviderAuthState, unknown>>,
+    secrets?: ReadonlyArray<string>,
+  ) => {
+    if (activeFlow?.providerId === pid && activeFlow.flowId === fid)
+      await runAction(async (t) => acceptReceipt(t, unwrap(await exec(t)), fid), failCopy, secrets);
+  };
+
+  const call = <I>(
+    t: ScopeTarget,
+    fn: (arg: {
+      environmentId: EnvironmentId;
+      input: I & { instanceId: ProviderInstanceId };
+    }) => Promise<AtomCommandResult<ProviderAuthState, unknown>>,
+    input: I,
+  ) => fn({ environmentId: t.envId, input: { instanceId: t.instId, ...input } }).then(unwrap);
+
+  const saveCreds: ProviderAuthActions["onSaveApiKey"] = (_pid, methodId, values) =>
     runAction(
-      async (target) => {
-        pendingSuccessReceipt.current = null;
-        const started = authResultValue(
-          await startAuth({
-            environmentId: target.environmentId,
-            input: { instanceId: target.instanceId, methodId },
-          }),
-        );
+      async (t) => {
+        pendingReceipt.current = null;
+        const started = await call(t, startAuth, { methodId });
         if (!started.flowId || started.interaction?.type !== "credentials") throw new Error();
-        const saved = authResultValue(
-          await respondAuth({
-            environmentId: target.environmentId,
-            input: {
-              instanceId: target.instanceId,
-              flowId: started.flowId,
-              interactionId: started.interaction.id,
-              response: { type: "credentials", values },
-            },
-          }),
-        );
+        const saved = await call(t, respondAuth, {
+          flowId: started.flowId,
+          interactionId: started.interaction.id,
+          response: { type: "credentials" as const, values },
+        });
         if (saved.phase !== "succeeded") throw new Error();
-        await acceptAuthReceipt(target, saved, started.flowId);
+        await acceptReceipt(t, saved, started.flowId);
       },
       gt("Could not save provider credentials."),
       values.apiKey ? [values.apiKey] : [],
@@ -426,114 +350,94 @@ export function useProviderAuthController({
   const providerAuth: ProviderAuthActions = {
     busy,
     error,
-    catalogUnavailable,
+    catalogUnavailable: catalogDown,
     activeFlow,
-    onStartOAuth: async (providerId, methodId) => {
-      await runAction(async (target) => {
-        pendingSuccessReceipt.current = null;
-        const owner = { scope: target.scope, providerId, methodId, flowId: null };
-        setActiveFlowOwner(owner);
-        const state = authResultValue(
-          await startAuth({
-            environmentId: target.environmentId,
-            input: { instanceId: target.instanceId, methodId },
-          }),
-        );
-        if (isCurrentScope(target.scope)) {
-          setActiveFlowOwner((current) =>
-            current === owner ? { ...owner, flowId: state.flowId } : current,
-          );
-          const url = authorizationUrl(state);
-          if (url) void openExternalUrl(url);
+    onStartOAuth: (providerId, methodId) =>
+      void runAction(async (t) => {
+        pendingReceipt.current = null;
+        const owner = { scope: t.scope, providerId, methodId, flowId: null };
+        setFlowOwner(owner);
+        const state = await call(t, startAuth, { methodId });
+        if (isScope(t.scope)) {
+          setFlowOwner((cur) => (cur === owner ? { ...owner, flowId: state.flowId } : cur));
+          const url = authUrl(state);
+          if (url) void openUrl(url);
         }
-        await acceptAuthReceipt(target, state, state.flowId);
-      }, gt("Could not start provider sign-in."));
-    },
-    onCompleteOAuthCallback: async (providerId, flowId, callbackUrl) => {
-      if (activeFlow?.providerId !== providerId || activeFlow.flowId !== flowId) return;
-      await runAction(
-        async (target) => {
-          const state = authResultValue(
-            await completeAuth({
-              environmentId: target.environmentId,
-              input: { instanceId: target.instanceId, flowId, callbackUrl },
-            }),
-          );
-          await acceptAuthReceipt(target, state, flowId);
-        },
+        await acceptReceipt(t, state, state.flowId);
+      }, gt("Could not start provider sign-in.")),
+    onCompleteOAuthCallback: (pid, flowId, callbackUrl) =>
+      onFlowCmd(
+        pid,
+        flowId,
         gt("Could not complete provider sign-in."),
-        [callbackUrl],
-      );
-    },
-    onRespondPrompt: async (providerId, flowId, interactionId, value) => {
-      if (activeFlow?.providerId !== providerId || activeFlow.flowId !== flowId) return;
-      await runAction(
-        async (target) => {
-          const state = authResultValue(
-            await respondAuth({
-              environmentId: target.environmentId,
-              input: {
-                instanceId: target.instanceId,
-                flowId,
-                interactionId,
-                response: { type: "credentials", values: { value } },
-              },
-            }),
-          );
-          await acceptAuthReceipt(target, state, flowId);
-        },
-        gt("Could not submit the provider authorization code."),
-        [value],
-      );
-    },
-    onCancelFlow: async (providerId, flowId) => {
-      if (activeFlow?.providerId !== providerId || activeFlow.flowId !== flowId) return;
-      await runAction(async (target) => {
-        authResultValue(
-          await cancelAuth({
-            environmentId: target.environmentId,
-            input: { instanceId: target.instanceId, flowId },
+        (t) =>
+          completeAuth({
+            environmentId: t.envId,
+            input: { instanceId: t.instId, flowId, callbackUrl },
           }),
-        );
-        setActiveFlowOwner((owner) =>
-          owner?.scope === target.scope && owner.flowId === flowId ? null : owner,
-        );
-      }, gt("Could not cancel provider sign-in."));
+        [callbackUrl],
+      ),
+    onRespondPrompt: (pid, flowId, interactionId, value) =>
+      onFlowCmd(
+        pid,
+        flowId,
+        gt("Could not submit the provider authorization code."),
+        (t) =>
+          respondAuth({
+            environmentId: t.envId,
+            input: {
+              instanceId: t.instId,
+              flowId,
+              interactionId,
+              response: { type: "credentials", values: { value } },
+            },
+          }),
+        [value],
+      ),
+    onCancelFlow: (pid, flowId) => {
+      if (activeFlow?.providerId === pid && activeFlow.flowId === flowId) {
+        void runAction(async (t) => {
+          unwrap(
+            await cancelAuth({ environmentId: t.envId, input: { instanceId: t.instId, flowId } }),
+          );
+          setFlowOwner((o) => (o?.scope === t.scope && o.flowId === flowId ? null : o));
+        }, gt("Could not cancel provider sign-in."));
+      }
     },
-    onSaveApiKey: saveCredentials,
-    onSaveCustomEndpoint: saveCredentials,
-    onRemoveAuth: (_providerId, methodIds) =>
-      runAction(async (target) => {
-        const { environmentId, instanceId } = target;
-        if (methodIds.length === 0) {
-          authResultValue(await logoutAuth({ environmentId, input: { instanceId } }));
-        } else {
-          for (const methodId of methodIds) {
-            authResultValue(
-              await removeAuthMethod({ environmentId, input: { instanceId, methodId } }),
+    onSaveApiKey: saveCreds,
+    onSaveCustomEndpoint: saveCreds,
+    onRemoveAuth: (_pid, methodIds) =>
+      runAction(async (t) => {
+        if (methodIds.length === 0)
+          unwrap(await logoutAuth({ environmentId: t.envId, input: { instanceId: t.instId } }));
+        else
+          for (const methodId of methodIds)
+            unwrap(
+              await removeMethod({
+                environmentId: t.envId,
+                input: { instanceId: t.instId, methodId },
+              }),
             );
-          }
-        }
-        await finishAuth(target, false);
+        await finishAuth(t, false);
       }, gt("Could not disconnect the provider.")),
-    onOpenExternalUrl: (url) => void openExternalUrl(url),
+    onOpenExternalUrl: (url) => void openUrl(url),
   };
 
   return {
-    providerDirectory: piProvider
+    providerDirectory: pi
       ? projectProviderDirectory(
-          piProvider,
-          catalogUnavailable ? { catalogStatus: "unavailable", phase: "idle" } : authState,
+          pi,
+          catalogDown ? { catalogStatus: "unavailable", phase: "idle" } : authState,
           serverSettings,
           clientSettings,
           translate,
         )
       : [],
-    providerAuth: canAuthenticate ? providerAuth : undefined,
+    providerAuth: canAuth ? providerAuth : undefined,
     refreshing: refreshState?.scope === refreshScope && refreshState.refreshing,
     refreshError: refreshState?.scope === refreshScope ? refreshState.error : null,
     onRefreshProviders: () => {
-      if (canAuthenticate) refreshAuthState();
+      if (canAuth) authQuery.refresh();
       if (environmentId) void refreshCatalog(environmentId, instanceId, refreshScope, true);
     },
   };

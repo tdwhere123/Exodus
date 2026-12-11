@@ -22,8 +22,8 @@ import { PREVIEW_VIEWPORT_PRESETS } from "@exodus/shared/previewViewport";
 import { AsyncResult } from "effect/reactivity";
 import type { useGT } from "gt-react";
 import type { appAtomRegistry } from "~/rpc/atomRegistry";
-import type { useQuietThreadShells } from "~/state/entities";
-import { previewEnvironment } from "~/state/preview";
+import type { useQuietThreadShells } from "~/environments/entities";
+import { previewEnvironment } from "~/environments/workspace/collaboration";
 
 /** Sentinel sessionId representing an idle launcher preview tab before a session is opened. */
 export const NEW_PREVIEW_SESSION_ID = "new";

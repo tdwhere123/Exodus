@@ -14,7 +14,7 @@ import { useAttentionController } from "~/domains/work/attention/useAttentionCon
 import { projectAttention } from "~/domains/work/attention/attentionController";
 import { attentionThread, bindingFor, emptyObservation, runtimeRequest } from "./attentionFixtures";
 
-vi.mock("~/state/exodus", () => ({
+vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => RequestId.make("answer-from-attention"),
 }));
 vi.mock("~/domains/work/attention/useAttentionController", () => ({

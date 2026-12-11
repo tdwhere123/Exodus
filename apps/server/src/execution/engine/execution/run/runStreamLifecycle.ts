@@ -16,7 +16,7 @@ import * as Cause from "effect/Cause";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
-import type * as ProviderAdapter from "@exodus/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 import {
   type ProviderEventRoutingState,
   type ProviderEventRouteIdentity,
@@ -317,7 +317,7 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
   );
   // Runs for every provider event, including streamed text updates; avoid a per-event span.
   const trackChildLifecycle = Effect.fnUntraced(function* (
-    event: ProviderAdapter.ProviderAdapterV2Event,
+    event: ProviderAdapterV2Event,
     deliverable: boolean,
   ) {
     const routing = yield* Ref.get(eventRouting);

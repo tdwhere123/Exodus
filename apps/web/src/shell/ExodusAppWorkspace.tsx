@@ -35,21 +35,21 @@ import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useTheme } from "~/appearance/useTheme";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
 import { defaultSpaceStore } from "~/space/spaceStore";
-import { useProjects } from "~/state/entities";
-import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/state/environments";
+import { useProjects } from "~/environments/entities";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
   useExodusObservationProjection,
-} from "~/state/exodus";
+} from "~/environments/exodus";
 import { Spinner } from "~/ui/layout/spinner";
+import { registerDefaultShellViewLoaders } from "./workspace/shellViewLoaders";
 import { LinuxWindowControls, linuxDesktopWindow } from "./LinuxWindowControls";
 import {
   DesktopWindowShell,
   readDesktopWindowMode,
   useDesktopWindowSession,
 } from "./DesktopWindowShell";
-
 import { ExodusShell } from "./ExodusShell";
 import { renderWorkspaceCompanion, WorkspaceRightDock } from "./workspace/WorkspaceRightDock";
 import { WorkspaceSettingsOverlay } from "./workspace/WorkspaceSettingsOverlay";
@@ -115,6 +115,7 @@ export function registerDefaultExodusWorkspaceResources(
   spaceStore = defaultSpaceStore,
   richContentRegistry: RichContentRegistry = defaultRichContentRegistry,
 ): void {
+  registerDefaultShellViewLoaders();
   registerExodusViewManifests(spaceStore);
   registerDefaultRichContent(richContentRegistry);
   registerDefaultL1RichCards(richContentRegistry);

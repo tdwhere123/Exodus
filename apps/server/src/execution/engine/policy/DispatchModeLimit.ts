@@ -17,15 +17,6 @@ export interface DispatchModeRefusal extends DispatchModes {
   readonly mode: "runtime" | "interaction";
 }
 
-export const isDispatchModeRefusal = (value: unknown): value is DispatchModeRefusal =>
-  typeof value === "object" &&
-  value !== null &&
-  "threadId" in value &&
-  "mode" in value &&
-  (value.mode === "runtime" || value.mode === "interaction") &&
-  "runtimeMode" in value &&
-  "interactionMode" in value;
-
 /** Recheck target modes under the command lock; the user can raise them after preflight. */
 export interface DispatchModeLimitValue extends DispatchModes {
   readonly refused?: Ref.Ref<DispatchModeRefusal | undefined>;

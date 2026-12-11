@@ -4,10 +4,10 @@ import {
 } from "@exodus/source-control-core/server/pullRequestUtils";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as forgeHttp from "@exodus/source-control-core/server/forgeHttp";
 import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { decodeJsonResult } from "@exodus/shared/schemaJson";
 
@@ -183,7 +183,6 @@ function normalizeAzureDevOpsPullRequestRecord(
 
 const decodeAzureDevOpsPullRequestList = decodeJsonResult(Schema.Array(Schema.Unknown));
 const decodeAzureDevOpsPullRequest = decodeJsonResult(AzureDevOpsPullRequestSchema);
-const decodeAzureDevOpsPullRequestEntry = Schema.decodeUnknownExit(AzureDevOpsPullRequestSchema);
 
 export function decodeAzureDevOpsPullRequestListJson(
   raw: string,
@@ -193,15 +192,11 @@ export function decodeAzureDevOpsPullRequestListJson(
 > {
   const result = decodeAzureDevOpsPullRequestList(raw);
   if (Result.isSuccess(result)) {
-    const pullRequests: NormalizedAzureDevOpsPullRequestRecord[] = [];
-    for (const entry of result.success) {
-      const decodedEntry = decodeAzureDevOpsPullRequestEntry(entry);
-      if (Exit.isFailure(decodedEntry)) {
-        continue;
-      }
-      pullRequests.push(normalizeAzureDevOpsPullRequestRecord(decodedEntry.value));
-    }
-    return Result.succeed(pullRequests);
+    return Result.succeed(
+      forgeHttp
+        .collectValidItems(AzureDevOpsPullRequestSchema, result.success)
+        .map(normalizeAzureDevOpsPullRequestRecord),
+    );
   }
   return Result.fail(result.failure);
 }

@@ -11,13 +11,13 @@ import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
-import { useEnvironment } from "~/state/environments";
-import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
+import { useEnvironment } from "~/environments/environments";
+import { useEnvironmentScope, usePreparedConnection } from "~/environments/access";
 import {
   getClientSettings,
   updateClientSettings,
   useClientSettings,
-} from "~/state/settings/clientSettings";
+} from "~/environments/settings/clientSettings";
 
 import { appleSpeechAvailability } from "./capture/appleSpeech";
 import { listBrowserMicrophones } from "./capture/browserMicrophones";

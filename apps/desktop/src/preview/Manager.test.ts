@@ -26,6 +26,8 @@ import type * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { isPreviewEditingShortcut, previewWindowOpenAction } from "@exodus/preview-core/page";
+import type { PreviewNavStatus } from "@exodus/preview-core/state";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -58,16 +60,16 @@ describe("isPreviewEditingShortcut", () => {
 
   it("recognizes macOS Paste and Match Style when Option changes the key to a symbol", () => {
     const pasteAndMatchStyle = input("darwin", "◊", { code: "KeyV", alt: true, shift: true });
-    expect(PreviewManager.isPreviewEditingShortcut(pasteAndMatchStyle, "darwin")).toBe(true);
+    expect(isPreviewEditingShortcut(pasteAndMatchStyle, "darwin")).toBe(true);
     for (const modifiers of [
       { code: "KeyC" },
       { alt: false },
       { shift: false },
       { control: true },
     ]) {
-      expect(
-        PreviewManager.isPreviewEditingShortcut({ ...pasteAndMatchStyle, ...modifiers }, "darwin"),
-      ).toBe(false);
+      expect(isPreviewEditingShortcut({ ...pasteAndMatchStyle, ...modifiers }, "darwin")).toBe(
+        false,
+      );
     }
   });
 });
@@ -83,22 +85,20 @@ describe("previewWindowOpenAction", () => {
   });
 
   it("opens a real window for scripted popups so the opener survives", () => {
-    expect(PreviewManager.previewWindowOpenAction(details({}))).toBe("popup");
-    expect(
-      PreviewManager.previewWindowOpenAction(details({ url: "http://localhost:5173/auth" })),
-    ).toBe("popup");
+    expect(previewWindowOpenAction(details({}))).toBe("popup");
+    expect(previewWindowOpenAction(details({ url: "http://localhost:5173/auth" }))).toBe("popup");
   });
 
   it("opens HTTP links in preview tabs", () => {
     for (const disposition of ["foreground-tab", "background-tab"] as const) {
-      expect(PreviewManager.previewWindowOpenAction(details({ disposition }))).toBe("new-tab");
+      expect(previewWindowOpenAction(details({ disposition }))).toBe("new-tab");
     }
   });
 
   it("keeps a form POST with a body on the in-place path", () => {
     const postBody = { data: [], contentType: "application/x-www-form-urlencoded" };
     expect(
-      PreviewManager.previewWindowOpenAction({
+      previewWindowOpenAction({
         ...details({ disposition: "foreground-tab" }),
         postBody,
       }),
@@ -110,7 +110,7 @@ describe("previewWindowOpenAction", () => {
       "vscode://vscode-remote/ssh-remote+box/tmp",
       "blob:https://example.com/0b6c6a5e-55d4-4b4c-9d47-8f1b0c1d2e3f",
     ]) {
-      expect(PreviewManager.previewWindowOpenAction(details({ url }))).toBe("navigate");
+      expect(previewWindowOpenAction(details({ url }))).toBe("navigate");
     }
   });
 
@@ -128,7 +128,7 @@ describe("previewWindowOpenAction", () => {
       "not a url",
     ]) {
       for (const disposition of ["new-window", "foreground-tab", "background-tab"] as const) {
-        expect(PreviewManager.previewWindowOpenAction(details({ url, disposition }))).toBe("deny");
+        expect(previewWindowOpenAction(details({ url, disposition }))).toBe("deny");
       }
     }
   });
@@ -136,7 +136,7 @@ describe("previewWindowOpenAction", () => {
   it("denies a blank window instead of blanking the opener", () => {
     for (const url of ["about:blank", ""]) {
       for (const disposition of ["new-window", "foreground-tab"] as const) {
-        expect(PreviewManager.previewWindowOpenAction(details({ url, disposition }))).toBe("deny");
+        expect(previewWindowOpenAction(details({ url, disposition }))).toBe("deny");
       }
     }
   });
@@ -2617,7 +2617,7 @@ describe("PreviewManager", () => {
       const initial = makeGuest(42);
       const replacement = makeGuest(43);
       const manager = yield* PreviewManager.PreviewManager;
-      const statuses: PreviewManager.PreviewNavStatus[] = [];
+      const statuses: PreviewNavStatus[] = [];
       yield* manager.subscribeStateChanges((_tabId, state) =>
         Effect.sync(() => {
           statuses.push(state.navStatus);
