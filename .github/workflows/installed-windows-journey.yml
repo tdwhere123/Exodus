@@ -29,7 +29,7 @@ jobs:
           - arm: baseline
             product: 55cd7c2338dc5c1262577af35d12abca95f93ed5
           - arm: candidate
-            product: 629b8115aac445ca00b036399f8c61a370c9a8bf
+            product: a034dddff800631f2bafcc3e531072a380d8ebd4
     defaults:
       run:
         shell: bash
@@ -178,7 +178,7 @@ jobs:
           - arm: baseline
             product: 55cd7c2338dc5c1262577af35d12abca95f93ed5
           - arm: candidate
-            product: 629b8115aac445ca00b036399f8c61a370c9a8bf
+            product: a034dddff800631f2bafcc3e531072a380d8ebd4
     defaults:
       run:
         shell: pwsh
