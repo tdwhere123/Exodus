@@ -151,6 +151,23 @@ export function validateJourney(spec) {
   )
     throw Error("Two real terminals (open, focus and closeView) and idleReady required");
 }
+// Only a failed surface check may ask whether the panel existed. A wedged CDP transport
+// must not replace the first failure with the outer process timeout.
+export async function terminalPanelMissing(terminal, wait = sleep) {
+  const deadline = new AbortController();
+  try {
+    return await Promise.race([
+      wait(350, false, { signal: deadline.signal }),
+      Promise.resolve()
+        .then(() => terminal.count())
+        .then((count) => count === 0),
+    ]);
+  } catch {
+    return false;
+  } finally {
+    deadline.abort();
+  }
+}
 export async function exercise(page, spec, native) {
   validateJourney(spec);
   const witnessStep = (stage, operation) => (native ? atStage(stage, operation) : operation());
@@ -184,22 +201,40 @@ export async function exercise(page, spec, native) {
   );
   const opened = [];
   for (const [i, t] of spec.terminals.entries()) {
-    const id = await witnessStep("b8-terminal-open", async () => {
-      if (native) {
+    const openingStage = (phase) => `b8-terminal-${i === 0 ? "first" : "second"}-${phase}`;
+    if (native) {
+      await witnessStep(openingStage("route"), async () => {
         await click(spec.conversations[i].open);
         await timeline
           .getByText(spec.conversations[i].markerText, { exact: true })
           .waitFor({ state: "visible", timeout });
-      }
+      });
+    }
+    await witnessStep(openingStage("keyboard"), async () => {
       if (t.openMenu) await click(t.openMenu);
       await click(t.open);
-      const surface = terminal.locator("[data-terminal-surface]");
-      await surface.waitFor({ state: "visible", timeout });
-      await terminal
-        .locator('[data-slot="terminal-status-dot"][data-status="live"]')
-        .waitFor({ state: "visible", timeout });
-      return surface.getAttribute("data-terminal-surface");
     });
+    const surface = terminal.locator("[data-terminal-surface]");
+    let mountStage = openingStage("surface");
+    await witnessStep(
+      () => mountStage,
+      async () => {
+        try {
+          await surface.waitFor({ state: "visible", timeout });
+        } catch (error) {
+          if (native && (await terminalPanelMissing(terminal))) mountStage = openingStage("view");
+          throw error;
+        }
+      },
+    );
+    await witnessStep(openingStage("live"), () =>
+      terminal
+        .locator('[data-slot="terminal-status-dot"][data-status="live"]')
+        .waitFor({ state: "visible", timeout }),
+    );
+    const id = await witnessStep(openingStage("surface"), () =>
+      surface.getAttribute("data-terminal-surface"),
+    );
     await witnessStep("b8-terminal-identity", () => {
       if (!id || opened.includes(id))
         throw Error("Expected a new live terminal identity, not a tab switch");

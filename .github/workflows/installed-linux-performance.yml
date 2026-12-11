@@ -19,7 +19,7 @@ jobs:
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'work/exodus-agent-os-20261209' &&
-      github.event.before == '7411698122547566b7d2b9164ae368e54dba7a3f' &&
+      github.event.before == 'ac9fb966207cf360335364e58a2934655044fc55' &&
       github.event.after == github.event.pull_request.head.sha &&
       github.event.after != github.event.before &&
       github.run_attempt == '1'
@@ -51,7 +51,7 @@ jobs:
       - name: Attest and preserve only the reviewed fixtures before product checkout
         env:
           EXPECTED_COLLECTOR: ${{ github.event.pull_request.head.sha }}
-          EXPECTED_PARENT: 7411698122547566b7d2b9164ae368e54dba7a3f
+          EXPECTED_PARENT: ac9fb966207cf360335364e58a2934655044fc55
         run: |
           set -euo pipefail
           umask 077
@@ -62,13 +62,9 @@ jobs:
           # No unrelated files or additional commits in the authorizing transition.
           diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_PARENT" "$EXPECTED_COLLECTOR" | LC_ALL=C sort) - <<'FILES'
           .github/scripts/collect-installed-linux-performance.sh
-          .github/scripts/main-stop-journey.mjs
-          .github/scripts/run-installed-windows-journey.ps1
-          .github/scripts/verify-installed-windows-journey.mjs
           .github/workflows/installed-linux-performance.yml
           scripts/exodus/bench/desktop/bench-idle-memory.mjs
           scripts/exodus/bench/desktop/bench-startup-options.mjs
-          scripts/exodus/bench/desktop/idle-main-session.mjs
           scripts/exodus/bench/desktop/idle-main-session.test.mjs
           FILES
 
@@ -89,15 +85,15 @@ jobs:
               install -m 600 -- "$source" "$harness/${source##*/}"
             fi
           done <<'FIXTURE'
-          ae0ad855f7c790edbd1a63987caf243b21eddbe4 .github/scripts/collect-installed-linux-performance.sh
-          b1b8859cd483750609b094dfeb8a9e4c703b112a scripts/exodus/bench/desktop/bench-idle-memory.mjs
+          365856739b324be98f371e9fa029a1f762b378d3 .github/scripts/collect-installed-linux-performance.sh
+          af3d29cc1dcaea001725befc32499726e54d0bef scripts/exodus/bench/desktop/bench-idle-memory.mjs
           7ebcf1b24a2ac22a18ef5ba256ea99224014f769 scripts/exodus/bench/desktop/bench-installed-renderer.mjs
-          2b613c2af1ae517f761e62b676d6b471dd762936 scripts/exodus/bench/desktop/bench-startup-options.mjs
+          071ee1c25c5e8489c0bbde8b4aeb958ce2418d3b scripts/exodus/bench/desktop/bench-startup-options.mjs
           02c84da3b38ce8af4dabaf474f2fb99d392cbfa9 scripts/exodus/bench/desktop/bench-startup.mjs
           ba267e267087f5f512a60d9b4cf503d84d78ae2e scripts/exodus/bench/desktop/bench-startup.test.mjs
           d02c7f5765564ae2d7f6853c7d2079861f7acd74 scripts/exodus/bench/desktop/idle-journey.json
           d788449a9352551d6a8e0a7547f6ec821fad8234 scripts/exodus/bench/desktop/idle-main-session.mjs
-          fe96ce92c203644f1c31e694a502f69580545680 scripts/exodus/bench/desktop/idle-main-session.test.mjs
+          8116d49518dcf93141a698815c9edd33b4193bf7 scripts/exodus/bench/desktop/idle-main-session.test.mjs
           113bf3e0f7adc1b1d7c78cb536a2af3cb3a90b62 scripts/exodus/bench/desktop/idle-owned-host.mjs
           401f53981b6dcee4d72156b57e3e4e72800d5cad scripts/exodus/bench/desktop/idle-terminal-witness.mjs
           4abab6409f4b8d5c89d7c0d14650655ecd210ad8 scripts/exodus/bench/desktop/idle-workload.mjs

@@ -15,7 +15,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
-import { exercise } from "./bench-idle-memory.mjs";
+import { exercise, terminalPanelMissing } from "./bench-idle-memory.mjs";
 import {
   committedBarrier,
   checkedOrigin,
@@ -316,8 +316,8 @@ test("terminal journey diagnoses native UI/identity failures without emitting th
   const spec = {
     conversations,
     terminals: ["first", "second"].map((id) => ({
-      open: id,
-      focus: id,
+      open: "key:Control+j",
+      focus: "key:Control+j",
       closeView: "close-" + id,
     })),
     idleReady: "idle",
@@ -336,27 +336,110 @@ test("terminal journey diagnoses native UI/identity failures without emitting th
     client: { subscribeTerminalMetadata: () => metadataReads++ },
   };
   const rawFailure = Error("private simulated locator diagnostic");
-  for (const [n, expected] of [
-    [0, "b8-terminal-visible-histories"],
-    [1, "b8-terminal-open"],
-    [2, "b8-terminal-identity"],
-  ]) {
-    const locator = {
-      getByText: () => locator,
-      locator: () => locator,
-      waitFor: async () => {
-        if (n === 0) throw rawFailure;
-      },
-      getAttribute: async () => {
-        if (n === 1) throw rawFailure;
-        return "same-short-id";
-      },
-      click: async () => {},
+  const cases = [
+    { expected: "b8-terminal-visible-histories", phase: "initial", attempt: 0 },
+    ...["first", "second"].flatMap((slot, i) =>
+      ["route", "keyboard", "view", "surface", "live"].map((phase) => ({
+        expected: `b8-terminal-${slot}-${phase}`,
+        phase,
+        attempt: i + 1,
+      })),
+    ),
+    { expected: "b8-terminal-identity", phase: "identity", attempt: 2 },
+  ];
+  for (const { expected, phase, attempt } of cases) {
+    let historyReads = 0;
+    let opens = 0;
+    let panelCounts = 0;
+    const matches = (step, i) => phase === step && attempt === i;
+    const rejectWhen = (reject) => {
+      if (reject) throw rawFailure;
     };
-    await NodeAssert.rejects(exercise({ locator: () => locator }, spec, native), {
+    const timeline = {
+      getByText: () => ({
+        waitFor: async () => {
+          historyReads++;
+          rejectWhen(matches("initial", 0) || matches("route", historyReads - 4));
+        },
+      }),
+    };
+    const surface = {
+      waitFor: async () => rejectWhen(matches("view", opens) || matches("surface", opens)),
+      getAttribute: async () => (phase === "identity" ? "same-short-id" : "short-id-" + opens),
+    };
+    const panel = {
+      locator: (selector) =>
+        selector === "[data-terminal-surface]"
+          ? surface
+          : { waitFor: async () => rejectWhen(matches("live", opens)) },
+      count: async () => {
+        panelCounts++;
+        return matches("view", opens) ? 0 : 1;
+      },
+    };
+    const page = {
+      keyboard: {
+        press: async (chord) => {
+          NodeAssert.equal(chord, "Control+j");
+          opens++;
+          rejectWhen(matches("keyboard", opens));
+        },
+      },
+      locator: (selector) => {
+        if (selector.includes("conversation-timeline")) return timeline;
+        if (selector.includes("terminal-resource-view")) return panel;
+        return { click: async () => {} };
+      },
+    };
+    await NodeAssert.rejects(exercise(page, spec, native), {
       message: "Benchmark not verified",
       stage: expected,
     });
+    NodeAssert.equal(panelCounts, phase === "view" || phase === "surface" ? 1 : 0);
   }
   NodeAssert.equal(metadataReads, 0);
+});
+
+test("terminal postfailure observation releases its deadline even when CDP never replies", async () => {
+  let signal;
+  let fire;
+  const wait = (millis, fallback, options) => {
+    NodeAssert.equal(millis, 350);
+    NodeAssert.equal(fallback, false);
+    signal = options.signal;
+    return new Promise((resolve) => {
+      fire = () => resolve(fallback);
+    });
+  };
+  let counts = 0;
+  const missing = terminalPanelMissing(
+    {
+      count: () => {
+        counts++;
+        return new Promise(() => {});
+      },
+    },
+    wait,
+  );
+  await Promise.resolve();
+  NodeAssert.equal(counts, 1);
+  NodeAssert.equal(signal.aborted, false);
+  fire();
+  NodeAssert.equal(await missing, false);
+  NodeAssert.equal(signal.aborted, true);
+
+  NodeAssert.equal(await terminalPanelMissing({ count: async () => 0 }, wait), true);
+  NodeAssert.equal(signal.aborted, true);
+  NodeAssert.equal(
+    await terminalPanelMissing(
+      {
+        count: async () => {
+          throw Error("private transport diagnostic");
+        },
+      },
+      wait,
+    ),
+    false,
+  );
+  NodeAssert.equal(signal.aborted, true);
 });

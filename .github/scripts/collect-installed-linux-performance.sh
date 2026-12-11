@@ -75,7 +75,9 @@ sample() {
         b8-owner|b8-shipped-pi|b8-shipped-pi-placement|b8-shipped-pi-version|b8-shipped-pi-digest|b8-session-issue|b8-ticket|b8-rpc-dependencies) ;;
         b8-local-endpoint|b8-local-provider-file|b8-rpc-connect|b8-provider-update|b8-provider-readiness|b8-history-create|b8-history-send|b8-history-send-model-unavailable) ;;
         b8-history-commit|b8-history-projection|b8-history-replay|b8-request-count|b8-native-workload|b8-endpoint-cleanup) ;;
-        b8-terminal-history-receipts|b8-terminal-visible-histories|b8-terminal-open|b8-terminal-identity|b8-terminal-detach) ;;
+        b8-terminal-history-receipts|b8-terminal-visible-histories|b8-terminal-identity|b8-terminal-detach) ;;
+        b8-terminal-first-route|b8-terminal-first-keyboard|b8-terminal-first-view|b8-terminal-first-surface|b8-terminal-first-live) ;;
+        b8-terminal-second-route|b8-terminal-second-keyboard|b8-terminal-second-view|b8-terminal-second-surface|b8-terminal-second-live) ;;
         b8-terminal-metadata|b8-terminal-ownership|b8-terminal-refocus|b8-terminal-exit-a|b8-terminal-exit-b|b8-terminal-return-idle) ;;
         *) stage=unknown;;
       esac
