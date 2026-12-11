@@ -447,6 +447,7 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
 
       const providerRegistryLayer = Layer.succeed(ProviderRegistry, {
         getProviders: Effect.sync(() => currentProviders),
+        getProvidersAfterFirstCheck: () => Effect.sync(() => currentProviders),
         refresh: () => Effect.sync(() => currentProviders),
         refreshInstance: () => Effect.sync(() => currentProviders),
         reloadSecretsAndRefresh: () => Effect.sync(() => currentProviders),

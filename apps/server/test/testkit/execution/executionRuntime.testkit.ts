@@ -143,13 +143,15 @@ export const productionPiLayer = (
     options.pullRequestWatchLayer === undefined && options.withTaskStatus !== true
       ? layerRuntime
       : makeLayerRuntime(options.pullRequestWatchLayer, options.withTaskStatus);
+  const getProviders =
+    options.provider === undefined
+      ? pi.instance.snapshot.getSnapshot.pipe(Effect.map((provider) => [provider]))
+      : Effect.succeed([options.provider]);
   return runtime.pipe(
     Layer.provide(
       Layer.mock(ProviderRegistry.ProviderRegistry)({
-        getProviders:
-          options.provider === undefined
-            ? pi.instance.snapshot.getSnapshot.pipe(Effect.map((provider) => [provider]))
-            : Effect.succeed([options.provider]),
+        getProviders,
+        getProvidersAfterFirstCheck: () => getProviders,
       }),
     ),
     Layer.provide(

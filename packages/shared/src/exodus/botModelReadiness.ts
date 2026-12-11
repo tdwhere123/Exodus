@@ -117,13 +117,16 @@ export function resolveEffectiveEffort(
   return resolved !== null && isKnownEffort(resolved) ? resolved : null;
 }
 
+export function isPiDefaultModel(value: string): boolean {
+  return ["default", "pi default"].includes(value.trim().toLowerCase());
+}
+
 export function selectionWithPersistableEffort<T extends PiModelSelection>(
   _providers: ReadonlyArray<ServerProvider>,
   selection: T,
 ): T {
   // Automatic effort stays null. The bound directory's catalog resolves it at send time.
-  const slug = selection.model.trim().toLowerCase();
-  if (slug === "default" || slug === "pi default") return selection;
+  if (isPiDefaultModel(selection.model)) return selection;
   if (normalizeEffortPreference(selection.effort) !== null) return selection;
   return selection.effort === null ? selection : { ...selection, effort: null };
 }
@@ -142,7 +145,7 @@ export function evaluateBotModelReadiness(
     };
   }
   const slug = bot.defaultModel.model;
-  if (["default", "pi default"].includes(slug.trim().toLowerCase())) {
+  if (isPiDefaultModel(slug)) {
     return {
       botId: bot.botId,
       status: "unready",

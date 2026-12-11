@@ -64,6 +64,9 @@ import * as ProviderInstanceRegistry from "../../../../src/execution/provider/re
 import * as ProviderInstanceRegistryMutator from "../../../../src/execution/provider/registry/ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@exodus/provider-core/server/snapshotProbe";
+import { ProviderHost } from "@exodus/provider-core/server/ProviderHost";
+import { makeManagedSnapshot } from "@exodus/provider-core/server/snapshot";
+import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
 
 const COMPACT_SLASH_COMMAND = {
   name: "compact",
@@ -368,6 +371,183 @@ it.layer(
   Layer.mergeAll(layerTestNodeServices, ServerSettingsModule.layerTest(), layerTestHttpClient),
 )("ProviderRegistry", (it) => {
   describe("ProviderRegistry.layer", () => {
+    it.effect("bounds and isolates first-check waiters and never overwrites a newer catalog", () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("pi");
+        const driver = ProviderDriverKind.make("pi");
+        const pending = {
+          instanceId,
+          driver,
+          status: "warning",
+          enabled: true,
+          installed: true,
+          auth: { status: "unknown" },
+          checkedAt: "1970-01-01T00:00:00.000Z",
+          version: null,
+          models: [],
+          slashCommands: [],
+          skills: [],
+        } satisfies ServerProvider;
+        const ready = {
+          ...pending,
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "1970-01-01T00:00:01.000Z",
+          version: "1.9.0",
+          models: [{ slug: "local/first", name: "First", isCustom: false, capabilities: null }],
+        } satisfies ServerProvider;
+        const denied = {
+          ...ready,
+          status: "error",
+          auth: { status: "unauthenticated" },
+          checkedAt: "1970-01-01T00:00:02.000Z",
+          models: [],
+        } satisfies ServerProvider;
+        const unknown = {
+          ...ready,
+          status: "warning",
+          auth: { status: "unknown" },
+          checkedAt: "1970-01-01T00:00:03.000Z",
+          models: [],
+        } satisfies ServerProvider;
+        const startup = yield* Deferred.make<void>();
+        const probeStarted = yield* Deferred.make<void>();
+        const allowFirstProbe = yield* Deferred.make<void>();
+        const checkCount = yield* Ref.make(0);
+        const catalogReadIntercept = yield* Ref.make(false);
+        const captured = yield* Deferred.make<ServerProvider>();
+        const continueRead = yield* Deferred.make<void>();
+        const hostLayer = Layer.effect(
+          ProviderHost,
+          Effect.map(ProviderHost, (host) => ({
+            ...host,
+            awaitServerReady: Deferred.await(startup),
+          })),
+        ).pipe(Layer.provide(TestProviderHost.layer()));
+        const managed = yield* makeManagedSnapshot({
+          hydrateCachedStatus: false,
+          initialSnapshot: Effect.succeed(pending),
+          resolveMaintenance: () =>
+            Effect.succeed(
+              makeManualOnlyProviderMaintenanceCapabilities({
+                provider: driver,
+                packageName: null,
+              }),
+            ),
+          checkProvider: Ref.updateAndGet(checkCount, (n) => n + 1).pipe(
+            Effect.flatMap((n) =>
+              n === 1
+                ? Deferred.succeed(probeStarted, undefined).pipe(
+                    Effect.andThen(Deferred.await(allowFirstProbe)),
+                    Effect.as(ready),
+                  )
+                : Effect.succeed(n === 2 ? denied : n === 3 ? ready : unknown),
+            ),
+          ),
+        }).pipe(Effect.provide(hostLayer));
+        const instance = {
+          instanceId,
+          driverKind: driver,
+          continuationIdentity: { driverKind: driver, continuationKey: "pi:first-probe" },
+          displayName: undefined,
+          enabled: true,
+          snapshot: {
+            ...managed,
+            getSnapshot: Effect.gen(function* () {
+              const snapshot = yield* managed.getSnapshot;
+              if (yield* Ref.getAndSet(catalogReadIntercept, false)) {
+                yield* Deferred.succeed(captured, snapshot);
+                yield* Deferred.await(continueRead);
+              }
+              return snapshot;
+            }),
+          },
+          runtimeDriver: {} as ProviderInstance["runtimeDriver"],
+          textGeneration: {} as ProviderInstance["textGeneration"],
+        } satisfies ProviderInstance;
+        const changes = yield* PubSub.unbounded<void>();
+        const layer = ProviderRegistry.layer.pipe(
+          Layer.provide(layerUnusedMutator),
+          Layer.provide(
+            Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+              getInstance: (id) => Effect.succeed(id === instanceId ? instance : undefined),
+              listInstances: Effect.succeed([instance]),
+              listUnavailable: Effect.succeed([]),
+              streamChanges: Stream.fromPubSub(changes),
+              subscribeChanges: PubSub.subscribe(changes),
+            }),
+          ),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "provider-first-check-" })),
+        );
+        yield* Effect.gen(function* () {
+          const registry = yield* ProviderRegistry.ProviderRegistry;
+          yield* Deferred.succeed(startup, undefined);
+          yield* Deferred.await(probeStarted);
+          const read = registry.getProvidersAfterFirstCheck(instanceId);
+          const canceled = yield* Deferred.make<void>();
+          const interrupted = yield* read.pipe(
+            Effect.onInterrupt(() => Deferred.succeed(canceled, undefined)),
+            Effect.forkChild,
+          );
+          const expires = yield* read.pipe(Effect.forkChild);
+          yield* TestClock.adjust(0);
+          yield* Fiber.interrupt(interrupted);
+          yield* Deferred.await(canceled);
+          yield* TestClock.adjust("10 seconds");
+          const expired = yield* Fiber.join(expires);
+          assert.equal(expired[0]?.version, null);
+          assert.equal(yield* Ref.get(checkCount), 1);
+          assert.isTrue(yield* managed.isAwaitingFirstCheck!);
+
+          const waitAgain = yield* read.pipe(Effect.forkChild);
+          yield* TestClock.adjust(0);
+          yield* Deferred.succeed(allowFirstProbe, undefined);
+          const after = yield* Fiber.join(waitAgain);
+          assert.equal(after[0]?.models[0]?.slug, "local/first");
+          assert.equal(yield* Ref.get(checkCount), 1);
+
+          // Capture A from the real live source, then let its stream commit B before
+          // returning A to the waiter. Only the stream may change the shared store.
+          yield* Ref.set(catalogReadIntercept, true);
+          const raced = yield* read.pipe(Effect.forkChild);
+          assert.equal((yield* Deferred.await(captured)).auth.status, "authenticated");
+          const sawB = yield* registry.streamChanges.pipe(
+            Stream.filter((providers) => providers[0]?.auth.status === "unauthenticated"),
+            Stream.runHead,
+            Effect.forkChild,
+          );
+          yield* TestClock.adjust(0);
+          yield* managed.refresh;
+          yield* Fiber.join(sawB);
+          assert.equal((yield* registry.getProviders)[0]?.auth.status, "unauthenticated");
+          yield* Deferred.succeed(continueRead, undefined);
+          assert.equal((yield* Fiber.join(raced))[0]?.auth.status, "unauthenticated");
+          assert.equal((yield* registry.getProviders)[0]?.auth.status, "unauthenticated");
+          assert.equal(yield* Ref.get(checkCount), 2);
+
+          const refreshTo = (checkedAt: string) =>
+            Effect.gen(function* () {
+              const published = yield* registry.streamChanges.pipe(
+                Stream.filter((providers) => providers[0]?.checkedAt === checkedAt),
+                Stream.runHead,
+                Effect.forkChild,
+              );
+              yield* TestClock.adjust(0);
+              yield* managed.refresh;
+              yield* Fiber.join(published);
+            });
+          yield* refreshTo(ready.checkedAt);
+          yield* refreshTo(unknown.checkedAt);
+          assert.deepEqual((yield* managed.getSnapshot).models, []);
+          const retained = (yield* registry.getProviders)[0];
+          assert.equal(retained?.models[0]?.slug, "local/first");
+          assert.isTrue(retained?.modelsRetained);
+          assert.deepEqual((yield* read)[0], retained);
+          assert.equal(yield* Ref.get(checkCount), 4);
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+
     it("marks folder catalogs pending when a machine refresh changes the machine models", () => {
       const machineModel = {
         slug: "opencode/big-pickle",

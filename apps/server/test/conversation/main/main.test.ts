@@ -24,8 +24,10 @@ import {
 import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -101,6 +103,7 @@ const makeUnitLayer = (options: {
   readonly scratchDir: string;
   readonly scratchProjectId: ProjectId;
   readonly providers: ReadonlyArray<ServerProvider>;
+  readonly getProvidersAfterFirstCheck?: ProviderRegistry["Service"]["getProvidersAfterFirstCheck"];
   readonly dispatchedCommands: Array<Record<string, unknown>>;
   readonly threadProjection: () => unknown;
   readonly catalog?: ReadonlyArray<CatalogSkill>;
@@ -186,7 +189,11 @@ const makeUnitLayer = (options: {
     docsLayer,
     authLayer,
     baseDeps,
-    Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed(options.providers) }),
+    Layer.mock(ProviderRegistry)({
+      getProviders: Effect.succeed(options.providers),
+      getProvidersAfterFirstCheck:
+        options.getProvidersAfterFirstCheck ?? (() => Effect.succeed(options.providers)),
+    }),
     providerInstancesLayer,
     runtimePolicyLayer,
     managedFoldersLayer,
@@ -202,6 +209,104 @@ const makeUnitLayer = (options: {
 };
 
 describe("main runtime unit and control contracts", () => {
+  it.effect(
+    "resolves a display name after cold Pi discovery, but does not substitute a missing model",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* fs.makeTempDirectoryScoped();
+        const scratchDir = path.join(cwd, "scratch");
+        const stateDir = path.join(cwd, "state");
+        yield* fs.makeDirectory(scratchDir, { recursive: true });
+        yield* fs.makeDirectory(stateDir, { recursive: true });
+        const probeCalled = yield* Deferred.make<ProviderInstanceId>();
+        const finishCatalog = yield* Deferred.make<ReadonlyArray<ServerProvider>>();
+        const ready = makeReadyProvider();
+        const placeholder = {
+          ...ready,
+          version: null,
+          status: "warning",
+          auth: { status: "unknown" },
+          models: ready.models.filter(({ slug }) => slug === "default"),
+        } satisfies ServerProvider;
+
+        const layer = makeUnitLayer({
+          cwd,
+          dbPath: path.join(stateDir, "exodus.sqlite"),
+          scratchDir,
+          stateDir,
+          scratchProjectId: ProjectId.make("internal-scratch-id"),
+          providers: [placeholder],
+          dispatchedCommands: [],
+          threadProjection: () => undefined,
+          getProvidersAfterFirstCheck: (id) =>
+            Deferred.succeed(probeCalled, id).pipe(Effect.andThen(Deferred.await(finishCatalog))),
+        });
+        yield* Effect.gen(function* () {
+          const bots = yield* BotService.BotService;
+          const main = yield* MainService;
+          const sql = yield* SqlClient.SqlClient;
+          const { bot } = yield* bots.createBot({
+            name: "Cold Pi Main",
+            identityColor: "sage",
+            defaultModel: { instanceId: piInstance, model: "Model A", effort: "off" },
+          });
+          const send = yield* main
+            .send({
+              requestId: RequestId.make("cold-first"),
+              botId: bot.botId,
+              text: "One original send",
+            })
+            .pipe(Effect.forkScoped);
+          expect(yield* Deferred.await(probeCalled)).toBe(piInstance);
+          expect((yield* main.getState(bot.botId))?.binding).toBeNull();
+          yield* Deferred.succeed(finishCatalog, [ready]);
+          const accepted = yield* Fiber.join(send);
+          expect(accepted.result.bindingCreated).toBe(true);
+          expect(accepted.result.snapshotId).not.toBeNull();
+          const snapshot = yield* readExecutionSnapshot({
+            snapshotId: accepted.result.snapshotId!,
+          });
+          expect(snapshot?.modelSelection).toMatchObject({
+            instanceId: piInstance,
+            model: "local/model-a",
+            effort: "off",
+          });
+
+          const { bot: missing } = yield* bots.createBot({
+            name: "Missing Pi Model",
+            identityColor: "amber",
+            defaultModel: { instanceId: piInstance, model: "local/not-present", effort: "off" },
+          });
+          const rejected = yield* Effect.flip(
+            main.send({
+              requestId: RequestId.make("cold-missing"),
+              botId: missing.botId,
+              text: "Cannot use a different model",
+            }),
+          );
+          expect(rejected.commandError).toEqual({
+            _tag: "configuration_unavailable",
+            detail: { _tag: "model_readiness", reason: "model_unavailable" },
+          });
+          expect((yield* main.getState(missing.botId))?.binding).toBeNull();
+          expect(
+            yield* sql<{ message_id: string }>`
+              SELECT json_extract(payload_json, '$.message.messageId') AS message_id
+              FROM orchestration_v2_effect_outbox
+              WHERE thread_id = ${accepted.result.threadId} AND effect_type = 'exodus.native.dispatch'
+            `,
+          ).toEqual([{ message_id: accepted.result.messageId }]);
+          expect(
+            yield* sql<{ snapshot_id: string }>`
+              SELECT snapshot_id FROM exodus_execution_snapshots WHERE binding_id = ${accepted.result.bindingId}
+            `,
+          ).toEqual([{ snapshot_id: accepted.result.snapshotId }]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "handles lazy scratch binding, idempotent replay, request conflict, heldQueueDisposition, steer, queue mutations, and model updates",
     () =>

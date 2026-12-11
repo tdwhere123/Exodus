@@ -1,5 +1,6 @@
 import type { ProviderUsageLimitsUpdate } from "@exodus/contracts/execution";
 import { ServerSettingsError, type ServerProvider } from "@exodus/contracts/host";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as PubSub from "effect/PubSub";
@@ -23,6 +24,8 @@ export interface ManagedServerProvider {
   }) => Effect.Effect<ProviderMaintenanceCapabilities>;
   readonly getSnapshot: Effect.Effect<ServerProvider>;
   readonly isAwaitingFirstCheck?: Effect.Effect<boolean>;
+  /** Observe the initial probe without starting or retrying it; also settles on failure or shutdown. */
+  readonly awaitFirstCheck?: Effect.Effect<void>;
   readonly hydrateCachedStatus?: false;
   readonly refresh: Effect.Effect<ServerProvider>;
   readonly refreshUsage?: Effect.Effect<void, ServerSettingsError>;
@@ -48,6 +51,7 @@ export const makeManagedSnapshot = Effect.fn("snapshot.makeManagedSnapshot")(fun
   const initial = yield* input.initialSnapshot;
   const stateRef = yield* Ref.make({ snapshot: initial, checked: false });
   const scope = yield* Effect.scope;
+  const firstCheck = yield* Deferred.make<void>();
 
   const publish = (next: ServerProvider) =>
     Ref.modify(stateRef, (cur) => [
@@ -65,6 +69,7 @@ export const makeManagedSnapshot = Effect.fn("snapshot.makeManagedSnapshot")(fun
   // Trigger initial probe once host startup readiness completes (or immediately when no gate is configured).
   yield* (host.awaitServerReady ?? Effect.void).pipe(
     Effect.andThen(refresh.pipe(Effect.ignore)),
+    Effect.ensuring(Deferred.succeed(firstCheck, undefined)),
     Effect.forkIn(scope),
   );
 
@@ -72,6 +77,7 @@ export const makeManagedSnapshot = Effect.fn("snapshot.makeManagedSnapshot")(fun
     resolveMaintenance: input.resolveMaintenance,
     getSnapshot: Ref.get(stateRef).pipe(Effect.map((s) => s.snapshot)),
     isAwaitingFirstCheck: Ref.get(stateRef).pipe(Effect.map((s) => !s.checked)),
+    awaitFirstCheck: Deferred.await(firstCheck),
     ...(input.hydrateCachedStatus === false ? { hydrateCachedStatus: false as const } : {}),
     refresh,
     streamChanges: Stream.fromPubSub(pubsub),

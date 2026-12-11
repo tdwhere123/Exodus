@@ -3,6 +3,7 @@ import {
   ProviderDriverKind,
   type ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { SecretReference } from "@exodus/contracts/access";
 import * as Cause from "effect/Cause";
@@ -10,6 +11,7 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -57,6 +59,9 @@ export class ProviderRegistry extends Context.Service<
   ProviderRegistry,
   {
     readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
+    readonly getProvidersAfterFirstCheck: (
+      instanceId: ProviderInstanceId,
+    ) => Effect.Effect<ReadonlyArray<ServerProvider>>;
 
     readonly refresh: (
       provider?: ProviderDriverKind,
@@ -408,6 +413,62 @@ const makeRefreshOperations = Effect.fn("ProviderRegistry.makeRefreshOps")(funct
   return { probedManifestUpdatedAt, refreshAll, refreshInstance, refresh };
 });
 
+// Admission may await the selected live probe, but never trigger an additional probe.
+// Keep request cancellation responsive; a failed or slow check leaves the existing verdict in force.
+const FIRST_PROVIDER_CHECK_WAIT = Duration.seconds(10);
+
+const getProvidersAfterFirstCheck = (ctx: {
+  readonly instanceRegistry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"];
+  readonly providersRef: Ref.Ref<ReadonlyArray<ServerProvider>>;
+  readonly manifestService: ModelManifest.ModelManifest["Service"];
+}) =>
+  Effect.fn("ProviderRegistry.getProvidersAfterFirstCheck")(function* (id: ProviderInstanceId) {
+    const instance = yield* ctx.instanceRegistry.getInstance(id);
+    const probe = instance?.snapshot;
+    if (
+      instance?.enabled !== true ||
+      instance.driverKind !== PI_DRIVER_KIND ||
+      probe?.awaitFirstCheck === undefined
+    ) {
+      const providers = yield* Ref.get(ctx.providersRef);
+      return instance?.enabled === false || instance === undefined
+        ? providers.filter((provider) => provider.instanceId !== id)
+        : providers;
+    }
+
+    const settled = yield* probe.awaitFirstCheck.pipe(
+      Effect.timeoutOption(FIRST_PROVIDER_CHECK_WAIT),
+    );
+    const stillAwaiting = yield* probe.isAwaitingFirstCheck ?? Effect.succeed(false);
+    const withoutSelected = (providers: ReadonlyArray<ServerProvider>) =>
+      providers.filter((provider) => provider.instanceId !== id);
+    const providers = yield* Ref.get(ctx.providersRef);
+    if ((yield* ctx.instanceRegistry.getInstance(id)) !== instance) {
+      // A replacement may have different credentials/models even with the same ID.
+      return withoutSelected(yield* Ref.get(ctx.providersRef));
+    }
+    if (Option.isNone(settled) || stillAwaiting) return yield* Ref.get(ctx.providersRef);
+
+    // Observe the same source as the stream; never publish from a command waiter.
+    const source = buildSnapshotSource(instance);
+    const snapshot = yield* source.getSnapshot.pipe(
+      Effect.flatMap((provider) => correlateSnapshotWithSource(source, provider)),
+    );
+    const manifest = yield* ctx.manifestService.current;
+    const currentInstance = yield* ctx.instanceRegistry.getInstance(id);
+    const latest = yield* Ref.get(ctx.providersRef);
+    if (currentInstance !== instance) return withoutSelected(latest);
+    // A stream publication during the direct read owns the current registry view.
+    const previous = providers.find((provider) => provider.instanceId === id);
+    const published = latest.find((provider) => provider.instanceId === id);
+    if (!Equal.equals(published, previous)) return latest;
+
+    // Even without a concurrent publication, keep the normal retained-catalog and
+    // compatibility semantics if the source has advanced ahead of the publisher.
+    const resolved = classifyCompatibility(mergeProviderSnapshot(published, snapshot), manifest);
+    return orderProviderSnapshots([...withoutSelected(latest), resolved]);
+  });
+
 const buildProviderRegistryApi = <E>(ctx: {
   readonly instanceRegistry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"];
   readonly instanceRegistryMutator: ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator["Service"];
@@ -447,6 +508,7 @@ const buildProviderRegistryApi = <E>(ctx: {
   });
   return {
     getProviders: Ref.get(providersRef),
+    getProvidersAfterFirstCheck: getProvidersAfterFirstCheck(ctx),
     refresh: (p) => refresh(p).pipe(Effect.catchCause(recoverRefreshFailure)),
     refreshInstance: (id) => refreshInstance(id).pipe(Effect.catchCause(recoverRefreshFailure)),
     reloadSecretsAndRefresh: (id) =>

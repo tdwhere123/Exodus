@@ -153,6 +153,7 @@ const makeTestLayer = (initialProviders: ReadonlyArray<ServerProvider> = [makePi
       const providersRef = yield* Ref.make(initialProviders);
       const registryLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
         getProviders: Ref.get(providersRef),
+        getProvidersAfterFirstCheck: () => Ref.get(providersRef),
         refresh: () => Ref.get(providersRef),
         refreshInstance: () => Ref.get(providersRef),
         reloadSecretsAndRefresh: () => Ref.get(providersRef),

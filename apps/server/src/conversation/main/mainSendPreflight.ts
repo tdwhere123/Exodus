@@ -20,6 +20,7 @@ import type { BotModelReadiness } from "@exodus/contracts/bot";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { MainSendCommand, MainSendPayload } from "@exodus/contracts/conversation";
+import { isPiDefaultModel } from "@exodus/shared/exodusModelReadiness";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -535,7 +536,16 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
       preRead.targetGeneration !== questionBinding.generation)
   )
     return yield* mainError("binding_invalidated", { _tag: "target_invalidated" });
-  const providers: ReadonlyArray<ServerProvider> = yield* providerRegistry.getProviders;
+  const initialProviders = yield* providerRegistry.getProviders;
+  const selected = preRead.bot.defaultModel;
+  const providers: ReadonlyArray<ServerProvider> =
+    preRead.existingBinding === undefined &&
+    payload.steerTargetRunId === undefined &&
+    selected !== null &&
+    !isPiDefaultModel(selected.model) &&
+    evaluateBotModelReadiness(preRead.bot, initialProviders, null).status !== "ready"
+      ? yield* providerRegistry.getProvidersAfterFirstCheck(selected.instanceId)
+      : initialProviders;
   const { existingThread, steeredTargetSnapshot, modelSelection } =
     yield* resolveSteerAndModelSelection({
       services,
