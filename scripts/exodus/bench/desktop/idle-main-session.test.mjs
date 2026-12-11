@@ -2,6 +2,10 @@ import { it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { test } from "vite-plus/test";
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
@@ -11,11 +15,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
+import { exercise } from "./bench-idle-memory.mjs";
 import {
   committedBarrier,
   checkedOrigin,
   committedSnapshot,
   checkShippedPi,
+  waitForConfiguredModel,
   withMainHistories,
 } from "./idle-main-session.mjs";
 import { seedFour } from "./idle-workload.mjs";
@@ -224,3 +230,133 @@ it.effect("Main seed reports only the typed model-unavailable admission rejectio
     }
   }),
 );
+
+it.effect("readiness waits for the configured Pi model on the existing read-only stream", () =>
+  Effect.gen(function* () {
+    const repo =
+      process.env.EXODUS_BENCH_ROOT ??
+      NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
+    const { evaluateBotModelReadiness } = yield* Effect.promise(
+      () =>
+        import(
+          NodeURL.pathToFileURL(
+            NodePath.join(repo, "packages/shared/src/exodus/botModelReadiness.ts"),
+          ).href
+        ),
+    );
+    const selection = { instanceId: "fixture", model: "local/exact", effort: "off" };
+    const provider = {
+      instanceId: selection.instanceId,
+      driver: "pi",
+      enabled: true,
+      installed: true,
+      availability: "available",
+      status: "ready",
+      auth: { status: "authenticated" },
+      models: [{ slug: selection.model, name: "Fixture exact" }],
+    };
+    const snapshot = (providers) => ({ version: 1, type: "snapshot", config: { providers } });
+    const statuses = (providers) => ({
+      version: 1,
+      type: "providerStatuses",
+      payload: { providers },
+    });
+    let subscriptions = 0;
+    const wait = (source, timeout) =>
+      waitForConfiguredModel(
+        {
+          Effect,
+          Stream,
+          Option,
+          client: {
+            subscribeServerConfig: (input) => {
+              NodeAssert.deepEqual(input, {});
+              subscriptions++;
+              return source;
+            },
+          },
+        },
+        evaluateBotModelReadiness,
+        selection,
+        timeout,
+      );
+    const ignored = [
+      snapshot([
+        { ...provider, instanceId: "other" },
+        { ...provider, models: [] },
+      ]),
+      statuses([{ ...provider, models: [{ slug: "local/other", name: "Other" }] }]),
+      statuses([{ ...provider, enabled: false }]),
+      { ...statuses([provider]), version: 2 },
+      { version: 1, type: "other", config: { providers: [provider] } },
+    ];
+    for (const frame of ignored) {
+      const ignoredExit = yield* Effect.exit(wait(Stream.make(frame)));
+      NodeAssert.ok(
+        Exit.isFailure(ignoredExit),
+        "unrelated configurations must not unlock admission",
+      );
+    }
+    yield* wait(Stream.make(snapshot([provider])));
+    yield* wait(Stream.make(...ignored, statuses([provider])));
+    const pending = yield* Effect.exit(wait(Stream.never, "5 millis")).pipe(Effect.forkChild);
+    yield* TestClock.adjust("5 millis");
+    const timed = yield* Fiber.join(pending);
+    if (!Exit.isFailure(timed)) NodeAssert.fail("catalog wait must time out");
+    NodeAssert.match(String(Cause.squash(timed.cause)), /Timeout/);
+    NodeAssert.equal(subscriptions, ignored.length + 3);
+  }),
+);
+
+test("terminal journey diagnoses native UI/identity failures without emitting their raw details", async () => {
+  const conversations = [1, 2, 3, 4].map((id) => ({
+    open: "chat-" + id,
+    markerText: "reply-" + id,
+  }));
+  const spec = {
+    conversations,
+    terminals: ["first", "second"].map((id) => ({
+      open: id,
+      focus: id,
+      closeView: "close-" + id,
+    })),
+    idleReady: "idle",
+  };
+  let metadataReads = 0;
+  const native = {
+    histories: conversations.map((c, i) => ({
+      answer: c.markerText,
+      botId: "b" + i,
+      conversationId: "c" + i,
+      threadId: "t" + i,
+      messageId: "m" + i,
+      committedSequence: 1,
+      snapshotSequence: 1,
+    })),
+    client: { subscribeTerminalMetadata: () => metadataReads++ },
+  };
+  const rawFailure = Error("private simulated locator diagnostic");
+  for (const [n, expected] of [
+    [0, "b8-terminal-visible-histories"],
+    [1, "b8-terminal-open"],
+    [2, "b8-terminal-identity"],
+  ]) {
+    const locator = {
+      getByText: () => locator,
+      locator: () => locator,
+      waitFor: async () => {
+        if (n === 0) throw rawFailure;
+      },
+      getAttribute: async () => {
+        if (n === 1) throw rawFailure;
+        return "same-short-id";
+      },
+      click: async () => {},
+    };
+    await NodeAssert.rejects(exercise({ locator: () => locator }, spec, native), {
+      message: "Benchmark not verified",
+      stage: expected,
+    });
+  }
+  NodeAssert.equal(metadataReads, 0);
+});

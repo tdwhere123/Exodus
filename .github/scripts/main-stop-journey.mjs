@@ -64,6 +64,47 @@ async function waitForSnapshot(readState, ready, timeLimit) {
   throw new Error("Expected durable Main run state was not reached");
 }
 
+function readSecondTurnFailure(readState, nextPrompt, userProjectionSeen) {
+  try {
+    const state = readState();
+    if (state) {
+      const status = state.runs[1]?.status;
+      const knownStatuses = [
+        "preparing",
+        "queued",
+        "starting",
+        "running",
+        "waiting",
+        "completed",
+        "interrupted",
+        "failed",
+        "cancelled",
+        "rolled_back",
+      ];
+      const pause =
+        state.pause === null
+          ? "missing"
+          : state.pause.hold === null
+            ? "cleared"
+            : state.pause.hold?.reason === "user_stop"
+              ? "user_stop"
+              : "other";
+      return {
+        userProjectionSeen,
+        durableUserSeen: state.messages.some(
+          ({ role, text }) => role === "user" && text === nextPrompt,
+        ),
+        pause,
+        secondStatus:
+          status === undefined ? "absent" : knownStatuses.includes(status) ? status : "other",
+      };
+    }
+  } catch {
+    // An unavailable read must not replace the original journey failure.
+  }
+  return { userProjectionSeen, snapshot: "unavailable" };
+}
+
 export function assertSyntheticModelRequest(request, model, prompt) {
   NodeAssert.equal(request.method, "POST");
   NodeAssert.equal(request.url, "/v1/chat/completions");
@@ -156,28 +197,41 @@ export async function exerciseMainStop({
   NodeAssert.equal(endpoint.requestCount, 1);
   NodeAssert.deepEqual(readState(), stopped);
   NodeAssert.equal(await row(nextPrompt).count(), 0);
-  await resumeAndSend().click();
-
-  markStage("main-stop-second-turn-settlement");
-  await exactlyOne(row(nextPrompt));
-  await exactlyOne(row(reply));
-  await paused().waitFor({ state: "hidden" });
-  NodeAssert.equal(endpoint.requestCount, 2);
-  assertSyntheticModelRequest(endpoint.requests[1], model, nextPrompt);
-  NodeAssert.equal(
-    await withTimeout(endpoint.requests[1].disconnected, "Second Pi request did not close"),
-    false,
-  );
-  const completed = await waitForSnapshot(
-    readState,
-    ({ runs, messages }) =>
-      runs[1]?.status === "completed" &&
-      messages.some(
-        (message) =>
-          message.text === reply && message.role === "assistant" && message.streaming === 0,
-      ),
-    timeLimit,
-  );
+  let userProjectionSeen = false;
+  let completed;
+  try {
+    markStage("main-stop-resume-confirm-click");
+    await resumeAndSend().click();
+    markStage("main-stop-second-user-projection");
+    await exactlyOne(row(nextPrompt));
+    userProjectionSeen = true;
+    markStage("main-stop-second-assistant-projection");
+    await exactlyOne(row(reply));
+    markStage("main-stop-second-turn-settlement");
+    await paused().waitFor({ state: "hidden" });
+    NodeAssert.equal(endpoint.requestCount, 2);
+    assertSyntheticModelRequest(endpoint.requests[1], model, nextPrompt);
+    NodeAssert.equal(
+      await withTimeout(endpoint.requests[1].disconnected, "Second Pi request did not close"),
+      false,
+    );
+    completed = await waitForSnapshot(
+      readState,
+      ({ runs, messages }) =>
+        runs[1]?.status === "completed" &&
+        messages.some(
+          (message) =>
+            message.text === reply && message.role === "assistant" && message.streaming === 0,
+        ),
+      timeLimit,
+    );
+  } catch (error) {
+    console.error(
+      "Main Stop second-turn evidence:",
+      JSON.stringify(readSecondTurnFailure(readState, nextPrompt, userProjectionSeen)),
+    );
+    throw error;
+  }
   NodeAssert.equal(completed.id, stopped.id);
   NodeAssert.equal(completed.thread, stopped.thread);
   NodeAssert.deepEqual(completed.pause, { version: stopped.pause.version + 1, hold: null });

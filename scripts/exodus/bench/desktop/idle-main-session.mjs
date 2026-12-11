@@ -87,6 +87,42 @@ export function committedBarrier({ Effect: E, Stream, Option, client }, threadId
   );
 }
 
+// This catalog is the same read-only local provider projection the installed UI consumes.
+export function waitForConfiguredModel(
+  { Effect: E, Stream, Option, client },
+  evaluateReadiness,
+  selection,
+  timeout = "15 seconds",
+) {
+  return client.subscribeServerConfig({}).pipe(
+    Stream.filter((frame) => {
+      if (frame.version !== 1) return false;
+      const providers =
+        frame.type === "snapshot"
+          ? frame.config.providers
+          : frame.type === "providerStatuses"
+            ? frame.payload.providers
+            : null;
+      if (providers === null) return false;
+      const { status, model } = evaluateReadiness(
+        { botId: "ephemeral-idle-preflight", defaultModel: selection },
+        providers,
+        { cwd: null },
+      );
+      return (
+        status === "ready" &&
+        model?.instanceId === selection.instanceId &&
+        model.model === selection.model &&
+        model.effort === selection.effort
+      );
+    }),
+    Stream.runHead,
+    E.map(Option.getOrThrow),
+    E.asVoid,
+    E.timeout(timeout),
+  );
+}
+
 async function libraries(repo) {
   const req = NodeModule.createRequire(NodePath.join(repo, "apps/server/package.json"));
   const src = (path) => NodeURL.pathToFileURL(NodePath.join(repo, path)).href;
@@ -107,6 +143,7 @@ async function libraries(repo) {
       "packages/contracts/src/protocol/rpc/index.ts",
       "packages/contracts/src/host/index.ts",
       "apps/server/test/testkit/model/localModelEndpoint.ts",
+      "packages/shared/src/exodus/botModelReadiness.ts",
     ].map((path) => import(src(path))),
   );
   return [...deps, ...extras];
@@ -198,7 +235,8 @@ export async function withMainHistories(context, use) {
     const { ticket } = await res.json();
     if (typeof ticket !== "string" || !ticket.length) throw Error("Empty ticket");
     stage = "b8-rpc-dependencies";
-    const [E, L, R, Serializer, S, WS, Stream, Option, G, H, Endpoint] = await libraries(repo);
+    const [E, L, R, Serializer, S, WS, Stream, Option, G, H, Endpoint, Readiness] =
+      await libraries(repo);
     const url = new URL("/ws", origin);
     url.protocol = "ws:";
     url.searchParams.set("orchestrationProtocol", H.ORCHESTRATION_PROTOCOL_VERSION);
@@ -267,6 +305,13 @@ export async function withMainHistories(context, use) {
               },
             });
             const api = { Effect: E, Stream, Option, client };
+            stage = "b8-provider-readiness";
+            yield* E.promise(check);
+            yield* waitForConfiguredModel(
+              api,
+              Readiness.evaluateBotModelReadiness,
+              modelDescriptor,
+            );
             const checkedClient = {
               "exodus.command.dispatch": (payload) =>
                 E.promise(check).pipe(E.andThen(() => client["exodus.command.dispatch"](payload))),

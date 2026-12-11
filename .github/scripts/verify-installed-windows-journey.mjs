@@ -42,15 +42,30 @@ const systemTool = (relative, args) =>
   }).trim();
 
 function attestUser() {
+  stage = "standard-user-token-expected-sid";
   NodeAssert.match(sid, /^S-1-5-21-(?:\d+-){3}\d+$/);
+  stage = "standard-user-token-whoami-user";
   const identity = systemTool("System32/whoami.exe", ["/user", "/fo", "csv", "/nh"]);
-  const groups = systemTool("System32/whoami.exe", ["/groups", "/fo", "csv", "/nh"]);
+  stage = "standard-user-token-actual-sid";
   NodeAssert.ok(identity.includes(`"${sid}"`));
-  // Require built-in Users, an interactive logon, and mandatory medium integrity; reject even a deny-only Administrator SID.
-  for (const group of ["S-1-5-32-545", "S-1-5-4", "S-1-16-8192"]) {
-    NodeAssert.ok(groups.includes(`"${group}"`));
-  }
-  NodeAssert.doesNotMatch(groups, /"S-1-5-32-544"|"S-1-16-(12288|16384|20480)"/);
+  stage = "standard-user-token-whoami-groups";
+  const groups = systemTool("System32/whoami.exe", ["/groups", "/fo", "csv", "/nh"]);
+
+  const users = groups.includes('"S-1-5-32-545"');
+  const interactive = groups.includes('"S-1-5-4"');
+  const medium = groups.includes('"S-1-16-8192"');
+  const forbidden = /"S-1-5-32-544"|"S-1-16-(12288|16384|20480)"/.test(groups);
+  console.error(
+    `WINDOWS_WITNESS_TOKEN_SHAPE users=${users} interactive=${interactive} medium=${medium} forbidden=${forbidden}`,
+  );
+  stage = "standard-user-token-users-group";
+  NodeAssert.ok(users);
+  stage = "standard-user-token-interactive-group";
+  NodeAssert.ok(interactive);
+  stage = "standard-user-token-medium-integrity";
+  NodeAssert.ok(medium);
+  stage = "standard-user-token-forbidden-group";
+  NodeAssert.ok(!forbidden);
 }
 
 function processIdentity(pid, inspectOwner = true) {
@@ -187,21 +202,30 @@ function historyEvidence(database) {
 }
 
 try {
+  stage = "standard-user-token-platform";
   // oxlint-disable-next-line exodus/no-global-process-runtime -- This runner-only probe must attest the physical platform.
   NodeAssert.equal(NodeOS.platform(), "win32");
+  stage = "standard-user-token-platform-arch";
   // oxlint-disable-next-line exodus/no-global-process-runtime -- Protected native Pi is restricted to Windows x64.
   NodeAssert.equal(NodeOS.arch(), "x64");
+  stage = "standard-user-token-system-root";
   NodeAssert.match(systemRoot, /^[a-z]:\\Windows$/i);
+  stage = "standard-user-token-work-path";
   NodeAssert.match(work, /^[a-z]:\\exo-[a-f\d]{12}\\work$/i);
+  stage = "standard-user-token-work-realpath";
   NodeAssert.ok(samePath(NodeFS.realpathSync(work), work));
+  stage = "standard-user-token-product-pin";
   NodeAssert.match(
     expectedCommit,
     /^(55cd7c2338dc5c1262577af35d12abca95f93ed5|a034dddff800631f2bafcc3e531072a380d8ebd4)$/,
   );
   attestUser();
-  stage = "windows-interactive-session";
+  stage = "windows-interactive-session-query";
   const own = processIdentity(process.pid);
-  NodeAssert.ok(own?.sid === sid && own.session > 0);
+  stage = "windows-interactive-session-owner";
+  NodeAssert.equal(own?.sid, sid);
+  stage = "windows-interactive-session-nonzero";
+  NodeAssert.ok(own.session > 0);
 
   const profile = NodePath.join(work, "profile");
   const path = (name) => NodePath.join(profile, name);

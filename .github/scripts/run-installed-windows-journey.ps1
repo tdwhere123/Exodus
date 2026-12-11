@@ -204,17 +204,27 @@ require("./scripts/node_modules/esbuild").buildSync({
     $ok = 'PASS: Standard-user NSIS install, OS-sandboxed Windows renderer, restricted Pi first send, native Host quit and persisted reopen.'
     $pass = @(Get-Content -LiteralPath $out | Where-Object { $_ -ceq $ok })
     $allowedStages = @(
-        'standard-user-token', 'windows-production-renderer', 'windows-renderer-os-sandbox',
-        'windows-interactive-session', 'windows-nsis-per-user-install', 'windows-synthetic-fixture',
+        'standard-user-token', 'standard-user-token-platform', 'standard-user-token-platform-arch',
+        'standard-user-token-system-root', 'standard-user-token-work-path', 'standard-user-token-work-realpath',
+        'standard-user-token-product-pin', 'standard-user-token-expected-sid', 'standard-user-token-whoami-user',
+        'standard-user-token-actual-sid', 'standard-user-token-whoami-groups', 'standard-user-token-users-group',
+        'standard-user-token-interactive-group', 'standard-user-token-medium-integrity', 'standard-user-token-forbidden-group',
+        'windows-interactive-session-query', 'windows-interactive-session-owner', 'windows-interactive-session-nonzero',
+        'windows-production-renderer', 'windows-renderer-os-sandbox', 'windows-nsis-per-user-install', 'windows-synthetic-fixture',
         'windows-installed-launch', 'windows-packaged-identity', 'windows-native-owned-host',
         'windows-installed-window', 'windows-normal-quit', 'windows-owned-host-exit',
         'windows-seed-unbound-main', 'windows-open-first-bot', 'windows-first-send-fill',
         'windows-first-send-click', 'windows-first-user-projection', 'windows-first-reply',
         'windows-reopen-bot', 'windows-persisted-reopen'
     )
-    $failure = @(Get-Content -LiteralPath $err | Where-Object {
+    $stderrLines = @(Get-Content -LiteralPath $err)
+    $failure = @($stderrLines | Where-Object {
         $_ -cmatch '^NOT_VERIFIED stage=([a-z-]+) fixtureRequests=[0-9]{1,2}$' -and $allowedStages -ccontains $Matches[1]
     })
+    $tokenShape = @($stderrLines | Where-Object {
+        $_ -cmatch '^WINDOWS_WITNESS_TOKEN_SHAPE users=(true|false) interactive=(true|false) medium=(true|false) forbidden=(true|false)$'
+    })
+    if ($tokenShape.Count -eq 1) { $tokenShape[0] | Write-Output }
     if ($child.ExitCode -ne 0 -or $pass.Count -ne 1 -or $failure.Count -ne 0) {
         if ($failure.Count -gt 0) {
             $failure[0] | Write-Output

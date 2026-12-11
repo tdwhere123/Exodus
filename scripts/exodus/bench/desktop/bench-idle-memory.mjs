@@ -151,9 +151,13 @@ export function validateJourney(spec) {
   )
     throw Error("Two real terminals (open, focus and closeView) and idleReady required");
 }
-async function exercise(page, spec, native) {
+export async function exercise(page, spec, native) {
   validateJourney(spec);
-  if (native) requireMainReceipts(spec, native.histories);
+  const witnessStep = (stage, operation) => (native ? atStage(stage, operation) : operation());
+  if (native)
+    await witnessStep("b8-terminal-history-receipts", () =>
+      requireMainReceipts(spec, native.histories),
+    );
   const timeout = 8000;
   const click = (sel) =>
     sel === "key:Control+j"
@@ -167,81 +171,98 @@ async function exercise(page, spec, native) {
     else throw Error("Invalid local fixture setup step");
   }
   const timeline = page.locator('[data-slot="conversation-timeline"]:visible');
-  for (const c of spec.conversations) {
-    await click(c.open);
-    await timeline.getByText(c.markerText, { exact: true }).waitFor({ state: "visible", timeout });
-  }
+  await witnessStep("b8-terminal-visible-histories", async () => {
+    for (const c of spec.conversations) {
+      await click(c.open);
+      await timeline
+        .getByText(c.markerText, { exact: true })
+        .waitFor({ state: "visible", timeout });
+    }
+  });
   const terminal = page.locator(
     '[data-slot="terminal-resource-view"][data-visible="true"]:visible',
   );
   const opened = [];
   for (const [i, t] of spec.terminals.entries()) {
-    if (native) {
-      await click(spec.conversations[i].open);
-      await timeline
-        .getByText(spec.conversations[i].markerText, { exact: true })
+    const id = await witnessStep("b8-terminal-open", async () => {
+      if (native) {
+        await click(spec.conversations[i].open);
+        await timeline
+          .getByText(spec.conversations[i].markerText, { exact: true })
+          .waitFor({ state: "visible", timeout });
+      }
+      if (t.openMenu) await click(t.openMenu);
+      await click(t.open);
+      const surface = terminal.locator("[data-terminal-surface]");
+      await surface.waitFor({ state: "visible", timeout });
+      await terminal
+        .locator('[data-slot="terminal-status-dot"][data-status="live"]')
         .waitFor({ state: "visible", timeout });
-    }
-    if (t.openMenu) await click(t.openMenu);
-    await click(t.open);
-    const surface = terminal.locator("[data-terminal-surface]");
-    await surface.waitFor({ state: "visible", timeout });
-    await terminal
-      .locator('[data-slot="terminal-status-dot"][data-status="live"]')
-      .waitFor({ state: "visible", timeout });
-    const id = await surface.getAttribute("data-terminal-surface");
-    if (!id || opened.includes(id))
-      throw Error("Expected a new live terminal identity, not a tab switch");
+      return surface.getAttribute("data-terminal-surface");
+    });
+    await witnessStep("b8-terminal-identity", () => {
+      if (!id || opened.includes(id))
+        throw Error("Expected a new live terminal identity, not a tab switch");
+    });
     opened.push(id);
     if (native && t.detach) {
       // Close presentation only. No other active Main should inherit this open view.
-      await click(t.closeView);
-      await surface.waitFor({ state: "hidden", timeout });
+      await witnessStep("b8-terminal-detach", async () => {
+        await click(t.closeView);
+        await terminal.locator("[data-terminal-surface]").waitFor({ state: "hidden", timeout });
+      });
     }
   }
   const feed = native ? terminalFeed(native) : null;
-  const frame = feed ? await feed.snapshot() : null;
+  const frame = feed ? await witnessStep("b8-terminal-metadata", () => feed.snapshot()) : null;
   const pair = native
-    ? await capturePair(
-        native.host,
-        opened.map((terminalId, i) => ({ terminalId, threadId: native.histories[i].threadId })),
-        frame,
+    ? await witnessStep("b8-terminal-ownership", () =>
+        capturePair(
+          native.host,
+          opened.map((terminalId, i) => ({ terminalId, threadId: native.histories[i].threadId })),
+          frame,
+        ),
       )
     : null;
   for (let i = 1; i >= 0; i--) {
     const t = spec.terminals[i];
-    if (native) {
-      await click(spec.conversations[i].open);
-      await timeline
-        .getByText(spec.conversations[i].markerText, { exact: true })
+    await witnessStep("b8-terminal-refocus", async () => {
+      if (native) {
+        await click(spec.conversations[i].open);
+        await timeline
+          .getByText(spec.conversations[i].markerText, { exact: true })
+          .waitFor({ state: "visible", timeout });
+      }
+      await click(t.focus);
+      await terminal
+        .locator('[data-slot="terminal-status-dot"][data-status="live"]')
         .waitFor({ state: "visible", timeout });
-    }
-    await click(t.focus);
-    await terminal
-      .locator('[data-slot="terminal-status-dot"][data-status="live"]')
-      .waitFor({ state: "visible", timeout });
-    if (
-      (await terminal.locator("[data-terminal-surface]").getAttribute("data-terminal-surface")) !==
-      opened[i]
-    )
-      throw Error("Wrong terminal selected for shutdown");
-    const terminate = () =>
-      terminal.getByRole("button", { name: "Terminate session", exact: true }).click({ timeout });
-    if (native) {
-      const event = await feed.waitForExit(frame.managerId, pair[i], terminate);
-      await waitForOriginalExit(pair[i].pid, pair[i].start);
-      await confirmExit(native.host, pair[i], event, i === 1 ? pair[0] : null);
-      // The verified close may have already unmounted the resource; never close its replacement.
       if (
         (await terminal
           .locator("[data-terminal-surface]")
-          .getAttribute("data-terminal-surface", { timeout: 250 })
-          .catch((e) => {
-            if (e.name !== "TimeoutError") throw e;
-            return null;
-          })) === opened[i]
+          .getAttribute("data-terminal-surface")) !== opened[i]
       )
-        await click(t.closeView);
+        throw Error("Wrong terminal selected for shutdown");
+    });
+    const terminate = () =>
+      terminal.getByRole("button", { name: "Terminate session", exact: true }).click({ timeout });
+    if (native) {
+      await witnessStep(i === 1 ? "b8-terminal-exit-b" : "b8-terminal-exit-a", async () => {
+        const event = await feed.waitForExit(frame.managerId, pair[i], terminate);
+        await waitForOriginalExit(pair[i].pid, pair[i].start);
+        await confirmExit(native.host, pair[i], event, i === 1 ? pair[0] : null);
+        // The verified close may have already unmounted the resource; never close its replacement.
+        if (
+          (await terminal
+            .locator("[data-terminal-surface]")
+            .getAttribute("data-terminal-surface", { timeout: 250 })
+            .catch((e) => {
+              if (e.name !== "TimeoutError") throw e;
+              return null;
+            })) === opened[i]
+        )
+          await click(t.closeView);
+      });
     } else {
       await terminate();
       await terminal
@@ -250,34 +271,36 @@ async function exercise(page, spec, native) {
       await click(t.closeView);
     }
   }
-  for (const c of [...spec.conversations].reverse()) if (c.close) await click(c.close);
-  if (spec.returnIdle === "activity:empty-attention") {
-    // Settings is only an overlay. Replace the active conversation via an actual dock action.
-    const workbench = page.getByRole("button", { name: "Workbench", exact: true });
-    if ((await workbench.getAttribute("aria-pressed")) === "false")
-      await workbench.click({ timeout });
-    const resourceTabs = page.getByRole("tablist", { name: "Resources", exact: true });
-    await resourceTabs
-      .locator('xpath=ancestor::*[@data-connected="tabbar-shell"][1]')
-      .getByRole("button", { name: "Add view", exact: true })
-      .click({ timeout });
-    await page.getByRole("menuitem", { name: "Pending", exact: true }).click({ timeout });
-    await resourceTabs
-      .getByRole("tab", { name: "Attention", exact: true })
-      .click({ button: "right", timeout });
-    await page
-      .getByRole("menu", { name: "Tab layout actions", exact: true })
-      .getByRole("menuitem", { name: "Move to activity", exact: true })
-      .click({ timeout });
-  } else if (spec.returnIdle) await click(spec.returnIdle);
-  await page.locator(spec.idleReady).waitFor({ state: "visible", timeout });
-  if (native) {
-    if ((await terminal.count()) !== 0)
-      throw Error("Terminal still visible after returning to idle");
-    for (const c of spec.conversations)
-      if (await timeline.getByText(c.markerText, { exact: true }).isVisible())
-        throw Error("Main history still visible after returning idle");
-  }
+  await witnessStep("b8-terminal-return-idle", async () => {
+    for (const c of [...spec.conversations].reverse()) if (c.close) await click(c.close);
+    if (spec.returnIdle === "activity:empty-attention") {
+      // Settings is only an overlay. Replace the active conversation via an actual dock action.
+      const workbench = page.getByRole("button", { name: "Workbench", exact: true });
+      if ((await workbench.getAttribute("aria-pressed")) === "false")
+        await workbench.click({ timeout });
+      const resourceTabs = page.getByRole("tablist", { name: "Resources", exact: true });
+      await resourceTabs
+        .locator('xpath=ancestor::*[@data-connected="tabbar-shell"][1]')
+        .getByRole("button", { name: "Add view", exact: true })
+        .click({ timeout });
+      await page.getByRole("menuitem", { name: "Pending", exact: true }).click({ timeout });
+      await resourceTabs
+        .getByRole("tab", { name: "Attention", exact: true })
+        .click({ button: "right", timeout });
+      await page
+        .getByRole("menu", { name: "Tab layout actions", exact: true })
+        .getByRole("menuitem", { name: "Move to activity", exact: true })
+        .click({ timeout });
+    } else if (spec.returnIdle) await click(spec.returnIdle);
+    await page.locator(spec.idleReady).waitFor({ state: "visible", timeout });
+    if (native) {
+      if ((await terminal.count()) !== 0)
+        throw Error("Terminal still visible after returning to idle");
+      for (const c of spec.conversations)
+        if (await timeline.getByText(c.markerText, { exact: true }).isVisible())
+          throw Error("Main history still visible after returning idle");
+    }
+  });
   return {
     distinctRenderedConversations: 4,
     distinctLiveTerminals: 2,
