@@ -105,7 +105,7 @@ function StreamingConversation({
       measureFold();
       if (!following.current) return;
       if (policy === "glide" && !reducedMotion) {
-        glideFrame ??= requestAnimationFrame(glide);
+        if (glideFrame === null) glideFrame = requestAnimationFrame(glide);
       } else {
         viewport.scrollTop = viewport.scrollHeight;
       }
