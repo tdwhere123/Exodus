@@ -522,10 +522,20 @@ describe("workspace file observation", { concurrent: false }, () => {
       );
       const mount = mounts.mock.results[mounts.mock.calls.findIndex(([dir]) => dir === root)];
       if (mount?.type !== "return") throw new Error("Node watcher did not mount");
+      const policyObserved = yield* Deferred.make<void>();
+      mount.value.on("change", (_event, filename) => {
+        // fs.watch installed the production listener first. This listener runs after it
+        // has advanced the rule generation for this exact policy file.
+        if (filename?.toString() === ".gitignore") {
+          Effect.runSync(Deferred.succeed(policyObserved, undefined));
+        }
+      });
       const write = (n: string, v: string) => fs.writeFileString(path.join(root, n), v);
       yield* write("later.ignored", "synthetic");
       yield* Deferred.await(entered);
       yield* write(".gitignore", "*.ignored");
+      // Write completion does not imply the watcher has received its invalidation.
+      yield* Deferred.await(policyObserved);
       yield* Deferred.succeed(release, undefined);
       yield* write("barrier.txt", "open");
       yield* waitFor(readFacts(sub.subscriptionId), (rs) =>
