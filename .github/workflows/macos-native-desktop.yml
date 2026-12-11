@@ -10,8 +10,10 @@ on:
       - "apps/server/test/testkit/pi/**"
       - "packages/providers/pi/**"
       - "scripts/distribution/build-desktop-artifact.ts"
-      - "scripts/distribution/check-macos-bundled-persona.mjs"
+      - "scripts/distribution/macos-runtime/check-macos-bundled-persona.mjs"
       - "scripts/distribution/smoke-desktop-app.ts"
+      - "scripts/distribution/desktop-smoke/**"
+      - "scripts/fixtures/desktop-launch/statev2.sqlite"
       - "pins.json"
       - "pnpm-lock.yaml"
   workflow_dispatch:
@@ -80,7 +82,7 @@ jobs:
           [[ ${#apps[@]} -eq 1 && -d "${apps[0]}" ]]
           app="${apps[0]}"
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
-          node scripts/distribution/check-macos-bundled-persona.mjs "$app" "$EXPECTED_ARCH"
+          node scripts/distribution/macos-runtime/check-macos-bundled-persona.mjs "$app" "$EXPECTED_ARCH"
           node scripts/distribution/smoke-desktop-app.ts \
             --executable "$app/Contents/MacOS/$executable" \
             --macos-bundled-conversation \

@@ -6,17 +6,13 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 import { _electron, type ElectronApplication } from "playwright-core";
 import type { startLocalModelEndpoint } from "../../apps/server/test/testkit/model/localModelEndpoint.ts";
 
-// A synthetic release-format database with one project and two independent native thread histories.
-// Preview-profile rejection is tested separately; this smoke exercises packaged launch/navigation.
-const FIXTURE_DB = NodePath.join(import.meta.dirname, "../fixtures/desktop-launch/statev2.sqlite");
-const HOME_BOT_NAME = "Release home";
-const BOT_NAME = "Release launch check";
+import { BOT_NAME, HOME_BOT_NAME, seedBotHistory } from "./desktop-smoke/seedBotHistory.ts";
+
 const THREAD_MESSAGE = "The release opens and shows this thread.";
 const STEP_TIMEOUT_MS = 60_000;
 const SMOKE_MODEL = "exodus-smoke/desktop";
@@ -54,61 +50,15 @@ const interruptedPersona = NodePath.join(
   ".persona-tmp-native-smoke",
 );
 
-// Only the temporary copy receives contacts/bindings. The fixture already has the two distinct
-// native thread histories; leave them untouched so navigation is tested against persisted data.
-function seedBotHistory() {
-  NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true });
-  NodeFS.copyFileSync(FIXTURE_DB, databasePath);
-  const db = new NodeSqlite.DatabaseSync(databasePath);
-  try {
-    db.exec("PRAGMA foreign_keys = ON; BEGIN");
-    const bot = db.prepare(`
-      INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, is_main, version, created_at, updated_at)
-      VALUES (?, ?, '#73786a', 'active', ?, 1, ?, ?)`);
-    const main = db.prepare(`
-      INSERT INTO exodus_conversations (conversation_id, kind, bot_id, version, created_at, updated_at)
-      VALUES (?, 'main', ?, 1, ?, ?)`);
-    const binding = db.prepare(`
-      INSERT INTO exodus_execution_bindings
-        (binding_id, conversation_id, bot_id, kind, generation, cwd, thread_id, status, version, created_at, updated_at)
-      VALUES (?, ?, ?, 'bot_main', 1, ?, ?, 'valid', 1, ?, ?)`);
-    const current = db.prepare(`
-      INSERT INTO exodus_current_bindings
-        (binding_id, conversation_id, bot_id, binding_kind, version, updated_at)
-      VALUES (?, ?, ?, 'bot_main', 1, ?)`);
-    const at = "2026-10-27T10:00:00.000Z";
-    // Start on a different Main Bot so the click and the thread-specific text verify navigation.
-    for (const [thread, name, isMain] of [
-      ["launch-check-other", HOME_BOT_NAME, 1],
-      ["launch-check-thread", BOT_NAME, 0],
-    ] as const) {
-      const botId = `bot-${thread}`;
-      const mainId = `main-${thread}`;
-      const bindingId = `binding-${thread}`;
-      bot.run(
-        botId,
-        name,
-        isMain,
-        checkBundledConversation ? "pi" : null,
-        checkBundledConversation ? SMOKE_MODEL : null,
-        at,
-        at,
-      );
-      main.run(mainId, botId, at, at);
-      binding.run(bindingId, mainId, botId, exodusHome, thread, at, at);
-      current.run(bindingId, mainId, botId, at);
-    }
-    db.exec("COMMIT");
-  } finally {
-    db.close();
-  }
-}
-
 let step = "preparing the seeded Bot conversations";
 let app: ElectronApplication | undefined;
 let endpoint: Awaited<ReturnType<typeof startLocalModelEndpoint>> | undefined;
 try {
-  seedBotHistory();
+  seedBotHistory({
+    databasePath,
+    exodusHome,
+    model: checkBundledConversation ? { instanceId: "pi", slug: SMOKE_MODEL } : null,
+  });
   if (checkBundledConversation) {
     step = "configuring a loopback-only model in the disposable profile";
     const model = await import("../../apps/server/test/testkit/model/localModelEndpoint.ts");
