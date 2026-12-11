@@ -20,15 +20,21 @@ import {
   approvalWorkspace,
   exerciseDeniedApproval,
 } from "./approval-journey.mjs";
+import { exerciseProjectFiles } from "./files-journey.mjs";
 import { exerciseRich, richModelReplies } from "./rich-journey.mjs";
 import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
+import { exerciseWorker, startWorkerModelFixture } from "./worker-journey.mjs";
 
 const [, , checkout, mode, journey = "main", arm] = process.argv;
 NodeAssert.ok(
   checkout && [undefined, "--fixture-only", "--preflight-only", "--browser"].includes(mode),
 );
-NodeAssert.ok(["main", "room", "approval", "rich"].includes(journey));
+NodeAssert.ok(["main", "room", "approval", "rich", "files", "worker"].includes(journey));
+const filesMode = journey === "files";
 const richMode = journey === "rich";
+const workerMode = journey === "worker";
+const freshSchema = richMode || workerMode;
+if (workerMode) NodeAssert.equal(mode, "--browser");
 if (richMode) NodeAssert.ok(mode === "--browser" && (arm === "baseline" || arm === "candidate"));
 const roomMode = journey === "room" || journey === "approval";
 const approvalMode = journey === "approval";
@@ -54,7 +60,9 @@ const model = { provider: "journey-fixture", id: "deterministic", instance: "pi"
 const modelSelection = { instanceId: model.instance, model: `${model.provider}/${model.id}` };
 const prompt = approvalMode
   ? `Request permission to write the synthetic fixture marker for test ${NodeCrypto.randomUUID()}.`
-  : `Confirm receipt of test id ${NodeCrypto.randomUUID()}.`;
+  : workerMode
+    ? `Ask a local Worker to calculate six times seven and then report the result. Test ${NodeCrypto.randomUUID()}.`
+    : `Confirm receipt of test id ${NodeCrypto.randomUUID()}.`;
 const reply = approvalMode
   ? "The test write was denied. No file was written."
   : `Receipt ${NodeCrypto.randomUUID()}.`;
@@ -374,10 +382,16 @@ function observeMainRpc(page, origin) {
 }
 
 async function openPairedWindow(link) {
-  const context = await browser.newContext(richMode ? { locale: "en-US" } : {});
+  const context = await browser.newContext(
+    filesMode
+      ? { locale: "en-US", viewport: { width: 1440, height: 900 } }
+      : freshSchema
+        ? { locale: "en-US" }
+        : {},
+  );
   const page = await context.newPage();
   observedPage = page;
-  if (!roomMode) observeMainRpc(page, link.origin);
+  if (!roomMode && !filesMode) observeMainRpc(page, link.origin);
   page.setDefaultTimeout(timeLimit);
   page.setDefaultNavigationTimeout(timeLimit);
   await page.goto(link.href, { waitUntil: "domcontentloaded" });
@@ -544,7 +558,8 @@ function verifyLoopbackRequest(expectedModel) {
 }
 
 try {
-  if (richMode) NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
+  if (freshSchema)
+    NodeFS.mkdirSync(NodePath.dirname(databasePath), { recursive: true, mode: 0o700 });
   else seededProfile();
   if (roomMode) {
     NodeAssert.deepEqual(roomDiagnosticCounts(databasePath, prompt, reply), { rooms: 0 });
@@ -558,7 +573,7 @@ try {
     console.log(
       "Disposable release-format fixture verified; both Bots are unbound and the Room does not exist.",
     );
-  } else if (!richMode) {
+  } else if (!freshSchema) {
     console.log("Disposable release-format fixture verified; Bot has no current binding.");
   }
   if (mode !== "--fixture-only") {
@@ -577,7 +592,9 @@ try {
     );
     const modelReached = Promise.withResolvers();
     const richTitle = richMode ? `Journey comparison ${NodeCrypto.randomUUID()}` : null;
-    if (richTitle !== null) {
+    if (workerMode) {
+      endpoint = await startWorkerModelFixture(fixture.startLocalModelEndpoint, prompt);
+    } else if (richTitle !== null) {
       endpoint = await fixture.startLocalModelEndpoint(
         ...richModelReplies({ title: richTitle, reply, arm }),
       );
@@ -600,9 +617,23 @@ try {
     console.log("Chromium launched with its sandbox enabled.");
 
     failureClass = "product";
-    stage = richMode ? "rich-empty-profile-migrations" : "initial-host-bootstrap";
+    stage = freshSchema ? "empty-profile-migrations" : "initial-host-bootstrap";
     const initialLink = await startHost();
-    if (richTitle !== null) {
+    if (workerMode) {
+      await stopHost();
+      seededProfile(false);
+      stage = "worker-main-bootstrap";
+      await exerciseWorker({
+        app: await openBot(await startHost()),
+        databasePath,
+        conversationId: bot.conversation,
+        prompt,
+        endpoint,
+        markStage: (next) => {
+          stage = next;
+        },
+      });
+    } else if (richTitle !== null) {
       // Initialize each product's database through actual startup: the committed desktop smoke
       // profile predates Tuple-JSON, so copying it would make the candidate falsely fail.
       await stopHost();
@@ -628,6 +659,24 @@ try {
           stage = next;
         },
       });
+    } else if (filesMode) {
+      await exerciseProjectFiles({
+        initialLink,
+        openBot,
+        restartHost: async () => {
+          await stopHost();
+          return startHost();
+        },
+        temp,
+        markStage: (next) => {
+          stage = next;
+        },
+      });
+      stage = "files-no-model";
+      NodeAssert.equal(endpoint.requestCount, 0);
+      console.log(
+        "PASS: registered a disposable project, edited its Markdown in the browser, and verified exact disk bytes and reopened preview after Host restart; zero model requests.",
+      );
     } else if (approvalMode) {
       stage = "approval-pairing";
       const productRevision =
@@ -728,7 +777,7 @@ try {
   console.error(
     `FAIL class=${failureClass} stage=${stage} fixtureRequests=${endpoint?.requestCount ?? 0}`,
   );
-  if (failureClass === "product") {
+  if (failureClass === "product" && !filesMode) {
     // Only explicitly allowed, bounded UI enums or numeric SQLite evidence. Never output
     // page content, raw locator errors, model payloads, credential strings, or screenshots.
     if (!roomMode) console.error(`Main RPC evidence: ${JSON.stringify(mainRpc)}`);
