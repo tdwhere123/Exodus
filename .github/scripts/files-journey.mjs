@@ -32,21 +32,103 @@ async function registerProject(page, workspace) {
   await page.getByRole("button", { name: "Back to workspace", exact: true }).click();
 }
 
-async function openFile(page, markStage, phase) {
-  markStage(`files-${phase}-workbench`);
-  const toggle = page.getByRole("button", { name: "Workbench", exact: true });
-  await toggle.waitFor();
-  if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
-  await page.getByRole("button", { name: "Add view", exact: true }).click();
-  await page.getByRole("menuitem", { name: "File", exact: true }).click();
+async function fileRootEvidence(page, phase, projectMenu) {
+  const counts = await page.evaluate(
+    ({ fixtureName }) => {
+      const count = (selector, root = document) => root.querySelectorAll(selector).length;
+      const visible = (node) =>
+        Boolean(
+          node?.getClientRects().length &&
+          getComputedStyle(node).visibility === "visible" &&
+          !node.closest("[inert]"),
+        );
+      const explorers = [...document.querySelectorAll('[data-slot="file-explorer-workspace"]')];
+      const root = explorers.find(visible);
+      const sidebar = root?.querySelector('[data-slot="file-explorer-sidebar"]');
+      const disclosure = root?.querySelector('[data-slot="file-explorer-tree-toggle"]');
+      const tree = sidebar?.querySelector('[role="tree"]');
+      const status = root
+        ?.querySelector('[data-slot="file-explorer-state-card"]')
+        ?.getAttribute("data-status");
+      const sidebarOpen = sidebar?.getAttribute("data-open");
+      const expanded = disclosure?.getAttribute("aria-expanded");
+      return {
+        workbenchTabLists: count('[role="tablist"][aria-label="Resources"]'),
+        workbenchAddButtons: count('[data-testid="connected-tab-add"]'),
+        settingsProjectRows: count('[data-slot="project-folder-item"]'),
+        explorerRoots: explorers.length,
+        visibleExplorerRoots: explorers.filter(visible).length,
+        status: ["empty", "no_project", "revoked", "missing"].includes(status ?? "")
+          ? status
+          : status == null
+            ? "none"
+            : "other",
+        sidebarOpen: sidebarOpen === "true" ? true : sidebarOpen === "false" ? false : null,
+        expanded: expanded === "true" ? true : expanded === "false" ? false : null,
+        sidebarVisible: visible(sidebar),
+        treeVisible: visible(tree),
+        treeLoading: tree?.textContent?.includes("Loading project files...") ?? false,
+        treeEmpty: tree?.textContent?.includes("No files in this project.") ?? false,
+        rows: tree ? count('[role="treeitem"]', tree) : 0,
+        fixtureRows: tree
+          ? [...tree.querySelectorAll('[data-slot="file-explorer-tree-label"]')].filter(
+              (label) => label.textContent?.trim() === fixtureName,
+            ).length
+          : 0,
+      };
+    },
+    { fixtureName: fileName },
+  );
+  // Never log paths, file content, URLs, project labels, or raw locator/transport errors.
+  console.error(`Files browser evidence: ${JSON.stringify({ phase, projectMenu, ...counts })}`);
+}
 
-  markStage(`files-${phase}-tree`);
-  const explorer = filesStage(page);
-  const treeToggle = explorer.locator('[data-slot="file-explorer-tree-toggle"]');
-  await treeToggle.waitFor();
-  if ((await treeToggle.getAttribute("aria-expanded")) !== "true") await treeToggle.click();
-  await explorer.getByRole("treeitem", { name: fileName, exact: true }).click();
-  return explorer;
+async function openFile(page, markStage, phase) {
+  let projectMenu;
+  try {
+    markStage(`files-${phase}-workbench`);
+    const toggle = page.getByRole("button", { name: "Workbench", exact: true });
+    await toggle.waitFor();
+    if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+
+    markStage(`files-${phase}-add-menu`);
+    await page.getByRole("button", { name: "Add view", exact: true }).click();
+    const choice = page.getByRole("menuitem", { name: "File", exact: true });
+    await choice.waitFor();
+    projectMenu = await choice.evaluate(
+      (item, expectedFolder) => ({
+        expectedProjectGroup:
+          item.closest('[data-slot="menu-group"]')?.textContent?.includes(expectedFolder) ?? false,
+        opensProjectSubmenu: item.getAttribute("aria-haspopup") === "menu",
+        promptsForFolder: item.textContent?.includes("Add project folder") ?? false,
+      }),
+      folderName,
+    );
+    await choice.click();
+
+    markStage(`files-${phase}-explorer-root`);
+    const explorer = filesStage(page);
+    await explorer.waitFor();
+
+    markStage(`files-${phase}-tree-disclosure`);
+    const treeToggle = explorer.locator('[data-slot="file-explorer-tree-toggle"]');
+    await treeToggle.waitFor();
+    if ((await treeToggle.getAttribute("aria-expanded")) !== "true") await treeToggle.click();
+    const tree = explorer.getByRole("tree", { name: "Files", exact: true });
+    await tree.waitFor();
+
+    markStage(`files-${phase}-file-row`);
+    const row = tree.getByRole("treeitem", { name: fileName, exact: true });
+    await row.waitFor();
+    markStage(`files-${phase}-file-select`);
+    await row.click();
+    return explorer;
+  } catch (error) {
+    await fileRootEvidence(page, phase, projectMenu).catch(() => {
+      console.error("Files browser evidence unavailable.");
+    });
+    throw error;
+  }
 }
 
 async function assertPreview(explorer, { title, paragraph }) {
