@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
+import { verifyInstalledBenchmarkRenderer } from "./bench-installed-renderer.mjs";
 import { packagedHostContext } from "./idle-owned-host.mjs";
 import { atStage, machine, pathToFileURL, report, runProbe } from "./bench-startup-options.mjs";
 import { withDesktop, withServer } from "./bench-startup.mjs";
@@ -362,36 +363,8 @@ export async function memory(args, { withWorkload } = {}) {
             value: data.totalPssKiB,
           });
       };
-      if (withWorkload) {
-        await atStage("renderer-verification", async () => {
-          const appChecks = await context.app.evaluate(({ app }) => ({
-            packaged: app.isPackaged,
-            weakening: [
-              "no-sandbox",
-              "disable-setuid-sandbox",
-              "disable-seccomp-filter-sandbox",
-              "disable-namespace-sandbox",
-            ].some((k) => app.commandLine.hasSwitch(k)),
-          }));
-          const win = await context.app.browserWindow(context.page);
-          const renderer = await win.evaluate((w) => w.webContents.getOSProcessId());
-          const readStatus = await proc(renderer, "status"),
-            argv = (await proc(renderer, "cmdline")).split("\0");
-          if (
-            !appChecks.packaged ||
-            appChecks.weakening ||
-            !argv.includes("--type=renderer") ||
-            argv.some((a) =>
-              /^--(?:no-sandbox|disable-setuid-sandbox|disable-seccomp-filter-sandbox|disable-namespace-sandbox)(?:=|$)/.test(
-                a,
-              ),
-            ) ||
-            !/^NoNewPrivs:\s*1$/m.test(readStatus) ||
-            !/^Seccomp:\s*2$/m.test(readStatus)
-          )
-            throw Error("Packaged sandboxed render process not verified");
-        });
-      }
+      if (withWorkload)
+        await atStage("renderer-verification", () => verifyInstalledBenchmarkRenderer(context));
       await atStage("idle-sample", () => take("cold-idle"));
       if (context.page && args.workload) {
         const spec = await atStage("workload-spec", async () =>

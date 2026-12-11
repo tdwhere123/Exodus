@@ -1,0 +1,193 @@
+name: Installed Linux B1 and B8 comparison
+
+# A one-time no-release witness for the reviewed #47 update. Ordinary journeys stay separate.
+on:
+  pull_request:
+    types: [synchronize]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  installed-linux-performance:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'synchronize' &&
+      github.repository == 'tdwhere123/Exodus' &&
+      github.event.pull_request.number == 47 &&
+      github.event.pull_request.base.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'work/exodus-agent-os-20261209' &&
+      github.event.before == 'b49e5df5894c4474a87287c1585f450a81e06a52' &&
+      github.event.after == github.event.pull_request.head.sha &&
+      github.event.after != github.event.before &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    name: Installed Linux x64 performance (${{ matrix.arm }})
+    concurrency:
+      group: installed-linux-performance-${{ github.run_id }}-${{ matrix.arm }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: baseline
+            revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
+          - arm: candidate
+            revision: a034dddff800631f2bafcc3e531072a380d8ebd4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the exact reviewed collector head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Attest and preserve only the reviewed fixtures before product checkout
+        env:
+          EXPECTED_COLLECTOR: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PARENT: b49e5df5894c4474a87287c1585f450a81e06a52
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]
+          [[ "$EXPECTED_COLLECTOR" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_COLLECTOR" ]]
+          [[ "$(git show -s --format='%P' HEAD)" == "$EXPECTED_PARENT" ]]
+          # No unrelated files or additional commits in the authorizing transition.
+          diff -u <(LC_ALL=C git diff --no-renames --name-only "$EXPECTED_PARENT" "$EXPECTED_COLLECTOR" | LC_ALL=C sort) - <<'FILES'
+          .github/scripts/collect-installed-linux-performance.sh
+          .github/workflows/installed-linux-performance.yml
+          scripts/exodus/bench/desktop/bench-idle-memory.mjs
+          scripts/exodus/bench/desktop/bench-installed-renderer.mjs
+          scripts/exodus/bench/desktop/bench-startup.mjs
+          scripts/exodus/bench/desktop/bench-startup.test.mjs
+          FILES
+
+          harness="$RUNNER_TEMP/exodus-bench-harness"
+          install -d -m 700 "$harness"
+          while read -r sha source; do
+            [[ -f "$source" && ! -L "$source" && "$(git hash-object --no-filters -- "$source")" == "$sha" ]]
+            if [[ "$source" != scripts/exodus/bench/desktop/bench-startup.test.mjs ]]; then
+              install -m 600 -- "$source" "$harness/${source##*/}"
+            fi
+          done <<'FIXTURE'
+          bce45a56f7c01f07e5e44233ec7354a78db25581 .github/scripts/collect-installed-linux-performance.sh
+          e4fdf199600cff5f0fec3146ca5bf3516cf4831f scripts/exodus/bench/desktop/bench-idle-memory.mjs
+          a7fa0e050aae3e3b9db049f1974af82b7e87104a scripts/exodus/bench/desktop/bench-installed-renderer.mjs
+          b78b7c38d7c95d73002fd58f9189176cd6a81167 scripts/exodus/bench/desktop/bench-startup-options.mjs
+          02c84da3b38ce8af4dabaf474f2fb99d392cbfa9 scripts/exodus/bench/desktop/bench-startup.mjs
+          30d4d1a4cbe2a8ec56325ab06af50239dda5a23f scripts/exodus/bench/desktop/bench-startup.test.mjs
+          d02c7f5765564ae2d7f6853c7d2079861f7acd74 scripts/exodus/bench/desktop/idle-journey.json
+          1289ec5642aadd829b5620937432eeb11da34e02 scripts/exodus/bench/desktop/idle-main-session.mjs
+          113bf3e0f7adc1b1d7c78cb536a2af3cb3a90b62 scripts/exodus/bench/desktop/idle-owned-host.mjs
+          401f53981b6dcee4d72156b57e3e4e72800d5cad scripts/exodus/bench/desktop/idle-terminal-witness.mjs
+          fc6022f15e7fe81e7d59608802000a0b3a219ef5 scripts/exodus/bench/desktop/idle-workload.mjs
+          117e6e15d56751090ff271f17f07a806b948b50b scripts/exodus/bench/desktop/owned-desktop-run.py
+          FIXTURE
+          printf '%s\n' "$EXPECTED_COLLECTOR" > "$harness/revision"
+
+      - name: Check out the exact product revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+
+      - name: Verify product source and runner disk
+        env:
+          EXPECTED_REVISION: ${{ matrix.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_REVISION" ]]
+          [[ "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 4194304 ]]
+          printf 'Product revision: %s\n' "$EXPECTED_REVISION"
+
+      - name: Install locked repository dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --frozen-lockfile
+          save-pnpm-store: "false"
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install standard packaging and virtual-display prerequisites
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -o Acquire::Languages=none
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config             libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick xvfb xauth x11-utils apparmor
+
+      - name: Pin the compiler used by the previous working deb build
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action
+        with:
+          toolchain: 1.100.1
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Build one unsigned official Linux deb, never publish
+        timeout-minutes: 20
+        env:
+          EXODUS_TELEMETRY_ENABLED: "false"
+          EXODUS_DESKTOP_SIGNED: "false"
+        run: |
+          set -euo pipefail
+          vp run build:desktop:bundle
+          vp run dist:desktop:artifact --platform linux --arch x64 --target deb --skip-build             --output-dir "$RUNNER_TEMP/exodus-native-package"
+          git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
+
+      - name: Install and verify the exact package and its installed AppArmor profile
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          stage=deb-identity
+          trap '(($? == 0)) || printf "Native package prerequisite not verified: %s\n" "$stage"' EXIT
+          mapfile -d '' -t debs < <(find "$RUNNER_TEMP/exodus-native-package" -maxdepth 1 -type f -name '*.deb' -print0)
+          [[ ${#debs[@]} -eq 1 ]]
+          deb="${debs[0]}"
+          [[ "$(dpkg-deb -f "$deb" Architecture)" == amd64 ]]
+          name="$(dpkg-deb -f "$deb" Package)"
+          [[ "$name" =~ ^[a-z0-9][a-z0-9+.-]+$ ]]
+          [[ "$(dpkg-query -W -f='${db:Status-Status}' -- "$name" 2>/dev/null || true)" != installed ]]
+          stage=apparmor-available
+          sudo apparmor_status --enabled
+          [[ ! -e /etc/apparmor.d/exodus ]]
+          stage=trust-package-parent
+          [[ -d /opt && "$(realpath -e /opt)" == /opt && "$(stat -c '%u' /opt)" == 0 ]]
+          # This is a disposable GitHub VM. Tighten only this root-owned install
+          # parent if the image makes it writable; never loosen any security policy.
+          mode="$(stat -c '%a' /opt)"
+          if (( (8#$mode & 0022) != 0 )); then sudo chmod go-w -- /opt; fi
+          [[ ! -w /opt ]]
+          stage=deb-install
+          sudo apt-get install -y "$deb"
+          [[ "$(dpkg-query -W -f='${db:Status-Status}' -- "$name")" == installed ]]
+          [[ "$(dpkg-query -W -f='${Version}' -- "$name")" == "$(dpkg-deb -f "$deb" Version)" ]]
+          stage=trusted-installed-binary
+          mapfile -t apps < <(dpkg-query -L -- "$name" | grep -E '^/opt/[^/]+/exodus$')
+          [[ ${#apps[@]} -eq 1 ]]
+          executable="${apps[0]}"
+          for target in / /opt "$(dirname "$executable")" "$executable"; do
+            [[ "$(realpath -e "$target")" == "$target" && "$(stat -c '%u' "$target")" == 0 && ! -w "$target" ]]
+            mode="$(stat -c '%a' -- "$target")"
+            (( (8#$mode & 0022) == 0 ))
+          done
+          [[ -f "$executable" && -x "$executable" ]]
+          stage=installed-apparmor-active
+          profile="$(dirname "$executable")/resources/apparmor-profile"
+          [[ -f "$profile" && ! -w "$profile" ]]
+          grep -F -- "\"$executable\"" "$profile" >/dev/null
+          sudo cmp -s -- "$profile" /etc/apparmor.d/exodus
+          sudo awk '/^exodus \(/ { active=1 } END { exit !active }' /sys/kernel/security/apparmor/profiles
+          printf '%s\n' "$executable" > "$RUNNER_TEMP/exodus-native-executable"
+          printf 'Unsigned deb SHA-256: %s\n' "$(sha256sum "$deb" | cut -d ' ' -f 1)"
+          printf 'Installed executable SHA-256: %s\n' "$(sha256sum "$executable" | cut -d ' ' -f 1)"
+
+      - name: Measure exact installed Linux startup and idle memory
+        timeout-minutes: 19
+        env:
+          EXPECTED_REVISION: ${{ matrix.revision }}
+          EXPECTED_COLLECTOR: ${{ github.event.pull_request.head.sha }}
+        run: bash "$RUNNER_TEMP/exodus-bench-harness/collect-installed-linux-performance.sh"

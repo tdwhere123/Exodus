@@ -1,4 +1,5 @@
 import { machine } from "./bench-startup-options.mjs";
+import { verifyInstalledBenchmarkRenderer, waitForInstalledBenchmarkWindow } from "./bench-installed-renderer.mjs";
 import * as NodeAssert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import * as NodeFSP from "node:fs/promises";
@@ -210,4 +211,53 @@ test("desktop CLI reports only safe failure stages, including nested UI failures
     "()=>({firstWindow:()=>({locator:()=>({first:()=>({click(){}})}),evaluate:fail}),close(){}})",
   );
   run("renderer-readiness");
+});
+
+const appWindow = (url, closed = false) => ({ url: () => url, isClosed: () => closed });
+const appWindows = (windows, exitCode = null) => ({
+  process: () => ({ exitCode, signalCode: null }),
+  windows,
+});
+
+test("native benchmark waits past a connecting splash and ignores closed app pages", async () => {
+  const splash = appWindow("data:text/html,Connecting");
+  const stale = appWindow("exodus://app/old", true);
+  const real = appWindow("exodus://app/");
+  let polls = 0;
+  const app = appWindows(() => (++polls > 1 ? [splash, stale, real] : [splash, stale]));
+  assert.equal(await waitForInstalledBenchmarkWindow(app, 200), real);
+  assert(polls > 1);
+});
+
+test("native benchmark does not accept a splash alone as readiness", async () => {
+  const splash = appWindow("data:text/html,Connecting");
+  const stale = appWindow("exodus://app/old", true);
+  await assert.rejects(
+    waitForInstalledBenchmarkWindow(appWindows(() => [splash, stale]), 20),
+    /window deadline exceeded/,
+  );
+});
+
+test("native benchmark refuses ambiguous windows and an exited owner", async () => {
+  const first = appWindow("exodus://app/");
+  const extra = appWindow("exodus://app/other");
+  await assert.rejects(
+    waitForInstalledBenchmarkWindow(appWindows(() => [first, extra]), 200),
+    /Expected one installed application window/,
+  );
+  await assert.rejects(
+    waitForInstalledBenchmarkWindow(appWindows(() => [first], 1), 200),
+    /Electron exited/,
+  );
+});
+
+test("renderer attestation refuses a page no longer owned by the app", async () => {
+  await assert.rejects(
+    verifyInstalledBenchmarkRenderer({
+      app: appWindows(() => []),
+      page: appWindow("exodus://app/stale"),
+      executable: "/opt/Exodus/exodus",
+    }),
+    /app.windows\(\).includes\(page\)/,
+  );
 });

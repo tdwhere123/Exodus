@@ -10,6 +10,10 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeTimersPromises from "node:timers/promises";
+import {
+  verifyInstalledBenchmarkRenderer,
+  waitForInstalledBenchmarkWindow,
+} from "./bench-installed-renderer.mjs";
 import { atStage, machine, pathToFileURL, report, runProbe } from "./bench-startup-options.mjs";
 const { spawn } = NodeChildProcess;
 const { createHash } = NodeCrypto;
@@ -237,7 +241,11 @@ export async function withDesktop(
           }),
         );
         try {
-          const page = await atStage("first-window", () => app.firstWindow({ timeout: timeoutMs }));
+          const page = await atStage("first-window", () =>
+            nativeWorkload
+              ? waitForInstalledBenchmarkWindow(app, timeoutMs)
+              : app.firstWindow({ timeout: timeoutMs }),
+          );
           // A blank window, splash screen or hotkey-only surface is not ready. Trial means no write.
           await atStage("actionable-ui", () =>
             page.locator(selector).first().click({ trial: true, timeout: timeoutMs }),
@@ -286,7 +294,9 @@ export async function startup(args) {
         }),
       );
     else
-      await withDesktop(args, (v) => {
+      await withDesktop(args, async (v) => {
+        if (args.nativeWorkload)
+          await atStage("renderer-verification", () => verifyInstalledBenchmarkRenderer(v));
         artifactSha256 = v.artifactSha256;
         samples.push({ run, name: "windowActionable", value: v.actionableMs, unit: "ms" });
         if (v.rendererFcpAfterNavigationMs !== null)
