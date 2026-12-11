@@ -184,7 +184,10 @@ export async function withinPersonaDirectories<T>(
     return withinLinuxPersonaDirectories(files, children, create, use);
   }
   if (platform === "darwin") {
-    return withinDarwinPersonaDirectories(files, children, create, use);
+    const { architecture } = files;
+    if (architecture !== "arm64" && architecture !== "x64")
+      throw new Error("Darwin persona storage requires native macOS arm64 or x64.");
+    return withinDarwinPersonaDirectories(files, architecture, children, create, use);
   }
   if (platform === "win32") {
     return withinWindowsPersonaDirectories(files, children, create, use);

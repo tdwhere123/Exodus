@@ -1,7 +1,8 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Node owns descriptor data I/O; libc owns only the missing *at operations.
-import * as FS from "node:fs";
-import { createRequire } from "node:module";
-import { getSystemErrorName } from "node:util";
+import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
+import * as NodeUtil from "node:util";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import {
   assertSingleChildName,
   hasCode,
@@ -13,14 +14,22 @@ import {
   type PinnedPersonaDirectory,
 } from "./PersonaFiles.ts";
 
-const load = createRequire(import.meta.url);
-const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } = FS.constants;
+const load = NodeModule.createRequire(import.meta.url);
+const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK } =
+  NodeFS.constants;
 const O_CLOEXEC_DARWIN = 0x01000000;
 const directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW;
 
-function loadDarwinAt() {
-  if (process.platform !== "darwin" || (process.arch !== "arm64" && process.arch !== "x64"))
-    throw new Error("Darwin persona storage requires native macOS arm64 or x64.");
+type DarwinArchitecture = "arm64" | "x64";
+
+function loadDarwinAt(architecture: DarwinArchitecture) {
+  // FFI must match the actual process ABI even if an enclosing Effect substitutes its host references.
+  if (
+    HostProcess.Platform.defaultValue() !== "darwin" ||
+    HostProcess.Architecture.defaultValue() !== architecture
+  ) {
+    throw new Error("Darwin persona storage requires a matching native macOS ABI.");
+  }
   const ffi = load("koffi") as typeof import("koffi");
   const libc = ffi.load("/usr/lib/libSystem.B.dylib");
   const openat = libc.func("int openat(int, const char *, int, ...)");
@@ -28,13 +37,13 @@ function loadDarwinAt() {
   const linkat = libc.func("int linkat(int, const char *, int, const char *, int)");
   const unlinkat = libc.func("int unlinkat(int, const char *, int)");
   // Intel macOS exports the 64-bit inode ABI under suffixed names; arm64 has only this ABI.
-  const inode64 = process.arch === "x64" ? "$INODE64" : "";
+  const inode64 = architecture === "x64" ? "$INODE64" : "";
   const fdopendir = libc.func("fdopendir" + inode64, "void *", ["int"]);
   const readdir = libc.func("readdir" + inode64, "void *", ["void *"]);
   const closedir = libc.func("int closedir(void *)");
   const error = () => {
     const errno = ffi.errno();
-    const code = errno > 0 ? getSystemErrorName(-errno) : "EIO";
+    const code = errno > 0 ? NodeUtil.getSystemErrorName(-errno) : "EIO";
     return Object.assign(new Error("Persona filesystem operation failed: " + code), { code });
   };
   const check = (result: number) => {
@@ -59,7 +68,7 @@ function loadDarwinAt() {
       const dir: bigint | null = fdopendir(duplicate);
       if (dir === null) {
         const cause = error();
-        FS.closeSync(duplicate);
+        NodeFS.closeSync(duplicate);
         throw cause;
       }
       const result: PersonaDirectoryEntry[] = [];
@@ -89,7 +98,7 @@ function loadDarwinAt() {
 }
 
 type DarwinAt = ReturnType<typeof loadDarwinAt>;
-let system: DarwinAt | undefined;
+const systems: Partial<Record<DarwinArchitecture, DarwinAt>> = {};
 
 function withFile<T>(
   api: DarwinAt,
@@ -101,19 +110,19 @@ function withFile<T>(
 ): T {
   const fd = api.open(parent, assertSingleChildName(name), flags | O_NOFOLLOW | O_NONBLOCK, mode);
   try {
-    if (!FS.fstatSync(fd).isFile()) throw new UnsafePersonaPath();
+    if (!NodeFS.fstatSync(fd).isFile()) throw new UnsafePersonaPath();
     return use(fd);
   } finally {
-    FS.closeSync(fd);
+    NodeFS.closeSync(fd);
   }
 }
 
 function readBounded(fd: number, max: number) {
-  if (FS.fstatSync(fd).size > max) return undefined;
+  if (NodeFS.fstatSync(fd).size > max) return undefined;
   const bytes = Buffer.alloc(max + 1);
   let at = 0;
   while (at < bytes.length) {
-    const n = FS.readSync(fd, bytes, at, bytes.length - at, at);
+    const n = NodeFS.readSync(fd, bytes, at, bytes.length - at, at);
     if (n === 0) return bytes.subarray(0, at);
     at += n;
   }
@@ -144,7 +153,7 @@ class DarwinDirectory implements PinnedPersonaDirectory {
     try {
       return await use(new DarwinDirectory(child, this.api));
     } finally {
-      FS.closeSync(child);
+      NodeFS.closeSync(child);
     }
   }
   async readRegularFile(name: string, max: number) {
@@ -157,8 +166,8 @@ class DarwinDirectory implements PinnedPersonaDirectory {
       name,
       O_CREAT | O_EXCL | O_WRONLY,
       (fd) => {
-        FS.writeFileSync(fd, content);
-        FS.fsyncSync(fd);
+        NodeFS.writeFileSync(fd, content);
+        NodeFS.fsyncSync(fd);
       },
       0o600,
     );
@@ -171,7 +180,7 @@ class DarwinDirectory implements PinnedPersonaDirectory {
     if (!(destination instanceof DarwinDirectory)) throw new UnsafePersonaPath();
     assertSingleChildName(target);
     return withFile(this.api, this.fd, name, O_RDONLY, (fd) => {
-      const info = FS.fstatSync(fd, { bigint: true });
+      const info = NodeFS.fstatSync(fd, { bigint: true });
       this.api.link(this.fd, name, destination.fd, target);
       return { dev: info.dev, ino: info.ino };
     });
@@ -182,7 +191,7 @@ class DarwinDirectory implements PinnedPersonaDirectory {
   async unlinkIfUnreferencedStaged(name: string, expected: PersonaStagedRollbackExpectation) {
     withFile(this.api, this.fd, name, O_RDONLY, (fd) => {
       if (!expected.matchesDigest(readBounded(fd, expected.maxBytes), expected.digest)) return;
-      const info = FS.fstatSync(fd, { bigint: true });
+      const info = NodeFS.fstatSync(fd, { bigint: true });
       if (info.dev === expected.dev && info.ino === expected.ino && info.nlink === 2n)
         this.api.unlink(this.fd, name);
     });
@@ -194,11 +203,12 @@ class DarwinDirectory implements PinnedPersonaDirectory {
 
 export async function withinDarwinPersonaDirectories<T>(
   files: PersonaFileContext,
+  architecture: DarwinArchitecture,
   children: ReadonlyArray<string>,
   create: boolean,
   use: (directory: PinnedPersonaDirectory) => Promise<T>,
 ) {
-  const api = (system ??= loadDarwinAt());
+  const api = (systems[architecture] ??= loadDarwinAt(architecture));
   const rootParts = files.path
     .resolve(files.root)
     .split("/")
@@ -207,7 +217,7 @@ export async function withinDarwinPersonaDirectories<T>(
   // Stock macOS aliases /tmp, /var and /etc point into /private. Normalize only these OS-owned names.
   if (["tmp", "var", "etc"].includes(rootParts[0] ?? "")) rootParts.unshift("private");
   const names = [...rootParts, ...children.map(assertSingleChildName)];
-  const root = FS.openSync("/", directoryFlags);
+  const root = NodeFS.openSync("/", directoryFlags);
   const descend = (dir: PinnedPersonaDirectory, index: number): Promise<T> =>
     index === names.length
       ? use(dir)
@@ -215,6 +225,6 @@ export async function withinDarwinPersonaDirectories<T>(
   try {
     return await descend(new DarwinDirectory(root, api), 0);
   } finally {
-    FS.closeSync(root);
+    NodeFS.closeSync(root);
   }
 }

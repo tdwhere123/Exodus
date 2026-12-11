@@ -63,7 +63,20 @@ jobs:
           EXPECTED_ARCH: ${{ matrix.arch }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           EXODUS_DESKTOP_SIGNED: "false"
+          # Both macOS 15 images carry 26.3 alongside the default 16.4. Speech requires SDK 26.
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        shell: bash
         run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk="$(xcrun --sdk macosx --show-sdk-version)"
+          sdk_major="${sdk%%.*}"
+          if ! [[ "$sdk_major" =~ ^[0-9]+$ && "$sdk_major" -ge 26 ]]; then
+            echo "::error::Apple Speech needs macOS SDK 26 or later; found $sdk in $DEVELOPER_DIR."
+            exit 1
+          fi
+          echo "macOS SDK $sdk"
+          xcrun --sdk macosx --find swiftc
           node scripts/distribution/build-desktop-artifact.ts \
             --platform mac --target dmg --arch "$EXPECTED_ARCH" \
             --output-dir "$RUNNER_TEMP/exodus-mac-native"

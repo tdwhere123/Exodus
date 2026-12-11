@@ -13,6 +13,7 @@ import type {
   PersonaKindNotWritableError,
 } from "@exodus/contracts/bot";
 import type { PersonaVersionRefs } from "@exodus/contracts/execution";
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -107,7 +108,11 @@ export class PersonaDocuments extends Context.Service<
 const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const { stateDir } = yield* ServerConfig.ServerConfig;
-  const files: PersonaFileContext = { path, root: personaRootFromStateDir(path, stateDir) };
+  const files: PersonaFileContext = {
+    path,
+    root: personaRootFromStateDir(path, stateDir),
+    architecture: yield* HostProcess.Architecture,
+  };
 
   const reads = personaReads(files);
   const mutations = personaMutations(files, reads);

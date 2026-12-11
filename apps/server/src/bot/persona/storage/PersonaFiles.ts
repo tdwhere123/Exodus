@@ -45,6 +45,7 @@ export class PersonaRevisionNotFoundError extends Schema.TaggedError<PersonaRevi
 export interface PersonaFileContext {
   readonly path: Path.Path;
   readonly root: string;
+  readonly architecture: NodeJS.Architecture;
 }
 
 export interface PersonaFileIdentity {

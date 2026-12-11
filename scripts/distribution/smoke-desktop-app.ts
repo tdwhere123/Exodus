@@ -2,6 +2,7 @@
 // Launches a packaged desktop app against a seeded Exodus home, opens a thread, and checks its
 // messages render. Release jobs run it so a build whose backend or bundle cannot start fails
 // before it is published.
+import * as HostProcess from "@exodus/shared/HostProcess";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -34,7 +35,8 @@ if (!executable)
     "Usage: smoke-desktop-app.ts --executable <app> [--app <dir>] [--artifacts-dir <dir>] [--macos-bundled-conversation]",
   );
 const checkBundledConversation = values["macos-bundled-conversation"];
-if (checkBundledConversation && (process.platform !== "darwin" || values.app !== undefined))
+const platform = HostProcess.Platform.defaultValue();
+if (checkBundledConversation && (platform !== "darwin" || values.app !== undefined))
   throw new Error("Bundled conversation validation expects a packaged macOS executable.");
 const artifactsDir = NodePath.resolve(values["artifacts-dir"] ?? "desktop-launch-check");
 
@@ -90,7 +92,7 @@ try {
   app = await _electron.launch({
     executablePath: executable,
     // Use Playwright's Linux runner default, but never pass --no-sandbox to the native Mac check.
-    chromiumSandbox: process.platform === "darwin",
+    chromiumSandbox: platform === "darwin",
     args: [
       ...(values.app ? [NodePath.resolve(values.app)] : []),
       ...(checkBundledConversation ? ["--lang=en-US"] : []),
