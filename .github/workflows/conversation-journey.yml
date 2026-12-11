@@ -1,0 +1,121 @@
+name: Conversation journey comparison
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - ".github/workflows/conversation-journey.yml"
+      - ".github/scripts/verify-conversation-journey.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conversation-journey-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conversation:
+    # Temporary evidence for the two revisions under review; not a release or a general gate.
+    if: github.event.pull_request.number == 47 && github.event.pull_request.head.repo.full_name == github.repository
+    # Playwright supports this runner image with its standard Chromium sandbox. If the runner
+    # cannot launch sandboxed Chromium, fail the prerequisite rather than change host policy.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    name: Main first send and restart (${{ matrix.arm }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: baseline
+            revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
+          - arm: candidate
+            revision: c6f739ff5cc33ec0d9afb1c90630c7b8604b1304
+    steps:
+      - name: Checkout the comparison harness
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: harness
+          persist-credentials: false
+          sparse-checkout: .github/scripts/verify-conversation-journey.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout the exact product revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ matrix.revision }}
+          path: source
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Confirm the product revision
+        working-directory: source
+        env:
+          EXPECTED: ${{ matrix.revision }}
+        run: |
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$EXPECTED"
+          printf 'Product revision: %s\n' "$actual"
+
+      - name: Setup pinned Vite+, Node, and pnpm
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        env:
+          VP_DOWNLOAD_TIMEOUT: "120"
+        with:
+          node-version-file: source/package.json
+          cache: false
+          run-install: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -o Acquire::Languages=none
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
+
+      - name: Install workspace dependencies
+        working-directory: source
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: vp install --frozen-lockfile
+
+      - name: Check the release-format fixture and pinned Pi
+        run: node harness/.github/scripts/verify-conversation-journey.mjs source --preflight-only
+
+      - name: Build Host with its web client
+        working-directory: source
+        run: |
+          vp run --filter @exodus/server build
+          test -r apps/server/dist/bin.mjs
+          test -r apps/server/dist/client/index.html
+
+      - name: Resolve the Playwright revision
+        id: playwright
+        working-directory: source
+        run: echo "version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the headless Chromium cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install the pinned headless Chromium if absent
+        working-directory: source
+        run: node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+
+      - name: Install missing Chromium system dependencies
+        working-directory: source
+        run: |
+          browser="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)"
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/web/node_modules/playwright/cli.js install-deps chromium
+          fi
+
+      - name: Send a real message and read it after Host restart
+        timeout-minutes: 7
+        run: node harness/.github/scripts/verify-conversation-journey.mjs source
