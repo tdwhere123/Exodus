@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 import {
   hasCode,
   isUnsafePath,
+  type PersonaFileContext,
   sha256Hex,
   UnsafePersonaPath,
 } from "../../../../src/bot/persona/storage/PersonaFiles.ts";
@@ -326,10 +327,13 @@ function createVirtualWindowsNt(
   };
 }
 
-const winContext = (path: Path.Path, root = "C:\\Users\\Alice\\.exodus\\userdata\\persona") => ({
-  path,
-  root,
-});
+const winContext = (path: Path.Path, root = "C:\\Users\\Alice\\.exodus\\userdata\\persona") =>
+  ({
+    path,
+    root,
+    // This synthetic NT ABI is x64, independent of the native test runner.
+    architecture: "x64",
+  }) satisfies PersonaFileContext;
 
 describe("Windows NT binary codecs", () => {
   it("encodes 64-bit OBJECT_ATTRIBUTES + UNICODE_STRING + UTF-16LE name at exact offsets", () => {
