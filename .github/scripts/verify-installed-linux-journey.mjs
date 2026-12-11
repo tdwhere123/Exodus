@@ -85,7 +85,19 @@ function verifyInstalledExactPath(executable) {
   NodeFS.accessSync(executable, NodeFS.constants.X_OK);
 }
 
+function isInstalledApplicationUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "exodus:" && url.host === "app" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 async function verifyRenderer(app, page, executable) {
+  stage = "renderer-loaded-application";
+  NodeAssert.ok(isInstalledApplicationUrl(page.url()));
+  await page.waitForLoadState("domcontentloaded", { timeout: limit });
   stage = "renderer-electron-settings";
   const packageState = await app.evaluate(
     ({ app }, switches) => ({
@@ -99,16 +111,18 @@ async function verifyRenderer(app, page, executable) {
   stage = "renderer-window-coordinate";
   const window = await app.browserWindow(page);
   stage = "renderer-browser-pid-query";
-  const renderer = await window.evaluate((win) => {
+  const renderer = await window.evaluate((win, url) => {
     const p = win.webContents.getLastWebPreferences();
     return {
       pid: win.webContents.getOSProcessId(),
+      loadedApplication: win.webContents.getURL() === url && !win.webContents.isCrashed(),
       sandbox: p.sandbox === true,
       contextIsolation: p.contextIsolation === true,
       nodeIntegration: p.nodeIntegration === true,
     };
-  });
+  }, page.url());
   stage = "renderer-window-sandbox-settings";
+  NodeAssert.ok(renderer.loadedApplication);
   NodeAssert.ok(renderer.sandbox && renderer.contextIsolation && !renderer.nodeIntegration);
   const evidence = {};
   try {
@@ -118,6 +132,17 @@ async function verifyRenderer(app, page, executable) {
     evidence.rendererPidValid = Number.isSafeInteger(renderer.pid) && renderer.pid > 1;
     evidence.distinctFromMain = main !== renderer.pid;
     NodeAssert.ok(evidence.mainPidValid && evidence.rendererPidValid && evidence.distinctFromMain);
+
+    stage = "renderer-electron-role";
+    // Electron registers each RenderProcessReady handle as a renderer; getAppMetrics
+    // exposes that OS PID as a Tab. Linux zygote can rewrite /proc/cmdline into a
+    // single title, so argv is not authoritative for the process role.
+    const role = await app.evaluate(({ app }, pid) => {
+      const matches = app.getAppMetrics().filter((metric) => metric.pid === pid);
+      return { count: Math.min(matches.length, 2), tab: matches[0]?.type === "Tab" };
+    }, renderer.pid);
+    evidence.electronRole = role;
+    NodeAssert.deepEqual(role, { count: 1, tab: true });
 
     // Read only the BrowserWindow's own PID; keep all values except bounded booleans/enums
     // local. Reading all three under a stable, attested PID helps diagnose an early failure.
@@ -150,21 +175,12 @@ async function verifyRenderer(app, page, executable) {
       status: status.disposition,
     };
     const argv = argvRead.value.split("\0").filter(Boolean);
-    const [typeToken, ...otherTypes] = argv.filter((arg) => arg.startsWith("--type="));
-    evidence.processKind = [
-      "--type=renderer",
-      "--type=zygote",
-      "--type=gpu-process",
-      "--type=utility",
-    ].includes(typeToken)
-      ? typeToken.slice("--type=".length)
-      : typeToken === undefined
-        ? "missing"
-        : "other";
-    evidence.ambiguousProcessKind = otherTypes.length !== 0;
     evidence.argvCount = Math.min(argv.length, 128);
+    evidence.singleProcessTitle = argv.length === 1 && /\s/.test(argv[0]);
+    // Keep explicit flag rejection for both genuine argv and a flattened process title.
+    const flagTokens = evidence.singleProcessTitle ? argv[0].split(/\s+/) : argv;
     evidence.disabledFlags = disabledSandbox.filter((key) =>
-      argv.some((arg) => arg === `--${key}` || arg.startsWith(`--${key}=`)),
+      flagTokens.some((arg) => arg === `--${key}` || arg.startsWith(`--${key}=`)),
     );
     evidence.namespacePidCount = Math.min(
       status.value
@@ -194,9 +210,6 @@ async function verifyRenderer(app, page, executable) {
     stage = "renderer-proc-argv";
     NodeAssert.equal(argvRead.disposition, "readable");
     NodeAssert.ok(argv.length > 0);
-    stage = "renderer-argv-role";
-    NodeAssert.equal(evidence.processKind, "renderer");
-    NodeAssert.equal(evidence.ambiguousProcessKind, false);
     stage = "renderer-argv-sandbox-flags";
     NodeAssert.equal(evidence.disabledFlags.length, 0);
 
@@ -209,6 +222,11 @@ async function verifyRenderer(app, page, executable) {
     stage = "renderer-process-stable";
     evidence.sameProcess = processIdentity(renderer.pid)?.start === before.start;
     NodeAssert.ok(evidence.sameProcess);
+    const sameWindowPid = await window.evaluate(
+      (win, pid) => win.webContents.getOSProcessId() === pid,
+      renderer.pid,
+    );
+    NodeAssert.ok(sameWindowPid);
   } catch (error) {
     console.error("Renderer witness:", JSON.stringify(evidence));
     throw error;
@@ -354,7 +372,10 @@ try {
       timeout: limit,
     });
     stage = "desktop-first-window";
-    const page = await desktop.firstWindow({ timeout: limit });
+    // A packaged startup can briefly expose a data: connecting splash.
+    const page = await until(() =>
+      desktop.windows().find((window) => isInstalledApplicationUrl(window.url())),
+    );
     page.setDefaultTimeout(limit);
     stage = "owned-local-host";
     const host = await until(() => {
