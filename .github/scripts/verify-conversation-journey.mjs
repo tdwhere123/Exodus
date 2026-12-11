@@ -14,8 +14,15 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeURL from "node:url";
 
-const [, , checkout, mode] = process.argv;
-NodeAssert.ok(checkout && [undefined, "--fixture-only", "--preflight-only"].includes(mode));
+import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
+
+const [, , checkout, mode, journey = "main"] = process.argv;
+NodeAssert.ok(
+  checkout && [undefined, "--fixture-only", "--preflight-only", "--browser"].includes(mode),
+);
+NodeAssert.ok(journey === "main" || journey === "room");
+const roomMode = journey === "room";
+const browserMode = mode === undefined || mode === "--browser";
 const repo = NodeFS.realpathSync(checkout);
 const absolute = (relative) => NodePath.join(repo, relative);
 const temp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "exodus-conversation-journey-"));
@@ -44,6 +51,7 @@ let host;
 let browser;
 let endpoint;
 let observedPage;
+const roomReply = Promise.withResolvers();
 const composerSamples = {};
 const mainRpc = { requests: 0, exits: [] };
 
@@ -71,22 +79,35 @@ function seededProfile() {
   try {
     db.exec("PRAGMA foreign_keys = ON; BEGIN");
     const now = new Date().toISOString();
-    db.prepare(
+    const insertBot = db.prepare(
       `INSERT INTO exodus_bots (bot_id, name, identity_color, lifecycle, is_main,
         default_provider_instance_id, default_model, version, created_at, updated_at)
-       VALUES (?, ?, '#73786a', 'active', 1, ?, ?, 1, ?, ?)`,
-    ).run(bot.id, bot.name, modelSelection.instanceId, modelSelection.model, now, now);
-    db.prepare(
+       VALUES (?, ?, '#73786a', 'active', ?, ?, ?, 1, ?, ?)`,
+    );
+    const insertMain = db.prepare(
       `INSERT INTO exodus_conversations
         (conversation_id, kind, bot_id, version, created_at, updated_at)
        VALUES (?, 'main', ?, 1, ?, ?)`,
-    ).run(bot.conversation, bot.id, now, now);
-    NodeAssert.equal(
-      db
-        .prepare("SELECT count(*) AS count FROM exodus_current_bindings WHERE conversation_id=?")
-        .get(bot.conversation).count,
-      0,
     );
+    const bindingCount = db.prepare(
+      "SELECT count(*) AS count FROM exodus_current_bindings WHERE conversation_id=?",
+    );
+    const contacts = roomMode ? [bot, room.invitee] : [bot];
+    for (const contact of contacts) {
+      const selection =
+        contact === bot ? modelSelection.model : `${model.provider}/${contact.model}`;
+      insertBot.run(
+        contact.id,
+        contact.name,
+        contact === bot ? 1 : 0,
+        modelSelection.instanceId,
+        selection,
+        now,
+        now,
+      );
+      insertMain.run(contact.conversation, contact.id, now, now);
+      NodeAssert.equal(bindingCount.get(contact.conversation).count, 0);
+    }
     db.exec("COMMIT");
   } finally {
     db.close();
@@ -144,6 +165,16 @@ function configureModel() {
           apiKey: "fixture-only", // Not an account credential; the loopback fixture requires no auth.
           models: [
             { id: model.id, name: "Deterministic model", contextWindow: 32_768, maxTokens: 4_096 },
+            ...(roomMode
+              ? [
+                  {
+                    id: room.invitee.model,
+                    name: "Room recipient model",
+                    contextWindow: 32_768,
+                    maxTokens: 4_096,
+                  },
+                ]
+              : []),
           ],
         },
       },
@@ -324,15 +355,20 @@ function observeMainRpc(page, origin) {
   });
 }
 
-async function openBot(link) {
+async function openPairedWindow(link) {
   const context = await browser.newContext();
   const page = await context.newPage();
   observedPage = page;
-  observeMainRpc(page, link.origin);
+  if (!roomMode) observeMainRpc(page, link.origin);
   page.setDefaultTimeout(timeLimit);
   page.setDefaultNavigationTimeout(timeLimit);
   await page.goto(link.href, { waitUntil: "domcontentloaded" });
   await page.waitForURL((url) => url.origin === link.origin && !/^\/pair\/?$/.test(url.pathname));
+  return { context, page };
+}
+
+async function openBot(link) {
+  const { context, page } = await openPairedWindow(link);
   await page
     .locator('[data-relation="contacts-rail"]')
     .getByRole("button", {
@@ -476,14 +512,34 @@ async function waitForPersistedExchange() {
   throw new Error("Two settled messages were not persisted");
 }
 
+function verifyLoopbackRequest(expectedModel) {
+  NodeAssert.equal(endpoint.requestCount, 1);
+  const request = endpoint.requests[0];
+  NodeAssert.equal(request.method, "POST");
+  NodeAssert.equal(request.url, "/v1/chat/completions");
+  NodeAssert.equal(request.body.model, expectedModel);
+  NodeAssert.ok(
+    request.body.messages.some(
+      ({ role, content }) => role === "user" && JSON.stringify(content).includes(prompt),
+    ),
+  );
+}
+
 try {
   seededProfile();
-  console.log("Disposable release-format fixture verified; Bot has no current binding.");
+  if (roomMode) {
+    NodeAssert.deepEqual(roomDiagnosticCounts(databasePath, prompt, reply), { rooms: 0 });
+    console.log(
+      "Disposable release-format fixture verified; both Bots are unbound and the Room does not exist.",
+    );
+  } else {
+    console.log("Disposable release-format fixture verified; Bot has no current binding.");
+  }
   if (mode !== "--fixture-only") {
     stage = "pinned-pi";
     await pinnedPiPreflight();
   }
-  if (mode === undefined) {
+  if (browserMode) {
     stage = "built-artifacts";
     for (const asset of ["apps/server/dist/bin.mjs", "apps/server/dist/client/index.html"]) {
       NodeFS.accessSync(absolute(asset), NodeFS.constants.R_OK);
@@ -496,7 +552,10 @@ try {
     const modelReached = Promise.withResolvers();
     endpoint = await fixture.startLocalModelEndpoint({
       chunks: [{ text: reply }],
-      beforeReply: async () => modelReached.resolve(),
+      beforeReply: async () => {
+        modelReached.resolve();
+        if (roomMode) await roomReply.promise;
+      },
     });
     configureModel();
 
@@ -508,57 +567,74 @@ try {
     failureClass = "product";
     stage = "initial-host-bootstrap";
     const initialLink = await startHost();
-    stage = "initial-pairing-and-bot-open";
-    let app = await openBot(initialLink);
-    const input = app.page.locator('[data-slot="composer-input"]');
-    const send = app.page.locator('[data-slot="composer-send-button"]');
-    stage = "composer-visible";
-    await input.waitFor({ state: "visible" });
-    composerSamples.beforeFill = await composerSnapshot();
-    stage = "composer-fill";
-    await input.fill(prompt);
-    composerSamples.afterFill = await composerSnapshot();
-    stage = "composer-click";
-    await send.click();
-    composerSamples.afterClick = await composerSnapshot();
-    stage = "user-message-projected";
-    await app.timeline.getByText(prompt, { exact: true }).waitFor();
-    stage = "loopback-request";
-    await withTimeout(modelReached.promise, "No loopback model request");
-    stage = "first-reply";
-    await app.timeline.getByText(reply, { exact: true }).waitFor();
-    stage = "loopback-request-content";
-    NodeAssert.equal(endpoint.requestCount, 1);
-    const request = endpoint.requests[0];
-    NodeAssert.equal(request.method, "POST");
-    NodeAssert.equal(request.url, "/v1/chat/completions");
-    NodeAssert.equal(request.body.model, model.id);
-    NodeAssert.ok(
-      request.body.messages.some(
-        ({ role, content }) => role === "user" && JSON.stringify(content).includes(prompt),
-      ),
-    );
+    if (roomMode) {
+      stage = "room-pairing";
+      await exerciseRoom({
+        initialLink,
+        openPairedWindow,
+        restartHost: async () => {
+          await stopHost();
+          return startHost();
+        },
+        markStage: (next) => {
+          stage = next;
+        },
+        databasePath,
+        coordinator: bot,
+        prompt,
+        reply,
+        modelReached: () => withTimeout(modelReached.promise, "No Room loopback request"),
+        releaseReply: () => roomReply.resolve(),
+        verifyRequest: verifyLoopbackRequest,
+        timeLimit,
+      });
+      console.log(
+        "PASS: Room @ reached only the invited Bot, showed activity and a reply, and reopened with the same messages and receipt after Host restart.",
+      );
+    } else {
+      stage = "initial-pairing-and-bot-open";
+      let app = await openBot(initialLink);
+      const input = app.page.locator('[data-slot="composer-input"]');
+      const send = app.page.locator('[data-slot="composer-send-button"]');
+      stage = "composer-visible";
+      await input.waitFor({ state: "visible" });
+      composerSamples.beforeFill = await composerSnapshot();
+      stage = "composer-fill";
+      await input.fill(prompt);
+      composerSamples.afterFill = await composerSnapshot();
+      stage = "composer-click";
+      await send.click();
+      composerSamples.afterClick = await composerSnapshot();
+      stage = "user-message-projected";
+      await app.timeline.getByText(prompt, { exact: true }).waitFor();
+      stage = "loopback-request";
+      await withTimeout(modelReached.promise, "No loopback model request");
+      stage = "first-reply";
+      await app.timeline.getByText(reply, { exact: true }).waitFor();
+      stage = "loopback-request-content";
+      verifyLoopbackRequest(model.id);
 
-    stage = "first-settled-exchange";
-    const before = await waitForPersistedExchange();
-    stage = "host-stop";
-    await app.context.close();
-    await stopHost();
-    stage = "host-restart";
-    const restartedLink = await startHost();
-    stage = "fresh-pairing-and-history";
-    app = await openBot(restartedLink);
-    for (const text of [prompt, reply]) {
-      const row = app.timeline.getByText(text, { exact: true });
-      await row.waitFor();
-      NodeAssert.equal(await row.count(), 1);
+      stage = "first-settled-exchange";
+      const before = await waitForPersistedExchange();
+      stage = "host-stop";
+      await app.context.close();
+      await stopHost();
+      stage = "host-restart";
+      const restartedLink = await startHost();
+      stage = "fresh-pairing-and-history";
+      app = await openBot(restartedLink);
+      for (const text of [prompt, reply]) {
+        const row = app.timeline.getByText(text, { exact: true });
+        await row.waitFor();
+        NodeAssert.equal(await row.count(), 1);
+      }
+      NodeAssert.equal(endpoint.requestCount, 1);
+      stage = "durable-binding-and-messages";
+      NodeAssert.deepEqual(persistedExchange(), before);
+      console.log(
+        "PASS: browser first send, one Pi model request, and a persisted reply after Host restart.",
+      );
     }
-    NodeAssert.equal(endpoint.requestCount, 1);
-    stage = "durable-binding-and-messages";
-    NodeAssert.deepEqual(persistedExchange(), before);
-    console.log(
-      "PASS: browser first send, one Pi model request, and a persisted reply after Host restart.",
-    );
   } else {
     console.log("Prerequisite check only; no browser journey was run.");
   }
@@ -570,17 +646,21 @@ try {
   if (failureClass === "product") {
     // Only explicitly allowed, bounded UI enums or numeric SQLite evidence. Never output
     // page content, raw locator errors, model payloads, credential strings, or screenshots.
-    console.error(`Main RPC evidence: ${JSON.stringify(mainRpc)}`);
+    if (!roomMode) console.error(`Main RPC evidence: ${JSON.stringify(mainRpc)}`);
     const failure = await composerSnapshot();
     console.error(`Composer evidence: ${JSON.stringify({ ...composerSamples, failure })}`);
     try {
-      console.error(`Disposable DB evidence: ${JSON.stringify(failureDatabaseCounts())}`);
+      const counts = roomMode
+        ? roomDiagnosticCounts(databasePath, prompt, reply)
+        : failureDatabaseCounts();
+      console.error(`Disposable DB evidence: ${JSON.stringify(counts)}`);
     } catch {
       console.error("Disposable DB evidence: unavailable");
     }
   }
   process.exitCode = 1;
 } finally {
+  roomReply.resolve();
   let cleanupFailed = false;
   await Promise.all(
     [browser?.close(), stopHost(), endpoint?.[Symbol.asyncDispose]()].map((operation) =>

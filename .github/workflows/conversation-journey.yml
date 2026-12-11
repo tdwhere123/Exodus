@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/conversation-journey.yml"
       - ".github/scripts/verify-conversation-journey.mjs"
+      - ".github/scripts/room-journey.mjs"
 
 permissions:
   contents: read
@@ -22,7 +23,7 @@ jobs:
     # cannot launch sandboxed Chromium, fail the prerequisite rather than change host policy.
     runs-on: ubuntu-22.04
     timeout-minutes: 20
-    name: Main first send and restart (${{ matrix.arm }})
+    name: Main and Room browser journeys (${{ matrix.arm }})
     strategy:
       fail-fast: false
       matrix:
@@ -38,7 +39,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           path: harness
           persist-credentials: false
-          sparse-checkout: .github/scripts/verify-conversation-journey.mjs
+          sparse-checkout: |
+            .github/scripts/verify-conversation-journey.mjs
+            .github/scripts/room-journey.mjs
           sparse-checkout-cone-mode: false
 
       - name: Checkout the exact product revision
@@ -86,6 +89,7 @@ jobs:
         run: node harness/.github/scripts/verify-conversation-journey.mjs source --preflight-only
 
       - name: Build Host with its web client
+        id: host_build
         working-directory: source
         run: |
           vp run --filter @exodus/server build
@@ -108,6 +112,7 @@ jobs:
         run: node apps/web/node_modules/playwright/cli.js install --only-shell chromium
 
       - name: Install missing Chromium system dependencies
+        id: chromium_ready
         working-directory: source
         run: |
           browser="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)"
@@ -119,3 +124,8 @@ jobs:
       - name: Send a real message and read it after Host restart
         timeout-minutes: 7
         run: node harness/.github/scripts/verify-conversation-journey.mjs source
+
+      - name: Route Room @ and read the same reply and receipt after Host restart
+        if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
+        timeout-minutes: 7
+        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser room
