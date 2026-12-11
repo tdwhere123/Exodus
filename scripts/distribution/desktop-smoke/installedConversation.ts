@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Read only the smoke harness's disposable database.
 import * as NodeAssert from "node:assert/strict";
-import * as NodeEvents from "node:events";
+import { once } from "node:events";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 import type { ElectronApplication } from "playwright-core";
@@ -13,7 +13,7 @@ export async function quitNormally(app: ElectronApplication, timeout: number): P
   const controller = new AbortController();
   const { signal } = controller;
   try {
-    const exited = NodeEvents.once(child, "exit", { signal });
+    const exited = once(child, "exit", { signal });
     // Pinned Playwright Electron's close() invokes Electron app.quit(), not window.close().
     const cleanQuit = Promise.all([app.close(), exited]);
     const deadline = NodeTimersPromises.setTimeout(timeout, undefined, { signal }).then(() => {
@@ -58,12 +58,14 @@ export function readInstalledExchange({
     );
     const [current] = binding;
     NodeAssert.ok(current);
+    const { thread } = current;
+    NodeAssert.ok(typeof thread === "string", "The current binding must identify a native thread.");
     const runs = db
       .prepare(
         `SELECT run_id AS id, status, json_extract(payload_json, '$.userMessageId') AS userMessageId
          FROM orchestration_v2_projection_runs WHERE thread_id=?`,
       )
-      .all(current.thread);
+      .all(thread);
     if (!runs.some(({ status }) => status === "completed")) return undefined;
     NodeAssert.equal(runs.length, 1, "The installed smoke must persist exactly one completed run.");
     const [run] = runs;
@@ -75,7 +77,7 @@ export function readInstalledExchange({
          FROM orchestration_v2_projection_messages
          WHERE thread_id=? AND (role='user' OR role='assistant') ORDER BY message_id`,
       )
-      .all(current.thread);
+      .all(thread);
     const user = messages.find(
       ({ id, role, text, streaming }) =>
         id === run.userMessageId && role === "user" && text === prompt && streaming === 0,

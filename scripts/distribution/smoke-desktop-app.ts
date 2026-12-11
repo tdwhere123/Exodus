@@ -345,7 +345,7 @@ try {
         for (const [author, text] of [
           ["user", SMOKE_PROMPT],
           ["assistant", SMOKE_REPLY],
-        ]) {
+        ] as const) {
           const row = reopenedMessages
             .and(reopened.locator(`[data-author="${author}"]`))
             .getByText(text, { exact: true });
