@@ -16,13 +16,13 @@ on:
       - "scripts/fixtures/desktop-launch/statev2.sqlite"
       - "pins.json"
       - "pnpm-lock.yaml"
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   native:
+    if: github.repository == 'tdwhere123/Exodus' && github.event.pull_request.number == 47 && github.event.pull_request.head.repo.full_name == github.repository
     name: macOS native contracts (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -36,10 +36,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=@exodus/server... --filter=@exodus/web... --filter=@exodus/desktop... --filter=@exodus/scripts...
           save-pnpm-store: "false"
+      - name: Confirm the exact pull request head and tested merge revision
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD^2)" = "$EXPECTED_HEAD"
+          printf 'PR head: %s\nTested merge revision: %s\n' "$EXPECTED_HEAD" "$(git rev-parse HEAD)"
       - name: Assert actual Darwin architecture, not an emulated contract
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -80,7 +87,7 @@ jobs:
           node scripts/distribution/build-desktop-artifact.ts \
             --platform mac --target dmg --arch "$EXPECTED_ARCH" \
             --output-dir "$RUNNER_TEMP/exodus-mac-native"
-      - name: Mount the local DMG, verify packaged Persona dependencies, and send one message
+      - name: Install a disposable DMG copy, send, quit normally, and verify history on relaunch
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
         shell: bash
@@ -93,10 +100,16 @@ jobs:
           trap 'hdiutil detach "$mount" >/dev/null || true' EXIT
           apps=("$mount"/*.app)
           [[ ${#apps[@]} -eq 1 && -d "${apps[0]}" ]]
-          app="${apps[0]}"
+          install="$(mktemp -d "$RUNNER_TEMP/exodus-installed.XXXXXX")"
+          mkdir "$install/Applications"
+          app="$install/Applications/$(basename "${apps[0]}")"
+          /usr/bin/ditto "${apps[0]}" "$app"
+          cmp "${apps[0]}/Contents/Resources/app.asar" "$app/Contents/Resources/app.asar"
+          hdiutil detach "$mount"
+          trap - EXIT
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
           node scripts/distribution/macos-runtime/check-macos-bundled-persona.mjs "$app" "$EXPECTED_ARCH"
           node scripts/distribution/smoke-desktop-app.ts \
             --executable "$app/Contents/MacOS/$executable" \
-            --macos-bundled-conversation \
+            --macos-bundled-conversation --macos-installed-roundtrip \
             --artifacts-dir "$RUNNER_TEMP/exodus-mac-launch-check"

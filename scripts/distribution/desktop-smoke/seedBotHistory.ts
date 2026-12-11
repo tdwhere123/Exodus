@@ -69,3 +69,38 @@ export function seedBotHistory({
     db.close();
   }
 }
+
+// The packaged acceptance path calls this after booting an empty scratch profile with the
+// actual installed Host and quitting normally. Do not reuse the old navigation fixture:
+// it deliberately models a different schema with the same release migration label.
+export function seedFreshNativeBot({
+  databasePath,
+  model,
+}: {
+  readonly databasePath: string;
+  readonly model: { readonly instanceId: string; readonly slug: string };
+}) {
+  if (!NodeFS.statSync(databasePath).isFile()) throw new Error("Expected initialized scratch DB.");
+  const db = new NodeSqlite.DatabaseSync(databasePath);
+  try {
+    db.exec("PRAGMA foreign_keys = ON; BEGIN");
+    // SQL compilation, not app/schema IDs: the historical fixture has components_json only.
+    db.prepare("SELECT state_json, nodes_json FROM exodus_ui_views LIMIT 0").all();
+    if (db.prepare("SELECT COUNT(*) AS count FROM exodus_bots").get()?.count !== 0)
+      throw new Error("Expected an empty native acceptance profile.");
+    const botId = "bot-packaged-first-send";
+    const at = "2026-10-27T10:00:00.000Z";
+    db.prepare(
+      `INSERT INTO exodus_bots
+       (bot_id, name, identity_color, lifecycle, is_main, default_provider_instance_id, default_model, version, created_at, updated_at)
+       VALUES (?, ?, '#73786a', 'active', 1, ?, ?, 1, ?, ?)`,
+    ).run(botId, FRESH_BOT_NAME, model.instanceId, model.slug, at, at);
+    db.prepare(
+      `INSERT INTO exodus_conversations (conversation_id, kind, bot_id, version, created_at, updated_at)
+       VALUES ('main-packaged-first-send', 'main', ?, 1, ?, ?)`,
+    ).run(botId, at, at);
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
