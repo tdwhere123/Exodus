@@ -240,6 +240,7 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
       requestId: id,
       turnId: turn.turnId,
       timestamp: now,
+      origin: "runtime",
       status: "cancelled",
     });
   }

@@ -250,6 +250,7 @@ describe("commands/runtimeRequests", () => {
             requestId,
             decision: "decline",
             feedback: "Use a safer flag",
+            answeredBy: { kind: "user" },
           },
           events,
           effects,
@@ -275,6 +276,31 @@ describe("commands/runtimeRequests", () => {
             "turn-item.updated",
           ],
         );
+        const response = emitted.find((event) => event.type === "runtime-request.updated");
+        assert.strictEqual(response?.payload.decision, "decline");
+        assert.deepEqual(response?.payload.answeredBy, { kind: "user" });
+        for (const actor of ["system", "agent"] as const) {
+          const nonhuman = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+          yield* commands
+            .dispatchRuntimeRequestRespond(
+              {
+                type: "runtime-request.respond",
+                commandId,
+                threadId,
+                requestId,
+                decision: "decline",
+                answeredBy: { kind: "user" },
+              },
+              nonhuman,
+              yield* Ref.make<Array<PendingOrchestrationEffectV2>>([]),
+            )
+            .pipe(Effect.provideService(RuntimeRequestActor, actor));
+          const record = (yield* Ref.get(nonhuman)).find(
+            (event) => event.type === "runtime-request.updated",
+          );
+          assert.strictEqual(record?.payload.decision, "decline");
+          assert.isUndefined(record?.payload.answeredBy);
+        }
         const queuedEffects = yield* Ref.get(effects);
         assert.equal(queuedEffects.length, 1);
         assert.equal(queuedEffects[0]?.request.type, "runtime-request.respond");

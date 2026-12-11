@@ -497,6 +497,8 @@ export type AgentRuntimeEvent =
       readonly requestId: string;
       readonly turnId?: string | undefined;
       readonly timestamp: DateTime.Utc;
+      /** A response ACK confirms transport only; the Host owns its already-committed receipt. */
+      readonly origin: "response" | "runtime";
       readonly status: "responded" | "cancelled" | "expired";
     }
   | {

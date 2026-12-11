@@ -364,6 +364,7 @@ const piRespondToInteractionOp = Effect.fn("PiRuntime.respondToInteraction")(fun
     requestId: respInput.requestId,
     turnId: ctx.activeTurn?.turnId,
     timestamp: yield* DateTime.now,
+    origin: "response",
     status: respInput.cancelled ? "cancelled" : "responded",
   });
 });

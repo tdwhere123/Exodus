@@ -577,6 +577,9 @@ const translateInteractionResolved = Effect.fn("AgentRuntimeBridge.translateInte
     const tracked = pendingRequests.get(event.requestId);
     if (!tracked) return;
     pendingRequests.delete(event.requestId);
+    // The response command owns the receipt, node and item (including decline and answers).
+    // A native ACK must not replace them with a second, less informative terminal snapshot.
+    if (event.origin === "response") return;
     const resolvedStatus =
       event.status === "cancelled"
         ? ("cancelled" as const)

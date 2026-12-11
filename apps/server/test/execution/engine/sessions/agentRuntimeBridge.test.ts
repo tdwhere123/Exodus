@@ -239,6 +239,39 @@ describe("AgentRuntimeBridge", () => {
             });
             assert.strictEqual(startedTurns[0]?.prompt, "Run checks");
 
+            // Put acknowledgements on either side of an unrelated runtime-origin cancellation.
+            // Neither ACK (including duplicates or an explicit Cancel) can write over the
+            // command-owned receipt, node or turn item, regardless of observer arrival order.
+            const expectedSystemClosures = new Map([
+              ["runtime-cancel", "cancelled"],
+              ["runtime-expire", "expired"],
+            ]);
+            for (const [id, origin, status] of [
+              ["host-deny", "response", "responded"],
+              ["runtime-cancel", "runtime", "cancelled"],
+              ["runtime-expire", "runtime", "expired"],
+              ["host-cancel", "response", "cancelled"],
+            ] as const) {
+              yield* Queue.offer(eventQueue, {
+                type: "interaction.requested",
+                requestId: id,
+                timestamp: now,
+                turnId: startedTurns[0]!.turnId,
+                kind: "confirm",
+                title: id,
+                requiresResponse: true,
+              });
+              for (let i = 0; i < 2; i++) {
+                yield* Queue.offer(eventQueue, {
+                  type: "interaction.resolved",
+                  requestId: id,
+                  timestamp: now,
+                  turnId: startedTurns[0]!.turnId,
+                  origin,
+                  status,
+                });
+              }
+            }
             // Settled with partial usage missing inputTokens -> tokenUsage snapshot omitted (no 0 coercion), turnTokenUsage kept.
             yield* Queue.offer(eventQueue, {
               type: "turn.settled",
@@ -255,6 +288,30 @@ describe("AgentRuntimeBridge", () => {
               activeModel: "anthropic/claude-sonnet-4-5",
             });
             yield* Deferred.await(sawTerminal);
+            for (const id of ["host-deny", "runtime-cancel", "runtime-expire", "host-cancel"]) {
+              const requests = adapted.flatMap((ev) =>
+                ev.type === "runtime_request.updated" &&
+                ev.runtimeRequest.nativeRequestRef?.nativeId === id
+                  ? [ev.runtimeRequest]
+                  : [],
+              );
+              const pending = requests[0]!;
+              const terminal = expectedSystemClosures.get(id);
+              assert.deepEqual(
+                requests.map((r) => r.status),
+                terminal ? ["pending", terminal] : ["pending"],
+              );
+              const nodes = adapted.flatMap((ev) =>
+                ev.type === "node.updated" && ev.node.id === pending.nodeId ? [ev.node.status] : [],
+              );
+              const items = adapted.flatMap((ev) =>
+                ev.type === "turn_item.updated" && ev.turnItem.nodeId === pending.nodeId
+                  ? [ev.turnItem.status]
+                  : [],
+              );
+              assert.deepEqual(nodes, terminal ? ["waiting", "cancelled"] : ["waiting"]);
+              assert.deepEqual(items, terminal ? ["waiting", "cancelled"] : ["waiting"]);
+            }
 
             const turnUpd = adapted.find(
               (

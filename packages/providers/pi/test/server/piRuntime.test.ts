@@ -715,6 +715,15 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             )
             .map((e) => e.requestId);
           assert.strictEqual(new Set(notifyIds).size, 2);
+          assert.isTrue(
+            events.some(
+              (e) =>
+                e.type === "interaction.resolved" &&
+                e.requestId === "ui-1" &&
+                e.origin === "response" &&
+                e.status === "responded",
+            ),
+          );
           assert.isTrue(events.some((e) => e.type === "compaction.started"));
           assert.isTrue(events.some((e) => e.type === "compaction.completed"));
           assert.isTrue(events.some((e) => e.type === "retry.updated" && e.status === "scheduled"));

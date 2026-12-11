@@ -197,7 +197,15 @@ const enforceHumanOnlyWorkerActor = Effect.fn("Orchestrator.enforceHumanOnlyWork
         mapProjectionError(thread.id),
       );
     }
-    if (!worker) return;
+    // Normal live approvals have no Worker actor policy. Record an explicit UI attribution
+    // only when the trusted caller is human; implicit cleanup and agent calls stay unattributed.
+    if (
+      !worker &&
+      (request.kind === "user_input" ||
+        request.responseCapability.type !== "live" ||
+        command.answeredBy?.kind !== "user")
+    )
+      return;
     const actor = yield* RuntimeRequestActor;
     const modeLimit = yield* DispatchModeLimit;
     const bot = yield* RuntimeRequestBotActor;
@@ -211,6 +219,7 @@ const enforceHumanOnlyWorkerActor = Effect.fn("Orchestrator.enforceHumanOnlyWork
     ) {
       return { kind: "user" };
     }
+    if (!worker) return;
     if (
       request.kind === "user_input" &&
       actor === "agent" &&
