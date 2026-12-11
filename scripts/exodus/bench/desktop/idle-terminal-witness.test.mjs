@@ -1,5 +1,5 @@
-import { EventEmitter } from "node:events";
 import * as NodeAssert from "node:assert/strict";
+import * as NodeEvents from "node:events";
 import { test } from "vite-plus/test";
 import { atStage, noteTerminalExit, ownedWorkloadFailure } from "./bench-startup-options.mjs";
 import {
@@ -162,7 +162,7 @@ test("private runtime metadata is stable, local, and exactly owned; no connectin
 });
 
 test("close RPC observation fences selected app page, same owner and exact synthetic target", () => {
-  const make = (url) => Object.assign(new EventEmitter(), { url: () => url });
+  const make = (url) => Object.assign(new NodeEvents.EventEmitter(), { url: () => url });
   const origin = "http://127.0.0.1:14890";
   const page = make("exodus://app/");
   const decoy = make("exodus://app/other");
@@ -172,7 +172,7 @@ test("close RPC observation fences selected app page, same owner and exact synth
   const sibling = make("ws://127.0.0.1:14890/ws");
   const foreign = make("ws://127.0.0.1:14891/ws");
   const path = make("ws://127.0.0.1:14890/other");
-  const context = Object.assign(new EventEmitter(), { pages: () => [page, decoy, wrongRenderer] });
+  const context = Object.assign(new NodeEvents.EventEmitter(), { pages: () => [page, decoy, wrongRenderer] });
   const watch = observeTerminalCloseSockets(context);
   const target = { threadId: "secret-thread", terminalId: "secret-terminal" };
   const wire = (ws, event, frame) => ws.emit(event, { payload: JSON.stringify(frame) });
