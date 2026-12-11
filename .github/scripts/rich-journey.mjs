@@ -72,29 +72,168 @@ async function visibleRichView(app, title) {
   return view;
 }
 
-async function verifySaveAndRetry(view, readView) {
-  const before = readView();
-  NodeAssert.equal(before.savedName, null);
-  NodeAssert.equal(before.reusable, 0);
-  await view.getByRole("button", { name: "Save view", exact: true }).click();
+async function observeSaveRpc(app, viewId, evidence) {
+  const session = await app.context.newCDPSession(app.page).catch(() => null);
+  if (!session) return null;
+  const pending = new Set();
+  // Observe only this view's save request on the real Chromium transport; keep no wire bodies.
+  const packets = ({ response }) => {
+    if (response.opcode !== 1 || response.payloadData.length > 262_144) return [];
+    try {
+      const decoded = JSON.parse(response.payloadData);
+      return Array.isArray(decoded) ? decoded : [decoded];
+    } catch {
+      return [];
+    }
+  };
+  session.on("Network.webSocketFrameSent", (frame) => {
+    for (const packet of packets(frame)) {
+      if (
+        packet?._tag !== "Request" ||
+        packet.tag !== "exodus.richContent.save" ||
+        packet.payload?.viewId !== viewId ||
+        evidence.requests >= 4
+      )
+        continue;
+      evidence.requests++;
+      pending.add(`${frame.requestId}:${packet.id}`);
+    }
+  });
+  session.on("Network.webSocketFrameReceived", (frame) => {
+    for (const packet of packets(frame)) {
+      if (packet?._tag !== "Exit" || !pending.delete(`${frame.requestId}:${packet.requestId}`))
+        continue;
+      const result = packet.exit?.value;
+      const reason = ["invalid_saved_name", "permission_denied", "view_missing"].includes(
+        result?.reason,
+      )
+        ? result.reason
+        : "other";
+      evidence.outcomes.push(
+        packet.exit?._tag !== "Success"
+          ? "rpc_failure"
+          : result?.kind === "saved"
+            ? "saved"
+            : result?.kind === "rejected"
+              ? `rejected:${reason}`
+              : "other",
+      );
+    }
+  });
+  evidence.observing = await session.send("Network.enable").then(
+    () => true,
+    () => false,
+  );
+  return session;
+}
+
+async function verifySaveAndRetry(app, view, readView, markStage) {
   const form = view.locator('[data-slot="rich-save-popover"]');
   const name = form.getByRole("textbox", { name: "Saved view name" });
+  const reuse = form.getByRole("checkbox", { name: "Allow cross-conversation reuse" });
   const save = form.getByRole("button", { name: "Save", exact: true });
-  const tooLong = "N".repeat(121);
-  await name.fill(tooLong);
-  await form.getByRole("checkbox", { name: "Allow cross-conversation reuse" }).check();
-  await save.click();
   const error = view.locator('[data-slot="rich-field-error"]');
-  await error.waitFor({ state: "visible" });
-  NodeAssert.equal(await error.textContent(), "Could not save this view. Try again.");
-  NodeAssert.equal(await name.inputValue(), tooLong);
-  NodeAssert.deepEqual(readView(), before);
+  const saveView = view.getByRole("button", { name: "Save view", exact: true });
+  const savedBadge = view.getByText(richSavedName, { exact: true });
+  const tooLong = "N".repeat(121);
+  const rpc = { observing: false, requests: 0, outcomes: [] };
+  let session = null;
+  try {
+    markStage("rich-save-initial-db");
+    const before = readView();
+    NodeAssert.equal(before.savedName, null);
+    NodeAssert.equal(before.reusable, 0);
+    session = await observeSaveRpc(app, before.id, rpc);
 
-  await name.fill(richSavedName);
-  await save.click();
-  await form.waitFor({ state: "hidden" });
-  await view.getByText(richSavedName, { exact: true }).waitFor();
-  NodeAssert.deepEqual(readView(), { ...before, savedName: richSavedName, reusable: 1 });
+    markStage("rich-save-open");
+    await saveView.click();
+    await form.waitFor({ state: "visible" });
+    markStage("rich-save-fill-invalid-name");
+    await name.fill(tooLong);
+    NodeAssert.equal(await name.inputValue(), tooLong);
+    markStage("rich-save-toggle-reusable");
+    await reuse.check();
+    markStage("rich-save-submit-invalid");
+    await save.click();
+    markStage("rich-save-await-rejection");
+    await error.waitFor({ state: "visible" });
+    markStage("rich-save-rejection-notice-and-draft");
+    NodeAssert.equal(await error.textContent(), "Could not save this view. Try again.");
+    NodeAssert.equal(await name.inputValue(), tooLong);
+    NodeAssert.ok(await reuse.isChecked());
+    markStage("rich-save-rejection-did-not-write");
+    NodeAssert.deepEqual(readView(), before);
+
+    markStage("rich-save-correct-draft");
+    await name.fill(richSavedName);
+    markStage("rich-save-submit-valid");
+    await save.click();
+    markStage("rich-save-await-form-close");
+    await form.waitFor({ state: "hidden" });
+    markStage("rich-save-await-badge");
+    await savedBadge.waitFor({ state: "visible" });
+    markStage("rich-save-confirm-db");
+    NodeAssert.deepEqual(readView(), { ...before, savedName: richSavedName, reusable: 1 });
+  } catch (failure) {
+    const ui = await Promise.all([
+      saveView.count(),
+      form.count(),
+      name.count(),
+      reuse.count(),
+      save.count(),
+      error.count(),
+      savedBadge.count(),
+      name.evaluateAll((nodes) =>
+        nodes.slice(0, 1).map((field) => ({
+          length: field.value.length,
+          maxLength: field.maxLength,
+          disabled: field.disabled,
+        })),
+      ),
+      reuse.evaluateAll((nodes) => nodes.slice(0, 1).map((field) => field.checked)),
+    ]).catch(() => null);
+    let db = null;
+    try {
+      const row = readView();
+      db = {
+        saved: row.savedName !== null,
+        matchesFixture: row.savedName === richSavedName,
+        reusable: row.reusable === 1,
+      };
+    } catch {
+      // Preserve the original failure, including failed initial-row assertions.
+    }
+    console.error(
+      "Rich save evidence:",
+      JSON.stringify({
+        kind:
+          failure?.name === "AssertionError"
+            ? "assertion"
+            : failure?.name === "TimeoutError"
+              ? "timeout"
+              : "other",
+        rpc,
+        ui:
+          ui === null
+            ? null
+            : {
+                saveViewButtons: ui[0],
+                forms: ui[1],
+                names: ui[2],
+                reuseChecks: ui[3],
+                submitButtons: ui[4],
+                alerts: ui[5],
+                badges: ui[6],
+                nameInput: ui[7],
+                reuseChecked: ui[8],
+              },
+        db,
+      }),
+    );
+    throw failure;
+  } finally {
+    await session?.detach().catch(() => undefined);
+  }
 }
 
 export async function exerciseRich({
@@ -132,8 +271,7 @@ export async function exerciseRich({
   );
   const view = await visibleRichView(app, title);
   if (verifyRichSave) {
-    markStage("rich-invalid-name-and-save-retry");
-    await verifySaveAndRetry(view, readView);
+    await verifySaveAndRetry(app, view, readView, markStage);
   }
   const before = readView();
   NodeAssert.equal(before.binding, (await waitForPersistedExchange()).binding.id);

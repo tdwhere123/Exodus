@@ -630,6 +630,13 @@ try {
       });
     } else if (approvalMode) {
       stage = "approval-pairing";
+      const productRevision =
+        arm === "baseline"
+          ? NodeChildProcess.execFileSync("git", ["rev-parse", "HEAD"], {
+              cwd: repo,
+              encoding: "utf8",
+            }).trim()
+          : undefined;
       await exerciseDeniedApproval({
         initialLink,
         openPairedWindow,
@@ -642,10 +649,9 @@ try {
         prompt,
         reply,
         endpoint,
+        arm,
+        productRevision,
       });
-      console.log(
-        "PASS: a real file-change request awaited the Room user's decision; Deny resolved it, blocked the write and returned its decline to Pi.",
-      );
     } else if (roomMode) {
       stage = "room-pairing";
       await exerciseRoom({

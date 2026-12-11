@@ -34,7 +34,7 @@ jobs:
           - arm: baseline
             revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
           - arm: candidate
-            revision: d81428ff865d57dbd94418d74ed741aab91f4703
+            revision: 64e904c08b19442937b923c328b5e488816bc2d7
     steps:
       - name: Checkout the comparison harness
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -138,7 +138,9 @@ jobs:
       - name: Deny a real Room file-change request without creating the disposable file
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser approval
+        env:
+          ARM: ${{ matrix.arm }}
+        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser approval "$ARM"
 
       - name: Build a rich view and reopen it after Host restart
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}

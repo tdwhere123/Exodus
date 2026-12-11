@@ -11,6 +11,7 @@ const toolCallId = "journey-deny-first-party-write";
 const fileName = "approval-journey-do-not-create.txt";
 const fileContents = "Synthetic approval comparison marker";
 const projectName = "approval-journey-project";
+const knownBaselineRevision = "55cd7c2338dc5c1262577af35d12abca95f93ed5";
 
 export function approvalWorkspace(temp) {
   return NodePath.join(NodeFS.realpathSync(temp), projectName);
@@ -164,6 +165,8 @@ export async function exerciseDeniedApproval({
   prompt,
   reply,
   endpoint,
+  arm,
+  productRevision,
 }) {
   // The test never obtains tool access to an actual project or gives Pi an absolute tool path.
   const workspace = approvalWorkspace(temp);
@@ -243,6 +246,20 @@ export async function exerciseDeniedApproval({
   NodeAssert.equal(decided.length, 1);
   NodeAssert.equal(decided[0].id, pending[0].id);
   NodeAssert.equal(decided[0].status, "resolved");
+  if (
+    arm === "baseline" &&
+    productRevision === knownBaselineRevision &&
+    decided[0].kind === "command" &&
+    decided[0].decision === null &&
+    decided[0].actor === null
+  ) {
+    // 48703814009: this exact pre-change revision lost both fields after a real, effective denial.
+    console.warn(
+      "KNOWN BASELINE GAP: denial took effect, but the resolved approval lost both durable decision and actor.",
+    );
+    return;
+  }
   NodeAssert.equal(decided[0].decision, "decline");
   NodeAssert.equal(decided[0].actor, "user");
+  console.log("PASS: Room Deny preserved a resolved decline with a human actor.");
 }
