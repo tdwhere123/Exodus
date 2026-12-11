@@ -1,3 +1,7 @@
+import { it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { test } from "vite-plus/test";
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
@@ -166,41 +170,40 @@ test("normal RPC stream waits for the exact new Main and its committed reply onc
   NodeAssert.equal(reads, 3);
 });
 
-test("Main seed reports only the typed model-unavailable admission rejection", async () => {
-  const repo =
-    process.env.EXODUS_BENCH_ROOT ??
-    NodeURL.fileURLToPath(new URL("../../../../", import.meta.url));
-  const req = NodeModule.createRequire(NodePath.join(repo, "apps/server/package.json"));
-  const Effect = await import(NodeURL.pathToFileURL(req.resolve("effect/Effect")).href);
-  const readiness = { _tag: "model_readiness", reason: "model_unavailable" };
-  const valid = { _tag: "configuration_unavailable", detail: readiness };
-  const generic = "b8-history-send";
-  for (const [reject, error, expected] of [
-    ["main.send", valid, "b8-history-send-model-unavailable"],
-    ["main.send", { _tag: valid._tag, reason: readiness.reason }, generic],
-    ["main.send", { ...valid, detail: { ...readiness, _tag: "other" } }, generic],
-    ["main.send", { ...valid, detail: { ...readiness, reason: "provider_unavailable" } }, generic],
-    ["main.send", { ...valid, detail: null }, generic],
-    ["main.send", { ...valid, _tag: "other" }, generic],
-    ["bot.create", valid, "b8-history-create"],
-  ]) {
-    const calls = [];
-    const stages = [];
-    const client = {
-      "exodus.command.dispatch": ({ command }) => {
-        calls.push(command);
-        const outcome =
-          command === reject
-            ? { kind: "error", error }
-            : {
-                kind: "success",
-                value: { bot: { botId: "bot" }, mainConversation: { conversationId: "main" } },
-              };
-        return Effect.succeed({ command, outcome });
-      },
-    };
-    await NodeAssert.rejects(
-      Effect.runPromise(
+it.effect("Main seed reports only the typed model-unavailable admission rejection", () =>
+  Effect.gen(function* () {
+    const readiness = { _tag: "model_readiness", reason: "model_unavailable" };
+    const valid = { _tag: "configuration_unavailable", detail: readiness };
+    const generic = "b8-history-send";
+    for (const [reject, error, expected] of [
+      ["main.send", valid, "b8-history-send-model-unavailable"],
+      ["main.send", { _tag: valid._tag, reason: readiness.reason }, generic],
+      ["main.send", { ...valid, detail: { ...readiness, _tag: "other" } }, generic],
+      [
+        "main.send",
+        { ...valid, detail: { ...readiness, reason: "provider_unavailable" } },
+        generic,
+      ],
+      ["main.send", { ...valid, detail: null }, generic],
+      ["main.send", { ...valid, _tag: "other" }, generic],
+      ["bot.create", valid, "b8-history-create"],
+    ]) {
+      const calls = [];
+      const stages = [];
+      const client = {
+        "exodus.command.dispatch": ({ command }) => {
+          calls.push(command);
+          const outcome =
+            command === reject
+              ? { kind: "error", error }
+              : {
+                  kind: "success",
+                  value: { bot: { botId: "bot" }, mainConversation: { conversationId: "main" } },
+                };
+          return Effect.succeed({ command, outcome });
+        },
+      };
+      const rejected = yield* Effect.exit(
         seedFour(
           Effect,
           null,
@@ -210,13 +213,14 @@ test("Main seed reports only the typed model-unavailable admission rejection", a
           () => NodeAssert.fail("rejected fixture cannot read committed history"),
           (stage) => stages.push(stage),
         ),
-      ),
-      new RegExp(reject + " failed"),
-    );
-    NodeAssert.deepEqual(
-      calls,
-      reject === "bot.create" ? ["bot.create"] : ["bot.create", "main.send"],
-    );
-    NodeAssert.equal(stages.at(-1), expected);
-  }
-});
+      );
+      if (!Exit.isFailure(rejected)) NodeAssert.fail("the rejected command must fail closed");
+      NodeAssert.match(String(Cause.squash(rejected.cause)), new RegExp(reject + " failed"));
+      NodeAssert.deepEqual(
+        calls,
+        reject === "bot.create" ? ["bot.create"] : ["bot.create", "main.send"],
+      );
+      NodeAssert.equal(stages.at(-1), expected);
+    }
+  }),
+);
