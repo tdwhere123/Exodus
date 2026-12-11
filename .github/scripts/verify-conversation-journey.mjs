@@ -21,6 +21,7 @@ import {
   exerciseDeniedApproval,
 } from "./approval-journey.mjs";
 import { exerciseProjectFiles } from "./files-journey.mjs";
+import { exerciseMainStop, mainStopModelReplies, readMainStopState } from "./main-stop-journey.mjs";
 import { exerciseRich, richModelReplies } from "./rich-journey.mjs";
 import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
 import { exerciseWorker, startWorkerModelFixture } from "./worker-journey.mjs";
@@ -29,12 +30,15 @@ const [, , checkout, mode, journey = "main", arm] = process.argv;
 NodeAssert.ok(
   checkout && [undefined, "--fixture-only", "--preflight-only", "--browser"].includes(mode),
 );
-NodeAssert.ok(["main", "room", "approval", "rich", "files", "worker"].includes(journey));
+NodeAssert.ok(
+  ["main", "main-stop", "room", "approval", "rich", "files", "worker"].includes(journey),
+);
+const mainStopMode = journey === "main-stop";
 const filesMode = journey === "files";
 const richMode = journey === "rich";
 const workerMode = journey === "worker";
 const freshSchema = richMode || workerMode;
-if (workerMode) NodeAssert.equal(mode, "--browser");
+if (workerMode || mainStopMode) NodeAssert.equal(mode, "--browser");
 if (richMode) NodeAssert.ok(mode === "--browser" && (arm === "baseline" || arm === "candidate"));
 const roomMode = journey === "room" || journey === "approval";
 const approvalMode = journey === "approval";
@@ -74,6 +78,7 @@ let browser;
 let endpoint;
 let observedPage;
 const roomReply = Promise.withResolvers();
+const releaseStoppedReply = Promise.withResolvers();
 const composerSamples = {};
 const mainRpc = { requests: 0, exits: [] };
 
@@ -385,7 +390,7 @@ async function openPairedWindow(link) {
   const context = await browser.newContext(
     filesMode
       ? { locale: "en-US", viewport: { width: 1440, height: 900 } }
-      : freshSchema
+      : freshSchema || mainStopMode
         ? { locale: "en-US" }
         : {},
   );
@@ -399,14 +404,18 @@ async function openPairedWindow(link) {
   return { context, page };
 }
 
-async function openBot(link) {
-  const { context, page } = await openPairedWindow(link);
+async function selectJourneyBot(page) {
   await page
     .locator('[data-relation="contacts-rail"]')
     .getByRole("button", {
       name: new RegExp(bot.name),
     })
     .click();
+}
+
+async function openBot(link) {
+  const { context, page } = await openPairedWindow(link);
+  await selectJourneyBot(page);
   return {
     context,
     page,
@@ -592,7 +601,13 @@ try {
     );
     const modelReached = Promise.withResolvers();
     const richTitle = richMode ? `Journey comparison ${NodeCrypto.randomUUID()}` : null;
-    if (workerMode) {
+    const nextPrompt = mainStopMode ? `Send after Stop test ${NodeCrypto.randomUUID()}.` : null;
+    const lateReply = mainStopMode ? `Late reply ${NodeCrypto.randomUUID()}.` : null;
+    if (nextPrompt !== null) {
+      endpoint = await fixture.startLocalModelEndpoint(
+        ...mainStopModelReplies({ reply, lateReply, modelReached, releaseStoppedReply }),
+      );
+    } else if (workerMode) {
       endpoint = await startWorkerModelFixture(fixture.startLocalModelEndpoint, prompt);
     } else if (richTitle !== null) {
       endpoint = await fixture.startLocalModelEndpoint(
@@ -725,6 +740,34 @@ try {
       console.log(
         "PASS: Room @ reached only the invited Bot, showed activity and a reply, and reopened with the same messages and receipt after Host restart.",
       );
+    } else if (nextPrompt !== null) {
+      stage = "main-stop-pairing";
+      await exerciseMainStop({
+        initialLink,
+        openBot,
+        selectJourneyBot,
+        restartHost: async () => {
+          await stopHost();
+          return startHost();
+        },
+        readState: () => readMainStopState(databasePath, bot.conversation),
+        prompt,
+        nextPrompt,
+        reply,
+        lateReply,
+        endpoint,
+        model: model.id,
+        modelReached,
+        releaseStoppedReply,
+        markStage: (next) => {
+          stage = next;
+        },
+        timeLimit,
+        withTimeout,
+      });
+      console.log(
+        "PASS: browser stopped a real Pi request, reopened a paused Main, and resumed with one new settled reply and no replay.",
+      );
     } else {
       stage = "initial-pairing-and-bot-open";
       let app = await openBot(initialLink);
@@ -800,6 +843,7 @@ try {
   process.exitCode = 1;
 } finally {
   roomReply.resolve();
+  releaseStoppedReply.resolve();
   let cleanupFailed = false;
   await Promise.all(
     [browser?.close(), stopHost(), endpoint?.[Symbol.asyncDispose]()].map((operation) =>

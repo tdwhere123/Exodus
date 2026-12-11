@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/conversation-journey.yml"
       - ".github/scripts/verify-conversation-journey.mjs"
+      - ".github/scripts/main-stop-journey.mjs"
       - ".github/scripts/room-journey.mjs"
       - ".github/scripts/approval-journey.mjs"
       - ".github/scripts/rich-journey.mjs"
@@ -26,8 +27,8 @@ jobs:
     # Playwright supports this runner image with its standard Chromium sandbox. If the runner
     # cannot launch sandboxed Chromium, fail the prerequisite rather than change host policy.
     runs-on: ubuntu-22.04
-    # Six journey caps total 40 minutes; reserve 18 more for setup and build.
-    timeout-minutes: 58
+    # Seven journey caps total 47 minutes; reserve 18 more for setup and build.
+    timeout-minutes: 65
     name: Main, Room, Approval, Rich View, Project Files, and Worker browser journeys (${{ matrix.arm }})
     strategy:
       fail-fast: false
@@ -46,6 +47,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/verify-conversation-journey.mjs
+            .github/scripts/main-stop-journey.mjs
             .github/scripts/room-journey.mjs
             .github/scripts/approval-journey.mjs
             .github/scripts/rich-journey.mjs
@@ -162,3 +164,8 @@ jobs:
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 6
         run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser worker
+
+      - name: Stop an in-flight Main request and explicitly resume after Host restart
+        if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
+        timeout-minutes: 7
+        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser main-stop
