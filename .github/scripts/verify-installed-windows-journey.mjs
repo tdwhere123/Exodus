@@ -8,7 +8,7 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeTimersPromises from "node:timers/promises";
 
-const [, , sid, expectedCommit, work] = process.argv;
+const [, , sid, expectedCommit, work, systemRoot] = process.argv;
 const limit = 45_000;
 const bot = {
   id: "windows-journey-bot",
@@ -18,7 +18,6 @@ const bot = {
 const selection = { instanceId: "pi", model: "native-fixture/deterministic" };
 const ask = "Reply once to the isolated Windows journey test.";
 const answer = "Windows journey reply confirmed.";
-const systemRoot = process.env.SystemRoot;
 let stage = "standard-user-token";
 let desktop;
 let endpoint;
@@ -34,9 +33,17 @@ async function until(read, wait = limit) {
   throw new Error("State did not become ready");
 }
 
+const windowsSystemEnvironment = () => ({
+  SystemRoot: systemRoot,
+  WINDIR: systemRoot,
+  ComSpec: NodePath.join(systemRoot, "System32", "cmd.exe"),
+  Path: [NodePath.join(systemRoot, "System32"), systemRoot].join(";"),
+});
+
 const systemTool = (relative, args) =>
   NodeChildProcess.execFileSync(NodePath.join(systemRoot, relative), args, {
     encoding: "utf8",
+    env: { ...windowsSystemEnvironment(), TEMP: work, TMP: work },
     windowsHide: true,
     timeout: 5_000,
   }).trim();
@@ -210,14 +217,21 @@ try {
   NodeAssert.equal(NodeOS.arch(), "x64");
   stage = "standard-user-token-system-root";
   NodeAssert.match(systemRoot, /^[a-z]:\\Windows$/i);
+  NodeAssert.ok(samePath(NodeFS.realpathSync(systemRoot), systemRoot));
   stage = "standard-user-token-work-path";
   NodeAssert.match(work, /^[a-z]:\\exo-[a-f\d]{12}\\work$/i);
+  NodeAssert.equal(
+    NodePath.parse(work).root.toLowerCase(),
+    NodePath.parse(systemRoot).root.toLowerCase(),
+  );
   stage = "standard-user-token-work-realpath";
   NodeAssert.ok(samePath(NodeFS.realpathSync(work), work));
   stage = "standard-user-token-product-pin";
-  NodeAssert.match(
-    expectedCommit,
-    /^(55cd7c2338dc5c1262577af35d12abca95f93ed5|a034dddff800631f2bafcc3e531072a380d8ebd4)$/,
+  NodeAssert.ok(
+    [
+      "55cd7c2338dc5c1262577af35d12abca95f93ed5",
+      "466dc494021376e26d95099ca1165f89a62fb6d5",
+    ].includes(expectedCommit),
   );
   attestUser();
   stage = "windows-interactive-session-query";
@@ -240,10 +254,7 @@ try {
   }
   // Do not inherit hosted-runner credentials, proxy, updater, Node, or provider settings.
   const env = {
-    SystemRoot: systemRoot,
-    WINDIR: systemRoot,
-    ComSpec: NodePath.join(systemRoot, "System32", "cmd.exe"),
-    Path: [NodePath.join(systemRoot, "System32"), systemRoot].join(";"),
+    ...windowsSystemEnvironment(),
     HOME: path("home"),
     USERPROFILE: path("home"),
     APPDATA: appData,

@@ -29,7 +29,7 @@ jobs:
           - arm: baseline
             product: 55cd7c2338dc5c1262577af35d12abca95f93ed5
           - arm: candidate
-            product: a034dddff800631f2bafcc3e531072a380d8ebd4
+            product: 466dc494021376e26d95099ca1165f89a62fb6d5
     defaults:
       run:
         shell: bash
@@ -178,7 +178,7 @@ jobs:
           - arm: baseline
             product: 55cd7c2338dc5c1262577af35d12abca95f93ed5
           - arm: candidate
-            product: a034dddff800631f2bafcc3e531072a380d8ebd4
+            product: 466dc494021376e26d95099ca1165f89a62fb6d5
     defaults:
       run:
         shell: pwsh
@@ -311,7 +311,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           $LASTEXITCODE = $null
           try {
-            & $launcher -NoLogo -NoProfile -NonInteractive -File $testScript -ProductSha $env:EXPECTED_PRODUCT -ArtifactDirectory $artifact 2>$null
+            & $launcher -NoLogo -NoProfile -NonInteractive -File $testScript -ProductSha $env:EXPECTED_PRODUCT -ArtifactDirectory $artifact -VerifiedSystemRoot $systemRoot.FullName 2>$null
             $nativeExit = $LASTEXITCODE
             if ($null -eq $nativeExit) { throw 'No native exit code.' }
           } catch {

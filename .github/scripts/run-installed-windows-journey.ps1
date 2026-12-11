@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string] $ProductSha,
-    [Parameter(Mandatory = $true)][string] $ArtifactDirectory
+    [Parameter(Mandatory = $true)][string] $ArtifactDirectory,
+    [Parameter(Mandatory = $true)][string] $VerifiedSystemRoot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,7 +18,7 @@ function Set-ScratchAcl([string] $Path, [Security.Principal.SecurityIdentifier] 
     $userMask = if ($Writable) { 'M' } else { 'RX' }
     $userFlags = if ($Inherit) { '(OI)(CI)' } else { '' }
     $grant = '*{0}:{1}{2}' -f $AccountSid.Value, $userFlags, $userMask
-    $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
+    $icacls = Join-Path $VerifiedSystemRoot 'System32\icacls.exe'
     & $icacls $Path /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' $grant /Q 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not grant the fixture ACL.' }
     & $icacls $Path /inheritancelevel:r /Q 2>$null | Out-Null
@@ -59,6 +60,13 @@ try {
     $stage = 'windows-local-accounts-shell'
     if ($PSVersionTable.PSEdition -cne 'Desktop' -or $PSVersionTable.PSVersion.Major -ne 5 -or
         $PSVersionTable.PSVersion.Minor -ne 1 -or -not [Environment]::Is64BitProcess) { throw 'Expected inbox 64-bit Windows PowerShell 5.1.' }
+
+    $stage = 'windows-verified-system-root'
+    $osRoot = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
+    if ($VerifiedSystemRoot -notmatch '^[a-z]:\\Windows$' -or $VerifiedSystemRoot -ine $osRoot -or
+        $PSHOME -ine (Join-Path $VerifiedSystemRoot 'System32\WindowsPowerShell\v1.0')) {
+        throw 'Unexpected verified Windows system directory.'
+    }
 
     $stage = 'windows-local-accounts-directory'
     $moduleName = 'Microsoft.PowerShell.LocalAccounts'
@@ -111,7 +119,7 @@ try {
 
     $stage = 'windows-fixture-collision-check'
     $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
-    $root = Join-Path ($env:SystemDrive + '\') "exo-$suffix"
+    $root = Join-Path ([IO.Path]::GetPathRoot($VerifiedSystemRoot)) "exo-$suffix"
     $inputs = Join-Path $root 'inputs'
     $work = Join-Path $root 'work'
     $userName = "exo-$suffix"
@@ -194,8 +202,9 @@ require("./scripts/node_modules/esbuild").buildSync({
     $stage = 'windows-start-standard-user'
     $launcher = Join-Path $inputs 'node.exe'
     $harness = Join-Path $inputs 'verify-installed-windows-journey.mjs'
+    # Keep the fresh environment; pass only the verified, nonsecret Windows root explicitly.
     # Password stays in a PSCredential, not a command line, environment, disk file or log.
-    $child = Start-Process -FilePath $launcher -ArgumentList ('"{0}" {1} {2} "{3}"' -f $harness, $account.SID.Value, $ProductSha, $work) -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $work -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+    $child = Start-Process -FilePath $launcher -ArgumentList ('"{0}" {1} {2} "{3}" "{4}"' -f $harness, $account.SID.Value, $ProductSha, $work, $VerifiedSystemRoot) -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $work -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
     $childStarted = $true
     if (-not $child.WaitForExit(420000)) {
         $child.Kill()
