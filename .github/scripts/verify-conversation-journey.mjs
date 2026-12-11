@@ -417,7 +417,7 @@ function observeMainRpc(page, origin) {
   });
 }
 
-async function openPairedWindow(link) {
+async function openPairedWindow(link, observePage) {
   const context = await browser.newContext(
     filesMode
       ? { locale: "en-US", viewport: { width: 1440, height: 900 } }
@@ -427,6 +427,7 @@ async function openPairedWindow(link) {
   );
   const page = await context.newPage();
   observedPage = page;
+  observePage?.(page, link.origin);
   if (!roomMode && !filesMode) observeMainRpc(page, link.origin);
   if (reconnectMode) await addReconnectSocketWitness(page, link.origin);
   page.setDefaultTimeout(timeLimit);
@@ -445,8 +446,8 @@ async function selectJourneyBot(page) {
     .click();
 }
 
-async function openBot(link) {
-  const { context, page } = await openPairedWindow(link);
+async function openBot(link, observePage) {
+  const { context, page } = await openPairedWindow(link, observePage);
   await selectJourneyBot(page);
   return {
     context,
