@@ -438,8 +438,16 @@ export async function exerciseProjectFiles({ initialLink, openBot, restartHost, 
   const editor = explorer.getByRole("region", { name: "Project file editor", exact: true });
   const source = editor.getByRole("textbox", { name: "File contents", exact: true });
   const dirty = editor.getByRole("img", { name: "Unsaved changes", exact: true });
-  await source.fill(expected);
+  // CodeMirror owns selection state. Playwright fill selects only the DOM
+  // before sending text; an editor update can reset that uncommitted range.
+  await source.press("ControlOrMeta+a");
+  await page.keyboard.insertText(expected);
   await dirty.waitFor();
+  markStage("files-edit-replaced-exact");
+  const draft = await editor
+    .locator('[data-slot="project-file-editor-source"]')
+    .getAttribute("data-draft");
+  NodeAssert.equal(fileContentShape(draft, original, expected), "expected");
   NodeAssert.equal(NodeFS.readFileSync(file, "utf8"), original);
 
   markStage("files-save-edit");
