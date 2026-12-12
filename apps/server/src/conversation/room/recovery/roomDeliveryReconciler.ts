@@ -1,11 +1,11 @@
 import { EventId, type CommandId, type RoomId } from "@exodus/contracts/protocol/identity";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isRoomInvitationDeliveryLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
 import {
   EffectOutboxV2,
+  settleRecoveredDispatchInTx,
   type OrchestrationEffectStatusV2,
 } from "../../../execution/engine/journal/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
@@ -46,32 +46,7 @@ const readRoomEffect = Effect.fn("RoomDeliveryReconciler.readEffect")(function* 
   return effect;
 });
 
-const settleRoomEffect = Effect.fn("RoomDeliveryReconciler.settleEffect")(function* (
-  effect: RoomEffect | undefined,
-  status: "succeeded" | "cancelled",
-  lastError: string | null = null,
-  outcomeCode: "succeeded" | "cancelled" | "unknown_native_effect" = status === "succeeded"
-    ? "succeeded"
-    : "cancelled",
-) {
-  if (
-    effect === undefined ||
-    effect.status === "succeeded" ||
-    (status === "cancelled" && effect.status !== "pending" && effect.status !== "running")
-  ) {
-    return undefined;
-  }
-  const sql = yield* SqlClient.SqlClient;
-  const now = DateTime.formatIso(yield* DateTime.now);
-  const [settled] = yield* sql<{ id: string }>`
-    UPDATE orchestration_v2_effect_outbox
-    SET status = ${status}, outcome_code = ${outcomeCode}, lease_owner = NULL, completed_at = ${now},
-        updated_at = ${now}, last_error = ${lastError}
-    WHERE effect_id = ${effect.id} AND status = ${effect.status}
-    RETURNING effect_id AS id
-  `;
-  return settled?.id;
-});
+const settledDelivery = { status: "succeeded", outcomeCode: "succeeded", lastError: null } as const;
 
 const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDelivery")(function* (
   delivery: StoredRoomDelivery,
@@ -81,7 +56,7 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
   // A live lease still owns both dispatch and settlement.
   if (effect?.status === "running" && !processLost) return {};
   if (delivery.status === "native_accepted") {
-    return { settled: yield* settleRoomEffect(effect, "succeeded") };
+    return { settled: yield* settleRecoveredDispatchInTx(effect, settledDelivery) };
   }
 
   const outcome = yield* reconcileRoomNativeDelivery(delivery);
@@ -89,14 +64,14 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
     const updated = yield* updateRoomDeliveryStatus(delivery, "native_accepted", {
       runId: outcome.runId,
     });
-    return { updated, settled: yield* settleRoomEffect(effect, "succeeded") };
+    return { updated, settled: yield* settleRecoveredDispatchInTx(effect, settledDelivery) };
   }
   if (outcome.kind === "rejected") {
     const updated = yield* updateRoomDeliveryStatus(delivery, "rejected", {
       errorCode: "native_rejected",
       ...(outcome.error === null ? {} : { errorMessage: outcome.error }),
     });
-    return { updated, settled: yield* settleRoomEffect(effect, "succeeded") };
+    return { updated, settled: yield* settleRecoveredDispatchInTx(effect, settledDelivery) };
   }
 
   if (delivery.status === "accepted" && outcome.kind === "absent") {
@@ -109,11 +84,11 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
       });
       return {
         updated,
-        settled: yield* settleRoomEffect(
-          effect,
-          "cancelled",
-          "Room invitation is no longer authorized.",
-        ),
+        settled: yield* settleRecoveredDispatchInTx(effect, {
+          status: "cancelled",
+          outcomeCode: "cancelled",
+          lastError: "Room invitation is no longer authorized.",
+        }),
       };
     }
     const sql = yield* SqlClient.SqlClient;
@@ -129,24 +104,17 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
       });
       return {
         updated,
-        settled: yield* settleRoomEffect(
-          effect,
-          "cancelled",
-          "Room recipient is no longer active.",
-        ),
+        settled: yield* settleRecoveredDispatchInTx(effect, {
+          status: "cancelled",
+          outcomeCode: "cancelled",
+          lastError: "Room recipient is no longer active.",
+        }),
       };
     }
     if (effect?.status === "pending") return {};
     if (effect?.status === "running") {
       // The outbox claimed the effect, but the Room dispatch fence was never crossed.
-      const now = DateTime.formatIso(yield* DateTime.now);
-      yield* sql`
-        UPDATE orchestration_v2_effect_outbox
-        SET status = 'pending', outcome_code = NULL, lease_owner = NULL, available_at = ${now},
-            updated_at = ${now}
-        WHERE effect_id = ${effect.id} AND status = 'running'
-      `;
-      return { requeued: true };
+      return { requeued: (yield* settleRecoveredDispatchInTx(effect, "retry")) !== undefined };
     }
   }
 
@@ -158,12 +126,11 @@ const reconcileDeliveryInTx = Effect.fn("RoomDeliveryReconciler.reconcileDeliver
         });
   return {
     updated,
-    settled: yield* settleRoomEffect(
-      effect,
-      "cancelled",
-      "Room delivery requires reconciliation.",
-      "unknown_native_effect",
-    ),
+    settled: yield* settleRecoveredDispatchInTx(effect, {
+      status: "cancelled",
+      outcomeCode: "unknown_native_effect",
+      lastError: "Room delivery requires reconciliation.",
+    }),
   };
 });
 

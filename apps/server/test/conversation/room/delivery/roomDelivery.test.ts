@@ -29,6 +29,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
+import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
@@ -57,6 +58,7 @@ import {
   isRoomDeliveryMessage,
   nativeCommandReferences,
 } from "../../../../src/execution/binding/DispatchEffect.ts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 const a = BotId.make("delivery-a");
@@ -258,6 +260,30 @@ it.effect("cancels only the pending effect for the target recipient", () =>
       ],
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("cannot cancel a recipient once its dispatch lease is claimed", () =>
+  Effect.gen(function* () {
+    const { first, second, command } = yield* seed();
+    const sql = yield* SqlClient.SqlClient;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const item = Option.getOrThrow(yield* outbox.claimNext({ workerId: "active-worker" }));
+    const recipient = item.threadId === first.threadId ? first : second;
+    const request = command(RoomCancelDeliveryCommand, { deliveryId: recipient.deliveryId });
+    assert.deepEqual((yield* dispatchRoomDeliveryCommand(request)).outcome, {
+      kind: "error",
+      error: { _tag: "target_invalidated" },
+    });
+    assert.equal((yield* readRoomDelivery(first))?.status, "accepted");
+    assert.equal((yield* readRoomDelivery(second))?.status, "accepted");
+    assert.deepEqual(
+      yield* sql`
+      SELECT status, lease_owner, attempt_count FROM orchestration_v2_effect_outbox
+      WHERE effect_id = ${item.id}
+    `,
+      [{ status: "running", lease_owner: "active-worker", attempt_count: 1 }],
+    );
+  }).pipe(Effect.provide(Layer.provideMerge(EffectOutbox.layer, layer))),
 );
 
 it.effect("surfaces native acceptance and rejection independently", () =>
