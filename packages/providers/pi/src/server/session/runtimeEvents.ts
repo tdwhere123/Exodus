@@ -224,6 +224,8 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
     ),
   ).pipe(Effect.orElseSucceed(() => undefined));
   if (treeRefs) ctx.treeCursor.current = treeRefs.cursor;
+  const nativeEntryId = treeRefs?.refs?.nativeTurnRef?.nativeId;
+  const retainedEntryIds = treeRefs?.refs?.retainedNativeTurnIds;
   const contextUsage =
     turn.errorMessage === "Pi connection closed unexpectedly"
       ? undefined
@@ -262,12 +264,8 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
     timestamp: now,
     outcome,
     ...(ctx.nativeSessionFile ? { nativeSessionId: ctx.nativeSessionFile } : {}),
-    ...(treeRefs?.refs?.nativeTurnRef?.nativeId
-      ? { nativeEntryId: treeRefs.refs.nativeTurnRef.nativeId }
-      : {}),
-    ...(treeRefs?.refs?.retainedNativeTurnIds
-      ? { retainedEntryIds: treeRefs.refs.retainedNativeTurnIds }
-      : {}),
+    ...(nativeEntryId ? { nativeEntryId } : {}),
+    ...(retainedEntryIds ? { retainedEntryIds } : {}),
     ...(turn.assistantText ? { assistantText: turn.assistantText } : {}),
     ...(turn.lastAssistantUsage ? { tokenUsage: turn.lastAssistantUsage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
