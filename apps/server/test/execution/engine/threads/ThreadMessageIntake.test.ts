@@ -1,3 +1,4 @@
+import { ThreadTitleWrites } from "../../../../src/execution/engine/commands/title/threadTitle.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
@@ -46,7 +47,10 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
   Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(
-    Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+    Layer.mergeAll(
+      Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+      Layer.succeed(ThreadTitleWrites, () => Effect.die(new Error("Unexpected title completion"))),
+    ),
   ),
 );
 

@@ -939,6 +939,18 @@ it.effect.each(
         (candidate) => candidate.userMessageId === MessageId.make("message:steer-after-setup"),
       )!;
       assert.deepEqual(queued.modelSelection, runSelection);
+      const duplicatesReady = direct && status === "running";
+      const text = duplicatesReady ? "edited deferred steer" : "steer after setup";
+      if (duplicatesReady) {
+        yield* orchestrator.dispatch({
+          type: "queued-run.edit",
+          commandId: CommandId.make("edit-deferred-steer"),
+          threadId,
+          runId: queued.id,
+          expectedRevision: 0,
+          text,
+        });
+      }
       for (const text of ["/compact", "/logout"]) {
         yield* orchestrator.dispatch({
           type: "message.dispatch",
@@ -1007,13 +1019,13 @@ it.effect.each(
           },
         ],
       });
-      if (direct)
-        yield* Queue.offer(events, { type: "provider_turn.updated", driver, providerTurn: turn });
-      else
-        yield* (yield* EventSink.EventSinkV2).write({
+      const sink = yield* EventSink.EventSinkV2;
+      const readinessSequence = duplicatesReady ? yield* sink.latestSequence() : undefined;
+      const writeReady = Effect.fnUntraced(function* (id: string) {
+        yield* sink.write({
           events: [
             {
-              id: EventId.make("ready-turn"),
+              id: EventId.make(id),
               type: "provider-turn.updated",
               threadId,
               occurredAt: now,
@@ -1021,8 +1033,33 @@ it.effect.each(
             },
           ],
         });
+      });
+      if (direct)
+        yield* Queue.offer(events, { type: "provider_turn.updated", driver, providerTurn: turn });
+      else yield* writeReady("ready-turn");
       if (promoted !== undefined) yield* Fiber.join(promoted).pipe(Effect.timeout("3 seconds"));
       else yield* orchestrator.dispatch({ ...command, commandId: CommandId.make("promote-ready") });
+      if (readinessSequence !== undefined) {
+        // The adapter's readiness alone committed the promotion. Now repeat the durable signal.
+        yield* writeReady("duplicate-ready-turn");
+        yield* sink
+          .stream({
+            afterSequence: readinessSequence,
+            eventType: "provider-turn.updated",
+            threadId,
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "provider-turn.updated" &&
+                event.payload.id === turn.id &&
+                event.payload.status === "running",
+            ),
+            Stream.take(2),
+            Stream.runDrain,
+            Effect.timeout("3 seconds"),
+          );
+      }
       yield* worker.drain();
       if (restarting) {
         assert.deepEqual(
@@ -1030,7 +1067,7 @@ it.effect.each(
           ["first", "steer after setup"],
         );
       } else {
-        assert.deepEqual(steered, ["steer after setup"]);
+        assert.deepEqual(steered, [text]);
         assert.lengthOf(started, 1);
       }
       const after = yield* orchestrator.getThreadProjection(threadId);
@@ -1039,7 +1076,36 @@ it.effect.each(
         run.id,
       );
       assert.equal(after.runs.find((candidate) => candidate.id === run.id)?.status, "running");
-    }).pipe(Effect.provide(layer));
+      if (duplicatesReady) {
+        const promotionId = CommandId.make(
+          `command:deferred-steer:${queued.id}:${run.id}:${turn.runAttemptId}`,
+        );
+        const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+        assert.include(Option.getOrThrow(yield* receipts.getByCommandId(promotionId)), {
+          status: "accepted",
+          commandType: "queued-message.promote-to-steer",
+        });
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        assert.deepEqual(
+          (yield* outbox.listByCommandId(promotionId)).map(({ request, attemptCount }) => [
+            request.type,
+            attemptCount,
+          ]),
+          [["provider-turn.steer", 1]],
+        );
+        assert.deepEqual(
+          after.messages.filter(({ id }) => id === queued.userMessageId).map(({ text }) => text),
+          [text],
+        );
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layer,
+          CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        ),
+      ),
+    );
   }),
 );
 

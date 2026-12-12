@@ -618,7 +618,6 @@ export function makeCommandRouter({
       case "thread.snooze":
       case "thread.unsnooze":
       case "thread.auto-settle.set":
-      case "thread.title.regeneration.complete":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":
@@ -737,6 +736,7 @@ export function makeCommandRouter({
   return {
     planRemoteTaskMutation,
     planAccessRequestRecord,
+    planRunControl,
     plan: (
       command: OrchestrationV2ServerCommand,
       opening: Parameters<typeof planMessage>[1],

@@ -1,4 +1,4 @@
-import { CommandId, type RunId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2StoredEvent,
@@ -16,10 +16,8 @@ import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
 import type { makeCommandRouter } from "./commandRouter.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
-import {
-  delegatedTaskTerminalStatus,
-  type SubagentFinalizationDeps,
-} from "../delegation/subagentFinalization.ts";
+import { delegatedTaskTerminalStatus } from "../delegation/subagentFinalization.ts";
+import { startDeferredSteerWake, type CommitDeferredSteer } from "../queue/deferredSteerWake.ts";
 
 // Startup recovery settles whatever is still missed after this window.
 const parentTaskSyncRetry = Schedule.exponential("1 second").pipe(
@@ -54,7 +52,7 @@ export const startOrchestratorReactions = Effect.fnUntraced(function* ({
   projectionStore,
   eventSink,
   threadDispatch,
-  dispatchWithReceiptEffect,
+  commitSteer,
   router: {
     finalizeAppOwnedSubagent,
     offerChildTaskDeliveries,
@@ -68,7 +66,7 @@ export const startOrchestratorReactions = Effect.fnUntraced(function* ({
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly eventSink: EventSinkV2["Service"];
   readonly threadDispatch: ThreadCommandExecutor["Service"];
-  readonly dispatchWithReceiptEffect: SubagentFinalizationDeps["dispatchWithReceiptEffect"];
+  readonly commitSteer: CommitDeferredSteer;
   readonly router: Pick<
     ReturnType<typeof makeCommandRouter>,
     | "finalizeAppOwnedSubagent"
@@ -238,61 +236,14 @@ export const startOrchestratorReactions = Effect.fnUntraced(function* ({
       Effect.forkScoped,
     );
 
-  const deliverDeferredSteers = Effect.fn("Orchestrator.deliverDeferredSteers")(
-    function* (stored: OrchestrationV2StoredEvent) {
-      if (stored.event.type !== "provider-turn.updated") return;
-      const threadId = stored.event.threadId;
-      const turn = stored.event.payload;
-      const projection = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
-        runStatuses: ["queued", "running"],
-      });
-      const run = projection.runs.find(
-        (candidate) =>
-          candidate.activeAttemptId === turn.runAttemptId && candidate.status === "running",
-      );
-      if (run === undefined) return;
-      const pending = projection.runs
-        .filter((queued) => queued.status === "queued" && queued.steerWhenReadyRunId === run.id)
-        .toSorted((left, right) => left.ordinal - right.ordinal);
-      for (const queued of pending) {
-        yield* dispatchWithReceiptEffect({
-          type: "queued-message.promote-to-steer",
-          commandId: CommandId.make(
-            `command:deferred-steer:${queued.id}:${run.id}:${turn.runAttemptId}`,
-          ),
-          threadId,
-          queuedRunId: queued.id,
-          expectedRevision: queued.queueRevision ?? 0,
-          targetRunId: run.id,
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Failed to deliver a deferred steer", {
-              threadId,
-              runId: queued.id,
-              cause,
-            }),
-          ),
-        );
-      }
-    },
-    (effect, stored) => threadDispatch.withLock(stored.event.threadId, effect),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Failed to deliver deferred steering", { cause }),
-    ),
-    (effect, stored) => threadReactions.run(stored.event.threadId, effect),
-  );
-
-  yield* eventSink
-    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "provider-turn.updated" })
-    .pipe(
-      Stream.filter(
-        (stored) =>
-          stored.event.type === "provider-turn.updated" &&
-          stored.event.payload.status === "running",
-      ),
-      Stream.runForEach(deliverDeferredSteers),
-      Effect.forkScoped,
-    );
+  yield* startDeferredSteerWake({
+    projectionStore,
+    eventSink,
+    threadDispatch,
+    threadReactions,
+    afterSequence: terminalEventsAfterSequence,
+    commitSteer,
+  });
 
   // A child whose run ends while its background tasks or its own subagents still run has no
   // result yet. When that work settles or its queue pause flips, update the parent task card.

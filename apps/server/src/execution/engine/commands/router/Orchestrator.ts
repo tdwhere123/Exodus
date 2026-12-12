@@ -72,6 +72,7 @@ import {
   ThreadOrganizationWrites,
   type ThreadOrganizationWrite,
 } from "../thread/threadOrganization.ts";
+import { ThreadTitleWrites } from "../title/threadTitle.ts";
 import { withThreadWrites } from "./threadWritePorts.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
 import {
@@ -155,7 +156,7 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   readonly dispatch: (
     command: Exclude<
       OrchestrationV2ServerCommand,
-      | { type: "delegated_task.request" }
+      | { type: "delegated_task.request" | "thread.title.regeneration.complete" }
       | ThreadLinkMutationCommand
       | RemoteTaskMutationCommand
       | ThreadOrganizationWrite
@@ -682,7 +683,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     projectionStore,
     eventSink,
     threadDispatch,
-    dispatchWithReceiptEffect,
+    commitSteer: (command) => commitWithReceipt(command, () => router.planRunControl(command)),
     router,
   });
 
@@ -775,7 +776,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 });
 
 export const layer: Layer.Layer<
-  OrchestratorV2 | BindingSend | ThreadLinkWrites | ThreadOrganizationWrites,
+  OrchestratorV2 | BindingSend | ThreadLinkWrites | ThreadOrganizationWrites | ThreadTitleWrites,
   never,
   | FileSystem.FileSystem
   | Path.Path

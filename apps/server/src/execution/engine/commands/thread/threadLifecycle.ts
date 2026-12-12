@@ -530,7 +530,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
       case "thread.auto-settle.set":
         return yield* dispatchThreadAvailabilityMutation(command, thread, events, effects);
       case "thread.metadata.update":
-      case "thread.title.regeneration.complete":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":

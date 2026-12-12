@@ -1,3 +1,4 @@
+import { ThreadTitleWrites } from "../../../../src/execution/engine/commands/title/threadTitle.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import {
@@ -335,6 +336,7 @@ function makeHarness(options: HarnessOptions = {}) {
   const layerTitleRegeneration = ThreadTitleRegeneration.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        layerOrchestrator,
         layerThreadManagement,
         layerProjectedProjects,
         layerExternalServices,
@@ -348,6 +350,7 @@ function makeHarness(options: HarnessOptions = {}) {
       layerLaunch,
       Layer.effect(EventSinkV2, EventSinkV2).pipe(Layer.provide(layerOrchestrator)),
       Layer.effect(ThreadLinkWrites, ThreadLinkWrites).pipe(Layer.provide(layerOrchestrator)),
+      Layer.effect(ThreadTitleWrites, ThreadTitleWrites).pipe(Layer.provide(layerOrchestrator)),
       layerRegistry,
       layerThreadManagement,
       layerTitleRegeneration,
@@ -885,7 +888,7 @@ it.effect("arms durable title generation after accepting the first message", () 
       });
       const renamed = yield* threads.getThreadProjection(launched.threadId);
       yield* TestClock.adjust(Duration.seconds(1));
-      yield* threads.dispatch({
+      yield* (yield* ThreadTitleWrites)({
         type: "thread.title.regeneration.complete",
         commandId: CommandId.make("command:title-generation:stale-completion"),
         threadId: launched.threadId,

@@ -44,6 +44,7 @@ import * as ThreadLaunchService from "../../../execution/engine/threads/ThreadLa
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
 import { makeTurnItemQuery } from "../../../execution/engine/threads/ThreadHistory.ts";
+import type { ThreadTitleWrites } from "../../../execution/engine/commands/title/threadTitle.ts";
 import type { ThreadLinkWrites } from "../../../execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadMessageIntake from "../../../execution/engine/threads/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../execution/engine/streams/ThreadSearch.ts";
@@ -93,20 +94,22 @@ export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDis
   },
 );
 
+type LegacyThreadCommandDependencies =
+  | ThreadLinkWrites
+  | ThreadTitleWrites
+  | ThreadManagementService.ThreadManagementService
+  | ThreadLaunchService.ThreadLaunchService
+  | FileSystem.FileSystem
+  | ServerConfig.ServerConfig
+  | ServerSettings.ServerSettingsService
+  | DocumentText.DocumentText;
+
 export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const projections = yield* ProjectionStoreV2;
   const getTurnItem = makeTurnItemQuery(projections.getTurnItem);
-  const intakeContext = yield* Effect.context<
-    | ThreadLinkWrites
-    | ThreadManagementService.ThreadManagementService
-    | ThreadLaunchService.ThreadLaunchService
-    | FileSystem.FileSystem
-    | ServerConfig.ServerConfig
-    | ServerSettings.ServerSettingsService
-    | DocumentText.DocumentText
-  >();
+  const intakeContext = yield* Effect.context<LegacyThreadCommandDependencies>();
   const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const threadSearch = yield* ThreadSearch.ThreadSearch;

@@ -1,3 +1,4 @@
+import { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
 import {
   mapProjectionError,
   shellProjectionError,
@@ -281,6 +282,7 @@ export function runOrchestratorV2Scenario(
   | Orchestrator.OrchestratorV2
   | ThreadLinkWrites
   | ThreadOrganizationWrites
+  | ThreadTitleWrites
   | EventSinkV2
   | ProjectionStoreV2
 > {
@@ -670,7 +672,9 @@ export function runOrchestratorV2Scenario(
                   ? (yield* ThreadLinkWrites)(step.command)
                   : isThreadOrganizationWrite(step.command)
                     ? (yield* ThreadOrganizationWrites)(step.command)
-                    : orchestrator.dispatch(step.command);
+                    : step.command.type === "thread.title.regeneration.complete"
+                      ? (yield* ThreadTitleWrites)(step.command)
+                      : orchestrator.dispatch(step.command);
             if (step.await ?? true) {
               const result = yield* dispatch;
               storedEventGroups.push(result.storedEvents);

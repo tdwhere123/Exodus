@@ -1,3 +1,4 @@
+import { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
 import {
   ProjectCommandPersistence,
   WorkspaceThreadCommands,
@@ -906,6 +907,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   ),
   Layer.mock(PhysicalResourceProjection)({}),
   Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+  Layer.succeed(ThreadTitleWrites, () => Effect.die(new Error("Unexpected title completion"))),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),

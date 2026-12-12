@@ -1,3 +1,4 @@
+import { ThreadTitleWrites } from "../../../../src/execution/engine/commands/title/threadTitle.ts";
 import { WorkspaceThreadCommands } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import {
   AssetFavicon,
@@ -209,6 +210,7 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(PullRequestMutationCoordinator.PullRequestMutationCoordinator)({}),
   Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+  Layer.succeed(ThreadTitleWrites, () => Effect.die(new Error("Unexpected title completion"))),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
@@ -593,6 +595,50 @@ it.effect(
       assert.equal(removeErr._tag, "GitCommandError");
       assert.equal(removeErr.operation, "TaskFolders.remove");
     }).pipe(Effect.provide(layerRuntimeInfra), Effect.scoped),
+);
+
+it.effect("legacy wire title completion requires operate and reaches the typed writer", () =>
+  Effect.gen(function* () {
+    const command = {
+      type: "thread.title.regeneration.complete",
+      commandId: CommandId.make("title:wire-completion"),
+      threadId: ThreadId.make("thread:wire-title"),
+      requestId: CommandId.make("title:wire-request"),
+      title: "Generated title",
+      outcome: { status: "renamed" },
+    } as const;
+    const calls: Array<unknown> = [];
+    const services = Layer.mergeAll(
+      Layer.succeed(ThreadTitleWrites, (input) =>
+        Effect.sync(() => {
+          calls.push(input);
+          return { sequence: 23, storedEvents: [] };
+        }),
+      ),
+      Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+        enqueueCommand: (effect) => effect,
+      }),
+    );
+    const method = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const connect = (scopes: typeof testSession.scopes) =>
+      RpcTest.makeClient(omitAllExcept([method])).pipe(
+        Effect.provide(
+          makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
+            Layer.provide(services),
+            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(rpcInstrumentationLayer),
+          ),
+        ),
+      );
+    const reader = yield* connect([AuthOrchestrationReadScope]);
+    const denied = yield* reader[method](command).pipe(Effect.flip);
+    assert.equal(denied._tag, "EnvironmentAuthorizationError");
+    assert.deepEqual(calls, []);
+
+    const operator = yield* connect([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+    assert.deepEqual(yield* operator[method](command), { sequence: 23 });
+    assert.deepEqual(calls, [command]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
 );
 
 it.effect("legacy wire organization dispatch requires operate and calls the typed writer", () =>
