@@ -70,6 +70,7 @@ interface UnderlyingSessionInput {
 const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
   const { driver, instanceId, runtimeDriver, openInput, idAllocator } = input;
   const { events, emit, outerScope, state } = input;
+  const { onCommandOutput } = openInput;
   return Effect.fn("AgentRuntimeBridge.openUnderlying")(function* (
     threadId: ThreadId,
     resumeNativeId?: string,
@@ -147,11 +148,10 @@ const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
     // The runtime can publish an interaction before the first turn, even before
     // openSession returns. Bind its owner before consuming any buffered event.
     const ready = yield* Deferred.make<void>();
+    const context = { driver, idAllocator, owner, state, emit, onCommandOutput };
     const forwarder = yield* Deferred.await(ready).pipe(
       Effect.andThen(
-        Stream.runForEach(session.events, (event) =>
-          translateRuntimeEvent({ driver, idAllocator, event, owner, state, emit }),
-        ),
+        Stream.runForEach(session.events, (event) => translateRuntimeEvent(event, context)),
       ),
       Effect.catchCause((cause) => {
         if (state.currentRuntime?.owner !== owner) return Effect.void;

@@ -270,10 +270,6 @@ export const makeProviderSessionEventPump = ({
       Stream.interruptWhen(Deferred.await(sessionClosed)),
       Stream.runForEach((nativeEvent) => {
         if (shutdownSignal.received) return Effect.void;
-        // Live output bypasses persistence and subscribers so floods cannot delay domain events.
-        if (nativeEvent.type === "command_output.delta") {
-          return commandOutput.append(nativeEvent);
-        }
         // A query process can exit under a live session, after the run's last event.
         if (nativeEvent.type === "background_work.lost") {
           return writeReleasedWorkNote(recordServices, {

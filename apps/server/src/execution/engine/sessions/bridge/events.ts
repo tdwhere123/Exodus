@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import type { LiveCommandOutputSink } from "../../policy/runtime/providerRuntimeTypes.ts";
 import {
   buildInteractionTurnItem,
   buildSettledTokenUsage,
@@ -173,24 +174,9 @@ const translateToolEvent = Effect.fn("AgentRuntimeBridge.translateToolEvent")(fu
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
   turn: BridgeTurnContext,
   thread: OrchestrationV2ProviderThread,
-  event: Extract<
-    AgentRuntimeEvent,
-    { readonly type: "tool.started" | "tool.delta" | "tool.completed" }
-  >,
+  event: Extract<AgentRuntimeEvent, { readonly type: "tool.started" | "tool.completed" }>,
   emit: EmitEvent,
 ) {
-  if (event.type === "tool.delta") {
-    const tracked = turn.toolItems.get(event.toolCallId);
-    if (tracked)
-      yield* emit({
-        type: "command_output.delta",
-        driver,
-        threadId: turn.threadId,
-        itemId: tracked.itemId,
-        chunk: event.delta,
-      });
-    return;
-  }
   const parentNodeId = event.parentToolCallId
     ? idAllocator.derive.nodeFromProviderItem({
         driver,
@@ -623,15 +609,18 @@ const translateInteractionResolved = Effect.fn("AgentRuntimeBridge.translateInte
 );
 
 export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRuntimeEvent")(
-  function* (input: {
-    readonly driver: ProviderDriverKind;
-    readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-    readonly event: AgentRuntimeEvent;
-    readonly state: BridgeMutableState;
-    readonly owner: TurnOwner;
-    readonly emit: EmitEvent;
-  }) {
-    const { driver, idAllocator, event, owner, state, emit } = input;
+  function* (
+    event: AgentRuntimeEvent,
+    input: {
+      readonly driver: ProviderDriverKind;
+      readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+      readonly state: BridgeMutableState;
+      readonly owner: TurnOwner;
+      readonly emit: EmitEvent;
+      readonly onCommandOutput: LiveCommandOutputSink | undefined;
+    },
+  ) {
+    const { driver, idAllocator, owner, state, emit, onCommandOutput } = input;
     if (state.currentRuntime?.owner !== owner) return;
     const turn = owner.current(event.turnId);
     if (event.turnId !== undefined && !turn) return;
@@ -662,8 +651,18 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
       case "content.delta":
       case "content.completed":
         return yield* translateContentEvent(driver, idAllocator, turn, thread, event, emit);
+      case "tool.delta": {
+        const item = turn.toolItems.get(event.toolCallId);
+        if (item && onCommandOutput) {
+          // Append before the next native event can publish a tool or turn terminal.
+          yield* onCommandOutput(
+            { threadId: turn.threadId, itemId: item.itemId, chunk: event.delta },
+            () => state.currentRuntime?.owner === owner && owner.current(event.turnId) === turn,
+          );
+        }
+        return;
+      }
       case "tool.started":
-      case "tool.delta":
       case "tool.completed":
         return yield* translateToolEvent(driver, idAllocator, turn, thread, event, emit);
       case "compaction.started":

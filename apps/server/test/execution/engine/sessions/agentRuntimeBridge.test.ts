@@ -23,7 +23,10 @@ import {
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import { openAgentRuntimeSession } from "../../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type { ProviderAdapterV2TurnInput } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type {
+  LiveCommandOutputSink,
+  ProviderAdapterV2TurnInput,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -69,6 +72,7 @@ const appThread: OrchestrationV2AppThread = {
 const openBridge = Effect.fn("test.openBridge")(function* (
   firstFailure?: "reject" | "wrong-session" | "wrong-turn",
   firstAck: Effect.Effect<void> = Effect.void,
+  onCommandOutput?: LiveCommandOutputSink,
 ) {
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const eventQueue = yield* Queue.unbounded<AgentRuntimeEvent>();
@@ -156,6 +160,7 @@ const openBridge = Effect.fn("test.openBridge")(function* (
     openInput: {
       providerSessionId,
       threadId,
+      ...(onCommandOutput ? { onCommandOutput } : {}),
       modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
       runtimePolicy: {
         cwd: process.cwd(),
@@ -556,6 +561,96 @@ describe("AgentRuntimeBridge", () => {
               [a, a, b],
             );
             assert.strictEqual(runtime.providerSession.status, "ready");
+          }),
+      );
+      it.effect(
+        "writes native command deltas once before settlement and drops output after runtime replacement",
+        () =>
+          Effect.gen(function* () {
+            const writes: Array<{
+              readonly output: Parameters<LiveCommandOutputSink>[0];
+              readonly isCurrent: () => boolean;
+            }> = [];
+            const { runtime, eventQueue, startedTurns } = yield* openBridge(
+              undefined,
+              Effect.void,
+              (output, isCurrent) =>
+                Effect.sync(() => {
+                  if (isCurrent()) writes.push({ output, isCurrent });
+                }),
+            );
+            const terminals = yield* Queue.unbounded<{
+              readonly turnId: ProviderTurnId;
+              readonly chunks: ReadonlyArray<string>;
+            }>();
+            const completed = yield* Queue.unbounded<{
+              readonly id: string;
+              readonly output: string;
+            }>();
+            yield* Stream.runForEach(runtime.events, (event) => {
+              if (event.type === "turn.terminal") {
+                return Queue.offer(terminals, {
+                  turnId: event.providerTurnId,
+                  chunks: writes.map(({ output }) => output.chunk),
+                });
+              }
+              if (
+                event.type === "turn_item.updated" &&
+                event.turnItem.type === "command_execution" &&
+                event.turnItem.status === "completed"
+              ) {
+                return Queue.offer(completed, {
+                  id: event.turnItem.id,
+                  output: event.turnItem.output ?? "",
+                });
+              }
+              return Effect.void;
+            }).pipe(Effect.forkScoped);
+            const providerThread = yield* runtime.ensureThread(threadInput);
+            const first = turnInput(providerThread);
+            yield* runtime.startTurn(first);
+            const a = ProviderTurnId.make(startedTurns[0]!.turnId);
+            const timestamp = yield* DateTime.now;
+            const tool = { timestamp, toolCallId: "shared-call", toolName: "bash" };
+            yield* Queue.offerAll(eventQueue, [
+              { ...tool, type: "tool.started", turnId: a, args: { command: "printf first" } },
+              { ...tool, type: "tool.delta", turnId: a, delta: "first" },
+              { ...tool, type: "tool.completed", turnId: a, isError: false, outputText: "first" },
+              { type: "turn.settled", turnId: a, timestamp, outcome: "completed" },
+            ]);
+            const firstItem = yield* Queue.take(completed);
+            assert.deepEqual(yield* Queue.take(terminals), { turnId: a, chunks: ["first"] });
+            const firstWrite = writes[0]!;
+            assert.deepEqual(firstWrite.output, { threadId, itemId: firstItem.id, chunk: "first" });
+            assert.equal(firstItem.output, "first");
+            assert.isFalse(firstWrite.isCurrent());
+
+            const replacement = yield* runtime.ensureThread({
+              ...threadInput,
+              forceNewNativeThread: true,
+            });
+            yield* runtime.startTurn({
+              ...turnInput(replacement),
+              runId: RunId.make("tool-output-next"),
+              attemptId: RunAttemptId.make("tool-output-next-attempt"),
+              runOrdinal: 2,
+              providerTurnOrdinal: 2,
+            });
+            const b = ProviderTurnId.make(startedTurns[1]!.turnId);
+            yield* Queue.offerAll(eventQueue, [
+              { ...tool, type: "tool.started", turnId: b, args: { command: "printf second" } },
+              { ...tool, type: "tool.delta", turnId: a, delta: "late" },
+              { ...tool, type: "tool.delta", turnId: b, delta: "second" },
+              { ...tool, type: "tool.completed", turnId: b, isError: false, outputText: "second" },
+              { type: "turn.settled", turnId: b, timestamp, outcome: "completed" },
+            ]);
+            assert.equal((yield* Queue.take(completed)).output, "second");
+            assert.deepEqual(yield* Queue.take(terminals), {
+              turnId: b,
+              chunks: ["first", "second"],
+            });
+            assert.isFalse(firstWrite.isCurrent());
+            assert.equal(writes.length, 2);
           }),
       );
       it.effect(

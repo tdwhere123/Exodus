@@ -8,7 +8,6 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
   OrchestrationV2AppThread,
@@ -111,14 +110,6 @@ export const ProviderAdapterV2Event = Schema.Union([
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
     tasks: Schema.Array(OrchestrationV2PendingBackgroundTask),
-  }),
-  /** Unpersisted deltas go only to clients showing the row; final output arrives in turn_item.updated. */
-  Schema.Struct({
-    type: Schema.Literal("command_output.delta"),
-    driver: ProviderDriverKind,
-    threadId: ThreadId,
-    itemId: TurnItemId,
-    chunk: Schema.String,
   }),
   /** Unpersisted predicted next prompt; arrives after the run's root terminal. */
   Schema.Struct({

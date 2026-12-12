@@ -13,6 +13,7 @@ import {
   type CommandId,
   type ProjectId,
   type Revision,
+  type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
   ModelSelection,
@@ -97,6 +98,11 @@ export interface ProtectedProviderExecution {
   readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
 }
 
+export type LiveCommandOutputSink = (
+  output: { readonly threadId: ThreadId; readonly itemId: TurnItemId; readonly chunk: string },
+  isCurrentTurn: () => boolean,
+) => Effect.Effect<void>;
+
 export interface ProviderAdapterV2OpenSessionInput {
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
@@ -106,6 +112,7 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly maintenanceOperationId?: string;
   /** Labs flag, read live: emit `prompt_suggestion.updated` after completed turns where supported. */
   readonly promptSuggestions?: Effect.Effect<boolean>;
+  readonly onCommandOutput?: LiveCommandOutputSink;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   readonly initialProviderItemIdentityVersion?: 2;
