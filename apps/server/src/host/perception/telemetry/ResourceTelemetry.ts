@@ -2,6 +2,7 @@ import type {
   DesktopHostTelemetrySnapshot,
   ResourceMonitorSnapshotEvent,
   ResourceTelemetryHealth,
+  ResourceTelemetryHistory,
   ResourceTelemetryHistoryInput,
   ResourceTelemetryRetryResult,
   ResourceTelemetrySnapshot,
@@ -33,7 +34,7 @@ import * as ResourceAttribution from "./ResourceAttribution.ts";
 import {
   buildResourceTelemetryHistory,
   normalizeResourceTelemetryHistoryInput,
-  type ResourceTelemetryHistoryWithLegacyBuckets,
+  type HistoryScope,
 } from "./ResourceTelemetryHistory.ts";
 import { subscribeBeforeSnapshot } from "./subscribeBeforeSnapshot.ts";
 
@@ -65,7 +66,8 @@ export class ResourceTelemetry extends Context.Service<
     >;
     readonly readHistory: (
       input: ResourceTelemetryHistoryInput,
-    ) => Effect.Effect<ResourceTelemetryHistoryWithLegacyBuckets>;
+      scope?: HistoryScope,
+    ) => Effect.Effect<ResourceTelemetryHistory>;
     readonly refresh: Effect.Effect<ResourceTelemetrySnapshot, ResourceTelemetryRefreshFailed>;
     readonly retry: Effect.Effect<ResourceTelemetryRetryResult>;
   }
@@ -412,7 +414,7 @@ export const make = Effect.fn("resourceTelemetry.resourceTelemetry.make")(functi
 
   const readHistory: ResourceTelemetry["Service"]["readHistory"] = Effect.fn(
     "ResourceTelemetry.readHistory",
-  )(function* (input) {
+  )(function* (input, scope) {
     const readAt = yield* DateTime.now;
     const normalizedInput = normalizeResourceTelemetryHistoryInput(input);
     const historyResult = yield* Effect.result(nativeClient.readHistory(normalizedInput.windowMs));
@@ -426,21 +428,24 @@ export const make = Effect.fn("resourceTelemetry.resourceTelemetry.make")(functi
       desktopReceiver.health,
     ]);
     const current = yield* Ref.get(state);
-    return buildResourceTelemetryHistory({
-      readAt,
-      windowMs: normalizedInput.windowMs,
-      bucketMs: normalizedInput.bucketMs,
-      sampleIntervalMs: nativeHealth.sampleIntervalMs,
-      serverPid: process.pid,
-      sidecarPid: Option.map(nativeHealth.hello, (hello) => hello.sidecarPid),
-      desktopSnapshot: current.desktopSnapshot,
-      snapshots: Result.isSuccess(historyResult) ? historyResult.success : [],
-      health: buildHealth({
-        native: nativeHealth,
-        desktop: desktopHealth,
-        nativeSnapshot: current.nativeSnapshot,
-      }),
-    });
+    return buildResourceTelemetryHistory(
+      {
+        readAt,
+        windowMs: normalizedInput.windowMs,
+        bucketMs: normalizedInput.bucketMs,
+        sampleIntervalMs: nativeHealth.sampleIntervalMs,
+        serverPid: process.pid,
+        sidecarPid: Option.map(nativeHealth.hello, (hello) => hello.sidecarPid),
+        desktopSnapshot: current.desktopSnapshot,
+        snapshots: Result.isSuccess(historyResult) ? historyResult.success : [],
+        health: buildHealth({
+          native: nativeHealth,
+          desktop: desktopHealth,
+          nativeSnapshot: current.nativeSnapshot,
+        }),
+      },
+      scope,
+    );
   });
   yield* nativeHealthSubscription.changes.pipe(
     Stream.runForEach(() => refreshHealth),

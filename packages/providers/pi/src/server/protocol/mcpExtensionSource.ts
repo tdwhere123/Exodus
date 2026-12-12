@@ -50,7 +50,6 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeChild from "node:child_process";
 import * as NodeOS from "node:os";
 import * as NodeTimers from "node:timers/promises";
-import * as NodeUtil from "node:util";
 import * as NodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
@@ -614,8 +613,7 @@ ${MANAGED_BASH_EXTENSION_SOURCE}
             throw new Error(CAPABILITY_NOTE);
           const args = (params ?? {}) as Record<string, unknown>;
           const result = await client.callTool(name, args, signal);
-          const content = (name === "exodus_ui" ? richCreateModelContent(result, args) : undefined)
-            ?? mcpModelContent(result);
+          const content = mcpModelContent(result);
           if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
             content.push({ type: "text", text: "MCP tool exodus/" + name + " returned an error" });
           }

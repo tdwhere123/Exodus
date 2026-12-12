@@ -1,52 +1,27 @@
-name: Installed Linux desktop comparison
+name: Installed Linux desktop journey
 
 on:
-  pull_request:
-    types: [opened, reopened, synchronize]
-    paths:
-      - ".github/workflows/installed-linux-journey.yml"
-      - ".github/scripts/verify-installed-linux-journey.mjs"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: installed-linux-journey-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   installed-linux:
-    if: github.event.pull_request.number == 47 && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.repository == 'tdwhere123/Exodus' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    name: Installed Linux x64 (${{ matrix.arm }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arm: baseline
-            revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
-          - arm: candidate
-            revision: 466dc494021376e26d95099ca1165f89a62fb6d5
+    name: Installed Linux x64
     steps:
-      - name: Check out reviewed test harness
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-
-      - name: Preserve the independent test
-        run: install -m 600 .github/scripts/verify-installed-linux-journey.mjs "$RUNNER_TEMP/verify-installed-linux-journey.mjs"
-
       - name: Check out the exact product revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ matrix.revision }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Verify product source and runner disk
         env:
-          EXPECTED_REVISION: ${{ matrix.revision }}
+          EXPECTED_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$EXPECTED_REVISION" ]]
@@ -65,7 +40,7 @@ jobs:
         timeout-minutes: 5
         run: |
           sudo apt-get update -o Acquire::Languages=none
-          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config             libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick xvfb xauth x11-utils apparmor
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick xvfb xauth x11-utils apparmor
 
       - name: Pin the compiler used by the previous working deb build
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # pinned action
@@ -81,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           vp run build:desktop:bundle
-          vp run dist:desktop:artifact --platform linux --arch x64 --target deb --skip-build             --output-dir "$RUNNER_TEMP/exodus-native-package"
+          vp run dist:desktop:artifact --platform linux --arch x64 --target deb --skip-build --output-dir "$RUNNER_TEMP/exodus-native-package"
           git diff --exit-code -- package.json pnpm-lock.yaml pnpm-workspace.yaml
 
       - name: Install and verify the exact package and its installed AppArmor profile
@@ -139,4 +114,4 @@ jobs:
           chmod 700 "$private_display"
           install -m 600 /dev/null "$private_display/authority"
           executable="$(cat "$RUNNER_TEMP/exodus-native-executable")"
-          xvfb-run -a --auth-file="$private_display/authority"             --server-args="-screen 0 1440x900x24 -nolisten tcp"             node "$RUNNER_TEMP/verify-installed-linux-journey.mjs" "$GITHUB_WORKSPACE" "$executable"
+          xvfb-run -a --auth-file="$private_display/authority" --server-args="-screen 0 1440x900x24 -nolisten tcp" node .github/scripts/verify-installed-linux-journey.mjs "$GITHUB_WORKSPACE" "$executable"

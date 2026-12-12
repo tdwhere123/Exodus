@@ -6,7 +6,7 @@ const richItems = [
   { rowId: "row-a", cells: { item: "Journey Alpha", score: 10 } },
   { rowId: "row-b", cells: { item: "Journey Beta", score: 20 } },
 ];
-export function richModelReplies({ title, reply, arm }) {
+export function richModelReplies({ title, reply }) {
   const tool = (id, name, args) => ({
     chunks: [{ toolCalls: [{ id, name, arguments: args }] }],
   });
@@ -17,30 +17,22 @@ export function richModelReplies({ title, reply, arm }) {
     ],
     rows: richItems,
   };
-  // Same table and semantics; use each pinned version's advertised tool contract.
   return [
     tool("journey-search", "tool_search", { query: "exodus_ui" }),
-    tool(
-      "journey-view",
-      "mcp__exodus__exodus_ui",
-      arm === "candidate"
-        ? { title, nodes: [["table", { id: "journey-table", ...table }]] }
-        : {
-            title,
-            components: [{ kind: "table", componentId: "journey-table", ...table }],
-          },
-    ),
+    tool("journey-view", "mcp__exodus__exodus_ui", {
+      title,
+      nodes: [["table", { id: "journey-table", ...table }]],
+    }),
     { chunks: [{ text: reply }] },
   ];
 }
 
-function persistedRichView({ databasePath, conversationId, title, verifyRichSave }) {
+function persistedRichView({ databasePath, conversationId, title }) {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
-    const savedFields = verifyRichSave ? ", saved_name AS savedName, reusable" : "";
     const rows = db
       .prepare(
-        `SELECT view_id AS id, origin_binding_id AS binding, status${savedFields}
+        `SELECT view_id AS id, origin_binding_id AS binding, status, saved_name AS savedName, reusable
          FROM exodus_ui_views WHERE conversation_id = ? AND title = ?`,
       )
       .all(conversationId, title);
@@ -242,7 +234,6 @@ export async function exerciseRich({
   openBot,
   restartHost,
   title,
-  arm,
   prompt,
   reply,
   endpoint,
@@ -251,8 +242,7 @@ export async function exerciseRich({
   waitForPersistedExchange,
   markStage,
 }) {
-  const verifyRichSave = arm === "candidate";
-  const readView = () => persistedRichView({ databasePath, conversationId, title, verifyRichSave });
+  const readView = () => persistedRichView({ databasePath, conversationId, title });
   markStage("rich-main-first-send");
   let app = await openBot(initialLink);
   await app.page.locator('[data-slot="composer-input"]').fill(prompt);
@@ -271,21 +261,17 @@ export async function exerciseRich({
     ),
   );
   const view = await visibleRichView(app, title);
-  if (verifyRichSave) {
-    await verifySaveAndRetry(app, view, readView, markStage);
-  }
+  await verifySaveAndRetry(app, view, readView, markStage);
   const before = readView();
   NodeAssert.equal(before.binding, (await waitForPersistedExchange()).binding.id);
   markStage("rich-host-restart-and-fresh-browser");
   await app.context.close();
   app = await openBot(await restartHost());
   const reopened = await visibleRichView(app, title);
-  if (verifyRichSave) await reopened.getByText(richSavedName, { exact: true }).waitFor();
+  await reopened.getByText(richSavedName, { exact: true }).waitFor();
   NodeAssert.deepEqual(readView(), before);
   NodeAssert.equal(endpoint.requestCount, 3);
   console.log(
-    verifyRichSave
-      ? "PASS: model-built table, invalid-name rejection with draft retained, save retry, and fresh-browser replay after Host restart."
-      : "PASS: model-built table and fresh-browser replay after Host restart.",
+    "PASS: model-built table, invalid-name rejection with draft retained, save retry, and fresh-browser replay after Host restart.",
   );
 }

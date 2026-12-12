@@ -5,6 +5,7 @@ import type {
   ResourceTelemetryHistory,
   ResourceTelemetryHistoryBucket,
   ResourceTelemetryProcess,
+  ResourceTelemetryProcessCategory,
   ResourceTelemetryProcessSummary,
 } from "@exodus/contracts/host";
 import * as DateTime from "effect/DateTime";
@@ -59,9 +60,16 @@ export interface BuildResourceTelemetryHistoryInput {
   readonly health: ResourceTelemetryHealth;
 }
 
-export type ResourceTelemetryHistoryWithLegacyBuckets = ResourceTelemetryHistory & {
-  readonly legacyBackendBuckets?: ReadonlyArray<ResourceTelemetryHistoryBucket>;
-};
+export type HistoryScope = "allT3" | "backend";
+
+function isBackendCategory(category: ResourceTelemetryProcessCategory): boolean {
+  return (
+    category === "server" ||
+    category === "server-child" ||
+    category === "provider-root" ||
+    category === "terminal-root"
+  );
+}
 
 function summarizeProcesses(
   samples: ReadonlyArray<ProcessSample>,
@@ -146,9 +154,8 @@ function buildBuckets(input: {
 
 export function buildResourceTelemetryHistory(
   input: BuildResourceTelemetryHistoryInput,
-): ResourceTelemetryHistoryWithLegacyBuckets & {
-  readonly legacyBackendBuckets: ReadonlyArray<ResourceTelemetryHistoryBucket>;
-} {
+  scope: HistoryScope = "allT3",
+): ResourceTelemetryHistory {
   const readAtMs = DateTime.toEpochMillis(input.readAt);
   const { windowMs, bucketMs } = normalizeResourceTelemetryHistoryInput(input);
   const windowStartMs = readAtMs - windowMs;
@@ -165,7 +172,6 @@ export function buildResourceTelemetryHistory(
     ? [precedingSnapshot, ...snapshotsInWindow]
     : snapshotsInWindow;
   const aggregateSamples: AggregateSample[] = [];
-  const legacyBackendAggregateSamples: AggregateSample[] = [];
   const processSamples: ProcessSample[] = [];
   const previous = new Map<string, ProcessState>();
   const counters = emptyTelemetryCounters();
@@ -237,28 +243,21 @@ export function buildResourceTelemetryHistory(
     const deltasByIdentity = new Map(
       deltas.map((processDelta) => [processDelta.identityKey, processDelta]),
     );
+    const group = merged.groups[scope];
+    let ioReadBytes = 0;
+    let ioWriteBytes = 0;
+    for (const delta of deltas) {
+      if (scope === "backend" && !isBackendCategory(delta.category)) continue;
+      ioReadBytes += delta.ioReadBytes;
+      ioWriteBytes += delta.ioWriteBytes;
+    }
     aggregateSamples.push({
       sampledAtMs: snapshot.sampledAtUnixMs,
-      cpuPercent: merged.groups.allT3.currentCpuPercent,
-      rssBytes: merged.groups.allT3.currentRssBytes,
-      processCount: merged.groups.allT3.processCount,
-      ioReadBytes: deltas.reduce((total, process) => total + process.ioReadBytes, 0),
-      ioWriteBytes: deltas.reduce((total, process) => total + process.ioWriteBytes, 0),
-    });
-    const backendDeltas = deltas.filter(
-      (processDelta) =>
-        processDelta.category === "server" ||
-        processDelta.category === "server-child" ||
-        processDelta.category === "provider-root" ||
-        processDelta.category === "terminal-root",
-    );
-    legacyBackendAggregateSamples.push({
-      sampledAtMs: snapshot.sampledAtUnixMs,
-      cpuPercent: merged.groups.backend.currentCpuPercent,
-      rssBytes: merged.groups.backend.currentRssBytes,
-      processCount: merged.groups.backend.processCount,
-      ioReadBytes: backendDeltas.reduce((total, process) => total + process.ioReadBytes, 0),
-      ioWriteBytes: backendDeltas.reduce((total, process) => total + process.ioWriteBytes, 0),
+      cpuPercent: group.currentCpuPercent,
+      rssBytes: group.currentRssBytes,
+      processCount: group.processCount,
+      ioReadBytes,
+      ioWriteBytes,
     });
     for (const process of merged.processes) {
       const processDelta = deltasByIdentity.get(
@@ -274,6 +273,7 @@ export function buildResourceTelemetryHistory(
     }
   }
 
+  const topProcesses = summarizeProcesses(processSamples);
   return {
     readAt: input.readAt,
     windowMs,
@@ -281,13 +281,10 @@ export function buildResourceTelemetryHistory(
     sampleIntervalMs: input.sampleIntervalMs,
     retainedSampleCount: aggregateSamples.length + processSamples.length,
     buckets: buildBuckets({ samples: aggregateSamples, nowMs: readAtMs, windowMs, bucketMs }),
-    legacyBackendBuckets: buildBuckets({
-      samples: legacyBackendAggregateSamples,
-      nowMs: readAtMs,
-      windowMs,
-      bucketMs,
-    }),
-    topProcesses: summarizeProcesses(processSamples),
+    topProcesses:
+      scope === "backend"
+        ? topProcesses.filter((entry) => isBackendCategory(entry.category))
+        : topProcesses,
     health: input.health,
   };
 }

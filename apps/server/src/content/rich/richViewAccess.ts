@@ -516,9 +516,11 @@ export const verifyNodesOnWrite = Effect.fn("RichContentService.verifyNodesOnWri
 });
 
 const verifyViewIdentityAndRoom = Effect.fn("RichContentService.verifyViewIdentityAndRoom")(
-  function* (view: RichViewRecord) {
+  function* (view: RichViewRecord, readRetiredReceiptHistory: boolean) {
     if (view.status === "deleted") return scopeInvalidated("view_deleted");
-    if (view.status === "invalidated") return scopeInvalidated("view_invalidated");
+    if (view.status === "invalidated" && !readRetiredReceiptHistory) {
+      return scopeInvalidated("view_invalidated");
+    }
     const botFailure = yield* checkLiveBotAuthorStatus(view.author);
     if (botFailure !== null) return scopeInvalidated(botFailure);
     if ((yield* readConversationState(view.conversationId)) === undefined) {
@@ -596,12 +598,16 @@ export const verifyLiveViewScope = Effect.fn("RichContentService.verifyLiveViewS
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization.SourceAuthorization>,
   options: {
     readonly enforceOriginBindingAlways: boolean;
+    readonly readRetiredReceiptHistory?: boolean;
     readonly principal?: HumanPrincipal.VerifiedHumanPrincipal;
     readonly targetConversationId?: ConversationId;
   },
 ) {
   const fail = (failure: ViewScopeFailure): ScopeCheckResult => ({ ok: false, failure });
-  const baseFailure = yield* verifyViewIdentityAndRoom(view);
+  const baseFailure = yield* verifyViewIdentityAndRoom(
+    view,
+    options.readRetiredReceiptHistory === true,
+  );
   if (baseFailure !== null) return fail(baseFailure);
 
   if (

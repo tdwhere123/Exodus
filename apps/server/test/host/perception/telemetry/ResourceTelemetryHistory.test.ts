@@ -179,18 +179,21 @@ describe("buildResourceTelemetryHistory", () => {
   });
 
   it("counts only actual samples in each bucket, including measured zero CPU", () => {
-    const history = buildResourceTelemetryHistory({
-      readAt: DateTime.makeUnsafe(STARTED_AT_MS + 2_000),
-      windowMs: 5_000,
-      bucketMs: 1_000,
-      sampleIntervalMs: 1_000,
-      serverPid: SERVER_PID,
-      sidecarPid: Option.none(),
-      desktopSnapshot: Option.none(),
-      snapshots: [snapshot(1, STARTED_AT_MS, 0, 0), snapshot(2, STARTED_AT_MS + 2_000, 0, 0)],
-      health,
-    });
-    for (const buckets of [history.buckets, history.legacyBackendBuckets]) {
+    for (const scope of ["allT3", "backend"] as const) {
+      const { buckets } = buildResourceTelemetryHistory(
+        {
+          readAt: DateTime.makeUnsafe(STARTED_AT_MS + 2_000),
+          windowMs: 5_000,
+          bucketMs: 1_000,
+          sampleIntervalMs: 1_000,
+          serverPid: SERVER_PID,
+          sidecarPid: Option.none(),
+          desktopSnapshot: Option.none(),
+          snapshots: [snapshot(1, STARTED_AT_MS, 0, 0), snapshot(2, STARTED_AT_MS + 2_000, 0, 0)],
+          health,
+        },
+        scope,
+      );
       expect(buckets.map((bucket) => bucket.sampleCount)).toEqual([0, 0, 0, 1, 1]);
       expect(buckets[3]?.avgCpuPercent).toBe(0);
       expect(buckets[3]?.maxRssBytes).toBeGreaterThan(0);

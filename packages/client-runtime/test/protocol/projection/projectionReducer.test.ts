@@ -425,6 +425,71 @@ it("adopts the cursor and entities atomically after the final snapshot page", ()
   expect(missing.cursor).toEqual(cursor(1));
 });
 
+it("folds duplicate Room messages in page order and preserves tombstones after reconnect", () => {
+  const message = decodeRoomMessage({
+    messageId: "msg-1",
+    roomId: "room-1",
+    seq: 1,
+    author: { kind: "user" },
+    sourceId: "src-1",
+    revision: 1,
+    publicationStatus: "publishing",
+    replyToMessageId: null,
+    mentions: [],
+    bodyText: "partial",
+    nativeSource: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const committed = decodeRoomMessage({
+    ...message,
+    revision: 2,
+    publicationStatus: "committed",
+    bodyText: "complete",
+  });
+  const first = snapshot(9, { roomMessages: [message], bots: [bot(1), bot(2, "tie")] });
+  const second = snapshot(9, { roomMessages: [committed], bots: [bot(3)] });
+  const winner = decodeBot({ ...bot(2, "tie"), name: "last entry wins" });
+  const last = snapshot(9, { roomMessages: [message], bots: [bot(2), winner] });
+  if (first.kind !== "snapshot" || second.kind !== "snapshot" || last.kind !== "snapshot") {
+    throw new Error("Expected snapshot");
+  }
+  const initial = foldDomainProjectionStream([snapshot(5, { bots: [bot(1, "old")] })]);
+  const pending = foldDomainProjectionStream(
+    [
+      { ...first, last: false },
+      { ...second, page: 1, last: false },
+    ],
+    initial,
+  );
+  expect(pending.cursor).toBe(initial.cursor);
+  expect(pending.bots).toBe(initial.bots);
+  expect(pending.roomMessages).toBe(initial.roomMessages);
+  expect(domainProjectionSubscribeRequest(pending)).toEqual({ after: null });
+
+  const complete = applyDomainProjectionStreamItem(pending, { ...last, page: 2 });
+  expect(complete).toEqual(
+    foldDomainProjectionStream([
+      snapshot(9, { roomMessages: [committed], bots: [bot(3), winner] }),
+    ]),
+  );
+  expect(domainProjectionSubscribeRequest(complete)).toEqual({ after: cursor(9) });
+  const removed = foldDomainProjectionStream(
+    [
+      delta(10, {
+        kind: "remove",
+        key: { entity: "room_message", messageId: "msg-1" },
+        version: 3,
+      }),
+      delta(12, { kind: "upsert", entity: { entity: "room_message", value: committed } }),
+    ],
+    complete,
+  );
+  expect(removed.roomMessages).toEqual({});
+  expect(removed.watermarks["room_message:msg-1"]).toBe(3);
+  expect(domainProjectionSubscribeRequest(removed)).toEqual({ after: cursor(12) });
+});
+
 it("indexes skill configs and readiness and enforces skill config watermarks", () => {
   const readiness = decodeReadiness({
     botId: "bot-1",
@@ -688,6 +753,9 @@ it("hydrates Room entities, deduplicates reconnect replays, and protects message
   const colonMemberB = member("a", "b:c", 1);
   const page0 = snapshot(4, {
     rooms: [room(1, "Old name"), room(2, "Current name")],
+    recipientDeliveries: [
+      delivery({ deliveryId: "del-versioned", status: "accepted", version: 1 }),
+    ],
     roomMembers: [colonMemberA, colonMemberB, member("room-1", "bot-1", 1)],
   });
   const page1 = snapshot(4, {

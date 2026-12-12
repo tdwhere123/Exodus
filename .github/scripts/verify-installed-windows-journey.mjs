@@ -227,12 +227,9 @@ try {
   stage = "standard-user-token-work-realpath";
   NodeAssert.ok(samePath(NodeFS.realpathSync(work), work));
   stage = "standard-user-token-product-pin";
-  NodeAssert.ok(
-    [
-      "55cd7c2338dc5c1262577af35d12abca95f93ed5",
-      "466dc494021376e26d95099ca1165f89a62fb6d5",
-    ].includes(expectedCommit),
-  );
+  // The workflow verifies this SHA against the checkout and installer receipt.
+  // The installed app must also report its matching build commit below.
+  NodeAssert.match(expectedCommit, /^[a-f0-9]{40}$/);
   attestUser();
   stage = "windows-interactive-session-query";
   const own = processIdentity(process.pid);

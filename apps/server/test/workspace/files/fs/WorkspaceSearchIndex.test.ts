@@ -413,40 +413,51 @@ it.live(
     ).pipe(Effect.provide(testLayer)),
 );
 
-it.live("shares an in-flight scan and discards stale results if refresh runs mid-scan", () =>
+it.live("refresh invalidates the shared scan for both list and search callers", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      if ((yield* HostProcess.Platform) === "win32") return;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-symlink-epoch-" });
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "exodus-index-refresh-" });
       const vcsProcess = yield* VcsProcess.VcsProcess;
       yield* vcsProcess.run({ operation: "test.gitInit", command: "git", args: ["init"], cwd });
-      yield* fileSystem.writeFileString(path.join(cwd, "a.ts"), "");
-      yield* fileSystem.symlink("a.ts", path.join(cwd, "old-link.ts"));
+      yield* fileSystem.writeFileString(path.join(cwd, "old.ts"), "");
 
-      const gate = yield* Deferred.make<void>();
-      let holdNextScan = true;
+      const scanned = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let scans = 0;
       const searchIndex = yield* WorkspaceSearchIndex.make(cwd).pipe(
         Effect.provideService(VcsProcess.VcsProcess, {
           ...vcsProcess,
           run: (input) =>
-            holdNextScan &&
-            (input.operation === "WorkspaceSearchIndex.rgFiles" ||
-              input.operation === "WorkspaceSearchIndex.gitLsFiles")
-              ? Deferred.await(gate).pipe(Effect.andThen(vcsProcess.run(input)))
+            input.operation === "WorkspaceSearchIndex.rgFiles" ||
+            input.operation === "WorkspaceSearchIndex.gitLsFiles"
+              ? vcsProcess.run(input).pipe(
+                  Effect.tap(() => {
+                    scans += 1;
+                    return scans === 1
+                      ? Deferred.succeed(scanned, undefined).pipe(
+                          Effect.andThen(Deferred.await(release)),
+                        )
+                      : Effect.void;
+                  }),
+                )
               : vcsProcess.run(input),
         }),
       );
 
-      const inFlightFiber = yield* Effect.forkChild(listedPaths(searchIndex));
-      yield* Effect.yieldNow;
-      holdNextScan = false;
-      yield* fileSystem.symlink("a.ts", path.join(cwd, "new-link.ts"));
+      const listing = yield* Effect.forkChild(listedPaths(searchIndex));
+      yield* Deferred.await(scanned);
+      yield* fileSystem.writeFileString(path.join(cwd, "new.ts"), "");
       yield* searchIndex.refresh();
-      yield* Deferred.succeed(gate, undefined);
+      const search = yield* Effect.forkChild(searchIndex.search("new", 10, "file"), {
+        startImmediately: true,
+      });
+      yield* Deferred.succeed(release, undefined);
 
-      expect(yield* Fiber.join(inFlightFiber)).toEqual(["a.ts", "new-link.ts", "old-link.ts"]);
+      expect((yield* Fiber.join(search)).entries).toEqual([{ path: "new.ts", kind: "file" }]);
+      expect(yield* Fiber.join(listing)).toEqual(["new.ts", "old.ts"]);
+      expect(scans).toBe(2);
     }),
   ).pipe(Effect.provide(testLayer)),
 );

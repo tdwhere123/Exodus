@@ -73,6 +73,7 @@ import {
 import {
   checkLiveBotAuthorStatus,
   evaluateLiveView,
+  evaluateSourceRefAccess,
   listViewInvalidatedFallback,
   verifyLiveViewScope,
   verifyNodesOnWrite,
@@ -297,20 +298,61 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
   });
 });
 
+const canReadRetiredReceipts = Effect.fn("RichContentService.canReadRetiredReceipts")(function* (
+  view: RichViewRecord,
+  caller: ExecutionCallerContext | undefined,
+  sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
+  conversationId: ConversationId,
+  principal?: VerifiedHumanPrincipal,
+) {
+  const scope = yield* verifyLiveViewScope(view, caller, sourceAuth, {
+    enforceOriginBindingAlways: false,
+    readRetiredReceiptHistory: true,
+    targetConversationId: conversationId,
+    ...(principal === undefined ? {} : { principal }),
+  });
+  if (!scope.ok) return false;
+  for (const ref of view.referencedSources) {
+    const access = yield* evaluateSourceRefAccess(
+      ref,
+      { view, ...scope, ...(principal === undefined ? {} : { principal }) },
+      sourceAuth,
+    );
+    if (!access.ok) return false;
+  }
+  return true;
+});
+
 const runListConversationViews = Effect.fn("RichContentService.listConversationViews")(function* (
   conversationId: ConversationId,
   caller: ExecutionCallerContext | undefined,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
   principal?: VerifiedHumanPrincipal,
+  includeReceipts = false,
 ) {
   const views = yield* listViewsByConversation(conversationId);
   const replayed: Array<RichReplayedView> = [];
+  const receiptViewIds: Array<RichViewId> = [];
   for (const view of views) {
+    if (view.status === "invalidated") {
+      replayed.push(listViewInvalidatedFallback(view));
+      if (
+        includeReceipts &&
+        (yield* canReadRetiredReceipts(view, caller, sourceAuth, conversationId, principal))
+      ) {
+        receiptViewIds.push(view.viewId);
+      }
+      continue;
+    }
     const evaluated = yield* evaluateLiveView(view, caller, sourceAuth, principal, conversationId);
-    if (evaluated.kind === "ready") replayed.push(evaluated.view);
-    else if (evaluated.kind === "invalidated") replayed.push(listViewInvalidatedFallback(view));
+    if (evaluated.kind === "ready") {
+      replayed.push(evaluated.view);
+      if (includeReceipts) receiptViewIds.push(view.viewId);
+    } else if (evaluated.kind === "invalidated") {
+      replayed.push(listViewInvalidatedFallback(view));
+    }
   }
-  return replayed;
+  return { views: replayed, receiptViewIds };
 });
 
 const runListSavedViews = Effect.fn("RichContentService.listSavedViews")(function* (
@@ -415,23 +457,16 @@ const runSaveView = Effect.fn("RichContentService.saveView")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   const nextSavedAt =
     nextSavedName !== null || nextPinned || nextReusable ? (existing.savedAt ?? now) : null;
-  const updated = yield* updateViewSaveMetadata({
-    viewId: existing.viewId,
+  const candidate = {
+    ...existing,
     savedName: nextSavedName,
     pinned: nextPinned,
     reusable: nextReusable,
     savedAt: nextSavedAt,
     updatedAt: now,
-  });
-  if (updated === undefined) {
-    return {
-      kind: "rejected",
-      viewId: input.viewId,
-      reason: "view_missing",
-    } satisfies RichContentSaveResponse;
-  }
+  };
   const replayed = yield* evaluateLiveView(
-    updated,
+    candidate,
     input.caller,
     sourceAuth,
     input.principal,
@@ -442,6 +477,13 @@ const runSaveView = Effect.fn("RichContentService.saveView")(function* (
       kind: "rejected",
       viewId: input.viewId,
       reason: replayed.kind === "invalidated" ? replayed.reason : "view_missing",
+    } satisfies RichContentSaveResponse;
+  }
+  if (!(yield* updateViewSaveMetadata(candidate))) {
+    return {
+      kind: "rejected",
+      viewId: input.viewId,
+      reason: "view_missing",
     } satisfies RichContentSaveResponse;
   }
   return { kind: "saved", view: replayed.view } satisfies RichContentSaveResponse;
@@ -521,7 +563,7 @@ const runReuseView = Effect.fn("RichContentService.reuseView")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   const nextSavedName = input.savedName === undefined ? sourceView.savedName : nameCheck.value;
   const nextPinned = input.pinned ?? false;
-  const inserted = yield* insertView({
+  const candidate = {
     viewId: RichViewId.make(`view-${uuidV4Unsafe()}`),
     author: targetBinding,
     conversationId: input.conversationId,
@@ -541,9 +583,9 @@ const runReuseView = Effect.fn("RichContentService.reuseView")(function* (
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
-  });
+  } satisfies RichViewRecord;
   const verifiedNew = yield* evaluateLiveView(
-    inserted,
+    candidate,
     input.caller,
     sourceAuth,
     input.principal,
@@ -552,10 +594,11 @@ const runReuseView = Effect.fn("RichContentService.reuseView")(function* (
   if (verifiedNew.kind !== "ready") {
     return {
       kind: "rejected",
-      viewId: inserted.viewId,
+      viewId: candidate.viewId,
       reason: verifiedNew.kind === "invalidated" ? verifiedNew.reason : "view_missing",
     } satisfies RichContentSaveResponse;
   }
+  yield* insertView(candidate);
   return { kind: "saved", view: verifiedNew.view } satisfies RichContentSaveResponse;
 });
 
@@ -602,26 +645,31 @@ const make = Effect.gen(function* () {
       conversationId: ConversationId,
       caller?: ExecutionCallerContext,
       options?: { readonly principal?: VerifiedHumanPrincipal },
-    ) => mapFault(runListConversationViews(conversationId, caller, sourceAuth, options?.principal)),
+    ) =>
+      mapFault(
+        runListConversationViews(conversationId, caller, sourceAuth, options?.principal),
+      ).pipe(Effect.map(({ views }) => views)),
     listViews: (input: ListRichViewsInput) =>
       mapFault(
         Effect.gen(function* () {
-          const views = yield* runListConversationViews(
+          const { views, receiptViewIds } = yield* runListConversationViews(
             input.conversationId,
             input.caller,
             sourceAuth,
             input.principal,
+            true,
           );
-          const actionReceipts = yield* listActionReceiptsForViews(
-            views.map((view) => view.viewId),
-          );
+          const actionReceipts = yield* listActionReceiptsForViews(receiptViewIds);
           return { views, actionReceipts };
         }),
       ),
     listSavedViews: (input: ListSavedRichViewsInput) =>
       mapFault(runListSavedViews(input, sourceAuth)),
-    saveView: (input: SaveRichViewInput) => mapFault(runSaveView(input, sourceAuth)),
-    reuseView: (input: ReuseRichViewInput) => mapFault(runReuseView(input, sourceAuth)),
+    // Read omitted metadata and revalidate the candidate under the same writer lock.
+    saveView: (input: SaveRichViewInput) =>
+      mapFault(sql.withTransaction(runSaveView(input, sourceAuth))),
+    reuseView: (input: ReuseRichViewInput) =>
+      mapFault(sql.withTransaction(runReuseView(input, sourceAuth))),
     replayView: (input: ReplayRichViewInput) => {
       const replay = runReplayView(input, sourceAuth);
       return mapFault(

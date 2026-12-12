@@ -1,35 +1,21 @@
-name: Installed Windows x64 desktop comparison
+name: Installed Windows x64 desktop journey
 
 on:
-  pull_request:
-    # A push or subsequent synchronization is not permission to start the heavy matrix.
-    types: [labeled]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   package-windows-x64:
-    # Only an owner-applied activation label authorizes this event's exact harness head.
-    if: >-
-      github.repository == 'tdwhere123/Exodus' &&
-      github.event.pull_request.number == 47 &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.label.name == 'run:windows-x64-ab' &&
-      github.event.sender.login == github.repository_owner
-    name: Cross-package Windows x64 (${{ matrix.arm }})
+    if: github.repository == 'tdwhere123/Exodus' && github.actor == github.repository_owner
+    name: Cross-package Windows x64
+    outputs:
+      installer: unsigned-windows-x64-${{ github.run_attempt }}
     # The shipping Windows build is Linux → NSIS, then native Windows verification.
     # Use GitHub-hosted Ubuntu 24.04 instead of requiring the paid/custom release runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arm: baseline
-            product: 55cd7c2338dc5c1262577af35d12abca95f93ed5
-          - arm: candidate
-            product: 466dc494021376e26d95099ca1165f89a62fb6d5
     defaults:
       run:
         shell: bash
@@ -37,7 +23,7 @@ jobs:
       - name: Check out exact product for unsigned cross-build
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ matrix.product }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
             /*
@@ -47,7 +33,7 @@ jobs:
 
       - name: Verify the exact product SHA and Linux x64 runner
         env:
-          EXPECTED_PRODUCT: ${{ matrix.product }}
+          EXPECTED_PRODUCT: ${{ github.sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_PRODUCT"
@@ -87,7 +73,7 @@ jobs:
           EXODUS_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
           RUSTUP_TOOLCHAIN: "1.100.1"
           CARGO_INCREMENTAL: "0"
-          EXPECTED_PRODUCT: ${{ matrix.product }}
+          EXPECTED_PRODUCT: ${{ github.sha }}
         run: |
           set -euo pipefail
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-msvc
@@ -152,7 +138,7 @@ jobs:
       - name: Transfer only the expected installer and digest within this Actions run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-windows-x64-${{ matrix.arm }}-${{ github.run_attempt }}
+          name: unsigned-windows-x64-${{ github.run_attempt }}
           path: ${{ runner.temp }}/exodus-verified-transfer/*
           if-no-files-found: error
           retention-days: 1
@@ -160,48 +146,18 @@ jobs:
 
   installed-windows:
     needs: [package-windows-x64]
-    # Only an owner-applied activation label authorizes this event's exact harness head.
-    if: >-
-      !cancelled() && (needs.package-windows-x64.result == 'success' || needs.package-windows-x64.result == 'failure') &&
-      github.repository == 'tdwhere123/Exodus' &&
-      github.event.pull_request.number == 47 &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.label.name == 'run:windows-x64-ab' &&
-      github.event.sender.login == github.repository_owner
-    name: Installed Windows x64 (${{ matrix.arm }})
+    if: github.repository == 'tdwhere123/Exodus' && github.actor == github.repository_owner
+    name: Installed Windows x64
     runs-on: windows-2025
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arm: baseline
-            product: 55cd7c2338dc5c1262577af35d12abca95f93ed5
-          - arm: candidate
-            product: 466dc494021376e26d95099ca1165f89a62fb6d5
     defaults:
       run:
         shell: pwsh
     steps:
-      - name: Check out reviewed same-repository test harness
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-          sparse-checkout: |
-            .github/scripts/run-installed-windows-journey.ps1
-            .github/scripts/verify-installed-windows-journey.mjs
-          sparse-checkout-cone-mode: false
-
-      - name: Preserve harness outside the product checkout
-        run: |
-          $harness = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'exodus-windows-harness')
-          Copy-Item '.github/scripts/run-installed-windows-journey.ps1', '.github/scripts/verify-installed-windows-journey.mjs' -Destination $harness.FullName
-
       - name: Check out exact product
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ matrix.product }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
             /*
@@ -211,7 +167,7 @@ jobs:
 
       - name: Verify product checkout and Windows x64 runner
         env:
-          EXPECTED_PRODUCT: ${{ matrix.product }}
+          EXPECTED_PRODUCT: ${{ github.sha }}
         run: |
           if ((git rev-parse HEAD) -ne $env:EXPECTED_PRODUCT) { throw 'Unexpected product SHA.' }
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Unexpected runner.' }
@@ -219,6 +175,11 @@ jobs:
             throw 'NOT_VERIFIED stage=windows-interactive-logon-prerequisites fixtureRequests=0'
           }
           Write-Output "Product revision: $env:EXPECTED_PRODUCT"
+
+      - name: Preserve harness outside the product checkout
+        run: |
+          $harness = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'exodus-windows-harness')
+          Copy-Item '.github/scripts/run-installed-windows-journey.ps1', '.github/scripts/verify-installed-windows-journey.mjs' -Destination $harness.FullName
 
       - name: Setup pinned Vite+ and Node
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
@@ -231,15 +192,15 @@ jobs:
         timeout-minutes: 12
         run: vp install --frozen-lockfile
 
-      - name: Download this arm's exact unsigned NSIS witness
+      - name: Download the verified build's unsigned NSIS witness
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned-windows-x64-${{ matrix.arm }}-${{ github.run_attempt }}
+          name: ${{ needs.package-windows-x64.outputs.installer }}
           path: ${{ runner.temp }}/exodus-native-artifact
 
       - name: Verify SHA, exact revision and the two-file transfer
         env:
-          EXPECTED_PRODUCT: ${{ matrix.product }}
+          EXPECTED_PRODUCT: ${{ github.sha }}
         run: |
           $directory = Join-Path $env:RUNNER_TEMP 'exodus-native-artifact'
           $files = @(Get-ChildItem -LiteralPath $directory -Force)
@@ -259,7 +220,7 @@ jobs:
       - name: Install as a disposable standard user and test the native GUI
         timeout-minutes: 9
         env:
-          EXPECTED_PRODUCT: ${{ matrix.product }}
+          EXPECTED_PRODUCT: ${{ github.sha }}
         run: |
           $fixtureStage = 'windows-inbox-powershell-path'
           try {

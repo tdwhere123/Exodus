@@ -1,4 +1,6 @@
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -21,7 +23,9 @@ import {
 } from "../../../src/composition/runtime/builtInApps/BuiltInAppRegistry.ts";
 import { builtInAppDescriptors } from "../../../src/composition/runtime/builtInApps/descriptors.ts";
 import {
+  layerLazyPreview,
   layerLazyTerminalManager,
+  layerLazyWorkflows,
   TerminalManagerTag,
 } from "../../../src/composition/runtime/builtInApps/lazyFacades.ts";
 import {
@@ -30,6 +34,9 @@ import {
   PullRequestServiceTag,
   VcsStatusBroadcasterTag,
 } from "../../../src/composition/runtime/builtInApps/sourceControlFacades.ts";
+import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
+import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
+import * as PortScanner from "../../../src/workspace/preview/session/PortScanner.ts";
 
 class DummyAppService extends Context.Service<
   DummyAppService,
@@ -44,6 +51,21 @@ class TransientAppInitError extends Schema.TaggedError<
   TransientAppInitError,
   { readonly brand: unique symbol }
 >()("TransientAppInitError", { reason: Schema.String }) {}
+
+const workflowSettings = (enabled: boolean, changes: PubSub.PubSub<boolean>) => {
+  const snapshot = (workflowsEnabled: boolean) => ({
+    ...DEFAULT_SERVER_SETTINGS,
+    workflowsEnabled,
+  });
+  return Layer.mock(ServerSettings.ServerSettingsService)({
+    getSettings: Effect.succeed(snapshot(enabled)),
+    subscribeChanges: PubSub.subscribe(changes).pipe(
+      Effect.map((subscription) =>
+        Stream.fromSubscription(subscription).pipe(Stream.map(snapshot)),
+      ),
+    ),
+  });
+};
 
 describe("BuiltInAppRegistry lazy activation & idle TTL", () => {
   it.effect(
@@ -195,6 +217,113 @@ describe("BuiltInAppRegistry lazy activation & idle TTL", () => {
       expect(recovered).toBe("recovered-3");
       expect(yield* registry.isActive("speech")).toBe(true);
       expect((yield* registry.stats("speech")).activations).toBe(3);
+    }),
+  );
+
+  it.effect("pairs each Pi connection with its current preview scanner release", () =>
+    Effect.gen(function* () {
+      const released: number[] = [];
+      let tracked = 0;
+      const registry = yield* makeBuiltInAppRegistry([
+        {
+          id: "preview",
+          idleTtl: Duration.minutes(1),
+          lazyLayer: wrapLazyAppLayer(async () =>
+            Layer.mock(PortScanner.PortDiscovery)({
+              trackAgent: () => {
+                const id = ++tracked;
+                return () => released.push(id);
+              },
+            }),
+          ),
+        },
+      ]);
+      const activate = Effect.scoped(registry.acquire("preview"));
+      const ctx = yield* Layer.build(layerLazyPreview).pipe(
+        Effect.provideService(BuiltInAppRegistry, registry),
+        Effect.provide(
+          ServerConfig.layerTest(".", { prefix: "preview-agent-" }).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+      );
+      const discovery = Context.get(ctx, PortScanner.PortDiscovery);
+      const stopCold = discovery.trackAgent();
+      expect(tracked).toBe(0);
+      yield* activate;
+      const stopLive = discovery.trackAgent();
+      expect(tracked).toBe(2);
+      stopCold();
+      stopCold();
+      expect(released).toEqual([1]);
+      yield* registry.invalidate("preview");
+      expect(released).toEqual([1, 2]);
+      yield* activate;
+      expect(tracked).toBe(3);
+      stopLive();
+      stopLive();
+      expect(released).toEqual([1, 2, 3]);
+      yield* registry.invalidate("preview");
+      expect(released).toEqual([1, 2, 3]);
+    }),
+  );
+
+  it.effect("recovers a failed workflow startup and holds the lease until disabled", () =>
+    Effect.gen(function* () {
+      let builds = 0;
+      const registry = yield* makeBuiltInAppRegistry([
+        {
+          id: "workflow",
+          idleTtl: Duration.seconds(1),
+          lazyLayer: wrapLazyAppLayer(async () => {
+            if (++builds === 1) throw new Error("transient startup failure");
+            return Layer.empty;
+          }),
+        },
+      ]);
+      const changes = yield* PubSub.unbounded<boolean>();
+      yield* Layer.build(layerLazyWorkflows).pipe(
+        Effect.provideService(BuiltInAppRegistry, registry),
+        Effect.provide(workflowSettings(true, changes)),
+      );
+      expect(builds).toBe(1);
+      yield* TestClock.adjust("3 seconds");
+      expect(yield* registry.isActive("workflow")).toBe(true);
+      expect(builds).toBe(2);
+      yield* PubSub.publish(changes, false);
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* registry.isActive("workflow")).toBe(false);
+    }),
+  );
+
+  it.effect("cancels a failed workflow enable on disable and keeps following settings", () =>
+    Effect.gen(function* () {
+      let builds = 0;
+      const registry = yield* makeBuiltInAppRegistry([
+        {
+          id: "workflow",
+          idleTtl: Duration.seconds(1),
+          lazyLayer: wrapLazyAppLayer(async () => {
+            if (++builds === 1) throw new Error("transient enable failure");
+            return Layer.empty;
+          }),
+        },
+      ]);
+      const changes = yield* PubSub.unbounded<boolean>();
+      yield* Layer.build(layerLazyWorkflows).pipe(
+        Effect.provideService(BuiltInAppRegistry, registry),
+        Effect.provide(workflowSettings(false, changes)),
+      );
+      yield* PubSub.publish(changes, true);
+      yield* TestClock.adjust("10 millis");
+      expect((yield* registry.stats("workflow")).failures).toBe(1);
+      yield* PubSub.publish(changes, false);
+      yield* TestClock.adjust("3 seconds");
+      expect(builds).toBe(1);
+      yield* PubSub.publish(changes, true);
+      yield* TestClock.adjust("3 seconds");
+      expect(yield* registry.isActive("workflow")).toBe(true);
+      expect(builds).toBe(2);
     }),
   );
 

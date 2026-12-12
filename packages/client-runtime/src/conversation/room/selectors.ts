@@ -82,18 +82,64 @@ export function selectRoomCoordinator(
   };
 }
 
+function compareRoomMessages(left: RoomMessage, right: RoomMessage) {
+  return (
+    left.seq - right.seq ||
+    left.createdAt.localeCompare(right.createdAt) ||
+    left.messageId.localeCompare(right.messageId)
+  );
+}
+
 export function selectRoomTimelineMessages(
   state: DomainProjectionState,
   roomId: RoomId,
 ): ReadonlyArray<RoomMessage> {
   return Object.values(state.roomMessages)
     .filter((message) => message.roomId === roomId)
-    .sort(
-      (left, right) =>
-        left.seq - right.seq ||
-        left.createdAt.localeCompare(right.createdAt) ||
-        left.messageId.localeCompare(right.messageId),
-    );
+    .sort(compareRoomMessages);
+}
+
+interface RoomContactSummary {
+  room: Room;
+  latestMessage?: RoomMessage;
+  firstRejection?: RecipientDelivery;
+  running: boolean;
+}
+
+export function selectRoomContactSummaries(
+  state: DomainProjectionState,
+  runningThreadIds: ReadonlySet<string>,
+): ReadonlyArray<Readonly<RoomContactSummary>> {
+  const byRoom = new Map<RoomId, RoomContactSummary>();
+  for (const room of selectRooms(state)) {
+    byRoom.set(room.roomId, { room, running: false });
+  }
+  if (byRoom.size === 0) return [];
+
+  for (const message of Object.values(state.roomMessages)) {
+    const summary = byRoom.get(message.roomId);
+    if (!summary || message.publicationStatus === "deleted") continue;
+    if (summary.latestMessage && compareRoomMessages(summary.latestMessage, message) > 0) continue;
+    if (message.bodyText.trim()) summary.latestMessage = message;
+  }
+
+  for (const delivery of Object.values(state.recipientDeliveries)) {
+    // A binding alone does not place a receipt in the Room's visible history.
+    const roomId = delivery.roomId ?? state.roomMessages[delivery.messageId]?.roomId;
+    if (roomId === undefined) continue;
+    const summary = byRoom.get(roomId);
+    if (!summary) continue;
+    if (delivery.status === "rejected") {
+      summary.firstRejection ??= delivery;
+    } else if (
+      delivery.status === "native_accepted" &&
+      delivery.nativeAcceptance !== null &&
+      runningThreadIds.has(delivery.nativeAcceptance.threadId)
+    ) {
+      summary.running = true;
+    }
+  }
+  return [...byRoom.values()];
 }
 
 export function selectDeliveriesForMessage(

@@ -2,7 +2,6 @@ import {
   RichPrimitiveStateMap,
   RichUiPersistedNode,
   RichViewActionReceipt,
-  RichViewActionCommandPayload,
   RichViewRecord,
   type RichActionId,
   type RichPrimitiveStateValue,
@@ -27,7 +26,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
-import { displayableSubmittedValues } from "./richContentValidation.ts";
 import {
   richContinuationEffectId,
   richContinuationEffectIdPrefix,
@@ -55,27 +53,6 @@ const decodeActionReceiptJson = Schema.decodeUnknownSync(
 );
 const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodePayloadJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
-const decodePayloadOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-const decodeServerPayloadOption = Schema.decodeUnknownOption(
-  RichViewActionCommandPayload.fields.envelope.fields.payload,
-);
-const decodeNodesOption = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Array(RichUiPersistedNode)),
-);
-
-function submittedValuesFromDurableRecord(
-  componentId: string,
-  payloadJson: string,
-  nodesJson: string,
-): Readonly<Record<string, RichPrimitiveStateValue>> | undefined {
-  const payload = decodePayloadOption(payloadJson);
-  if (Option.isNone(payload)) return undefined;
-  const parsed = decodeServerPayloadOption(payload.value);
-  if (Option.isNone(parsed)) return undefined;
-  const nodes = decodeNodesOption(nodesJson);
-  if (Option.isNone(nodes)) return undefined;
-  return displayableSubmittedValues(nodes.value, componentId, parsed.value.values);
-}
 
 interface RichViewRow {
   readonly viewId: string;
@@ -345,7 +322,7 @@ export const updateViewSaveMetadata = Effect.fn("RichContentStore.updateViewSave
     readonly updatedAt: IsoDateTime;
   }) {
     const sql = yield* SqlClient.SqlClient;
-    const [row] = yield* sql<RichViewRow>`
+    const [row] = yield* sql<{ readonly viewId: string }>`
       UPDATE exodus_ui_views
       SET
         saved_name = ${input.savedName},
@@ -354,9 +331,9 @@ export const updateViewSaveMetadata = Effect.fn("RichContentStore.updateViewSave
         saved_at = ${input.savedAt},
         updated_at = ${input.updatedAt}
       WHERE view_id = ${input.viewId} AND status <> 'deleted'
-      RETURNING ${sql.unsafe(VIEW_SELECT_COLUMNS)}
+      RETURNING view_id AS viewId
     `;
-    return row === undefined ? undefined : decodeViewRow(row);
+    return row !== undefined;
   },
 );
 
@@ -486,15 +463,11 @@ export const listActionReceiptsForViews = Effect.fn("RichContentStore.listAction
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql<{
       readonly resultJson: string;
-      readonly payloadJson: string;
-      readonly nodesJson: string;
       readonly effectStatus: string | null;
       readonly commandStatus: string | null;
     }>`
       SELECT
         receipt.result_json AS resultJson,
-        receipt.payload_json AS payloadJson,
-        view.nodes_json AS nodesJson,
         effect.status AS effectStatus,
         json_extract(command.outcome_json, '$.kind') AS commandStatus
       FROM exodus_ui_action_receipts AS receipt
@@ -509,13 +482,8 @@ export const listActionReceiptsForViews = Effect.fn("RichContentStore.listAction
     for (const row of rows) {
       const decoded = decodeReceipt(row.resultJson);
       if (Option.isNone(decoded)) continue;
-      const base = withContinuationDispatch(decoded.value, row.effectStatus, row.commandStatus);
-      const values = submittedValuesFromDurableRecord(
-        base.componentId,
-        row.payloadJson,
-        row.nodesJson,
-      );
-      receipts.push(values === undefined ? base : { ...base, submittedValues: values });
+      // Submitted values belong to the committed revision, not the current view layout.
+      receipts.push(withContinuationDispatch(decoded.value, row.effectStatus, row.commandStatus));
     }
     return receipts;
   },
