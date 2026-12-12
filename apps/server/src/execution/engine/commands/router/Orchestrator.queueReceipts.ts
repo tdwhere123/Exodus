@@ -135,7 +135,19 @@ const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromPr
       cause: "The receipt proof does not identify a resumed queue.",
     });
   }
-  if (proof.pauseVersion !== null) {
+  const outcome = proof.outcome;
+  const allowedRunIds = new Set(
+    command.type !== "queue.resume" && command.type !== "message.dispatch"
+      ? []
+      : outcome.kind === "resumed"
+        ? outcome.resumedRunIds
+        : outcome.kind === "cleared"
+          ? proof.affectedRunIds.filter((runId) => !outcome.cancelledRunIds.includes(runId))
+          : [],
+  );
+  // Empty replies and selected-run proofs retain their original receipt checks.
+  // An actual versioned release checks the same pause in the scheduler's readiness read.
+  if (proof.pauseVersion !== null && allowedRunIds.size === 0) {
     const thread = yield* projectionStore
       .getThread(receipt.threadId)
       .pipe(mapDispatchError(command));
@@ -158,24 +170,15 @@ const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromPr
         replayingReceipt,
       }),
     );
-  } else if (command.type === "queue.resume" || command.type === "message.dispatch") {
-    const outcome = proof.outcome;
-    const allowedRunIds = new Set(
-      outcome.kind === "resumed"
-        ? outcome.resumedRunIds
-        : outcome.kind === "cleared"
-          ? proof.affectedRunIds.filter((runId) => !outcome.cancelledRunIds.includes(runId))
-          : [],
+  } else if (allowedRunIds.size > 0) {
+    yield* mapDispatchError(command)(
+      startNextQueuedRun(receipt.threadId, {
+        userStarted: true,
+        allowedRunIds,
+        replayingReceipt,
+        releasedPauseVersion: proof.pauseVersion ?? undefined,
+      }),
     );
-    if (allowedRunIds.size > 0) {
-      yield* mapDispatchError(command)(
-        startNextQueuedRun(receipt.threadId, {
-          userStarted: true,
-          allowedRunIds,
-          replayingReceipt,
-        }),
-      );
-    }
   }
 });
 

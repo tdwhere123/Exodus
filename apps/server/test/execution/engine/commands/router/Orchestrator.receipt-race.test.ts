@@ -4,6 +4,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  NonNegativeInt,
   PositiveInt,
   ProjectId,
   ProviderDriverKind,
@@ -38,6 +39,7 @@ import * as CommandReceiptStore from "../../../../../src/execution/engine/journa
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
+import { traceSqlRouting } from "../../../../testkit/sqlite/SqliteRouting.ts";
 import { BindingSend } from "../../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { nativeDispatchCommandId } from "../../../../../src/protocol/command/DispatchEffect.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -1017,6 +1019,122 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
       assert.equal((yield* readRun("later")).status, "queued");
       assert.equal(yield* eventSink.latestSequence({ threadId }), afterOriginal);
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["released", "later-hold", "later-release", "without-proof"] as const)(
+  "replays a versioned Resume through its original queue generation (%s)",
+  (scenario) =>
+    Effect.gen(function* () {
+      const { orchestrator, threadId, projections, readRun, readRuns } =
+        yield* heldBindingSendFixture("resume_then_send");
+      const sql = yield* SqlClient.SqlClient;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const { queuePause: stop } = yield* projections.getThread(threadId);
+      assert.ok(stop?.hold);
+      const command = {
+        type: "queue.resume",
+        commandId: CommandId.make("resume:generation-read"),
+        threadId,
+        expectedPauseVersion: PositiveInt.make(1),
+      } as const;
+
+      const commit = eventSink.commitCommand;
+      {
+        using _lose = vi.spyOn(eventSink, "commitCommand").mockImplementation((input) =>
+          commit(input).pipe(
+            Effect.tap((result) =>
+              input.commandId === command.commandId && result.committed
+                ? new EventSink.EventSinkWriteError({
+                    commandId: input.commandId,
+                    eventCount: result.storedEvents.length,
+                    cause: "fixture lost committed result",
+                  })
+                : Effect.void,
+            ),
+          ),
+        );
+        yield* orchestrator.dispatchBindingControl(command).pipe(Effect.flip);
+      }
+      assert.equal((yield* readRun("retained")).status, "queued");
+      const receipt = Option.getOrUndefined(yield* receipts.getByCommandId(command.commandId));
+      assert.equal(receipt?.resultProof?.pauseVersion, 2);
+
+      if (scenario === "without-proof") {
+        // Model an older receipt with the same accepted release still retained in the journal.
+        yield* sql`UPDATE orchestration_command_receipts SET result_proof_json = NULL
+          WHERE command_id = ${command.commandId}`;
+      } else {
+        yield* sql`DELETE FROM orchestration_events WHERE command_id = ${command.commandId}`;
+      }
+      if (scenario === "later-hold" || scenario === "later-release") {
+        // Restore the newer writer transaction before a postcommit queue claim can run.
+        yield* projections.apply({
+          id: EventId.make("resume:later-pause-transaction"),
+          type: "thread.queue-pause-updated",
+          threadId,
+          occurredAt: yield* DateTime.now,
+          payload: {
+            version: PositiveInt.make(scenario === "later-hold" ? 3 : 4),
+            hold: scenario === "later-hold" ? stop.hold : null,
+          },
+        });
+      }
+      const before = yield* readRuns;
+      const sequence = yield* eventSink.latestSequence({ threadId });
+      const meter = traceSqlRouting();
+      yield* meter.trace(orchestrator.dispatchBindingControl(command));
+      const exactThreadReads = meter.queries.filter(
+        ({ query }) =>
+          query.trim().replace(/\s+/g, " ") ===
+          "SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?",
+      ).length;
+      if (scenario === "released" || scenario === "without-proof") {
+        assert.equal((yield* readRun("retained")).status, "starting");
+        assert.isAbove(yield* eventSink.latestSequence({ threadId }), sequence);
+        assert.equal(exactThreadReads, scenario === "released" ? 1 : 2);
+      } else {
+        assert.deepEqual(yield* readRuns, before);
+        assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
+        assert.equal(exactThreadReads, 1);
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("versioned Resume of an empty hold never asks to start the queue", () =>
+  Effect.gen(function* () {
+    const { orchestrator, threadId, projections, readRun, readRuns } =
+      yield* heldBindingSendFixture("resume_then_send");
+    const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+    const retained = yield* readRun("retained");
+    yield* orchestrator.dispatchBindingControl({
+      type: "queued-run.cancel",
+      commandId: CommandId.make("cancel:only-retained"),
+      threadId,
+      runId: retained.id,
+      expectedRevision: NonNegativeInt.make(retained.queueRevision ?? 0),
+    });
+    const command = {
+      type: "queue.resume",
+      commandId: CommandId.make("resume:empty"),
+      threadId,
+      expectedPauseVersion: PositiveInt.make(1),
+    } as const;
+    const before = yield* readRuns;
+    const meter = traceSqlRouting();
+    yield* meter.trace(orchestrator.dispatchBindingControl(command));
+    assert.deepEqual((yield* projections.getThread(threadId)).queuePause, {
+      version: 2,
+      hold: null,
+    });
+    assert.deepEqual(yield* readRuns, before);
+    assert.deepEqual(
+      Option.getOrUndefined(yield* receipts.getByCommandId(command.commandId))?.resultProof
+        ?.outcome,
+      { kind: "resumed", resumedRunIds: [] },
+    );
+    assert.isFalse(meter.queries.some(({ query }) => query.includes("SELECT 1 AS ready")));
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("versioned Resume refuses a stored clear proof without starting the later queue", () =>

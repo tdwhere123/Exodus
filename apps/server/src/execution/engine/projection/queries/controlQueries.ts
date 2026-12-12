@@ -640,14 +640,19 @@ export function makeControlQueries(deps: {
       )
       .pipe(Effect.mapError(controlReadError(threadId)));
 
-  const canStartQueuedRun = (threadId: ThreadId) =>
+  const canStartQueuedRun = (threadId: ThreadId, releasedPauseVersion?: number) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
           const thread = yield* getThread(threadId);
-          if (hasUserStopHold(thread) || thread.archivedAt !== null || thread.deletedAt !== null) {
+          if (
+            hasUserStopHold(thread) ||
+            thread.archivedAt !== null ||
+            thread.deletedAt !== null ||
+            (releasedPauseVersion !== undefined &&
+              thread.queuePause?.version !== releasedPauseVersion)
+          )
             return false;
-          }
           const rows = yield* sql<{ readonly ready: number }>`
           SELECT 1 AS ready
           WHERE EXISTS (SELECT 1 FROM orchestration_v2_projection_runs

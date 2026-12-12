@@ -68,6 +68,7 @@ interface QueueStartOptions extends QueuedRunTargets {
   readonly latestRunEnded?: boolean;
   readonly userStarted?: boolean;
   readonly replayingReceipt?: boolean;
+  readonly releasedPauseVersion?: number | undefined;
 }
 
 function matchesQueuedRunTarget(runId: RunId, targets: QueuedRunTargets = {}): boolean {
@@ -561,7 +562,10 @@ export function makeQueuedRunStart({
     threadId: ThreadId,
     options?: QueueStartOptions,
   ) {
-    if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
+    // Stop and release use the same writer lock as the claim, including while provider planning awaits.
+    if (!(yield* projectionStore.canStartQueuedRun(threadId, options?.releasedPauseVersion))) {
+      return;
+    }
     const projection = yield* readCommandProjection(threadId);
     const now = yield* DateTime.now;
     const replayingReceipt = options?.replayingReceipt === true;
@@ -681,6 +685,7 @@ export function makeQueuedRunStart({
       newlyHeld = yield* startNextQueuedRunOnce(threadId, {
         queuedRunId: options?.queuedRunId,
         allowedRunIds: options?.allowedRunIds,
+        releasedPauseVersion: options?.releasedPauseVersion,
         ...(options?.userStarted === true ? { userStarted: true } : {}),
       });
     }
