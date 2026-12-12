@@ -17,10 +17,12 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import { shellProjectionError } from "../../commands/router/errors.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
+  ProjectionStoreV2,
   ProjectionRecords,
 } from "../../projection/ProjectionStore.ts";
 import {
@@ -75,8 +77,13 @@ const matchesThreadListFilter = (
 
 export const makeThreadQueries = ({
   orchestrator,
+  projections,
+  getRunCount,
 }: {
-  readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
+  readonly orchestrator: Omit<ThreadReadQueryDeps["orchestrator"], "getRunCount"> &
+    Pick<ThreadManagementServiceShape, "listActiveShellIndex" | "getShellSnapshot">;
+  readonly projections: Pick<ProjectionStoreV2["Service"], "listActiveThreads">;
+  readonly getRunCount: ThreadManagementServiceShape["getRunCount"];
 }) => {
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
     input,
@@ -104,7 +111,8 @@ export const makeThreadQueries = ({
     );
 
   const listProjectThreads: ThreadManagementServiceShape["listProjectThreads"] = (input) =>
-    orchestrator.listActiveThreads(input.projectId).pipe(
+    projections.listActiveThreads(input.projectId).pipe(
+      Effect.mapError(shellProjectionError),
       Effect.mapError(
         (cause) =>
           new ThreadManagementProjectThreadsListError({
@@ -129,7 +137,7 @@ export const makeThreadQueries = ({
     getShellSnapshot: orchestrator.getShellSnapshot,
   });
   const reads = makeThreadReadQueries({
-    orchestrator,
+    orchestrator: { ...orchestrator, getRunCount },
     getProjectThreadRecords,
     getThreadRecords: orchestrator.getThreadRecords,
   });

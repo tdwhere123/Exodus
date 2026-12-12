@@ -278,6 +278,7 @@ function layerProviderReplay<Transcript extends ProviderReplayTranscript, Error>
   | ThreadLinkWrites
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
+  | ProjectionStore.ProjectionStoreV2
   | CommandOutputRecorder.CommandOutputRecorder
   | ProviderSessionManager.ProviderSessionManagerV2,
   Error | MigrationError | PlatformError.PlatformError | SqlError
@@ -328,6 +329,7 @@ export function layerWithRegistry<Error>(
   | EffectOutbox.EffectOutboxV2
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
+  | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | CommandOutputRecorder.CommandOutputRecorder
   | ThreadCommandExecutor.ThreadCommandExecutor,
@@ -401,9 +403,10 @@ export function layerWithRegistry<Error>(
             return wrapProjectionStore(yield* ProjectionStore.ProjectionStoreV2);
           }),
         ).pipe(Layer.provide(ProjectionStore.layer));
+  const layerProjectionsProvided = layerProjectionStore.pipe(Layer.provide(layerDatabase));
   const layerStores = Layer.mergeAll(
     EventStore.layer,
-    layerProjectionStore,
+    layerProjectionsProvided,
     ProjectStore.layer,
     CommandReceiptStore.layer,
     layerEffectOutboxProvided,
@@ -699,6 +702,7 @@ export function layerWithRegistry<Error>(
     layerProviderSessionManagerProvided,
     layerEffectWorkerProvided,
     layerEventSinkProvided,
+    layerProjectionsProvided,
     layerContinuationWorkerProvided,
     layerCommandOutputHubProvided,
     ThreadCommandExecutor.layer,

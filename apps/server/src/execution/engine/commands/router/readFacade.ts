@@ -1,4 +1,4 @@
-import type { ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
@@ -12,7 +12,6 @@ import * as Stream from "effect/Stream";
 import { type EventSinkV2, liveDomainEvents } from "../../commit/EventSink.ts";
 import type {
   ActiveShellIndexEntry,
-  ActiveThreadListEntry,
   ProjectionRecordField,
   ProjectionRecordFilter,
   ProjectionRecords,
@@ -27,15 +26,11 @@ import {
 } from "./errors.ts";
 
 export interface OrchestratorV2ReadShape {
-  readonly getRunCount: (threadId: ThreadId) => Effect.Effect<number, OrchestratorV2Error>;
   readonly getThreadRecords: <K extends ProjectionRecordField>(
     threadId: ThreadId,
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) => Effect.Effect<ProjectionRecords<K>, OrchestratorV2Error>;
-  readonly listAppOwnedChildThreadIds: (
-    threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<ThreadId>, OrchestratorV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorV2Error>;
@@ -46,9 +41,6 @@ export interface OrchestratorV2ReadShape {
     ReadonlyArray<ActiveShellIndexEntry>,
     OrchestratorV2Error
   >;
-  readonly listActiveThreads: (
-    projectId?: ProjectId,
-  ) => Effect.Effect<ReadonlyArray<ActiveThreadListEntry>, OrchestratorV2Error>;
   readonly getThreadShell: (
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
@@ -78,22 +70,10 @@ export function makeOrchestratorReadFacade({
   readonly eventSink: EventSinkV2["Service"];
 }): OrchestratorV2ReadShape {
   return {
-    getRunCount: Effect.fn("OrchestratorV2.getRunCount")(function (threadId) {
-      return projectionStore
-        .getRunCount(threadId)
-        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-    }),
     getThreadRecords: Effect.fn("OrchestratorV2.getThreadRecords")(
       function (threadId, fields, filter) {
         return projectionStore
           .getThreadRecords(threadId, fields, filter)
-          .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-      },
-    ),
-    listAppOwnedChildThreadIds: Effect.fn("OrchestratorV2.listAppOwnedChildThreadIds")(
-      function (threadId) {
-        return projectionStore
-          .listAppOwnedChildThreadIds(threadId)
           .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
       },
     ),
@@ -107,11 +87,6 @@ export function makeOrchestratorReadFacade({
     }),
     listActiveShellIndex: Effect.fn("OrchestratorV2.listActiveShellIndex")(function () {
       return projectionStore.listActiveShellIndex().pipe(Effect.mapError(shellProjectionError));
-    }),
-    listActiveThreads: Effect.fn("OrchestratorV2.listActiveThreads")(function (projectId) {
-      return projectionStore
-        .listActiveThreads(projectId)
-        .pipe(Effect.mapError(shellProjectionError));
     }),
     getThreadShell: Effect.fn("OrchestratorV2.getThreadShell")(function (threadId, options) {
       return projectionStore

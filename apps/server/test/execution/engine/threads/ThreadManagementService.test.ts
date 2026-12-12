@@ -39,6 +39,7 @@ import * as Orchestrator from "../../../../src/execution/engine/commands/router/
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import {
   ThreadWorktreeRestore,
@@ -98,8 +99,55 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("workflowRun");
 });
 
-const layerReceiptsTest = CommandReceiptStore.layer.pipe(
+const layerStorageTest = Layer.merge(CommandReceiptStore.layer, ProjectionStore.layer).pipe(
   Layer.provide(SqlitePersistence.layerMemory),
+);
+
+it.effect(
+  "uses the injected projection reader instead of the command router for bounded reads",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("projection-reader-thread");
+      const childThreadId = ThreadId.make("projection-reader-child");
+      const projectId = ProjectId.make("projection-reader-project");
+      const reads: Array<unknown> = [];
+      const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getRunCount: (id) =>
+          Effect.sync(() => {
+            reads.push(["run count", id]);
+            return 37;
+          }),
+        listAppOwnedChildThreadIds: (id) =>
+          Effect.sync(() => {
+            reads.push(["children", id]);
+            return [childThreadId];
+          }),
+        listActiveThreads: (id) =>
+          Effect.sync(() => {
+            reads.push(["project list", id]);
+            return [];
+          }),
+      });
+      const threads = yield* ThreadManagementService.ThreadManagementService.pipe(
+        Effect.provide(
+          ThreadManagementService.layer.pipe(
+            Layer.provide(projections),
+            Layer.provide(layerStorageTest),
+            Layer.provide(Layer.mock(Orchestrator.OrchestratorV2)({})),
+            Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+            Layer.provide(ServerSettings.layerTest()),
+          ),
+        ),
+      );
+      expect(yield* threads.getRunCount(threadId)).toBe(37);
+      expect(yield* threads.listAppOwnedChildThreadIds(threadId)).toEqual([childThreadId]);
+      expect(yield* threads.listProjectThreads({ projectId, includeSubagents: false })).toEqual([]);
+      expect(reads).toEqual([
+        ["run count", threadId],
+        ["children", threadId],
+        ["project list", projectId],
+      ]);
+    }),
 );
 
 const layerDispatchChokepointTest =
@@ -128,7 +176,7 @@ const layerDispatchChokepointTest =
         }),
       ),
       Layer.provide(settingsLayer),
-      Layer.provideMerge(layerReceiptsTest),
+      Layer.provideMerge(layerStorageTest),
     );
 
 it.effect(
@@ -282,7 +330,7 @@ it.effect.each([
       }),
     ),
     Layer.provide(ServerSettings.layerTest()),
-    Layer.provideMerge(layerReceiptsTest),
+    Layer.provideMerge(layerStorageTest),
   );
 
   return Effect.gen(function* () {
@@ -351,7 +399,7 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -424,7 +472,7 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -499,7 +547,7 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -584,7 +632,7 @@ it.effect(
           }),
         ),
         Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(layerReceiptsTest),
+        Layer.provide(layerStorageTest),
       );
       const service = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.provide(layerTest),
@@ -675,7 +723,7 @@ it.effect("waitForThread settles delegated work on a thread rolled back past its
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -725,7 +773,7 @@ it.effect("waitForThread waits for output only from a run that was asked for one
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -778,7 +826,7 @@ it.effect("waitForThread returns the cut run once its continuation is declined",
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -872,7 +920,7 @@ it.effect.each([
           ),
         ),
         Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(layerReceiptsTest),
+        Layer.provide(layerStorageTest),
       );
       const result = yield* Effect.gen(function* () {
         const service = yield* ThreadManagementService.ThreadManagementService;
@@ -1025,7 +1073,7 @@ it.effect.each([
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -1174,7 +1222,7 @@ it.effect.each([
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     yield* Effect.gen(function* () {
       const service = yield* ThreadManagementService.ThreadManagementService;
@@ -1221,7 +1269,7 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const error = yield* Effect.gen(function* () {
       const service = yield* ThreadManagementService.ThreadManagementService;

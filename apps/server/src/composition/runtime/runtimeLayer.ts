@@ -371,6 +371,7 @@ export const layerThreadManagementProvided = ThreadManagementService.layerWithWo
       layerOrchestratorProvided,
       CommandReceiptStore.layer,
       layerProviderSessionManagerProvided,
+      ProjectionStore.layer,
       layerThreadWorktreeRestore,
     ),
   ),

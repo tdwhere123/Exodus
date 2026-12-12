@@ -823,6 +823,7 @@ describe("main runtime unit and control contracts", () => {
               Layer.provide(
                 Layer.mergeAll(
                   Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
+                  Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
                   Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, providerSessions),
                   Layer.succeed(
                     CommandReceiptStore.CommandReceiptStoreV2,
