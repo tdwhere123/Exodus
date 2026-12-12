@@ -14,6 +14,7 @@ import {
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -32,6 +33,7 @@ import { PI_PROVIDER_CAPABILITIES } from "../../policy/runtime/piCapabilities.ts
 import {
   type ProviderAdapterV2Error,
   ProviderAdapterOpenSessionError,
+  ProviderAdapterEventStreamError,
   ProviderAdapterProtocolError,
   ProviderAdapterReadThreadSnapshotError,
   ProviderAdapterRollbackThreadError,
@@ -41,11 +43,19 @@ import type {
   ProviderAdapterV2OpenSessionInput,
   ProviderAdapterV2SessionRuntime,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
+import { RuntimeTurnOwner } from "../../../binding/RuntimeTurnOwner.ts";
 import { translateRuntimeEvent } from "./events.ts";
-import { makeBridgeThreadOps, makeBridgeTurnOps } from "./ops.ts";
-import { type BridgeMutableState, type EmitEvent, publishSessionStatus } from "./types.ts";
+import { makeBridgeThreadOps } from "./ops.ts";
+import { makeBridgeTurnOps } from "./turnOps.ts";
+import {
+  type BridgeMutableState,
+  type BridgeTurnContext,
+  type TrackedRequest,
+  type EmitEvent,
+  publishSessionStatus,
+} from "./types.ts";
 
-const makeOpenUnderlyingSession = (input: {
+interface UnderlyingSessionInput {
   readonly driver: ProviderDriverKind;
   readonly instanceId: ProviderInstanceId;
   readonly runtimeDriver: AgentRuntimeDriver;
@@ -55,29 +65,28 @@ const makeOpenUnderlyingSession = (input: {
   readonly emit: EmitEvent;
   readonly outerScope: Scope.Scope;
   readonly state: BridgeMutableState;
-}) => {
-  const {
-    driver,
-    instanceId,
-    runtimeDriver,
-    openInput,
-    idAllocator,
-    events,
-    emit,
-    outerScope,
-    state,
-  } = input;
+}
+
+const makeOpenUnderlyingSession = (input: UnderlyingSessionInput) => {
+  const { driver, instanceId, runtimeDriver, openInput, idAllocator } = input;
+  const { events, emit, outerScope, state } = input;
   return Effect.fn("AgentRuntimeBridge.openUnderlying")(function* (
     threadId: ThreadId,
     resumeNativeId?: string,
   ): Effect.fn.Return<AgentRuntimeSession, ProviderAdapterOpenSessionError> {
-    const replacing = state.currentRuntime !== null;
-    if (state.currentRuntime !== null) {
-      yield* Fiber.interrupt(state.currentRuntime.forwarder).pipe(Effect.ignore);
-      yield* Scope.close(state.currentRuntime.scope, Exit.void).pipe(Effect.ignore);
-      state.currentRuntime = null;
+    const previous = state.currentRuntime;
+    if (state.stopRequested || previous?.owner.busy) {
+      return yield* new ProviderAdapterOpenSessionError({
+        driver,
+        providerSessionId: openInput.providerSessionId,
+        cause: "Cannot replace a stopping or occupied runtime.",
+      });
     }
-    if (replacing) {
+    if (previous !== null) {
+      state.currentRuntime = null;
+      state.activeThread = null;
+      yield* Fiber.interrupt(previous.forwarder);
+      yield* Scope.close(previous.scope, Exit.void);
       const ts = yield* DateTime.now;
       yield* publishSessionStatus(driver, state, emit, (cur) => ({
         ...cur,
@@ -113,6 +122,7 @@ const makeOpenUnderlyingSession = (input: {
       })
       .pipe(
         Effect.provideService(Scope.Scope, childScope),
+        Effect.onError(() => Scope.close(childScope, Exit.void)),
         Effect.mapError(
           (cause) =>
             new ProviderAdapterOpenSessionError({
@@ -122,17 +132,30 @@ const makeOpenUnderlyingSession = (input: {
             }),
         ),
       );
-    const forwarder = yield* Stream.runForEach(session.events, (ev) =>
-      translateRuntimeEvent({ driver, idAllocator, event: ev, state, emit }).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            if (ev.type === "turn.settled") state.activeTurn = null;
-          }),
+    if (session.sessionId !== openInput.providerSessionId) {
+      yield* Scope.close(childScope, Exit.void);
+      return yield* new ProviderAdapterOpenSessionError({
+        driver,
+        providerSessionId: openInput.providerSessionId,
+        cause: "The driver opened a different runtime session.",
+      });
+    }
+    const owner = new RuntimeTurnOwner<BridgeTurnContext, TrackedRequest>(
+      openInput.providerSessionId,
+      threadId,
+    );
+    // The runtime can publish an interaction before the first turn, even before
+    // openSession returns. Bind its owner before consuming any buffered event.
+    const ready = yield* Deferred.make<void>();
+    const forwarder = yield* Deferred.await(ready).pipe(
+      Effect.andThen(
+        Stream.runForEach(session.events, (event) =>
+          translateRuntimeEvent({ driver, idAllocator, event, owner, state, emit }),
         ),
       ),
-    ).pipe(
-      Effect.catchCause((cause) =>
-        DateTime.now.pipe(
+      Effect.catchCause((cause) => {
+        if (state.currentRuntime?.owner !== owner) return Effect.void;
+        return DateTime.now.pipe(
           Effect.flatMap((ts) =>
             publishSessionStatus(driver, state, emit, (c) => ({
               ...c,
@@ -141,13 +164,23 @@ const makeOpenUnderlyingSession = (input: {
               updatedAt: ts,
             })),
           ),
-          Effect.andThen(Queue.failCause(events, cause as never)),
-        ),
-      ),
+          Effect.andThen(
+            Queue.fail(
+              events,
+              new ProviderAdapterEventStreamError({
+                driver,
+                providerSessionId: openInput.providerSessionId,
+                cause,
+              }),
+            ),
+          ),
+        );
+      }),
       Effect.asVoid,
       Effect.forkIn(childScope),
     );
-    state.currentRuntime = { session, scope: childScope, forwarder };
+    state.currentRuntime = { owner, session, scope: childScope, forwarder };
+    yield* Deferred.succeed(ready, undefined);
     return session;
   });
 };
@@ -253,15 +286,11 @@ const createBridgeSessionRuntime = Effect.fn("AgentRuntimeBridge.createSessionRu
   }): Effect.fn.Return<ProviderAdapterV2SessionRuntime, ProviderAdapterV2Error> {
     const { driver, instanceId, openInput, idAllocator, events, emit, outerScope } = input;
     const state: BridgeMutableState = {
-      fallbackAppThreadId: openInput.threadId,
-      fallbackSessionId: openInput.providerSessionId,
       activeThread: null,
-      activeTurn: null,
       stopRequested: false,
       endEvents: () => Queue.end(events).pipe(Effect.asVoid, Effect.ignore),
       sessionEntity: input.initialSessionEntity,
       sessionEntityRef: input.sessionEntityRef,
-      pendingRequests: new Map(),
       currentRuntime: null,
     };
     const openUnderlying = makeOpenUnderlyingSession({ ...input, state });

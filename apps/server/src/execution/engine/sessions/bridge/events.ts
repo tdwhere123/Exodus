@@ -15,9 +15,7 @@ import {
   type NodeId,
   PositiveInt,
   type ProviderDriverKind,
-  type ProviderSessionId,
   type RuntimeRequestId,
-  type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -36,7 +34,7 @@ import {
   type BridgeTurnContext,
   type EmitEvent,
   publishSessionStatus,
-  type TrackedRequest,
+  type TurnOwner,
   type TrackedTool,
 } from "./types.ts";
 
@@ -291,18 +289,17 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
   function* (
     driver: ProviderDriverKind,
     idAllocator: IdAllocator.IdAllocatorV2["Service"],
-    turn: BridgeTurnContext | null,
-    thread: OrchestrationV2ProviderThread | null,
-    fallbackIds: { readonly appThreadId: ThreadId; readonly providerSessionId: ProviderSessionId },
-    pendingRequests: Map<string, TrackedRequest>,
+    owner: TurnOwner,
+    turn: BridgeTurnContext | undefined,
     event: Extract<AgentRuntimeEvent, { readonly type: "interaction.requested" }>,
     emit: EmitEvent,
   ) {
-    const providerTurnId =
-      turn?.providerTurn.id ??
-      idAllocator.derive.providerTurn({ driver, nativeTurnId: `idle:${event.requestId}` });
     const requestId = yield* idAllocator.allocate
-      .runtimeRequest({ driver, providerTurnId, nativeRequestId: event.requestId })
+      .runtimeRequest({
+        driver,
+        ...(turn ? { providerTurnId: turn.providerTurn.id } : {}),
+        nativeRequestId: event.requestId,
+      })
       .pipe(Effect.orDie);
     const nodeId = idAllocator.derive.approvalNode({ requestId });
     const itemId = idAllocator.derive.approvalTurnItem({ requestId });
@@ -310,8 +307,8 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
       event.approvalKind === "file-change" ? "file-change" : "command";
     const reqKind: OrchestrationV2RuntimeRequest["kind"] =
       event.kind === "confirm" ? approvalRequestKind : "user_input";
-    const ordinal = turn ? turn.nextItemOrdinal++ : 1;
-    const threadId = thread?.appThreadId ?? fallbackIds.appThreadId;
+    const ordinal = turn?.nextItemOrdinal ?? 1;
+    const threadId = turn?.threadId ?? owner.threadId;
     const node: OrchestrationV2ExecutionNode = {
       id: nodeId,
       threadId,
@@ -321,7 +318,7 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
       kind: reqKind === "user_input" ? "user_input_request" : "approval_request",
       status: "waiting",
       countsForRun: false,
-      providerThreadId: thread?.id ?? null,
+      providerThreadId: turn?.providerThread.id ?? null,
       providerTurnId: turn?.providerTurn.id ?? null,
       nativeItemRef: { driver, nativeId: event.requestId, strength: "strong" },
       runtimeRequestId: requestId,
@@ -329,6 +326,31 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
       startedAt: event.timestamp,
       completedAt: null,
     };
+    const turnItem = turn
+      ? buildInteractionTurnItem({
+          driver,
+          turn,
+          itemId,
+          nodeId,
+          ordinal,
+          requestId,
+          approvalRequestKind,
+          event,
+        })
+      : undefined;
+    // A user may respond as soon as the pending record is visible.
+    if (
+      !owner.reserve(event, {
+        runtimeRequestId: requestId,
+        method: event.kind === "status_notice" ? "select" : event.kind,
+        kind: reqKind,
+        createdAt: event.timestamp,
+        node,
+        turnItem,
+      })
+    )
+      return;
+    if (turn) turn.nextItemOrdinal++;
     yield* emit({
       type: "runtime_request.updated",
       driver,
@@ -336,44 +358,20 @@ const translateInteractionRequested = Effect.fn("AgentRuntimeBridge.translateInt
       runtimeRequest: {
         id: requestId,
         nodeId,
-        providerTurnId: turn?.providerTurn.id ?? null,
+        providerTurnId: node.providerTurnId,
         nativeRequestRef: { driver, nativeId: event.requestId, strength: "strong" },
         kind: reqKind,
         status: "pending",
         responseCapability: {
           type: "live",
-          providerSessionId: thread?.providerSessionId ?? fallbackIds.providerSessionId,
+          providerSessionId: owner.sessionId,
         },
         createdAt: event.timestamp,
         resolvedAt: null,
       },
     });
     yield* emit({ type: "node.updated", driver, node });
-    let turnItem: OrchestrationV2TurnItem | undefined;
-    if (turn && thread) {
-      turnItem = buildInteractionTurnItem({
-        driver,
-        turn,
-        itemId,
-        nodeId,
-        ordinal,
-        requestId,
-        approvalRequestKind,
-        event,
-      });
-      yield* emit({ type: "turn_item.updated", driver, turnItem });
-    }
-    pendingRequests.set(event.requestId, {
-      itemId,
-      nodeId,
-      runtimeRequestId: requestId,
-      method: event.kind === "status_notice" ? "select" : event.kind,
-      kind: reqKind,
-      ordinal,
-      createdAt: event.timestamp,
-      node,
-      turnItem,
-    });
+    if (turnItem) yield* emit({ type: "turn_item.updated", driver, turnItem });
   },
 );
 
@@ -468,6 +466,7 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
 const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled")(function* (
   driver: ProviderDriverKind,
   state: BridgeMutableState,
+  owner: TurnOwner,
   turn: BridgeTurnContext,
   thread: OrchestrationV2ProviderThread,
   event: Extract<AgentRuntimeEvent, { readonly type: "turn.settled" }>,
@@ -526,7 +525,6 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
     providerTurn: {
       ...turn.providerTurn,
       status: outcome,
-      startedAt: turn.startedAt,
       completedAt: event.timestamp,
       ...(event.nativeEntryId
         ? { nativeTurnRef: { driver, nativeId: event.nativeEntryId, strength: "strong" } }
@@ -538,6 +536,7 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
       ...(event.tokenUsage ? { turnTokenUsage: event.tokenUsage } : {}),
     },
   });
+  owner.release(turn);
   const baseTerminal = {
     type: "turn.terminal" as const,
     driver,
@@ -567,16 +566,12 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
 const translateInteractionResolved = Effect.fn("AgentRuntimeBridge.translateInteractionResolved")(
   function* (
     driver: ProviderDriverKind,
-    turn: BridgeTurnContext | null,
-    thread: OrchestrationV2ProviderThread | null,
-    fallbackIds: { readonly appThreadId: ThreadId; readonly providerSessionId: ProviderSessionId },
-    pendingRequests: Map<string, TrackedRequest>,
+    owner: TurnOwner,
     event: Extract<AgentRuntimeEvent, { readonly type: "interaction.resolved" }>,
     emit: EmitEvent,
   ) {
-    const tracked = pendingRequests.get(event.requestId);
+    const tracked = owner.resolve(event);
     if (!tracked) return;
-    pendingRequests.delete(event.requestId);
     // The response command owns the receipt, node and item (including decline and answers).
     // A native ACK must not replace them with a second, less informative terminal snapshot.
     if (event.origin === "response") return;
@@ -591,17 +586,17 @@ const translateInteractionResolved = Effect.fn("AgentRuntimeBridge.translateInte
     yield* emit({
       type: "runtime_request.updated",
       driver,
-      threadId: thread?.appThreadId ?? fallbackIds.appThreadId,
+      threadId: tracked.node.threadId,
       runtimeRequest: {
         id: tracked.runtimeRequestId,
-        nodeId: tracked.nodeId,
-        providerTurnId: turn?.providerTurn.id ?? null,
+        nodeId: tracked.node.id,
+        providerTurnId: tracked.node.providerTurnId,
         nativeRequestRef: { driver, nativeId: event.requestId, strength: "strong" },
         kind: tracked.kind,
         status: resolvedStatus,
         responseCapability: {
           type: "live",
-          providerSessionId: thread?.providerSessionId ?? fallbackIds.providerSessionId,
+          providerSessionId: owner.sessionId,
         },
         createdAt: tracked.createdAt,
         resolvedAt: event.timestamp,
@@ -633,11 +628,13 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
     readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
     readonly event: AgentRuntimeEvent;
     readonly state: BridgeMutableState;
+    readonly owner: TurnOwner;
     readonly emit: EmitEvent;
   }) {
-    const { driver, idAllocator, event, state, emit } = input;
-    const turn = state.activeTurn;
-    const thread = state.activeThread;
+    const { driver, idAllocator, event, owner, state, emit } = input;
+    if (state.currentRuntime?.owner !== owner) return;
+    const turn = owner.current(event.turnId);
+    if (event.turnId !== undefined && !turn) return;
     if (event.type === "interaction.requested" && !event.requiresResponse) {
       if (event.statusKey === undefined) return;
       return yield* publishSessionStatus(driver, state, emit, (cur) => {
@@ -651,41 +648,17 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
           : { ...cur, extensionStatuses: nextList, updatedAt: event.timestamp };
       });
     }
-    const fallbackIds = {
-      appThreadId: state.fallbackAppThreadId,
-      providerSessionId: state.fallbackSessionId,
-    };
     if (event.type === "interaction.requested")
-      return yield* translateInteractionRequested(
-        driver,
-        idAllocator,
-        turn,
-        thread,
-        fallbackIds,
-        state.pendingRequests,
-        event,
-        emit,
-      );
+      return yield* translateInteractionRequested(driver, idAllocator, owner, turn, event, emit);
     if (event.type === "interaction.resolved") {
-      return yield* translateInteractionResolved(
-        driver,
-        turn,
-        thread,
-        fallbackIds,
-        state.pendingRequests,
-        event,
-        emit,
-      );
+      return yield* translateInteractionResolved(driver, owner, event, emit);
     }
-    if (!turn || !thread) return;
+    if (!turn) return;
+    const thread = turn.providerThread;
     switch (event.type) {
       case "turn.started":
-        return yield* emit({
-          type: "provider_turn.updated",
-          driver,
-          threadId: turn.threadId,
-          providerTurn: { ...turn.providerTurn, status: "running", startedAt: turn.startedAt },
-        });
+        // Admission already published this turn for Stop, before the driver call.
+        return;
       case "content.delta":
       case "content.completed":
         return yield* translateContentEvent(driver, idAllocator, turn, thread, event, emit);
@@ -715,7 +688,7 @@ export const translateRuntimeEvent = Effect.fn("AgentRuntimeBridge.translateRunt
       case "retry.updated":
         return;
       case "turn.settled":
-        return yield* translateTurnSettled(driver, state, turn, thread, event, emit);
+        return yield* translateTurnSettled(driver, state, owner, turn, thread, event, emit);
     }
   },
 );
