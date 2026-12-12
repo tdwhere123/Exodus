@@ -34,6 +34,7 @@ import {
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../../src/execution/engine/threads/ThreadMessageIntake.ts";
 
@@ -44,6 +45,9 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
 }).pipe(
   Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provideMerge(
+    Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+  ),
 );
 
 const layerFailingDispatchHandler =
@@ -106,6 +110,28 @@ const answeredRespondEvents = (input: {
     },
   },
 ];
+
+it.effect("routes a wire link command directly to thread link writes", () =>
+  Effect.gen(function* () {
+    const command = {
+      type: "thread.pull-request.unlink",
+      commandId: CommandId.make("unlink:wire"),
+      threadId: ThreadId.make("main"),
+      repository: "owner/repo",
+      number: 24,
+      host: "github.com",
+    } as const;
+    const receipt = { sequence: 27, storedEvents: [] };
+    const result = yield* dispatchCommand(command).pipe(
+      Effect.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
+      Effect.provideService(ThreadLinkWrites, (request) => {
+        expect(request).toEqual(command);
+        return Effect.succeed(receipt);
+      }),
+    );
+    expect(result).toEqual(receipt);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
 
 it.effect("manual delegation uses the parent admission port without a Worker snapshot", () =>
   Effect.gen(function* () {

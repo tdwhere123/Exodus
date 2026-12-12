@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
@@ -41,6 +42,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const writeLink = yield* ThreadLinkWrites;
       const threadId = ThreadId.make("runtime-layer-lifecycle-thread");
       const projectId = ProjectId.make("runtime-layer-lifecycle-project");
       const project = {
@@ -101,25 +103,29 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         url: "https://github.com/owner/repository/pull/24",
       };
       yield* moveProject(projectId, "/workspace/moved", "2026-09-07T00:01:00.000Z");
-      const staleProjectWorkspace = yield* orchestrator
-        .dispatch({
-          type: "thread.pull-request.sync",
-          commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-project-workspace"),
-          threadId,
-          projectId,
-          snapshotSequence: pullRequestSnapshot.snapshotSequence,
-          expected: {
-            workspaceRoot: "/workspace/project",
-            branch: "feature/v2",
-            worktreePath: "/tmp/t3-v2-worktree",
-            linkedPullRequest: null,
-            branchPullRequest: null,
-          },
-          branchPullRequest: pullRequest,
-        })
-        .pipe(Effect.flip);
+      const staleSync = {
+        type: "thread.pull-request.sync",
+        commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-project-workspace"),
+        threadId,
+        projectId,
+        snapshotSequence: pullRequestSnapshot.snapshotSequence,
+        expected: {
+          workspaceRoot: "/workspace/project",
+          branch: "feature/v2",
+          worktreePath: "/tmp/t3-v2-worktree",
+          linkedPullRequest: null,
+          branchPullRequest: null,
+        },
+        branchPullRequest: pullRequest,
+      } as const;
+      const staleProjectWorkspace = yield* writeLink(staleSync).pipe(Effect.flip);
       assert.instanceOf(staleProjectWorkspace, Orchestrator.OrchestratorDispatchError);
       yield* moveProject(projectId, project.workspaceRoot, "2026-09-07T00:02:00.000Z");
+      // Fixing the project cannot make a rejected command id valid on retry.
+      assert.equal(
+        (yield* writeLink(staleSync).pipe(Effect.flip))._tag,
+        "OrchestratorCommandPreviouslyRejectedError",
+      );
       // An unrelated thread event during discovery must not drop the branch pull request.
       yield* orchestrator.dispatch({
         type: "thread.visit",
@@ -127,7 +133,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         threadId,
         visitedAt: "2026-09-07T00:02:30.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* writeLink({
         type: "thread.pull-request.sync",
         commandId: CommandId.make("runtime-layer-lifecycle-pr-sync"),
         threadId,
@@ -146,42 +152,38 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         (yield* orchestrator.getThreadProjection(threadId)).thread.branchPullRequest,
         pullRequest,
       );
-      const stalePullRequestSync = yield* orchestrator
-        .dispatch({
-          type: "thread.pull-request.sync",
-          commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale"),
-          threadId,
-          projectId,
-          snapshotSequence: pullRequestSnapshot.snapshotSequence,
-          expected: {
-            workspaceRoot: "/workspace/project",
-            branch: "feature/v2",
-            worktreePath: "/tmp/t3-v2-worktree",
-            linkedPullRequest: null,
-            branchPullRequest: null,
-          },
+      const stalePullRequestSync = yield* writeLink({
+        type: "thread.pull-request.sync",
+        commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale"),
+        threadId,
+        projectId,
+        snapshotSequence: pullRequestSnapshot.snapshotSequence,
+        expected: {
+          workspaceRoot: "/workspace/project",
+          branch: "feature/v2",
+          worktreePath: "/tmp/t3-v2-worktree",
+          linkedPullRequest: null,
           branchPullRequest: null,
-        })
-        .pipe(Effect.flip);
+        },
+        branchPullRequest: null,
+      }).pipe(Effect.flip);
       assert.instanceOf(stalePullRequestSync, Orchestrator.OrchestratorDispatchError);
-      const staleLinkedPullRequestReplacement = yield* orchestrator
-        .dispatch({
-          type: "thread.pull-request.sync",
-          commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-replacement"),
-          threadId,
-          projectId,
-          snapshotSequence: pullRequestSnapshot.snapshotSequence,
-          expected: {
-            workspaceRoot: "/workspace/project",
-            branch: "feature/v2",
-            worktreePath: "/tmp/t3-v2-worktree",
-            linkedPullRequest: null,
-            branchPullRequest: pullRequest,
-          },
+      const staleLinkedPullRequestReplacement = yield* writeLink({
+        type: "thread.pull-request.sync",
+        commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-replacement"),
+        threadId,
+        projectId,
+        snapshotSequence: pullRequestSnapshot.snapshotSequence,
+        expected: {
+          workspaceRoot: "/workspace/project",
+          branch: "feature/v2",
+          worktreePath: "/tmp/t3-v2-worktree",
+          linkedPullRequest: null,
           branchPullRequest: pullRequest,
-          linkedPullRequest: pullRequest,
-        })
-        .pipe(Effect.flip);
+        },
+        branchPullRequest: pullRequest,
+        linkedPullRequest: pullRequest,
+      }).pipe(Effect.flip);
       assert.instanceOf(staleLinkedPullRequestReplacement, Orchestrator.OrchestratorDispatchError);
       yield* orchestrator.dispatch({
         type: "thread.runtime-mode.set",

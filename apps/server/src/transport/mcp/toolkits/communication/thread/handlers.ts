@@ -60,7 +60,12 @@ function queueEntry(
     truncated: characters.length > limit,
   };
 }
-type ThreadCommand = Extract<OrchestrationV2Command, { threadId: ThreadId }>;
+type ThreadCommand = Extract<
+  OrchestrationV2Command,
+  Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0] & {
+    threadId: ThreadId;
+  }
+>;
 
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,

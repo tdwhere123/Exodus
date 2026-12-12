@@ -5,7 +5,6 @@ import type {
   ModelSelection,
   OrchestrationV2Actor,
   OrchestrationV2Command,
-  OrchestrationV2ServerCommand,
   OrchestrationV2ConversationMessage,
   OrchestrationV2CreationSource,
   OrchestrationV2LinkedSender,
@@ -498,7 +497,7 @@ export interface ThreadManagementServiceShape {
     ...args: Parameters<Orchestrator.OrchestratorV2Shape["requestDelegatedTask"]>
   ) => ReturnType<ThreadManagementServiceShape["dispatch"]>;
   readonly dispatch: (
-    command: Exclude<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
+    command: Parameters<Orchestrator.OrchestratorV2Shape["dispatch"]>[0],
   ) => Effect.Effect<
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError

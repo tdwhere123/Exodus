@@ -9,7 +9,7 @@ import {
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import type * as DateTime from "effect/DateTime";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { runtimeResponseMessageId } from "../../../binding/executionDispatch.ts";
@@ -20,6 +20,9 @@ import type {
 } from "../../journal/EffectOutbox.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import {
+  formatCommandRejectionError,
+  mapDispatchError,
+  normalizeRejectedDispatchError,
   OrchestratorCommandIdConflictError,
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
@@ -478,6 +481,31 @@ function isRetryablePolicyLookup(cause: unknown): boolean {
 }
 
 // A mode the user can change, or a lookup that can recover, must not pin the command id.
+/** Persist only final planning rejections, in the caller's dispatch lock scope. */
+export const recordDispatchPlanRejection = Effect.fnUntraced(function* (
+  eventSink: Pick<EventSinkV2Shape, "commitRejectedCommand">,
+  command: OrchestrationV2ServerCommand,
+  cause: OrchestratorV2Error,
+) {
+  if (
+    command.type === "queue.reconcile-steer-clear" ||
+    !shouldRecordRejectedCommandReceipt(cause)
+  ) {
+    return yield* cause;
+  }
+  const rejectedAt = yield* DateTime.now;
+  const receipt = yield* eventSink
+    .commitRejectedCommand({
+      commandId: command.commandId,
+      threadId: commandThreadId(command),
+      commandType: command.type,
+      rejectedAt,
+      error: formatCommandRejectionError(cause),
+    })
+    .pipe(mapDispatchError(command));
+  return yield* normalizeRejectedDispatchError(command.type, receipt.status, cause);
+});
+
 export function shouldRecordRejectedCommandReceipt(cause: OrchestratorV2Error): boolean {
   return cause._tag !== "OrchestratorThreadAboveModeLimitError" && !isRetryablePolicyLookup(cause);
 }

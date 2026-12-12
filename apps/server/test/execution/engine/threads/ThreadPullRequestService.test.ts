@@ -37,7 +37,20 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadPullRequestService from "../../../../src/execution/engine/threads/ThreadPullRequestService.ts";
+
+const mockDiscovery = ({
+  streamDomainEvents,
+  writeLink = () => Effect.die(new Error("Unexpected link write")),
+}: {
+  readonly streamDomainEvents: Orchestrator.OrchestratorV2Shape["streamDomainEvents"];
+  readonly writeLink?: ThreadLinkWrites["Service"];
+}) =>
+  Layer.merge(
+    Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents }),
+    Layer.succeed(ThreadLinkWrites, writeLink),
+  );
 
 describe("ThreadPullRequestServiceV2 project guard", () => {
   it("rejects a pull-request result when the project root changes before dispatch", () => {
@@ -110,7 +123,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const turnLookup = yield* Deferred.make<void>();
       const lookups: Array<{ readonly refresh: boolean }> = [];
       const dependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
+        mockDiscovery({
           streamDomainEvents: Stream.fromQueue(domainEvents),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -211,7 +224,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const domainEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
       const notified = yield* Queue.unbounded<void>();
       const dependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
+        mockDiscovery({
           streamDomainEvents: Stream.fromQueue(domainEvents),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -302,7 +315,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const followUpQueued = yield* Deferred.make<void>();
       const lookups: Array<{ readonly branch: string; readonly refresh: boolean }> = [];
       const dependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
+        mockDiscovery({
           // The batch arrives while the worker is busy with the startup sweep.
           streamDomainEvents: Stream.fromEffect(Deferred.await(sweepStarted)).pipe(
             Stream.drain,
@@ -449,7 +462,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         const sweepStarted = yield* Deferred.make<void>();
         const lookupCwds: Array<string> = [];
         const dependencies = Layer.mergeAll(
-          Layer.mock(Orchestrator.OrchestratorV2)({
+          mockDiscovery({
             streamDomainEvents: Stream.never,
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -558,9 +571,9 @@ describe("ThreadPullRequestServiceV2 reads", () => {
           const lookups: Array<{ readonly cwd: string; readonly branch: string }> = [];
           const dispatched: Array<OrchestrationV2ServerCommand> = [];
           const dependencies = Layer.mergeAll(
-            Layer.mock(Orchestrator.OrchestratorV2)({
+            mockDiscovery({
               streamDomainEvents: Stream.fromQueue(domainEvents),
-              dispatch: (command) =>
+              writeLink: (command) =>
                 Effect.sync(() => {
                   dispatched.push(command as OrchestrationV2ServerCommand);
                   return {} as never;
@@ -720,7 +733,7 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const childLookup = yield* Deferred.make<void>();
       const lookups: Array<{ readonly branch: string; readonly refresh: boolean }> = [];
       const dependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
+        mockDiscovery({
           streamDomainEvents: Stream.fromQueue(domainEvents),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
@@ -861,9 +874,9 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         const sweepStarted = yield* Deferred.make<void>();
         const commands: Array<OrchestrationV2ServerCommand> = [];
         const dependencies = Layer.mergeAll(
-          Layer.mock(Orchestrator.OrchestratorV2)({
+          mockDiscovery({
             streamDomainEvents: Stream.never,
-            dispatch: (command) =>
+            writeLink: (command) =>
               Effect.sync(() => {
                 commands.push(command);
                 return { sequence: 2, storedEvents: [] };
@@ -974,9 +987,9 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         const commands: Array<OrchestrationV2ServerCommand> = [];
         let snapshotThread: unknown;
         const dependencies = Layer.mergeAll(
-          Layer.mock(Orchestrator.OrchestratorV2)({
+          mockDiscovery({
             streamDomainEvents: Stream.never,
-            dispatch: (command) =>
+            writeLink: (command) =>
               Effect.sync(() => {
                 commands.push(command);
                 return { sequence: 2, storedEvents: [] };
@@ -1118,9 +1131,9 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const lookups: Array<Parameters<GitManager.GitManager["Service"]["branchPullRequest"]>[1]> =
         [];
       const dependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
+        mockDiscovery({
           streamDomainEvents: Stream.never,
-          dispatch: (command) =>
+          writeLink: (command) =>
             Effect.sync(() => {
               commands.push(command);
               return { sequence: 2, storedEvents: [] };
@@ -1257,9 +1270,9 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const sweeps = yield* Queue.unbounded<void>();
       const commands: Array<OrchestrationV2ServerCommand> = [];
       const dependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
+        mockDiscovery({
           streamDomainEvents: Stream.never,
-          dispatch: (command) =>
+          writeLink: (command) =>
             Effect.sync(() => {
               commands.push(command);
               return { sequence: 2, storedEvents: [] };

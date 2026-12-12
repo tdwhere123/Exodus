@@ -68,6 +68,7 @@ import * as TextGeneration from "../../../../src/execution/provider/text-generat
 
 import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -333,6 +334,7 @@ function makeHarness(options: HarnessOptions = {}) {
   return {
     layer: Layer.mergeAll(
       layerLaunch,
+      Layer.effect(ThreadLinkWrites, ThreadLinkWrites).pipe(Layer.provide(layerOrchestrator)),
       layerRegistry,
       layerThreadManagement,
       layerTitleRegeneration,

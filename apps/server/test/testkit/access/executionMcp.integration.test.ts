@@ -27,6 +27,7 @@ import {
 import { IssuesToolkit } from "../../../src/transport/mcp/toolkits/workspace/issues/tools.ts";
 import * as IssuesHandlers from "../../../src/transport/mcp/toolkits/workspace/issues/handlers.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
@@ -251,6 +252,7 @@ const layerTargets = Layer.mergeAll(
       getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
     }),
   ),
+  Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
   Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: (id) => Effect.succeed(shellFor(id)) }),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),

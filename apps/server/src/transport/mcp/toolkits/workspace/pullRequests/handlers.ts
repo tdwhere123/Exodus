@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import { listCursors, readCursors, type ReadCursor } from "./pagination.ts";
 
 import * as GitManager from "../../../../../workspace/source-control/git/workflows/GitManager.ts";
+import { ThreadLinkWrites } from "../../../../../execution/engine/commands/thread/threadLinks.ts";
 import * as Orchestrator from "../../../../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
 import {
@@ -218,6 +219,7 @@ function projectForPullRequest(
 
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
+  const writeThreadLink = yield* ThreadLinkWrites;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
@@ -661,18 +663,16 @@ const make = Effect.gen(function* () {
     ) {
       return;
     }
-    yield* engine
-      .dispatch({
-        type: "thread.pull-request.link",
-        commandId: yield* commandId("mcp-pr-create", thread.id),
-        threadId: thread.id,
-        host: target.host,
-        repository: target.repository,
-        number: target.number,
-        url: target.url,
-        source: "created",
-      })
-      .pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)));
+    yield* writeThreadLink({
+      type: "thread.pull-request.link",
+      commandId: yield* commandId("mcp-pr-create", thread.id),
+      threadId: thread.id,
+      host: target.host,
+      repository: target.repository,
+      number: target.number,
+      url: target.url,
+      source: "created",
+    }).pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)));
   });
 
   return {
@@ -691,22 +691,20 @@ const make = Effect.gen(function* () {
         );
         if (existing && existing.source !== "stack-dismissed")
           return { ...target, alreadyLinked: true, ...next };
-        const alreadyLinked = yield* engine
-          .dispatch({
-            type: "thread.pull-request.link",
-            commandId: yield* commandId("mcp-pr-link", thread.id),
-            threadId: thread.id,
-            host: target.host,
-            repository: target.repository,
-            number: target.number,
-            url: target.url,
-            source: "agent",
-          })
-          .pipe(
-            Effect.as(false),
+        const alreadyLinked = yield* writeThreadLink({
+          type: "thread.pull-request.link",
+          commandId: yield* commandId("mcp-pr-link", thread.id),
+          threadId: thread.id,
+          host: target.host,
+          repository: target.repository,
+          number: target.number,
+          url: target.url,
+          source: "agent",
+        }).pipe(
+          Effect.as(false),
 
-            Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)),
-          );
+          Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)),
+        );
         return { ...target, alreadyLinked, ...next };
       }),
     ),
@@ -733,7 +731,7 @@ const make = Effect.gen(function* () {
         const completed: string[] = [];
         yield* Effect.forEach(fresh, (target) =>
           Effect.gen(function* () {
-            yield* engine.dispatch({
+            yield* writeThreadLink({
               type: "thread.pull-request.link",
               commandId: yield* commandId("mcp-pr-link", thread.id),
               threadId: thread.id,
@@ -789,20 +787,18 @@ const make = Effect.gen(function* () {
             number: target.number,
             wasLinked: false,
           };
-        const wasLinked = yield* engine
-          .dispatch({
-            type: "thread.pull-request.unlink",
-            commandId: yield* commandId("mcp-pr-unlink", thread.id),
-            threadId: thread.id,
-            host: target.host,
-            repository: target.repository,
-            number: target.number,
-          })
-          .pipe(
-            Effect.as(true),
+        const wasLinked = yield* writeThreadLink({
+          type: "thread.pull-request.unlink",
+          commandId: yield* commandId("mcp-pr-unlink", thread.id),
+          threadId: thread.id,
+          host: target.host,
+          repository: target.repository,
+          number: target.number,
+        }).pipe(
+          Effect.as(true),
 
-            Effect.catchCause(dispatchFailure(PullRequestUnlinkFailedError)),
-          );
+          Effect.catchCause(dispatchFailure(PullRequestUnlinkFailedError)),
+        );
         return {
           host: target.host,
           repository: target.repository,
@@ -824,7 +820,7 @@ const make = Effect.gen(function* () {
         const completed: string[] = [];
         yield* Effect.forEach(matching, ({ host, repository, number }) =>
           Effect.gen(function* () {
-            yield* engine.dispatch({
+            yield* writeThreadLink({
               type: "thread.pull-request.unlink",
               commandId: yield* commandId("mcp-pr-unlink", thread.id),
               threadId: thread.id,

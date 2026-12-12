@@ -235,7 +235,6 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
         projectionStore,
         projects,
         idAllocator,
-        dispatchThreadLinkMutation: () => Effect.void,
         dispatchThreadOrganizationMutation: organization.dispatchThreadOrganizationMutation,
         dispatchThreadMetadataMutation: metadata.dispatchThreadMetadataMutation,
         closePendingLinkRequests: () => Effect.void,

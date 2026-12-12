@@ -80,6 +80,7 @@ import * as EventSink from "../../execution/engine/commit/EventSink.ts";
 import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
 import * as EventStore from "../../execution/engine/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import { ThreadLinkWrites } from "../../execution/engine/commands/thread/threadLinks.ts";
 import * as Orchestrator from "../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ProjectionMaintenance from "../../execution/engine/projection/ProjectionMaintenance.ts";
@@ -378,12 +379,12 @@ const layerWorkspaceThreadCommands = Layer.effect(
   WorkspaceThreadCommands,
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;
-    const engine = yield* Orchestrator.OrchestratorV2;
+    const writeThreadLink = yield* ThreadLinkWrites;
     return {
       getThreadShell: threads.getThreadShell,
       getShellSnapshot: threads.getShellSnapshot,
       linkCreatedPullRequest: Effect.fn("WorkspaceThreadCommands.linkCreatedPullRequest")(
-        (command) => engine.dispatch(command).pipe(Effect.asVoid),
+        (command) => writeThreadLink(command).pipe(Effect.asVoid),
       ),
     };
   }),

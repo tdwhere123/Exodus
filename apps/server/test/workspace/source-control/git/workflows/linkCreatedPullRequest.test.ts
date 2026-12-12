@@ -16,7 +16,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
-import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
@@ -78,7 +77,7 @@ function prResult(pr: GitRunStackedActionResult["pr"]): Pick<GitRunStackedAction
 }
 
 const layerDependenciesFor = (
-  dispatch: Orchestrator.OrchestratorV2Shape["dispatch"],
+  dispatch: WorkspaceThreadCommands["Service"]["linkCreatedPullRequest"],
   threadShell: PullRequestTestThread | null = thread,
 ) =>
   Layer.mergeAll(
@@ -106,16 +105,14 @@ const layerDependenciesFor = (
     }),
     Layer.mock(WorkspaceThreadCommands)({
       getThreadShell: () => Effect.succeed(threadShell ? v2PullRequestThread(threadShell) : null),
-      linkCreatedPullRequest: (command) => dispatch(command).pipe(Effect.asVoid),
+      linkCreatedPullRequest: dispatch,
     }),
   );
 
 const recordingDispatch = Effect.fn("recordingDispatch")(function* () {
   const commands = yield* Ref.make<ReadonlyArray<OrchestrationCommand>>([]);
-  const dispatch: Orchestrator.OrchestratorV2Shape["dispatch"] = (command) =>
-    Ref.update(commands, (recorded) => [...recorded, command]).pipe(
-      Effect.as({ sequence: 1, storedEvents: [] }),
-    );
+  const dispatch: WorkspaceThreadCommands["Service"]["linkCreatedPullRequest"] = (command) =>
+    Ref.update(commands, (recorded) => [...recorded, command]);
   return { commands, dispatch };
 });
 

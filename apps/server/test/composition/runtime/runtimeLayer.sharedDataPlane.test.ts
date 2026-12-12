@@ -10,6 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionReplay from "../../testkit/execution/ProjectionReplay.ts";
 import { layerSharedApplicationDataPlaneTest, modelSelection } from "./runtimeLayer.testkit.ts";
 
@@ -17,6 +18,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
   it.effect("persists only the changed PR link and replays it without losing other links", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const writeLink = yield* ThreadLinkWrites;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const sql = yield* SqlClient.SqlClient;
       const threadId = ThreadId.make("compact-pr-sync");
@@ -37,7 +39,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
       const key = { host: "github.com", repository: "pingdotgg/t3code" };
       const repositoryWebUrl = "https://github.com/pingdotgg/t3code/pull/2";
       for (const number of [1, 2]) {
-        yield* orchestrator.dispatch({
+        yield* writeLink({
           type: "thread.pull-request.link",
           commandId: CommandId.make(`compact-pr-link-${number}`),
           threadId,
@@ -53,7 +55,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
         repositoryWebUrl: "https://github.com/pingdotgg/t3code/pull/3",
         source: "manual" as const,
       };
-      yield* orchestrator.dispatch({
+      yield* writeLink({
         type: "thread.pull-request.link",
         commandId: CommandId.make("compact-pr-link-3"),
         threadId,
@@ -62,7 +64,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
         ...thirdLink,
       });
       const before = yield* orchestrator.getThreadShell(threadId);
-      yield* orchestrator.dispatch({
+      yield* writeLink({
         type: "thread.pull-request-link.sync",
         commandId: CommandId.make("compact-pr-sync"),
         threadId,

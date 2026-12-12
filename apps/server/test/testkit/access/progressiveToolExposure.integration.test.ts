@@ -43,6 +43,7 @@ import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { PreviewAutomationBroker } from "../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import { ProviderAdapterRegistryV2 } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -223,6 +224,7 @@ const makeFullMcpRegistrations = (
           namedProjectsRoot: "/fixture",
           isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
         }),
+        Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
         Layer.mock(Orchestrator.OrchestratorV2)({
           getThreadShell: mockThreadShell,
         }),

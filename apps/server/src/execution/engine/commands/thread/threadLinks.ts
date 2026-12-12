@@ -8,7 +8,7 @@ import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import type * as Ref from "effect/Ref";
+import * as Context from "effect/Context";
 
 import {
   legacyThreadPullRequestKey,
@@ -19,26 +19,45 @@ import {
 } from "../../../../workspace/source-control/forge/threadPullRequests.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
-import { emitCommandEvent } from "../router/context.ts";
+import { makeCommandEvent } from "../router/context.ts";
+import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
+import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
 import {
   mapDispatchError,
   mapProjectionError,
   OrchestratorDispatchError,
+  type OrchestratorV2Error,
 } from "../router/errors.ts";
 import { threadPullRequestLinksEqual, withLegacyLinkedPullRequest } from "./pullRequestLinks.ts";
 
+const linkKinds = [
+  "thread.pull-request.link",
+  "thread.pull-request.unlink",
+  "thread.pull-request-link.sync",
+  "thread.issue.link",
+  "thread.issue.unlink",
+  "thread.pull-request.sync",
+] as const satisfies ReadonlyArray<OrchestrationV2ServerCommand["type"]>;
+const linkKindSet: ReadonlySet<string> = new Set(linkKinds);
+
 export type ThreadLinkMutationCommand = Extract<
   OrchestrationV2ServerCommand,
-  {
-    readonly type:
-      | "thread.pull-request.link"
-      | "thread.pull-request.unlink"
-      | "thread.pull-request-link.sync"
-      | "thread.issue.link"
-      | "thread.issue.unlink"
-      | "thread.pull-request.sync";
-  }
+  { readonly type: (typeof linkKinds)[number] }
 >;
+
+export function isThreadLinkMutation(
+  command: OrchestrationV2ServerCommand,
+): command is ThreadLinkMutationCommand {
+  return linkKindSet.has(command.type);
+}
+
+export class ThreadLinkWrites extends Context.Service<
+  ThreadLinkWrites,
+  (
+    command: ThreadLinkMutationCommand,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
+>()("@exodus/server/execution/engine/commands/thread/threadLinks/ThreadLinkWrites") {}
 
 const rejectDispatch = (
   command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
@@ -226,13 +245,19 @@ function applyThreadLinkMutation(
   }
 }
 
-export interface ThreadLinkCommandDeps {
+interface ThreadLinkWriteDeps {
+  readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">;
+  readonly threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">;
+  readonly commit: (
+    command: ThreadLinkMutationCommand,
+    plan: Effect.Effect<CommandDispatchPlan, OrchestratorV2Error>,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly projects: ProjectStoreV2["Service"];
   readonly eventSink: Pick<EventSinkV2Shape, "latestSequence">;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
 }
 
-export function makeThreadLinkCommands(deps: ThreadLinkCommandDeps) {
+export function makeThreadLinkWrites(deps: ThreadLinkWriteDeps) {
   const { projects, eventSink, idAllocator } = deps;
 
   const validateSync = Effect.fnUntraced(function* (
@@ -271,11 +296,12 @@ export function makeThreadLinkCommands(deps: ThreadLinkCommandDeps) {
     }
   });
 
-  const dispatchThreadLinkMutation = Effect.fnUntraced(function* (
+  const plan = Effect.fn("ThreadLinkWrites.plan")(function* (
     command: ThreadLinkMutationCommand,
-    thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) {
+  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const thread = yield* deps.projectionStore
+      .getThread(command.threadId)
+      .pipe(mapProjectionError(command.threadId));
     if (thread.deletedAt !== null) {
       return yield* rejectDispatch(command, `Thread ${command.threadId} is deleted.`);
     }
@@ -285,25 +311,27 @@ export function makeThreadLinkCommands(deps: ThreadLinkCommandDeps) {
 
     const now = yield* DateTime.now;
     const updatedThread = applyThreadLinkMutation(thread, command, now);
-    const emitEvent = emitCommandEvent(idAllocator, events, command);
+    const oneEvent = <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
+      makeCommandEvent<Event>(idAllocator, command, event).pipe(
+        Effect.map((created) => ({ events: [created], effects: [] })),
+      );
 
     if (command.type === "thread.pull-request-link.sync") {
-      if (updatedThread === thread) return;
+      if (updatedThread === thread) return { events: [], effects: [] };
       const link = threadPullRequestsOf(updatedThread).find((candidate) =>
         threadPullRequestKeysEqual(candidate, normalizeThreadPullRequestKey(command)),
       );
-      if (link === undefined) return;
-      yield* emitEvent({
+      if (link === undefined) return { events: [], effects: [] };
+      return yield* oneEvent({
         type: "thread.pull-request-link-updated",
         threadId: command.threadId,
         providerInstanceId: updatedThread.providerInstanceId,
         occurredAt: now,
         payload: link,
       });
-      return;
     }
 
-    yield* emitEvent({
+    return yield* oneEvent({
       type:
         command.type === "thread.issue.link" || command.type === "thread.issue.unlink"
           ? ("thread.issue-synced" as const)
@@ -315,5 +343,8 @@ export function makeThreadLinkCommands(deps: ThreadLinkCommandDeps) {
     });
   });
 
-  return { dispatchThreadLinkMutation };
+  // The shared receipt gate checks retries before evaluating the projection read.
+  return ThreadLinkWrites.of((command) =>
+    deps.threadDispatch.withLock(command.threadId, deps.commit(command, plan(command))),
+  );
 }

@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { listLinkedIssueThreads } from "../../../workspace/source-control/issue/linkedThreads.ts";
+import { ThreadLinkWrites } from "../commands/thread/threadLinks.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 
 export interface LinkThreadIssueInput {
@@ -56,6 +57,7 @@ export class ThreadIssueService extends Context.Service<
 
 const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const writeThreadLink = yield* ThreadLinkWrites;
   const random = yield* SecureRandom.SecureRandom;
   const sql = yield* SqlClient.SqlClient;
 
@@ -77,7 +79,7 @@ const make = Effect.gen(function* () {
   const link: ThreadIssueService["Service"]["link"] = Effect.fn("ThreadIssueService.link")(
     function* (input) {
       if (yield* isLinked(input.threadId, input.ref)) return { alreadyLinked: true };
-      yield* orchestrator.dispatch({
+      yield* writeThreadLink({
         type: "thread.issue.link",
         commandId: yield* commandId("link", input.threadId),
         threadId: input.threadId,
@@ -98,7 +100,7 @@ const make = Effect.gen(function* () {
   const unlink: ThreadIssueService["Service"]["unlink"] = Effect.fn("ThreadIssueService.unlink")(
     function* (input) {
       if (!(yield* isLinked(input.threadId, input.key))) return { wasLinked: false };
-      yield* orchestrator.dispatch({
+      yield* writeThreadLink({
         type: "thread.issue.unlink",
         commandId: yield* commandId("unlink", input.threadId),
         threadId: input.threadId,

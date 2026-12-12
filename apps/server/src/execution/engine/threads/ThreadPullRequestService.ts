@@ -36,6 +36,7 @@ import {
   threadPullRequestKeysEqual,
   threadPullRequestsOf,
 } from "../../../workspace/source-control/forge/threadPullRequests.ts";
+import { ThreadLinkWrites } from "../commands/thread/threadLinks.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import type { PullRequestThread } from "../projection/codecs.ts";
 import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
@@ -125,6 +126,7 @@ interface RefreshRequest {
 
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const writeThreadLink = yield* ThreadLinkWrites;
   const projections = yield* ProjectionStoreV2;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitManager.GitManager;
@@ -204,7 +206,7 @@ export const make = Effect.gen(function* () {
             return;
           }
           const uuid = yield* random.uuidV4();
-          yield* orchestrator.dispatch({
+          yield* writeThreadLink({
             type: "thread.pull-request.link",
             commandId: CommandId.make(`server:thread-repository-pull-request:${thread.id}:${uuid}`),
             threadId: thread.id,
@@ -339,7 +341,7 @@ export const make = Effect.gen(function* () {
             return failBackfill([thread]);
           }
           const uuid = yield* random.uuidV4();
-          yield* orchestrator.dispatch({
+          yield* writeThreadLink({
             type: "thread.pull-request.sync",
             commandId: CommandId.make(`server:thread-pull-request:${thread.id}:${uuid}`),
             threadId: thread.id,

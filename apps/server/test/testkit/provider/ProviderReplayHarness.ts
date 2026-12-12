@@ -58,6 +58,7 @@ import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { type ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -274,6 +275,7 @@ function layerProviderReplay<Transcript extends ProviderReplayTranscript, Error>
   } = {},
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
+  | ThreadLinkWrites
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
   | CommandOutputRecorder.CommandOutputRecorder
@@ -321,6 +323,7 @@ export function layerWithRegistry<Error>(
   } = {},
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
+  | ThreadLinkWrites
   | BindingSend
   | EffectOutbox.EffectOutboxV2
   | EffectWorker.OrchestrationEffectWorkerV2

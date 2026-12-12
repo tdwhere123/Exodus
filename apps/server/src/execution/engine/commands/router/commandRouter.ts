@@ -15,7 +15,6 @@ import type { TaskFolderStore } from "../../../../workspace/files/fs/TaskFolderS
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import type { EffectOutboxV2 } from "../../journal/EffectOutbox.ts";
-import type { EventSinkV2 } from "../../commit/EventSink.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
 import type {
   ProjectionRecordFilter,
@@ -80,7 +79,6 @@ import { makeCheckpointRollbackCommands } from "../stop/checkpointRollback.ts";
 import { alreadySettledForceStop } from "../stop/runInterrupt.ts";
 import { isLiveRun, makeStopCommands } from "../stop/threadStop.ts";
 import { makeThreadLifecycleCommands } from "../thread/threadLifecycle.ts";
-import { makeThreadLinkCommands } from "../thread/threadLinks.ts";
 import {
   makeThreadMetadataCommands,
   sessionHasBackgroundWork as checkSessionHasBackgroundWork,
@@ -216,7 +214,6 @@ export function makeCommandRouter({
   commandPolicy,
   contextHandoffService,
   effectOutbox,
-  eventSink,
   idAllocator,
   projects,
   taskFolderStore,
@@ -239,7 +236,6 @@ export function makeCommandRouter({
   readonly commandPolicy: CommandPolicyV2["Service"];
   readonly contextHandoffService: ContextHandoffServiceV2["Service"];
   readonly effectOutbox: EffectOutboxV2["Service"];
-  readonly eventSink: EventSinkV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly projects: ProjectStoreV2["Service"];
   readonly taskFolderStore: TaskFolderStore["Service"];
@@ -504,11 +500,6 @@ export function makeCommandRouter({
     stopReachedRun,
     planDelegatedCompletionDelivery,
   });
-  const { dispatchThreadLinkMutation } = makeThreadLinkCommands({
-    projects,
-    eventSink,
-    idAllocator,
-  });
   const { dispatchProviderSessionDetach, dispatchThreadMetadataMutation } =
     makeThreadMetadataCommands({
       projectionStore,
@@ -575,7 +566,6 @@ export function makeCommandRouter({
     projectionStore,
     projects,
     idAllocator,
-    dispatchThreadLinkMutation,
     dispatchThreadOrganizationMutation,
     dispatchThreadMetadataMutation,
     closePendingLinkRequests,
@@ -635,12 +625,6 @@ export function makeCommandRouter({
       case "thread.active.reorder":
       case "thread.tag.set":
       case "thread.mark-unread":
-      case "thread.pull-request.link":
-      case "thread.pull-request.unlink":
-      case "thread.pull-request-link.sync":
-      case "thread.issue.link":
-      case "thread.issue.unlink":
-      case "thread.pull-request.sync":
       case "thread.title.regeneration.complete":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":

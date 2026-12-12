@@ -34,7 +34,6 @@ import {
   OrchestratorThreadAlreadyExistsError,
   type OrchestratorV2Error,
 } from "../router/errors.ts";
-import type { ThreadLinkMutationCommand } from "./threadLinks.ts";
 import {
   emitProviderSessionDetaches,
   liveProviderSessionsForIds,
@@ -52,8 +51,7 @@ export type ThreadLifecycleMutationCommand = Extract<
 export type ThreadMutationCommand =
   | ThreadLifecycleMutationCommand
   | ThreadOrganizationMutationCommand
-  | ThreadMetadataMutationCommand
-  | ThreadLinkMutationCommand;
+  | ThreadMetadataMutationCommand;
 
 const rejectDispatch = (
   command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
@@ -94,11 +92,6 @@ export interface ThreadLifecycleCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly projects: ProjectStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly dispatchThreadLinkMutation: (
-    command: ThreadLinkMutationCommand,
-    thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly dispatchThreadOrganizationMutation: (
     command: ThreadOrganizationMutationCommand,
     thread: OrchestrationV2AppThread,
@@ -167,7 +160,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     projectionStore,
     projects,
     idAllocator,
-    dispatchThreadLinkMutation,
     dispatchThreadOrganizationMutation,
     dispatchThreadMetadataMutation,
     closePendingLinkRequests,
@@ -528,13 +520,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     }
 
     switch (command.type) {
-      case "thread.pull-request.link":
-      case "thread.pull-request.unlink":
-      case "thread.pull-request-link.sync":
-      case "thread.issue.link":
-      case "thread.issue.unlink":
-      case "thread.pull-request.sync":
-        return yield* dispatchThreadLinkMutation(command, thread, events);
       case "thread.archive":
       case "thread.unarchive":
         return yield* dispatchArchiveMutation(command, thread, events, effects);

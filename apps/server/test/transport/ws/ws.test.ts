@@ -111,6 +111,7 @@ import * as HostResources from "../../../src/host/perception/telemetry/HostResou
 import * as ManagedProjectFolders from "../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import * as ModelManifest from "../../../src/execution/provider/catalog/ModelManifest.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as OtlpEndpointCheck from "../../../src/host/diagnostics/tracing/OtlpEndpointCheck.ts";
 import * as PairingGrantStore from "../../../src/access/session/store/PairingGrantStore.ts";
 import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
@@ -888,6 +889,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
     ),
   ),
   Layer.mock(PhysicalResourceProjection)({}),
+  Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),

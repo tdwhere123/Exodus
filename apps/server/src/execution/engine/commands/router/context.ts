@@ -77,7 +77,7 @@ export const finalizeCommandDispatchPlan = Effect.fnUntraced(function* (
   } satisfies CommandDispatchPlan;
 });
 
-const makeCommandEvent =
+export const makeCommandEvent =
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
   Effect.fnUntraced(function* <Event extends OrchestrationV2DomainEvent>(
     idAllocator: IdAllocator.IdAllocatorV2["Service"],

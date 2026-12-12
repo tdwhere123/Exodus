@@ -23,6 +23,10 @@ import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import {
+  ThreadLinkWrites,
+  isThreadLinkMutation,
+} from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import type { RecordedCommandOutput } from "./CommandOutputRecorder.ts";
 import type { ProviderReplayGate } from "@exodus/provider-testing/replayGate";
 
@@ -264,7 +268,7 @@ export function runOrchestratorV2Scenario(
 ): Effect.Effect<
   OrchestratorV2ScenarioResult,
   Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
-  Orchestrator.OrchestratorV2
+  Orchestrator.OrchestratorV2 | ThreadLinkWrites
 > {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -645,7 +649,9 @@ export function runOrchestratorV2Scenario(
             const dispatch =
               step.command.type === "delegated_task.request"
                 ? orchestrator.requestDelegatedTask(step.command)
-                : orchestrator.dispatch(step.command);
+                : isThreadLinkMutation(step.command)
+                  ? (yield* ThreadLinkWrites)(step.command)
+                  : orchestrator.dispatch(step.command);
             if (step.await ?? true) {
               const result = yield* dispatch;
               storedEventGroups.push(result.storedEvents);
