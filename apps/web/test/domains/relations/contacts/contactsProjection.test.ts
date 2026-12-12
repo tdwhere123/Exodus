@@ -6,7 +6,11 @@ import {
   roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
-import { MessageId } from "@exodus/contracts/conversation";
+import {
+  MessageId,
+  type RecipientDelivery,
+  type RoomMessage,
+} from "@exodus/contracts/conversation";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
@@ -574,6 +578,122 @@ describe("contactsProjection", () => {
     expect(bot?.presence?.dimensions.conversation.isRunning).toBe(true);
     expect(bot).toMatchObject({ running: false, chatting: false });
     expect(bot?.runningPreview).toBeUndefined();
+  });
+
+  it("summarizes several Rooms in one pass without mixing timeline order or delivery state", () => {
+    const makeRoom = (id: string) => ({
+      roomId: RoomId.make(id),
+      conversationId: ConversationId.make(`conv-${id}`),
+      name: id,
+      coordinatorBotId: BotId.make("coordinator"),
+      projectId: null,
+      nextSeq: 10,
+      revision: Revision.make(1),
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    const a = makeRoom("a");
+    const b = makeRoom("b");
+    const c = makeRoom("c");
+    const message = (
+      roomId: RoomId,
+      id: string,
+      seq: number,
+      bodyText: string,
+      createdAt = NOW,
+    ): RoomMessage => ({
+      roomId,
+      messageId: MessageId.make(id),
+      seq,
+      bodyText,
+      createdAt,
+      author: { kind: "user" },
+      sourceId: SourceId.make(`src-${id}`),
+      revision: Revision.make(1),
+      publicationStatus: "committed",
+      replyToMessageId: null,
+      mentions: [],
+      nativeSource: null,
+      updatedAt: NOW,
+    });
+    const threadId = ThreadId.make("active");
+    const runId = RunId.make("active-run");
+    const receipt = (id: string) => ({
+      deliveryId: DeliveryId.make(id),
+      messageId: MessageId.make("winner"),
+      messageRevision: Revision.make(1),
+      bindingId: BindingId.make("room-binding"),
+      commandId: CommandId.make(`command-${id}`),
+      frozenInput: {
+        bindingGeneration: 1,
+        modelSelection: { instanceId: PROVIDER_ID, model: "test", effort: null },
+        sources: [],
+      },
+      status: "rejected" as const,
+      nativeAcceptance: null,
+    });
+    let messageScans = 0;
+    let deliveryScans = 0;
+    const domainState: DomainProjectionState = {
+      ...emptyDomainProjectionState,
+      rooms: { c, b, a },
+      roomMessages: new Proxy<Record<string, RoomMessage>>(
+        {
+          winner: message(a.roomId, "winner", 3, "  latest  "),
+          older: message(a.roomId, "older", 3, "earlier id"),
+          z: message(a.roomId, "z", 3, "earlier time", "2026-11-29T10:00:00.000Z"),
+          later: message(a.roomId, "later", 2, "lower seq", "2026-12-01T10:00:00.000Z"),
+          deleted: { ...message(a.roomId, "deleted", 4, "gone"), publicationStatus: "deleted" },
+          blank: message(a.roomId, "blank", 5, "  \n "),
+          other: message(b.roomId, "other", 8, "other room"),
+        },
+        {
+          ownKeys(target) {
+            messageScans++;
+            return Reflect.ownKeys(target);
+          },
+        },
+      ),
+      recipientDeliveries: new Proxy<Record<string, RecipientDelivery>>(
+        {
+          first: { ...receipt("first"), errorMessage: "  first reason " },
+          second: { ...receipt("second"), errorMessage: "second reason" },
+          explicit: { ...receipt("explicit"), roomId: b.roomId, errorMessage: "  " },
+          active: {
+            ...receipt("active"),
+            status: "native_accepted",
+            nativeAcceptance: { threadId, runId },
+          },
+          orphan: { ...receipt("orphan"), messageId: MessageId.make("absent") },
+        },
+        {
+          ownKeys(target) {
+            deliveryScans++;
+            return Reflect.ownKeys(target);
+          },
+        },
+      ),
+    };
+    const { rooms } = mapDomainProjectionToContacts({
+      domainState,
+      threads: [
+        {
+          id: threadId,
+          latestRun: { status: "running", runId },
+          hasPendingApprovals: false,
+          hasPendingUserInput: false,
+          updatedAt: NOW,
+        },
+      ],
+      latestMessagePreviewByConversationId: { [a.conversationId]: null, [b.conversationId]: "" },
+    });
+    expect(rooms).toMatchObject([
+      { id: a.roomId, latestMessagePreview: "latest", failedReason: "first reason", running: true },
+      { id: b.roomId, latestMessagePreview: "", failedReason: "Delivery failed", running: false },
+      { id: c.roomId, latestMessagePreview: null, running: false },
+    ]);
+    expect(rooms[2]?.failedReason).toBeUndefined();
+    expect([messageScans, deliveryScans]).toEqual([1, 1]);
   });
 
   it("wires latestMessagePreviewByConversationId for Bots and surfaces Room blockingReason from pending attention", () => {

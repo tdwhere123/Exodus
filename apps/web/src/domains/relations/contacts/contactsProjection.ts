@@ -8,9 +8,8 @@ import {
 import {
   selectActiveRoomMembers,
   selectMainConversationForBot,
+  selectRoomContactSummaries,
   selectRoomCoordinator,
-  selectRoomTimelineMessages,
-  selectRooms,
 } from "@exodus/client-runtime/conversation";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
@@ -19,6 +18,7 @@ import {
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import { pendingAttentionItems, type PendingAttentionItem } from "@exodus/client-runtime/work";
+import type { Room } from "@exodus/contracts/conversation";
 import type { ServerProvider } from "@exodus/contracts/host";
 import type { BotId, ConversationId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
@@ -184,7 +184,7 @@ function deriveThreadMessagePreviewByConversationId(
 
 function resolveRoomBlockingReason(
   domainState: DomainProjectionState,
-  room: ReturnType<typeof selectRooms>[number],
+  room: Room,
   attentionItems: ReadonlyArray<PendingAttentionItem>,
   resolve: MessageResolver,
 ): string | null {
@@ -263,13 +263,13 @@ function mapBotPresenceToContact(
 
 function mapRoomToContact(
   domainState: DomainProjectionState,
-  room: ReturnType<typeof selectRooms>[number],
+  summary: ReturnType<typeof selectRoomContactSummaries>[number],
   projectById: ReadonlyMap<ProjectId, ContactsProjectLike>,
   attentionItems: ReadonlyArray<PendingAttentionItem>,
   input: MapDomainProjectionToContactsInput,
-  runningThreadIds: ReadonlySet<string>,
   resolve: MessageResolver,
 ): RoomContact {
+  const { room, latestMessage, firstRejection, running } = summary;
   const members: ContactIdentity[] = selectActiveRoomMembers(domainState, room.roomId).map(
     (member) => {
       const bot = domainState.bots[member.botId];
@@ -286,30 +286,14 @@ function mapRoomToContact(
   const readState = domainState.conversationReadStates[room.conversationId];
   const unreadCount =
     readState === undefined ? null : Math.max(0, Math.floor(readState.unreadCount));
-  const latestMessage = [...selectRoomTimelineMessages(domainState, room.roomId)]
-    .reverse()
-    .find((entry) => entry.publicationStatus !== "deleted" && entry.bodyText.trim().length > 0);
   const latestMessagePreview =
     input.latestMessagePreviewByConversationId?.[room.conversationId] ??
     latestMessage?.bodyText.trim() ??
     null;
 
-  let running = false;
-  let failedReason: string | undefined;
-  for (const delivery of Object.values(domainState.recipientDeliveries)) {
-    const deliveryRoomId =
-      delivery.roomId ?? domainState.roomMessages[delivery.messageId]?.roomId ?? null;
-    if (deliveryRoomId !== room.roomId) continue;
-    if (
-      delivery.status === "native_accepted" &&
-      delivery.nativeAcceptance !== null &&
-      runningThreadIds.has(delivery.nativeAcceptance.threadId)
-    ) {
-      running = true;
-    } else if (delivery.status === "rejected" && failedReason === undefined) {
-      failedReason = delivery.errorMessage?.trim() || resolve(msg("Delivery failed"));
-    }
-  }
+  const failedReason = firstRejection
+    ? firstRejection.errorMessage?.trim() || resolve(msg("Delivery failed"))
+    : undefined;
 
   const blockingReason = resolveRoomBlockingReason(domainState, room, attentionItems, resolve);
   const projectName = room.projectId ? projectById.get(room.projectId)?.title : undefined;
@@ -405,16 +389,16 @@ export function mapDomainProjectionToContacts(
   );
   const roomIdByConversationId = new Map<ConversationId, RoomId>();
   const conversationIdByRoomId = new Map<RoomId, ConversationId>();
-  const rooms = selectRooms(input.domainState).map((room) => {
+  const rooms = selectRoomContactSummaries(input.domainState, runningThreadIds).map((summary) => {
+    const { room } = summary;
     roomIdByConversationId.set(room.conversationId, room.roomId);
     conversationIdByRoomId.set(room.roomId, room.conversationId);
     return mapRoomToContact(
       input.domainState,
-      room,
+      summary,
       projectById,
       attentionItems,
       input,
-      runningThreadIds,
       resolve,
     );
   });
