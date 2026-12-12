@@ -148,7 +148,7 @@ const makeFakePiHarness = (): Effect.Effect<FakePiHarness> =>
             }),
           ),
           stdout: isVersion
-            ? Stream.succeed(encoder.encode("pi 1.9.0\n"))
+            ? Stream.succeed(encoder.encode("pi 1.10.0\n"))
             : Stream.fromQueue(stdout),
           stderr: Stream.empty,
           all: Stream.empty,
