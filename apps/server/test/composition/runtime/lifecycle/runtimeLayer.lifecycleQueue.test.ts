@@ -1,3 +1,4 @@
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
@@ -35,6 +36,25 @@ import {
   modelSelection,
   seedProject,
 } from "../runtimeLayer.testkit.ts";
+import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+
+// Observe the committed transition; never use fixture code to advance the queue.
+const waitForQueuedRunStart = Effect.fn("QueueLifecycleTest.waitForQueuedRunStart")(function* (
+  threadId: ThreadId,
+  runId: RunId,
+  afterSequence: number,
+) {
+  const events = yield* EventSink.EventSinkV2;
+  yield* events.stream({ threadId, afterSequence, eventType: "run.updated" }).pipe(
+    Stream.filter(
+      ({ event }) =>
+        event.type === "run.updated" &&
+        event.payload.id === runId &&
+        event.payload.status === "starting",
+    ),
+    Stream.runHead,
+  );
+});
 
 it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect.each([false, true])(
@@ -42,6 +62,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (automatic) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-serialized-queue-thread-${automatic}`);
 
@@ -106,7 +127,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           dispatchMode: { type: "queue_after_active" },
         });
 
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const activeRun = before.runs.find((run) => run.status === "starting");
         const queuedRuns = before.runs
           .filter((run) => run.status === "queued")
@@ -127,7 +148,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         );
 
         const promotedRunIds = yield* Queue.unbounded<RunId>();
-        const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: threadId,
+        });
         yield* eventSink.stream({ threadId, afterSequence }).pipe(
           Stream.runForEach((stored) =>
             stored.event.type === "run.updated" && stored.event.payload.status === "starting"
@@ -159,7 +182,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
 
         assert.equal(yield* Queue.take(promotedRunIds), firstQueuedRun.id);
-        const afterFirstPromotion = yield* orchestrator.getThreadProjection(threadId);
+        const afterFirstPromotion = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           afterFirstPromotion.runs.find((run) => run.id === firstQueuedRun.id)?.status,
           "starting",
@@ -226,7 +249,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
 
         assert.equal(yield* Queue.take(promotedRunIds), secondQueuedRun.id);
-        const afterSecondPromotion = yield* orchestrator.getThreadProjection(threadId);
+        const afterSecondPromotion = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           afterSecondPromotion.runs.find((run) => run.id === firstQueuedRun.id)?.status,
           "completed",
@@ -243,6 +266,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (failureClass) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-failed-queue-${failureClass}`);
 
@@ -275,7 +299,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           });
         }
 
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const activeRun = before.runs.find((run) => run.status === "starting");
         const queuedRun = before.runs.find((run) => run.status === "queued");
         assert.isDefined(activeRun);
@@ -284,7 +308,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
         const promotedRunIds = yield* Queue.unbounded<RunId>();
         const heldRunIds = yield* Queue.unbounded<RunId>();
-        const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: threadId,
+        });
         yield* eventSink.stream({ threadId, afterSequence }).pipe(
           Stream.runForEach((stored) =>
             stored.event.type !== "run.updated"
@@ -352,7 +378,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
         if (failureClass === "provider_error") {
           assert.equal(yield* Queue.take(heldRunIds), queuedRun.id);
-          const held = yield* orchestrator.getThreadProjection(threadId);
+          const held = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(held.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
           yield* orchestrator.dispatch({
             type: "queue.resume",
@@ -362,11 +388,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           assert.equal(yield* Queue.take(promotedRunIds), queuedRun.id);
           return;
         }
-        yield* orchestrator.resumeQueuedRuns;
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        yield* TestClock.adjust("0 millis");
+        const after = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(after.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
         assert.isFalse(after.turnItems.some((item) => item.runId === queuedRun.id));
-        const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const shell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         );
         assert.equal(shell?.latestRunId, activeRun.id);
@@ -379,6 +405,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   const queueTestThread = (threadId: ThreadId) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -408,7 +435,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           dispatchMode: { type: start ? "start_immediately" : "queue_after_active" },
         });
       const runFor = (key: string) =>
-        Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => {
+        Effect.map(projectionReads.getThreadProjection(threadId), ({ runs }) => {
           const run = runs.find(
             (candidate) => candidate.userMessageId === MessageId.make(`${threadId}:message:${key}`),
           );
@@ -419,7 +446,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       // Run updates in commit order; the run-update listener handles them in this order too.
       const runUpdates: Array<OrchestrationV2Run> = [];
       yield* eventSink
-        .stream({ threadId, afterSequence: yield* orchestrator.getThreadEventSequence(threadId) })
+        .stream({
+          threadId,
+          afterSequence: yield* (yield* EventSink.EventSinkV2).latestSequence({
+            threadId: threadId,
+          }),
+        })
         .pipe(
           Stream.runForEach((stored) => {
             if (stored.event.type !== "run.updated") return Effect.void;
@@ -597,6 +629,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const dispatcherId = ThreadId.make("runtime-layer-held-queue-worktree");
       const dispatcher = yield* queueTestThread(dispatcherId);
@@ -614,7 +647,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       yield* witness.send("active", "agent", true);
       yield* witness.send("queued", "agent", false);
       // The failed setup never produced the thread's worktree.
-      const { thread } = yield* orchestrator.getThreadProjection(dispatcherId);
+      const { thread } = yield* projectionReads.getThreadProjection(dispatcherId);
       yield* eventSink.write({
         events: [
           {
@@ -649,6 +682,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (next) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make(`runtime-layer-worktree-left-for-checkout:${next}`);
         const checkoutRoot = `${process.cwd()}/src`;
         yield* seedProject({
@@ -703,7 +737,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
         const queued = yield* runFor("queued");
         assert.equal(queued.status, "starting");
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         const rootNode = projection.nodes.find((node) => node.id === queued.rootNodeId);
         assert.equal(
           projection.checkpointScopes.find((scope) => scope.id === rootNode?.checkpointScopeId)
@@ -716,6 +750,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps queued user selections and pauses only the limited provider", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-queue-provider-limit");
       const queuedSelection = {
@@ -752,11 +787,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           dispatchMode: { type: index === 0 ? "start_immediately" : "queue_after_active" },
         });
       }
-      const [active, limited, available] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      const [active, limited, available] = (yield* projectionReads.getThreadProjection(threadId))
+        .runs;
       assert.isDefined(active);
       assert.isDefined(limited);
       assert.isDefined(available);
       const now = yield* DateTime.now;
+      const afterSequence = yield* eventSink.latestSequence({ threadId });
       yield* eventSink.write({
         events: [
           {
@@ -821,8 +858,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           },
         ],
       });
-      yield* orchestrator.resumeQueuedRuns;
-      const after = yield* orchestrator.getThreadProjection(threadId);
+      yield* waitForQueuedRunStart(threadId, available.id, afterSequence);
+      const after = yield* projectionReads.getThreadProjection(threadId);
       const blocked = after.runs.find((run) => run.id === limited.id);
       const started = after.runs.find((run) => run.id === available.id);
       assert.equal(blocked?.status, "queued");
@@ -833,11 +870,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     }),
   );
 
-  it.effect.each(["the reset passes", "the user resumes"] as const)(
+  it.effect.each(["the first ordinary send arrives after reset", "the user resumes"] as const)(
     "holds a limited provider's queue through another provider's turn until %s",
     (release) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-queue-limit-switch-${release}`);
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
@@ -874,7 +912,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           });
         yield* send("limited", modelSelection, "start_immediately");
         yield* send("queued", modelSelection, "queue_after_active");
-        const [limited, queued] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        const [limited, queued] = (yield* projectionReads.getThreadProjection(threadId)).runs;
         assert.isDefined(limited);
         assert.isDefined(queued);
         const now = yield* DateTime.now;
@@ -928,11 +966,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         // A message on another provider starts ahead of the held queue and
         // completes there.
         yield* send("switch", switchedSelection, "start_immediately");
-        const switched = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const switched = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === MessageId.make(`${threadId}:switch`),
         );
         assert.equal(switched?.status, "starting");
-        const stillLimited = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const stillLimited = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.id === queued.id,
         );
         assert.equal(stillLimited?.status, "queued");
@@ -952,13 +990,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           ],
         });
 
-        yield* orchestrator.resumeQueuedRuns;
-        const held = yield* orchestrator.getThreadProjection(threadId);
+        yield* TestClock.adjust("0 millis");
+        const held = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(held.runs.find((run) => run.id === queued.id)?.status, "queued");
 
-        if (release === "the reset passes") {
+        if (release === "the first ordinary send arrives after reset") {
           yield* TestClock.adjust("61 minutes");
-          yield* orchestrator.resumeQueuedRuns;
+          // The first ordinary send after reset must honour the previously queued turn.
+          yield* send("after-reset", switchedSelection, "queue_after_active");
         } else {
           yield* orchestrator.dispatch({
             type: "queue.resume",
@@ -966,10 +1005,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
             threadId,
           });
         }
-        const reset = yield* orchestrator.getThreadProjection(threadId);
+        const reset = yield* projectionReads.getThreadProjection(threadId);
         const resumed = reset.runs.find((run) => run.id === queued.id);
         assert.equal(resumed?.status, "starting");
         assert.deepEqual(resumed?.modelSelection, modelSelection);
+        if (release === "the first ordinary send arrives after reset") {
+          const following = reset.runs.find(
+            (run) => run.userMessageId === MessageId.make(`${threadId}:after-reset`),
+          );
+          assert.equal(following?.status, "queued");
+        }
       }),
   );
 
@@ -981,6 +1026,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     ([creationSource, currentSelection]) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(
           `runtime-layer-queue-current-conversation-${creationSource}-${currentSelection.instanceId}`,
@@ -1021,7 +1067,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
               : {}),
           });
         }
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const [active, queued] = before.runs;
         assert.isDefined(active);
         assert.isDefined(queued);
@@ -1037,6 +1083,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: currentSelection,
         });
+        const afterSequence = yield* eventSink.latestSequence({ threadId });
         yield* eventSink.write({
           events: [
             {
@@ -1058,8 +1105,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         });
         const expectedThreadId =
           creationSource === "provider" ? queued.providerThreadId : current.id;
-        yield* orchestrator.resumeQueuedRuns;
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        yield* waitForQueuedRunStart(threadId, queued.id, afterSequence);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         const delivered = after.runs.find((run) => run.id === queued.id)!;
         assert.equal(delivered.status, "starting");
         assert.deepEqual(delivered.modelSelection, modelSelection);
@@ -1093,6 +1140,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (newerSelection) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(
           `runtime-layer-queued-delegated-completion-selection-${newerSelection.instanceId}`,
@@ -1125,7 +1173,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const active = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         const now = yield* DateTime.now;
         yield* eventSink.write({
           events: [
@@ -1164,7 +1212,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: newerSelection,
         });
-        const waiting = yield* orchestrator.getThreadProjection(threadId);
+        const waiting = yield* projectionReads.getThreadProjection(threadId);
+        const completionRun = waiting.runs.find((run) => run.userMessageId === completionMessageId);
+        assert.isDefined(completionRun);
+        const afterSequence = yield* eventSink.latestSequence({ threadId });
         yield* eventSink.write({
           events: [
             {
@@ -1181,8 +1232,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
             },
           ],
         });
-        yield* orchestrator.resumeQueuedRuns;
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        yield* waitForQueuedRunStart(threadId, completionRun.id, afterSequence);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         const delivered = after.runs.find((run) => run.userMessageId === completionMessageId)!;
         assert.equal(delivered.status, "starting");
         assert.deepEqual(delivered.modelSelection, modelSelection);
@@ -1198,6 +1249,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps a model picked ahead of a queued agent message that names none", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-queued-agent-message-model-pick");
       const pickedSelection = { ...modelSelection, model: "gpt-5.5" };
@@ -1244,13 +1296,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         createdBy: "agent",
         creationSource: "mcp",
       });
-      const [active, picked, agent] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      const [active, picked, agent] = (yield* projectionReads.getThreadProjection(threadId)).runs;
       assert.isDefined(active);
       assert.isDefined(picked);
       assert.isDefined(agent);
       const now = yield* DateTime.now;
       for (const runId of [active.id, picked.id]) {
-        const current = yield* orchestrator.getThreadProjection(threadId);
+        const current = yield* projectionReads.getThreadProjection(threadId);
+        const afterSequence = yield* eventSink.latestSequence({ threadId });
         yield* eventSink.write({
           events: [
             {
@@ -1267,9 +1320,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
             },
           ],
         });
-        yield* orchestrator.resumeQueuedRuns;
+        yield* waitForQueuedRunStart(
+          threadId,
+          runId === active.id ? picked.id : agent.id,
+          afterSequence,
+        );
       }
-      const after = yield* orchestrator.getThreadProjection(threadId);
+      const after = yield* projectionReads.getThreadProjection(threadId);
       const delivered = after.runs.find((run) => run.id === agent.id)!;
       assert.equal(delivered.status, "starting");
       assert.deepEqual(delivered.modelSelection, pickedSelection);
@@ -1282,6 +1339,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("runtime-layer-queued-agent-message-later-pick");
         const pickedSelection = { ...modelSelection, model: "gpt-5.5" };
@@ -1328,11 +1386,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: pickedSelection,
         });
-        const [active, agent] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        const [active, agent] = (yield* projectionReads.getThreadProjection(threadId)).runs;
         assert.isDefined(active);
         assert.isDefined(agent);
         const now = yield* DateTime.now;
-        const current = yield* orchestrator.getThreadProjection(threadId);
+        const current = yield* projectionReads.getThreadProjection(threadId);
+        const afterSequence = yield* eventSink.latestSequence({ threadId });
         yield* eventSink.write({
           events: [
             {
@@ -1349,8 +1408,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
             },
           ],
         });
-        yield* orchestrator.resumeQueuedRuns;
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        yield* waitForQueuedRunStart(threadId, agent.id, afterSequence);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         const delivered = after.runs.find((run) => run.id === agent.id)!;
         assert.equal(delivered.status, "starting");
         assert.deepEqual(after.thread.modelSelection, modelSelection);
@@ -1361,6 +1420,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps a buffered provider wake on its own provider behind a queued pick", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-buffered-wake-behind-queued-pick");
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -1409,7 +1469,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           summary: "Background activity updated",
         },
       });
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       const active = projection.runs.find(
         (run) => run.userMessageId === MessageId.make(`${threadId}:active`),
       );
@@ -1429,6 +1489,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (newerSelection) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make(
           `runtime-layer-queued-scheduled-selection-${newerSelection.instanceId}-${"options" in newerSelection}`,
         );
@@ -1459,7 +1520,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const active = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         // Scheduled deliveries without an explicit selection follow the thread's queued model.
         yield* orchestrator.dispatch({
           type: "message.dispatch",
@@ -1473,7 +1534,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const queued = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === scheduledMessageId,
         )!;
         assert.equal(queued.status, "queued");
@@ -1491,15 +1552,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: newerSelection,
         });
-        const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
+        const pause = (yield* projectionReads.getThreadProjection(threadId)).thread.queuePause!;
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId });
         yield* orchestrator.dispatch({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
           expectedPauseVersion: pause.version,
         });
-        yield* orchestrator.resumeQueuedRuns;
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        yield* waitForQueuedRunStart(threadId, queued.id, afterSequence);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         const delivered = after.runs.find((run) => run.userMessageId === scheduledMessageId)!;
         assert.equal(delivered.status, "starting");
         assert.deepEqual(delivered.modelSelection, queued.modelSelection);
@@ -1518,6 +1580,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make("runtime-layer-queued-scheduled-pinned-selection");
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
         const pinnedSelection = { instanceId: modelSelection.instanceId, model: "gpt-5.5" };
@@ -1547,7 +1610,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const active = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         // A task that pins a model names it on the delivery, as a fresh-thread launch seeds it.
         yield* orchestrator.dispatch({
           type: "message.dispatch",
@@ -1562,7 +1625,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const queued = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === scheduledMessageId,
         )!;
         assert.equal(queued.status, "queued");
@@ -1582,15 +1645,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: movedSelection,
         });
-        const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
+        const pause = (yield* projectionReads.getThreadProjection(threadId)).thread.queuePause!;
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId });
         yield* orchestrator.dispatch({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
           expectedPauseVersion: pause.version,
         });
-        yield* orchestrator.resumeQueuedRuns;
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        yield* waitForQueuedRunStart(threadId, queued.id, afterSequence);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         const delivered = after.runs.find((run) => run.userMessageId === scheduledMessageId)!;
         assert.equal(delivered.status, "starting");
         // The pin wins: the run starts on the selection the delivery named, not the thread's later pick.
@@ -1610,6 +1674,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make("runtime-layer-fresh-scheduled-provider-thread");
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
         const scheduledMessageId = MessageId.make(`${threadId}:scheduled`);
@@ -1639,7 +1704,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const active = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const active = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make(`${threadId}:scheduled`),
@@ -1653,7 +1718,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const queuedProjection = yield* orchestrator.getThreadProjection(threadId);
+        const queuedProjection = yield* projectionReads.getThreadProjection(threadId);
         const queued = queuedProjection.runs.find(
           (run) => run.userMessageId === scheduledMessageId,
         )!;
@@ -1677,16 +1742,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           threadId,
           modelSelection: switchedSelection,
         });
-        const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
+        const pause = (yield* projectionReads.getThreadProjection(threadId)).thread.queuePause!;
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId });
         yield* orchestrator.dispatch({
           type: "queue.resume",
           commandId: CommandId.make(`${threadId}:resume`),
           threadId,
           expectedPauseVersion: pause.version,
         });
-        yield* orchestrator.resumeQueuedRuns;
+        yield* waitForQueuedRunStart(threadId, queued.id, afterSequence);
 
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         const delivered = after.runs.find((run) => run.userMessageId === scheduledMessageId)!;
         assert.equal(delivered.status, "starting");
         assert.isTrue(delivered.freshContext === true);
@@ -1708,6 +1774,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("keeps the queue after a user interrupts the active run", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-interrupted-queue");
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -1737,7 +1804,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           dispatchMode: { type: index === 0 ? "start_immediately" : "queue_after_active" },
         });
       }
-      const before = yield* orchestrator.getThreadProjection(threadId);
+      const before = yield* projectionReads.getThreadProjection(threadId);
       const activeRun = before.runs[0]!;
       const queuedRun = before.runs[1]!;
       yield* orchestrator.dispatch({
@@ -1747,8 +1814,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         runId: activeRun.id,
       });
 
-      yield* orchestrator.resumeQueuedRuns;
-      const after = yield* orchestrator.getThreadProjection(threadId);
+      yield* TestClock.adjust("0 millis");
+      const after = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(after.runs.find((run) => run.id === activeRun.id)?.status, "interrupted");
       assert.equal(after.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
       assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
@@ -1759,6 +1826,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("requires an explicit disposition and resumes older prompts before a new send", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-continuation-before-queue");
       const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
@@ -1795,7 +1863,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           ...(heldQueueDisposition === undefined ? {} : { heldQueueDisposition }),
         });
       const runFor = (key: string) =>
-        Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => {
+        Effect.map(projectionReads.getThreadProjection(threadId), ({ runs }) => {
           const run = runs.find((candidate) => candidate.userMessageId === messageId(key));
           assert.isDefined(run);
           return run;
@@ -1809,7 +1877,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         threadId,
         runId: (yield* runFor("active")).id,
       });
-      const paused = yield* orchestrator.getThreadProjection(threadId);
+      const paused = yield* projectionReads.getThreadProjection(threadId);
       const pause = paused.thread.queuePause!;
       assert.isNotNull(pause.hold);
       yield* dispatch("continue-without-disposition", true).pipe(Effect.flip);
@@ -1822,7 +1890,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         };
         yield* orchestrator.dispatch(stale).pipe(Effect.flip);
       }
-      assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), paused);
+      assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), paused);
       yield* dispatch("continue", true, {
         action: "resume_then_send",
         expectedPauseVersion: pause.version,
@@ -1831,7 +1899,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       assert.equal((yield* runFor("continue")).status, "queued");
 
       const startedRunIds = yield* Queue.unbounded<RunId>();
-      const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+        threadId: threadId,
+      });
       yield* eventSink.stream({ threadId, afterSequence }).pipe(
         Stream.runForEach((stored) =>
           stored.event.type === "run.updated" && stored.event.payload.status === "starting"
@@ -1873,7 +1943,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         ordinals,
         ordinals.toSorted((left, right) => left - right),
       );
-      const { turnItems } = yield* orchestrator.getThreadProjection(threadId);
+      const { turnItems } = yield* projectionReads.getThreadProjection(threadId);
       const userItems = turnItems.filter((item) => item.type === "user_message");
       assert.deepEqual(
         userItems.map((item) => item.messageId),
@@ -1887,6 +1957,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (worktreeFailed) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
         const threadId = ThreadId.make(`runtime-layer-send-after-run-end-${worktreeFailed}`);
@@ -1919,7 +1990,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
             dispatchMode: { type: start ? "start_immediately" : "queue_after_active" },
           });
         const runFor = (key: string) =>
-          Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => {
+          Effect.map(projectionReads.getThreadProjection(threadId), ({ runs }) => {
             const run = runs.find((candidate) => candidate.userMessageId === messageId(key));
             assert.isDefined(run);
             return run;
@@ -1960,7 +2031,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         yield* Effect.gen(function* () {
           armed = true;
           const now = yield* DateTime.now;
-          const { thread } = yield* orchestrator.getThreadProjection(threadId);
+          const { thread } = yield* projectionReads.getThreadProjection(threadId);
           yield* eventSink.write({
             events: [
               // A failed worktree setup leaves the thread without its worktree.
@@ -2017,6 +2088,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("starts a provider wake queued beside a held queue", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
       const events = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("queue-hold-provider-wake");
@@ -2053,7 +2125,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       yield* send(2, "First background task completed.", "provider");
       yield* send(3, "Background task completed.", "provider");
       yield* send(4, "Continue after the command completed.", "server");
-      const queued = yield* orchestrator.getThreadProjection(threadId);
+      const queued = yield* projectionReads.getThreadProjection(threadId);
       const [held, active, wake] = [queued.runs[1]!, queued.runs[2]!, queued.runs[3]!];
       assert.equal(active.status, "starting");
       assert.isTrue(held.queueHeld);
@@ -2062,6 +2134,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       const textContinuation = queued.runs[4]!;
       assert.isTrue(textContinuation.queueHeld);
       const now = yield* DateTime.now;
+      const afterSequence = yield* events.latestSequence({ threadId });
       yield* events.write({
         events: [
           {
@@ -2074,8 +2147,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
           },
         ],
       });
-      yield* orchestrator.resumeQueuedRuns;
-      const after = yield* orchestrator.getThreadProjection(threadId);
+      yield* waitForQueuedRunStart(threadId, wake.id, afterSequence);
+      const after = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(after.runs.find((run) => run.id === wake.id)?.status, "starting");
       assert.deepEqual(
         after.runs.find((run) => run.id === held.id),
@@ -2092,19 +2165,20 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         threadId,
         runId: wake.id,
       });
-      const paused = yield* orchestrator.getThreadProjection(threadId);
+      const paused = yield* projectionReads.getThreadProjection(threadId);
       assert.isNotNull(paused.thread.queuePause?.hold);
       yield* send(5, "New provider wake", "provider").pipe(Effect.flip);
       yield* send(6, "Another provider wake", "provider").pipe(Effect.flip);
       yield* send(7, "New server continuation", "server").pipe(Effect.flip);
-      yield* orchestrator.resumeQueuedRuns;
-      assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), paused);
+      yield* TestClock.adjust("0 millis");
+      assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), paused);
     }),
   );
 
   it.effect("starts a provider wake queued behind a run that fails, holding the rest", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("queue-hold-provider-wake-after-failure");
       const messageId = (key: string) => MessageId.make(`${threadId}:${key}`);
@@ -2164,12 +2238,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         modelSelection,
         dispatchMode: { type: "queue_after_active" },
       });
-      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      const { runs } = yield* projectionReads.getThreadProjection(threadId);
       const runFor = (key: string) => runs.find((run) => run.userMessageId === messageId(key))!;
       const [active, wake, queued] = [runFor("active"), runFor("wake"), runFor("queued")];
       assert.equal(wake.status, "queued");
       assert.notEqual(wake.queueHeld, true);
-      const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+        threadId: threadId,
+      });
       const firstUpdateOf = (runId: RunId) =>
         eventSink.stream({ threadId, afterSequence }).pipe(
           Stream.filter(
@@ -2246,6 +2322,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
   it.effect("edits and removes queued runs", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-queued-edit-thread");
 
       yield* orchestrator.dispatch({
@@ -2287,7 +2364,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         dispatchMode: { type: "queue_after_active" },
       });
 
-      const before = yield* orchestrator.getThreadProjection(threadId);
+      const before = yield* projectionReads.getThreadProjection(threadId);
       const queuedRun = before.runs.find((run) => run.status === "queued");
       assert.isDefined(queuedRun);
 
@@ -2300,7 +2377,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         text: "Updated queued text.",
       });
 
-      const afterEdit = yield* orchestrator.getThreadProjection(threadId);
+      const afterEdit = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(
         afterEdit.messages.find((message) => message.id === queuedRun.userMessageId)?.text,
         "Updated queued text.",
@@ -2330,7 +2407,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         runId: queuedRun.id,
       });
 
-      const afterCancel = yield* orchestrator.getThreadProjection(threadId);
+      const afterCancel = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(afterCancel.runs.find((run) => run.id === queuedRun.id)?.status, "cancelled");
       assert.equal(
         afterCancel.attempts.find((attempt) => attempt.runId === queuedRun.id)?.status,
@@ -2346,7 +2423,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         ),
         "removed queued message must not surface as a transcript row",
       );
-      assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
+      yield* TestClock.adjust("0 millis");
+      assert.isFalse(yield* (yield* ProjectionStoreV2).canStartQueuedRun(threadId));
 
       const cancelAgainError = yield* orchestrator
         .dispatch({

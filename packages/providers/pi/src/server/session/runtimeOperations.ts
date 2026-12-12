@@ -81,8 +81,24 @@ const dispatchTurnPrompt = Effect.fn("PiRuntime.dispatchTurnPrompt")(function* (
       : {}),
   };
   const compactCmd = parsePiCompactCommand(turnInput.prompt);
+  const record =
+    compactCmd !== null
+      ? compactRpcRecord(compactCmd, turnInput.contextAssembly)
+      : yield* resolvePromptRecord(files, ctx.fileSystem, {
+          text: turnInput.prompt,
+          attachments: turnInput.attachments,
+          contextAssembly: turnInput.contextAssembly,
+        }).pipe(
+          Effect.mapError((cause) =>
+            piSessionErr("startTurn", "Failed to encode prompt attachments", cause),
+          ),
+        );
+  // Stop can win while registering context or resolving attachments. Never enqueue
+  // a cancelled turn after its abort has already reached the runtime.
+  if (ctx.activeTurn !== turn || turn.abortRequested || turn.settled) {
+    return yield* piSessionErr("startTurn", "Turn cancelled before dispatch");
+  }
   if (compactCmd !== null) {
-    const record = compactRpcRecord(compactCmd, turnInput.contextAssembly);
     const pending = {
       turnId: turn.turnId,
       kind: "turn_start" as const,
@@ -102,15 +118,6 @@ const dispatchTurnPrompt = Effect.fn("PiRuntime.dispatchTurnPrompt")(function* (
     );
     return "started" as const;
   }
-  const record = yield* resolvePromptRecord(files, ctx.fileSystem, {
-    text: turnInput.prompt,
-    attachments: turnInput.attachments,
-    contextAssembly: turnInput.contextAssembly,
-  }).pipe(
-    Effect.mapError((cause) =>
-      piSessionErr("startTurn", "Failed to encode prompt attachments", cause),
-    ),
-  );
   if (
     ctx.compactionPrompts.hold({
       turnId: turn.turnId,
@@ -302,6 +309,9 @@ const piAbortTurn = Effect.fn("PiRuntime.abort")(function* (
     }
     return { status: "unknown" as const };
   }
+  if (abortInput?.turnId !== undefined && abortInput.turnId !== turn.turnId) {
+    return { status: "unknown" as const };
+  }
   turn.abortRequested = true;
   const nativeClear = yield* ctx.steerQueue.clear(
     ctx.connection,
@@ -319,16 +329,17 @@ const piAbortTurn = Effect.fn("PiRuntime.abort")(function* (
     const idx = clearedId === undefined ? -1 : turn.steerAssemblyIds.indexOf(clearedId);
     if (idx >= 0) turn.steerAssemblyIds.splice(idx, 1);
   }
-  if (
-    abortInput?.reason === "shutdown" ||
+  // Pi abort has no turn ID. While clear_queue or permit cleanup was in flight,
+  // this turn could have settled and its successor could already be running.
+  if (ctx.activeTurn === turn && !turn.settled) {
+    const abort = ctx.connection.send({ type: "abort" });
+    yield* abortInput?.reason === "shutdown" ||
     turn.activeCompaction !== null ||
     ctx.compactionPrompts.compacting
-  ) {
-    yield* ctx.connection.send({ type: "abort" }).pipe(Effect.ignore);
-  } else {
-    yield* ctx.connection
-      .send({ type: "abort" })
-      .pipe(Effect.mapError((cause) => piSessionErr("abort", "Failed to send abort", cause)));
+      ? abort.pipe(Effect.ignore)
+      : abort.pipe(
+          Effect.mapError((cause) => piSessionErr("abort", "Failed to send abort", cause)),
+        );
   }
   return native.status === "cleared"
     ? { status: "cleared" as const, unconsumedMessageIds: native.unreadMessageIds }

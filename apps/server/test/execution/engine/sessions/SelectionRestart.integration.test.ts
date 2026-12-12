@@ -1,3 +1,4 @@
+import { liveCommittedEvents } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -42,6 +43,7 @@ import type {
   ProviderAdapterV2TurnInput,
 } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const providerInstanceId = ProviderInstanceId.make("codex-restart-test");
@@ -308,6 +310,7 @@ it.live("retries a failed selection restart session open before completing", () 
 
     const result = yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const eventSink = yield* EventSink.EventSinkV2;
 
@@ -353,7 +356,7 @@ it.live("retries a failed selection restart session open before completing", () 
       });
       yield* Fiber.join(running);
       yield* worker.drain();
-      const activeProjection = yield* orchestrator.getThreadProjection(threadId);
+      const activeProjection = yield* projectionReads.getThreadProjection(threadId);
       assert.isTrue(activeProjection.providerTurns.some((turn) => turn.status === "running"));
       const activeRunId = activeProjection.runs[0]?.id;
       if (activeRunId === undefined) {
@@ -389,7 +392,7 @@ it.live("retries a failed selection restart session open before completing", () 
       yield* Fiber.join(completed);
       yield* worker.drain();
       return {
-        projection: yield* orchestrator.getThreadProjection(threadId),
+        projection: yield* projectionReads.getThreadProjection(threadId),
         captured: yield* Ref.get(state),
       };
     }).pipe(
@@ -523,6 +526,7 @@ it.live.each(["pooled", "exclusive"] as const)(
 
       const projection = yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const eventSink = yield* EventSink.EventSinkV2;
 
@@ -626,7 +630,7 @@ it.live.each(["pooled", "exclusive"] as const)(
         yield* Fiber.join(settled);
         yield* Fiber.join(continuationRunning);
         yield* worker.drain();
-        return yield* orchestrator.getThreadProjection(threadId);
+        return yield* projectionReads.getThreadProjection(threadId);
       }).pipe(
         Effect.provide(
           ProviderReplayHarness.layerWithRegistry(
@@ -688,8 +692,9 @@ it.live("Stop during a restart interrupts the turn the restart could not stop", 
 
     const result = yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const running = yield* orchestrator.streamDomainEvents.pipe(
+      const running = yield* liveCommittedEvents.pipe(
         Stream.filter(
           (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
         ),
@@ -725,7 +730,7 @@ it.live("Stop during a restart interrupts the turn the restart could not stop", 
       });
       yield* worker.drain();
       yield* Fiber.join(running);
-      const runId = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!.id;
+      const runId = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!.id;
 
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -747,7 +752,7 @@ it.live("Stop during a restart interrupts the turn the restart could not stop", 
       });
       yield* worker.drain();
       return {
-        projection: yield* orchestrator.getThreadProjection(threadId),
+        projection: yield* projectionReads.getThreadProjection(threadId),
         captured: yield* Ref.get(state),
       };
     }).pipe(
@@ -789,11 +794,12 @@ it.live(
 
       const result = yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const dispatch = (step: string, modelSelection: ModelSelection) =>
           Effect.gen(function* () {
-            const terminal = yield* orchestrator.streamDomainEvents.pipe(
+            const terminal = yield* liveCommittedEvents.pipe(
               Stream.filter(
                 (event) => event.type === "run.updated" && event.payload.status === "completed",
               ),
@@ -816,7 +822,7 @@ it.live(
             yield* worker.drain();
             yield* Fiber.join(terminal);
             yield* worker.drain();
-            return yield* orchestrator.getThreadProjection(threadId);
+            return yield* projectionReads.getThreadProjection(threadId);
           });
         yield* orchestrator.dispatch({
           type: "thread.create",
@@ -1003,6 +1009,7 @@ it.live.each(accountSwitchModes)(
       });
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const selection = {
           ...initialSelection,
@@ -1024,7 +1031,7 @@ it.live.each(accountSwitchModes)(
         });
         const dispatch = (step: string, modelSelection: ModelSelection, targetRunId?: RunId) =>
           Effect.gen(function* () {
-            const terminal = yield* orchestrator.streamDomainEvents.pipe(
+            const terminal = yield* liveCommittedEvents.pipe(
               Stream.filter((event) =>
                 active && step === "first"
                   ? event.type === "provider-turn.updated" && event.payload.status === "running"
@@ -1052,7 +1059,7 @@ it.live.each(accountSwitchModes)(
             yield* worker.drain();
             yield* Fiber.join(terminal);
             yield* worker.drain();
-            return yield* orchestrator.getThreadProjection(threadId);
+            return yield* projectionReads.getThreadProjection(threadId);
           });
         const first = yield* dispatch("first", selection);
         const originalThread = first.providerThreads.find(

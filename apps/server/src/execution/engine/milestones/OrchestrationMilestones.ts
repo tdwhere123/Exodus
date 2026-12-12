@@ -16,7 +16,7 @@ import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import * as EventSink from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as MilestoneHub from "./MilestoneHub.ts";
@@ -46,7 +46,7 @@ export class OrchestrationMilestones extends Context.Service<
 >()("@exodus/server/execution/engine/milestones/OrchestrationMilestones") {}
 
 const make = Effect.gen(function* () {
-  const engine = yield* Orchestrator.OrchestratorV2;
+  const events = EventSink.liveDomainEvents(yield* EventSink.EventSinkV2);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const hub = yield* MilestoneHub.MilestoneHub;
   // A record updated again after a restart is not news unless its change is from after it.
@@ -171,7 +171,7 @@ const make = Effect.gen(function* () {
     "OrchestrationMilestones.start",
   )(function* () {
     yield* forkParked(
-      Stream.runForEach(engine.streamDomainEvents, handle).pipe(
+      Stream.runForEach(events, handle).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("orchestration milestone stream failed", { cause }),
         ),

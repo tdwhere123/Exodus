@@ -1,3 +1,5 @@
+import { ProjectionStoreReadError } from "../../../../src/execution/engine/projection/errors.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "@effect/vitest";
@@ -6,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadIssueService from "../../../../src/execution/engine/threads/ThreadIssueService.ts";
 
 const THREAD_ID = ThreadId.make("thread-1");
@@ -33,9 +35,10 @@ describe("ThreadIssueService", () => {
           Layer.provide(
             Layer.mergeAll(
               SqlitePersistence.layerMemory,
-              Layer.mock(Orchestrator.OrchestratorV2)({
+              Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+              Layer.mock(ProjectionStoreV2)({
                 getThreadShell: (threadId) =>
-                  Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId })),
+                  Effect.fail(new ProjectionStoreReadError({ threadId })),
               }),
               Layer.succeed(
                 SecureRandom.SecureRandom,

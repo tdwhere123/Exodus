@@ -473,6 +473,7 @@ export interface ProjectionStoreV2Shape {
   >;
   readonly canStartQueuedRun: (
     threadId: ThreadId,
+    releasedPauseVersion?: number,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   readonly getHeldQueuedRuns: (
     threadId: ThreadId,

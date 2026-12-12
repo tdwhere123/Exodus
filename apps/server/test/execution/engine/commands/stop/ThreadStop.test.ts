@@ -1,3 +1,4 @@
+import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
   BotId,
@@ -138,8 +139,9 @@ const send = (threadId: ThreadId, text: string, type: "start_immediately" | "que
 const delegate = (parentThreadId: ThreadId, task: string) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.at(-1)!;
-    yield* orchestrator.dispatch({
+    const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
+    const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs.at(-1)!;
+    yield* orchestrator.requestDelegatedTask({
       type: "delegated_task.request",
       commandId: CommandId.make(`delegate:${task}`),
       parentThreadId,
@@ -153,14 +155,14 @@ const delegate = (parentThreadId: ThreadId, task: string) =>
       createdBy: "agent",
       creationSource: "mcp",
     });
-    const projection = yield* orchestrator.getThreadProjection(parentThreadId);
+    const projection = yield* projectionReads.getThreadProjection(parentThreadId);
     return projection.subagents.find((candidate) => candidate.prompt === task)!.childThreadId!;
   });
 
 const threadState = (threadId: ThreadId) =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
+    const projection = yield* projectionReads.getThreadProjection(threadId);
     return {
       runs: projection.runs.map(
         (run) =>
@@ -201,8 +203,8 @@ it.effect.each([
       yield* createTestThread(parentThreadId);
       yield* send(parentThreadId, "parent", "start_immediately");
       const childThreadId = yield* delegate(parentThreadId, "original task");
-      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-      const child = yield* orchestrator.getThreadProjection(childThreadId);
+      const parent = yield* projections.getThreadProjection(parentThreadId);
+      const child = yield* projections.getThreadProjection(childThreadId);
       const original = parent.subagents[0]!;
       const originalItem = parent.turnItems.find((item) => item.type === "subagent")!;
       const originalNode = parent.nodes.find((node) => node.id === original.id)!;
@@ -303,7 +305,7 @@ it.effect.each([
         payload: { ...runAtStart, status: "running", delegatedTaskId: taskId },
       });
       assert.equal(
-        (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]?.delegatedTaskId,
+        (yield* projections.getThreadProjection(childThreadId)).runs[0]?.delegatedTaskId,
         taskId,
       );
       // A terminal write based on the attempt's start snapshot loses a later steer binding.
@@ -321,7 +323,7 @@ it.effect.each([
         },
       });
       assert.equal(
-        (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]?.delegatedTaskId,
+        (yield* projections.getThreadProjection(childThreadId)).runs[0]?.delegatedTaskId,
         childState === "correlated" || childState === "bound" ? taskId : undefined,
       );
       if (childState === "provider-active" || childState === "roster") {
@@ -397,9 +399,9 @@ it.effect.each([
           payload: { ...child.thread, archivedAt: now },
         });
       }
-      const childBeforeStop = yield* orchestrator.getThreadProjection(childThreadId);
+      const childBeforeStop = yield* projections.getThreadProjection(childThreadId);
       assert.lengthOf(
-        ((yield* orchestrator.getThreadShell(parentThreadId))?.pendingBackgroundTasks ?? []).filter(
+        ((yield* projections.getThreadShell(parentThreadId))?.pendingBackgroundTasks ?? []).filter(
           (task) => task.kind === "subagent",
         ),
         1,
@@ -413,7 +415,7 @@ it.effect.each([
           ? { ...stop, type, runId: original.runId!, subagentId: taskId }
           : { ...stop, type },
       );
-      const after = yield* orchestrator.getThreadProjection(parentThreadId);
+      const after = yield* projections.getThreadProjection(parentThreadId);
       // A task with a bound run, live or ended, keeps its settlement path.
       const expected =
         childState === "bound" || childState === "correlated"
@@ -432,11 +434,11 @@ it.effect.each([
         after.subagents.find((task) => task.id === original.id)?.result,
         "Original result",
       );
-      assert.deepEqual(yield* orchestrator.getThreadProjection(childThreadId), childBeforeStop);
+      assert.deepEqual(yield* projections.getThreadProjection(childThreadId), childBeforeStop);
       if (expected === "cancelled") {
         assert.lengthOf(
           (
-            (yield* orchestrator.getThreadShell(parentThreadId))?.pendingBackgroundTasks ?? []
+            (yield* projections.getThreadShell(parentThreadId))?.pendingBackgroundTasks ?? []
           ).filter((task) => task.kind === "subagent"),
           0,
         );
@@ -446,7 +448,7 @@ it.effect.each([
           commandId: CommandId.make(`stop-orphan-again:${childState}`),
           threadId: parentThreadId,
         });
-        const repeated = yield* orchestrator.getThreadProjection(parentThreadId);
+        const repeated = yield* projections.getThreadProjection(parentThreadId);
         assert.equal(repeated.subagents.find((task) => task.id === taskId)?.status, "cancelled");
         assert.deepEqual(repeated.messages, after.messages);
         assert.deepEqual(repeated.contextTransfers, after.contextTransfers);
@@ -479,6 +481,7 @@ it.effect.each([
 it.effect("Stop still stops the thread when a delegated child cannot be read", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
     const sql = yield* SqlClient.SqlClient;
     const parentThreadId = ThreadId.make("thread:unreadable-child-parent");
     yield* createTestThread(parentThreadId);
@@ -493,7 +496,7 @@ it.effect("Stop still stops the thread when a delegated child cannot be read", (
       type: "run.interrupt",
       commandId: CommandId.make("stop:unreadable-child"),
       threadId: parentThreadId,
-      runId: (yield* orchestrator.getThreadProjection(parentThreadId)).runs.at(-1)!.id,
+      runId: (yield* projectionReads.getThreadProjection(parentThreadId)).runs.at(-1)!.id,
     });
     assert.deepEqual(yield* threadState(parentThreadId), { runs: ["interrupted"] });
   }).pipe(Effect.provide(layerTest)),
@@ -502,17 +505,18 @@ it.effect("Stop still stops the thread when a delegated child cannot be read", (
 it.effect("writer takeover stops a run whose queue is already paused and keeps that pause", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = ThreadId.make("thread:writer-takeover-paused");
     yield* createTestThread(threadId);
     yield* send(threadId, "start", "start_immediately");
-    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const run = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
     yield* orchestrator.dispatch({
       type: "run.interrupt",
       commandId: CommandId.make("stop:writer-takeover-first"),
       threadId,
       runId: run.id,
     });
-    const paused = yield* orchestrator.getThreadProjection(threadId);
+    const paused = yield* projectionReads.getThreadProjection(threadId);
     assert.equal(paused.thread.queuePause?.hold?.reason, "user_stop");
     assert.deepEqual(
       paused.runs.map((item) => item.status),
@@ -542,7 +546,7 @@ it.effect("writer takeover stops a run whose queue is already paused and keeps t
       "Success",
       takeover._tag === "Failure" ? Cause.pretty(takeover.cause) : "",
     );
-    const after = yield* orchestrator.getThreadProjection(threadId);
+    const after = yield* projectionReads.getThreadProjection(threadId);
     assert.equal(after.thread.queuePause?.version, version);
     assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
     assert.deepEqual(
@@ -594,7 +598,7 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
     const threadId = ThreadId.make("thread:writer-takeover-live");
     yield* createTestThread(threadId);
     yield* send(threadId, "running", "start_immediately");
-    const before = yield* orchestrator.getThreadProjection(threadId);
+    const before = yield* projections.getThreadProjection(threadId);
     const run = before.runs[0]!;
     assert.equal(liveRunStatus.has(run.status), true);
     const version = 1;
@@ -613,7 +617,7 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
         },
       },
     });
-    const paused = yield* orchestrator.getThreadProjection(threadId);
+    const paused = yield* projections.getThreadProjection(threadId);
     assert.equal(paused.thread.queuePause?.version, version);
     assert.equal(liveRunStatus.has(paused.runs[0]!.status), true);
     const projectId = ProjectId.make("project:thread-stop");
@@ -656,7 +660,7 @@ it.effect("writer takeover of a paused running queue stops the run and releases 
           ),
     );
     assert.equal(stopped.released, true);
-    const after = yield* orchestrator.getThreadProjection(threadId);
+    const after = yield* projections.getThreadProjection(threadId);
     assert.deepEqual(
       after.runs.map((item) => item.status),
       ["interrupted"],
@@ -675,7 +679,7 @@ it.effect("a writer takeover that cannot stop the running queue keeps the lease"
     const threadId = ThreadId.make("thread:writer-takeover-unstops");
     yield* createTestThread(threadId);
     yield* send(threadId, "running", "start_immediately");
-    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const run = (yield* projections.getThreadProjection(threadId)).runs[0]!;
     assert.equal(liveRunStatus.has(run.status), true);
     yield* projections.apply({
       id: EventId.make("event:writer-takeover-unstops-pause"),
@@ -737,7 +741,7 @@ it.effect("a writer takeover that cannot stop the running queue keeps the lease"
     if (Exit.isFailure(failed)) {
       assert.equal(isWriterTakeoverStopError(Cause.squash(failed.cause)), true);
     }
-    const after = yield* orchestrator.getThreadProjection(threadId);
+    const after = yield* projections.getThreadProjection(threadId);
     assert.equal(liveRunStatus.has(after.runs[0]!.status), true);
     assert.equal(after.thread.queuePause?.version, 1);
     assert.deepEqual(
@@ -763,7 +767,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
       yield* send(childThreadId, "child follow-up", "queue_after_active");
 
       const now = yield* DateTime.now;
-      const firstRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+      const firstRun = (yield* threads.getThreadProjection(parentThreadId)).runs[0]!;
       yield* projections.apply({
         id: EventId.make("event:stop-parent:first-run-completed"),
         type: "run.updated",
@@ -773,7 +777,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
         payload: { ...firstRun, status: "completed", completedAt: now },
       });
       yield* send(parentThreadId, "second", "start_immediately");
-      const secondRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.at(-1)!;
+      const secondRun = (yield* threads.getThreadProjection(parentThreadId)).runs.at(-1)!;
 
       const stopCommandId = CommandId.make("stop-parent");
       yield* orchestrator.dispatch(
@@ -790,7 +794,7 @@ it.effect.each(["run.interrupt", "thread.stop"] as const)(
       assert.deepEqual(yield* threadState(parentThreadId), {
         runs: ["completed", "interrupted"],
       });
-      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+      const parent = yield* threads.getThreadProjection(parentThreadId);
       assert.equal(
         parent.subagents[0]?.completionDelivery?.state === "disposed",
         type === "thread.stop",
@@ -834,7 +838,7 @@ it.effect("a repeated Stop that changes nothing still stops the delegated tasks"
     yield* send(parentThreadId, "first", "start_immediately");
     yield* delegate(parentThreadId, "stop-again child");
     const now = yield* DateTime.now;
-    const run = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+    const run = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
     yield* projections.apply({
       id: EventId.make("event:stop-again:run-completed"),
       type: "run.updated",
@@ -873,6 +877,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
   (type) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make(`thread:stop-buffered:${type}`);
       yield* createTestThread(threadId);
       yield* send(threadId, "active", "start_immediately");
@@ -895,7 +900,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
           dispatchMode: { type: "queue_after_active" },
         });
       }
-      const before = yield* orchestrator.getThreadProjection(threadId);
+      const before = yield* projectionReads.getThreadProjection(threadId);
       const buffered = before.runs.find((run) =>
         before.messages.some(
           (message) => message.id === run.userMessageId && message.creationSource === "provider",
@@ -905,7 +910,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
       yield* orchestrator.dispatch(
         type === "run.interrupt" ? { ...stop, type, runId: before.runs[0]!.id } : { ...stop, type },
       );
-      const stopped = yield* orchestrator.getThreadProjection(threadId);
+      const stopped = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(stopped.thread.queuePause?.hold?.reason, "user_stop");
       assert.equal(
         stopped.runs.find((run) => run.id === buffered.id)?.status,
@@ -920,7 +925,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
         stopped.nodes.find((node) => node.id === buffered.rootNodeId)?.status,
         "cancelled",
       );
-      assert.equal((yield* orchestrator.getThreadShell(threadId))?.pausedQueuedCount, 2);
+      assert.equal((yield* projectionReads.getThreadShell(threadId))?.pausedQueuedCount, 2);
     }).pipe(Effect.provide(layerTest)),
 );
 
@@ -932,7 +937,7 @@ it.effect("rejects an agent's auto send while the thread is paused", () =>
     const threadId = ThreadId.make("thread:stop-mcp-send");
     yield* createTestThread(threadId);
     yield* send(threadId, "active", "start_immediately");
-    const initial = yield* orchestrator.getThreadProjection(threadId);
+    const initial = yield* threads.getThreadProjection(threadId);
     const run = initial.runs[0]!;
     const providerSessionId = ProviderSessionId.make("session:stop-mcp-send");
     const now = yield* DateTime.now;
@@ -1044,6 +1049,7 @@ it.effect.each([
   ([kind, conversationKind]) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make(`thread:watch-binding:${kind}`);
       const conversationId = ConversationId.make(`conversation:watch-binding:${kind}`);
       yield* createTestThread(threadId);
@@ -1070,7 +1076,7 @@ it.effect.each([
       });
       assert.deepEqual(yield* threadState(threadId), { runs: ["interrupted"] });
       assert.equal(
-        (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause?.hold?.reason,
+        (yield* projectionReads.getThreadProjection(threadId)).thread.queuePause?.hold?.reason,
         "user_stop",
       );
     }).pipe(Effect.provide(layerTest)),
@@ -1083,7 +1089,7 @@ it.effect("Stop on a completed run records latestRunStopRequested until the next
     const threadId = ThreadId.make("thread:stop-completed-requested");
     yield* createTestThread(threadId);
     yield* send(threadId, "work", "start_immediately");
-    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const run = (yield* projections.getThreadProjection(threadId)).runs[0]!;
     const now = yield* DateTime.now;
     const completedRun = {
       ...run,
@@ -1111,7 +1117,7 @@ it.effect("Stop on a completed run records latestRunStopRequested until the next
       (thread) => thread.id === threadId,
     );
     const memoryShell = ProjectionStore.threadShellFromProjection(
-      yield* orchestrator.getThreadProjection(threadId),
+      yield* projections.getThreadProjection(threadId),
     );
     for (const result of [shell, snapshot, memoryShell]) {
       assert.equal(result?.status, "completed");
@@ -1119,7 +1125,7 @@ it.effect("Stop on a completed run records latestRunStopRequested until the next
       assert.equal(result?.latestRunStopRequested, true);
     }
 
-    const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
+    const pause = (yield* projections.getThreadProjection(threadId)).thread.queuePause!;
     yield* orchestrator.dispatch({
       type: "queue.resume",
       commandId: CommandId.make("resume:completed-stop-check"),
@@ -1139,7 +1145,7 @@ it.effect("a run Stop reached cannot delegate, even after it ends", () =>
     yield* createTestThread(threadId);
     yield* send(threadId, "work", "start_immediately");
     const now = yield* DateTime.now;
-    const run = { ...(yield* orchestrator.getThreadProjection(threadId)).runs[0]!, startedAt: now };
+    const run = { ...(yield* projections.getThreadProjection(threadId)).runs[0]!, startedAt: now };
     yield* projections.apply({
       id: EventId.make("event:stop-barrier:running"),
       type: "run.updated",
@@ -1149,7 +1155,7 @@ it.effect("a run Stop reached cannot delegate, even after it ends", () =>
       payload: { ...run, status: "running" },
     });
     yield* send(threadId, "queued", "queue_after_active");
-    const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+    const queued = (yield* projections.getThreadProjection(threadId)).runs.at(-1)!;
     yield* orchestrator.dispatch({
       type: "queued-run.cancel",
       expectedRevision: 0,
@@ -1208,7 +1214,7 @@ it.effect("thread.stop keeps a restart continuation of the stopped run from star
     yield* createTestThread(threadId);
     yield* send(threadId, "work", "start_immediately");
     const now = yield* DateTime.now;
-    const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+    const run = (yield* projections.getThreadProjection(threadId)).runs[0]!;
     yield* projections.apply({
       id: EventId.make("event:stop-restart:cancelled"),
       type: "run.updated",
@@ -1263,7 +1269,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
       yield* send(threadId, "first", "start_immediately");
       yield* send(threadId, "queued", "queue_after_active");
       const now = yield* DateTime.now;
-      const [first, queued] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      const [first, queued] = (yield* projections.getThreadProjection(threadId)).runs;
       assert.isDefined(first);
       assert.isDefined(queued);
       for (const run of [first!, queued!]) {
@@ -1280,7 +1286,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
         });
       }
       yield* send(threadId, "restart source", "start_immediately");
-      const source = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+      const source = (yield* projections.getThreadProjection(threadId)).runs.at(-1)!;
       yield* projections.apply({
         id: EventId.make("event:stop-resumed-queue:restart-cancelled"),
         type: "run.updated",
@@ -1307,9 +1313,8 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
         threadId,
       });
       assert.equal(
-        (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-          (run) => run.id === queued!.id,
-        )?.status,
+        (yield* projections.getThreadProjection(threadId)).runs.find((run) => run.id === queued!.id)
+          ?.status,
         "starting",
       );
       yield* orchestrator.dispatch(
@@ -1322,7 +1327,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
               runId: queued!.id,
             },
       );
-      const stopped = yield* orchestrator.getThreadProjection(threadId);
+      const stopped = yield* projections.getThreadProjection(threadId);
       const interrupted = stopped.runs.find((run) => run.id === queued!.id)!;
       assert.equal(interrupted.status, "interrupted");
       assert.equal(DateTime.toEpochMillis(interrupted.completedAt!), DateTime.toEpochMillis(now));
@@ -1342,7 +1347,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
         .pipe(Effect.result);
       assert.equal(restart._tag, "Success");
       assert.isFalse(
-        (yield* orchestrator.getThreadProjection(threadId)).runs.some(
+        (yield* projections.getThreadProjection(threadId)).runs.some(
           (run) => run.restartContinuationOfRunId === source.id,
         ),
       );
@@ -1364,9 +1369,9 @@ it.effect.each([
       yield* createTestThread(parentThreadId);
       yield* send(parentThreadId, "first", "start_immediately");
       const childThreadId = yield* delegate(parentThreadId, `question task ${ending}`);
-      const childRun = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+      const childRun = (yield* projections.getThreadProjection(childThreadId)).runs[0]!;
       assert.equal(
-        (yield* orchestrator.getThreadProjection(childThreadId)).nodes.find(
+        (yield* projections.getThreadProjection(childThreadId)).nodes.find(
           (node) => node.id === childRun.rootNodeId,
         )?.runId,
         childRun.id,
@@ -1391,7 +1396,7 @@ it.effect.each([
         },
       });
       const request = Effect.map(
-        orchestrator.getThreadProjection(childThreadId),
+        projections.getThreadProjection(childThreadId),
         (projection) => projection.runtimeRequests[0],
       );
 
@@ -1421,14 +1426,13 @@ it.effect.each([
 
 it.effect("a delegated task that cannot be stopped fails the walk after its siblings stop", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const parentThreadId = ThreadId.make("thread:stop-partial");
     yield* createTestThread(parentThreadId);
     yield* send(parentThreadId, "work", "start_immediately");
     const childThreadId = yield* delegate(parentThreadId, "stoppable task");
-    const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
+    const task = (yield* threads.getThreadProjection(parentThreadId)).subagents[0]!;
     yield* projections.apply({
       id: EventId.make("event:stop-partial:missing-task"),
       type: "subagent.updated",
@@ -1467,7 +1471,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
       yield* createTestThread(threadId);
       yield* send(threadId, "owner", "start_immediately");
       yield* delegate(threadId, "native-child-fixture");
-      const before = yield* orchestrator.getThreadProjection(threadId);
+      const before = yield* projections.getThreadProjection(threadId);
       const run = before.runs[0]!;
       const now = yield* DateTime.now;
       const subagent = {
@@ -1628,7 +1632,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
         subagent: { id: subagent.id, nativeTaskId: "claude-task" },
       });
       assert.equal(
-        (yield* orchestrator.getThreadProjection(threadId)).subagents[0]?.status,
+        (yield* projections.getThreadProjection(threadId)).subagents[0]?.status,
         "running",
       );
       const unrelated = yield* Effect.exit(
@@ -1656,7 +1660,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
           subagent: { id: subagent.id, stoppedAt: now, outcome: confirmedOutcome! },
         });
       }
-      const settled = yield* orchestrator.getThreadProjection(threadId);
+      const settled = yield* projections.getThreadProjection(threadId);
       const cancelled = settled.subagents.find((task) => task.id === subagent.id)!;
       if (confirmedOutcome === undefined) {
         const events = yield* eventStore.read({ threadId, afterSequence }).pipe(Stream.runCollect);
@@ -1671,7 +1675,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
         );
         assert.equal(cancelled.status, "running");
         assert.equal(
-          (yield* orchestrator.getThreadProjection(childRoot.threadId)).nodes.find(
+          (yield* projections.getThreadProjection(childRoot.threadId)).nodes.find(
             (node) => node.id === childRoot.id,
           )?.status,
           "running",
@@ -1716,7 +1720,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
         settled.turnItems.find((candidate) => candidate.id === item.id)?.status,
         confirmedStatus,
       );
-      const child = yield* orchestrator.getThreadProjection(childRoot.threadId);
+      const child = yield* projections.getThreadProjection(childRoot.threadId);
       assert.equal(child.nodes.find((node) => node.id === childRoot.id)?.status, confirmedStatus);
       assert.equal(
         child.providerTurns.find((turn) => turn.id === childTurnId)?.status,
@@ -1745,7 +1749,7 @@ it.effect.each(["missing session", "completed", "failed", "cancelled"] as const)
         subagent: { id: subagent.id, stoppedAt: now, outcome: confirmedOutcome },
       });
       assert.equal(
-        (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+        (yield* projections.getThreadProjection(threadId)).subagents.find(
           (task) => task.id === subagent.id,
         )?.status,
         "running",
@@ -1761,7 +1765,7 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
     yield* createTestThread(threadId);
     yield* send(threadId, "work", "start_immediately");
     const now = yield* DateTime.now;
-    const started = yield* orchestrator.getThreadProjection(threadId);
+    const started = yield* projections.getThreadProjection(threadId);
     const run = started.runs[0]!;
     const providerThreadId = run.providerThreadId!;
     const providerTurnId = ProviderTurnId.make("provider-turn:force-stop");
@@ -1823,7 +1827,7 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
       },
     });
     const target = { threadId, providerThreadId, providerTurnId };
-    const request = Effect.map(orchestrator.getThreadProjection(threadId), (projection) =>
+    const request = Effect.map(projections.getThreadProjection(threadId), (projection) =>
       projection.turnItems.find((item) => item.type === "run_interrupt_request"),
     );
 
@@ -1844,7 +1848,7 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
       commandId: CommandId.make("force-stop:settle"),
       reason: "Force stopped by user",
     });
-    const settled = yield* orchestrator.getThreadProjection(threadId);
+    const settled = yield* projections.getThreadProjection(threadId);
     assert.deepEqual(
       settled.runs.map((candidate) => candidate.status),
       ["interrupted"],
@@ -1875,7 +1879,7 @@ it.effect.each(["Stop", "Force stop"] as const)(
       yield* createTestThread(threadId);
       yield* send(threadId, "go", "start_immediately");
       const now = yield* DateTime.now;
-      const started = yield* orchestrator.getThreadProjection(threadId);
+      const started = yield* projections.getThreadProjection(threadId);
       const run = started.runs[0]!;
       const attempt = started.attempts[0]!;
       const providerThreadId = run.providerThreadId!;
@@ -1933,7 +1937,7 @@ it.effect.each(["Stop", "Force stop"] as const)(
         const threads = yield* ThreadManagementService.ThreadManagementService;
         yield* threads.forceStopThread({ threadId });
       }
-      const stopped = yield* orchestrator.getThreadProjection(threadId);
+      const stopped = yield* projections.getThreadProjection(threadId);
       assert.notEqual(stopped.runs[0]?.status, "running", "the stopped run is still running");
       assert.deepInclude(stopped.attempts[0], { status: "completed", completedAt: now });
       assert.isTrue(
@@ -1955,9 +1959,9 @@ it.effect(
       yield* createTestThread(parentThreadId);
       yield* send(parentThreadId, "parent", "start_immediately");
       const childThreadId = yield* delegate(parentThreadId, "held child");
-      const child = yield* orchestrator.getThreadProjection(childThreadId);
+      const child = yield* projections.getThreadProjection(childThreadId);
       const childRun = child.runs[0]!;
-      const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
+      const task = (yield* projections.getThreadProjection(parentThreadId)).subagents[0]!;
       const now = yield* DateTime.now;
       const nativeThreadId = ThreadId.make("thread:held-row-native");
       const nestedThreadId = ThreadId.make("thread:held-row-nested");
@@ -2049,15 +2053,15 @@ it.effect(
       });
       yield* orchestrator.recoverDelegatedTasks;
       assert.equal(
-        (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]?.status,
+        (yield* projections.getThreadProjection(parentThreadId)).subagents[0]?.status,
         "running",
       );
       const statuses = Effect.gen(function* () {
-        const nativeAfter = yield* orchestrator.getThreadProjection(nativeThreadId);
-        const nestedAfter = yield* orchestrator.getThreadProjection(nestedThreadId);
+        const nativeAfter = yield* projections.getThreadProjection(nativeThreadId);
+        const nestedAfter = yield* projections.getThreadProjection(nestedThreadId);
         return {
-          row: (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]?.status,
-          native: (yield* orchestrator.getThreadProjection(childThreadId)).subagents.find(
+          row: (yield* projections.getThreadProjection(parentThreadId)).subagents[0]?.status,
+          native: (yield* projections.getThreadProjection(childThreadId)).subagents.find(
             (subagent) => subagent.id === native.id,
           )?.status,
           nativeRoot: nativeAfter.nodes.find((node) => node.id === nativeRoot.id)?.status,
@@ -2066,7 +2070,7 @@ it.effect(
         };
       });
 
-      const rowSettled = yield* orchestrator.streamDomainEvents.pipe(
+      const rowSettled = yield* liveCommittedEvents.pipe(
         Stream.filter(
           (event) =>
             event.threadId === parentThreadId &&
@@ -2118,7 +2122,7 @@ it.effect(
         yield* createTestThread(threadId);
         yield* send(threadId, "first", "start_immediately");
         yield* send(threadId, "next", "queue_after_active");
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* threads.getThreadProjection(threadId);
         const [target, queued] = before.runs;
         assert.isDefined(target);
         assert.equal(queued?.status, "queued");
@@ -2137,7 +2141,7 @@ it.effect(
         });
         yield* Deferred.succeed(releaseKill, undefined);
         yield* Fiber.join(stopping);
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        const after = yield* threads.getThreadProjection(threadId);
         assert.deepEqual(
           after.runs.map(({ id, status }) => [id, status]),
           [
@@ -2331,7 +2335,7 @@ it.effect.each([
         const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const threads = yield* ThreadManagementService.ThreadManagementService;
         const threadId = ThreadId.make("thread:force-stop-follow-up");
-        const runningTurn = orchestrator.streamDomainEvents.pipe(
+        const runningTurn = liveCommittedEvents.pipe(
           Stream.filter(
             (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
           ),

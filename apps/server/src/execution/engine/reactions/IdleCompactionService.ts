@@ -13,7 +13,7 @@ import { awaitStartupRecovery } from "../../recovery/startupBarriers.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import * as EventSink from "../commit/EventSink.ts";
 import {
   idleCompactionNowMs,
   idleCompactionWindow,
@@ -161,7 +161,7 @@ const makeCompactWhenDue = (
 export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
   onCompleted?: (record: IdleCompactionRecord) => Effect.Effect<void>,
 ) {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const events = EventSink.liveDomainEvents(yield* EventSink.EventSinkV2);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -177,13 +177,13 @@ export const makeWithSink = Effect.fn("IdleCompactionService.make")(function* (
     persistCompleted,
   );
   return {
-    start: () => startIdleCompactionWorker(orchestrator.streamDomainEvents, compactWhenDue),
+    start: () => startIdleCompactionWorker(events, compactWhenDue),
     compactWhenDue,
   };
 });
 
 const startIdleCompactionWorker = Effect.fn("IdleCompactionService.start")(function* (
-  events: Orchestrator.OrchestratorV2["Service"]["streamDomainEvents"],
+  events: ReturnType<typeof EventSink.liveDomainEvents>,
   compact: (threadId: ThreadId, runId: RunId) => Effect.Effect<void>,
 ) {
   const timers = yield* FiberMap.make<RunId>();

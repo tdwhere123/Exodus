@@ -17,11 +17,15 @@ import {
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
   OrchestrationV2ThreadTranscript,
+  type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
 import { expect, it } from "@effect/vitest";
 import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
@@ -36,17 +40,18 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { ProjectEnrichmentService } from "../../../../src/workspace/project/store/ProjectEnrichmentService.ts";
 import * as OrchestrationHttp from "../../../../src/transport/http/routes/orchestrationHttp.ts";
-import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
+import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
-import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
+import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
+import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import {
+  makeThreadTranscriptQuery,
+  ThreadTranscriptTooLargeError,
+} from "../../../../src/execution/engine/threads/ThreadHistory.ts";
 
 class TranscriptTestApi extends HttpApi.make("environment").add(
   EnvironmentHttpApi.groups.orchestration,
@@ -124,24 +129,16 @@ const rolledBackRun = Schema.decodeSync(OrchestrationV2Run)({
 // Serves the orchestration HTTP routes over real stores; `allowed` gates the read scope.
 const serveOrchestrationHttp = (allowed: () => boolean) =>
   Effect.gen(function* () {
-    const runtime = ProviderReplayHarness.layerWithRegistry(
-      { name: "thread-transcript" },
-      ProviderAdapterRegistry.layerFromAdapters([]),
-      { runEffectWorker: false },
-    );
     const services = yield* Layer.build(
       Layer.mergeAll(
-        runtime,
-        ThreadManagementService.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(runtime, CommandReceiptStore.layer, ServerSettings.layerTest({})),
-          ),
+        EventSink.layer.pipe(
+          Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
         ),
         OrchestrationEventStore.layer,
         ProjectStore.layer,
       ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
     );
-    const eventSink = Context.get(services, EventSinkV2);
+    const eventSink = Context.get(services, EventSink.EventSinkV2);
     yield* eventSink.write({
       events: [
         {
@@ -198,17 +195,13 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
         ),
       );
 
-    const readTranscriptError = Context.get(
-      services,
-      ThreadManagementService.ThreadManagementService,
-    )
-      .getThreadTranscript(thread.id)
-      .pipe(
-        Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
-          getEnvironmentId: Effect.succeed(environmentId),
-        }),
-        Effect.flip,
-      );
+    const getThreadTranscript = yield* makeThreadTranscriptQuery.pipe(Effect.provide(services));
+    const readTranscriptError = getThreadTranscript(thread.id).pipe(
+      Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
+        getEnvironmentId: Effect.succeed(environmentId),
+      }),
+      Effect.flip,
+    );
 
     const emptyResponse = yield* read(thread.id);
     expect(emptyResponse.status).toBe(200);
@@ -265,9 +258,7 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
       const response = yield* read(thread.id);
       expect(response.status).toBe(expectedStatus);
       if (expectedStatus === 200) continue;
-      expect(yield* readTranscriptError).toBeInstanceOf(
-        ThreadManagementService.ThreadTranscriptTooLargeError,
-      );
+      expect(yield* readTranscriptError).toBeInstanceOf(ThreadTranscriptTooLargeError);
       expect(yield* Effect.promise(() => response.json())).toMatchObject({
         _tag: "EnvironmentRequestInvalidError",
         reason: "thread_transcript_too_large",
@@ -312,7 +303,7 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
           return Effect.succeed(statement);
         }),
       ),
-    ).toBeInstanceOf(ThreadManagementService.ThreadTranscriptTooLargeError);
+    ).toBeInstanceOf(ThreadTranscriptTooLargeError);
     expect(reads).toEqual([expect.stringContaining("octet_length(payload_json)")]);
     expect((yield* read(thread.id)).status).toBe(400);
     // The export leaves a rolled back run out, so its output cannot reject it.
@@ -397,4 +388,71 @@ it.effect("leaves older settled threads out of the HTTP shell only when asked", 
       expect((yield* shell(`?omitOlderSettled=1&resumeFrom=${cursor}`)).threads).toHaveLength(26);
     }
   }),
+);
+
+it.effect(
+  "admits two transcript exports at a time and frees a slot on failure or interruption",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Queue.unbounded<string>();
+      const gates = new Map(
+        ["a", "b", "c", "d", "e", "f"].map((id) => [
+          id,
+          Deferred.makeUnsafe<void, ProjectionStore.ProjectionStoreV2Error>(),
+        ]),
+      );
+      const layerTest = Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getTranscriptByteFloor: () => Effect.succeed(0),
+        getThreadSnapshot: (threadId) =>
+          Queue.offer(started, threadId).pipe(
+            Effect.andThen(Deferred.await(gates.get(threadId)!)),
+            Effect.as({
+              schemaVersion: 1,
+              snapshotSequence: 1,
+              projection: {
+                thread: { id: threadId, title: threadId },
+                updatedAt: DateTime.makeUnsafe(0),
+                visibleTurnItems: [],
+              } as unknown as OrchestrationV2ThreadProjection,
+            }),
+          ),
+      });
+
+      yield* Effect.gen(function* () {
+        const getThreadTranscript = yield* makeThreadTranscriptQuery;
+        const exportThread = (id: string) =>
+          getThreadTranscript(ThreadId.make(id)).pipe(
+            Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:export")),
+            }),
+            Effect.forkChild({ startImmediately: true }),
+          );
+        const a = yield* exportThread("a");
+        const b = yield* exportThread("b");
+        const c = yield* exportThread("c");
+        const d = yield* exportThread("d");
+        const e = yield* exportThread("e");
+        const f = yield* exportThread("f");
+        expect(yield* Queue.takeAll(started)).toEqual(["a", "b"]);
+
+        yield* Fiber.interrupt(c);
+        yield* Deferred.fail(
+          gates.get("a")!,
+          new ProjectionStore.ProjectionStoreReadError({ threadId: ThreadId.make("a"), cause: "" }),
+        );
+        expect(yield* Queue.take(started)).toBe("d");
+        yield* Fiber.interrupt(b);
+        expect(yield* Queue.take(started)).toBe("e");
+        yield* Deferred.succeed(gates.get("d")!, undefined);
+        expect(yield* Queue.take(started)).toBe("f");
+        yield* Deferred.succeed(gates.get("e")!, undefined);
+        yield* Deferred.succeed(gates.get("f")!, undefined);
+
+        expect((yield* Fiber.await(a))._tag).toBe("Failure");
+        expect((yield* Fiber.join(d)).threadId).toBe("d");
+        expect((yield* Fiber.join(e)).threadId).toBe("e");
+        expect((yield* Fiber.join(f)).threadId).toBe("f");
+        expect(yield* Queue.size(started)).toBe(0);
+      }).pipe(Effect.provide(layerTest));
+    }),
 );

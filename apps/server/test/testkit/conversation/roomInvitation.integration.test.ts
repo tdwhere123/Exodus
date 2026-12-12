@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify pinned Pi executable before registering tests.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { RoomSendMessageCommand } from "@exodus/contracts/conversation";
 import {
@@ -216,8 +217,9 @@ it.live(
         recipientRelease.resolve();
         coordinatorRelease.resolve();
         // Real Pi's approval-required mode must remain authoritative for this write.
-        const pending = yield* orchestrator
-          .streamStoredEventsFrom({
+        const pending = yield* (yield* EventSinkV2)
+          .stream({
+            bounded: true,
             threadId,
             afterSequence: 0,
             eventType: "runtime-request.updated",
@@ -388,8 +390,9 @@ it.live(
           WHERE conversation_id = ${room.conversationId} AND bot_id = ${coordinator.botId}
         `;
         if (binding === undefined) return yield* Effect.die("Coordinator binding was not created");
-        const pending = yield* orchestrator
-          .streamStoredEventsFrom({
+        const pending = yield* (yield* EventSinkV2)
+          .stream({
+            bounded: true,
             threadId: binding.threadId,
             afterSequence: 0,
             eventType: "runtime-request.updated",
@@ -561,21 +564,24 @@ it.live.each(["accept", "decline"] as const)(
             }
           }).pipe(Effect.timeout("15 seconds"));
         const pendingFor = (threadId: ThreadId) =>
-          orchestrator
-            .streamStoredEventsFrom({
-              threadId,
-              afterSequence: 0,
-              eventType: "runtime-request.updated",
-            })
-            .pipe(
-              Stream.filter(
-                ({ event }) =>
-                  event.type === "runtime-request.updated" && event.payload.status === "pending",
-              ),
-              Stream.runHead,
-              Effect.timeout("20 seconds"),
-              Effect.map(Option.getOrThrow),
-            );
+          Stream.unwrap(
+            Effect.map(EventSinkV2, (committedEvents) =>
+              committedEvents.stream({
+                bounded: true,
+                threadId,
+                afterSequence: 0,
+                eventType: "runtime-request.updated",
+              }),
+            ),
+          ).pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "runtime-request.updated" && event.payload.status === "pending",
+            ),
+            Stream.runHead,
+            Effect.timeout("20 seconds"),
+            Effect.map(Option.getOrThrow),
+          );
         const respond = (
           threadId: ThreadId,
           pending: Effect.Success<ReturnType<typeof pendingFor>>,

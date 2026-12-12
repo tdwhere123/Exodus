@@ -26,6 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as TextGeneration from "../../provider/text-generation/TextGeneration.ts";
+import { ThreadTitleWrites } from "../commands/title/threadTitle.ts";
 import type { OrchestratorV2Error } from "../commands/router/Orchestrator.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import {
@@ -83,6 +84,7 @@ function failureMessage(cause: Cause.Cause<unknown>): string {
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const writeTitle = yield* ThreadTitleWrites;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
@@ -99,23 +101,21 @@ const make = Effect.gen(function* () {
     readonly kind: { readonly type: "initial" | "regenerate" };
     readonly outcome: Outcome;
   }) =>
-    threads
-      .dispatch({
-        type: "thread.title.regeneration.complete",
-        commandId: CommandId.make(`${input.requestId}:title-complete`),
-        threadId: input.threadId,
-        requestId: input.requestId,
-        ...(input.outcome.status === "renamed" ? { title: input.outcome.title } : {}),
-        ...(input.kind.type === "regenerate"
-          ? {
-              outcome: {
-                status: input.outcome.status,
-                ...(input.outcome.status === "failed" ? { message: input.outcome.message } : {}),
-              },
-            }
-          : {}),
-      })
-      .pipe(Effect.asVoid);
+    writeTitle({
+      type: "thread.title.regeneration.complete",
+      commandId: CommandId.make(`${input.requestId}:title-complete`),
+      threadId: input.threadId,
+      requestId: input.requestId,
+      ...(input.outcome.status === "renamed" ? { title: input.outcome.title } : {}),
+      ...(input.kind.type === "regenerate"
+        ? {
+            outcome: {
+              status: input.outcome.status,
+              ...(input.outcome.status === "failed" ? { message: input.outcome.message } : {}),
+            },
+          }
+        : {}),
+    }).pipe(Effect.asVoid);
 
   const messagesThroughRun = Effect.fn("ThreadTitleRegenerationService.messagesThroughRun")(
     function* (threadId: ThreadId, runId: RunId, forkCreatedAt: DateTime.Utc) {

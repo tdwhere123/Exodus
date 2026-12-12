@@ -23,6 +23,11 @@ import {
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import type * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
+import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
+import {
+  mapProjectionError,
+  OrchestratorDomainEventStreamError,
+} from "../../commands/router/errors.ts";
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { cancelledBeforeStart, runOutcome } from "../../policy/messages/RestartBackgroundNote.ts";
 import {
@@ -112,10 +117,50 @@ const withAssembledWait =
   (input) =>
     waitForThread(input).pipe(Effect.flatMap((result) => assembleThreadWait(deps, input, result)));
 
+const waitWakeEventTypes = (untilOutput: boolean, untilDelegatedWorkSettled: boolean) =>
+  [
+    "run.updated",
+    "thread.deleted",
+    ...(untilOutput ? (["run.output-submitted"] as const) : []),
+    // Delegated work may settle when its task, delivery, or provider background state changes.
+    ...(untilDelegatedWorkSettled
+      ? (["subagent.updated", "provider-thread.updated"] as const)
+      : []),
+  ] as const;
+
+const laterSessionRunCheck =
+  (
+    getThreadRecords: ThreadManagementServiceShape["getThreadRecords"],
+    threadId: ThreadId,
+    throughRunOrdinal: number,
+  ) =>
+  (providerSessionId: ProviderSessionId) =>
+    getThreadRecords(threadId, ["runs", "providerThreads"]).pipe(
+      Effect.map(({ runs, providerThreads }) => {
+        const onSession = new Set(
+          providerThreads.flatMap((providerThread) =>
+            providerThread.providerSessionId === providerSessionId ? [providerThread.id] : [],
+          ),
+        );
+        return runs.some(
+          (run) =>
+            run.ordinal > throughRunOrdinal &&
+            isActiveRun(run) &&
+            run.providerThreadId !== null &&
+            onSession.has(run.providerThreadId),
+        );
+      }),
+      // An unreadable thread cannot prove the session is safe to release.
+      Effect.orElseSucceed(() => true),
+    );
+
 export const makeThreadCommandWaiter = ({
+  getThreadRecords,
+  getThreadShell,
   getProjectThreadRecords,
   dispatch,
   orchestrator,
+  eventSink,
   threadDispatch,
   layerScope,
   agentScope,
@@ -123,7 +168,16 @@ export const makeThreadCommandWaiter = ({
 }: {
   readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
   readonly dispatch: ThreadManagementServiceShape["dispatch"];
-  readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
+  readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
+  readonly getThreadShell: ThreadManagementServiceShape["getThreadShell"];
+  readonly orchestrator: Pick<
+    Orchestrator.OrchestratorV2["Service"],
+    | "dispatch"
+    | "restartContinuationPending"
+    | "delegatedTaskResultPending"
+    | "awaitRestartContinuation"
+  >;
+  readonly eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream">;
   readonly threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
   readonly layerScope: Scope.Scope;
   readonly agentScope: AgentScopeShape;
@@ -140,9 +194,9 @@ export const makeThreadCommandWaiter = ({
       });
     // Taken before the first read, so a run update between that read and
     // the subscription below still replays.
-    const afterSequence = yield* orchestrator
-      .getThreadEventSequence(input.threadId)
-      .pipe(Effect.mapError(loadError));
+    const afterSequence = yield* eventSink
+      .latestSequence({ threadId: input.threadId })
+      .pipe(mapProjectionError(input.threadId), Effect.mapError(loadError));
     const target = yield* getProjectThreadRecords(input, ["runs"]);
     const selectedRun =
       input.runId === undefined
@@ -222,27 +276,17 @@ export const makeThreadCommandWaiter = ({
     // the wait too.
     const wait = Stream.merge(
       Stream.mergeAll(
-        (
-          [
-            "run.updated",
-            "thread.deleted",
-            ...(input.untilOutput === true ? (["run.output-submitted"] as const) : []),
-            // What delegated work reads besides runs: tasks and their
-            // deliveries, and a provider thread's background tasks.
-            ...(untilDelegatedWorkSettled
-              ? (["subagent.updated", "provider-thread.updated"] as const)
-              : []),
-          ] as const
-        ).map((eventType) =>
-          orchestrator.streamStoredEventsFrom({
+        waitWakeEventTypes(input.untilOutput === true, untilDelegatedWorkSettled).map((eventType) =>
+          eventSink.stream({
             threadId: input.threadId,
             afterSequence,
             eventType,
+            bounded: true,
           }),
         ),
         { concurrency: "unbounded" },
       ).pipe(
-        Stream.mapError(loadError),
+        Stream.mapError((cause) => loadError(new OrchestratorDomainEventStreamError({ cause }))),
         Stream.filter(
           (stored) =>
             untilDelegatedWorkSettled ||
@@ -277,9 +321,13 @@ export const makeThreadCommandWaiter = ({
   )(function* (input) {
     const { run } = yield* waitForThread({ ...input, timeoutMs: SETTLE_AFTER_RUN_WAIT_MS });
     if (run?.status !== "completed") return;
-    const afterSequence = yield* orchestrator.getThreadEventSequence(input.threadId);
+    const afterSequence = yield* eventSink
+      .latestSequence({ threadId: input.threadId })
+      .pipe(mapProjectionError(input.threadId));
     const trySettle = Effect.gen(function* () {
-      const sequence = yield* orchestrator.getThreadEventSequence(input.threadId);
+      const sequence = yield* eventSink
+        .latestSequence({ threadId: input.threadId })
+        .pipe(mapProjectionError(input.threadId));
       const records = yield* getProjectThreadRecords(input, ["runs"]);
       const later = records.runs.filter((candidate) => candidate.ordinal > run.ordinal);
       const cancelledMessageIds = later
@@ -355,13 +403,17 @@ export const makeThreadCommandWaiter = ({
     });
     yield* Stream.fromEffect(trySettle).pipe(
       Stream.concat(
-        orchestrator
-          .streamStoredEventsFrom({
+        eventSink
+          .stream({
             threadId: input.threadId,
             afterSequence,
             eventType: "run.updated",
+            bounded: true,
           })
-          .pipe(Stream.mapEffect(() => trySettle)),
+          .pipe(
+            Stream.mapError((cause) => new OrchestratorDomainEventStreamError({ cause })),
+            Stream.mapEffect(() => trySettle),
+          ),
       ),
       Stream.filter((done) => done),
       Stream.runHead,
@@ -372,7 +424,7 @@ export const makeThreadCommandWaiter = ({
   const settleThread: ThreadManagementServiceShape["settleThread"] = Effect.fn(
     "orchestrationV2.threadManagement.settleThread",
   )(function* (input) {
-    const shell = input.byOwnAgent ? yield* orchestrator.getThreadShell(input.threadId) : null;
+    const shell = input.byOwnAgent ? yield* getThreadShell(input.threadId) : null;
     if (shell != null && shell.activeRunId !== null) {
       yield* settleAfterRun({
         projectId: shell.projectId,
@@ -455,7 +507,7 @@ export const makeThreadCommandWaiter = ({
       const { records, target, killed } = yield* threadDispatch.withLock(
         input.threadId,
         Effect.gen(function* () {
-          const records = yield* orchestrator.getThreadRecords(input.threadId, [
+          const records = yield* getThreadRecords(input.threadId, [
             "runs",
             "providerThreads",
             "providerTurns",
@@ -502,24 +554,11 @@ export const makeThreadCommandWaiter = ({
       // not Force stop's to end. Only a newer run bound to a provider thread on this session
       // counts. An unreadable thread counts as one, so its sessions are kept.
       const throughRunOrdinal = target?.ordinal ?? 0;
-      const laterRunActive = (providerSessionId: ProviderSessionId) =>
-        orchestrator.getThreadRecords(input.threadId, ["runs", "providerThreads"]).pipe(
-          Effect.map(({ runs, providerThreads }) => {
-            const onSession = new Set(
-              providerThreads.flatMap((providerThread) =>
-                providerThread.providerSessionId === providerSessionId ? [providerThread.id] : [],
-              ),
-            );
-            return runs.some(
-              (run) =>
-                run.ordinal > throughRunOrdinal &&
-                isActiveRun(run) &&
-                run.providerThreadId !== null &&
-                onSession.has(run.providerThreadId),
-            );
-          }),
-          Effect.orElseSucceed(() => true),
-        );
+      const laterRunActive = laterSessionRunCheck(
+        getThreadRecords,
+        input.threadId,
+        throughRunOrdinal,
+      );
       const detach = (providerSessionId: ProviderSessionId) =>
         sessions
           .detach({ providerSessionId, threadId: input.threadId, detail: FORCE_STOP_REASON })
@@ -595,7 +634,10 @@ export const makeThreadCommandWaiter = ({
   );
 
   return {
-    waitForThread: withAssembledWait({ getProjectThreadRecords, orchestrator }, waitForThread),
+    waitForThread: withAssembledWait(
+      { getProjectThreadRecords, orchestrator: { getThreadRecords } },
+      waitForThread,
+    ),
     settleAfterRun,
     settleThread,
     interruptThread,

@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the pinned Pi fixture before registering tests.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
 import {
@@ -50,6 +51,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../../testkit/pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -64,11 +66,11 @@ type PiHarness = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 const waitForParent = Effect.fn("WorkerCompletionTest.waitForParent")(function* (
   until: (state: OrchestrationV2ThreadProjection) => boolean,
 ) {
-  const orchestration = yield* OrchestratorV2;
-  const read = orchestration.getThreadProjection(threadId);
+  const projectionReads = yield* ProjectionStoreV2;
+  const read = projectionReads.getThreadProjection(threadId);
   const current = yield* read;
   if (until(current)) return current;
-  return yield* orchestration.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+  return yield* (yield* EventSinkV2).stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
     Stream.mapEffect(() => read),
     Stream.filter(until),
     Stream.runHead,
@@ -312,10 +314,11 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
   yield* Effect.promise(() => parentEntered).pipe(Effect.timeout("15 seconds"));
   const orchestration = yield* OrchestratorV2;
+  const projectionReads = yield* ProjectionStoreV2;
   const auth = yield* SourceAuthorization;
   const work = yield* WorkService;
   const sql = yield* SqlClient.SqlClient;
-  const readParent = orchestration.getThreadProjection(threadId);
+  const readParent = projectionReads.getThreadProjection(threadId);
   const parent = (yield* readParent).runs[0]!;
   const caller = yield* auth.readLiveCallerByThread(threadId);
   if (caller?.conversationId == null) return yield* Effect.die("Expected an active Main binding");
@@ -463,8 +466,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
       expectedPauseVersion: pause.version,
     });
     if (clears) {
-      yield* orchestration.resumeQueuedRuns;
-      const cleared = yield* readParent;
+      const cleared = yield* waitForParent((state) =>
+        state.runs.some((run) => run.userMessageId === wakeId && run.status === "cancelled"),
+      );
       expect(cleared.runs.find((run) => run.userMessageId === wakeId)?.status).toBe("cancelled");
       expect(cleared.subagents[0]?.completionDelivery?.state).toBe("disposed");
       expect(pi.endpoint.requests).toHaveLength(children.length + 1);

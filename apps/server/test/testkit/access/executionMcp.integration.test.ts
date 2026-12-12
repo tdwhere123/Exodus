@@ -26,7 +26,7 @@ import {
 } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { IssuesToolkit } from "../../../src/transport/mcp/toolkits/workspace/issues/tools.ts";
 import * as IssuesHandlers from "../../../src/transport/mcp/toolkits/workspace/issues/handlers.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as RuntimeLayer from "../../../src/composition/runtime/runtimeLayer.ts";
@@ -90,6 +90,7 @@ it.live("rejects ungranted search and stale MCP credentials while the new Run ca
         Layer.provide(
           Layer.mergeAll(
             NodeCrypto.layer,
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
             Layer.mock(ThreadManagement.ThreadManagementService)(
               withThreadOwnerQueries({
                 getThreadShell: () =>
@@ -250,7 +251,7 @@ const layerTargets = Layer.mergeAll(
       getThreadRecords: (id) => Effect.succeed(idleThreadProjection(shellFor(id))),
     }),
   ),
-  Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: (id) => Effect.succeed(shellFor(id)) }),
+  Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
   Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -454,19 +455,11 @@ it.live(
         Layer.provide(
           Layer.mergeAll(
             layerTargets,
+            Layer.succeed(ProjectionStore.ProjectionStoreV2, store),
             Layer.mock(ThreadManagement.ThreadManagementService)(
               withThreadOwnerQueries({
                 getThreadShell: (id, options) =>
                   store.getThreadShell(id, options).pipe(Effect.orDie),
-                findThreadLineage: (id) =>
-                  store
-                    .findThreadLineage(id)
-                    .pipe(
-                      Effect.mapError(
-                        (cause) =>
-                          new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
-                      ),
-                    ),
                 listProjectThreads: ({ projectId }) =>
                   store.listActiveThreads(projectId).pipe(Effect.orDie),
                 getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
@@ -475,8 +468,6 @@ it.live(
                 getProjectThreadRecords: ({ threadId }, fields, filter) =>
                   store.getThreadRecords(threadId, fields, filter).pipe(Effect.orDie),
                 getRunCount: (id) => store.getRunCount(id).pipe(Effect.orDie),
-                getTimelinePage: (id, options) =>
-                  store.getTimelinePage(id, options).pipe(Effect.orDie),
                 listActiveShellIndex: () => Effect.succeed([]),
               }),
             ),
@@ -604,7 +595,16 @@ it.live("applies project grants to issue, pull request and project MCP tools", (
       McpHttpServer.layerProjectRegistration,
       McpHttpServer.layerPullRequestsToolkit,
       McpHttpServer.toolkitRegistration(IssuesToolkit, IssuesHandlers.layer),
-    ).pipe(Layer.provide(layerTargets));
+    ).pipe(
+      Layer.provide(
+        Layer.merge(
+          layerTargets,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadShell: (id) => Effect.succeed(shellFor(id)),
+          }),
+        ),
+      ),
+    );
     const http = yield* makeExecutionHttp(registrations);
     const runId = RunId.make("project-and-forge-tools");
     const cases = [

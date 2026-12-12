@@ -198,7 +198,7 @@ it.effect(
       };
       const lookupsBeforeDelegate = lookups;
       failNextLookup = true;
-      const delegateFirst = yield* orchestrator.dispatch(delegate).pipe(Effect.exit);
+      const delegateFirst = yield* orchestrator.requestDelegatedTask(delegate).pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(delegateFirst));
       if (Exit.isFailure(delegateFirst)) {
         const error = Cause.findErrorOption(delegateFirst.cause);
@@ -210,7 +210,7 @@ it.effect(
       }
       assert.isTrue(Option.isNone(yield* receipts.getByCommandId(delegateId)));
       assert.equal(lookups, lookupsBeforeDelegate + 1);
-      const admittedDelegate = yield* orchestrator.dispatch(delegate);
+      const admittedDelegate = yield* orchestrator.requestDelegatedTask(delegate);
       assert.equal("replayed" in admittedDelegate, false);
       const { subagents } = yield* projections.getThreadRecords(parentThreadId, ["subagents"]);
       assert.equal(subagents.length, 1);
@@ -225,7 +225,7 @@ it.effect(
       if (Option.isSome(delegateReceipt)) {
         assert.equal(delegateReceipt.value.status, "accepted");
       }
-      const replayDelegate = yield* orchestrator.dispatch(delegate);
+      const replayDelegate = yield* orchestrator.requestDelegatedTask(delegate);
       assert.equal(replayDelegate.replayed, true);
       const childRunsAfterReplay = yield* projections
         .getThreadRecords(childThreadId, ["runs"])

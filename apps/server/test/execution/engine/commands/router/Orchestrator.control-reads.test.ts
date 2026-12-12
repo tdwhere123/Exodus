@@ -1,3 +1,5 @@
+import { ThreadRetentionWrites } from "../../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import { ThreadOrganizationWrites } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import * as NodeSqlite from "node:sqlite";
 import { CodexProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
 
@@ -207,7 +209,7 @@ it.effect.each(
       });
     }
     const before = yield* projections.getThreadProjection(threadId);
-    const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+    const sequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId });
     const commandId = CommandId.make("switch-instance");
     const target = {
       instanceId:
@@ -234,7 +236,10 @@ it.effect.each(
         [],
         "a refused switch must not release the provider session",
       );
-      assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+      assert.equal(
+        yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+        sequence,
+      );
       assert.ok(Result.isFailure(outcome));
       assert.instanceOf(outcome.failure, Orchestrator.OrchestratorProviderSelectionBusyError);
     } else {
@@ -530,14 +535,13 @@ const completeAndSnoozeThread = Effect.fn("test.completeAndSnoozeThread")(functi
 
 it.effect("mark unread retires an expired snooze so a dismissed wake stays dismissed", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const { threadId, completedAt, snoozedUntil } = yield* completeAndSnoozeThread(
       "mark-unread-expired-snooze",
       1,
     );
     yield* TestClock.adjust("2 minutes");
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadOrganizationWrites)({
       type: "thread.visit",
       commandId: CommandId.make("dismiss-woke"),
       threadId,
@@ -546,7 +550,7 @@ it.effect("mark unread retires an expired snooze so a dismissed wake stays dismi
     const dismissed = yield* projections.getThread(threadId);
     assert.deepEqual(dismissed.lastVisitedAt, snoozedUntil);
 
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadOrganizationWrites)({
       type: "thread.mark-unread",
       commandId: CommandId.make("mark-unread-expired-snooze"),
       threadId,
@@ -563,14 +567,13 @@ it.effect("mark unread retires an expired snooze so a dismissed wake stays dismi
 
 it.effect("mark unread leaves a future snooze untouched", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const { threadId, completedAt } = yield* completeAndSnoozeThread(
       "mark-unread-future-snooze",
       60,
     );
     yield* TestClock.adjust("1 minute");
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadOrganizationWrites)({
       type: "thread.visit",
       commandId: CommandId.make("visit-snoozed"),
       threadId,
@@ -579,7 +582,7 @@ it.effect("mark unread leaves a future snooze untouched", () =>
     const visited = yield* projections.getThread(threadId);
     assert.isNotNull(visited.snoozedUntil);
 
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadOrganizationWrites)({
       type: "thread.mark-unread",
       commandId: CommandId.make("mark-unread-future-snooze"),
       threadId,
@@ -749,7 +752,9 @@ it.effect(
         const normalizedAnswers = { ...answers, codex: ["Green"] };
         if (mode === "live") {
           const pending = yield* projections.getRuntimeResponseContext(threadId, requestId);
-          const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+          const sequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+            threadId: threadId,
+          });
           for (const [index, value] of [
             null,
             42,
@@ -772,7 +777,10 @@ it.effect(
               yield* projections.getRuntimeResponseContext(threadId, requestId),
               pending,
             );
-            assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+            assert.equal(
+              yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+              sequence,
+            );
             assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
           }
         }
@@ -910,12 +918,12 @@ it.effect(
       yield* sql`DELETE FROM orchestration_v2_projection_nodes WHERE node_id = 'obsolete-task'`;
       yield* sql`DELETE FROM orchestration_v2_projection_provider_threads
         WHERE provider_thread_id = 'obsolete-task-thread'`;
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.archive",
         commandId: CommandId.make("archive-with-old-history"),
         threadId,
       });
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.delete",
         commandId: CommandId.make("delete-with-old-history"),
         threadId,
@@ -1279,7 +1287,7 @@ it.effect("keeps delegated child pull-request links independent of the parent", 
       },
     });
     yield* orchestrator
-      .dispatch({
+      .requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate-parent-pr"),
         parentThreadId,
@@ -1360,7 +1368,7 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
       creationSource: "web",
     });
     const parentRun = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
-    yield* orchestrator.dispatch({
+    yield* orchestrator.requestDelegatedTask({
       type: "delegated_task.request",
       commandId: CommandId.make("delegate-question-task"),
       parentThreadId,
@@ -1696,7 +1704,7 @@ it.effect.each([false, true])(
         creationSource: "web",
       });
       const parentRun = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate-stale-question-task"),
         parentThreadId,
@@ -1927,7 +1935,7 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
     // The id check expects a miss; a failed span there reads as an error in Tempo.
     assert.deepEqual(failedSpans, []);
     if (deleted) {
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.delete",
         commandId: CommandId.make(`delete:${threadId}`),
         threadId,
@@ -1936,7 +1944,7 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
     const before = yield* projections.getThread(threadId);
     assert.isNotNull(before.activeProviderThreadId);
     assert.equal(before.deletedAt !== null, deleted);
-    const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+    const sequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId });
     yield* TestClock.adjust("1 second");
     const duplicate = {
       ...create,
@@ -1950,7 +1958,10 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
     assert.equal(refused._tag, "OrchestratorThreadAlreadyExistsError");
     assert.equal(refused.message, `Thread ${threadId} already exists. Use a new thread id.`);
     assert.deepEqual(yield* projections.getThread(threadId), before);
-    assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+    assert.equal(
+      yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+      sequence,
+    );
     const retried = yield* orchestrator.dispatch(duplicate).pipe(Effect.flip);
     assert.equal(retried._tag, "OrchestratorCommandPreviouslyRejectedError");
     assert.include(retried.message, refused.message);
@@ -2057,7 +2068,7 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
       },
     );
     yield* orchestrator
-      .dispatch({
+      .requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate-long-parent"),
         parentThreadId,
@@ -2282,7 +2293,7 @@ it.effect("records a secret and a link card without reading the thread's history
       reason: "Needed for the work",
     };
     yield* orchestrator
-      .dispatch({
+      .recordAccessRequest({
         ...card,
         type: "secret_request.record",
         commandId: CommandId.make("record-long-cards:secret"),
@@ -2292,7 +2303,7 @@ it.effect("records a secret and a link card without reading the thread's history
       })
       .pipe(recordStatements);
     yield* orchestrator
-      .dispatch({
+      .recordAccessRequest({
         ...card,
         type: "link_request.record",
         commandId: CommandId.make("record-long-cards:link"),
@@ -2388,7 +2399,10 @@ it.effect("replays a thread.create receipt without changing the thread", () =>
     // Marked so client analytics do not count the retry again.
     assert.deepEqual(replayed, { ...original, replayed: true });
     assert.deepEqual(yield* projections.getThread(threadId), before);
-    assert.equal(yield* orchestrator.getThreadEventSequence(threadId), original.sequence);
+    assert.equal(
+      yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+      original.sequence,
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -2638,6 +2652,7 @@ it.effect("a user message dispatched first stays run 1 when its lineage read is 
   );
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
     yield* orchestrator.dispatch({
       type: "thread.create",
       commandId: CommandId.make("create-dispatch-order"),
@@ -2676,7 +2691,7 @@ it.effect("a user message dispatched first stays run 1 when its lineage read is 
     yield* Fiber.join(agent);
     yield* Fiber.join(user);
 
-    const { runs } = yield* orchestrator.getThreadProjection(threadId);
+    const { runs } = yield* projectionReads.getThreadProjection(threadId);
     assert.deepEqual(
       runs.toSorted((left, right) => left.ordinal - right.ordinal).map((run) => run.userMessageId),
       [MessageId.make("message:user-first"), MessageId.make("message:agent-second")],
@@ -3135,7 +3150,7 @@ it.effect(
         creationSource: "web",
       });
       const parentRun = (yield* projections.getThreadRecords(parentThreadId, ["runs"])).runs[0]!;
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate-busy-coordinator"),
         parentThreadId,

@@ -26,7 +26,7 @@ import { StorageCleanup } from "../../../host/diagnostics/maintenancePorts.ts";
 import * as GitManager from "../../../workspace/source-control/git/workflows/GitManager.ts";
 import * as GitWorkflowService from "../../../workspace/source-control/git/workflows/GitWorkflowService.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
-import * as Orchestrator from "../../../execution/engine/commands/router/Orchestrator.ts";
+import * as EventSink from "../../../execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../../../execution/engine/projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../../../execution/engine/sessions/ProviderSessionManager.ts";
 import * as WorktreeBranchSync from "../../../execution/engine/threads/WorktreeBranchSync.ts";
@@ -73,7 +73,7 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* Settings.ServerSettingsService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
-  const engine = yield* Orchestrator.OrchestratorV2;
+  const events = EventSink.liveDomainEvents(yield* EventSink.EventSinkV2);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const sql = yield* SqlClient.SqlClient;
@@ -545,7 +545,6 @@ const make = Effect.gen(function* () {
     );
     yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
     const changes = yield* settingsService.subscribeChanges;
-    const events = engine.streamDomainEvents;
     let lastSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
     yield* registerInterval({
       name: "storage-cleanup",

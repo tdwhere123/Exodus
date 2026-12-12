@@ -34,10 +34,8 @@ import {
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { layerWorkBotParticipant } from "../../../src/composition/runtime/botLifecycleParticipants.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
-import {
-  dispatchNative,
-  ExodusDispatchEffect,
-} from "../../../src/execution/binding/DispatchEffect.ts";
+import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
+import { makeBindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import {
   associateExecutionRun,
   freezeExecutionSnapshot,
@@ -294,43 +292,39 @@ it.effect.each([
     });
     const execute = (expectAllowed: boolean) =>
       ownEffect.pipe(
-        Effect.flatMap((effect) =>
-          dispatchNative(
-            (command) =>
-              Effect.gen(function* () {
-                if (command.type !== "message.dispatch") {
-                  return yield* Effect.die(new Error("Unexpected Worker launch."));
-                }
-                assert.equal(command.text, "Continue after approval.");
-                assert.equal(command.createdBy, "system");
-                assert.equal(command.dispatchMode.type, "queue_after_active");
-                const prepare = prepareExecutionDispatch(command, sql, sourceAuthorization);
-                if (!expectAllowed) {
-                  assert.match(
-                    String(yield* Effect.flip(prepare)),
-                    /continuation is no longer authorized/,
-                  );
-                  return;
-                }
-                const prepared = yield* prepare;
-                const id = prepared.snapshotId;
-                if (id === undefined)
-                  return yield* Effect.die(new Error("The Worker send has no frozen snapshot."));
-                const stored = yield* readExecutionSnapshot({ snapshotId: id });
-                assert.deepStrictEqual(stored?.allowedToolIds, snapshot.allowedToolIds);
-                assert.deepStrictEqual(stored?.allowedSkillIds, snapshot.allowedSkillIds);
-                assert.deepStrictEqual(stored?.workspaceIdentity, snapshot.workspaceIdentity);
-                assert.deepStrictEqual(stored?.modelSelection, snapshot.modelSelection);
-                assert.strictEqual(stored?.projectId, projectId);
-                assert.isTrue(
-                  yield* associateExecutionRun({
-                    snapshotId: id,
-                    threadId: workerThread,
-                    runId: continuedRunId,
-                  }),
+        Effect.flatMap(
+          makeBindingSend((command, opening) =>
+            Effect.gen(function* () {
+              assert.isNull(opening);
+              assert.equal(command.text, "Continue after approval.");
+              assert.equal(command.createdBy, "system");
+              assert.equal(command.dispatchMode.type, "queue_after_active");
+              const prepare = prepareExecutionDispatch(command, sql, sourceAuthorization);
+              if (!expectAllowed) {
+                assert.match(
+                  String(yield* Effect.flip(prepare)),
+                  /continuation is no longer authorized/,
                 );
-              }),
-            effect,
+                return;
+              }
+              const prepared = yield* prepare;
+              const id = prepared.snapshotId;
+              if (id === undefined)
+                return yield* Effect.die(new Error("The Worker send has no frozen snapshot."));
+              const stored = yield* readExecutionSnapshot({ snapshotId: id });
+              assert.deepStrictEqual(stored?.allowedToolIds, snapshot.allowedToolIds);
+              assert.deepStrictEqual(stored?.allowedSkillIds, snapshot.allowedSkillIds);
+              assert.deepStrictEqual(stored?.workspaceIdentity, snapshot.workspaceIdentity);
+              assert.deepStrictEqual(stored?.modelSelection, snapshot.modelSelection);
+              assert.strictEqual(stored?.projectId, projectId);
+              assert.isTrue(
+                yield* associateExecutionRun({
+                  snapshotId: id,
+                  threadId: workerThread,
+                  runId: continuedRunId,
+                }),
+              );
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.orDie),
           ),
         ),
       );

@@ -77,7 +77,7 @@ export const finalizeCommandDispatchPlan = Effect.fnUntraced(function* (
   } satisfies CommandDispatchPlan;
 });
 
-const makeCommandEvent =
+export const makeCommandEvent =
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
   Effect.fnUntraced(function* <Event extends OrchestrationV2DomainEvent>(
     idAllocator: IdAllocator.IdAllocatorV2["Service"],
@@ -125,7 +125,7 @@ export const nextTurnItemOrdinalForProjection = (
 
 // Runs in every command transaction; avoid reading thousands of finished leaf nodes.
 export const readCommandProjectionRecords = (
-  projectionStore: ProjectionStoreV2["Service"],
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
   threadId: ThreadId,
   recent?: ProjectionRecordFilter["sinceLastCompaction"],
 ): Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorProjectionError> =>
@@ -175,7 +175,7 @@ export const readCommandProjectionRecords = (
     );
 
 export const loadCommandProjection = <K extends ProjectionRecordField>(
-  projectionStore: ProjectionStoreV2["Service"],
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
   command: OrchestrationV2Command,
   fields: ReadonlyArray<K>,
   filter?: ProjectionRecordFilter,
@@ -189,7 +189,7 @@ export const loadCommandProjection = <K extends ProjectionRecordField>(
 export const getProjectionWithPendingCommandEvents =
   /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
   Effect.fnUntraced(function* (
-    projectionStore: ProjectionStoreV2["Service"],
+    projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
     threadId: ThreadId,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     recent?: ProjectionRecordFilter["sinceLastCompaction"],

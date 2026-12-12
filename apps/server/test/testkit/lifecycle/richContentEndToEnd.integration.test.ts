@@ -89,7 +89,11 @@ import {
   HtmlRenderToolkit,
   RICH_CONTENT_CHANNEL_SELECTION,
 } from "../../../src/transport/mcp/toolkits/content/html/tools.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+import {
+  ProjectionStoreV2,
+  layer as layerProjections,
+} from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { ProviderAdapterRegistryV2 } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -400,7 +404,8 @@ const makeFullMcpRegistrations = (
           namedProjectsRoot: "/fixture",
           isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
         }),
-        Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: mockThreadShell }),
+        Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+        Layer.mock(ProjectionStoreV2)({ getThreadShell: mockThreadShell }),
         Layer.mock(PeerForwarding)({}),
         Layer.mock(PeerLinkRequests)({}),
         Layer.mock(PeerLinks)({}),
@@ -475,6 +480,7 @@ const startRealPiScenario = Effect.fn("RichContent.start")(function* (input: {
   const http = yield* makeExecutionHttp(
     Layer.mergeAll(
       makeFullMcpRegistrations(() => projectA, harness.instanceId).pipe(
+        Layer.provide(layerProjections),
         Layer.provide(registrationServices),
       ),
       Layer.succeed(RichContentService, richContent),
@@ -616,7 +622,7 @@ const layerAssetDependencies = Layer.mergeAll(
   layerReaderDatabase,
   layerAssetConfig,
   WorkspacePaths.layer,
-  Layer.mock(Orchestrator.OrchestratorV2)({}),
+  Layer.mock(ProjectionStoreV2)({}),
   Layer.mock(NativeAppIconResolver.NativeAppIconResolver)({}),
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
   Layer.mock(WorkspacePreviewRevisions.WorkspacePreviewRevisions)({}),

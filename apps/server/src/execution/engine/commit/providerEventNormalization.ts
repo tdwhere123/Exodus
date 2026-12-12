@@ -472,7 +472,6 @@ export const normalizeProviderEvent = Effect.fnUntraced(function* (
       return yield* normalizeSteerUpdated(deps, input, event);
     case "background_work.updated":
     case "background_work.lost":
-    case "command_output.delta":
     case "prompt_suggestion.updated":
       return [];
     case "turn.terminal":

@@ -22,6 +22,7 @@ import * as ThreadManagementService from "../threads/ThreadManagementService.ts"
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { continueRestartedRun } from "../reactions/RestartContinuation.ts";
 import { dispatchExodusEffect } from "../../binding/DispatchEffect.ts";
+import { BindingSend } from "../commands/dispatch/bindingSend.ts";
 import {
   isRoomDeliveryMessage,
   workerAnswerCommand,
@@ -91,6 +92,7 @@ export const layerExecutor = Layer.effect(
   Effect.gen(function* () {
     const runFinalization = yield* RunFinalizationService.RunFinalizationService;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const send = yield* BindingSend;
     const resourceCleanup = yield* ResourceCleanupService.ResourceCleanupService;
     const checkpointRollback = yield* CheckpointRollbackService.CheckpointRollbackServiceV2;
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -446,7 +448,7 @@ export const layerExecutor = Layer.effect(
                   willRetry || Cause.hasInterruptsOnly(cause)
                     ? Effect.void
                     : threads
-                        .dispatch({
+                        .dispatchRuntimeRequest({
                           type: "runtime-request.delivery.fail",
                           commandId: CommandId.make(`${effect.commandId}:delivery-failed`),
                           threadId: effect.threadId,
@@ -575,14 +577,14 @@ export const layerExecutor = Layer.effect(
           case "exodus.native.dispatch":
             return dispatchExodusEffect(
               { ...effect, request: effect.request },
-              threads.dispatch,
+              send,
               dispatchWorker,
               dispatchRoom,
               willRetry,
             ).pipe(Effect.mapError(mapEffectFailure(effect)));
           case "exodus.worker.answer":
             return threads
-              .dispatch(workerAnswerCommand({ ...effect, request: effect.request }))
+              .dispatchRuntimeRequest(workerAnswerCommand({ ...effect, request: effect.request }))
               .pipe(
                 Effect.provideService(RuntimeRequestActor, "user"),
                 Effect.asVoid,

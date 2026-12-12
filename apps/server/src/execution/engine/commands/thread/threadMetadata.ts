@@ -1,3 +1,4 @@
+import { providerThreadTitleEffect } from "../title/threadTitle.ts";
 import type { CommandId, MessageId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2AppThread,
@@ -41,7 +42,6 @@ export type ThreadMetadataMutationCommand = Extract<
   {
     readonly type:
       | "thread.metadata.update"
-      | "thread.title.regeneration.complete"
       | "thread.runtime-mode.set"
       | "thread.interaction-mode.set"
       | "thread.model-selection.set"
@@ -226,24 +226,6 @@ function applyMetadataMutation(
   switch (command.type) {
     case "thread.metadata.update":
       return applyMetadataUpdate(thread, command, now);
-    case "thread.title.regeneration.complete":
-      return thread.titleRegeneration?.requestId === command.requestId
-        ? {
-            ...thread,
-            ...(command.title === undefined ? {} : { title: command.title, titleRenamed: false }),
-            ...(command.outcome === undefined
-              ? {}
-              : {
-                  lastTitleRegeneration: {
-                    ...command.outcome,
-                    requestId: command.requestId,
-                    completedAt: now,
-                  },
-                }),
-            titleRegeneration: null,
-            updatedAt: now,
-          }
-        : thread;
     case "thread.runtime-mode.set":
       return { ...thread, runtimeMode: command.runtimeMode, updatedAt: now };
     case "thread.interaction-mode.set":
@@ -265,7 +247,6 @@ function threadMetadataEventType(
 ) {
   switch (command.type) {
     case "thread.metadata.update":
-    case "thread.title.regeneration.complete":
       return "thread.metadata-updated" as const;
     case "thread.runtime-mode.set":
       return "thread.runtime-mode-updated" as const;
@@ -596,20 +577,10 @@ export function makeThreadMetadataCommands(deps: ThreadMetadataCommandDeps) {
       yield* enqueueInSessionModelSelection(command, effects);
     }
 
-    // Queued even while no session is live: it runs after any in-flight turn start publishes one.
-    if (
-      (command.type === "thread.metadata.update" ||
-        command.type === "thread.title.regeneration.complete") &&
-      updatedThread.title !== thread.title
-    ) {
+    if (command.type === "thread.metadata.update" && updatedThread.title !== thread.title) {
       yield* Ref.update(effects, (existing) => [
         ...existing,
-        {
-          id: `effect:${command.commandId}:provider-session.apply-thread-title`,
-          commandId: command.commandId,
-          threadId: command.threadId,
-          request: { type: "provider-session.apply-thread-title", title: updatedThread.title },
-        } satisfies PendingOrchestrationEffectV2,
+        providerThreadTitleEffect(command, updatedThread.title),
       ]);
     }
 

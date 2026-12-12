@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { BindingId, RunId } from "@exodus/contracts/protocol/identity";
 import type { AgentRuntimeEvent } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -129,5 +130,131 @@ describe("regular-text steer admission", () => {
       assert.match((yield* Effect.flip(session.steer(input))).message, /Failed to send steer/);
       assert.strictEqual(failed.ctx.pendingPrompts.length, 0);
     }),
+  );
+});
+
+const stoppingAtRegistration = Effect.fnUntraced(function* (prompt: string) {
+  const { ctx } = yield* setup;
+  const entered = yield* Deferred.make<void>();
+  const release = yield* Deferred.make<void>();
+  const sent: string[] = [];
+  const finished: string[] = [];
+  const clearing = yield* Deferred.make<PiRpcRecord>();
+  const identity = {
+    runId: RunId.make("run"),
+    bindingId: BindingId.make("binding"),
+    bindingGeneration: 1,
+  };
+  const runtime: PiRuntimeSessionCtx = {
+    ...ctx,
+    openInput: { ...ctx.openInput, executionIdentity: identity },
+    activeTurn: null,
+    idleMaintenance: null,
+    pendingCompacts: [],
+    permit: {
+      runIdentity: identity,
+      barrierEndpoint: "local-test",
+      barrierToken: "test",
+      armContext: () =>
+        Deferred.succeed(entered, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.as("delivery"),
+        ),
+      finishContext: (id) =>
+        Effect.sync(() => {
+          finished.push(id);
+        }),
+    },
+    connection: {
+      ...ctx.connection,
+      send: (record) =>
+        Effect.suspend(() => {
+          sent.push(String(record.type));
+          if (record.type !== "clear_queue") return Effect.void;
+          return Deferred.succeed(clearing, record).pipe(Effect.asVoid);
+        }),
+    },
+  };
+  const session = createPiSessionOps(runtime);
+  const task = yield* session
+    .startTurn({
+      turnId: input.turnId,
+      prompt,
+      contextAssembly: {
+        assemblyId: "assembly",
+        stablePrefix: "prefix",
+        currentRequest: prompt,
+      },
+    })
+    .pipe(Effect.result, Effect.forkChild);
+  yield* Deferred.await(entered);
+  const aborting = yield* session
+    .abort({ turnId: input.turnId, reason: "interrupt" })
+    .pipe(Effect.forkChild);
+  const clearRequest = yield* Deferred.await(clearing);
+
+  const acknowledge = Effect.suspend(
+    () =>
+      runtime.steerQueue.acceptClearReply(
+        {
+          id: clearRequest.id,
+          command: "clear_queue",
+          success: true,
+          data: { steering: [], followUp: [] },
+        },
+        () => runtime.pendingPrompts.length > 0,
+      ) ?? Effect.die("missing clear request"),
+  );
+  const releaseStart = Effect.gen(function* () {
+    yield* Deferred.succeed(release, undefined);
+    const result = yield* Fiber.join(task);
+    assert.strictEqual(result._tag, "Failure");
+    assert.deepStrictEqual(finished, ["delivery"]);
+    assert.isNull(runtime.activeTurn);
+    assert.isEmpty(runtime.pendingPrompts);
+    assert.isEmpty(runtime.pendingCompacts);
+  });
+  return { runtime, session, aborting, acknowledge, releaseStart, sent };
+});
+
+describe("turn cancellation during startup", () => {
+  it.effect("does not send a prompt or compact after Stop while registering run context", () =>
+    Effect.gen(function* () {
+      for (const prompt of ["hello", "/compact"]) {
+        const { acknowledge, aborting, releaseStart, sent } = yield* stoppingAtRegistration(prompt);
+        yield* acknowledge;
+        const receipt = yield* Fiber.join(aborting);
+        assert.strictEqual(receipt?.status, "cleared");
+        yield* releaseStart;
+        assert.deepStrictEqual(sent, ["clear_queue", "abort"]);
+      }
+    }),
+  );
+
+  it.effect(
+    "does not send a late unscoped abort to a successor after waiting for clear_queue",
+    () =>
+      Effect.gen(function* () {
+        const { runtime, session, acknowledge, aborting, releaseStart, sent } =
+          yield* stoppingAtRegistration("first");
+        yield* releaseStart;
+        yield* session.startTurn({
+          turnId: "next",
+          prompt: "second",
+          contextAssembly: {
+            assemblyId: "second",
+            stablePrefix: "prefix",
+            currentRequest: "second",
+          },
+        });
+        yield* acknowledge;
+        const receipt = yield* Fiber.join(aborting);
+        assert.strictEqual(receipt?.status, "unknown");
+        assert.deepStrictEqual(sent, ["clear_queue", "prompt"]);
+        yield* session.abort({ turnId: input.turnId, reason: "interrupt" });
+        assert.strictEqual(runtime.activeTurn?.turnId, "next");
+        assert.strictEqual(runtime.activeTurn?.abortRequested, false);
+        assert.deepStrictEqual(sent, ["clear_queue", "prompt"]);
+      }),
   );
 });

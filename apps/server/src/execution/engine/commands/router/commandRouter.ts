@@ -15,7 +15,6 @@ import type { TaskFolderStore } from "../../../../workspace/files/fs/TaskFolderS
 import type { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
 import type { ContextHandoffServiceV2 } from "../../continuity/ContextHandoffService.ts";
 import type { EffectOutboxV2 } from "../../journal/EffectOutbox.ts";
-import type { EventSinkV2 } from "../../commit/EventSink.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
 import type {
   ProjectionRecordFilter,
@@ -49,7 +48,10 @@ import {
   refuseNativeSubagentMessage,
   writeAppOwnedTask,
 } from "../delegation/delegationRequests.ts";
-import { makeRemoteDelegationCommands } from "../delegation/remoteDelegation.ts";
+import {
+  makeRemoteDelegationCommands,
+  type RemoteTaskMutationCommand,
+} from "../delegation/remoteDelegation.ts";
 import {
   makeSubagentFinalization,
   type SubagentFinalizationDeps,
@@ -57,6 +59,10 @@ import {
 import {
   type CancelUnsettledEffectsSpec,
   type CommandDispatchPlan,
+  type RunControlCommand,
+  type RuntimeRequestCommand,
+  isRuntimeRequestCommand,
+  isRunControlCommand,
   commandSpanAttributes,
   metadataUpdateContinuation,
   threadCreateInitialMessage,
@@ -70,13 +76,12 @@ import { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 import { makeSteerDispatch } from "../dispatch/steerDispatch.ts";
 import { makePreparedRunCommands } from "../queue/preparedRuns.ts";
 import { makeQueueMutationCommands } from "../queue/queueMutations.ts";
-import { makeRecordCommands } from "../thread/recordCommands.ts";
+import { makeRecordCommands, makeAccessRequestPlanner } from "../thread/recordCommands.ts";
 import { makeRuntimeRequestCommands } from "../thread/runtimeRequests.ts";
 import { makeCheckpointRollbackCommands } from "../stop/checkpointRollback.ts";
 import { alreadySettledForceStop } from "../stop/runInterrupt.ts";
 import { isLiveRun, makeStopCommands } from "../stop/threadStop.ts";
 import { makeThreadLifecycleCommands } from "../thread/threadLifecycle.ts";
-import { makeThreadLinkCommands } from "../thread/threadLinks.ts";
 import {
   makeThreadMetadataCommands,
   sessionHasBackgroundWork as checkSessionHasBackgroundWork,
@@ -91,12 +96,127 @@ const dispatchUnsupported = (command: OrchestrationV2ServerCommand) =>
     }),
   );
 
+function makeMessagePlanner(
+  projectionStore: ProjectionStoreV2["Service"],
+  dispatchThreadCreate: ReturnType<typeof makeThreadLifecycleCommands>["dispatchThreadCreate"],
+  dispatchMessage: ReturnType<typeof makeMessageDispatchCommands>["dispatchMessage"],
+  recordSubagentFollowup: ReturnType<
+    typeof makeDelegationRequestCommands
+  >["recordSubagentFollowup"],
+) {
+  // Opening a binding and admitting its first message share one pending projection,
+  // one execution attachment and one commit. A failure cannot leave an idle shell.
+  return Effect.fn("Execution.planMessage")(function* (
+    command: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+    opening: Extract<OrchestrationV2ServerCommand, { type: "thread.create" }> | null,
+  ) {
+    const context = yield* createCommandDispatchContext();
+    const { events, effects } = context;
+    if (opening === null) yield* refuseNativeSubagentMessage(projectionStore, command);
+    else yield* dispatchThreadCreate(opening, events);
+    const cancelUnsettledEffects = yield* dispatchMessage(command, events, effects);
+    if (opening === null)
+      yield* recordSubagentFollowup(command, events).pipe(mapDispatchError(command));
+    return yield* finalizeCommandDispatchPlan(context, { cancelUnsettledEffects });
+  });
+}
+
+const makeRunControlPlanner = ({
+  projectionStore,
+  dispatchUserRunInterrupt,
+  dispatchThreadStop,
+  dispatchQueuedMessagePromoteToSteer,
+  dispatchQueueDisposition,
+  dispatchQueuedRunCancel,
+  dispatchQueuedRunEdit,
+}: {
+  readonly projectionStore: ProjectionStoreV2["Service"];
+  readonly dispatchUserRunInterrupt: ReturnType<
+    typeof makeStopCommands
+  >["dispatchUserRunInterrupt"];
+  readonly dispatchThreadStop: ReturnType<typeof makeStopCommands>["dispatchThreadStop"];
+  readonly dispatchQueuedMessagePromoteToSteer: ReturnType<
+    typeof makeQueueMutationCommands
+  >["dispatchQueuedMessagePromoteToSteer"];
+  readonly dispatchQueueDisposition: ReturnType<
+    typeof makeQueueMutationCommands
+  >["dispatchQueueDisposition"];
+  readonly dispatchQueuedRunCancel: ReturnType<
+    typeof makeQueueMutationCommands
+  >["dispatchQueuedRunCancel"];
+  readonly dispatchQueuedRunEdit: ReturnType<
+    typeof makeQueueMutationCommands
+  >["dispatchQueuedRunEdit"];
+}) =>
+  // Receipt commit owns the span; all Stop/queue transitions share this planner.
+  Effect.fnUntraced(function* (
+    command: RunControlCommand,
+  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const dispatchContext = yield* createCommandDispatchContext();
+    const { events, effects } = dispatchContext;
+    let cancelUnsettledEffects: CancelUnsettledEffectsSpec | undefined;
+    switch (command.type) {
+      case "run.interrupt":
+        if (yield* alreadySettledForceStop(projectionStore, command)) {
+          return { ...(yield* finalizeCommandDispatchPlan(dispatchContext)), idempotentNoop: true };
+        }
+        cancelUnsettledEffects = yield* dispatchUserRunInterrupt(command, events, effects);
+        break;
+      case "thread.stop":
+        cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
+        break;
+      case "queued-message.promote-to-steer":
+        yield* dispatchQueuedMessagePromoteToSteer(command, events, effects);
+        break;
+      case "queue.reconcile-steer-clear":
+      case "queued-run.start":
+      case "queue.resume":
+      case "queue.clear":
+        yield* dispatchQueueDisposition(command, events);
+        break;
+      case "queued-run.cancel":
+        yield* dispatchQueuedRunCancel(command, events);
+        break;
+      case "queued-run.edit":
+        yield* dispatchQueuedRunEdit(command, events);
+        break;
+    }
+    return yield* finalizeCommandDispatchPlan(dispatchContext, { cancelUnsettledEffects });
+  });
+
+// Answers and dismissals reuse request identity and the receipt's own transaction.
+const makeRuntimeRequestPlanner = ({
+  dispatchRuntimeRequestRespond,
+  dispatchThreadUserInputDismiss,
+  dispatchRuntimeRequestDeliveryFail,
+}: ReturnType<typeof makeRuntimeRequestCommands>) =>
+  Effect.fnUntraced(function* (
+    command: RuntimeRequestCommand,
+  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const dispatchContext = yield* createCommandDispatchContext();
+    const { events, effects } = dispatchContext;
+    switch (command.type) {
+      case "runtime-request.respond":
+        if (yield* dispatchRuntimeRequestRespond(command, events, effects)) {
+          const plan = yield* finalizeCommandDispatchPlan(dispatchContext);
+          return { ...plan, idempotentNoop: true };
+        }
+        break;
+      case "thread.user-input.dismiss":
+        yield* dispatchThreadUserInputDismiss(command, events, effects);
+        break;
+      case "runtime-request.delivery.fail":
+        yield* dispatchRuntimeRequestDeliveryFail(command, events);
+        break;
+    }
+    return yield* finalizeCommandDispatchPlan(dispatchContext);
+  });
+
 export function makeCommandRouter({
   workspaceIsHeld,
   commandPolicy,
   contextHandoffService,
   effectOutbox,
-  eventSink,
   idAllocator,
   projects,
   taskFolderStore,
@@ -119,7 +239,6 @@ export function makeCommandRouter({
   readonly commandPolicy: CommandPolicyV2["Service"];
   readonly contextHandoffService: ContextHandoffServiceV2["Service"];
   readonly effectOutbox: EffectOutboxV2["Service"];
-  readonly eventSink: EventSinkV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly projects: ProjectStoreV2["Service"];
   readonly taskFolderStore: TaskFolderStore["Service"];
@@ -174,18 +293,10 @@ export function makeCommandRouter({
     recent?: ProjectionRecordFilter["sinceLastCompaction"],
   ) => getProjectionWithPendingCommandEvents(projectionStore, threadId, events, recent);
 
-  const {
-    claimQueuedRun,
-    retryContinuationStart,
-    releaseUnattendedHolds,
-    requeueUnreadSteers,
-    reconcileSteerClear,
-    resumeQueuedRuns,
-  } = makeQueuedRunRecovery({
+  const queueRecovery = makeQueuedRunRecovery({
     projectionStore,
     effectOutbox,
     idAllocator,
-    threadDispatch,
     prepareQueuedRunContext,
     wakeWorkStartedAt,
     notificationTasks,
@@ -193,21 +304,20 @@ export function makeCommandRouter({
     writeSystemEvents,
     dispatchQueuedSteer: dispatchWithReceiptEffect,
   });
-  const { emitQueuedRunCancellation, isStaleQuestionWake, startNextQueuedRun } = makeQueuedRunStart(
-    {
-      projectionStore,
-      idAllocator,
-      providerAdapters,
-      providerSwitchService,
-      serverSettings,
-      providerSessions,
-      nextRunOrdinal,
-      readCommandProjection: (threadId) => readCommandProjectionRecords(projectionStore, threadId),
-      nextTurnItemOrdinal,
-      writeSystemEvents,
-      claimQueuedRun,
-    },
-  );
+  const { retryContinuationStart, requeueUnreadSteers, reconcileSteerClear } = queueRecovery;
+  const { emitQueuedRunCancellation, isStaleQuestionWake, queue } = makeQueuedRunStart({
+    projectionStore,
+    idAllocator,
+    providerAdapters,
+    providerSwitchService,
+    serverSettings,
+    providerSessions,
+    nextRunOrdinal,
+    readCommandProjection: (threadId) => readCommandProjectionRecords(projectionStore, threadId),
+    nextTurnItemOrdinal,
+    writeSystemEvents,
+    recovery: queueRecovery,
+  });
   const {
     offerDelegatedCompletionDelivery,
     offerDelegatedCompletionDeliveries,
@@ -365,7 +475,7 @@ export function makeCommandRouter({
     wakeWorkStartedAt,
     freshContextDetachReason: FRESH_CONTEXT_DETACH_REASON,
   });
-  const { dispatchDelegatedTaskRequest, recordSubagentFollowup, dispatchDelegatedTaskWakePolicy } =
+  const { planDelegatedTaskRequest, recordSubagentFollowup, dispatchDelegatedTaskWakePolicy } =
     makeDelegationRequestCommands({
       projectionStore,
       idAllocator,
@@ -383,11 +493,6 @@ export function makeCommandRouter({
     idAllocator,
     stopReachedRun,
     planDelegatedCompletionDelivery,
-  });
-  const { dispatchThreadLinkMutation } = makeThreadLinkCommands({
-    projects,
-    eventSink,
-    idAllocator,
   });
   const { dispatchProviderSessionDetach, dispatchThreadMetadataMutation } =
     makeThreadMetadataCommands({
@@ -416,11 +521,7 @@ export function makeCommandRouter({
     idAllocator,
     dispatchMessage,
   });
-  const {
-    dispatchRuntimeRequestRespond,
-    dispatchRuntimeRequestDeliveryFail,
-    dispatchThreadUserInputDismiss,
-  } = makeRuntimeRequestCommands({
+  const runtimeRequests = makeRuntimeRequestCommands({
     projectionStore,
     idAllocator,
     providerSessions,
@@ -430,27 +531,24 @@ export function makeCommandRouter({
     recordSubagentFollowup: (dispatchCommand, events) =>
       recordSubagentFollowup(dispatchCommand, events).pipe(mapDispatchError(dispatchCommand)),
   });
+  const planRuntimeRequest = makeRuntimeRequestPlanner(runtimeRequests);
   const {
     dispatchPreparedRunProgress,
     dispatchPreparedRunRelease,
     dispatchPreparedRunFail,
     dispatchPreparedRunRetry,
   } = makePreparedRunCommands({ projectionStore, idAllocator, runtimePolicy });
-  const { dispatchThreadVisit, dispatchThreadOrganizationMutation } =
-    makeThreadOrganizationCommands({
-      projectionStore,
-      idAllocator,
-      dispatchRuntimeRequestRespond: (...args) =>
-        dispatchRuntimeRequestRespond(...args).pipe(Effect.asVoid),
-      dispatchQueuedRunCancel,
-      closePendingLinkRequests,
-    });
+  const dispatchThreadAvailabilityMutation = makeThreadOrganizationCommands({
+    projectionStore,
+    idAllocator,
+    dispatchRuntimeRequestRespond: (...args) =>
+      runtimeRequests.dispatchRuntimeRequestRespond(...args).pipe(Effect.asVoid),
+    dispatchQueuedRunCancel,
+    closePendingLinkRequests,
+  });
   const {
     findThread,
-    liveSideChatIds,
     dispatchThreadAutoSettle,
-    dispatchThreadDelete,
-    dispatchThreadArchiveCascade,
     dispatchThreadCreate,
     dispatchThreadProjectAdoptFolder,
     dispatchThreadMutation,
@@ -458,15 +556,23 @@ export function makeCommandRouter({
     projectionStore,
     projects,
     idAllocator,
-    dispatchThreadLinkMutation,
-    dispatchThreadOrganizationMutation,
+    dispatchThreadAvailabilityMutation,
     dispatchThreadMetadataMutation,
-    closePendingLinkRequests,
-    disposeAllDelegatedCompletionCohorts,
+  });
+  const planRunControl = makeRunControlPlanner({
+    projectionStore,
+    dispatchUserRunInterrupt,
+    dispatchThreadStop,
+    dispatchQueuedMessagePromoteToSteer,
+    dispatchQueueDisposition,
+    dispatchQueuedRunCancel,
+    dispatchQueuedRunEdit,
   });
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
-    command: OrchestrationV2ServerCommand,
-    sideChatIds: ReadonlyArray<ThreadId>,
+    command: Exclude<
+      OrchestrationV2ServerCommand,
+      { type: "message.dispatch" | "delegated_task.request" }
+    >,
   ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
 
@@ -483,36 +589,14 @@ export function makeCommandRouter({
         }
         break;
       }
-      case "thread.visit":
-        yield* dispatchThreadVisit(command, events);
-        break;
       case "thread.auto-settle":
         yield* dispatchThreadAutoSettle(command, events, effects);
-        break;
-      case "thread.delete":
-        return yield* dispatchThreadDelete(command, sideChatIds);
-      case "thread.archive":
-      case "thread.unarchive":
-        yield* dispatchThreadArchiveCascade(command, events, effects, sideChatIds);
         break;
       case "thread.settle":
       case "thread.unsettle":
       case "thread.snooze":
       case "thread.unsnooze":
       case "thread.auto-settle.set":
-      case "thread.pin":
-      case "thread.unpin":
-      case "thread.pin.reorder":
-      case "thread.active.reorder":
-      case "thread.tag.set":
-      case "thread.mark-unread":
-      case "thread.pull-request.link":
-      case "thread.pull-request.unlink":
-      case "thread.pull-request-link.sync":
-      case "thread.issue.link":
-      case "thread.issue.unlink":
-      case "thread.pull-request.sync":
-      case "thread.title.regeneration.complete":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":
@@ -536,12 +620,6 @@ export function makeCommandRouter({
       case "thread.project.adopt-folder":
         yield* dispatchThreadProjectAdoptFolder(command, events);
         break;
-      case "message.dispatch": {
-        yield* refuseNativeSubagentMessage(projectionStore, command);
-        cancelUnsettledEffects = yield* dispatchMessage(command, events, effects);
-        yield* recordSubagentFollowup(command, events).pipe(mapDispatchError(command));
-        break;
-      }
       case "notification.delivery.accept":
         updateDelegatedCompletionOnlyRunId = yield* dispatchNotificationAccepted(command, events);
         break;
@@ -557,41 +635,8 @@ export function makeCommandRouter({
       case "prepared-run.retry":
         yield* dispatchPreparedRunRetry(command, events);
         break;
-      case "runtime-request.respond":
-        if (yield* dispatchRuntimeRequestRespond(command, events, effects)) {
-          const plan = yield* finalizeCommandDispatchPlan(dispatchContext);
-          return { ...plan, idempotentNoop: true };
-        }
-        break;
-      case "thread.user-input.dismiss":
-        yield* dispatchThreadUserInputDismiss(command, events, effects);
-        break;
       case "subagent.stop":
         yield* dispatchSubagentStop(command, events, effects);
-        break;
-      case "run.interrupt":
-        if (yield* alreadySettledForceStop(projectionStore, command)) {
-          return { ...(yield* finalizeCommandDispatchPlan(dispatchContext)), idempotentNoop: true };
-        }
-        cancelUnsettledEffects = yield* dispatchUserRunInterrupt(command, events, effects);
-        break;
-      case "thread.stop":
-        cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
-        break;
-      case "queued-message.promote-to-steer":
-        yield* dispatchQueuedMessagePromoteToSteer(command, events, effects);
-        break;
-      case "queue.reconcile-steer-clear":
-      case "queued-run.start":
-      case "queue.resume":
-      case "queue.clear":
-        yield* dispatchQueueDisposition(command, events);
-        break;
-      case "queued-run.cancel":
-        yield* dispatchQueuedRunCancel(command, events);
-        break;
-      case "queued-run.edit":
-        yield* dispatchQueuedRunEdit(command, events);
         break;
       case "run.output.submit":
         yield* dispatchRunOutputSubmit(command, events);
@@ -601,9 +646,6 @@ export function makeCommandRouter({
         break;
       case "checkpoint.rollback.fail":
         yield* dispatchCheckpointRollbackFail(command, events);
-        break;
-      case "runtime-request.delivery.fail":
-        yield* dispatchRuntimeRequestDeliveryFail(command, events);
         break;
       case "thread.background-work.settle":
         yield* dispatchBackgroundWorkSettle(command, events, effects);
@@ -616,18 +658,6 @@ export function makeCommandRouter({
         break;
       case "thread.merge_back":
         yield* dispatchThreadMergeBack(command, events);
-        break;
-      case "delegated_task.request":
-        yield* dispatchDelegatedTaskRequest(command, events, effects);
-        break;
-      case "delegated_task.remote.request":
-        yield* dispatchRemoteDelegatedTaskRequest(command, events);
-        break;
-      case "delegated_task.remote.complete":
-        yield* dispatchRemoteDelegatedTaskComplete(command, events);
-        break;
-      case "delegated_task.remote.stop":
-        yield* dispatchRemoteDelegatedTaskStop(command, events);
         break;
       case "delegated_task.wake-policy":
         updateDelegatedCompletionOnlyRunId = yield* dispatchDelegatedTaskWakePolicy(
@@ -643,12 +673,6 @@ export function makeCommandRouter({
       case "thread.created.record":
         yield* dispatchCreatedThreadRecord(command, events);
         break;
-      case "secret_request.record":
-        yield* dispatchSecretRequestRecord(command, events);
-        break;
-      case "link_request.record":
-        yield* dispatchLinkRequestRecord(command, events, effects);
-        break;
       default:
         return yield* dispatchUnsupported(command);
     }
@@ -658,15 +682,55 @@ export function makeCommandRouter({
     });
   });
 
+  const planAccessRequestRecord = makeAccessRequestPlanner({
+    dispatchSecretRequestRecord,
+    dispatchLinkRequestRecord,
+  });
+
+  const planRemoteTaskMutation = Effect.fnUntraced(function* (
+    command: RemoteTaskMutationCommand,
+  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const context = yield* createCommandDispatchContext();
+    const { events } = context;
+    switch (command.type) {
+      case "delegated_task.remote.request":
+        yield* dispatchRemoteDelegatedTaskRequest(command, events);
+        break;
+      case "delegated_task.remote.complete":
+        yield* dispatchRemoteDelegatedTaskComplete(command, events);
+        break;
+      case "delegated_task.remote.stop":
+        yield* dispatchRemoteDelegatedTaskStop(command, events);
+        break;
+    }
+    return yield* finalizeCommandDispatchPlan(context);
+  });
+
+  const planMessage = makeMessagePlanner(
+    projectionStore,
+    dispatchThreadCreate,
+    dispatchMessage,
+    recordSubagentFollowup,
+  );
   return {
-    dispatchOnce,
+    planRemoteTaskMutation,
+    retentionParticipants: { closePendingLinkRequests, disposeAllDelegatedCompletionCohorts },
+    planAccessRequestRecord,
+    planRunControl,
+    plan: (command: OrchestrationV2ServerCommand, opening: Parameters<typeof planMessage>[1]) =>
+      command.type === "message.dispatch"
+        ? planMessage(command, opening)
+        : command.type === "delegated_task.request"
+          ? planDelegatedTaskRequest(command)
+          : isRunControlCommand(command)
+            ? planRunControl(command)
+            : isRuntimeRequestCommand(command)
+              ? planRuntimeRequest(command)
+              : dispatchOnce(command),
     findThread,
-    liveSideChatIds,
-    startNextQueuedRun,
+    queue,
     requeueUnreadSteers,
-    resumeQueuedRuns,
     retryContinuationStart,
-    releaseUnattendedHolds,
     awaitsRestartContinuation,
     childAwaitsRestartContinuation,
     finalizeAppOwnedSubagent,

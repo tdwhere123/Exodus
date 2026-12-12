@@ -20,17 +20,18 @@ import {
 import { latestActiveRun, latestSteerableRun } from "./threadManagementProjection.ts";
 
 export const makeThreadMessageCommands = ({
+  getThreadRecords,
   getProjectThreadRecords,
   hasReceipt,
   dispatch,
   orchestrator,
   receipts,
   worktreeRestore,
-}: {
-  readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
-  readonly hasReceipt: ThreadManagementServiceShape["hasReceipt"];
-  readonly dispatch: ThreadManagementServiceShape["dispatch"];
-  readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
+}: Pick<
+  ThreadManagementServiceShape,
+  "getThreadRecords" | "getProjectThreadRecords" | "hasReceipt" | "dispatch"
+> & {
+  readonly orchestrator: Pick<Orchestrator.OrchestratorV2["Service"], "dispatch">;
   readonly receipts: CommandReceiptStore.CommandReceiptStoreV2["Service"];
   readonly worktreeRestore: ThreadWorktreeRestore["Service"];
 }) => {
@@ -172,7 +173,7 @@ export const makeThreadMessageCommands = ({
   const submitRunOutput: ThreadManagementServiceShape["submitRunOutput"] = Effect.fn(
     "ThreadManagementService.submitRunOutput",
   )(function* (input) {
-    const records = yield* orchestrator.getThreadRecords(input.threadId, ["runs"]);
+    const records = yield* getThreadRecords(input.threadId, ["runs"]);
     const active = latestActiveRun(records);
     if (input.expectedRunId !== undefined && active?.id !== input.expectedRunId) {
       return yield* new ThreadManagementRunOutputRejectedError({
@@ -221,9 +222,8 @@ export const makeThreadMessageCommands = ({
     const forgotten =
       owing !== undefined &&
       records.runs.some((later) => later.freshContext === true && later.ordinal > owing.ordinal) &&
-      contextBoundaryOrdinal(
-        yield* orchestrator.getThreadRecords(input.threadId, ["runs", "turnItems"]),
-      ) > owing.ordinal;
+      contextBoundaryOrdinal(yield* getThreadRecords(input.threadId, ["runs", "turnItems"])) >
+        owing.ordinal;
     const owed = forgotten ? undefined : owing;
     const run =
       input.expectedRunId !== undefined || active?.outputSchema !== undefined ? active : owed;

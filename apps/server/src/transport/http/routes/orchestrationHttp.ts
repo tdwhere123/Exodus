@@ -3,7 +3,6 @@ import { EnvironmentHttpApi } from "@exodus/contracts/host";
 import type { OrchestrationProjectShell } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
-import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -27,7 +26,14 @@ import {
   THREAD_HISTORY_PAGE_POLICY,
   OLDER_THREAD_USER_TURN_LIMIT,
 } from "../../../execution/engine/history/threadHistoryPaging.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import {
+  ProjectionStoreV2,
+  ProjectionStoreThreadNotFoundError,
+} from "../../../execution/engine/projection/ProjectionStore.ts";
+import {
+  makeThreadTranscriptQuery,
+  ThreadTranscriptTooLargeError,
+} from "../../../execution/engine/threads/ThreadHistory.ts";
 import * as ProjectStore from "../../../workspace/project/store/ProjectStore.ts";
 import {
   loadShellUnlessResumable,
@@ -39,17 +45,8 @@ import { projectThreadProjectionForWire } from "../../../execution/engine/histor
 
 const isInvalidThreadHistoryCursorError = Schema.is(InvalidThreadHistoryCursorError);
 
-const isThreadTranscriptTooLargeError = Schema.is(
-  ThreadManagementService.ThreadTranscriptTooLargeError,
-);
-
-function isThreadNotFound(error: unknown): boolean {
-  return (
-    Predicate.hasProperty(error, "cause") &&
-    Predicate.hasProperty(error.cause, "_tag") &&
-    error.cause._tag === "ProjectionStoreThreadNotFoundError"
-  );
-}
+const isThreadTranscriptTooLargeError = Schema.is(ThreadTranscriptTooLargeError);
+const isThreadNotFound = Schema.is(ProjectionStoreThreadNotFoundError);
 
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
@@ -57,7 +54,8 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const sql = yield* SqlClient.SqlClient;
     const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const projections = yield* ProjectionStoreV2;
+    const getThreadTranscript = yield* makeThreadTranscriptQuery;
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
@@ -85,9 +83,9 @@ export const layer = HttpApiBuilder.group(
       }) {
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
-          listShellIndex: threadManagement.listActiveShellIndex(),
+          listShellIndex: projections.listActiveShellIndex(),
           readThreads: (threadIds) =>
-            threadManagement.readShellSnapshot({
+            projections.readShellSnapshot({
               location: "active",
               ...(threadIds === undefined ? {} : { threadIds }),
             }),
@@ -118,13 +116,13 @@ export const layer = HttpApiBuilder.group(
     });
 
     const loadThreadSnapshot = Effect.fn("http.orchestration.loadThreadSnapshot")(function* (
-      threadId: Parameters<typeof threadManagement.getThreadSnapshot>[0],
+      threadId: Parameters<typeof projections.getThreadSnapshot>[0],
       failureReason:
         | "orchestration_thread_snapshot_failed"
         | "orchestration_thread_bounded_snapshot_failed"
         | "orchestration_thread_history_failed",
     ) {
-      return yield* threadManagement.getThreadSnapshot(threadId).pipe(
+      return yield* projections.getThreadSnapshot(threadId).pipe(
         Effect.map((snapshot) => ({
           ...snapshot,
           projection: projectThreadProjectionForWire(snapshot.projection),
@@ -142,16 +140,14 @@ export const layer = HttpApiBuilder.group(
 
     const loadThreadSnapshotWindow = Effect.fn("http.orchestration.loadThreadSnapshotWindow")(
       function* (
-        threadId: Parameters<typeof threadManagement.getThreadSnapshot>[0],
-        anchorItemId?: Parameters<
-          typeof threadManagement.getThreadSnapshotWindow
-        >[1]["anchorItemId"],
+        threadId: Parameters<typeof projections.getThreadSnapshot>[0],
+        anchorItemId?: Parameters<typeof projections.getThreadSnapshotWindow>[1]["anchorItemId"],
         anchorThreadId?: Parameters<
-          typeof threadManagement.getThreadSnapshotWindow
+          typeof projections.getThreadSnapshotWindow
         >[1]["anchorThreadId"],
         deferWork = false,
       ) {
-        return yield* threadManagement
+        return yield* projections
           .getThreadSnapshotWindow(threadId, {
             rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
             deferWork,
@@ -213,7 +209,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadTranscript")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          return yield* threadManagement.getThreadTranscript(args.params.threadId).pipe(
+          return yield* getThreadTranscript(args.params.threadId).pipe(
             Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, environment),
             traceLocalHandlerWork,
             Effect.catch(
@@ -271,7 +267,7 @@ export const layer = HttpApiBuilder.group(
               return yield* failEnvironmentInvalidRequest("invalid_history_cursor");
             return yield* failEnvironmentInternal("orchestration_thread_history_failed", cause);
           }
-          return yield* threadManagement
+          return yield* projections
             .getThreadHistoryPage(
               args.params.threadId,
               args.query.cursor,

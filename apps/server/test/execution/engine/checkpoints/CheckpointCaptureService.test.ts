@@ -39,7 +39,6 @@ import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as WorkspaceFolders from "../../../../src/workspace/files/fs/WorkspaceFolders.ts";
 
 const layerProjectionStoreTest = Layer.mergeAll(
@@ -1271,17 +1270,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             ),
           ),
         ),
-        CheckpointDiffQuery.layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              layerCheckpointService,
-              Layer.mock(ThreadManagement.ThreadManagementService)({
-                getCheckpointContext: (id) =>
-                  projectionStore.getCheckpointContext(id).pipe(Effect.orDie),
-              }),
-            ),
-          ),
-        ),
+        CheckpointDiffQuery.layer.pipe(Layer.provide(layerCheckpointService)),
       ).pipe(
         Layer.provide(
           ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-capture-test-" }),

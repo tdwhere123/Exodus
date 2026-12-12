@@ -1,3 +1,4 @@
+import { ThreadTitleWrites } from "../../../../src/execution/engine/commands/title/threadTitle.ts";
 import { WorkspaceThreadCommands } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import {
   AssetFavicon,
@@ -9,7 +10,12 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
-import { AuthSessionId, ThreadId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import {
+  AuthSessionId,
+  CommandId,
+  ThreadId,
+  TurnItemId,
+} from "@exodus/contracts/protocol/identity";
 import {
   DeviceHostId,
   TaskFolderError,
@@ -84,11 +90,14 @@ import {
 } from "../../../../src/host/diagnostics/tracing/RpcInstrumentation.ts";
 import * as CommandOutputHub from "../../../../src/execution/engine/sessions/CommandOutputHub.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ThreadIssueService from "../../../../src/execution/engine/threads/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
+import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
 import * as ThreadViewers from "../../../../src/execution/engine/live/ThreadViewers.ts";
 import * as PeerClientPairing from "../../../../src/host/connection/peer/PeerClientPairing.ts";
@@ -174,6 +183,8 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(PhysicalResourceProjection)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+  Layer.mock(EventSinkV2)({}),
+  Layer.mock(ProjectionStoreV2)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ProjectStore.ProjectStoreV2)({}),
@@ -198,6 +209,8 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(WorkspacePaths.WorkspacePaths)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(PullRequestMutationCoordinator.PullRequestMutationCoordinator)({}),
+  Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+  Layer.succeed(ThreadTitleWrites, () => Effect.die(new Error("Unexpected title completion"))),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(WorktreeSetupTracker.WorktreeSetupTracker)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
@@ -458,7 +471,7 @@ it.effect(
 
       const services = Layer.mergeAll(
         layerBaseMocks,
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ProjectionStoreV2)({
           readShellSnapshot: () => Effect.fail(new Error("db unavailable") as never),
         }),
         Layer.mock(ProjectStore.ProjectStoreV2)({
@@ -582,4 +595,135 @@ it.effect(
       assert.equal(removeErr._tag, "GitCommandError");
       assert.equal(removeErr.operation, "TaskFolders.remove");
     }).pipe(Effect.provide(layerRuntimeInfra), Effect.scoped),
+);
+
+it.effect("legacy wire title completion requires operate and reaches the typed writer", () =>
+  Effect.gen(function* () {
+    const command = {
+      type: "thread.title.regeneration.complete",
+      commandId: CommandId.make("title:wire-completion"),
+      threadId: ThreadId.make("thread:wire-title"),
+      requestId: CommandId.make("title:wire-request"),
+      title: "Generated title",
+      outcome: { status: "renamed" },
+    } as const;
+    const calls: Array<unknown> = [];
+    const services = Layer.mergeAll(
+      Layer.succeed(ThreadTitleWrites, (input) =>
+        Effect.sync(() => {
+          calls.push(input);
+          return { sequence: 23, storedEvents: [] };
+        }),
+      ),
+      Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+        enqueueCommand: (effect) => effect,
+      }),
+    );
+    const method = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const connect = (scopes: typeof testSession.scopes) =>
+      RpcTest.makeClient(omitAllExcept([method])).pipe(
+        Effect.provide(
+          makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
+            Layer.provide(services),
+            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(rpcInstrumentationLayer),
+          ),
+        ),
+      );
+    const reader = yield* connect([AuthOrchestrationReadScope]);
+    const denied = yield* reader[method](command).pipe(Effect.flip);
+    assert.equal(denied._tag, "EnvironmentAuthorizationError");
+    assert.deepEqual(calls, []);
+
+    const operator = yield* connect([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+    assert.deepEqual(yield* operator[method](command), { sequence: 23 });
+    assert.deepEqual(calls, [command]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
+);
+
+it.effect("legacy wire organization dispatch requires operate and calls the typed writer", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:wire-organization");
+    const command = {
+      type: "thread.pin",
+      commandId: CommandId.make("pin:wire-organization"),
+      threadId,
+      orderKey: "g",
+    } as const;
+    const calls: Array<unknown> = [];
+    const services = Layer.mergeAll(
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        writeThreadOrganization: (input) =>
+          Effect.sync(() => {
+            calls.push(input);
+            return { sequence: 19, storedEvents: [] };
+          }),
+      }),
+      Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+        enqueueCommand: (effect) => effect,
+      }),
+    );
+    const method = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const connect = (scopes: typeof testSession.scopes) =>
+      RpcTest.makeClient(omitAllExcept([method])).pipe(
+        Effect.provide(
+          makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
+            Layer.provide(services),
+            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(rpcInstrumentationLayer),
+          ),
+        ),
+      );
+    const reader = yield* connect([AuthOrchestrationReadScope]);
+    const denied = yield* reader[method](command).pipe(Effect.flip);
+    assert.equal(denied._tag, "EnvironmentAuthorizationError");
+    assert.deepEqual(calls, []);
+
+    const operator = yield* connect([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+    assert.deepEqual(yield* operator[method](command), { sequence: 19 });
+    assert.deepEqual(calls, [command]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
+);
+
+it.effect("legacy wire thread retention requires operate and enters the typed writer", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:wire-retention");
+    const command = {
+      type: "thread.archive",
+      commandId: CommandId.make("archive:wire-retention"),
+      threadId,
+    } as const;
+    const calls: Array<unknown> = [];
+    const services = Layer.mergeAll(
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        writeThreadRetention: (input) =>
+          Effect.sync(() => {
+            calls.push(input);
+            return { sequence: 19, storedEvents: [] };
+          }),
+      }),
+      Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+        enqueueCommand: (effect) => effect,
+      }),
+    );
+    const method = ORCHESTRATION_V2_WS_METHODS.dispatchCommand;
+    const connect = (scopes: typeof testSession.scopes) =>
+      RpcTest.makeClient(omitAllExcept([method])).pipe(
+        Effect.provide(
+          makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
+            Layer.provide(services),
+            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(rpcInstrumentationLayer),
+          ),
+        ),
+      );
+    const reader = yield* connect([AuthOrchestrationReadScope]);
+    const denied = yield* reader[method](command).pipe(Effect.flip);
+    assert.equal(denied._tag, "EnvironmentAuthorizationError");
+    assert.deepEqual(calls, []);
+
+    const operator = yield* connect([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+    assert.deepEqual(yield* operator[method](command), { sequence: 19 });
+    assert.deepEqual(calls, [command]);
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
 );

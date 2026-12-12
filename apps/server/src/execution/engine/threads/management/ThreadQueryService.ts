@@ -4,7 +4,6 @@ import {
   ProviderRequestKind,
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
-import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
 import type {
   MessageId,
   NodeId,
@@ -13,17 +12,22 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
-import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import {
+  mapProjectionError,
+  OrchestratorDomainEventStreamError,
+  shellProjectionError,
+} from "../../commands/router/errors.ts";
+import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
+  ProjectionStoreV2,
   ProjectionRecords,
 } from "../../projection/ProjectionStore.ts";
 import {
@@ -42,11 +46,7 @@ import {
   delegatedTaskRuns,
   latestTerminalResultRun,
 } from "../../policy/messages/RestartBackgroundNote.ts";
-import * as ServerEnvironment from "../../../../host/connection/endpoints/ServerEnvironment.ts";
-import { projectedRowEncodedBytes } from "../../history/threadHistoryPaging.ts";
-import { projectTurnItemForDetail } from "../../history/WireProjection.ts";
 import {
-  ThreadTranscriptTooLargeError,
   ThreadManagementThreadNotFoundError,
   ThreadManagementProjectionLoadError,
   ThreadManagementProjectThreadsListError,
@@ -80,53 +80,31 @@ const matchesThreadListFilter = (
   return true;
 };
 
-export const makeThreadQueries = Effect.fnUntraced(function* ({
-  orchestrator,
+export const makeThreadQueries = ({
+  getThreadRecords,
+  getThreadShell,
+  getShellSnapshot,
+  listActiveShellIndex,
+  delegatedTaskResultPending,
+  projections,
+  getRunCount,
+  eventSink,
 }: {
-  readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
-}) {
-  // Full-thread exports can otherwise hold every SQLite reader and stall ordinary thread opens.
-  const transcriptExportPermits = yield* Semaphore.make(2);
-  const getThreadTranscript = Effect.fn("orchestrationV2.threadManagement.getThreadTranscript")(
-    function* (threadId: ThreadId) {
-      const byteFloor = yield* orchestrator.getTranscriptByteFloor(
-        threadId,
-        PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-      );
-      if (byteFloor > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-        return yield* new ThreadTranscriptTooLargeError({ threadId });
-      }
-      const { projection } = yield* orchestrator.getThreadSnapshot(threadId);
-      const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-      const transcript = {
-        threadId: projection.thread.id,
-        title: projection.thread.title,
-        updatedAt: projection.updatedAt,
-        items: projection.visibleTurnItems,
-      };
-      let sizeBytes = Buffer.byteLength(
-        threadTranscriptHeader(yield* environment.getEnvironmentId, transcript),
-        "utf8",
-      );
-      if (sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-        return yield* new ThreadTranscriptTooLargeError({ threadId });
-      }
-      for (const row of transcript.items) {
-        sizeBytes += projectedRowEncodedBytes(row) + 1;
-        if (sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-          return yield* new ThreadTranscriptTooLargeError({ threadId });
-        }
-      }
-      return transcript;
-    },
-    transcriptExportPermits.withPermits(1),
-  );
+  readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
+  readonly getThreadShell: ThreadManagementServiceShape["getThreadShell"];
+  readonly getShellSnapshot: ThreadManagementServiceShape["getShellSnapshot"];
+  readonly listActiveShellIndex: ThreadManagementServiceShape["listActiveShellIndex"];
+  readonly delegatedTaskResultPending: ThreadReadQueryDeps["orchestrator"]["delegatedTaskResultPending"];
+  readonly projections: Pick<ProjectionStoreV2["Service"], "listActiveThreads">;
+  readonly getRunCount: ThreadManagementServiceShape["getRunCount"];
+  readonly eventSink: ThreadReadQueryDeps["eventSink"];
+}) => {
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
     input,
     fields,
     filter,
   ) =>
-    orchestrator.getThreadRecords(input.threadId, fields, filter).pipe(
+    getThreadRecords(input.threadId, fields, filter).pipe(
       Effect.mapError(
         (cause) =>
           new ThreadManagementProjectionLoadError({
@@ -147,7 +125,8 @@ export const makeThreadQueries = Effect.fnUntraced(function* ({
     );
 
   const listProjectThreads: ThreadManagementServiceShape["listProjectThreads"] = (input) =>
-    orchestrator.listActiveThreads(input.projectId).pipe(
+    projections.listActiveThreads(input.projectId).pipe(
+      Effect.mapError(shellProjectionError),
       Effect.mapError(
         (cause) =>
           new ThreadManagementProjectThreadsListError({
@@ -166,34 +145,24 @@ export const makeThreadQueries = Effect.fnUntraced(function* ({
       ),
     );
 
-  const getTurnItem: ThreadManagementServiceShape["getTurnItem"] = Effect.fn(
-    "ThreadManagementService.getTurnItem",
-  )(function (input) {
-    return orchestrator
-      .getTurnItem(input)
-      .pipe(
-        Effect.map((item) => ({ item: item === null ? null : projectTurnItemForDetail(item) })),
-      );
-  });
   const listPage = makeThreadListPage({
     listProjectThreads,
-    listActiveShellIndex: orchestrator.listActiveShellIndex,
-    getShellSnapshot: orchestrator.getShellSnapshot,
+    listActiveShellIndex,
+    getShellSnapshot,
   });
   const reads = makeThreadReadQueries({
-    orchestrator,
+    orchestrator: { getThreadShell, getRunCount, getThreadRecords, delegatedTaskResultPending },
+    eventSink,
     getProjectThreadRecords,
-    getThreadRecords: orchestrator.getThreadRecords,
+    getThreadRecords,
   });
   return {
-    getThreadTranscript,
     getProjectThreadRecords,
     listProjectThreads,
-    getTurnItem,
     ...listPage,
     ...reads,
   };
-});
+};
 
 const listFailure = (cause: unknown) => new ThreadManagementProjectThreadsListError({ cause });
 
@@ -307,9 +276,8 @@ type ThreadReadQueryDeps = {
       childThreadId: ThreadId,
       taskId?: NodeId,
     ) => Effect.Effect<boolean, ThreadReadError>;
-    readonly getThreadEventSequence: (threadId: ThreadId) => Effect.Effect<number, ThreadReadError>;
-    readonly streamStoredEventsFrom: Orchestrator.OrchestratorV2["Service"]["streamStoredEventsFrom"];
   };
+  readonly eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream">;
   readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
   readonly getThreadRecords: ThreadRecordLookup;
 };
@@ -619,16 +587,15 @@ const makeWaitForDelegatedTask = (
   deps: ThreadReadQueryDeps,
 ): ThreadManagementServiceShape["waitForDelegatedTask"] => {
   const load = makeLoadDelegatedTaskView(deps);
-  const streamStoredEventsFrom = deps.orchestrator.streamStoredEventsFrom;
   return Effect.fn("ThreadManagementService.waitForDelegatedTask")(function* (input) {
     const loadError = (cause: unknown) =>
       new ThreadManagementProjectionLoadError({
         threadId: input.parentThreadId,
         cause,
       });
-    const afterSequence = yield* deps.orchestrator
-      .getThreadEventSequence(input.parentThreadId)
-      .pipe(Effect.mapError(loadError));
+    const afterSequence = yield* deps.eventSink
+      .latestSequence({ threadId: input.parentThreadId })
+      .pipe(mapProjectionError(input.parentThreadId), Effect.mapError(loadError));
     const initial = yield* load(input);
     if (initial === null || delegatedTaskWaitEnded(initial)) {
       return { view: initial, timedOut: false };
@@ -640,23 +607,26 @@ const makeWaitForDelegatedTask = (
         : TASK_WAKE_EVENTS;
     const waited = yield* Stream.mergeAll(
       wakeEvents.map(({ thread, eventType }) =>
-        streamStoredEventsFrom({
-          threadId:
-            thread === "parent" || childThreadId === null ? input.parentThreadId : childThreadId,
-          afterSequence,
-          eventType,
-        }).pipe(
-          Stream.filter(
-            ({ event }) =>
-              thread === "child" ||
-              event.type !== "subagent.updated" ||
-              event.payload.id === input.taskId,
+        deps.eventSink
+          .stream({
+            threadId:
+              thread === "parent" || childThreadId === null ? input.parentThreadId : childThreadId,
+            afterSequence,
+            eventType,
+            bounded: true,
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                thread === "child" ||
+                event.type !== "subagent.updated" ||
+                event.payload.id === input.taskId,
+            ),
           ),
-        ),
       ),
       { concurrency: "unbounded" },
     ).pipe(
-      Stream.mapError(loadError),
+      Stream.mapError((cause) => loadError(new OrchestratorDomainEventStreamError({ cause }))),
       Stream.mapEffect(() => load(input)),
       Stream.filter((view) => view !== null && delegatedTaskWaitEnded(view)),
       Stream.runHead,

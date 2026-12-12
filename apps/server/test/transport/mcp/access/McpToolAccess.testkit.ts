@@ -21,7 +21,6 @@ import {
 } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import {
   makeCancelAppOwnedDelegatedTask,
-  makeRequestDelegatedTask,
   withDelegatedTaskWakePolicy,
 } from "../../../../src/execution/engine/threads/management/threadDelegation.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -114,12 +113,20 @@ export const idleThreadProjection = (
   };
 };
 
+import type { EventSinkV2Shape } from "../../../../src/execution/engine/commit/EventSink.ts";
+
 type ThreadOwner = ThreadManagement.ThreadManagementService["Service"];
 type ThreadRecordArgs = Parameters<ThreadOwner["getThreadRecords"]>;
 type ProjectRecordArgs = Parameters<ThreadOwner["getProjectThreadRecords"]>;
 
 /** Fills list/read TM methods tests still mock as primitives. */
-export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<ThreadOwner> => {
+export const withThreadOwnerQueries = (
+  impl: Partial<ThreadOwner>,
+  eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream"> = {
+    latestSequence: () => Effect.succeed(0),
+    stream: () => Stream.empty,
+  },
+): Partial<ThreadOwner> => {
   const threadRecords = impl.getThreadRecords;
   const projectRecords = impl.getProjectThreadRecords;
   const getThreadRecords =
@@ -184,9 +191,8 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
             getThreadRecords,
             delegatedTaskResultPending:
               impl.delegatedTaskResultPending ?? (() => Effect.succeed(false)),
-            getThreadEventSequence: impl.getThreadEventSequence ?? (() => Effect.succeed(0)),
-            streamStoredEventsFrom: impl.streamStoredEventsFrom ?? (() => Stream.empty),
           },
+          eventSink,
           getProjectThreadRecords,
           getThreadRecords,
         });
@@ -198,11 +204,6 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
           listActiveShellIndex: impl.listActiveShellIndex ?? (() => Effect.succeed([])),
           getShellSnapshot: impl.getShellSnapshot,
         });
-  const requestDelegatedTask =
-    impl.requestDelegatedTask ??
-    (impl.dispatch === undefined
-      ? undefined
-      : makeRequestDelegatedTask({ dispatch: impl.dispatch }));
   const loadDelegatedTaskView = impl.loadDelegatedTaskView ?? reads?.loadDelegatedTaskView;
   const cancelAppOwnedDelegatedTask =
     impl.cancelAppOwnedDelegatedTask ??
@@ -236,7 +237,6 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
     ...impl,
     ...listPage,
     ...reads,
-    ...(requestDelegatedTask === undefined ? {} : { requestDelegatedTask }),
     ...(cancelAppOwnedDelegatedTask === undefined ? {} : { cancelAppOwnedDelegatedTask }),
     ...(waitForDelegatedTask === undefined ? {} : { waitForDelegatedTask }),
   };

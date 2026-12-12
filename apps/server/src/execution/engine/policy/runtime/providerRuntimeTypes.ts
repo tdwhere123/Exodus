@@ -13,6 +13,7 @@ import {
   type CommandId,
   type ProjectId,
   type Revision,
+  type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import {
   ModelSelection,
@@ -27,7 +28,6 @@ import {
   ProviderInteractionMode,
   ProviderUserInputAnswers,
   RuntimeMode,
-  type OrchestrationV2HistoricalMessage,
 } from "@exodus/contracts/execution";
 import { ChatAttachment } from "@exodus/contracts/content";
 import type { CompactIdle } from "@exodus/provider-core/server/maintenanceCompaction";
@@ -97,6 +97,11 @@ export interface ProtectedProviderExecution {
   readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
 }
 
+export type LiveCommandOutputSink = (
+  output: { readonly threadId: ThreadId; readonly itemId: TurnItemId; readonly chunk: string },
+  isCurrentTurn: () => boolean,
+) => Effect.Effect<void>;
+
 export interface ProviderAdapterV2OpenSessionInput {
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
@@ -106,6 +111,7 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly maintenanceOperationId?: string;
   /** Labs flag, read live: emit `prompt_suggestion.updated` after completed turns where supported. */
   readonly promptSuggestions?: Effect.Effect<boolean>;
+  readonly onCommandOutput?: LiveCommandOutputSink;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   readonly initialProviderItemIdentityVersion?: 2;
@@ -235,6 +241,7 @@ export interface ProviderAdapterV2ForkThreadInput {
   readonly sourceProviderTurns?: ReadonlyArray<OrchestrationV2ProviderTurn>;
   readonly providerTurnId?: ProviderTurnId;
   readonly targetThreadId: ThreadId;
+  readonly targetProviderThreadId: OrchestrationV2ProviderThread["id"];
   readonly ownerNodeId?: NodeId;
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
@@ -244,11 +251,6 @@ export interface ProviderAdapterV2ForkThreadInput {
 export interface ProviderAdapterV2EventSubscription {
   readonly events: Stream.Stream<ProviderAdapterV2Event, ProviderAdapterV2Error>;
   readonly close: Effect.Effect<void>;
-}
-
-export interface ProviderAdapterV2HistoricalContext {
-  readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
-  readonly context: string;
 }
 
 export type ProviderAdapterV2SubagentOutcome = {
@@ -289,12 +291,6 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly modelSelection?: ModelSelection;
     readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
   }) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
-  /** False means the native protocol explicitly does not support history injection. */
-  readonly injectHistory?: (
-    input: ProviderAdapterV2HistoricalContext & {
-      readonly providerThread: OrchestrationV2ProviderThread;
-    },
-  ) => Effect.Effect<boolean, ProviderAdapterV2Error>;
   readonly startTurn: (
     input: ProviderAdapterV2TurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;

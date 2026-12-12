@@ -16,10 +16,15 @@ import {
 
 export const makeThreadDispatch = ({
   orchestrator,
+  getThreadRecords,
   receipts,
   serverSettings,
 }: {
-  readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
+  readonly orchestrator: Pick<
+    Orchestrator.OrchestratorV2["Service"],
+    "dispatch" | "requestDelegatedTask"
+  >;
+  readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
   readonly receipts: CommandReceiptStore.CommandReceiptStoreV2["Service"];
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
 }) => {
@@ -62,57 +67,55 @@ export const makeThreadDispatch = ({
   const assertDispatchTargetEnabled = (command: OrchestrationV2ServerCommand) => {
     switch (command.type) {
       case "thread.metadata.update":
-        return command.continuation === undefined
-          ? Effect.void
-          : orchestrator.getThreadRecords(command.threadId, []).pipe(
-              Effect.flatMap((projection) =>
-                assertProviderInstanceEnabled({
-                  projectId: projection.thread.projectId,
-                  commandId: command.commandId,
-                  instanceId: projection.thread.modelSelection.instanceId,
-                }),
-              ),
-            );
-      case "message.dispatch":
-        return orchestrator.getThreadRecords(command.threadId, []).pipe(
+      case "message.dispatch": {
+        if (command.type === "thread.metadata.update" && command.continuation === undefined) {
+          return Effect.void;
+        }
+        const modelSelection =
+          command.type === "message.dispatch" ? command.modelSelection : undefined;
+        return getThreadRecords(command.threadId, []).pipe(
           Effect.flatMap((projection) =>
             assertProviderInstanceEnabled({
               projectId: projection.thread.projectId,
               commandId: command.commandId,
-              instanceId: (command.modelSelection ?? projection.thread.modelSelection).instanceId,
+              instanceId: (modelSelection ?? projection.thread.modelSelection).instanceId,
             }),
           ),
         );
-      case "delegated_task.request":
-        return orchestrator.getThreadRecords(command.parentThreadId, []).pipe(
-          Effect.flatMap((parent) =>
-            assertProviderInstanceEnabled({
-              projectId: "projectId" in command ? command.projectId : parent.thread.projectId,
-              commandId: command.commandId,
-              instanceId: command.modelSelection.instanceId,
-            }),
-          ),
-        );
+      }
       case "prepared-run.release":
       case "prepared-run.retry":
-        return orchestrator
-          .getThreadRecords(command.threadId, ["runs"], { runIds: [command.runId] })
-          .pipe(
-            Effect.flatMap((projection) => {
-              const run = projection.runs.find((candidate) => candidate.id === command.runId);
-              return run === undefined
-                ? Effect.void
-                : assertProviderInstanceEnabled({
-                    projectId: projection.thread.projectId,
-                    commandId: command.commandId,
-                    instanceId: run.providerInstanceId,
-                  });
-            }),
-          );
+        return getThreadRecords(command.threadId, ["runs"], { runIds: [command.runId] }).pipe(
+          Effect.flatMap((projection) => {
+            const run = projection.runs.find((candidate) => candidate.id === command.runId);
+            return run === undefined
+              ? Effect.void
+              : assertProviderInstanceEnabled({
+                  projectId: projection.thread.projectId,
+                  commandId: command.commandId,
+                  instanceId: run.providerInstanceId,
+                });
+          }),
+        );
       default:
         return Effect.void;
     }
   };
+
+  const requestDelegatedTask: ThreadManagementServiceShape["requestDelegatedTask"] = (
+    command,
+    snapshotId,
+  ) =>
+    getThreadRecords(command.parentThreadId, []).pipe(
+      Effect.flatMap((parent) =>
+        assertProviderInstanceEnabled({
+          projectId: "projectId" in command ? command.projectId : parent.thread.projectId,
+          commandId: command.commandId,
+          instanceId: command.modelSelection.instanceId,
+        }),
+      ),
+      Effect.andThen(orchestrator.requestDelegatedTask(command, snapshotId)),
+    );
 
   const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
     assertDispatchTargetEnabled(command).pipe(Effect.andThen(orchestrator.dispatch(command)));
@@ -121,10 +124,11 @@ export const makeThreadDispatch = ({
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,
     hasReceipt,
+    requestDelegatedTask,
     dispatch,
     createSiblingThread: makeCreateSiblingThread({
       dispatch,
-      getThreadRecords: orchestrator.getThreadRecords,
+      getThreadRecords,
     }),
   };
 };
@@ -140,7 +144,7 @@ const makeCreateSiblingThread = ({
   getThreadRecords,
 }: {
   readonly dispatch: ThreadManagementServiceShape["dispatch"];
-  readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
+  readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
 }): ThreadManagementServiceShape["createSiblingThread"] =>
   Effect.fn("ThreadManagementService.createSiblingThread")(function* (
     input: ThreadManagementCreateSiblingInput,

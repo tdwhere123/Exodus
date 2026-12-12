@@ -1,4 +1,5 @@
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { expect, it } from "@effect/vitest";
@@ -115,6 +116,7 @@ const layerPullRequestsTest = McpHttpServer.layerPullRequestsToolkit.pipe(
       Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
       Layer.mock(PullRequestService.PullRequestService)({}),
       Layer.mock(GitManager.GitManager)({}),
+      Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
       Layer.mock(Orchestrator.OrchestratorV2)({}),
       Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
       NodeServices.layer,
@@ -337,6 +339,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     Layer.provide(
       Layer.mergeAll(
         McpToolAccessTestkit.liveThreadsLayer,
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
         Layer.mock(ProjectService.ProjectService)({}),
@@ -1744,6 +1747,7 @@ it.effect(
                 servesProject: (projectId) => Effect.succeed(projectId !== "project-noForgeToken"),
               }),
               Layer.mock(GitManager.GitManager)({}),
+              Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
               Layer.mock(Orchestrator.OrchestratorV2)({}),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({
                 findThread: (threadId) =>

@@ -57,7 +57,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../../workspace/source-control/git/driver/GitVcsDriver.ts";
 import * as McpSessionRegistry from "../../transport/mcp/server/McpSessionRegistry.ts";
-import * as OrchestrationCommandReceipts from "../../platform/sqlite/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../../platform/sqlite/OrchestrationEventStore.ts";
 import * as PreviewAgentActivity from "../../workspace/preview/session/PreviewAgentActivity.ts";
 import * as TextGeneration from "../../execution/provider/text-generation/TextGeneration.ts";
@@ -81,6 +80,7 @@ import * as EventSink from "../../execution/engine/commit/EventSink.ts";
 import * as ThreadViewers from "../../execution/engine/live/ThreadViewers.ts";
 import * as EventStore from "../../execution/engine/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import { ThreadLinkWrites } from "../../execution/engine/commands/thread/threadLinks.ts";
 import * as Orchestrator from "../../execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ProjectionMaintenance from "../../execution/engine/projection/ProjectionMaintenance.ts";
@@ -142,10 +142,7 @@ const layerRuntimeDefaults = Layer.mergeAll(
   layerWebhookObservationConnector,
 );
 
-export const layerEventInfrastructure = Layer.mergeAll(
-  OrchestrationEventStore.layer,
-  OrchestrationCommandReceipts.layer,
-);
+export const layerEventInfrastructure = OrchestrationEventStore.layer;
 
 const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
   Layer.provide(Layer.merge(ProjectStore.layer, TaskFolderStore.layer)),
@@ -157,15 +154,12 @@ const layerRuntimePolicyProvided = RuntimePolicy.layerFromProjectStore.pipe(
 const layerEventStoreProvided = EventStore.layerFromOrchestrationEventStore.pipe(
   Layer.provide(layerEventInfrastructure),
 );
-const layerCommandReceiptStoreProvided = CommandReceiptStore.layerFromApplicationReceipts.pipe(
-  Layer.provide(layerEventInfrastructure),
-);
 const layerStores = Layer.mergeAll(
   layerEventInfrastructure,
   layerEventStoreProvided,
   ProjectionStore.layer,
   ProjectStore.layer,
-  layerCommandReceiptStoreProvided,
+  CommandReceiptStore.layer,
   EffectOutbox.layer,
   TurnItemPositionStore.layer,
 );
@@ -353,7 +347,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       CommandPolicy.layer,
       layerStores,
       layerEventSink,
-      layerCommandReceiptStoreProvided,
+      CommandReceiptStore.layer,
       layerContextHandoffServiceProvided,
       IdAllocator.layer,
       ProjectStore.layer,
@@ -375,8 +369,10 @@ export const layerThreadManagementProvided = ThreadManagementService.layerWithWo
   Layer.provide(
     Layer.mergeAll(
       layerOrchestratorProvided,
-      layerCommandReceiptStoreProvided,
+      CommandReceiptStore.layer,
       layerProviderSessionManagerProvided,
+      ProjectionStore.layer,
+      layerEventSink,
       layerThreadWorktreeRestore,
     ),
   ),
@@ -385,12 +381,12 @@ const layerWorkspaceThreadCommands = Layer.effect(
   WorkspaceThreadCommands,
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;
-    const engine = yield* Orchestrator.OrchestratorV2;
+    const writeThreadLink = yield* ThreadLinkWrites;
     return {
       getThreadShell: threads.getThreadShell,
       getShellSnapshot: threads.getShellSnapshot,
       linkCreatedPullRequest: Effect.fn("WorkspaceThreadCommands.linkCreatedPullRequest")(
-        (command) => engine.dispatch(command).pipe(Effect.asVoid),
+        (command) => writeThreadLink(command).pipe(Effect.asVoid),
       ),
     };
   }),
@@ -423,7 +419,7 @@ export const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
       ProjectionStore.layer,
       layerManagedProjectFoldersProvided,
       layerThreadManagementProvided,
-      layerCommandReceiptStoreProvided,
+      CommandReceiptStore.layer,
       layerEventSink,
       IdAllocator.layer,
     ).pipe(Layer.provideMerge(layerProjectService)),
@@ -446,6 +442,7 @@ const layerProviderContinuationWorkerProvided = ProviderContinuationService.laye
 const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerOrchestratorProvided,
       layerThreadManagementProvided,
       ProjectStore.layer,
       TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),

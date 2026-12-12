@@ -1,22 +1,15 @@
 import type { CommandError, InternalFault } from "@exodus/contracts/protocol/command";
-import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 
-import type { ExodusDispatchEffect } from "../../../protocol/command/DispatchEffect.ts";
+import type { BindingDelivery, BindingSender } from "../../binding/DispatchEffect.ts";
 import type { OrchestrationEventStoreError } from "../../../platform/sqlite/Errors.ts";
 import type {
   OrchestrationEffectV2,
   OrchestrationEffectRequestV2,
 } from "../journal/EffectOutbox.ts";
-
-interface ClaimedDispatchEffect {
-  readonly id: string;
-  readonly threadId: ThreadId;
-  readonly request: ExodusDispatchEffect;
-}
 
 export type ClaimedRichContinuationEffect = Omit<OrchestrationEffectV2, "request"> & {
   readonly request: Extract<
@@ -41,11 +34,16 @@ export class RichContinuationPort extends Context.Reference<RichContinuationDisp
 
 export class OutboxEffectHandlers extends Context.Reference<{
   readonly dispatchWorker?:
-    | ((effect: ClaimedDispatchEffect, willRetry: boolean) => Effect.Effect<void, Error>)
+    | ((
+        effect: BindingDelivery,
+        willRetry: boolean,
+        send: BindingSender<Error>,
+      ) => Effect.Effect<void, Error>)
     | undefined;
   readonly dispatchRichContinuation?: RichContinuationDispatch | undefined;
   readonly dispatchRoom: (
-    effect: ClaimedDispatchEffect,
+    effect: BindingDelivery,
+    send: BindingSender,
   ) => Effect.Effect<
     void,
     | SqlError

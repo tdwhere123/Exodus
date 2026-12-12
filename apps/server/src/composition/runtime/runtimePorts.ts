@@ -34,7 +34,6 @@ import {
   TurnStartSettlementParticipant,
 } from "../../execution/engine/execution/turn-start/turnStartParticipants.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
 import { makeClearDeletedProjectOverrides } from "../../execution/provider/installation/ProjectSettingsOverrideSweep.ts";
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
 import { readToolExecutionCaller } from "../../source/reader/personaAccess.ts";
@@ -158,14 +157,13 @@ export const layerTurnStartContext = Layer.effect(TurnStartContextParticipant, R
 export const layerOutboxEffectHandlers = Layer.effect(
   OutboxEffectHandlers,
   Effect.gen(function* () {
-    const threads = yield* ThreadManagementService.ThreadManagementService;
     const worker = Option.getOrUndefined(
       yield* Effect.serviceOption(WorkerReconciler.WorkReconciler),
     );
     return {
       dispatchWorker: worker?.dispatch,
       dispatchRichContinuation: yield* RichContinuationPort,
-      dispatchRoom: yield* makeRoomDeliveryDispatcher(threads.dispatch, OUTBOX_EFFECT_TIMEOUT),
+      dispatchRoom: yield* makeRoomDeliveryDispatcher(OUTBOX_EFFECT_TIMEOUT),
     };
   }),
 );

@@ -1,3 +1,4 @@
+import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
@@ -30,6 +31,7 @@ import * as ProjectionStore from "../../../../src/execution/engine/projection/Pr
 import * as DeviceService from "../../../../src/workspace/device/service/DeviceService.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import { layerProjectDeletionTest, modelSelection } from "../runtimeLayer.testkit.ts";
+import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 
 it.layer(layerProjectDeletionTest)("project deletion during thread commands", (it) => {
   it.effect.each(["archive", "thread delete", "project delete"] as const)(
@@ -73,7 +75,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         if (lifecycle === "project delete") {
           yield* projects.delete({ commandId, projectId, force: true });
         } else {
-          yield* orchestrator.dispatch({
+          yield* (yield* ThreadRetentionWrites)({
             type: lifecycle === "archive" ? "thread.archive" : "thread.delete",
             commandId,
             threadId,
@@ -220,7 +222,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           creationSource: "web",
         });
         for (const id of [threadId, laterForkId]) {
-          yield* orchestrator.dispatch({
+          yield* (yield* ThreadRetentionWrites)({
             type: "thread.delete",
             commandId: CommandId.make(`${key}:delete:${id}`),
             threadId: id,
@@ -228,7 +230,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           yield* worker.drain();
           assert.equal(yield* fileSystem.readFileString(filePath(shared)), "bytes");
         }
-        yield* orchestrator.dispatch({
+        yield* (yield* ThreadRetentionWrites)({
           type: "thread.delete",
           commandId: CommandId.make(`${key}:delete-first-fork`),
           threadId: ThreadId.make(`${key}:fork`),
@@ -243,6 +245,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const projectId = ProjectId.make("runtime-project-delete-concurrent");
@@ -326,7 +329,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         yield* Deferred.succeed(releaseUpdate, undefined);
         yield* Fiber.join(updateFiber);
         const deletedProject = yield* Fiber.join(deleteFiber);
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         assert.isNotNull(deletedProject.deletedAt);
         assert.isNotNull(projection.thread.deletedAt);
         assert.equal(projection.thread.title, "Updated before deletion");
@@ -347,6 +350,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
       Effect.gen(function* () {
         const projects = yield* ProjectService.ProjectService;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
         const projectId = ProjectId.make("runtime-side-chat-delete");
@@ -427,13 +431,11 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
               ),
             ),
           );
-          const deleteFiber = yield* orchestrator
-            .dispatch({
-              type: "thread.delete",
-              commandId: CommandId.make("runtime-side-chat-delete-parent"),
-              threadId: parentId,
-            })
-            .pipe(Effect.forkChild({ startImmediately: true }));
+          const deleteFiber = yield* (yield* ThreadRetentionWrites)({
+            type: "thread.delete",
+            commandId: CommandId.make("runtime-side-chat-delete-parent"),
+            threadId: parentId,
+          }).pipe(Effect.forkChild({ startImmediately: true }));
           yield* Effect.raceFirst(
             Deferred.await(deletionQueued),
             Fiber.join(deleteFiber).pipe(
@@ -443,7 +445,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           yield* Deferred.succeed(releaseUpdate, undefined);
           yield* Fiber.join(updateFiber);
           yield* Fiber.join(deleteFiber);
-          const sideChat = yield* orchestrator.getThreadProjection(sideChatId);
+          const sideChat = yield* projectionReads.getThreadProjection(sideChatId);
           assert.isNotNull(sideChat.thread.deletedAt);
           assert.equal(sideChat.thread.title, "Updated before deletion");
         }).pipe(
@@ -463,6 +465,7 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const projectId = ProjectId.make("runtime-side-chat-lock-order");
       const parentId = ThreadId.make("runtime-side-chat-lock-order-parent");
@@ -525,13 +528,11 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
       };
       const lockSpy = vi.spyOn(executor, "withLock").mockImplementation(observeLock);
       yield* Effect.gen(function* () {
-        const deleteFiber = yield* orchestrator
-          .dispatch({
-            type: "thread.delete",
-            commandId: CommandId.make("runtime-side-chat-lock-order-delete"),
-            threadId: parentId,
-          })
-          .pipe(Effect.forkChild({ startImmediately: true }));
+        const deleteFiber = yield* (yield* ThreadRetentionWrites)({
+          type: "thread.delete",
+          commandId: CommandId.make("runtime-side-chat-lock-order-delete"),
+          threadId: parentId,
+        }).pipe(Effect.forkChild({ startImmediately: true }));
         yield* Deferred.await(deleteHoldsParent);
         const forkFiber = yield* orchestrator
           .dispatch({
@@ -549,8 +550,8 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         yield* Deferred.succeed(releaseDelete, undefined);
         yield* Fiber.join(deleteFiber);
         yield* Fiber.join(forkFiber);
-        assert.isNotNull((yield* orchestrator.getThreadProjection(parentId)).thread.deletedAt);
-        assert.isNotNull((yield* orchestrator.getThreadProjection(sideChatId)).thread.deletedAt);
+        assert.isNotNull((yield* projectionReads.getThreadProjection(parentId)).thread.deletedAt);
+        assert.isNotNull((yield* projectionReads.getThreadProjection(sideChatId)).thread.deletedAt);
       }).pipe(Effect.ensuring(Effect.sync(() => lockSpy.mockRestore())));
     }),
   );
@@ -618,8 +619,9 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         key: "later",
         ordinal: 2,
       });
+      const writeRetention = yield* ThreadRetentionWrites;
       const deleteThread = (threadId: ThreadId) =>
-        orchestrator.dispatch({
+        writeRetention({
           type: "thread.delete",
           commandId: CommandId.make(`html-fork-delete:${threadId}`),
           threadId,

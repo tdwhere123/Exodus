@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration verifies the artifact path synchronously.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
@@ -31,6 +32,7 @@ import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbo
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../provider/ProviderReplayHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as CommandReceiptStore from "../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
@@ -147,7 +149,16 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
     creationSource: "web",
   });
   const outbox = Context.get(runtime, EffectOutbox.EffectOutboxV2);
-  return { pi, orchestrator, threads, outbox, now, otherSelection };
+  const events = Context.get(runtime, EventSinkV2);
+  return {
+    pi,
+    orchestrator,
+    threads,
+    outbox,
+    now,
+    otherSelection,
+    events,
+  };
 });
 
 type Fixture = Effect.Success<ReturnType<typeof setup>>;
@@ -204,24 +215,22 @@ const admitFrozen = Effect.fn("ExecutionDispatchFixture.admitFrozen")(function* 
 });
 
 const waitForRun = (
-  { orchestrator }: Fixture,
+  { threads, events }: Fixture,
   runId: RunId,
   status: OrchestrationV2Run["status"],
 ) =>
-  orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
-    .pipe(
-      Stream.filter(
-        ({ event }) =>
-          event.type === "run.updated" &&
-          event.payload.id === runId &&
-          event.payload.status === status,
-      ),
-      Stream.runHead,
-      Effect.andThen(orchestrator.getThreadRecords(threadId, ["runs"])),
-      Effect.map(({ runs }) => runs.find((run) => run.id === runId)),
-      Effect.timeout("12 seconds"),
-    );
+  events.stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" }).pipe(
+    Stream.filter(
+      ({ event }) =>
+        event.type === "run.updated" &&
+        event.payload.id === runId &&
+        event.payload.status === status,
+    ),
+    Stream.runHead,
+    Effect.andThen(threads.getThreadRecords(threadId, ["runs"])),
+    Effect.map(({ runs }) => runs.find((run) => run.id === runId)),
+    Effect.timeout("12 seconds"),
+  );
 
 it.live("starts a queued frozen model after a selection change and keeps it through a steer", () =>
   Effect.gen(function* () {
@@ -297,7 +306,7 @@ it.live("starts a queued frozen model after a selection change and keeps it thro
       model: fx.pi.model,
       options: [{ id: "thinking", value: "high" }],
     });
-    const projection = yield* fx.orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
+    const projection = yield* fx.threads.getThreadRecords(threadId, ["runs", "messages"]);
     expect(projection.runs).toHaveLength(2);
     expect(projection.messages.find((message) => message.id === messageId)?.runId).toBe(runId);
     expect(
@@ -329,7 +338,7 @@ it.live("settles mismatched workspaces before Pi starts or sees a payload", () =
     });
     const run = yield* waitForRun(fx, runId, "failed");
     expect(run?.completedAt).not.toBeNull();
-    const projection = yield* fx.orchestrator.getThreadRecords(threadId, ["attempts", "turnItems"]);
+    const projection = yield* fx.threads.getThreadRecords(threadId, ["attempts", "turnItems"]);
     expect(
       projection.attempts.some((attempt) => attempt.runId === runId && attempt.status === "failed"),
     ).toBe(true);
@@ -381,6 +390,7 @@ it.live("rejects an admitted output call after a newer Run becomes active", () =
         Layer.provide(
           Layer.mergeAll(
             NodeCrypto.layer,
+            Layer.mock(ProjectionStoreV2)({}),
             Layer.succeed(ThreadManagement.ThreadManagementService, fx.threads),
             Layer.mock(ThreadSearch.ThreadSearch)({}),
           ),
@@ -438,7 +448,7 @@ it.live("rejects an admitted output call after a newer Run becomes active", () =
     expect(rejectedCommit).toMatchObject({
       cause: expect.stringContaining("authenticated turn is no longer active"),
     });
-    const pending = yield* fx.orchestrator.getThreadRecords(threadId, ["runs"]);
+    const pending = yield* fx.threads.getThreadRecords(threadId, ["runs"]);
     expect(pending.runs.find((run) => run.id === second)?.output).toBeUndefined();
     expect(pending.runs.find((run) => run.id === first)?.output?.value).toEqual({});
     yield* fx.threads.submitRunOutput({

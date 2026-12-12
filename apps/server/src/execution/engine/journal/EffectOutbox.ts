@@ -1,4 +1,4 @@
-import { CommandId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import { CommandId, type MessageId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { EffectOutboxOutcomeCode } from "@exodus/contracts/execution";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
@@ -19,6 +19,7 @@ import {
   unknownNativeEffectReason,
 } from "../../recovery/nativeEffectRecovery.ts";
 import { blockedUnknownEffectReason } from "../../recovery/startupBarriers.ts";
+import { transitionEffectInTx, type TerminalEffectOutcome } from "./effectOutboxWrites.ts";
 import {
   OrchestrationEffectRequestV2,
   PROCESS_BOUND_EFFECT_TYPES,
@@ -86,6 +87,59 @@ export class EffectOutboxError extends Schema.TaggedError<EffectOutboxError>()(
 }
 
 const isEffectOutboxError = Schema.is(EffectOutboxError);
+
+// A recipient can cancel an unclaimed send only, even if the worker wins the race.
+export const cancelPendingDispatchInTx = Effect.fn("EffectOutbox.cancelPendingDispatch")(
+  function* (input: {
+    readonly threadId: ThreadId;
+    readonly messageId: MessageId;
+    readonly reason: string;
+  }) {
+    const sql = yield* SqlClient.SqlClient;
+    const [cancelled] = yield* transitionEffectInTx(
+      sql,
+      sql`status = 'pending' AND effect_type = 'exodus.native.dispatch' AND thread_id = ${input.threadId}
+        AND json_extract(payload_json, '$.message.messageId') = ${input.messageId}`,
+      { status: "cancelled", outcomeCode: "cancelled", lastError: input.reason },
+    );
+    return cancelled !== undefined;
+  },
+);
+
+type RecoveredDispatchOutcome = Exclude<TerminalEffectOutcome, { status: "failed" }> | "retry";
+
+// Recovery requires proof owned by the caller's domain. This write only compares
+// the already observed dispatch in the same transaction; it never proves delivery.
+export const settleRecoveredDispatchInTx = Effect.fn("EffectOutbox.settleRecoveredDispatch")(
+  function* (
+    effect: { readonly id: string; readonly status: OrchestrationEffectStatusV2 } | undefined,
+    outcome: RecoveredDispatchOutcome,
+  ) {
+    if (effect === undefined || effect.status === "succeeded") return;
+    const sql = yield* SqlClient.SqlClient;
+    const match = sql`effect_id = ${effect.id} AND status = ${effect.status}
+      AND effect_type = 'exodus.native.dispatch'`;
+    if (outcome === "retry") {
+      if (effect.status !== "running") return;
+      const now = DateTime.formatIso(yield* DateTime.now);
+      const [requeued] = yield* transitionEffectInTx(
+        sql,
+        match,
+        { status: "pending", availableAt: now },
+        { at: now },
+      );
+      return requeued?.effect_id;
+    }
+    if (
+      outcome.status === "cancelled" &&
+      effect.status !== "pending" &&
+      effect.status !== "running"
+    )
+      return;
+    const [settled] = yield* transitionEffectInTx(sql, match, outcome);
+    return settled?.effect_id;
+  },
+);
 
 export interface EffectOutboxV2Shape {
   readonly awaitAvailable: Effect.Effect<void>;
@@ -297,28 +351,16 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       );
 
     // Succeed and fail share identical running-lease settlement bookkeeping.
-    const settleClaimedEffect = Effect.fn("EffectOutbox.settleClaimedEffect")(function* ({
-      effectId,
-      workerId,
-      status,
-      outcomeCode,
-      lastError,
-      nowIso,
-    }: {
-      readonly effectId: string;
-      readonly workerId: string;
-      readonly status: "succeeded" | "failed";
-      readonly outcomeCode: "succeeded" | "failed" | "denied" | "unreadable";
-      readonly lastError: string | null;
-      readonly nowIso: string;
-    }) {
-      const rows = yield* sql<{ readonly effect_id: string }>`
-        UPDATE orchestration_v2_effect_outbox
-        SET status = ${status}, outcome_code = ${outcomeCode}, lease_owner = NULL,
-            completed_at = ${nowIso}, updated_at = ${nowIso}, last_error = ${lastError}
-        WHERE effect_id = ${effectId} AND status = 'running' AND lease_owner = ${workerId}
-        RETURNING effect_id
-      `;
+    const settleClaimedEffect = Effect.fn("EffectOutbox.settleClaimedEffect")(function* (
+      effectId: string,
+      workerId: string,
+      outcome: Exclude<TerminalEffectOutcome, { status: "cancelled" }>,
+    ) {
+      const rows = yield* transitionEffectInTx(
+        sql,
+        sql`effect_id = ${effectId} AND status = 'running' AND lease_owner = ${workerId}`,
+        outcome,
+      );
       if (rows.length === 1) {
         cancellationSignals.delete(effectId);
         yield* signalSettled([effectId]);
@@ -386,22 +428,13 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       cancelUnsettled: Effect.fn("EffectOutbox.cancelUnsettled")(
         function* ({ threadId, runId, effectTypes, reason, outcomeCode = "cancelled" }) {
           if (effectTypes.length === 0) return [];
-          const now = DateTime.formatIso(yield* DateTime.now);
-          const rows = yield* sql<{ readonly effect_id: string }>`
-            UPDATE orchestration_v2_effect_outbox
-            SET
-              status = 'cancelled',
-              outcome_code = ${outcomeCode},
-              lease_owner = NULL,
-              completed_at = ${now},
-              updated_at = ${now},
-              last_error = ${reason}
-            WHERE thread_id = ${threadId}
-              AND status IN ('pending', 'running')
+          const rows = yield* transitionEffectInTx(
+            sql,
+            sql`thread_id = ${threadId} AND status IN ('pending', 'running')
               AND effect_type IN ${sql.in(effectTypes)}
-              ${runId === undefined ? sql`` : sql`AND json_valid(payload_json) = 1 AND json_extract(payload_json, '$.runId') = ${runId}`}
-            RETURNING effect_id
-          `;
+              ${runId === undefined ? sql`` : sql`AND json_valid(payload_json) = 1 AND json_extract(payload_json, '$.runId') = ${runId}`}`,
+            { status: "cancelled", outcomeCode, lastError: reason },
+          );
           return rows.map(({ effect_id }) => effect_id);
         },
         Effect.mapError((cause) => new EffectOutboxError({ operation: "cancel-unsettled", cause })),
@@ -533,13 +566,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       ),
       succeed: Effect.fn("EffectOutbox.succeed")(
         function* ({ effectId, workerId }) {
-          return yield* settleClaimedEffect({
-            effectId,
-            workerId,
+          return yield* settleClaimedEffect(effectId, workerId, {
             status: "succeeded",
             outcomeCode: "succeeded",
             lastError: null,
-            nowIso: DateTime.formatIso(yield* DateTime.now),
           });
         },
         (effect, { effectId }) =>
@@ -556,13 +586,12 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           const availableAt = DateTime.formatIso(
             DateTime.add(now, { milliseconds: Math.max(0, delayMs) }),
           );
-          const rows = yield* sql<{ readonly effect_id: string }>`
-            UPDATE orchestration_v2_effect_outbox
-            SET status = 'pending', outcome_code = NULL, available_at = ${availableAt},
-                lease_owner = NULL, updated_at = ${nowIso}, last_error = ${error}
-            WHERE effect_id = ${effectId} AND status = 'running' AND lease_owner = ${workerId}
-            RETURNING effect_id
-          `;
+          const rows = yield* transitionEffectInTx(
+            sql,
+            sql`effect_id = ${effectId} AND status = 'running' AND lease_owner = ${workerId}`,
+            { status: "pending", availableAt, lastError: error },
+            { at: nowIso },
+          );
           if (rows.length === 1) {
             cancellationSignals.delete(effectId);
             yield* notifyAvailable();
@@ -578,13 +607,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       ),
       fail: Effect.fn("EffectOutbox.fail")(
         function* ({ effectId, workerId, error, outcomeCode = "failed" }) {
-          return yield* settleClaimedEffect({
-            effectId,
-            workerId,
+          return yield* settleClaimedEffect(effectId, workerId, {
             status: "failed",
-            outcomeCode,
+            outcomeCode: outcomeCode,
             lastError: error,
-            nowIso: DateTime.formatIso(yield* DateTime.now),
           });
         },
         (effect, { effectId }) =>

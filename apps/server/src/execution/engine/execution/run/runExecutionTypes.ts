@@ -13,15 +13,18 @@ import {
   type NodeId,
   type ProviderSessionId,
   type ProviderThreadId,
-  type RunAttemptId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { ProviderAdapterEventStreamError } from "../../policy/runtime/providerRuntimeErrors.ts";
+import {
+  ProviderAdapterEventStreamError,
+  type ProviderAdapterV2Error,
+} from "../../policy/runtime/providerRuntimeErrors.ts";
 import type {
   ProviderAdapterV2RuntimePolicy,
   ProviderAdapterV2SessionRuntime,
+  ProviderAdapterV2TurnInput,
   ProviderAdapterV2TurnMessage,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
 import type { ProjectionStoreV2Error } from "../../projection/ProjectionStore.ts";
@@ -66,13 +69,15 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly commandId: CommandId;
   readonly appThread: OrchestrationV2AppThread;
   readonly providerSessionId: ProviderSessionId;
-  readonly session: ProviderAdapterV2SessionRuntime;
+  readonly session: Pick<
+    ProviderAdapterV2SessionRuntime,
+    "driver" | "events" | "subscribeEvents" | "interruptTurn" | "hasPendingBackgroundWorkForThread"
+  >;
   readonly run: OrchestrationV2Run;
   readonly rootNode: OrchestrationV2ExecutionNode;
   readonly checkpointScope: OrchestrationV2CheckpointScope;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly attempt: OrchestrationV2RunAttempt;
-  readonly attemptId: RunAttemptId;
   /** Waits for a baseline started with `forkBaseline`; without it the run captures one itself. */
   readonly baseline?: Effect.Effect<void>;
   readonly providerTurnOrdinal: number;
@@ -112,9 +117,37 @@ export type RunBaselineInput = Pick<
   "appThread" | "run" | "checkpointScope"
 >;
 
+export type SubmitProviderTurn = (
+  turn: ProviderAdapterV2TurnInput,
+) => Effect.Effect<void, ProviderAdapterV2Error>;
+
+export const rootProviderTurnInput = (
+  input: RunExecutionServiceV2StartRootRunInput,
+): ProviderAdapterV2TurnInput => ({
+  appThread: input.appThread,
+  threadId: input.run.threadId,
+  runId: input.run.id,
+  runOrdinal: input.run.ordinal,
+  providerTurnOrdinal: input.providerTurnOrdinal,
+  ...(input.nativeThreadHasTurns === undefined
+    ? {}
+    : { nativeThreadHasTurns: input.nativeThreadHasTurns }),
+  ...(input.run.restartContinuationOfRunId === undefined
+    ? {}
+    : { restartContinuationOfRunId: input.run.restartContinuationOfRunId }),
+  ...(input.resume === true ? { resume: true as const } : {}),
+  attemptId: input.attempt.id,
+  rootNodeId: input.rootNode.id,
+  providerThread: input.providerThread,
+  message: input.message,
+  modelSelection: input.modelSelection,
+  runtimePolicy: input.runtimePolicy,
+});
+
 export interface RunExecutionServiceV2Shape {
   readonly startRootRun: (
     input: RunExecutionServiceV2StartRootRunInput,
+    submitTurn: SubmitProviderTurn,
   ) => Effect.Effect<void, RunExecutionServiceV2Error>;
   /**
    * Starts the run's baseline capture on a child fiber so it overlaps provider session startup.

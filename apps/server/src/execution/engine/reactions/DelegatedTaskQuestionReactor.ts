@@ -21,6 +21,7 @@ import { isSystemWakeDisposed, questionWakeMessageId } from "../../binding/syste
 import { isWorkerDelegationId } from "../../binding/workerCausality.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 export class DelegatedTaskQuestionReactor extends Context.Service<
@@ -38,6 +39,7 @@ const isPendingLiveQuestion = (request: OrchestrationV2RuntimeRequest) =>
 
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
 
   const wakeParent = Effect.fnUntraced(function* (
@@ -281,7 +283,7 @@ const make = Effect.gen(function* () {
   )(function* () {
     const parentReactions = yield* KeyedLock.makeRunner<ThreadId>();
     yield* forkParked(
-      Stream.runForEach(engine.streamDomainEvents, (event) =>
+      Stream.runForEach(liveDomainEvents(eventSink), (event) =>
         parentOf(event).pipe(
           Effect.flatMap((parentThreadId) =>
             parentThreadId === null

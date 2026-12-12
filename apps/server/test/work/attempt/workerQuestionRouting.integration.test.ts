@@ -90,11 +90,11 @@ const waitForThread = Effect.fn("WorkerQuestionTest.waitForThread")(function* (
   threadId: ThreadId,
   until: (state: OrchestrationV2ThreadProjection) => boolean,
 ) {
-  const orchestration = yield* OrchestratorV2;
-  const read = orchestration.getThreadProjection(threadId);
+  const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
+  const read = projectionReads.getThreadProjection(threadId);
   const current = yield* read;
   if (until(current)) return current;
-  return yield* orchestration.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+  return yield* (yield* EventSinkV2).stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
     Stream.mapEffect(() => read),
     Stream.filter(until),
     Stream.runHead,
@@ -300,8 +300,8 @@ const admitAutomationWorker = Effect.fn("WorkerQuestionTest.admitAutomationWorke
 const appendDurableQuestion = Effect.fn("WorkerQuestionTest.appendDurableQuestion")(function* (
   threadId: ThreadId,
 ) {
-  const orchestration = yield* OrchestratorV2;
-  const { runs, turnItems } = yield* orchestration.getThreadProjection(threadId);
+  const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
+  const { runs, turnItems } = yield* projectionReads.getThreadProjection(threadId);
   const run = runs[0];
   if (run === undefined || run.rootNodeId === null)
     return yield* Effect.die("Expected a Worker run.");
@@ -451,8 +451,9 @@ const startScenario = Effect.fn("WorkerQuestionTest.startScenario")(function* (
     Effect.forkScoped,
   );
   const orchestration = yield* OrchestratorV2;
+  const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
   const parent = yield* startBot(pi, "Origin");
-  const parentState = orchestration.getThreadProjection(parent.threadId);
+  const parentState = projectionReads.getThreadProjection(parent.threadId);
   const active = yield* waitForThread(parent.threadId, ({ runs }) => runs[0]?.status === "running");
   const parentRunId = active.runs[0]!.id;
   yield* waitForModelRequest(1);
@@ -554,6 +555,7 @@ it.live("queues a protected Worker question under a hold and records its origin 
   withScenario(
     "answer",
     Effect.fn("WorkerQuestionTest.answer")(function* (pi: PiHarness, controls: ScenarioControls) {
+      const fullProjectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const fixture = yield* startScenario(pi, "bot", controls);
       const { parent, parentState, childThreadId, orchestration } = fixture;
       yield* orchestration.dispatch({
@@ -599,7 +601,7 @@ it.live("queues a protected Worker question under a hold and records its origin 
       expect(
         (yield* call({ ...target, action: "respond", answers: { color: "Blue" } })).isError,
       ).not.toBe(true);
-      const child = yield* orchestration.getThreadProjection(childThreadId);
+      const child = yield* fullProjectionReads.getThreadProjection(childThreadId);
       expect(child.runtimeRequests.find(({ id }) => id === target.requestId)).toMatchObject({
         status: "resolved",
         answeredBy: { kind: "bot", botId: parent.bot.botId },
@@ -631,6 +633,7 @@ it.live(
         pi: PiHarness,
         controls: ScenarioControls,
       ) {
+        const fullProjectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const { parent, parentRunId, childThreadId, worker, orchestration } = yield* startScenario(
           pi,
           "bot",
@@ -643,7 +646,7 @@ it.live(
           (yield* call({ ...target, action: "respond", answers: { color: "Blue" } })).isError,
         ).not.toBe(true);
 
-        const readChild = orchestration.getThreadProjection(childThreadId);
+        const readChild = fullProjectionReads.getThreadProjection(childThreadId);
         const original = yield* readChild;
         const originalAnswer = original.runtimeRequests.find(({ id }) => id === target.requestId);
         expect(originalAnswer).toMatchObject({
@@ -833,6 +836,7 @@ it.live("escalates once, cancels the queued Bot wake, and lets the user answer",
   withScenario(
     "escalate",
     Effect.fn("WorkerQuestionTest.escalate")(function* (pi: PiHarness, controls: ScenarioControls) {
+      const fullProjectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const { parent, parentRunId, parentState, childThreadId, worker, orchestration } =
         yield* startScenario(pi, "bot", controls);
       const question = yield* appendDurableQuestion(childThreadId);
@@ -855,7 +859,7 @@ it.live("escalates once, cancels the queued Bot wake, and lets the user answer",
       }
 
       const call = yield* pendingRequestTool(parent, parentRunId, pi.instanceId);
-      const readRequest = orchestration
+      const readRequest = fullProjectionReads
         .getThreadProjection(childThreadId)
         .pipe(
           Effect.map(({ runtimeRequests }) =>
@@ -915,9 +919,10 @@ it.live("keeps a native Worker write approval human-only even for the origin Bot
   withScenario(
     "approval",
     Effect.fn("WorkerQuestionTest.approval")(function* (pi: PiHarness, controls: ScenarioControls) {
+      const fullProjectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const { parent, parentRunId, parentState, childThreadId, orchestration } =
         yield* startScenario(pi, "bot", controls);
-      const childState = orchestration.getThreadProjection(childThreadId);
+      const childState = fullProjectionReads.getThreadProjection(childThreadId);
       const waiting = yield* waitForThread(childThreadId, ({ runtimeRequests }) =>
         runtimeRequests.some(({ kind, status }) => kind !== "user_input" && status === "pending"),
       );
@@ -979,6 +984,7 @@ it.live("keeps an Automation Worker's question with the user without a Bot wake"
       pi: PiHarness,
       controls: ScenarioControls,
     ) {
+      const fullProjectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const { parent, parentRunId, parentState, childThreadId, orchestration } =
         yield* startScenario(pi, "automation", controls);
       const question = yield* appendDurableQuestion(childThreadId);
@@ -1001,7 +1007,7 @@ it.live("keeps an Automation Worker's question with the user without a Bot wake"
         commandId: CommandId.make("human-answers-automation-question"),
         answers: { color: "Green" },
       });
-      const child = yield* orchestration.getThreadProjection(childThreadId);
+      const child = yield* fullProjectionReads.getThreadProjection(childThreadId);
       expect(child.runtimeRequests.find(({ id }) => id === target.requestId)).toMatchObject({
         status: "resolved",
         answeredBy: { kind: "user" },

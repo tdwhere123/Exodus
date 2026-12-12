@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import * as NodeV8 from "node:v8";
 
 import {
@@ -60,7 +61,7 @@ import {
 } from "../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
 import * as ServerActivation from "../../../../src/platform/lifecycle/serverActivation.ts";
 import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as PullRequestSyncReactor from "../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
 import {
@@ -237,7 +238,7 @@ const makeHarness = Effect.fn("makePullRequestSyncHarness")(function* (options: 
       return yield* options.stack?.(input) ?? Effect.succeed(null);
     });
 
-  const dispatch: Orchestrator.OrchestratorV2Shape["dispatch"] = (command) => {
+  const writeLink: ThreadLinkWrites["Service"] = (command) => {
     if (command.type === "thread.pull-request-link.sync") {
       return Ref.update(syncCommands, (recorded) => [...recorded, command]).pipe(
         Effect.andThen(options.onSync?.(command) ?? Effect.void),
@@ -269,6 +270,10 @@ const makeHarness = Effect.fn("makePullRequestSyncHarness")(function* (options: 
       subscribePullRequestStateChanges: Effect.succeed(Stream.empty),
     }),
     Layer.mock(ProjectionStore.ProjectionStoreV2)({
+      getShellSnapshot: () =>
+        Ref.update(shellSnapshotReads, (count) => count + 1).pipe(
+          Effect.andThen(Effect.die(new Error("pull request sync must not read the shell"))),
+        ),
       getThreadsWithPullRequests: (threadId) =>
         Queue.offer(snapshotReads, undefined).pipe(
           Effect.andThen(Ref.get(snapshots)),
@@ -295,14 +300,8 @@ const makeHarness = Effect.fn("makePullRequestSyncHarness")(function* (options: 
           ),
         ),
     }),
-    Layer.mock(Orchestrator.OrchestratorV2)({
-      getShellSnapshot: () =>
-        Ref.update(shellSnapshotReads, (count) => count + 1).pipe(
-          Effect.andThen(Effect.die(new Error("pull request sync must not read the shell"))),
-        ),
-      dispatch,
-      streamDomainEvents: Stream.fromQueue(domainEvents),
-    }),
+    Layer.succeed(ThreadLinkWrites, writeLink),
+    layerLiveDomainEventFixture(Stream.fromQueue(domainEvents)),
     Layer.succeed(ServerActivation.ServerActivation, Deferred.await(activation)),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
   );

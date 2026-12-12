@@ -7,16 +7,13 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
 import {
   ProviderInstanceId,
   ProviderSessionId,
   type ThreadId,
   type ProviderThreadId,
-  type ProviderTurnId,
 } from "@exodus/contracts/protocol/identity";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -54,14 +51,6 @@ export const isOwnBusyTurn = (turnKey: string, own: OwnBusyTurns) =>
     );
   });
 export const UNLOAD_THREAD_TIMEOUT_MS = 10 * 1000;
-// Providers can announce a retry and never resume. Longer than any adapter's own stall handling.
-export const PROVIDER_RETRY_STALL_TIMEOUT = Duration.minutes(15);
-export type ProviderErrorItem = Extract<OrchestrationV2TurnItem, { readonly type: "error" }>;
-export type ProviderRetryItem = ProviderErrorItem & {
-  readonly providerTurnId: ProviderTurnId;
-  readonly providerThreadId: ProviderThreadId;
-  readonly retry: NonNullable<ProviderErrorItem["retry"]>;
-};
 /** Suggestions outlive their sessions, so keep only the most recently updated threads. */
 export const MAX_PROMPT_SUGGESTIONS = 256;
 export const WORKING_RUN_STATUSES: ReadonlySet<string> = new Set([

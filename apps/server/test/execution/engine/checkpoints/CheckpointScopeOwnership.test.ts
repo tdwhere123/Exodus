@@ -21,7 +21,6 @@ import { GitCheckpointPort } from "../../../../src/workspace/source-control/git/
 import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import { checkpointRefForScopeOrdinal } from "../../../../src/workspace/source-control/git/gitCheckpointDiff.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 const layerProjection = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
@@ -217,22 +216,17 @@ it.effect("resolves the thread baseline after a second root run replaces scope o
 
     const layerQuery = CheckpointDiffQuery.layer.pipe(
       Layer.provide(
-        Layer.mergeAll(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
-            getCheckpointContext: () => Effect.succeed(context),
-          }),
-          GitTurnCheckpointService.layer.pipe(
-            Layer.provide(
-              Layer.mock(GitCheckpointPort)({
-                listAuthoredPaths: () => Effect.succeed(null),
-                diffCheckpoints: (input) => {
-                  assert.equal(input.cwd, "/prepared-repo");
-                  assert.equal(input.fromCheckpointRef, checkpointRefs[0]);
-                  assert.equal(input.toCheckpointRef, checkpointRefs[2]);
-                  return Effect.succeed("two-run diff");
-                },
-              }),
-            ),
+        GitTurnCheckpointService.layer.pipe(
+          Layer.provide(
+            Layer.mock(GitCheckpointPort)({
+              listAuthoredPaths: () => Effect.succeed(null),
+              diffCheckpoints: (input) => {
+                assert.equal(input.cwd, "/prepared-repo");
+                assert.equal(input.fromCheckpointRef, checkpointRefs[0]);
+                assert.equal(input.toCheckpointRef, checkpointRefs[2]);
+                return Effect.succeed("two-run diff");
+              },
+            }),
           ),
         ),
       ),

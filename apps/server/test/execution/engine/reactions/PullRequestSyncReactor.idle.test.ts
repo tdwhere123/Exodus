@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   SourceControlProviderKind,
   type PullRequestRef,
@@ -34,7 +35,7 @@ import {
   PullRequestSharedObservation,
   makePullRequestSharedObservation,
 } from "../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as PullRequestSyncReactor from "../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
 import { type PullRequestTestThread } from "../../../testkit/execution/pullRequestFixtures.ts";
@@ -165,33 +166,32 @@ const makeIdleHarness = Effect.fn("makePullRequestSyncIdleHarness")(function* (i
           ),
         ),
     }),
-    Layer.mock(Orchestrator.OrchestratorV2)({
-      streamDomainEvents: Stream.fromQueue(domainEvents),
-      dispatch: ((command) =>
-        command.type === "thread.pull-request-link.sync"
-          ? Ref.update(threadsRef, (threads) =>
-              threads.map((thread) =>
-                thread.id !== command.threadId
-                  ? thread
-                  : {
-                      ...thread,
-                      pullRequests: thread.pullRequests.map((link) =>
-                        link.number === command.number
-                          ? {
-                              ...link,
-                              snapshot: command.snapshot ?? link.snapshot,
-                              stack: command.stack ?? link.stack,
-                            }
-                          : link,
-                      ),
-                    },
-              ),
-            ).pipe(Effect.as({ sequence: 1, storedEvents: [] }))
-          : Effect.succeed({
-              sequence: 1,
-              storedEvents: [],
-            })) satisfies Orchestrator.OrchestratorV2Shape["dispatch"],
-    }),
+    layerLiveDomainEventFixture(Stream.fromQueue(domainEvents)),
+    Layer.succeed(ThreadLinkWrites, (command) =>
+      command.type === "thread.pull-request-link.sync"
+        ? Ref.update(threadsRef, (threads) =>
+            threads.map((thread) =>
+              thread.id !== command.threadId
+                ? thread
+                : {
+                    ...thread,
+                    pullRequests: thread.pullRequests.map((link) =>
+                      link.number === command.number
+                        ? {
+                            ...link,
+                            snapshot: command.snapshot ?? link.snapshot,
+                            stack: command.stack ?? link.stack,
+                          }
+                        : link,
+                    ),
+                  },
+            ),
+          ).pipe(Effect.as({ sequence: 1, storedEvents: [] }))
+        : Effect.succeed({
+            sequence: 1,
+            storedEvents: [],
+          }),
+    ),
     Layer.succeed(ServerActivation.ServerActivation, Deferred.await(activation)),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
   );

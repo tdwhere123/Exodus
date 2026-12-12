@@ -26,6 +26,11 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isRoomInvitationDeliveryLiveInTx } from "../../../access/disclosure/roomInvitationAuthority.ts";
+import {
+  isBindingControlCommand,
+  type BindingControlCommand,
+} from "../../../execution/engine/commands/router/dispatchPlan.ts";
+import { cancelPendingDispatchInTx } from "../../../execution/engine/journal/EffectOutbox.ts";
 import { ThreadManagementService } from "../../../execution/engine/threads/ThreadManagementService.ts";
 import { EVENT_LOG_PRUNED_THROUGH } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
@@ -240,24 +245,8 @@ const retryRoomDelivery = Effect.fn("RoomDeliveryCommands.retry")(function* (
     .pipe(Effect.ensuring(discardUnboundRoomScratch(prepared)));
 });
 
-const cancelPendingRoomEffect = Effect.fn("RoomDeliveryCommands.cancelPending")(function* (
-  delivery: StoredRoomDelivery,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const now = DateTime.formatIso(yield* DateTime.now);
-  const [cancelled] = yield* sql`
-    UPDATE orchestration_v2_effect_outbox SET status = 'cancelled', outcome_code = 'cancelled',
-      completed_at = ${now}, updated_at = ${now},
-      last_error = 'Room recipient delivery cancelled before dispatch.'
-    WHERE status = 'pending' AND effect_type = 'exodus.native.dispatch' AND thread_id = ${delivery.threadId}
-      AND json_extract(payload_json, '$.message.messageId') = ${roomNativeMessageId(delivery.commandId)}
-    RETURNING effect_id
-  `;
-  if (cancelled === undefined) return yield* Effect.fail(invalidRoomTarget);
-});
-
 type NativeRoomControl = Extract<
-  OrchestrationV2Command,
+  BindingControlCommand,
   { readonly type: "queued-run.cancel" | "run.interrupt" }
 >;
 const decodeControl = Schema.decodeUnknownEffect(OrchestrationV2Command);
@@ -296,7 +285,7 @@ const dispatchReservedControl = Effect.fn("RoomDeliveryCommands.dispatchReserved
 ) {
   const recorded = yield* nativeControlOutcome(command);
   if (recorded !== undefined) return recorded;
-  yield* threads.dispatch(command).pipe(Effect.ignore);
+  yield* threads.dispatchBindingControl(command).pipe(Effect.ignore);
   return yield* nativeControlOutcome(command);
 });
 
@@ -354,7 +343,12 @@ const commitPendingCancel = Effect.fn("RoomDeliveryCommands.commitPendingCancel"
 ) {
   const delivery = yield* requireDelivery(payload);
   if (delivery.status !== "accepted") return yield* Effect.fail(invalidRoomTarget);
-  yield* cancelPendingRoomEffect(delivery);
+  const cancelled = yield* cancelPendingDispatchInTx({
+    threadId: delivery.threadId,
+    messageId: roomNativeMessageId(delivery.commandId),
+    reason: "Room recipient delivery cancelled before dispatch.",
+  });
+  if (!cancelled) return yield* Effect.fail(invalidRoomTarget);
   const updated = yield* updateRoomDeliveryStatus(delivery, "cancelled");
   if (updated === undefined) return yield* Effect.fail(invalidRoomTarget);
   return deliveryWrite(updated);
@@ -466,7 +460,7 @@ const stopRoomMemberRun = Effect.fn("RoomDeliveryCommands.stop")(function* (
       const command = yield* decodeControl(intent).pipe(
         Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
       );
-      if (command.type !== "run.interrupt")
+      if (command.type !== "run.interrupt" || !isBindingControlCommand(command))
         return yield* Effect.fail({ _tag: "internal_fault" } as const);
       const outcome = yield* dispatchReservedControl(threads, command);
       if (outcome === undefined || outcome === "unknown") return undefined;

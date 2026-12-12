@@ -144,10 +144,10 @@ const makeUnitLayer = (options: {
         ? Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never)
         : Effect.succeed(projection as never);
     },
-    dispatch: (command) => {
-      options.dispatchedCommands.push(command as unknown as Record<string, unknown>);
-      return Effect.succeed({ eventSequence: 1 } as never);
-    },
+    dispatchBindingControl: (command) =>
+      Effect.sync(() => {
+        options.dispatchedCommands.push(command);
+      }),
   });
   const providerInstancesLayer = Layer.mock(ProviderInstanceRegistry)({
     getInstance: (id) =>
@@ -823,6 +823,7 @@ describe("main runtime unit and control contracts", () => {
               Layer.provide(
                 Layer.mergeAll(
                   Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
+                  Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
                   Layer.succeed(ProviderSessionManager.ProviderSessionManagerV2, providerSessions),
                   Layer.succeed(
                     CommandReceiptStore.CommandReceiptStoreV2,
@@ -926,7 +927,7 @@ describe("main runtime unit and control contracts", () => {
             creationSource: "web",
           });
 
-          const initialProjection = yield* orchestrator.getThreadProjection(threadId);
+          const initialProjection = yield* projections.getThreadProjection(threadId);
           const activeRun = initialProjection.runs.find(
             (run) => run.userMessageId === MessageId.make("msg-active-run"),
           )!;
@@ -1060,7 +1061,7 @@ describe("main runtime unit and control contracts", () => {
           ).toBe(true);
 
           // Native mutations committed while the Main request reservations remain unresolved.
-          const afterCrashProjection = yield* orchestrator.getThreadProjection(threadId);
+          const afterCrashProjection = yield* projections.getThreadProjection(threadId);
           expect(
             afterCrashProjection.runs.find((run) => run.id === editRun.id)?.queueRevision,
           ).toBe(1);

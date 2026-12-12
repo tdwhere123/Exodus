@@ -203,9 +203,10 @@ it.effect(
       });
       const acknowledged = effect("effect:acknowledged");
       const ambiguous = effect("effect:unknown");
+      const refused = effect("effect:rejected");
       const retried = effect("effect:retry");
-      yield* outbox.enqueue([acknowledged, ambiguous, retried]);
-      for (const next of [acknowledged, retried, ambiguous]) {
+      yield* outbox.enqueue([acknowledged, ambiguous, refused, retried]);
+      for (const next of [acknowledged, refused, retried, ambiguous]) {
         assert.equal(
           Option.getOrUndefined(yield* outbox.claimNext({ workerId: "lost" }))?.id,
           next.id,
@@ -218,14 +219,28 @@ it.effect(
         delayMs: 0,
       });
       const at = "2026-11-26T00:00:00.000Z";
-      yield* sql`
-      INSERT INTO orchestration_command_receipts (
-        command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
-      ) VALUES (${nativeCommandReferences(acknowledged)[0]!.commandId}, 'thread', ${acknowledged.threadId},
-        ${at}, 0, 'accepted', 'runtime-request.respond')
-    `;
+      const recordReceipt = Effect.fnUntraced(function* (
+        effect: typeof acknowledged,
+        status: "accepted" | "rejected",
+        error: string | null,
+      ) {
+        yield* sql`
+        INSERT INTO orchestration_command_receipts (
+          command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type, error
+        ) VALUES (${nativeCommandReferences(effect)[0]!.commandId}, 'thread', ${effect.threadId},
+          ${at}, 0, ${status}, 'runtime-request.respond', ${error})
+        `;
+      });
+      yield* recordReceipt(acknowledged, "accepted", null);
+      yield* recordReceipt(refused, "rejected", "Request was not pending.");
       assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, { requeued: 0, cancelled: 2 });
       assert.equal(Option.getOrUndefined(yield* outbox.get(acknowledged.id))?.status, "succeeded");
+      assert.include(Option.getOrUndefined(yield* outbox.get(refused.id)), {
+        status: "failed",
+        outcomeCode: "failed",
+        lastError: "Native command was rejected. Request was not pending.",
+        leaseOwner: null,
+      });
       for (const held of [ambiguous, retried]) {
         assert.include(Option.getOrUndefined(yield* outbox.get(held.id)), {
           status: "cancelled",
@@ -235,6 +250,16 @@ it.effect(
       }
       assert.isTrue(Option.isNone(yield* outbox.claimNext({ workerId: "restarted" })));
       assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, { requeued: 0, cancelled: 0 });
+      yield* recordReceipt(ambiguous, "accepted", null);
+      assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, { requeued: 0, cancelled: 0 });
+      assert.include(Option.getOrUndefined(yield* outbox.get(ambiguous.id)), {
+        status: "succeeded",
+        lastError: null,
+      });
+      assert.equal(
+        Option.getOrUndefined(yield* outbox.get(retried.id))?.outcomeCode,
+        "unknown_native_effect",
+      );
     }).pipe(
       Effect.provide(layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
       withScheduleTestClock,
@@ -1436,6 +1461,7 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
     (replayRequest) =>
       Effect.gen(function* () {
         const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const sql = yield* SqlClient.SqlClient;
         const commandId = CommandId.make(
           `command:foundation-reclaim-running:${replayRequest.type}`,
         );
@@ -1458,6 +1484,23 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         ]);
         assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "crashed-worker" })));
         assert.isTrue(Option.isSome(yield* outbox.claimNext({ workerId: "crashed-worker" })));
+        yield* sql`
+          CREATE TEMP TRIGGER fail_requeue BEFORE UPDATE ON orchestration_v2_effect_outbox
+          WHEN OLD.status = 'running' AND NEW.status = 'pending'
+          BEGIN SELECT RAISE(ABORT, 'requeue rolled back'); END
+        `;
+        assert.equal((yield* Effect.result(outbox.reconcileAfterProcessLoss))._tag, "Failure");
+        assert.deepEqual(
+          (yield* outbox.listByCommandId(commandId)).map(({ status, leaseOwner }) => [
+            status,
+            leaseOwner,
+          ]),
+          [
+            ["running", "crashed-worker"],
+            ["running", "crashed-worker"],
+          ],
+        );
+        yield* sql`DROP TRIGGER fail_requeue`;
         assert.deepEqual(yield* outbox.reconcileAfterProcessLoss, {
           cancelled: 1,
           requeued: 1,
@@ -1467,6 +1510,16 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         );
         assert.isTrue(Option.isSome(cancelled));
         if (Option.isSome(cancelled)) assert.equal(cancelled.value.status, "cancelled");
+
+        const replayId = `effect:b-foundation-requeue-cleanup:${replayRequest.type}`;
+        assert.include(Option.getOrUndefined(yield* outbox.get(replayId)), {
+          status: "pending",
+          outcomeCode: null,
+          leaseOwner: null,
+          attemptCount: 1,
+          lastError: "Requeued after the previous server process ended.",
+        });
+        assert.isFalse(yield* outbox.succeed({ effectId: replayId, workerId: "crashed-worker" }));
 
         const reclaimed = yield* outbox.claimNext({
           workerId: "recovery-worker",

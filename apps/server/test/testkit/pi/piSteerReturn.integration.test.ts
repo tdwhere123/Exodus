@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration checks the pinned executable.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { ChatAttachmentId } from "@exodus/contracts/content";
 import { CommandId, EventId, MessageId, Revision } from "@exodus/contracts/protocol/identity";
@@ -18,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -116,6 +118,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         },
       ).pipe(Layer.build);
       const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
+      const events = Context.get(runtime, EventSinkV2);
       const worker = Context.get(runtime, EffectWorker.OrchestrationEffectWorkerV2);
       const drain = worker.drain().pipe(Effect.timeout("12 seconds"));
       yield* orchestrator.dispatch({
@@ -186,7 +189,8 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       yield* dispatchFrozen(first, yield* freeze("active-snapshot"));
       yield* drain;
       yield* Effect.promise(() => firstRequest.promise).pipe(Effect.timeout("12 seconds"));
-      const records = orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
+      const projections = Context.get(runtime, ProjectionStoreV2);
+      const records = projections.getThreadRecords(threadId, ["runs", "messages"]);
       const active = (yield* records).runs.find((run) => run.userMessageId === activeMessageId);
       if (active?.activeAttemptId == null) return yield* Effect.die("Missing active Pi attempt");
       const activeSnapshot = yield* readExecutionSnapshot({ runId: active.id });
@@ -247,7 +251,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         cause: expect.stringContaining("awaiting steer reconciliation"),
       });
       yield* EffectWorker.runDaemon.pipe(Effect.provide(runtime), Effect.forkScoped);
-      yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+      yield* events.stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
         Stream.filter(
           ({ event }) =>
             event.type === "thread.queue-pause-updated" &&
@@ -286,7 +290,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         cause: expect.stringContaining("Choose whether to resume or clear"),
       });
       yield* dispatchFrozen({ ...next, heldQueueDisposition }, nextSnapshotId);
-      yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+      yield* events.stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
         Stream.filter(
           ({ event }) =>
             event.type === "run.updated" &&

@@ -1,3 +1,6 @@
+import type { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import type { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
+import type { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { layer as layerExodusEvents } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { RoomContextProvider } from "../../../src/conversation/room/context/roomContextProvider.ts";
 import {
@@ -56,7 +59,10 @@ import { associateExecutionRun } from "../../../src/execution/binding/executionS
 import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as EventStore from "../../../src/execution/engine/journal/EventStore.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import type { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { type ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+import { mapProjectionError } from "../../../src/execution/engine/commands/router/errors.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -273,8 +279,13 @@ function layerProviderReplay<Transcript extends ProviderReplayTranscript, Error>
   } = {},
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
+  | ThreadLinkWrites
+  | ThreadOrganizationWrites
+  | ThreadTitleWrites
+  | ThreadRetentionWrites
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
+  | ProjectionStore.ProjectionStoreV2
   | CommandOutputRecorder.CommandOutputRecorder
   | ProviderSessionManager.ProviderSessionManagerV2,
   Error | MigrationError | PlatformError.PlatformError | SqlError
@@ -320,9 +331,15 @@ export function layerWithRegistry<Error>(
   } = {},
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
+  | ThreadLinkWrites
+  | ThreadOrganizationWrites
+  | ThreadTitleWrites
+  | ThreadRetentionWrites
+  | BindingSend
   | EffectOutbox.EffectOutboxV2
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
+  | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | CommandOutputRecorder.CommandOutputRecorder
   | ThreadCommandExecutor.ThreadCommandExecutor,
@@ -396,9 +413,10 @@ export function layerWithRegistry<Error>(
             return wrapProjectionStore(yield* ProjectionStore.ProjectionStoreV2);
           }),
         ).pipe(Layer.provide(ProjectionStore.layer));
+  const layerProjectionsProvided = layerProjectionStore.pipe(Layer.provide(layerDatabase));
   const layerStores = Layer.mergeAll(
     EventStore.layer,
-    layerProjectionStore,
+    layerProjectionsProvided,
     ProjectStore.layer,
     CommandReceiptStore.layer,
     layerEffectOutboxProvided,
@@ -640,17 +658,19 @@ export function layerWithRegistry<Error>(
   const layerThreadManagementProvided = Layer.unwrap(
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
       return Layer.mock(ThreadManagementService.ThreadManagementService)({
         dispatch: orchestrator.dispatch,
-        getThreadRecords: orchestrator.getThreadRecords,
-        getThreadProjection: orchestrator.getThreadProjection,
+        getThreadRecords: (threadId, fields, filter) =>
+          projections.getThreadRecords(threadId, fields, filter).pipe(mapProjectionError(threadId)),
+        getThreadProjection: (threadId) =>
+          projections.getThreadProjection(threadId).pipe(mapProjectionError(threadId)),
         recoverDelegatedTask: orchestrator.recoverDelegatedTask,
         cancelDelegatedTask: orchestrator.cancelDelegatedTask,
         delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
-        streamStoredEventsFrom: orchestrator.streamStoredEventsFrom,
       });
     }),
-  ).pipe(Layer.provide(layerOrchestratorProvided));
+  ).pipe(Layer.provide(Layer.merge(layerOrchestratorProvided, layerProjectionsProvided)));
   const layerContinuationWorkerProvided =
     options.runContinuationWorker === true
       ? ProviderContinuationService.layer.pipe(
@@ -694,6 +714,7 @@ export function layerWithRegistry<Error>(
     layerProviderSessionManagerProvided,
     layerEffectWorkerProvided,
     layerEventSinkProvided,
+    layerProjectionsProvided,
     layerContinuationWorkerProvided,
     layerCommandOutputHubProvided,
     ThreadCommandExecutor.layer,

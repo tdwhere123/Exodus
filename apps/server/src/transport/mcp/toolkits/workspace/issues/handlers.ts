@@ -6,7 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as IssueService from "../../../../../workspace/source-control/issue/IssueService.ts";
-import * as Orchestrator from "../../../../../execution/engine/commands/router/Orchestrator.ts";
+import { mapProjectionError } from "../../../../../execution/engine/commands/router/errors.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadIssueService from "../../../../../execution/engine/threads/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 import { authorizeTarget } from "../../../../../access/session/McpAccess.ts";
@@ -52,7 +53,7 @@ function listThreadIssues(
 }
 
 const make = Effect.gen(function* () {
-  const engine = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStoreV2;
   const issues = yield* IssueService.IssueService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
 
@@ -61,7 +62,7 @@ const make = Effect.gen(function* () {
     const scope = yield* McpInvocationContext.requireMcpCapability("issues");
     return scope.thread === undefined
       ? undefined
-      : yield* engine.getThreadShell(scope.thread.threadId).pipe(
+      : yield* projections.getThreadShell(scope.thread.threadId).pipe(
           Effect.orElseSucceed(() => null),
           Effect.map((shell) => shell ?? undefined),
         );
@@ -73,7 +74,8 @@ const make = Effect.gen(function* () {
     const scope = yield* McpInvocationContext.requireMcpCapability("issues");
     const threadId = requested ?? scope.thread?.threadId;
     if (threadId === undefined) return yield* new IssueThreadRequiredError();
-    const thread = yield* engine.getThreadShell(threadId).pipe(
+    const thread = yield* projections.getThreadShell(threadId).pipe(
+      mapProjectionError(threadId),
       Effect.map(Option.fromNullishOr),
       Effect.mapError((cause) => new IssueLinkFailedError({ cause })),
     );

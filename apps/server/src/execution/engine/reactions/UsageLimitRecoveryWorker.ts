@@ -13,6 +13,7 @@ import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import * as ThreadManagement from "../threads/ThreadManagementService.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
@@ -22,7 +23,7 @@ export function limitRecoveryCommand(
   autoResume: boolean,
   nowMs: number,
   snooze = false,
-): OrchestrationV2Command | null {
+): Extract<OrchestrationV2Command, { type: "message.dispatch" | "thread.metadata.update" }> | null {
   if (
     thread.status !== "failed" ||
     thread.lastErrorClass !== "usage_limit" ||
@@ -94,10 +95,11 @@ const makeSweep = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSinkV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const due = yield* DueHint.acquire();
   yield* forkParked(
-    Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
+    Stream.runForEach(liveDomainEvents(eventSink), (event) =>
       affectsLimitRecovery(event) ? due.invalidate : Effect.void,
     ),
   );

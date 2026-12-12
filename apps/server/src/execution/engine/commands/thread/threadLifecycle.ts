@@ -1,14 +1,11 @@
-import { CommandId, type ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -19,13 +16,7 @@ import * as Ref from "effect/Ref";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { ProjectStoreV2 } from "../../../../workspace/project/store/ProjectStore.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import { planThreadDeletion } from "./ThreadDeletion.ts";
-import { mergeBackReleaseEvents } from "./contextTransferState.ts";
-import {
-  emitCommandEvent,
-  getProjectionWithPendingCommandEvents,
-  loadCommandProjection,
-} from "../router/context.ts";
+import { emitCommandEvent } from "../router/context.ts";
 import {
   mapDispatchError,
   mapProjectionError,
@@ -34,26 +25,12 @@ import {
   OrchestratorThreadAlreadyExistsError,
   type OrchestratorV2Error,
 } from "../router/errors.ts";
-import type { ThreadLinkMutationCommand } from "./threadLinks.ts";
-import {
-  emitProviderSessionDetaches,
-  liveProviderSessionsForIds,
-  type ThreadMetadataMutationCommand,
-} from "./threadMetadata.ts";
-import type { ThreadOrganizationMutationCommand } from "./threadOrganization.ts";
+import { type ThreadMetadataMutationCommand } from "./threadMetadata.ts";
+import type { ThreadAvailabilityMutationCommand } from "./threadOrganization.ts";
 
 export const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 
-export type ThreadLifecycleMutationCommand = Extract<
-  OrchestrationV2ServerCommand,
-  { readonly type: "thread.archive" | "thread.unarchive" }
->;
-
-export type ThreadMutationCommand =
-  | ThreadLifecycleMutationCommand
-  | ThreadOrganizationMutationCommand
-  | ThreadMetadataMutationCommand
-  | ThreadLinkMutationCommand;
+type ThreadMutationCommand = ThreadAvailabilityMutationCommand | ThreadMetadataMutationCommand;
 
 const rejectDispatch = (
   command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
@@ -94,13 +71,8 @@ export interface ThreadLifecycleCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly projects: ProjectStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly dispatchThreadLinkMutation: (
-    command: ThreadLinkMutationCommand,
-    thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) => Effect.Effect<void, OrchestratorV2Error>;
-  readonly dispatchThreadOrganizationMutation: (
-    command: ThreadOrganizationMutationCommand,
+  readonly dispatchThreadAvailabilityMutation: (
+    command: ThreadAvailabilityMutationCommand,
     thread: OrchestrationV2AppThread,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
@@ -111,67 +83,15 @@ export interface ThreadLifecycleCommandDeps {
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) => Effect.Effect<void, OrchestratorV2Error>;
-  readonly closePendingLinkRequests: (input: {
-    readonly command: OrchestrationV2ServerCommand;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly threadId: ThreadId;
-    readonly now: DateTime.Utc;
-  }) => Effect.Effect<void, OrchestratorV2Error>;
-  readonly disposeAllDelegatedCompletionCohorts: (input: {
-    readonly command: OrchestrationV2Command;
-    readonly events: Ref.Ref<Array<OrchestrationV2DomainEvent>>;
-    readonly projection: Pick<
-      OrchestrationV2ThreadProjection,
-      "runs" | "subagents" | "messages" | "nodes" | "attempts"
-    >;
-    readonly now: DateTime.Utc;
-    readonly cancelQueuedDelivery?: boolean;
-  }) => Effect.Effect<void, OrchestratorV2Error>;
 }
-
-const archivedPreparationCancellation = (
-  threadId: ThreadId,
-  run: OrchestrationV2Run,
-  preparationItems: ReadonlyArray<OrchestrationV2TurnItem>,
-  now: DateTime.Utc,
-):
-  | Omit<Extract<OrchestrationV2DomainEvent, { readonly type: "turn-item.updated" }>, "id">
-  | undefined => {
-  const preparationItem = preparationItems.find(
-    (item) =>
-      item.runId === run.id &&
-      item.type === "command_execution" &&
-      item.input === WORKSPACE_PREPARATION_INPUT &&
-      item.status === "running",
-  );
-  if (preparationItem === undefined) return;
-  return {
-    type: "turn-item.updated",
-    threadId,
-    runId: run.id,
-    nodeId: preparationItem.nodeId ?? undefined,
-    providerInstanceId: run.providerInstanceId,
-    occurredAt: now,
-    payload: {
-      ...preparationItem,
-      status: "cancelled",
-      title: "Workspace preparation cancelled",
-      completedAt: now,
-      updatedAt: now,
-    },
-  };
-};
 
 export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
   const {
     projectionStore,
     projects,
     idAllocator,
-    dispatchThreadLinkMutation,
-    dispatchThreadOrganizationMutation,
+    dispatchThreadAvailabilityMutation,
     dispatchThreadMetadataMutation,
-    closePendingLinkRequests,
-    disposeAllDelegatedCompletionCohorts,
   } = deps;
 
   const dispatchThreadCreate = Effect.fn("orchestrationV2.dispatch.threadCreate")(function* (
@@ -321,200 +241,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     });
   });
 
-  const cancelArchivedThreadWork = Effect.fnUntraced(function* (
-    command: Extract<ThreadLifecycleMutationCommand, { readonly type: "thread.archive" }>,
-    now: DateTime.Utc,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) {
-    const projection = yield* loadCommandProjection(
-      projectionStore,
-      command,
-      ["runs", "attempts", "nodes", "subagents", "messages", "contextTransfers"],
-      { turnItemTypes: [], messageRoles: ["user"], contextTransferStatuses: ["pending"] },
-    );
-    const emitEvent = emitCommandEvent(idAllocator, events, command);
-    const activeRuns = projection.runs.filter(
-      (run) => run.status === "queued" || run.status === "preparing",
-    );
-    const activeRunIds = new Set(activeRuns.map((run) => run.id));
-    // Cancellation releases only the handoffs attached to queued runs, not archived history.
-    const { contextHandoffs } = yield* loadCommandProjection(
-      projectionStore,
-      command,
-      ["contextHandoffs"],
-      {
-        contextHandoffIds: activeRuns.flatMap((run) =>
-          run.status === "queued" && run.contextHandoffId !== null ? [run.contextHandoffId] : [],
-        ),
-      },
-    );
-    const preparingRuns = activeRuns.filter((run) => run.status === "preparing");
-    const preparationItems =
-      preparingRuns.length === 0
-        ? []
-        : (yield* loadCommandProjection(projectionStore, command, ["turnItems"], {
-            turnItemTypes: ["command_execution"],
-            turnItemRunIds: preparingRuns.map((run) => run.id),
-          })).turnItems;
-    for (const run of activeRuns) {
-      yield* emitEvent({
-        type: "run.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
-      });
-      if (run.status === "queued") {
-        for (const event of mergeBackReleaseEvents(
-          { contextTransfers: projection.contextTransfers, contextHandoffs },
-          run,
-          now,
-        )) {
-          yield* emitEvent(event);
-        }
-      }
-    }
-    for (const run of preparingRuns) {
-      const event = archivedPreparationCancellation(command.threadId, run, preparationItems, now);
-      if (event !== undefined) yield* emitEvent(event);
-    }
-    for (const attempt of projection.attempts.filter(
-      (candidate) =>
-        activeRunIds.has(candidate.runId) &&
-        (candidate.status === "pending" || candidate.status === "running"),
-    )) {
-      const run = projection.runs.find((candidate) => candidate.id === attempt.runId)!;
-      yield* emitEvent({
-        type: "run-attempt.updated",
-        threadId: command.threadId,
-        runId: attempt.runId,
-        nodeId: attempt.rootNodeId,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...attempt, status: "cancelled", completedAt: now },
-      });
-    }
-    for (const node of projection.nodes.filter(
-      (candidate) =>
-        candidate.runId !== null &&
-        activeRunIds.has(candidate.runId) &&
-        ["pending", "running", "waiting"].includes(candidate.status),
-    )) {
-      const run = projection.runs.find((candidate) => candidate.id === node.runId)!;
-      yield* emitEvent({
-        type: "node.updated",
-        threadId: command.threadId,
-        runId: run.id,
-        nodeId: node.id,
-        providerInstanceId: run.providerInstanceId,
-        occurredAt: now,
-        payload: { ...node, status: "cancelled", completedAt: now },
-      });
-    }
-    yield* disposeAllDelegatedCompletionCohorts({
-      command,
-      events,
-      projection: yield* getProjectionWithPendingCommandEvents(
-        projectionStore,
-        command.threadId,
-        events,
-      ),
-      now,
-      cancelQueuedDelivery: false,
-    });
-  });
-
-  const dispatchArchiveMutation = Effect.fnUntraced(function* (
-    command: ThreadLifecycleMutationCommand,
-    thread: OrchestrationV2AppThread,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-  ) {
-    if (command.type === "thread.unarchive") {
-      if (thread.archivedAt === null) {
-        return yield* rejectDispatch(command, `Thread ${command.threadId} is not archived.`);
-      }
-      const now = yield* DateTime.now;
-      yield* emitCommandEvent(
-        idAllocator,
-        events,
-        command,
-      )({
-        type: "thread.unarchived",
-        threadId: command.threadId,
-        providerInstanceId: thread.providerInstanceId,
-        occurredAt: now,
-        payload: { ...thread, archivedAt: null, updatedAt: now },
-      });
-      return;
-    }
-
-    if (thread.archivedAt !== null) {
-      return yield* rejectDispatch(command, `Thread ${command.threadId} is already archived.`);
-    }
-    const records = yield* projectionStore
-      .getThreadRecords(command.threadId, ["subagents"])
-      .pipe(mapDispatchError(command));
-    if (hasRunningDelegatedTasks(records.subagents)) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} has running delegated tasks. Wait for them or cancel them before archiving.`,
-      );
-    }
-
-    // Archive stops idle background work; serialized commands prevent starts racing detach.
-    const providerContext = yield* projectionStore
-      .getThreadProviderContext(command.threadId, undefined)
-      .pipe(mapDispatchError(command));
-    const liveSessions = liveProviderSessionsForIds(
-      providerContext.providerSessions,
-      new Set(providerContext.providerSessions.map((session) => session.id)),
-    );
-
-    const now = yield* DateTime.now;
-    const updatedThread: OrchestrationV2AppThread = {
-      ...thread,
-      archivedAt: now,
-      titleRegeneration: null,
-      updatedAt: now,
-    };
-    yield* emitCommandEvent(
-      idAllocator,
-      events,
-      command,
-    )({
-      type: "thread.archived",
-      threadId: command.threadId,
-      providerInstanceId: updatedThread.providerInstanceId,
-      occurredAt: now,
-      payload: updatedThread,
-    });
-    yield* cancelArchivedThreadWork(command, now, events);
-    yield* closePendingLinkRequests({ command, events, threadId: command.threadId, now });
-    if (liveSessions.length > 0) {
-      yield* emitProviderSessionDetaches({
-        idAllocator,
-        command,
-        liveSessions,
-        reason: "Thread archived.",
-        revokeMcpCredential: true,
-        now,
-        events,
-        effects,
-      });
-    }
-    yield* Ref.update(effects, (existing) => [
-      ...existing,
-      {
-        id: `effect:${command.commandId}:terminal.cleanup`,
-        commandId: command.commandId,
-        threadId: command.threadId,
-        request: { type: "terminal.cleanup" },
-      } satisfies PendingOrchestrationEffectV2,
-    ]);
-  });
-
   const dispatchThreadMutation = Effect.fn("orchestrationV2.dispatch.threadMutation")(function* (
     command: ThreadMutationCommand,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -528,30 +254,13 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     }
 
     switch (command.type) {
-      case "thread.pull-request.link":
-      case "thread.pull-request.unlink":
-      case "thread.pull-request-link.sync":
-      case "thread.issue.link":
-      case "thread.issue.unlink":
-      case "thread.pull-request.sync":
-        return yield* dispatchThreadLinkMutation(command, thread, events);
-      case "thread.archive":
-      case "thread.unarchive":
-        return yield* dispatchArchiveMutation(command, thread, events, effects);
       case "thread.settle":
       case "thread.unsettle":
       case "thread.snooze":
       case "thread.unsnooze":
       case "thread.auto-settle.set":
-      case "thread.pin":
-      case "thread.unpin":
-      case "thread.pin.reorder":
-      case "thread.active.reorder":
-      case "thread.tag.set":
-      case "thread.mark-unread":
-        return yield* dispatchThreadOrganizationMutation(command, thread, events, effects);
+        return yield* dispatchThreadAvailabilityMutation(command, thread, events, effects);
       case "thread.metadata.update":
-      case "thread.title.regeneration.complete":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":
@@ -565,30 +274,6 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     projectionStore
       .findThread(threadId)
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-
-  /** Side chats live inside their parent, so deleting or archiving the parent takes them too. */
-  const liveSideChatIds = Effect.fn("Orchestrator.liveSideChatIds")(
-    function* (threadId: ThreadId) {
-      const { contextTransfers } = yield* projectionStore
-        .getThreadRecords(threadId, ["contextTransfers"])
-        .pipe(
-          Effect.catchTags({
-            ProjectionStoreThreadNotFoundError: () => Effect.succeed({ contextTransfers: [] }),
-          }),
-        );
-      const sideChatIds: Array<ThreadId> = [];
-      for (const transfer of contextTransfers) {
-        if (transfer.type !== "fork" || transfer.sourceThreadId !== threadId) continue;
-        const child = yield* projectionStore.findThread(transfer.targetThreadId);
-        if (child?.lineage.sideChat === true && child.deletedAt === null) {
-          sideChatIds.push(child.id);
-        }
-      }
-      return sideChatIds;
-    },
-    (effect, threadId) =>
-      effect.pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
-  );
 
   // These handlers share the enclosing command dispatch span.
   const dispatchThreadAutoSettle = Effect.fnUntraced(function* (
@@ -626,114 +311,10 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     );
   });
 
-  const dispatchThreadDelete = Effect.fnUntraced(function* (
-    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.delete" }>,
-    sideChatIds: ReadonlyArray<ThreadId>,
-  ) {
-    const now = yield* DateTime.now;
-    const planDeletion = Effect.fn("Orchestrator.planDeletion")(function* (
-      deletion: typeof command,
-    ) {
-      const projection = yield* projectionStore
-        .getThreadRecords(deletion.threadId, [
-          "runs",
-          "attempts",
-          "nodes",
-          "runtimeRequests",
-          "subagents",
-          "providerSessions",
-        ])
-        .pipe(
-          Effect.mapError(
-            (cause) => new OrchestratorProjectionError({ threadId: deletion.threadId, cause }),
-          ),
-        );
-      return yield* mapDispatchError(command)(
-        planThreadDeletion({
-          command: deletion,
-          projection,
-          attachmentIds: yield* projectionStore
-            .getThreadAttachmentIds(deletion.threadId)
-            .pipe(mapDispatchError(command)),
-          now,
-          idAllocator,
-        }),
-      );
-    });
-    // Checked under the thread lock: a message sent since the client looked keeps the thread.
-    if (command.onlyIfUnused === true) {
-      const usage = yield* projectionStore
-        .getThreadRecords(command.threadId, ["runs", "messages"])
-        .pipe(
-          Effect.mapError(
-            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
-          ),
-        );
-      if (usage.runs.length > 0 || usage.messages.length > 0) {
-        return { events: [], effects: [] };
-      }
-    }
-    // The dispatch wrapper holds each side chat's lock, so none can commit after this plan.
-    const plans = [
-      yield* planDeletion(command),
-      ...(yield* Effect.forEach(sideChatIds, (threadId) =>
-        planDeletion({
-          ...command,
-          commandId: CommandId.make(`${command.commandId}:side-chat:${threadId}`),
-          threadId,
-        }),
-      )),
-    ];
-    return {
-      events: plans.flatMap((plan) => plan.events),
-      effects: plans.flatMap((plan) => plan.effects),
-    };
-  });
-
-  const dispatchThreadArchiveCascade = Effect.fnUntraced(function* (
-    command: ThreadLifecycleMutationCommand,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-    sideChatIds: ReadonlyArray<ThreadId>,
-  ) {
-    const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
-    yield* dispatchThreadMutation(command, events, effects);
-    // Unarchive restores the side chats this parent's archive took, not ones archived before it.
-    for (const threadId of sideChatIds) {
-      const sideChatArchivedAt = (yield* findThread(threadId))?.archivedAt ?? null;
-      const follows =
-        command.type === "thread.archive"
-          ? sideChatArchivedAt === null
-          : sideChatArchivedAt !== null &&
-            parentArchivedAt !== null &&
-            DateTime.toEpochMillis(sideChatArchivedAt) >= DateTime.toEpochMillis(parentArchivedAt);
-      if (!follows) continue;
-      // Archive refuses a side chat still waiting on delegated tasks, so it stays active.
-      if (command.type === "thread.archive") {
-        const { subagents } = yield* projectionStore
-          .getThreadRecords(threadId, ["subagents"])
-          .pipe(mapDispatchError(command));
-        if (hasRunningDelegatedTasks(subagents)) continue;
-      }
-      yield* dispatchThreadMutation(
-        {
-          ...command,
-          commandId: CommandId.make(`${command.commandId}:side-chat:${threadId}`),
-          threadId,
-        },
-        events,
-        effects,
-      );
-    }
-  });
-
   return {
     dispatchThreadCreate,
     findThread,
-    liveSideChatIds,
     dispatchThreadAutoSettle,
-    dispatchThreadDelete,
-    dispatchThreadArchiveCascade,
     dispatchThreadProjectAdoptFolder,
     dispatchThreadMutation,
   };

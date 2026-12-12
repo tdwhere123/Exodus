@@ -14,6 +14,8 @@ import * as Effect from "effect/Effect";
 import type * as Ref from "effect/Ref";
 
 import { followUpOwnerRun, isActiveRun } from "../../policy/CommandPolicy.ts";
+import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
+import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import { emitCommandEvent, nextTurnItemOrdinalForProjection } from "../router/context.ts";
 import { providerTurnForRun } from "../thread/contextTransferState.ts";
@@ -21,9 +23,33 @@ import {
   mapDispatchError,
   mapProjectionError,
   OrchestratorDispatchError,
+  type OrchestratorV2Error,
 } from "../router/errors.ts";
 import { delegatedCompletionPlanEvents, type makeCompletionCohort } from "./completionCohort.ts";
 import { emitAppOwnedTaskCreation, subagentCount } from "./delegationRequests.ts";
+
+export type RemoteTaskMutationCommand = Extract<
+  OrchestrationV2ServerCommand,
+  {
+    readonly type:
+      | "delegated_task.remote.request"
+      | "delegated_task.remote.complete"
+      | "delegated_task.remote.stop";
+  }
+>;
+
+export function makeRemoteTaskWrites(
+  threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">,
+  commitRemoteTaskMutation: (
+    command: RemoteTaskMutationCommand,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>,
+) {
+  return {
+    commitRemoteTaskMutation,
+    mutateRemoteTask: (command: RemoteTaskMutationCommand) =>
+      threadDispatch.withLock(command.parentThreadId, commitRemoteTaskMutation(command)),
+  };
+}
 
 const reject = (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">, cause: string) =>
   new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type, cause });

@@ -1,7 +1,5 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { type OrchestrationV2AppThread } from "@exodus/contracts/execution";
-import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
   CheckpointId,
   MessageId,
@@ -10,24 +8,30 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type {
-  AgentRuntimeDriver,
-  AgentRuntimeEvent,
-  AgentRuntimeSession,
+import {
+  AgentRuntimeSessionError,
+  type AgentRuntimeDriver,
+  type AgentRuntimeEvent,
+  type AgentRuntimeSession,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import * as TestProviderHost from "@exodus/provider-testing/TestProviderHost";
 import { openAgentRuntimeSession } from "../../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import type { ProviderAdapterV2Event } from "../../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
+import type {
+  LiveCommandOutputSink,
+  ProviderAdapterV2TurnInput,
+} from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
@@ -65,278 +69,798 @@ const appThread: OrchestrationV2AppThread = {
   creationSource: "web",
 };
 
-const testLayer = Layer.mergeAll(
-  IdAllocator.layer,
-  TestProviderHost.layer({
+const openBridge = Effect.fn("test.openBridge")(function* (
+  firstFailure?: "reject" | "wrong-session" | "wrong-turn",
+  firstAck: Effect.Effect<void> = Effect.void,
+  onCommandOutput?: LiveCommandOutputSink,
+) {
+  const idAllocator = yield* IdAllocator.IdAllocatorV2;
+  const eventQueue = yield* Queue.unbounded<AgentRuntimeEvent>();
+  const responded: Array<unknown> = [];
+  const aborted: Array<unknown> = [];
+  const steered: Array<unknown> = [];
+  const startedTurns: Array<{ readonly turnId: string; readonly prompt: string }> = [];
+
+  const fakeSession: AgentRuntimeSession = {
+    sessionId: firstFailure === "wrong-session" ? "elsewhere" : providerSessionId,
+    nativeSessionId: Effect.succeed("/tmp/bridge-sess.jsonl"),
+    events: Stream.fromQueue(eventQueue),
+    startTurn: (input) =>
+      Effect.suspend(() => {
+        if (firstFailure === "reject") {
+          firstFailure = undefined;
+          return Effect.fail(
+            new AgentRuntimeSessionError({
+              driver: driverKind,
+              operation: "startTurn",
+              detail: "startup rejected",
+            }),
+          );
+        }
+        startedTurns.push({ turnId: input.turnId, prompt: input.prompt });
+        const turnId = firstFailure === "wrong-turn" ? "other-turn" : input.turnId;
+        firstFailure = undefined;
+        return Effect.as(startedTurns.length === 1 ? firstAck : Effect.void, {
+          turnId,
+          startedAt: DateTime.nowUnsafe(),
+          disposition: "started" as const,
+          modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
+        });
+      }),
+    steer: (input) =>
+      Effect.sync(() => {
+        steered.push(input);
+        return { status: "queued" as const };
+      }),
+    abort: (input) =>
+      Effect.sync(() => {
+        aborted.push(input);
+      }),
+    respondToInteraction: (input) =>
+      Effect.sync(() => {
+        responded.push(input);
+      }),
+    compact: () =>
+      Effect.succeed({
+        summary: "brief",
+        tokensBefore: 400,
+        firstKeptEntryId: "e1",
+        empty: false,
+      }),
+    forkSession: () =>
+      Effect.succeed({
+        sessionId: "/tmp/forked.jsonl",
+        forkEntryId: "e1",
+        cancelled: false,
+      }),
+    readTranscript: () =>
+      Effect.succeed({
+        sessionId: "/tmp/bridge-sess.jsonl",
+        leafId: "e1",
+        activeModel: "anthropic/claude-sonnet-4-5",
+        thinkingLevel: "medium",
+        entries: [],
+      }),
+    setModel: () => Effect.succeed({ modelSlug: "anthropic/claude-sonnet-4-5" }),
+  };
+
+  const fakeDriver: AgentRuntimeDriver = {
+    driverKind,
+    instanceId,
+    openSession: () => Effect.succeed(fakeSession),
+    listCatalog: () => Effect.die("unused"),
+    completeText: () => Effect.die("unused"),
+  };
+
+  const runtime = yield* openAgentRuntimeSession({
+    driver: driverKind,
+    instanceId,
+    runtimeDriver: fakeDriver,
+    idAllocator,
+    openInput: {
+      providerSessionId,
+      threadId,
+      ...(onCommandOutput ? { onCommandOutput } : {}),
+      modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
+      runtimePolicy: {
+        cwd: process.cwd(),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      },
+    },
+  });
+
+  return { runtime, eventQueue, startedTurns, responded, steered, aborted };
+});
+
+const threadInput = {
+  threadId,
+  modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
+  runtimePolicy: {
     cwd: process.cwd(),
-    settings: DEFAULT_SERVER_SETTINGS,
-    runBackgroundWork: false,
-  }),
-).pipe(Layer.provideMerge(NodeServices.layer));
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  },
+} as const;
+const turnInput = (
+  ensured: ProviderAdapterV2TurnInput["providerThread"],
+): ProviderAdapterV2TurnInput => ({
+  appThread,
+  threadId,
+  providerThread: ensured,
+  rootNodeId,
+  runId,
+  runOrdinal: 1,
+  attemptId,
+  providerTurnOrdinal: 1,
+  message: {
+    messageId: MessageId.make("msg-1"),
+    text: "Run checks",
+    attachments: [],
+    createdBy: "user",
+    creationSource: "web",
+  },
+  modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
+  runtimePolicy: {
+    cwd: process.cwd(),
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  },
+});
 
 describe("AgentRuntimeBridge", () => {
-  it.layer(testLayer)("bridges AgentRuntimeDriver directly into execution engine runtime", (it) => {
-    it.effect(
-      "translates session lifecycle, status_notice, tools, unknown usage (never 0), compact, and rollback",
-      () =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const idAllocator = yield* IdAllocator.IdAllocatorV2;
-            const eventQueue = yield* Queue.unbounded<AgentRuntimeEvent>();
-            const responded: Array<unknown> = [];
-            const startedTurns: Array<{ readonly turnId: string; readonly prompt: string }> = [];
+  it.layer(IdAllocator.layer)(
+    "bridges AgentRuntimeDriver directly into execution engine runtime",
+    (it) => {
+      it.effect(
+        "translates session lifecycle, status_notice, tools, unknown usage (never 0), compact, and rollback",
+        () =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const { runtime, eventQueue, startedTurns, responded } = yield* openBridge();
+              assert.isTrue(runtime.backgroundTasksEndWithProcess);
 
-            const fakeSession: AgentRuntimeSession = {
-              sessionId: providerSessionId,
-              nativeSessionId: Effect.succeed("/tmp/bridge-sess.jsonl"),
-              events: Stream.fromQueue(eventQueue),
-              startTurn: (input) =>
+              const adapted: Array<ProviderAdapterV2Event> = [];
+              const sawPreReq = yield* Deferred.make<void>();
+              const sawTerminal = yield* Deferred.make<void>();
+              yield* Stream.runForEach(runtime.events, (ev) =>
                 Effect.sync(() => {
-                  startedTurns.push({ turnId: input.turnId, prompt: input.prompt });
-                  return {
-                    turnId: input.turnId,
-                    startedAt: DateTime.nowUnsafe(),
-                    disposition: "started",
-                    modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
-                  };
+                  adapted.push(ev);
+                  if (ev.type === "runtime_request.updated")
+                    Deferred.doneUnsafe(sawPreReq, Exit.void);
+                  if (ev.type === "turn.terminal") Deferred.doneUnsafe(sawTerminal, Exit.void);
                 }),
-              steer: () => Effect.succeed({ status: "queued" }),
-              abort: () => Effect.void,
-              respondToInteraction: (input) =>
-                Effect.sync(() => {
-                  responded.push(input);
-                }),
-              compact: () =>
-                Effect.succeed({
-                  summary: "brief",
-                  tokensBefore: 400,
-                  firstKeptEntryId: "e1",
-                  empty: false,
-                }),
-              forkSession: () =>
-                Effect.succeed({
-                  sessionId: "/tmp/forked.jsonl",
-                  forkEntryId: "e1",
-                  cancelled: false,
-                }),
-              readTranscript: () =>
-                Effect.succeed({
-                  sessionId: "/tmp/bridge-sess.jsonl",
-                  leafId: "e1",
-                  activeModel: "anthropic/claude-sonnet-4-5",
-                  thinkingLevel: "medium",
-                  entries: [],
-                }),
-              setModel: () => Effect.succeed({ modelSlug: "anthropic/claude-sonnet-4-5" }),
-            };
+              ).pipe(Effect.forkScoped);
 
-            const fakeDriver: AgentRuntimeDriver = {
-              driverKind,
-              instanceId,
-              openSession: () => Effect.succeed(fakeSession),
-              listCatalog: () => Effect.die("unused"),
-              completeText: () => Effect.die("unused"),
-            };
-
-            const runtime = yield* openAgentRuntimeSession({
-              driver: driverKind,
-              instanceId,
-              runtimeDriver: fakeDriver,
-              idAllocator,
-              openInput: {
-                providerSessionId,
-                threadId,
-                modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
-                runtimePolicy: {
-                  cwd: process.cwd(),
-                  runtimeMode: "full-access",
-                  interactionMode: "default",
-                },
-              },
-            });
-            assert.isTrue(runtime.backgroundTasksEndWithProcess);
-
-            const adapted: Array<ProviderAdapterV2Event> = [];
-            const sawPreReq = yield* Deferred.make<void>();
-            const sawTerminal = yield* Deferred.make<void>();
-            yield* Stream.runForEach(runtime.events, (ev) =>
-              Effect.sync(() => {
-                adapted.push(ev);
-                if (ev.type === "runtime_request.updated")
-                  Deferred.doneUnsafe(sawPreReq, Exit.void);
-                if (ev.type === "turn.terminal") Deferred.doneUnsafe(sawTerminal, Exit.void);
-              }),
-            ).pipe(Effect.forkScoped);
-
-            const now = yield* DateTime.now;
-            yield* Queue.offer(eventQueue, {
-              type: "interaction.requested",
-              requestId: "status:mcp",
-              timestamp: now,
-              kind: "status_notice",
-              title: "mcp",
-              statusKey: "mcp",
-              statusText: "connected",
-              requiresResponse: false,
-            });
-            yield* Queue.offer(eventQueue, {
-              type: "interaction.requested",
-              requestId: "ui-pre",
-              timestamp: now,
-              kind: "confirm",
-              title: "Allow tool?",
-              message: "Confirm",
-              requiresResponse: true,
-            });
-            yield* Deferred.await(sawPreReq);
-            assert.strictEqual(runtime.providerSession.extensionStatuses?.length, 1);
-
-            const preReq = adapted.find(
-              (
-                e,
-              ): e is Extract<
-                ProviderAdapterV2Event,
-                { readonly type: "runtime_request.updated" }
-              > => e.type === "runtime_request.updated",
-            )!;
-            yield* runtime.respondToRuntimeRequest({
-              requestId: preReq.runtimeRequest.id,
-              decision: "accept",
-            });
-            assert.strictEqual(responded.length, 1);
-
-            const ensured = yield* runtime.ensureThread({
-              threadId,
-              modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
-              runtimePolicy: {
-                cwd: process.cwd(),
-                runtimeMode: "full-access",
-                interactionMode: "default",
-              },
-            });
-            yield* runtime.startTurn({
-              appThread,
-              threadId,
-              providerThread: ensured,
-              rootNodeId,
-              runId,
-              runOrdinal: 1,
-              attemptId,
-              providerTurnOrdinal: 1,
-              message: {
-                messageId: MessageId.make("msg-1"),
-                text: "Run checks",
-                attachments: [],
-                createdBy: "user",
-                creationSource: "web",
-              },
-              modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
-              runtimePolicy: {
-                cwd: process.cwd(),
-                runtimeMode: "full-access",
-                interactionMode: "default",
-              },
-            });
-            assert.strictEqual(startedTurns[0]?.prompt, "Run checks");
-
-            // Put acknowledgements on either side of an unrelated runtime-origin cancellation.
-            // Neither ACK (including duplicates or an explicit Cancel) can write over the
-            // command-owned receipt, node or turn item, regardless of observer arrival order.
-            const expectedSystemClosures = new Map([
-              ["runtime-cancel", "cancelled"],
-              ["runtime-expire", "expired"],
-            ]);
-            for (const [id, origin, status] of [
-              ["host-deny", "response", "responded"],
-              ["runtime-cancel", "runtime", "cancelled"],
-              ["runtime-expire", "runtime", "expired"],
-              ["host-cancel", "response", "cancelled"],
-            ] as const) {
+              const now = yield* DateTime.now;
               yield* Queue.offer(eventQueue, {
                 type: "interaction.requested",
-                requestId: id,
+                requestId: "status:mcp",
                 timestamp: now,
-                turnId: startedTurns[0]!.turnId,
+                kind: "status_notice",
+                title: "mcp",
+                statusKey: "mcp",
+                statusText: "connected",
+                requiresResponse: false,
+              });
+              yield* Queue.offer(eventQueue, {
+                type: "interaction.requested",
+                requestId: "ui-pre",
+                timestamp: now,
                 kind: "confirm",
-                title: id,
+                title: "Allow tool?",
+                message: "Confirm",
                 requiresResponse: true,
               });
-              for (let i = 0; i < 2; i++) {
+              yield* Deferred.await(sawPreReq);
+              assert.strictEqual(runtime.providerSession.extensionStatuses?.length, 1);
+
+              const preReq = adapted.find(
+                (
+                  e,
+                ): e is Extract<
+                  ProviderAdapterV2Event,
+                  { readonly type: "runtime_request.updated" }
+                > => e.type === "runtime_request.updated",
+              )!;
+              yield* runtime.respondToRuntimeRequest({
+                requestId: preReq.runtimeRequest.id,
+                decision: "accept",
+              });
+              assert.strictEqual(responded.length, 1);
+
+              const ensured = yield* runtime.ensureThread(threadInput);
+              yield* runtime.startTurn(turnInput(ensured));
+              assert.strictEqual(startedTurns[0]?.prompt, "Run checks");
+              yield* Queue.offer(eventQueue, {
+                type: "interaction.resolved",
+                requestId: "ui-pre",
+                turnId: startedTurns[0]!.turnId,
+                timestamp: now,
+                status: "responded",
+                origin: "response",
+              });
+
+              // Put acknowledgements on either side of an unrelated runtime-origin cancellation.
+              // Neither ACK (including duplicates or an explicit Cancel) can write over the
+              // command-owned receipt, node or turn item, regardless of observer arrival order.
+              const expectedSystemClosures = new Map([
+                ["runtime-cancel", "cancelled"],
+                ["runtime-expire", "expired"],
+              ]);
+              for (const [id, origin, status] of [
+                ["host-deny", "response", "responded"],
+                ["runtime-cancel", "runtime", "cancelled"],
+                ["runtime-expire", "runtime", "expired"],
+                ["host-cancel", "response", "cancelled"],
+              ] as const) {
                 yield* Queue.offer(eventQueue, {
-                  type: "interaction.resolved",
+                  type: "interaction.requested",
                   requestId: id,
                   timestamp: now,
                   turnId: startedTurns[0]!.turnId,
-                  origin,
-                  status,
+                  kind: "confirm",
+                  title: id,
+                  requiresResponse: true,
                 });
+                for (let i = 0; i < 2; i++) {
+                  yield* Queue.offer(eventQueue, {
+                    type: "interaction.resolved",
+                    requestId: id,
+                    timestamp: now,
+                    turnId: startedTurns[0]!.turnId,
+                    origin,
+                    status,
+                  });
+                }
               }
-            }
-            // Settled with partial usage missing inputTokens -> tokenUsage snapshot omitted (no 0 coercion), turnTokenUsage kept.
+              // Settled with partial usage missing inputTokens -> tokenUsage snapshot omitted (no 0 coercion), turnTokenUsage kept.
+              yield* Queue.offer(eventQueue, {
+                type: "turn.settled",
+                turnId: startedTurns[0]!.turnId,
+                timestamp: yield* DateTime.now,
+                outcome: "completed",
+                assistantText: "All good",
+                tokenUsage: {
+                  usageScope: "main_agent",
+                  usageStatus: "partial",
+                  outputTokens: 12,
+                  hasSubagents: false,
+                },
+                activeModel: "anthropic/claude-sonnet-4-5",
+              });
+              yield* Deferred.await(sawTerminal);
+              assert.isTrue(
+                Exit.isFailure(
+                  yield* Effect.exit(
+                    runtime.respondToRuntimeRequest({
+                      requestId: preReq.runtimeRequest.id,
+                      decision: "accept",
+                    }),
+                  ),
+                ),
+              );
+              for (const id of ["host-deny", "runtime-cancel", "runtime-expire", "host-cancel"]) {
+                const requests = adapted.flatMap((ev) =>
+                  ev.type === "runtime_request.updated" &&
+                  ev.runtimeRequest.nativeRequestRef?.nativeId === id
+                    ? [ev.runtimeRequest]
+                    : [],
+                );
+                const pending = requests[0]!;
+                const terminal = expectedSystemClosures.get(id);
+                assert.deepEqual(
+                  requests.map((r) => r.status),
+                  terminal ? ["pending", terminal] : ["pending"],
+                );
+                const nodes = adapted.flatMap((ev) =>
+                  ev.type === "node.updated" && ev.node.id === pending.nodeId
+                    ? [ev.node.status]
+                    : [],
+                );
+                const items = adapted.flatMap((ev) =>
+                  ev.type === "turn_item.updated" && ev.turnItem.nodeId === pending.nodeId
+                    ? [ev.turnItem.status]
+                    : [],
+                );
+                assert.deepEqual(nodes, terminal ? ["waiting", "cancelled"] : ["waiting"]);
+                assert.deepEqual(items, terminal ? ["waiting", "cancelled"] : ["waiting"]);
+              }
+
+              const turnUpd = adapted.find(
+                (
+                  e,
+                ): e is Extract<
+                  ProviderAdapterV2Event,
+                  { readonly type: "provider_turn.updated" }
+                > => e.type === "provider_turn.updated" && e.providerTurn.status === "completed",
+              )!;
+              assert.isUndefined(turnUpd.providerTurn.tokenUsage);
+              assert.strictEqual(turnUpd.providerTurn.turnTokenUsage?.usageStatus, "partial");
+
+              const rolled = yield* runtime.rollbackThread({
+                providerThread: ensured,
+                providerThreadTurns: [],
+                target: {
+                  type: "thread_start",
+                  checkpointId: CheckpointId.make("ckpt-0"),
+                  appRunOrdinal: 0,
+                },
+              });
+              assert.strictEqual(
+                rolled.providerThread.nativeThreadRef?.nativeId,
+                "/tmp/forked.jsonl",
+              );
+            }),
+          ),
+      );
+
+      it.effect(
+        "rolls back failed admission, rejects concurrent starts and guards against late events and controls",
+        () =>
+          Effect.gen(function* () {
+            const { runtime, eventQueue, startedTurns, responded, steered, aborted } =
+              yield* openBridge("reject");
+            const providerThread = yield* runtime.ensureThread(threadInput);
+            const first = turnInput(providerThread);
+            const second = {
+              ...first,
+              runId: RunId.make("run-bridge-2"),
+              runOrdinal: 2,
+              attemptId: RunAttemptId.make("attempt-2"),
+            };
+            const received = yield* Queue.unbounded<ProviderAdapterV2Event>();
+            const adapted: ProviderAdapterV2Event[] = [];
+            yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
+              Effect.forkScoped,
+            );
+            const until = Effect.fn("test.until")(function* (type: ProviderAdapterV2Event["type"]) {
+              while (true) {
+                const event = yield* Queue.take(received);
+                adapted.push(event);
+                if (event.type === type) return;
+              }
+            });
+            const timestamp = yield* DateTime.now;
+            assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(first))));
+            yield* runtime.startTurn(first);
+            const a = ProviderTurnId.make(startedTurns[0]!.turnId);
+            assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(second))));
+            assert.strictEqual(startedTurns.length, 1);
+            yield* Queue.offer(eventQueue, { type: "turn.started", turnId: a, timestamp });
             yield* Queue.offer(eventQueue, {
               type: "turn.settled",
-              turnId: startedTurns[0]!.turnId,
-              timestamp: yield* DateTime.now,
+              turnId: a,
+              timestamp,
               outcome: "completed",
-              assistantText: "All good",
-              tokenUsage: {
-                usageScope: "main_agent",
-                usageStatus: "partial",
-                outputTokens: 12,
-                hasSubagents: false,
-              },
-              activeModel: "anthropic/claude-sonnet-4-5",
             });
-            yield* Deferred.await(sawTerminal);
-            for (const id of ["host-deny", "runtime-cancel", "runtime-expire", "host-cancel"]) {
-              const requests = adapted.flatMap((ev) =>
-                ev.type === "runtime_request.updated" &&
-                ev.runtimeRequest.nativeRequestRef?.nativeId === id
-                  ? [ev.runtimeRequest]
-                  : [],
-              );
-              const pending = requests[0]!;
-              const terminal = expectedSystemClosures.get(id);
-              assert.deepEqual(
-                requests.map((r) => r.status),
-                terminal ? ["pending", terminal] : ["pending"],
-              );
-              const nodes = adapted.flatMap((ev) =>
-                ev.type === "node.updated" && ev.node.id === pending.nodeId ? [ev.node.status] : [],
-              );
-              const items = adapted.flatMap((ev) =>
-                ev.type === "turn_item.updated" && ev.turnItem.nodeId === pending.nodeId
-                  ? [ev.turnItem.status]
-                  : [],
-              );
-              assert.deepEqual(nodes, terminal ? ["waiting", "cancelled"] : ["waiting"]);
-              assert.deepEqual(items, terminal ? ["waiting", "cancelled"] : ["waiting"]);
-            }
-
-            const turnUpd = adapted.find(
-              (
-                e,
-              ): e is Extract<ProviderAdapterV2Event, { readonly type: "provider_turn.updated" }> =>
-                e.type === "provider_turn.updated" && e.providerTurn.status === "completed",
-            )!;
-            assert.isUndefined(turnUpd.providerTurn.tokenUsage);
-            assert.strictEqual(turnUpd.providerTurn.turnTokenUsage?.usageStatus, "partial");
-
-            const rolled = yield* runtime.rollbackThread({
-              providerThread: ensured,
-              providerThreadTurns: [],
-              target: {
-                type: "thread_start",
-                checkpointId: CheckpointId.make("ckpt-0"),
-                appRunOrdinal: 0,
+            yield* until("turn.terminal");
+            yield* runtime.startTurn(second);
+            const b = ProviderTurnId.make(startedTurns[1]!.turnId);
+            const request = {
+              type: "interaction.requested",
+              kind: "confirm",
+              requestId: "native",
+              title: "Allow?",
+              turnId: b,
+              timestamp,
+              requiresResponse: true,
+            } as const;
+            yield* Queue.offerAll(eventQueue, [
+              {
+                type: "content.delta",
+                turnId: a,
+                timestamp,
+                kind: "text",
+                contentIndex: 0,
+                delta: "stale",
               },
+              {
+                type: "tool.started",
+                turnId: a,
+                timestamp,
+                toolCallId: "tool",
+                toolName: "read",
+                args: {},
+              },
+              { ...request, turnId: a },
+              request,
+              request,
+              {
+                type: "interaction.resolved",
+                turnId: a,
+                timestamp,
+                requestId: request.requestId,
+                origin: "runtime",
+                status: "cancelled",
+              },
+              {
+                type: "turn.settled",
+                turnId: a,
+                timestamp,
+                outcome: "failed",
+                errorMessage: "late",
+              },
+              {
+                type: "content.delta",
+                turnId: b,
+                timestamp,
+                kind: "text",
+                contentIndex: 0,
+                delta: "fresh",
+              },
+            ]);
+            yield* until("message.updated");
+            const pending = adapted.flatMap((ev) =>
+              ev.type === "runtime_request.updated" ? [ev.runtimeRequest] : [],
+            );
+            assert.deepEqual(
+              pending.map((req) => [req.providerTurnId, req.status]),
+              [[b, "pending"]],
+            );
+            assert.deepEqual(
+              adapted.flatMap((ev) => (ev.type === "message.updated" ? [ev.message.text] : [])),
+              ["fresh"],
+            );
+            assert.isFalse(
+              adapted.some((ev) => ev.type === "node.updated" && ev.node.kind === "tool_call"),
+            );
+            const response = { requestId: pending[0]!.id, decision: "accept" } as const;
+            yield* runtime.respondToRuntimeRequest(response);
+            assert.strictEqual(responded.length, 1);
+            assert.isTrue(
+              Exit.isFailure(
+                yield* Effect.exit(
+                  runtime.interruptTurn({
+                    providerThread,
+                    providerTurnId: a,
+                    requestRuntimeRestart: true,
+                  }),
+                ),
+              ),
+            );
+            assert.isTrue(
+              Exit.isFailure(
+                yield* Effect.exit(runtime.steerTurn({ ...first, providerTurnId: a })),
+              ),
+            );
+            assert.deepEqual([aborted.length, steered.length], [0, 0]);
+            yield* runtime.steerTurn({ ...second, providerTurnId: b });
+            yield* runtime.interruptTurn({ providerThread, providerTurnId: b });
+            assert.deepEqual([aborted.length, steered.length], [1, 1]);
+            yield* Queue.offerAll(eventQueue, [
+              {
+                type: "interaction.resolved",
+                turnId: b,
+                timestamp,
+                requestId: request.requestId,
+                origin: "response",
+                status: "responded",
+              },
+              { type: "turn.settled", turnId: b, timestamp, outcome: "failed" },
+            ]);
+            yield* until("turn.terminal");
+            assert.isTrue(
+              Exit.isFailure(yield* Effect.exit(runtime.respondToRuntimeRequest(response))),
+            );
+            assert.deepEqual(
+              adapted.flatMap((ev) =>
+                ev.type === "turn.terminal" ? [[ev.providerTurnId, ev.status]] : [],
+              ),
+              [
+                [a, "completed"],
+                [b, "interrupted"],
+              ],
+            );
+            assert.deepEqual(
+              adapted.flatMap((ev) =>
+                ev.type === "provider_turn.updated" && ev.providerTurn.status === "running"
+                  ? [ev.providerTurn.id]
+                  : [],
+              ),
+              [a, a, b],
+            );
+            assert.strictEqual(runtime.providerSession.status, "ready");
+          }),
+      );
+      it.effect(
+        "writes native command deltas once before settlement and drops output after runtime replacement",
+        () =>
+          Effect.gen(function* () {
+            const writes: Array<{
+              readonly output: Parameters<LiveCommandOutputSink>[0];
+              readonly isCurrent: () => boolean;
+            }> = [];
+            const { runtime, eventQueue, startedTurns } = yield* openBridge(
+              undefined,
+              Effect.void,
+              (output, isCurrent) =>
+                Effect.sync(() => {
+                  if (isCurrent()) writes.push({ output, isCurrent });
+                }),
+            );
+            const terminals = yield* Queue.unbounded<{
+              readonly turnId: ProviderTurnId;
+              readonly chunks: ReadonlyArray<string>;
+            }>();
+            const completed = yield* Queue.unbounded<{
+              readonly id: string;
+              readonly output: string;
+            }>();
+            yield* Stream.runForEach(runtime.events, (event) => {
+              if (event.type === "turn.terminal") {
+                return Queue.offer(terminals, {
+                  turnId: event.providerTurnId,
+                  chunks: writes.map(({ output }) => output.chunk),
+                });
+              }
+              if (
+                event.type === "turn_item.updated" &&
+                event.turnItem.type === "command_execution" &&
+                event.turnItem.status === "completed"
+              ) {
+                return Queue.offer(completed, {
+                  id: event.turnItem.id,
+                  output: event.turnItem.output ?? "",
+                });
+              }
+              return Effect.void;
+            }).pipe(Effect.forkScoped);
+            const providerThread = yield* runtime.ensureThread(threadInput);
+            const first = turnInput(providerThread);
+            yield* runtime.startTurn(first);
+            const a = ProviderTurnId.make(startedTurns[0]!.turnId);
+            const timestamp = yield* DateTime.now;
+            const tool = { timestamp, toolCallId: "shared-call", toolName: "bash" };
+            yield* Queue.offerAll(eventQueue, [
+              { ...tool, type: "tool.started", turnId: a, args: { command: "printf first" } },
+              { ...tool, type: "tool.delta", turnId: a, delta: "first" },
+              { ...tool, type: "tool.completed", turnId: a, isError: false, outputText: "first" },
+              { type: "turn.settled", turnId: a, timestamp, outcome: "completed" },
+            ]);
+            const firstItem = yield* Queue.take(completed);
+            assert.deepEqual(yield* Queue.take(terminals), { turnId: a, chunks: ["first"] });
+            const firstWrite = writes[0]!;
+            assert.deepEqual(firstWrite.output, { threadId, itemId: firstItem.id, chunk: "first" });
+            assert.equal(firstItem.output, "first");
+            assert.isFalse(firstWrite.isCurrent());
+
+            const replacement = yield* runtime.ensureThread({
+              ...threadInput,
+              forceNewNativeThread: true,
             });
-            assert.strictEqual(
-              rolled.providerThread.nativeThreadRef?.nativeId,
-              "/tmp/forked.jsonl",
+            yield* runtime.startTurn({
+              ...turnInput(replacement),
+              runId: RunId.make("tool-output-next"),
+              attemptId: RunAttemptId.make("tool-output-next-attempt"),
+              runOrdinal: 2,
+              providerTurnOrdinal: 2,
+            });
+            const b = ProviderTurnId.make(startedTurns[1]!.turnId);
+            yield* Queue.offerAll(eventQueue, [
+              { ...tool, type: "tool.started", turnId: b, args: { command: "printf second" } },
+              { ...tool, type: "tool.delta", turnId: a, delta: "late" },
+              { ...tool, type: "tool.delta", turnId: b, delta: "second" },
+              { ...tool, type: "tool.completed", turnId: b, isError: false, outputText: "second" },
+              { type: "turn.settled", turnId: b, timestamp, outcome: "completed" },
+            ]);
+            assert.equal((yield* Queue.take(completed)).output, "second");
+            assert.deepEqual(yield* Queue.take(terminals), {
+              turnId: b,
+              chunks: ["first", "second"],
+            });
+            assert.isFalse(firstWrite.isCurrent());
+            assert.equal(writes.length, 2);
+          }),
+      );
+      it.effect(
+        "refuses mismatched native identities and drops requests when a process is replaced",
+        () =>
+          Effect.gen(function* () {
+            assert.isTrue(Exit.isFailure(yield* Effect.exit(openBridge("wrong-session"))));
+            const { runtime, eventQueue, startedTurns, responded } =
+              yield* openBridge("wrong-turn");
+            const providerThread = yield* runtime.ensureThread(threadInput);
+            const first = turnInput(providerThread);
+            assert.isTrue(
+              Exit.isFailure(
+                yield* Effect.exit(
+                  runtime.startTurn({
+                    ...first,
+                    providerThread: {
+                      ...providerThread,
+                      providerSessionId: ProviderSessionId.make("old-session"),
+                    },
+                  }),
+                ),
+              ),
+            );
+            assert.strictEqual(startedTurns.length, 0);
+            assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(first))));
+            const requests =
+              yield* Queue.unbounded<
+                Extract<
+                  ProviderAdapterV2Event,
+                  { type: "runtime_request.updated" }
+                >["runtimeRequest"]
+              >();
+            yield* Stream.runForEach(runtime.events, (event) =>
+              event.type === "runtime_request.updated"
+                ? Queue.offer(requests, event.runtimeRequest).pipe(Effect.asVoid)
+                : Effect.void,
+            ).pipe(Effect.forkScoped);
+            const request = {
+              type: "interaction.requested",
+              requestId: "reused",
+              requiresResponse: true,
+              title: "Proceed?",
+              kind: "confirm",
+              timestamp: yield* DateTime.now,
+            } as const;
+            yield* Queue.offer(eventQueue, request);
+            const old = yield* Queue.take(requests);
+            const replacement = yield* runtime.ensureThread({
+              ...threadInput,
+              forceNewNativeThread: true,
+            });
+            yield* runtime.startTurn(turnInput(replacement));
+            yield* Queue.offer(eventQueue, request);
+            const current = yield* Queue.take(requests);
+            assert.isNull(current.providerTurnId);
+            assert.notStrictEqual(current.id, old.id);
+            assert.isTrue(
+              Exit.isFailure(
+                yield* Effect.exit(
+                  runtime.respondToRuntimeRequest({ requestId: old.id, decision: "accept" }),
+                ),
+              ),
+            );
+            yield* runtime.respondToRuntimeRequest({ requestId: current.id, decision: "decline" });
+            assert.strictEqual(responded.length, 1);
+          }),
+      );
+      it.effect(
+        "starts strict and side-chat forks on their reserved child row, not a file-derived ID",
+        () =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              for (const strictNativeFork of [true, false]) {
+                const { runtime, startedTurns } = yield* openBridge();
+                const sourceProviderThread = yield* runtime.ensureThread(threadInput);
+                const childId = ThreadId.make("child");
+                const reservedId = ProviderThreadId.make("reserved-child-row");
+                const loaded = yield* runtime.forkThread({
+                  sourceProviderThread,
+                  targetThreadId: childId,
+                  targetProviderThreadId: reservedId,
+                  strictNativeFork,
+                });
+                // commitTurnStart preserves the ID reserved before the native session exists.
+                const child = { ...loaded, id: reservedId };
+                const input = {
+                  ...turnInput(child),
+                  appThread: { ...appThread, id: childId },
+                  threadId: childId,
+                };
+                yield* runtime.startTurn(input);
+                assert.strictEqual(loaded.id, reservedId);
+                assert.strictEqual(startedTurns.length, 1);
+              }
+            }),
+          ),
+      );
+      it.effect(
+        "Stop can see a starting turn; its late ACK cannot reopen it or displace a successor",
+        () =>
+          Effect.gen(function* () {
+            const entered = yield* Deferred.make<void>();
+            const ack = yield* Deferred.make<void>();
+            const { runtime, eventQueue, startedTurns, aborted } = yield* openBridge(
+              undefined,
+              Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(ack))),
+            );
+            const providerThread = yield* runtime.ensureThread(threadInput);
+            const input = turnInput(providerThread);
+            const observed = yield* Queue.unbounded<ProviderAdapterV2Event>();
+            const seen: ProviderAdapterV2Event[] = [];
+            const drained = yield* Stream.runForEach(runtime.events, (event) =>
+              Queue.offer(observed, event),
+            ).pipe(Effect.forkScoped);
+            const until = Effect.fn("test.observe")(function* (
+              type: ProviderAdapterV2Event["type"],
+            ) {
+              while (true) {
+                const event = yield* Queue.take(observed);
+                seen.push(event);
+                if (event.type === type) return event;
+              }
+            });
+            const starting = yield* runtime.startTurn(input).pipe(Effect.forkScoped);
+            yield* Deferred.await(entered);
+            const ownership = yield* until("provider_turn.updated");
+            if (ownership.type !== "provider_turn.updated") return assert.fail("missing turn");
+            const a = ownership.providerTurn.id;
+            assert.strictEqual(a, startedTurns[0]!.turnId);
+            assert.isUndefined(starting.pollUnsafe());
+            yield* runtime.interruptTurn({ providerThread, providerTurnId: a });
+            const timestamp = yield* DateTime.now;
+            yield* Queue.offer(eventQueue, {
+              type: "turn.settled",
+              turnId: a,
+              timestamp,
+              outcome: "failed",
+            });
+            yield* until("turn.terminal");
+            yield* runtime.startTurn({
+              ...input,
+              runId: RunId.make("next"),
+              attemptId: RunAttemptId.make("next-attempt"),
+              runOrdinal: 2,
+            });
+            const b = ProviderTurnId.make(startedTurns[1]!.turnId);
+            yield* Queue.offer(eventQueue, {
+              type: "content.delta",
+              turnId: b,
+              contentIndex: 0,
+              kind: "text",
+              delta: "B",
+              timestamp,
+            });
+            yield* until("message.updated");
+            yield* Deferred.succeed(ack, undefined);
+            yield* Fiber.join(starting);
+            assert.isTrue(
+              Exit.isFailure(
+                yield* Effect.exit(
+                  runtime.interruptTurn({
+                    providerThread,
+                    providerTurnId: a,
+                    requestRuntimeRestart: true,
+                  }),
+                ),
+              ),
+            );
+            yield* runtime.interruptTurn({
+              providerThread,
+              providerTurnId: b,
+              requestRuntimeRestart: true,
+            });
+            yield* Queue.offer(eventQueue, {
+              type: "turn.settled",
+              turnId: b,
+              timestamp,
+              outcome: "failed",
+            });
+            yield* until("turn.terminal");
+            yield* Fiber.join(drained);
+            assert.deepEqual(aborted, [
+              { turnId: a, reason: "interrupt" },
+              { turnId: b, reason: "shutdown" },
+            ]);
+            assert.deepEqual(
+              seen.flatMap((e) =>
+                e.type === "provider_turn.updated"
+                  ? [[e.providerTurn.id, e.providerTurn.status]]
+                  : [],
+              ),
+              [
+                [a, "running"],
+                [a, "interrupted"],
+                [b, "running"],
+                [b, "interrupted"],
+              ],
+            );
+            assert.strictEqual(runtime.providerSession.status, "stopped");
+            assert.isTrue(Exit.isFailure(yield* Effect.exit(runtime.startTurn(input))));
+            assert.isTrue(
+              Exit.isFailure(
+                yield* Effect.exit(
+                  runtime.ensureThread({ ...threadInput, forceNewNativeThread: true }),
+                ),
+              ),
             );
           }),
-        ),
-    );
-  });
+      );
+    },
+  );
 });

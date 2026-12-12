@@ -9,6 +9,10 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import {
+  mapProjectionError,
+  OrchestratorDomainEventStreamError,
+} from "../commands/router/errors.ts";
+import {
   type ThreadLaunchWorkspaceStrategy,
   type PreparationInput,
   type ThreadLaunchPreparationInput,
@@ -36,7 +40,7 @@ const make = Effect.gen(function* () {
   const preparationScope = yield* Scope.make("sequential");
   const scheduledLaunches = yield* Ref.make<ReadonlySet<CommandId>>(new Set());
   const dependencies = yield* captureThreadLaunchDependencies({ preparationScope });
-  const { threads } = dependencies;
+  const { threads, eventSink } = dependencies;
   const { checkWorktreeBase, isNonGitProject, failPreparedRun, prepareInBackground } =
     makeThreadLaunchPreparation({ ...dependencies, preparationScope });
 
@@ -68,12 +72,15 @@ const make = Effect.gen(function* () {
       ) {
         return yield* prepare;
       }
-      const afterSequence = yield* threads.getThreadEventSequence(threadId);
+      const afterSequence = yield* eventSink
+        .latestSequence({ threadId })
+        .pipe(mapProjectionError(threadId));
       const projection = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
       if (projection.runs.find((run) => run.id === runId)?.status !== "preparing") return;
-      const interruption = threads
-        .streamStoredEventsFrom({ threadId, afterSequence, eventType: "run.updated" })
+      const interruption = eventSink
+        .stream({ threadId, afterSequence, eventType: "run.updated", bounded: true })
         .pipe(
+          Stream.mapError((cause) => new OrchestratorDomainEventStreamError({ cause })),
           Stream.filter(
             (stored) =>
               stored.event.type === "run.updated" &&

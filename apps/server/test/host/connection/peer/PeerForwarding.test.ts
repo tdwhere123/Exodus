@@ -1,3 +1,4 @@
+import type { ThreadRetentionCommand } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -26,7 +27,10 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
-import type { ProjectionTimelinePageOptions } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import {
+  ProjectionStoreV2,
+  type ProjectionTimelinePageOptions,
+} from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadLaunch from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import {
@@ -154,6 +158,11 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
       linked.pipe(Effect.map((shell) => [{ ...shell, mayBeLive: true, hasRemoteTasks: false }])),
   };
   const stopQueries = {
+    writeThreadRetention: (command: ThreadRetentionCommand) =>
+      Ref.update(seen, (current) => ({
+        ...current,
+        stops: [...current.stops, `${command.type} ${command.threadId}`],
+      })).pipe(Effect.as({ sequence: 0, storedEvents: [] })),
     dispatch: (command) =>
       Ref.update(seen, (current) => ({
         ...current,
@@ -188,57 +197,63 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
       })),
   } satisfies Pick<
     ThreadManagement.ThreadManagementServiceShape,
-    "dispatch" | "stopDelegatedTasks"
+    "dispatch" | "stopDelegatedTasks" | "writeThreadRetention"
   >;
-  return Layer.mock(ThreadManagement.ThreadManagementService)({
-    ...listQueries,
-    ...makeThreadListPage(listQueries),
-    ...makeThreadReadQueries({
-      orchestrator: {
-        getThreadShell: shellOf,
-        getRunCount,
-        getThreadRecords: projectionOf,
-        delegatedTaskResultPending: () => Effect.succeed(false),
-        getThreadEventSequence: () => Effect.die("Unexpected event cursor lookup"),
-        streamStoredEventsFrom: () => {
-          throw new Error("Unexpected event subscription");
-        },
-      },
-      getProjectThreadRecords,
-      getThreadRecords: projectionOf,
+  return Layer.merge(
+    Layer.mock(ProjectionStoreV2)({
+      getTimelinePage: (_threadId, options) =>
+        Ref.update(seen, (current) => ({ ...current, reads: [...current.reads, options] })).pipe(
+          Effect.map(() => {
+            const items =
+              options.beforePosition !== undefined
+                ? rows.filter((row) => row.position < options.beforePosition!).slice(-options.limit)
+                : rows
+                    .filter((row) => row.position > (options.afterPosition ?? -1))
+                    .slice(0, options.limit);
+            return {
+              items,
+              totalItems: rows.length,
+              hasMore: items.length > 0 && items.at(-1)!.position < rows.length - 1,
+              hasEarlier: items.length > 0 && items[0]!.position > 0,
+            };
+          }),
+        ),
     }),
-    getThreadShell: shellOf,
-    getProjectThreadRecords,
-    getThreadRecords: (threadId) => projectionOf(threadId),
-    getRunCount,
-    getTimelinePage: (_threadId, options) =>
-      Ref.update(seen, (current) => ({ ...current, reads: [...current.reads, options] })).pipe(
-        Effect.map(() => {
-          const items =
-            options.beforePosition !== undefined
-              ? rows.filter((row) => row.position < options.beforePosition!).slice(-options.limit)
-              : rows
-                  .filter((row) => row.position > (options.afterPosition ?? -1))
-                  .slice(0, options.limit);
-          return {
-            items,
-            totalItems: rows.length,
-            hasMore: items.length > 0 && items.at(-1)!.position < rows.length - 1,
-            hasEarlier: items.length > 0 && items[0]!.position > 0,
-          };
-        }),
-      ),
-    sendToThread: (input) =>
-      Ref.update(seen, (current) => ({ ...current, sends: [...current.sends, input] })).pipe(
-        Effect.as({ run: run("running"), delivery: "started" } as never),
-      ),
-    ...stopQueries,
-    stopThread: makeStopThread(stopQueries),
-    waitForThread: (input) =>
-      Ref.update(seen, (current) => ({ ...current, waits: [...current.waits, input] })).pipe(
-        Effect.as({ threadId: input.threadId, run: run("completed"), timedOut: false }),
-      ),
-  });
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      ...listQueries,
+      ...makeThreadListPage(listQueries),
+      ...makeThreadReadQueries({
+        orchestrator: {
+          getThreadShell: shellOf,
+          getRunCount,
+          getThreadRecords: projectionOf,
+          delegatedTaskResultPending: () => Effect.succeed(false),
+        },
+        eventSink: {
+          latestSequence: () => Effect.die("Unexpected event cursor lookup"),
+          stream: () => {
+            throw new Error("Unexpected event subscription");
+          },
+        },
+        getProjectThreadRecords,
+        getThreadRecords: projectionOf,
+      }),
+      getThreadShell: shellOf,
+      getProjectThreadRecords,
+      getThreadRecords: (threadId) => projectionOf(threadId),
+      getRunCount,
+      sendToThread: (input) =>
+        Ref.update(seen, (current) => ({ ...current, sends: [...current.sends, input] })).pipe(
+          Effect.as({ run: run("running"), delivery: "started" } as never),
+        ),
+      ...stopQueries,
+      stopThread: makeStopThread(stopQueries),
+      waitForThread: (input) =>
+        Ref.update(seen, (current) => ({ ...current, waits: [...current.waits, input] })).pipe(
+          Effect.as({ threadId: input.threadId, run: run("completed"), timedOut: false }),
+        ),
+    }),
+  );
 };
 
 /** B launches whatever it is asked to, and records it. */
@@ -381,6 +396,7 @@ const makeLaptopUsing = Effect.fn("PeerForwardingTest.makeLaptop")(function* (
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(Layer.mock(ProjectionStoreV2)({})),
     Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
     Layer.provide(Layer.mock(ThreadLaunch.ThreadLaunchService)({})),
     Layer.provide(

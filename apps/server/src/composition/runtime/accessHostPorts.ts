@@ -3,6 +3,7 @@ import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import { layerObservationSources } from "../connectors/observationCollectors.ts";
@@ -13,6 +14,11 @@ import { McpObservationRuleAuthorizer } from "../../access/session/McpAccess.ts"
 import { authorizeObservationRuleTarget } from "../../automation/delivery/observationClaim.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import { EventSinkV2, liveDomainEvents } from "../../execution/engine/commit/EventSink.ts";
+import {
+  mapProjectionError,
+  OrchestratorDomainEventStreamError,
+} from "../../execution/engine/commands/router/errors.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
@@ -70,7 +76,7 @@ export const layerSecretRequestThreadPort = Layer.effect(
       ),
       recordSecretRequest: Effect.fn("accessHostPorts.recordSecretRequest")(function* (command) {
         yield* threads
-          .dispatch(command)
+          .recordAccessRequest(command)
           .pipe(
             Effect.mapError((cause) => new SecretRequests.SecretRequestThreadPortError({ cause })),
           );
@@ -183,7 +189,7 @@ export const layerPeerLinkThreadPort = Layer.effect(
       }),
       recordLinkRequest: Effect.fn("accessHostPorts.recordLinkRequest")(function* (command) {
         yield* threads
-          .dispatch(command)
+          .recordAccessRequest(command)
           .pipe(
             Effect.mapError((cause) => new PeerRuntimePorts.PeerLinkThreadPortError({ cause })),
           );
@@ -196,6 +202,7 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
   PeerRuntimePorts.RemoteDelegationRuntimePort,
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;
+    const events = yield* EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const projects = yield* ProjectService.ProjectService;
     const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -235,30 +242,49 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
           Effect.mapError(operationError),
         );
       }),
-      dispatchRemoteCommand: Effect.fn("accessHostPorts.dispatchRemoteCommand")(
-        function* (command) {
-          return yield* threads.dispatch(command).pipe(
+      recordRemoteTask: Effect.fn("accessHostPorts.recordRemoteTask")(function* (request) {
+        return yield* threads
+          .mutateRemoteTask({ ...request, type: "delegated_task.remote.request" })
+          .pipe(
             Effect.map(({ storedEvents }) => ({ storedEvents })),
             Effect.mapError(operationError),
           );
-        },
-      ),
+      }),
+      settleRemoteTask: Effect.fn("accessHostPorts.settleRemoteTask")(function* (result) {
+        yield* threads
+          .mutateRemoteTask({ ...result, type: "delegated_task.remote.complete" })
+          .pipe(Effect.mapError(operationError));
+      }),
       getThreadEventSequence: Effect.fn("accessHostPorts.getThreadEventSequence")(
         function* (threadId) {
-          return yield* threads
-            .getThreadEventSequence(threadId)
-            .pipe(Effect.mapError(operationError));
+          return yield* events
+            .latestSequence({ threadId })
+            .pipe(mapProjectionError(threadId), Effect.mapError(operationError));
         },
       ),
       streamSubagentUpdatesFrom: (threadId, afterSequence) =>
-        threads
-          .streamStoredEventsFrom({
+        events
+          .stream({
             threadId,
             afterSequence,
             eventType: "subagent.updated",
+            bounded: true,
           })
-          .pipe(Stream.mapError(operationError)),
-      streamDomainEvents: threads.streamDomainEvents.pipe(Stream.mapError(operationError)),
+          .pipe(
+            Stream.mapError((cause) =>
+              operationError(new OrchestratorDomainEventStreamError({ cause })),
+            ),
+          ),
+      streamRemoteStopsOwed: liveDomainEvents(events).pipe(
+        Stream.filterMap((event) =>
+          event.type === "subagent.updated" && event.payload.remoteChild?.stoppedThere === false
+            ? Result.succeed({ parentThreadId: event.threadId, taskId: event.payload.id })
+            : Result.failVoid,
+        ),
+        Stream.mapError((cause) =>
+          operationError(new OrchestratorDomainEventStreamError({ cause })),
+        ),
+      ),
       getOpenRemoteDelegatedTasks: projections.getOpenRemoteDelegatedTasks.pipe(
         Effect.mapError(operationError),
       ),

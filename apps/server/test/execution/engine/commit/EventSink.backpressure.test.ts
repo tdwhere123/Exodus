@@ -27,7 +27,6 @@ import * as Statement from "effect/sql/Statement";
 
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
-import { makeOrchestratorReadFacade } from "../../../../src/execution/engine/commands/router/readFacade.ts";
 import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { isTerminalRunStatus } from "../../../../src/execution/engine/threads/management/threadManagementProjection.ts";
@@ -379,11 +378,6 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const sink = yield* EventSink.EventSinkV2;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const facade = makeOrchestratorReadFacade({
-        projectionStore: projections,
-        eventSink: sink,
-      });
       const now = yield* DateTime.now;
       const thread = makeThread(ThreadId.make("thread:continuation-overflow-resync"), now);
       const runId = RunId.make("run:continuation-overflow-resync");
@@ -406,8 +400,8 @@ it.effect(
       const firstSeen = yield* Deferred.make<void>();
       const releaseFirst = yield* Deferred.make<void>();
       const terminalSeen = yield* Deferred.make<void>();
-      yield* facade
-        .streamStoredEventsFrom({
+      yield* sink
+        .stream({
           threadId: thread.id,
           afterSequence: created!.sequence,
           eventType: "run.updated",

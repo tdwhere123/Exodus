@@ -15,23 +15,56 @@ import {
 } from "@exodus/shared/orchestrationV2ThreadError";
 import { recordThreadOpen } from "@exodus/shared/paletteSearch";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Ref from "effect/Ref";
 
+import type { CommandDispatchPlan, OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
+import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
 import type { PendingOrchestrationEffectV2 } from "../../journal/EffectOutbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
-import { emitCommandEvent, loadCommandProjection } from "../router/context.ts";
+import { emitCommandEvent, loadCommandProjection, makeCommandEvent } from "../router/context.ts";
 import {
   mapDispatchError,
+  mapProjectionError,
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "../router/errors.ts";
 import { emitProviderSessionDetaches, liveProviderSessionsForIds } from "./threadMetadata.ts";
 
-export type ThreadOrganizationMutationCommand = Extract<
+const organizationWriteKinds = [
+  "thread.visit",
+  "thread.pin",
+  "thread.unpin",
+  "thread.pin.reorder",
+  "thread.active.reorder",
+  "thread.tag.set",
+  "thread.mark-unread",
+] as const satisfies ReadonlyArray<OrchestrationV2ServerCommand["type"]>;
+const organizationWriteKindSet: ReadonlySet<string> = new Set(organizationWriteKinds);
+
+export type ThreadOrganizationWrite = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: (typeof organizationWriteKinds)[number] }
+>;
+
+export const isThreadOrganizationWrite = (
+  command: OrchestrationV2ServerCommand,
+): command is ThreadOrganizationWrite => organizationWriteKindSet.has(command.type);
+
+export class ThreadOrganizationWrites extends Context.Service<
+  ThreadOrganizationWrites,
+  (
+    command: ThreadOrganizationWrite,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>
+>()(
+  "@exodus/server/execution/engine/commands/thread/threadOrganization/ThreadOrganizationWrites",
+) {}
+
+export type ThreadAvailabilityMutationCommand = Extract<
   OrchestrationV2ServerCommand,
   {
     readonly type:
@@ -39,15 +72,13 @@ export type ThreadOrganizationMutationCommand = Extract<
       | "thread.unsettle"
       | "thread.snooze"
       | "thread.unsnooze"
-      | "thread.auto-settle.set"
-      | "thread.pin"
-      | "thread.unpin"
-      | "thread.pin.reorder"
-      | "thread.active.reorder"
-      | "thread.tag.set"
-      | "thread.mark-unread";
+      | "thread.auto-settle.set";
   }
 >;
+
+type ThreadOrganizationMutationCommand =
+  | ThreadAvailabilityMutationCommand
+  | Exclude<ThreadOrganizationWrite, { readonly type: "thread.visit" }>;
 
 const rejectDispatch = (
   command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
@@ -286,57 +317,6 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
     closePendingLinkRequests,
   } = deps;
 
-  const dispatchThreadVisit = Effect.fn("orchestrationV2.dispatch.threadVisit")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "thread.visit" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-  ) {
-    const thread = yield* projectionStore
-      .getThread(command.threadId)
-      .pipe(
-        Effect.mapError(
-          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
-        ),
-      );
-    if (thread.deletedAt !== null) {
-      return yield* rejectDispatch(command, `Thread ${command.threadId} is deleted.`);
-    }
-    const visitedAt = DateTime.make(command.visitedAt);
-    if (Option.isNone(visitedAt)) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} visit time ${command.visitedAt} is not a valid timestamp.`,
-      );
-    }
-    const movesForward =
-      thread.lastVisitedAt === null ||
-      DateTime.toEpochMillis(visitedAt.value) > DateTime.toEpochMillis(thread.lastVisitedAt);
-    const occurredAt = yield* DateTime.now;
-    const opens = command.opened
-      ? recordThreadOpen(
-          thread.opens ?? null,
-          DateTime.toEpochMillis(occurredAt),
-          command.searchQuery,
-        )
-      : null;
-    if (!movesForward && opens === null) return;
-    // Viewing a thread changes read state only. Loading its transcript, bumping
-    // updatedAt, or copying the thread into the event makes a read receipt scale with it.
-    yield* emitCommandEvent(
-      idAllocator,
-      events,
-      command,
-    )({
-      type: "thread.visit-recorded",
-      threadId: command.threadId,
-      providerInstanceId: thread.providerInstanceId,
-      occurredAt,
-      payload: {
-        lastVisitedAt: movesForward ? visitedAt.value : thread.lastVisitedAt,
-        ...(opens ? { opens } : {}),
-      },
-    });
-  });
-
   const validateAndPrepareSettle = Effect.fnUntraced(function* (
     command: Extract<ThreadOrganizationMutationCommand, { readonly type: "thread.settle" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -501,34 +481,14 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
     return parsedSnoozedUntil.value;
   });
 
-  const dispatchThreadOrganizationMutation = Effect.fnUntraced(function* (
-    command: ThreadOrganizationMutationCommand,
+  const dispatchThreadAvailabilityMutation = Effect.fnUntraced(function* (
+    command: ThreadAvailabilityMutationCommand,
     thread: OrchestrationV2AppThread,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
-    if (
-      command.type !== "thread.tag.set" &&
-      command.type !== "thread.mark-unread" &&
-      thread.archivedAt !== null
-    ) {
+    if (thread.archivedAt !== null) {
       return yield* rejectDispatch(command, `Thread ${command.threadId} is archived.`);
-    }
-    // Reject reorder after unpin so a raced request cannot restore a cleared pin.
-    if (command.type === "thread.pin.reorder" && thread.pinnedAt == null) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} is not pinned and cannot be reordered.`,
-      );
-    }
-    if (
-      command.type === "thread.active.reorder" &&
-      (thread.pinnedAt != null || thread.settledOverride === "settled")
-    ) {
-      return yield* rejectDispatch(
-        command,
-        `Thread ${command.threadId} is not active and cannot be reordered.`,
-      );
     }
 
     if (command.type === "thread.settle") {
@@ -565,32 +525,13 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
     const snoozedUntil =
       command.type === "thread.snooze" ? yield* validateThreadSnooze(command, now) : null;
 
-    let markUnreadVisitedAt: DateTime.Utc | null = null;
-    if (command.type === "thread.mark-unread") {
-      const shell = yield* projectionStore
-        .getThreadShell(command.threadId)
-        .pipe(
-          Effect.mapError(
-            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
-          ),
-        );
-      const latestRunCompletedAt = shell?.latestRunCompletedAt ?? null;
-      if (latestRunCompletedAt === null) {
-        return yield* rejectDispatch(
-          command,
-          `Thread ${command.threadId} has no completed run to mark unread.`,
-        );
-      }
-      markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
-    }
-
     const updatedThread = applyOrganizationMutation(
       thread,
       command,
       now,
       restoredUnsettledAt,
       snoozedUntil,
-      markUnreadVisitedAt,
+      null,
     );
     yield* emitCommandEvent(
       idAllocator,
@@ -620,8 +561,143 @@ export function makeThreadOrganizationCommands(deps: ThreadOrganizationCommandDe
     }
   });
 
+  return dispatchThreadAvailabilityMutation;
+}
+
+const planThreadVisit = Effect.fn("ThreadOrganizationWrites.planVisit")(function* (
+  command: Extract<ThreadOrganizationWrite, { readonly type: "thread.visit" }>,
+  thread: OrchestrationV2AppThread,
+) {
+  const visitedAt = DateTime.make(command.visitedAt);
+  if (Option.isNone(visitedAt)) {
+    return yield* rejectDispatch(
+      command,
+      `Thread ${command.threadId} visit time ${command.visitedAt} is not a valid timestamp.`,
+    );
+  }
+  const movesForward =
+    thread.lastVisitedAt === null ||
+    DateTime.toEpochMillis(visitedAt.value) > DateTime.toEpochMillis(thread.lastVisitedAt);
+  const occurredAt = yield* DateTime.now;
+  const opens = command.opened
+    ? recordThreadOpen(
+        thread.opens ?? null,
+        DateTime.toEpochMillis(occurredAt),
+        command.searchQuery,
+      )
+    : null;
+  if (!movesForward && opens === null) return null;
+  // Viewing a thread changes read state only. Loading its transcript, bumping
+  // updatedAt, or copying the thread into the event makes a read receipt scale with it.
   return {
-    dispatchThreadVisit,
-    dispatchThreadOrganizationMutation,
-  };
+    type: "thread.visit-recorded",
+    threadId: command.threadId,
+    providerInstanceId: thread.providerInstanceId,
+    occurredAt,
+    payload: {
+      lastVisitedAt: movesForward ? visitedAt.value : thread.lastVisitedAt,
+      ...(opens ? { opens } : {}),
+    },
+  } satisfies Omit<
+    Extract<OrchestrationV2DomainEvent, { readonly type: "thread.visit-recorded" }>,
+    "id"
+  >;
+});
+
+export function makeThreadOrganizationWrites({
+  projectionStore,
+  idAllocator,
+  threadDispatch,
+  commit,
+}: Pick<ThreadOrganizationCommandDeps, "idAllocator"> & {
+  readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThread" | "getThreadShell">;
+  readonly threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">;
+  readonly commit: (
+    command: ThreadOrganizationWrite,
+    plan: Effect.Effect<CommandDispatchPlan, OrchestratorV2Error>,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+}) {
+  const plan = Effect.fn("ThreadOrganizationWrites.plan")(function* (
+    command: ThreadOrganizationWrite,
+  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(mapProjectionError(command.threadId));
+    if (thread.deletedAt !== null) {
+      return yield* rejectDispatch(command, `Thread ${command.threadId} is deleted.`);
+    }
+    const oneEvent = <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
+      makeCommandEvent<Event>(idAllocator, command, event).pipe(
+        Effect.map((created) => ({ events: [created], effects: [] })),
+      );
+
+    if (command.type === "thread.visit") {
+      const event = yield* planThreadVisit(command, thread);
+      return event === null ? { events: [], effects: [] } : yield* oneEvent(event);
+    }
+
+    if (
+      command.type !== "thread.tag.set" &&
+      command.type !== "thread.mark-unread" &&
+      thread.archivedAt !== null
+    ) {
+      return yield* rejectDispatch(command, `Thread ${command.threadId} is archived.`);
+    }
+    // Reject reorder after unpin so a raced request cannot restore a cleared pin.
+    if (command.type === "thread.pin.reorder" && thread.pinnedAt == null) {
+      return yield* rejectDispatch(
+        command,
+        `Thread ${command.threadId} is not pinned and cannot be reordered.`,
+      );
+    }
+    if (
+      command.type === "thread.active.reorder" &&
+      (thread.pinnedAt != null || thread.settledOverride === "settled")
+    ) {
+      return yield* rejectDispatch(
+        command,
+        `Thread ${command.threadId} is not active and cannot be reordered.`,
+      );
+    }
+
+    const now = yield* DateTime.now;
+    let markUnreadVisitedAt: DateTime.Utc | null = null;
+    if (command.type === "thread.mark-unread") {
+      const shell = yield* projectionStore
+        .getThreadShell(command.threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const latestRunCompletedAt = shell?.latestRunCompletedAt ?? null;
+      if (latestRunCompletedAt === null) {
+        return yield* rejectDispatch(
+          command,
+          `Thread ${command.threadId} has no completed run to mark unread.`,
+        );
+      }
+      markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
+    }
+
+    const updatedThread = applyOrganizationMutation(
+      thread,
+      command,
+      now,
+      undefined,
+      null,
+      markUnreadVisitedAt,
+    );
+    return yield* oneEvent({
+      type: organizationEventType(command),
+      threadId: command.threadId,
+      providerInstanceId: updatedThread.providerInstanceId,
+      occurredAt: now,
+      payload: updatedThread,
+    });
+  });
+
+  return ThreadOrganizationWrites.of((command) =>
+    threadDispatch.withLock(command.threadId, commit(command, plan(command))),
+  );
 }

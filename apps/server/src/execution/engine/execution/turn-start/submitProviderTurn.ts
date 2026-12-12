@@ -7,16 +7,21 @@ import { mergeRoomRefs } from "./turnStartParticipants.ts";
 import {
   deliverContextHandoffs,
   protectedSegmentDelivery,
-  withInlineContext,
 } from "../../continuity/ContextHandoffDelivery.ts";
+import { ProviderAdapterTurnStartError } from "../../policy/runtime/providerRuntimeErrors.ts";
 import {
-  ProviderAdapterTurnStartError,
-  ProviderResumeUnsupportedError,
-} from "../../policy/runtime/providerRuntimeErrors.ts";
-import type { ProviderAdapterV2HistoricalContext } from "../../policy/runtime/providerRuntimeTypes.ts";
+  resumeTurnInput,
+  type ProviderAdapterV2TurnInput,
+} from "../../policy/runtime/providerRuntimeTypes.ts";
 import * as RunExecutionService from "../RunExecutionService.ts";
-import { makeDeliverySession } from "../turnHandoffContext.ts";
-import { refusedBeforePrompt, isAdapterTurnStartError, RESUME_PROMPT } from "./turnStartTypes.ts";
+import {
+  nativeResumeInput,
+  prepareProviderPrompt,
+  requestedProviderTurn,
+  submitNativeProviderTurn,
+  type ProviderTurnOperation,
+} from "./providerTurnSubmission.ts";
+import { refusedBeforePrompt, isAdapterTurnStartError } from "./turnStartTypes.ts";
 import type { captureTurnStartDependencies } from "./turnStartDependencies.ts";
 import type { freezeTurnStartInput } from "./freezeTurnStartInput.ts";
 import type { prepareTurnStartPermit } from "./turnStartPermit.ts";
@@ -33,7 +38,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
   projection,
   snapshot,
   run,
-  attempt,
   providerThread,
   message,
   checkpointScope,
@@ -78,7 +82,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
     | "projection"
     | "snapshot"
     | "run"
-    | "attempt"
     | "providerThread"
     | "message"
     | "checkpointScope"
@@ -146,7 +149,8 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
   const inlineDeliveryLock = yield* Semaphore.make(1);
   const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
   const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
-    function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
+    function* (turnInput: ProviderAdapterV2TurnInput, requested: ProviderTurnOperation) {
+      const compact = requested === "compact";
       const protectedExecution = snapshot !== undefined;
       const segment = protectedSegmentDelivery(
         exodusTurnServices,
@@ -162,15 +166,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
         providerThread: runningProviderThread,
         budget,
         alreadyDeliveredItemIds: deliveredItemIds,
-        ...(protectedExecution || session.injectHistory === undefined
-          ? {}
-          : {
-              inject: (history: ProviderAdapterV2HistoricalContext) =>
-                session.injectHistory!({
-                  providerThread: runningProviderThread,
-                  ...history,
-                }),
-            }),
         persist: persistHandoff,
       });
       if (!(yield* isCurrentAttemptInStatus("running"))) return;
@@ -190,24 +185,14 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
       const context = [delivery.context, sideChatContext, protectedExecution ? "" : restartNote]
         .filter((part) => part !== "")
         .join("\n\n");
-      const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
-      const startInput = noteContinuation ? promptedInput : turnInput;
-      const { resume: _resume, ...contextInput } = startInput;
-      const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
-      const missedAttachments =
-        compact || slashCommand || protectedExecution
-          ? []
-          : retryHandoff.attachments.filter(
-              (missed) =>
-                !turnInput.message.attachments.some((current) => current.id === missed.id),
-            );
-      // Like pending history, pending images need a prompt; native resume carries none.
-      const protectedPrompt = protectedExecution && !compact;
-      const prompted = context !== "" || missedAttachments.length > 0 || protectedPrompt;
-      // A resume that must be prompted still needs a request, or the agent has nothing to do.
-      const requestText =
-        turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
-      const text = slashCommand ? userText : withInlineContext(context, requestText);
+      const prepared = prepareProviderPrompt(turnInput, requested, {
+        context,
+        userText,
+        slashCommand,
+        protectedExecution,
+        noteContinuation,
+        retryAttachments: retryHandoff.attachments,
+      });
       const excludedHistory =
         delivery.excludedUnverifiedHistory ||
         (protectedExecution &&
@@ -221,34 +206,23 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
         turnInput,
         delivery.protectedReferences,
       );
-      const boundSession = segment.bind(
-        session,
-        protectedReferences === delivery.protectedReferences
-          ? delivery
-          : { ...delivery, protectedReferences },
-        excludedHistory,
+      // Room reference resolution can outlive Stop or a replacement attempt.
+      if (
+        roomContext !== undefined &&
+        snapshot !== undefined &&
+        !compact &&
+        !(yield* isCurrentAttemptInStatus("running"))
+      )
+        return;
+      const deliverySession =
+        prepared.operation === "resume"
+          ? session
+          : segment.bind(session, { protectedReferences }, excludedHistory);
+      const operation = submitNativeProviderTurn(
+        deliverySession,
+        prepared.turn,
+        prepared.operation,
       );
-      const start = compact ? boundSession.compactThread! : boundSession.startTurn;
-      const operation =
-        turnInput.resume && !prompted
-          ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
-            Effect.fail(
-              new ProviderResumeUnsupportedError({
-                driver: session.driver,
-                providerThreadId: providerThread.id,
-              }),
-            ))
-          : start({
-              ...(prompted ? contextInput : startInput),
-              message: {
-                ...turnInput.message,
-                text,
-                ...(missedAttachments.length === 0
-                  ? {}
-                  : { attachments: [...missedAttachments, ...turnInput.message.attachments] }),
-              },
-              ...(text === userText ? {} : { inlineContextLength: text.length - userText.length }),
-            });
       yield* operation.pipe(
         // Clear pending handoff markers for refused prompts so the next turn retains the native session.
         Effect.tapError((error) =>
@@ -299,72 +273,82 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
           }),
     ),
   );
-  const deliverySession =
-    carriesPendingContext || snapshot !== undefined
-      ? makeDeliverySession(session, startWithHandoffs)
-      : session;
-  return runExecution.startRootRun({
-    commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
-    appThread: projection.thread,
-    providerSessionId,
-    session: deliverySession,
-    run: runningRun,
-    rootNode: runningRootNode,
-    checkpointScope,
-    providerThread: runningProviderThread,
-    attempt: runningAttempt,
-    attemptId: attempt.id,
-    baseline,
-    loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
-    relatedThreadIds: routableSubagents.flatMap((subagent) =>
-      subagent.childThreadId === null ? [] : [subagent.childThreadId],
-    ),
-    relatedProviderThreadIds: routableSubagents.flatMap((subagent) =>
-      subagent.providerThreadId === null ? [] : [subagent.providerThreadId],
-    ),
-    providerTurnOrdinal:
-      Math.max(
-        0,
-        ...projection.providerTurns
-          .filter((turn) => turn.providerThreadId === providerThread.id)
-          .map((turn) => turn.ordinal),
-      ) + 1,
-    resume: manualResume && unsentResumeMessage === undefined,
-    nativeThreadHasTurns:
-      nativeInputRunIds.size > 0 ||
-      (legacyInputRunIds.size > 0 &&
-        sameNativeThread &&
-        !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
-    shouldStartProviderTurn: runControls.shouldStartProviderTurn,
-    shouldFinalizeRun: runControls.shouldFinalizeRun,
-    hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
-    loadRunInterruptReason: runControls.loadRunInterruptReason,
-    hasWorkspaceMoved: runControls.hasWorkspaceMoved,
-    loadDroppedInlineHandoffs: () =>
-      inlineDeliveryLock.withPermits(1)(
-        Effect.sync(() => {
-          promptDroppedOnTerminal = true;
-          return inlineDeliveredHandoffs;
-        }),
+  const submitTurn = (turn: ProviderAdapterV2TurnInput) => {
+    const requested = requestedProviderTurn(turn);
+    if (
+      (!carriesPendingContext && snapshot === undefined) ||
+      (requested === "compact" && session.compactThread === undefined)
+    )
+      return submitNativeProviderTurn(session, turn, requested);
+    return startWithHandoffs(
+      requested === "resume" ? resumeTurnInput(nativeResumeInput(turn)) : turn,
+      requested,
+    );
+  };
+  return runExecution.startRootRun(
+    {
+      commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
+      appThread: projection.thread,
+      providerSessionId,
+      session,
+      run: runningRun,
+      rootNode: runningRootNode,
+      checkpointScope,
+      providerThread: runningProviderThread,
+      attempt: runningAttempt,
+      baseline,
+      loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
+      relatedThreadIds: routableSubagents.flatMap((subagent) =>
+        subagent.childThreadId === null ? [] : [subagent.childThreadId],
       ),
-    loadUnsettledWork: runControls.loadUnsettledWork,
-    message: {
-      messageId: message.id,
-      text: userText,
-      attachments: providerMessage.attachments,
-      createdBy: providerMessage.createdBy,
-      creationSource: providerMessage.creationSource,
-      ...(providerMessage.scheduledTaskId === undefined
-        ? {}
-        : { scheduledTaskId: providerMessage.scheduledTaskId }),
-      ...(providerMessage.senderThreadId === undefined
-        ? {}
-        : { senderThreadId: providerMessage.senderThreadId }),
-      ...(providerMessage.linkedSender === undefined
-        ? {}
-        : { linkedSender: providerMessage.linkedSender }),
+      relatedProviderThreadIds: routableSubagents.flatMap((subagent) =>
+        subagent.providerThreadId === null ? [] : [subagent.providerThreadId],
+      ),
+      providerTurnOrdinal:
+        Math.max(
+          0,
+          ...projection.providerTurns
+            .filter((turn) => turn.providerThreadId === providerThread.id)
+            .map((turn) => turn.ordinal),
+        ) + 1,
+      resume: manualResume && unsentResumeMessage === undefined,
+      nativeThreadHasTurns:
+        nativeInputRunIds.size > 0 ||
+        (legacyInputRunIds.size > 0 &&
+          sameNativeThread &&
+          !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
+      shouldStartProviderTurn: runControls.shouldStartProviderTurn,
+      shouldFinalizeRun: runControls.shouldFinalizeRun,
+      hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
+      loadRunInterruptReason: runControls.loadRunInterruptReason,
+      hasWorkspaceMoved: runControls.hasWorkspaceMoved,
+      loadDroppedInlineHandoffs: () =>
+        inlineDeliveryLock.withPermits(1)(
+          Effect.sync(() => {
+            promptDroppedOnTerminal = true;
+            return inlineDeliveredHandoffs;
+          }),
+        ),
+      loadUnsettledWork: runControls.loadUnsettledWork,
+      message: {
+        messageId: message.id,
+        text: userText,
+        attachments: providerMessage.attachments,
+        createdBy: providerMessage.createdBy,
+        creationSource: providerMessage.creationSource,
+        ...(providerMessage.scheduledTaskId === undefined
+          ? {}
+          : { scheduledTaskId: providerMessage.scheduledTaskId }),
+        ...(providerMessage.senderThreadId === undefined
+          ? {}
+          : { senderThreadId: providerMessage.senderThreadId }),
+        ...(providerMessage.linkedSender === undefined
+          ? {}
+          : { linkedSender: providerMessage.linkedSender }),
+      },
+      modelSelection: run.modelSelection,
+      runtimePolicy: resolvedRuntimePolicy,
     },
-    modelSelection: run.modelSelection,
-    runtimePolicy: resolvedRuntimePolicy,
-  });
+    submitTurn,
+  );
 });

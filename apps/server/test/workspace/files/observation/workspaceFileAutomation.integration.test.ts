@@ -53,6 +53,7 @@ import { operatorPrincipal } from "../../../access/session/Authorization.testkit
 import { grantObservationWorker } from "../../../automation/delivery/observationWorker.testkit.ts";
 import { productionPiLayer } from "../../../testkit/execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "../../../testkit/pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const observationReads = {
   readBaselineState: readObservationLedgerBaselineState,
@@ -110,6 +111,7 @@ it.live("starts an independent worker for an external file change and does not w
       const bots = yield* BotService;
       const projects = yield* ProjectService;
       const orchestrator = yield* OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
       const projectId = ProjectId.make("project:workspace-files");
       const threadId = ThreadId.make("thread:workspace-files");
@@ -242,7 +244,7 @@ it.live("starts an independent worker for an external file change and does not w
       expect(
         woken.filter((row) => row.channel === "worker_execution").map((row) => row.status),
       ).toEqual(["admitted"]);
-      expect((yield* orchestrator.getThreadProjection(threadId)).runs).toEqual([]);
+      expect((yield* projectionReads.getThreadProjection(threadId)).runs).toEqual([]);
       yield* Effect.promise(() => received.promise).pipe(Effect.timeout("10 seconds"));
       expect(pi.endpoint.requestCount).toBe(1);
 
@@ -269,7 +271,7 @@ it.live("starts an independent worker for an external file change and does not w
       yield* execution.drain();
       expect(yield* deliveries()).toEqual(woken);
       expect(pi.endpoint.requestCount).toBe(1);
-      expect((yield* orchestrator.getThreadProjection(threadId)).runs).toEqual([]);
+      expect((yield* projectionReads.getThreadProjection(threadId)).runs).toEqual([]);
     }).pipe(
       Effect.provide(
         writerLayer.pipe(

@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   SourceControlProviderKind,
   type OrchestrationProjectShell,
@@ -32,7 +33,8 @@ import * as ProjectStore from "../../../../src/workspace/project/store/ProjectSt
 import * as RepositoryIdentityResolver from "../../../../src/workspace/project/store/RepositoryIdentityResolver.ts";
 import * as GitManager from "../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 import * as PullRequestService from "../../../../src/workspace/source-control/pull-request/core/PullRequestService.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
+import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadPullRequestService from "../../../../src/execution/engine/threads/ThreadPullRequestService.ts";
 
 const NOW = "2026-09-01T12:00:00.000Z";
@@ -116,8 +118,9 @@ const makeIdleHarness = Effect.fn("makeThreadPullRequestIdleHarness")(function* 
   const branchLookups = yield* Ref.make(0);
 
   const deps = Layer.mergeAll(
-    Layer.mock(Orchestrator.OrchestratorV2)({
-      streamDomainEvents: Stream.fromQueue(domainEvents),
+    layerLiveDomainEventFixture(Stream.fromQueue(domainEvents)),
+    Layer.succeed(ThreadLinkWrites, () => Effect.succeed({ sequence: 2, storedEvents: [] })),
+    Layer.mock(ProjectionStore.ProjectionStoreV2)({
       getPullRequestSnapshot: ({ threadId }) =>
         Ref.update(snapshotReads, (n) => n + 1).pipe(
           Effect.andThen(Ref.get(threadsRef)),
@@ -128,7 +131,6 @@ const makeIdleHarness = Effect.fn("makeThreadPullRequestIdleHarness")(function* 
             archivedThreads: [],
           })),
         ),
-      dispatch: () => Effect.succeed({ sequence: 2, storedEvents: [] }),
     }),
     Layer.mock(ProjectStore.ProjectStoreV2)({
       listShells: () => Effect.succeed([makeProject()]),

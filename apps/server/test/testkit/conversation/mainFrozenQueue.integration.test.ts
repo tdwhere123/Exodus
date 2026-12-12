@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs pinned Pi executable availability synchronously.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -44,6 +45,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -141,8 +143,8 @@ const awaitQueuedRun = Effect.fn("MainFrozenQueue.awaitQueuedRun")(function* (
   threadId: ThreadId,
   messageId: string,
 ) {
-  const found = yield* orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.created" })
+  const found = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.created" })
     .pipe(
       Stream.filterMap(({ event }) =>
         event.type === "run.created" &&
@@ -162,8 +164,8 @@ const awaitRunTerminal = Effect.fn("MainFrozenQueue.awaitRunTerminal")(function*
   threadId: ThreadId,
   messageId: string,
 ) {
-  const found = yield* orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
+  const found = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" })
     .pipe(
       Stream.filterMap(({ event }) =>
         event.type === "run.updated" &&
@@ -214,6 +216,7 @@ describe("main frozen snapshot and barriers integration", () => {
           const main = yield* MainService;
           const documents = yield* PersonaDocuments;
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const managedFolders = yield* ManagedProjectFolders;
 
           const { bot, mainConversation, personaSeedRevision } = yield* bots.createBot({
@@ -287,7 +290,7 @@ describe("main frozen snapshot and barriers integration", () => {
           // Wait until Turn 1 has reached the local model HTTP endpoint and paused in beforeReply.
           yield* Effect.promise(() => turn1Arrived.promise).pipe(Effect.timeout("15 seconds"));
           expect(pi.endpoint.requests.length).toBeGreaterThanOrEqual(1);
-          const firstProjection = yield* orchestrator.getThreadProjection(send1.result.threadId);
+          const firstProjection = yield* projectionReads.getThreadProjection(send1.result.threadId);
           expect(yield* managedFolders.isScratchProject(firstProjection.thread.projectId)).toBe(
             true,
           );

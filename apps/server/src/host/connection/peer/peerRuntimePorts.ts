@@ -1,6 +1,5 @@
 import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2ServerCommand,
   OrchestrationV2StoredEvent,
@@ -107,15 +106,21 @@ export class RemoteDelegationRuntimePort extends Context.Service<
     readonly listTasks: (
       parentThreadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, RemoteDelegationPortError>;
-    readonly dispatchRemoteCommand: (
-      command: Extract<
-        OrchestrationV2ServerCommand,
-        { readonly type: "delegated_task.remote.request" | "delegated_task.remote.complete" }
+    readonly recordRemoteTask: (
+      request: Omit<
+        Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.remote.request" }>,
+        "type"
       >,
     ) => Effect.Effect<
       { readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent> },
       RemoteDelegationPortError
     >;
+    readonly settleRemoteTask: (
+      result: Omit<
+        Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.remote.complete" }>,
+        "type"
+      >,
+    ) => Effect.Effect<void, RemoteDelegationPortError>;
     readonly getThreadEventSequence: (
       threadId: ThreadId,
     ) => Effect.Effect<number, RemoteDelegationPortError>;
@@ -123,8 +128,8 @@ export class RemoteDelegationRuntimePort extends Context.Service<
       threadId: ThreadId,
       afterSequence: number,
     ) => Stream.Stream<OrchestrationV2StoredEvent, RemoteDelegationPortError>;
-    readonly streamDomainEvents: Stream.Stream<
-      OrchestrationV2DomainEvent,
+    readonly streamRemoteStopsOwed: Stream.Stream<
+      { readonly parentThreadId: ThreadId; readonly taskId: NodeId },
       RemoteDelegationPortError
     >;
     readonly getOpenRemoteDelegatedTasks: Effect.Effect<

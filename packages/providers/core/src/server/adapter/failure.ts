@@ -115,12 +115,6 @@ function curatedCauseMessages(cause: unknown): {
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
-        case "ContextHandoffDeliveryUncertainError":
-          return {
-            known:
-              "Exodus could not confirm whether conversation history reached the provider. Retry the turn to recover the session.",
-            category: categoryMessage(),
-          };
         case "ProviderAdapterOpenSessionError": {
           const open = cause as Record<string, unknown>;
           if (open.driver === "pi" && open.unavailableReason === "pi_native_windows") {
@@ -302,55 +296,5 @@ export function makeProviderFailureTurnItem(input: {
     type: "error",
     failure: input.failure,
     ...(input.retry === undefined ? {} : { retry: input.retry }),
-  };
-}
-
-export function makeProviderRetryTurnItem(input: {
-  readonly driver: ProviderDriverKind;
-  readonly threadId: ThreadId;
-  readonly runId: RunId | null;
-  readonly nodeId: NodeId | null;
-  readonly providerThreadId: ProviderThreadId;
-  readonly providerTurnId: ProviderTurnId;
-  readonly itemOrdinal: number;
-  readonly failure: OrchestrationV2ProviderFailure;
-  readonly retry: OrchestrationV2ProviderRetry;
-  readonly status: Extract<
-    OrchestrationV2TurnItem["status"],
-    "running" | "completed" | "failed" | "interrupted" | "cancelled"
-  >;
-  readonly startedAt: DateTime.Utc;
-  readonly updatedAt: DateTime.Utc;
-}): Extract<OrchestrationV2TurnItem, { readonly type: "error" }> {
-  const completed = input.status !== "running";
-  let title = "Provider retry";
-  if (input.status === "completed") {
-    title = "Provider recovered";
-  } else if (input.status === "failed") {
-    title = input.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error";
-  } else if (input.status === "interrupted" || input.status === "cancelled") {
-    title = "Provider retry stopped";
-  }
-  return {
-    id: IdAllocator.derive.turnItemFromProviderItem({
-      driver: input.driver,
-      nativeItemId: `terminal-failure:${input.providerTurnId}`,
-    }),
-    threadId: input.threadId,
-    runId: input.runId,
-    nodeId: input.nodeId,
-    providerThreadId: input.providerThreadId,
-    providerTurnId: input.providerTurnId,
-    nativeItemRef: null,
-    parentItemId: null,
-    ordinal: input.itemOrdinal,
-    status: input.status,
-    title,
-    startedAt: input.startedAt,
-    completedAt: completed ? input.updatedAt : null,
-    updatedAt: input.updatedAt,
-    type: "error",
-    failure: input.failure,
-    retry: input.retry,
   };
 }

@@ -16,7 +16,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
 import * as IssueService from "../../../../../workspace/source-control/issue/IssueService.ts";
-import * as Orchestrator from "../../../../../execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadIssueService from "../../../../../execution/engine/threads/ThreadIssueService.ts";
 import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
@@ -25,7 +25,7 @@ import * as McpInvocationContext from "../../../../../protocol/command/McpInvoca
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
-  Orchestrator.OrchestratorV2,
+  ProjectionStoreV2,
   ProjectService.ProjectService,
   IssueService.IssueService,
   ThreadIssueService.ThreadIssueService,

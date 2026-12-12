@@ -53,7 +53,7 @@ import { subscribeOrchestrationV2Thread } from "../../../../src/transport/ws/ws.
 import * as OrchestrationHttp from "../../../../src/transport/http/routes/orchestrationHttp.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 
 const decodeBounded = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
@@ -81,22 +81,10 @@ const store = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
   SqlitePersistence.layerMemory,
 );
-const management = Layer.unwrap(
-  Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    return Layer.mock(ThreadManagementService.ThreadManagementService)({
-      getThreadSnapshot: (id) => projections.getThreadSnapshot(id).pipe(Effect.orDie),
-      getThreadSnapshotWindow: (id, options) =>
-        projections.getThreadSnapshotWindow(id, options).pipe(Effect.orDie),
-      getThreadHistoryPage: (id, cursor, throughEntryId, conversationOnly) =>
-        projections
-          .getThreadHistoryPage(id, cursor, throughEntryId, conversationOnly)
-          .pipe(Effect.orDie),
-      streamStoredEventsFrom: (input) =>
-        input?.threadId === BODIES ? Stream.fromIterable(bodiesLiveTail()) : Stream.empty,
-    });
-  }),
-);
+const events = Layer.mock(EventSinkV2)({
+  stream: (input) =>
+    input?.threadId === BODIES ? Stream.fromIterable(bodiesLiveTail()) : Stream.empty,
+});
 
 class OrchestrationApi extends HttpApi.make("environment").add(
   EnvironmentHttpApi.groups.orchestration,
@@ -395,7 +383,7 @@ const seed = Effect.gen(function* () {
 });
 
 const TestLayer = Layer.mergeAll(
-  management,
+  events,
   Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
     getEnvironmentId: Effect.succeed(EnvironmentId.make("compact-transport")),
   }),

@@ -1,3 +1,4 @@
+import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -180,9 +181,10 @@ const runDelegation = (input: {
 
     return yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
+        liveCommittedEvents.pipe(
           Stream.filter(predicate),
           Stream.take(1),
           Stream.runDrain,
@@ -218,9 +220,9 @@ const runDelegation = (input: {
       });
       yield* worker.drain();
       yield* Fiber.join(parentRunning);
-      const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+      const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs[0]!;
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate"),
         parentThreadId,
@@ -234,7 +236,7 @@ const runDelegation = (input: {
         createdBy: "agent",
         creationSource: "mcp",
       });
-      const task = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!;
+      const task = (yield* projectionReads.getThreadProjection(parentThreadId)).subagents[0]!;
       const childThreadId = task.childThreadId!;
       if (input.completionWake === "never") {
         const sink = yield* EventSink.EventSinkV2;
@@ -254,7 +256,7 @@ const runDelegation = (input: {
       }
 
       const endParentTurn = Effect.gen(function* () {
-        const parentTurn = (yield* orchestrator.getThreadProjection(parentThreadId))
+        const parentTurn = (yield* projectionReads.getThreadProjection(parentThreadId))
           .providerTurns[0]!;
         const parentEvents = turns.find((entry) => entry.turn.threadId === parentThreadId)!.events;
         const now = yield* DateTime.now;
@@ -306,7 +308,7 @@ const runDelegation = (input: {
       }
 
       assert.isFalse(armed, "the injected read failed once");
-      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+      const parent = yield* projectionReads.getThreadProjection(parentThreadId);
       const settled = parent.subagents.find((row) => row.id === task.id);
       assert.equal(settled?.status, "failed");
       assert.equal(settled?.result, childError);
@@ -489,9 +491,10 @@ it.effect("stopping a delegated child with a queued message does not report the 
 
     return yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
+        liveCommittedEvents.pipe(
           Stream.filter(predicate),
           Stream.take(1),
           Stream.runDrain,
@@ -533,9 +536,9 @@ it.effect("stopping a delegated child with a queued message does not report the 
       });
       yield* worker.drain();
       yield* Fiber.join(parentRunning);
-      const parentRun = (yield* orchestrator.getThreadProjection(stopRaceParentId)).runs[0]!;
+      const parentRun = (yield* projectionReads.getThreadProjection(stopRaceParentId)).runs[0]!;
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate"),
         parentThreadId: stopRaceParentId,
@@ -549,7 +552,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
         createdBy: "agent",
         creationSource: "mcp",
       });
-      const task = (yield* orchestrator.getThreadProjection(stopRaceParentId)).subagents[0]!;
+      const task = (yield* projectionReads.getThreadProjection(stopRaceParentId)).subagents[0]!;
       const childThreadId = task.childThreadId!;
 
       // The parent's own turn ends, so a completion wake would start it again.
@@ -558,7 +561,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
         "completed",
       );
       yield* settle;
-      const childRun = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+      const childRun = (yield* projectionReads.getThreadProjection(childThreadId)).runs[0]!;
       assert.equal(childRun.status, "running");
 
       // The user types a message in the child pane, then presses Stop there.
@@ -581,7 +584,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       });
       yield* settle;
 
-      const child = yield* orchestrator.getThreadProjection(childThreadId);
+      const child = yield* projectionReads.getThreadProjection(childThreadId);
       assert.deepEqual(
         child.runs.map((run) => [run.ordinal, run.status, run.queueHeld ?? false]),
         [
@@ -590,7 +593,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
         ],
       );
       assert.equal(child.thread.queuePause?.hold?.reason, "user_stop");
-      const parent = yield* orchestrator.getThreadProjection(stopRaceParentId);
+      const parent = yield* projectionReads.getThreadProjection(stopRaceParentId);
       const wakes = parent.messages.filter(
         (message) => message.delegatedCompletion?.taskIds.includes(task.id) === true,
       );
@@ -613,7 +616,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
         runId: child.runs[1]!.id,
       });
       yield* settle;
-      const settled = yield* orchestrator.getThreadProjection(stopRaceParentId);
+      const settled = yield* projectionReads.getThreadProjection(stopRaceParentId);
       assert.equal(settled.subagents.find((row) => row.id === task.id)?.status, "interrupted");
     }).pipe(Effect.provide(layerTest));
   }),

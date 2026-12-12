@@ -38,6 +38,15 @@ import {
   RuntimeRequestBotActor,
 } from "../../../../../execution/binding/executionDispatch.ts";
 import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
+import {
+  isThreadOrganizationWrite,
+  type ThreadOrganizationWrite,
+} from "../../../../../execution/engine/commands/thread/threadOrganization.ts";
+import {
+  isThreadRetentionCommand,
+  type ThreadRetentionCommand,
+} from "../../../../../execution/engine/commands/thread/retention/ThreadRetention.ts";
 import type * as ThreadManagement from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
 import { queuedRunsInDeliveryOrder } from "../../../../../execution/engine/policy/QueuedRunOrder.ts";
@@ -59,9 +68,16 @@ function queueEntry(
     truncated: characters.length > limit,
   };
 }
+type ThreadCommand = Extract<
+  OrchestrationV2Command,
+  Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0] & {
+    threadId: ThreadId;
+  }
+>;
+
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
-  command: (common: { commandId: CommandId; threadId: ThreadId }) => OrchestrationV2Command,
+  command: (common: { commandId: CommandId; threadId: ThreadId }) => ThreadCommand,
 ) {
   const { threads, projection } = yield* readThread(threadId);
   const result = yield* threads
@@ -364,7 +380,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           yield* assertSameLink(context, thread);
         }
         const common = { threadId: thread.id, commandId: yield* newCommandId(), requestId };
-        let command: OrchestrationV2Command;
+        let command: Parameters<
+          ThreadManagement.ThreadManagementService["Service"]["dispatchRuntimeRequest"]
+        >[0];
         if (input.action === "escalate") {
           if (
             context.origin === undefined ||
@@ -390,7 +408,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           };
         }
         const result = yield* context.threads
-          .dispatch(command)
+          .dispatchRuntimeRequest(command)
           .pipe(
             Effect.provideService(RuntimeRequestActor, "agent"),
             Effect.provideService(RuntimeRequestBotActor, context.origin),
@@ -431,10 +449,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     (input) => input.action === "list" || input.action === "read",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { threads, projection: queued } = yield* readThread(input.threadId, ["runs"], {
+        const { projection: queued } = yield* readThread(input.threadId, ["runs"], {
           runStatuses: ["queued"],
         });
-        const messages = yield* threads
+        const projections = yield* ProjectionStoreV2;
+        const messages = yield* projections
           .getMessagesById(
             queued.thread.id,
             queued.runs.map((run) => run.userMessageId),
@@ -514,7 +533,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
       }
-      let command: OrchestrationV2Command;
+      let command: ThreadCommand | ThreadOrganizationWrite | ThreadRetentionCommand;
       switch (input.action) {
         case "snooze":
           if (input.snoozedUntil === undefined) {
@@ -543,7 +562,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         default:
           command = { ...common, type: `thread.${input.action}` };
       }
-      const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
+      const result = yield* (
+        isThreadOrganizationWrite(command)
+          ? threads.writeThreadOrganization(command)
+          : isThreadRetentionCommand(command)
+            ? threads.writeThreadRetention(command)
+            : threads.dispatch(command)
+      ).pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
     }),
   ),

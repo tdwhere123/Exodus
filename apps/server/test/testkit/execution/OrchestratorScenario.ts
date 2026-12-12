@@ -1,3 +1,18 @@
+import {
+  ThreadRetentionWrites,
+  isThreadRetentionCommand,
+} from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
+import {
+  mapProjectionError,
+  shellProjectionError,
+} from "../../../src/execution/engine/commands/router/errors.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import {
+  ThreadOrganizationWrites,
+  isThreadOrganizationWrite,
+} from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
@@ -23,6 +38,10 @@ import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import {
+  ThreadLinkWrites,
+  isThreadLinkMutation,
+} from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import type { RecordedCommandOutput } from "./CommandOutputRecorder.ts";
 import type { ProviderReplayGate } from "@exodus/provider-testing/replayGate";
 
@@ -264,17 +283,26 @@ export function runOrchestratorV2Scenario(
 ): Effect.Effect<
   OrchestratorV2ScenarioResult,
   Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
-  Orchestrator.OrchestratorV2
+  | Orchestrator.OrchestratorV2
+  | ThreadLinkWrites
+  | ThreadOrganizationWrites
+  | ThreadTitleWrites
+  | ThreadRetentionWrites
+  | EventSinkV2
+  | ProjectionStoreV2
 > {
   return Effect.scoped(
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
+      const readThreadProjection = (threadId: ThreadId) =>
+        projectionReads.getThreadProjection(threadId).pipe(mapProjectionError(threadId));
       const storedEventGroups: Array<ReadonlyArray<OrchestrationV2StoredEvent>> = [];
       const observedStoredEvents = yield* Ref.make<Array<OrchestrationV2StoredEvent>>([]);
       let releaseWatch:
         | { readonly threadId: ThreadId; readonly released: Deferred.Deferred<void> }
         | undefined;
-      yield* orchestrator.streamStoredEvents.pipe(
+      yield* (yield* EventSinkV2).stream({ bounded: false }).pipe(
         Stream.runForEach((stored) =>
           Ref.update(observedStoredEvents, (existing) => [...existing, stored]).pipe(
             Effect.andThen(
@@ -319,7 +347,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const request = findPendingRuntimeRequest(projection);
           if (request !== undefined) {
             return request;
@@ -345,7 +373,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           if (!hasActiveRun(projection)) {
             return;
           }
@@ -379,7 +407,9 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const pending = (yield* orchestrator.getThreadShell(threadId))?.pendingBackgroundTasks;
+          const pending = (yield* projectionReads
+            .getThreadShell(threadId)
+            .pipe(mapProjectionError(threadId)))?.pendingBackgroundTasks;
           if ((pending?.length ?? 0) === 0) {
             return;
           }
@@ -404,7 +434,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const run = projection.runs.find((candidate) => candidate.id === runId);
           const providerTurn = projection.providerTurns.find(
             (candidate) =>
@@ -437,7 +467,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const run = projection.runs.find((candidate) => candidate.id === runId);
           if (run?.status === status) {
             return;
@@ -472,7 +502,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const matches = (item: OrchestrationV2TurnItem) =>
             item.type === itemType && (itemStatus === undefined || item.status === itemStatus);
           if (!inSubagentThreads) {
@@ -480,7 +510,7 @@ export function runOrchestratorV2Scenario(
           } else {
             for (const subagent of projection.subagents) {
               if (subagent.runId !== runId || subagent.childThreadId === null) continue;
-              const child = yield* orchestrator.getThreadProjection(subagent.childThreadId);
+              const child = yield* readThreadProjection(subagent.childThreadId);
               if (child.turnItems.some(matches)) return;
             }
           }
@@ -513,7 +543,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const run = projection.runs.find((candidate) => candidate.id === runId);
           const providerThread = projection.providerThreads.find(
             (candidate) => candidate.id === run?.providerThreadId,
@@ -556,7 +586,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const providerThread = projection.providerThreads.find(
             (candidate) => candidate.id === providerThreadId,
           );
@@ -604,7 +634,7 @@ export function runOrchestratorV2Scenario(
             Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
           );
           if (Option.isNone(armed)) {
-            const projection = yield* orchestrator.getThreadProjection(step.threadId);
+            const projection = yield* readThreadProjection(step.threadId);
             const run = projection.runs.find((candidate) => candidate.id === step.runId);
             return yield* new OrchestratorV2ScenarioStepError({
               scenario: scenario.name,
@@ -642,8 +672,20 @@ export function runOrchestratorV2Scenario(
       for (const step of scenarioSteps(scenario)) {
         switch (step.type) {
           case "dispatch": {
+            const dispatch =
+              step.command.type === "delegated_task.request"
+                ? orchestrator.requestDelegatedTask(step.command)
+                : isThreadLinkMutation(step.command)
+                  ? (yield* ThreadLinkWrites)(step.command)
+                  : isThreadOrganizationWrite(step.command)
+                    ? (yield* ThreadOrganizationWrites)(step.command)
+                    : step.command.type === "thread.title.regeneration.complete"
+                      ? (yield* ThreadTitleWrites)(step.command)
+                      : isThreadRetentionCommand(step.command)
+                        ? (yield* ThreadRetentionWrites)(step.command)
+                        : orchestrator.dispatch(step.command);
             if (step.await ?? true) {
-              const result = yield* orchestrator.dispatch(step.command);
+              const result = yield* dispatch;
               storedEventGroups.push(result.storedEvents);
               break;
             }
@@ -652,7 +694,7 @@ export function runOrchestratorV2Scenario(
             const key = step.key ?? `dispatch:${anonymousBackgroundDispatchIndex}`;
             backgroundDispatches.set(
               key,
-              yield* orchestrator.dispatch(step.command).pipe(
+              yield* dispatch.pipe(
                 Effect.map((result) => result.storedEvents),
                 Effect.forkScoped,
               ),
@@ -720,14 +762,19 @@ export function runOrchestratorV2Scenario(
             yield* releaseReplayGate(step.label);
             break;
           case "capture_shell_snapshot":
-            capturedShellSnapshots.set(step.key, yield* orchestrator.getShellSnapshot());
+            capturedShellSnapshots.set(
+              step.key,
+              yield* projectionReads.getShellSnapshot().pipe(Effect.mapError(shellProjectionError)),
+            );
             break;
           case "respond_to_next_runtime_request": {
             const request = yield* waitForPendingRuntimeRequest(step.threadId);
             if (step.shellSnapshotKeyWhilePending !== undefined) {
               capturedShellSnapshots.set(
                 step.shellSnapshotKeyWhilePending,
-                yield* orchestrator.getShellSnapshot(),
+                yield* projectionReads
+                  .getShellSnapshot()
+                  .pipe(Effect.mapError(shellProjectionError)),
               );
             }
             const result = yield* orchestrator.dispatch({
@@ -751,14 +798,16 @@ export function runOrchestratorV2Scenario(
         yield* options.afterSteps;
       }
 
-      const shellSnapshot = yield* orchestrator.getShellSnapshot();
+      const shellSnapshot = yield* projectionReads
+        .getShellSnapshot()
+        .pipe(Effect.mapError(shellProjectionError));
       const projectionThreadIds = new Set(collectProjectionThreadIds(scenario));
       for (const thread of shellSnapshot.threads) {
         projectionThreadIds.add(thread.id);
       }
       const projections = new Map<ThreadId, OrchestrationV2ThreadProjection>();
       for (const threadId of projectionThreadIds) {
-        projections.set(threadId, yield* orchestrator.getThreadProjection(threadId));
+        projections.set(threadId, yield* readThreadProjection(threadId));
       }
 
       yield* Effect.yieldNow;

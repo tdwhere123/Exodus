@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned local Pi fixture.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { RequestId } from "@exodus/contracts/protocol/identity";
 import { StartWorkerResult } from "@exodus/contracts/work";
@@ -12,7 +13,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { StartWorkerToolName } from "../../../src/transport/mcp/exodus/tools.ts";
@@ -25,6 +25,7 @@ import {
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
 import { productionPiLayer } from "./executionRuntime.testkit.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const decodeWorkerToolReply = Schema.decodeEffect(
   Schema.fromJsonString(
@@ -61,7 +62,7 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
     yield* Effect.gen(function* () {
       const bots = yield* BotService;
       const main = yield* MainService;
-      const orchestration = yield* OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const registry = yield* McpSessionRegistry;
       const events = yield* OrchestrationEventStore;
       const { bot } = yield* bots.createBot({
@@ -82,7 +83,7 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
       const { threadId, bindingId, bindingGeneration, projectId } = sent.result;
       expect(projectId).toBeNull();
       yield* Effect.promise(() => parentEntered.promise).pipe(Effect.timeout("15 seconds"));
-      const parent = (yield* orchestration.getThreadProjection(threadId)).runs[0]!;
+      const parent = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
       const { config } = yield* registry.issue({
         threadId,
         providerInstanceId: pi.instanceId,
@@ -139,8 +140,8 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
         { chunks: [{ text: "Origin handled the failed Worker." }] },
       );
       releaseParent.resolve();
-      const completion = yield* orchestration
-        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "message.updated" })
+      const completion = yield* (yield* EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "message.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>
@@ -153,8 +154,8 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
           Effect.timeout("15 seconds"),
         );
       expect(completion.event.type).toBe("message.updated");
-      const replyEvent = yield* orchestration
-        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "message.updated" })
+      const replyEvent = yield* (yield* EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "message.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>

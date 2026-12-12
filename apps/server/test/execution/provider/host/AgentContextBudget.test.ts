@@ -26,6 +26,8 @@ import { TaskFolders } from "../../../../src/workspace/files/fs/TaskFolders.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ProviderAdapterRegistryV2 } from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { ThreadIssueService } from "../../../../src/execution/engine/threads/ThreadIssueService.ts";
 import { ThreadLaunchService } from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
@@ -72,6 +74,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(McpProviderSessions)({}),
   Layer.mock(PersonaDocuments)({}),
   Layer.mock(SourceAuthorization)({}),
+  Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
   Layer.mock(OrchestratorV2)({}),
   Layer.mock(PeerForwarding)({}),
   Layer.mock(PeerLinkRequests)({}),
@@ -83,6 +86,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ProjectCloneTracker)({}),
   Layer.mock(ProjectService)({}),
   Layer.mock(ProjectSetupScriptRunner)({}),
+  Layer.mock(ProjectionStoreV2)({}),
   Layer.mock(ProviderAdapterRegistryV2)({}),
   Layer.mock(ProviderRegistry)({}),
   Layer.mock(PullRequestReviewGuideService)({}),

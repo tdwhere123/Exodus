@@ -3,7 +3,6 @@ import { EventId, type DeliveryId, type RoomId } from "@exodus/contracts/protoco
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 import { admitRoomMessage } from "../../../../src/conversation/room/admission/roomAdmission.ts";
 import { readRoomDelivery } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
@@ -21,6 +20,7 @@ import {
   runRoomEffect,
   seedRoom,
 } from "./roomRecovery.testkit.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const [directory, phase] = process.argv.slice(2);
 if (!directory || !crashWindows.some((window) => window === phase) || !process.send) {
@@ -36,11 +36,22 @@ const pauseBeforeCommit = Effect.fn("RoomCrashFixture.pauseBeforeCommit")(functi
     withTransaction(
       Effect.gen(function* () {
         const result = yield* effect;
-        const [staged] = yield* sql`
-        SELECT 1 FROM exodus_command_receipts
-        WHERE request_id = ${requestId} AND json_extract(outcome_json, '$.kind') = 'success'
-      `;
-        // Only the outer admission transaction can see the staged receipt and all preceding writes.
+        // Stop with the receipt and its dependent writes visible inside the transaction,
+        // never between two separately committed commands for opening and first send.
+        const [staged] =
+          phase === "before-admission-commit"
+            ? yield* sql`
+              SELECT 1 FROM exodus_command_receipts
+              WHERE request_id = ${requestId} AND json_extract(outcome_json, '$.kind') = 'success'
+            `
+            : yield* sql`
+              SELECT 1 FROM orchestration_command_receipts receipt
+              JOIN orchestration_events opened ON opened.command_id = receipt.command_id
+              JOIN orchestration_events started ON started.command_id = receipt.command_id
+              WHERE receipt.command_type = 'message.dispatch' AND receipt.status = 'accepted'
+                AND opened.event_type = 'thread.created' AND started.event_type = 'run.created'
+                AND opened.stream_id = started.stream_id
+            `;
         if (staged !== undefined) return yield* pauseForKill;
         return result;
       }),
@@ -60,8 +71,8 @@ const publishPartialReply = Effect.fn("RoomCrashFixture.publishPartialReply")(fu
   if (!delivery?.nativeThreadId || !delivery.nativeRunId) {
     return yield* Effect.die("Cedar's delivery did not reach native acceptance");
   }
-  const orchestrator = yield* OrchestratorV2;
-  const { runs } = yield* orchestrator.getThreadProjection(delivery.nativeThreadId);
+  const projectionReads = yield* ProjectionStoreV2;
+  const { runs } = yield* projectionReads.getThreadProjection(delivery.nativeThreadId);
   const run = runs.find(({ id }) => id === delivery.nativeRunId);
   if (run === undefined) return yield* Effect.die("Expected a persisted native run");
   const eventSink = yield* EventSinkV2;
@@ -108,12 +119,9 @@ NodeRuntime.runMain(
     const receipt = yield* admitRoomMessage(roomSend(roomId));
     if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
     if (phase === "after-admission-commit") return yield* pauseForKill;
+    if (phase === "before-binding-commit") yield* pauseBeforeCommit();
     const worked = yield* runRoomEffect({
-      afterNative: (command) =>
-        (phase === "after-native-dispatch" && command.type === "message.dispatch") ||
-        (phase === "after-lazy-thread-creation" && command.type === "thread.create")
-          ? pauseForKill
-          : Effect.void,
+      afterSend: () => (phase === "after-native-dispatch" ? pauseForKill : Effect.void),
     });
     if (!worked) return yield* Effect.die("No Room outbox effect was claimed");
     if (phase === "between-recipients") return yield* pauseForKill;

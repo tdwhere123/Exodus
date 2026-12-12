@@ -25,7 +25,41 @@ import type { makeProviderSessionReclamation } from "./providerSessionReclamatio
 import type { makeProviderThreadAttachment } from "./providerThreadAttachment.ts";
 import type { makeProviderSessionRuntime } from "./providerSessionRuntime.ts";
 import type { makeProviderSessionEventPump } from "./providerSessionEventPump.ts";
-import type { ProviderAdapterV2OpenSessionInput } from "../../policy/runtime/providerRuntimeTypes.ts";
+import type {
+  LiveCommandOutputSink,
+  ProviderAdapterV2OpenSessionInput,
+} from "../../policy/runtime/providerRuntimeTypes.ts";
+
+function makeCommandOutputAdmission(
+  {
+    sessions,
+    shutdownSignal,
+    commandOutput,
+  }: Pick<
+    Effect.Success<ReturnType<typeof captureProviderSessionState>>,
+    "sessions" | "shutdownSignal" | "commandOutput"
+  >,
+  key: ReturnType<typeof sessionKey>,
+) {
+  let openedRuntime: LiveSessionEntry["runtime"] | undefined;
+  const onCommandOutput: LiveCommandOutputSink = (output, isCurrentTurn) =>
+    commandOutput.append(output, () => {
+      const active = Ref.getUnsafe(sessions).get(key);
+      return (
+        !shutdownSignal.received &&
+        active !== undefined &&
+        active.runtime === openedRuntime &&
+        active.attachedThreadIds.has(output.threadId) &&
+        isCurrentTurn()
+      );
+    });
+  return {
+    onCommandOutput,
+    setRuntime(runtime: LiveSessionEntry["runtime"]) {
+      openedRuntime = runtime;
+    },
+  };
+}
 
 function buildSessionOpenInput(
   input: Parameters<ProviderSessionManagerV2Shape["open"]>[0],
@@ -50,6 +84,8 @@ function buildSessionOpenInput(
 
 export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
   sessions,
+  commandOutput,
+  shutdownSignal,
   agentScope,
   clearSkippedCompaction,
   resolveThreadIdleClass,
@@ -82,6 +118,8 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
 }: Pick<
   Effect.Success<ReturnType<typeof captureProviderSessionState>>,
   | "sessions"
+  | "commandOutput"
+  | "shutdownSignal"
   | "agentScope"
   | "clearSkippedCompaction"
   | "resolveThreadIdleClass"
@@ -257,11 +295,15 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
         const sessionClosed = yield* Deferred.make<void>();
         yield* Scope.addFinalizer(sessionScope, Deferred.done(sessionClosed, Exit.void));
         yield* agentScope.clear(input.threadId);
+        const output = makeCommandOutputAdmission({ sessions, shutdownSignal, commandOutput }, key);
         const runtime = yield* installationGate
           .execute(
             input.modelSelection.instanceId,
             adapter.openSession(
-              buildSessionOpenInput(input, promptSuggestionsEnabled),
+              {
+                ...buildSessionOpenInput(input, promptSuggestionsEnabled),
+                onCommandOutput: output.onCommandOutput,
+              },
               idAllocator,
             ),
           )
@@ -287,6 +329,7 @@ export const makeProviderSessionRegistration = Effect.fnUntraced(function* ({
               attributes: { provider: adapter.driver, operation: "open" },
             }),
           );
+        output.setRuntime(runtime);
         const nowMs = yield* Clock.currentTimeMillis;
         const resolvedIdleClass = yield* resolveThreadIdleClass(
           input.threadId,

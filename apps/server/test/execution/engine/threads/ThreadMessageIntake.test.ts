@@ -1,3 +1,4 @@
+import { ThreadTitleWrites } from "../../../../src/execution/engine/commands/title/threadTitle.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
@@ -8,6 +9,9 @@ import { ChatAttachmentId } from "@exodus/contracts/content";
 import {
   CommandId,
   EventId,
+  NodeId,
+  ProviderInstanceId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -31,6 +35,7 @@ import {
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../../src/execution/engine/threads/ThreadMessageIntake.ts";
 
@@ -41,6 +46,12 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
 }).pipe(
   Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+      Layer.succeed(ThreadTitleWrites, () => Effect.die(new Error("Unexpected title completion"))),
+    ),
+  ),
 );
 
 const layerFailingDispatchHandler =
@@ -58,6 +69,7 @@ const layerFailingDispatchHandler =
 const layerFailingDispatch = (captured: OrchestrationV2ServerCommand[]) =>
   Layer.mock(ThreadManagementService.ThreadManagementService)({
     dispatch: layerFailingDispatchHandler(captured),
+    dispatchRuntimeRequest: layerFailingDispatchHandler(captured),
   });
 
 const NOW = DateTime.makeUnsafe("2026-09-13T00:00:00.000Z");
@@ -102,6 +114,59 @@ const answeredRespondEvents = (input: {
     },
   },
 ];
+
+it.effect("routes a wire link command directly to thread link writes", () =>
+  Effect.gen(function* () {
+    const command = {
+      type: "thread.pull-request.unlink",
+      commandId: CommandId.make("unlink:wire"),
+      threadId: ThreadId.make("main"),
+      repository: "owner/repo",
+      number: 24,
+      host: "github.com",
+    } as const;
+    const receipt = { sequence: 27, storedEvents: [] };
+    const result = yield* dispatchCommand(command).pipe(
+      Effect.provide(Layer.mock(ThreadManagementService.ThreadManagementService)({})),
+      Effect.provideService(ThreadLinkWrites, (request) => {
+        expect(request).toEqual(command);
+        return Effect.succeed(receipt);
+      }),
+    );
+    expect(result).toEqual(receipt);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("manual delegation uses the parent admission port without a Worker snapshot", () =>
+  Effect.gen(function* () {
+    const command = {
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate:manual"),
+      parentThreadId: ThreadId.make("main"),
+      parentRunId: RunId.make("run:manual"),
+      parentNodeId: NodeId.make("node:manual"),
+      task: "Review this summary",
+      modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "test" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+    } as const;
+    const receipt = { sequence: 17, storedEvents: [] };
+    const result = yield* dispatchCommand(command).pipe(
+      Effect.provide(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          requestDelegatedTask: (request, snapshotId) => {
+            expect(request).toEqual(command);
+            expect(snapshotId).toBeUndefined();
+            return Effect.succeed(receipt);
+          },
+        }),
+      ),
+    );
+    expect(result).toEqual(receipt);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
 
 it.effect("claims question uploads and passes readable paths through the V2 request command", () =>
   Effect.gen(function* () {
@@ -206,7 +271,7 @@ it.effect("releases claimed copies when the command was already rejected", () =>
     }).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatch: (command) =>
+          dispatchRuntimeRequest: (command) =>
             Effect.fail(
               new OrchestratorCommandPreviouslyRejectedError({
                 commandId: command.commandId,
@@ -273,7 +338,7 @@ it.effect("releases claimed copies when dispatch replays an earlier accepted res
     }).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
+          dispatchRuntimeRequest: () => Effect.succeed({ sequence: 1, storedEvents }),
         }),
       ),
       Effect.result,
@@ -343,7 +408,7 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
     const retry = yield* dispatchCommand(command).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatch: (dispatched) => {
+          dispatchRuntimeRequest: (dispatched) => {
             captured.push(dispatched);
             return Effect.succeed({ sequence: 1, storedEvents: [] });
           },

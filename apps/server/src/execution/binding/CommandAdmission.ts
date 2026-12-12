@@ -3,7 +3,6 @@ import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
 import type {
   CommandEnvelope,
   CommandError,
-  CommandOutcome,
   CommandReceipt,
   CommandResultFor,
   ExodusCommandTag,
@@ -28,17 +27,16 @@ import {
   fingerprintRequest,
   insertInternalReceipt,
   insertReceipt,
-  isCommandReceiptFor,
   readInternalReceipt,
   readReceipt,
   type InternalCommandReceipt,
+  type StoredInternalCommandReceipt,
 } from "../../protocol/command/CommandReceipts.ts";
 import {
   admissionEffectCommandId,
   nativeCommandReferences,
   type ExodusDispatchEffect,
   type ExodusWorkerAnswerEffect,
-  type NativeCommandReference,
 } from "../../protocol/command/DispatchEffect.ts";
 import {
   freezeExecutionSnapshot,
@@ -95,11 +93,39 @@ export type PreconditionError = Extract<
   }
 >;
 
-export type CommandWrite<K extends ExodusCommandTag = ExodusCommandTag> = Effect.Effect<
-  AdmissionWrite<K>,
+type Write<Value> = Effect.Effect<
+  AdmissionWriteFields<Value>,
   PreconditionError | SqlError,
   SqlClient.SqlClient
 >;
+
+export type CommandWrite<K extends ExodusCommandTag = ExodusCommandTag> = Write<
+  CommandResultFor<K>
+>;
+
+type AdmissionSink = Pick<EventSinkV2Shape, "withProviderBatch" | "write">;
+type Prepare<Receipt> = (
+  commit: Effect.Effect<Receipt, CommandError>,
+) => Effect.Effect<Receipt, CommandError, SqlClient.SqlClient>;
+
+type ReceiptCodec<Value, Receipt> = {
+  readonly read: Effect.Effect<
+    (Omit<StoredInternalCommandReceipt, "receipt"> & { readonly receipt: Receipt }) | undefined,
+    SqlError | SchemaError
+  >;
+  readonly encode: (
+    draft: Omit<InternalCommandReceipt, "outcome"> & {
+      readonly outcome:
+        | { readonly kind: "success"; readonly value: Value }
+        | { readonly kind: "error"; readonly error: PreconditionError };
+    },
+  ) => Effect.Effect<Receipt, SchemaError>;
+  readonly insert: (
+    fingerprint: ReturnType<typeof fingerprintRequest>,
+    receipt: Receipt,
+    metadata: Parameters<typeof insertReceipt>[3],
+  ) => Effect.Effect<void, SqlError | SchemaError>;
+};
 
 const freezeAdmissionEffects = Effect.fn("ExodusCommandAdmission.freezeEffects")(function* <Value>(
   write: AdmissionWriteFields<Value>,
@@ -141,23 +167,13 @@ export class CommandAdmission extends Context.Service<
     // The supplied program may only perform domain writes and checks on the transaction's SqlClient.
     readonly admit: <E extends CommandEnvelope>(
       envelope: E,
-      write: Effect.Effect<
-        AdmissionWrite<E["command"]>,
-        PreconditionError | SqlError,
-        SqlClient.SqlClient
-      >,
-      eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">,
-      prepare?: (
-        commit: Effect.Effect<CommandReceipt<E["command"]>, CommandError>,
-      ) => Effect.Effect<CommandReceipt<E["command"]>, CommandError, SqlClient.SqlClient>,
+      write: CommandWrite<E["command"]>,
+      eventSink?: AdmissionSink,
+      prepare?: Prepare<CommandReceipt<E["command"]>>,
     ) => Effect.Effect<CommandReceipt<E["command"]>, CommandError>;
     readonly admitInternal: <Value = Schema.Json>(
       request: InternalAdmissionRequest<Value>,
-      write: Effect.Effect<
-        InternalAdmissionWrite<Value>,
-        PreconditionError | SqlError,
-        SqlClient.SqlClient
-      >,
+      write: Write<Value>,
     ) => Effect.Effect<InternalCommandReceipt, CommandError>;
     readonly admitWithNativeControl?: Effect.Success<
       ReturnType<typeof makeReservedCommandAdmission>
@@ -165,70 +181,33 @@ export class CommandAdmission extends Context.Service<
   }
 >()("@exodus/server/execution/binding/CommandAdmission") {}
 
-const persistAcceptedEffectsInTx = Effect.fnUntraced(function* (input: {
-  readonly receiptId: ReceiptId;
-  readonly requestId: CommandEnvelope["requestId"];
-  readonly createdAt: string;
-  readonly accepted: AdmissionWriteFields<unknown>;
-  readonly events: EventStore.OrchestrationEventStore["Service"];
-  readonly outbox: EffectOutbox.EffectOutboxV2["Service"];
-  readonly eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">;
-}) {
-  const { receiptId, requestId, createdAt, accepted, events, outbox, eventSink } = input;
-  const agentEvents = accepted.agentEvents ?? [];
-  if (agentEvents.length > 0) {
-    if (eventSink === undefined) return yield* Effect.fail({ _tag: "internal_fault" } as const);
-    yield* eventSink.write({ commandId: admissionEffectCommandId(receiptId), events: agentEvents });
-  }
-  yield* events.appendExodusEvents(
-    accepted.changes.map((change) => ({
-      eventId: EventId.make(uuidV4Unsafe()),
-      requestId,
-      occurredAt: createdAt,
-      change,
-    })),
-  );
-  const effects = accepted.effects.map((effect, index) => ({
-    ...effect,
-    id: `${receiptId}:${index}`,
-    commandId: admissionEffectCommandId(receiptId),
-  }));
-  yield* outbox.enqueue(effects);
-  return effects.flatMap(nativeCommandReferences);
-});
-
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* EventStore.OrchestrationEventStore;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
   const documents = yield* Effect.serviceOption(SnapshotPersonaVersions);
 
-  const admitImpl = Effect.fn("ExodusCommandAdmission.admit")(function* (
-    envelope: CommandEnvelope,
-    write: Effect.Effect<AdmissionWrite, PreconditionError | SqlError, SqlClient.SqlClient>,
-    eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">,
-    prepare?: (
-      commit: Effect.Effect<CommandReceipt, CommandError>,
-    ) => Effect.Effect<CommandReceipt, CommandError, SqlClient.SqlClient>,
+  const transact = Effect.fn("ExodusCommandAdmission.transact")(function* <Value, Receipt>(
+    request: Omit<InternalAdmissionRequest, "encodeValue">,
+    write: Write<Value>,
+    codec: ReceiptCodec<Value, Receipt>,
+    eventSink?: AdmissionSink,
+    prepare?: Prepare<Receipt>,
   ) {
     // Nested admission would notify subscribers before the outer commit.
-    if (
-      yield* Effect.serviceOption(sql.transactionService).pipe(
-        Effect.map((tx) => tx._tag === "Some"),
-      )
-    ) {
+    if (Option.isSome(yield* Effect.serviceOption(sql.transactionService))) {
       return yield* Effect.fail({ _tag: "internal_fault" } as const);
     }
-    const { requestId, command } = envelope;
-    const fingerprint = fingerprintRequest(envelope);
+    const { requestId, command } = request;
+    const fingerprint = fingerprintRequest(request);
 
     const commit = Effect.gen(function* () {
-      const stored = yield* readReceipt(sql, requestId);
+      const stored = yield* codec.read;
       if (stored !== undefined) {
         if (
           stored.requestDigest !== fingerprint.requestDigest ||
           stored.payloadHash !== fingerprint.payloadHash ||
-          !isCommandReceiptFor(stored.receipt, command)
+          stored.command !== command
         ) {
           return yield* Effect.fail({ _tag: "request_conflict", requestId } as const);
         }
@@ -246,36 +225,46 @@ const make = Effect.gen(function* () {
       );
       const receiptId = ReceiptId.make(uuidV4Unsafe());
       const createdAt = DateTime.formatIso(yield* DateTime.now);
-      let outcome: CommandOutcome;
-      let nativeCommands: ReadonlyArray<NativeCommandReference> = [];
+      const identity = { requestId, receiptId, createdAt };
       if (Result.isFailure(result)) {
         if (result.failure._tag === "SqlError") return yield* result.failure;
-        outcome = { kind: "error", error: result.failure };
-      } else {
-        outcome = { kind: "success", value: result.success.value };
-        nativeCommands = yield* persistAcceptedEffectsInTx({
-          receiptId,
-          requestId,
-          createdAt,
-          accepted: result.success,
-          events,
-          outbox,
-          ...(eventSink === undefined ? {} : { eventSink }),
+        const receipt = yield* codec.encode({
+          ...identity,
+          outcome: { kind: "error", error: result.failure },
         });
+        yield* codec.insert(fingerprint, receipt, { attemptId: null, nativeCommands: [] });
+        return { receipt, changed: false, effectCount: 0 };
       }
-      const receipt = { requestId, receiptId, command, createdAt, outcome } as CommandReceipt;
-      yield* insertReceipt(sql, fingerprint, receipt, {
-        attemptId: Result.isSuccess(result) ? (result.success.attemptId ?? null) : null,
-        nativeCommands,
+
+      const { value, changes, attemptId, agentEvents = [], effects } = result.success;
+      const receipt = yield* codec.encode({ ...identity, outcome: { kind: "success", value } });
+      const commandId = admissionEffectCommandId(receiptId);
+      if (agentEvents.length > 0) {
+        if (eventSink === undefined) return yield* Effect.fail({ _tag: "internal_fault" } as const);
+        yield* eventSink.write({ commandId, events: agentEvents });
+      }
+      yield* events.appendExodusEvents(
+        changes.map((change) => ({
+          eventId: EventId.make(uuidV4Unsafe()),
+          requestId,
+          occurredAt: createdAt,
+          change,
+        })),
+      );
+      const pending = effects.map((effect, index) => ({
+        ...effect,
+        id: `${receiptId}:${index}`,
+        commandId,
+      }));
+      yield* outbox.enqueue(pending);
+      yield* codec.insert(fingerprint, receipt, {
+        attemptId: attemptId ?? null,
+        nativeCommands: pending.flatMap(nativeCommandReferences),
       });
-      return {
-        receipt,
-        changed: Result.isSuccess(result) && result.success.changes.length > 0,
-        effectCount: Result.isSuccess(result) ? result.success.effects.length : 0,
-      };
+      return { receipt, changed: changes.length > 0, effectCount: pending.length };
     });
 
-    const transact = Effect.uninterruptibleMask((restore) =>
+    const run = Effect.uninterruptibleMask((restore) =>
       // The event sink supplies the outer transaction and publishes agent events after commit.
       (eventSink === undefined
         ? sql.withTransaction(restore(commit))
@@ -300,131 +289,68 @@ const make = Effect.gen(function* () {
         cause._tag === "request_conflict" ? cause : ({ _tag: "internal_fault" } as const),
       ),
     );
-    if (prepare === undefined) return yield* transact;
-    const stored = yield* readReceipt(sql, requestId).pipe(
+    if (prepare === undefined) return yield* run;
+    const stored = yield* codec.read.pipe(
       Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
     );
     // Replay validates the fingerprint in the transaction and needs no staged files.
     return yield* stored === undefined
-      ? prepare(transact).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-      : transact;
+      ? prepare(run).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+      : run;
   });
-  const admit: CommandAdmission["Service"]["admit"] = <E extends CommandEnvelope>(
+
+  const admit = Effect.fn("ExodusCommandAdmission.admit")(function* <E extends CommandEnvelope>(
     envelope: E,
-    write: Effect.Effect<
-      AdmissionWrite<E["command"]>,
-      PreconditionError | SqlError,
-      SqlClient.SqlClient
-    >,
-    eventSink?: Pick<EventSinkV2Shape, "withProviderBatch" | "write">,
-    prepare?: (
-      commit: Effect.Effect<CommandReceipt<E["command"]>, CommandError>,
-    ) => Effect.Effect<CommandReceipt<E["command"]>, CommandError, SqlClient.SqlClient>,
-  ) =>
-    admitImpl(
+    write: CommandWrite<E["command"]>,
+    eventSink?: AdmissionSink,
+    prepare?: Prepare<CommandReceipt<E["command"]>>,
+  ): Effect.fn.Return<CommandReceipt<E["command"]>, CommandError> {
+    return yield* transact<CommandResultFor<E["command"]>, CommandReceipt<E["command"]>>(
       envelope,
       write,
-      eventSink,
-      prepare === undefined
-        ? undefined
-        : (commit) =>
-            prepare(commit.pipe(Effect.map((receipt) => receipt as CommandReceipt<E["command"]>))),
-    ).pipe(Effect.map((receipt) => receipt as CommandReceipt<E["command"]>));
-  const admitInternalImpl = Effect.fn("ExodusCommandAdmission.admitInternal")(function* <Value>(
-    request: InternalAdmissionRequest<Value>,
-    write: Effect.Effect<
-      InternalAdmissionWrite<Value>,
-      PreconditionError | SqlError,
-      SqlClient.SqlClient
-    >,
-  ) {
-    if (
-      yield* Effect.serviceOption(sql.transactionService).pipe(
-        Effect.map((tx) => tx._tag === "Some"),
-      )
-    ) {
-      return yield* Effect.fail({ _tag: "internal_fault" } as const);
-    }
-    const { requestId, command } = request;
-    const fingerprint = fingerprintRequest(request);
-
-    const commit = Effect.gen(function* () {
-      const stored = yield* readInternalReceipt(sql, requestId);
-      if (stored !== undefined) {
-        if (
-          stored.requestDigest !== fingerprint.requestDigest ||
-          stored.payloadHash !== fingerprint.payloadHash ||
-          stored.command !== command
-        ) {
-          return yield* Effect.fail({ _tag: "request_conflict", requestId } as const);
-        }
-        return { receipt: stored.receipt, changed: false, effectCount: 0 };
-      }
-
-      const freeze = write.pipe(Effect.flatMap(freezeAdmissionEffects));
-      const result = yield* Effect.result(
-        sql.withTransaction(
-          Option.isSome(documents)
-            ? freeze.pipe(Effect.provideService(SnapshotPersonaVersions, documents.value))
-            : freeze,
-        ),
-      );
-      const receiptId = ReceiptId.make(uuidV4Unsafe());
-      const createdAt = DateTime.formatIso(yield* DateTime.now);
-      let outcome: InternalCommandReceipt["outcome"];
-      let nativeCommands: ReadonlyArray<NativeCommandReference> = [];
-      if (Result.isFailure(result)) {
-        if (result.failure._tag === "SqlError") return yield* result.failure;
-        outcome = { kind: "error", error: result.failure };
-      } else {
-        const value = yield* request.encodeValue(result.success.value);
-        outcome = { kind: "success", value };
-        nativeCommands = yield* persistAcceptedEffectsInTx({
-          receiptId,
-          requestId,
-          createdAt,
-          accepted: result.success,
-          events,
-          outbox,
-        });
-      }
-      const receipt: InternalCommandReceipt = { requestId, receiptId, createdAt, outcome };
-      yield* insertInternalReceipt(sql, command, fingerprint, receipt, {
-        attemptId: Result.isSuccess(result) ? (result.success.attemptId ?? null) : null,
-        nativeCommands,
-      });
-      return {
-        receipt,
-        changed: Result.isSuccess(result) && result.success.changes.length > 0,
-        effectCount: Result.isSuccess(result) ? result.success.effects.length : 0,
-      };
-    });
-
-    return yield* Effect.uninterruptibleMask((restore) =>
-      sql.withTransaction(restore(commit)).pipe(
-        Effect.tap(({ changed, effectCount }) =>
-          Effect.andThen(
-            changed ? events.notifyExodusCommitted : Effect.void,
-            outbox.notifyAvailable(effectCount),
+      {
+        read: readReceipt(sql, envelope.requestId).pipe(
+          Effect.map((stored) =>
+            stored === undefined
+              ? undefined
+              : {
+                  ...stored,
+                  command: stored.receipt.command,
+                  receipt: stored.receipt as CommandReceipt<E["command"]>,
+                },
           ),
         ),
-        Effect.map(({ receipt }) => receipt),
-      ),
-    ).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.tapError((cause) =>
-        cause._tag === "request_conflict"
-          ? Effect.void
-          : Effect.logError("Exodus internal command admission failed", cause),
-      ),
-      Effect.mapError((cause) =>
-        cause._tag === "request_conflict" ? cause : ({ _tag: "internal_fault" } as const),
-      ),
+        encode: (draft) =>
+          Effect.succeed({ ...draft, command: envelope.command } as CommandReceipt<E["command"]>),
+        insert: (fingerprint, receipt, metadata) =>
+          insertReceipt(sql, fingerprint, receipt, metadata),
+      },
+      eventSink,
+      prepare,
     );
   });
 
+  const admitInternal = Effect.fn("ExodusCommandAdmission.admitInternal")(function* <Value>(
+    request: InternalAdmissionRequest<Value>,
+    write: Write<Value>,
+  ): Effect.fn.Return<InternalCommandReceipt, CommandError> {
+    return yield* transact<Value, InternalCommandReceipt>(request, write, {
+      read: readInternalReceipt(sql, request.requestId),
+      encode: (draft) =>
+        draft.outcome.kind === "error"
+          ? Effect.succeed({ ...draft, outcome: draft.outcome })
+          : request
+              .encodeValue(draft.outcome.value)
+              .pipe(
+                Effect.map((value) => ({ ...draft, outcome: { kind: "success" as const, value } })),
+              ),
+      insert: (fingerprint, receipt, metadata) =>
+        insertInternalReceipt(sql, request.command, fingerprint, receipt, metadata),
+    });
+  });
+
   const admitWithNativeControl = yield* makeReservedCommandAdmission(sql, events);
-  return CommandAdmission.of({ admit, admitInternal: admitInternalImpl, admitWithNativeControl });
+  return CommandAdmission.of({ admit, admitInternal, admitWithNativeControl });
 });
 
 export const layer = Layer.effect(CommandAdmission, make);

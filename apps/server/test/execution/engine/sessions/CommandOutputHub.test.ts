@@ -191,6 +191,10 @@ layer("CommandOutputHub", (it) => {
           chunk: "\u001b[32mbuilding\u001b[0m\n10%",
         });
         yield* hub.append({ threadId, itemId: ITEM_ID, chunk: "\r55%\u001b[3" });
+        let current = true;
+        const stale = hub.append({ threadId, itemId: ITEM_ID, chunk: "old owner" }, () => current);
+        current = false;
+        yield* stale;
 
         const frames = yield* subscribeFrames(threadId);
         const first = yield* takeFrame(frames);

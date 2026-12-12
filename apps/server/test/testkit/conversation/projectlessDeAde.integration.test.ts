@@ -1,3 +1,4 @@
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { WorkspaceTextGeneration } from "../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import { TextGeneration } from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify real boundary isolation with pinned Pi and workspace search index.
@@ -475,6 +476,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           const fs = yield* FileSystem.FileSystem;
           const sql = yield* SqlClient.SqlClient;
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
           const projects = yield* ProjectService.ProjectService;
           const policy = yield* RuntimePolicy.RuntimePolicyV2;
           const finalization = yield* RunFinalizationService.RunFinalizationService;
@@ -525,7 +527,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
             creationSource: "web",
           });
 
-          const threadShell = yield* orchestrator.getThreadShell(threadId);
+          const threadShell = yield* projectionReads.getThreadShell(threadId);
           expect(threadShell).not.toBeNull();
 
           const mainAppThread = {
@@ -628,8 +630,8 @@ describe("projectless Main de-ADE runtime behavior", () => {
           }
           const mainRunId: RunId = createdRunEvent.payload.id;
 
-          yield* orchestrator
-            .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
+          yield* (yield* EventSinkV2)
+            .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" })
             .pipe(
               Stream.filter(
                 ({ event }) =>

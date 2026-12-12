@@ -1,3 +1,4 @@
+import { ProjectionStoreV2 } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import {
   EnvironmentId,
   ProjectId,
@@ -22,6 +23,7 @@ import * as Stream from "effect/Stream";
 import type { Tool } from "effect/ai";
 import * as GitManager from "../../../../../src/workspace/source-control/git/workflows/GitManager.ts";
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
@@ -159,7 +161,7 @@ export const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function*
   const guideRequests = yield* Ref.make<ReadonlyArray<PullRequestRef>>([]);
   const thread = options.thread === undefined ? makeThread([]) : options.thread;
   const project = options.project === undefined ? makeProject() : options.project;
-  const dispatch: Orchestrator.OrchestratorV2Shape["dispatch"] = (command) =>
+  const writeLink: ThreadLinkWrites["Service"] = (command) =>
     Effect.gen(function* () {
       const rejection = options.reject?.(command) ?? null;
       if (rejection !== null)
@@ -194,10 +196,10 @@ export const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function*
           ),
         ),
     }),
-    Layer.mock(Orchestrator.OrchestratorV2)({
+    Layer.succeed(ThreadLinkWrites, writeLink),
+    Layer.mock(ProjectionStoreV2)({
       getThreadShell: (id) =>
         Effect.succeed(id === thread?.id ? v2PullRequestThread(thread) : null),
-      dispatch,
     }),
     Layer.mock(PullRequestService.PullRequestService)(options.pullRequests ?? {}),
     Layer.mock(GitManager.GitManager)(options.git ?? {}),

@@ -1,3 +1,6 @@
+import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -22,6 +25,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
@@ -41,6 +45,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
+      const writeLink = yield* ThreadLinkWrites;
       const threadId = ThreadId.make("runtime-layer-lifecycle-thread");
       const projectId = ProjectId.make("runtime-layer-lifecycle-project");
       const project = {
@@ -90,10 +96,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         })
         .pipe(Effect.flip);
       assert.instanceOf(staleWorkspaceUpdate, Orchestrator.OrchestratorDispatchError);
-      const projectionAfterStaleWorkspaceUpdate = yield* orchestrator.getThreadProjection(threadId);
+      const projectionAfterStaleWorkspaceUpdate =
+        yield* projectionReads.getThreadProjection(threadId);
       assert.equal(projectionAfterStaleWorkspaceUpdate.thread.branch, "feature/v2");
       assert.equal(projectionAfterStaleWorkspaceUpdate.thread.worktreePath, "/tmp/t3-v2-worktree");
-      const pullRequestSnapshot = yield* orchestrator.getShellSnapshot();
+      const pullRequestSnapshot = yield* projectionReads.getShellSnapshot();
       const pullRequest = {
         projectId,
         repository: "owner/repository",
@@ -101,33 +108,37 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         url: "https://github.com/owner/repository/pull/24",
       };
       yield* moveProject(projectId, "/workspace/moved", "2026-09-07T00:01:00.000Z");
-      const staleProjectWorkspace = yield* orchestrator
-        .dispatch({
-          type: "thread.pull-request.sync",
-          commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-project-workspace"),
-          threadId,
-          projectId,
-          snapshotSequence: pullRequestSnapshot.snapshotSequence,
-          expected: {
-            workspaceRoot: "/workspace/project",
-            branch: "feature/v2",
-            worktreePath: "/tmp/t3-v2-worktree",
-            linkedPullRequest: null,
-            branchPullRequest: null,
-          },
-          branchPullRequest: pullRequest,
-        })
-        .pipe(Effect.flip);
+      const staleSync = {
+        type: "thread.pull-request.sync",
+        commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-project-workspace"),
+        threadId,
+        projectId,
+        snapshotSequence: pullRequestSnapshot.snapshotSequence,
+        expected: {
+          workspaceRoot: "/workspace/project",
+          branch: "feature/v2",
+          worktreePath: "/tmp/t3-v2-worktree",
+          linkedPullRequest: null,
+          branchPullRequest: null,
+        },
+        branchPullRequest: pullRequest,
+      } as const;
+      const staleProjectWorkspace = yield* writeLink(staleSync).pipe(Effect.flip);
       assert.instanceOf(staleProjectWorkspace, Orchestrator.OrchestratorDispatchError);
       yield* moveProject(projectId, project.workspaceRoot, "2026-09-07T00:02:00.000Z");
+      // Fixing the project cannot make a rejected command id valid on retry.
+      assert.equal(
+        (yield* writeLink(staleSync).pipe(Effect.flip))._tag,
+        "OrchestratorCommandPreviouslyRejectedError",
+      );
       // An unrelated thread event during discovery must not drop the branch pull request.
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.visit",
         commandId: CommandId.make("runtime-layer-lifecycle-visit-during-pr-sync"),
         threadId,
         visitedAt: "2026-09-07T00:02:30.000Z",
       });
-      yield* orchestrator.dispatch({
+      yield* writeLink({
         type: "thread.pull-request.sync",
         commandId: CommandId.make("runtime-layer-lifecycle-pr-sync"),
         threadId,
@@ -143,45 +154,41 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         branchPullRequest: pullRequest,
       });
       assert.deepEqual(
-        (yield* orchestrator.getThreadProjection(threadId)).thread.branchPullRequest,
+        (yield* projectionReads.getThreadProjection(threadId)).thread.branchPullRequest,
         pullRequest,
       );
-      const stalePullRequestSync = yield* orchestrator
-        .dispatch({
-          type: "thread.pull-request.sync",
-          commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale"),
-          threadId,
-          projectId,
-          snapshotSequence: pullRequestSnapshot.snapshotSequence,
-          expected: {
-            workspaceRoot: "/workspace/project",
-            branch: "feature/v2",
-            worktreePath: "/tmp/t3-v2-worktree",
-            linkedPullRequest: null,
-            branchPullRequest: null,
-          },
+      const stalePullRequestSync = yield* writeLink({
+        type: "thread.pull-request.sync",
+        commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale"),
+        threadId,
+        projectId,
+        snapshotSequence: pullRequestSnapshot.snapshotSequence,
+        expected: {
+          workspaceRoot: "/workspace/project",
+          branch: "feature/v2",
+          worktreePath: "/tmp/t3-v2-worktree",
+          linkedPullRequest: null,
           branchPullRequest: null,
-        })
-        .pipe(Effect.flip);
+        },
+        branchPullRequest: null,
+      }).pipe(Effect.flip);
       assert.instanceOf(stalePullRequestSync, Orchestrator.OrchestratorDispatchError);
-      const staleLinkedPullRequestReplacement = yield* orchestrator
-        .dispatch({
-          type: "thread.pull-request.sync",
-          commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-replacement"),
-          threadId,
-          projectId,
-          snapshotSequence: pullRequestSnapshot.snapshotSequence,
-          expected: {
-            workspaceRoot: "/workspace/project",
-            branch: "feature/v2",
-            worktreePath: "/tmp/t3-v2-worktree",
-            linkedPullRequest: null,
-            branchPullRequest: pullRequest,
-          },
+      const staleLinkedPullRequestReplacement = yield* writeLink({
+        type: "thread.pull-request.sync",
+        commandId: CommandId.make("runtime-layer-lifecycle-pr-sync-stale-replacement"),
+        threadId,
+        projectId,
+        snapshotSequence: pullRequestSnapshot.snapshotSequence,
+        expected: {
+          workspaceRoot: "/workspace/project",
+          branch: "feature/v2",
+          worktreePath: "/tmp/t3-v2-worktree",
+          linkedPullRequest: null,
           branchPullRequest: pullRequest,
-          linkedPullRequest: pullRequest,
-        })
-        .pipe(Effect.flip);
+        },
+        branchPullRequest: pullRequest,
+        linkedPullRequest: pullRequest,
+      }).pipe(Effect.flip);
       assert.instanceOf(staleLinkedPullRequestReplacement, Orchestrator.OrchestratorDispatchError);
       yield* orchestrator.dispatch({
         type: "thread.runtime-mode.set",
@@ -201,17 +208,20 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         threadId,
         modelSelection: { ...modelSelection, model: "gpt-5.5" },
       });
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.active.reorder",
         commandId: CommandId.make("runtime-layer-lifecycle-active-order"),
         threadId,
         orderKey: "a0",
       });
-      assert.equal((yield* orchestrator.getThreadProjection(threadId)).thread.activeOrderKey, "a0");
+      assert.equal(
+        (yield* projectionReads.getThreadProjection(threadId)).thread.activeOrderKey,
+        "a0",
+      );
 
       const shellOf = (shell: Pick<OrchestrationV2ShellSnapshot, "threads">) =>
         shell.threads.find((thread) => thread.id === threadId)!;
-      const untaggedShell = shellOf(yield* orchestrator.getShellSnapshot());
+      const untaggedShell = shellOf(yield* projectionReads.getShellSnapshot());
       yield* TestClock.adjust("1 minute");
       for (const [step, tag, tagged, expected] of [
         ["add", "demo", true, ["demo"]],
@@ -220,7 +230,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         ["remove", "demo", false, ["private"]],
         ["remove-last", "private", false, []],
       ] as const) {
-        yield* orchestrator.dispatch({
+        yield* (yield* ThreadOrganizationWrites)({
           type: "thread.tag.set",
           commandId: CommandId.make(`runtime-layer-lifecycle-tag-${step}`),
           threadId,
@@ -228,19 +238,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           tagged,
         });
         assert.deepEqual(
-          shellOf(yield* orchestrator.getShellSnapshot()).tags ?? [],
+          shellOf(yield* projectionReads.getShellSnapshot()).tags ?? [],
           expected,
           step,
         );
       }
-      const taggedShell = shellOf(yield* orchestrator.getShellSnapshot());
+      const taggedShell = shellOf(yield* projectionReads.getShellSnapshot());
       // Tags are not activity, so the thread keeps its place in thread lists.
       assert.equal(
         DateTime.toEpochMillis(taggedShell.updatedAt),
         DateTime.toEpochMillis(untaggedShell.updatedAt),
       );
 
-      const preAutoProjection = yield* orchestrator.getThreadProjection(threadId);
+      const preAutoProjection = yield* projectionReads.getThreadProjection(threadId);
       const staleAutoSettle = yield* orchestrator
         .dispatch({
           type: "thread.auto-settle",
@@ -258,7 +268,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         threadId,
         snapshotAt: preAutoProjection.thread.updatedAt,
       });
-      const autoSettledProjection = yield* orchestrator.getThreadProjection(threadId);
+      const autoSettledProjection = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(autoSettledProjection.thread.settledOverride, "settled");
       assert.isNull(autoSettledProjection.thread.activeOrderKey);
       yield* orchestrator.dispatch({
@@ -267,7 +277,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         threadId,
         reason: "user",
       });
-      const postUnsettleProjection = yield* orchestrator.getThreadProjection(threadId);
+      const postUnsettleProjection = yield* projectionReads.getThreadProjection(threadId);
       const overriddenAutoSettle = yield* orchestrator
         .dispatch({
           type: "thread.auto-settle",
@@ -283,7 +293,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         commandId: CommandId.make("runtime-layer-lifecycle-settle"),
         threadId,
       });
-      const settledProjection = yield* orchestrator.getThreadProjection(threadId);
+      const settledProjection = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(settledProjection.thread.settledOverride, "settled");
       assert.isNotNull(settledProjection.thread.settledAt);
 
@@ -293,11 +303,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         threadId,
         reason: "user",
       });
-      const activeProjection = yield* orchestrator.getThreadProjection(threadId);
+      const activeProjection = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(activeProjection.thread.settledOverride, "active");
       assert.isNull(activeProjection.thread.settledAt);
       assert.isNotNull(activeProjection.thread.unsettledAt);
-      const activeShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+      const activeShell = (yield* projectionReads.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       );
       assert.deepEqual(activeShell?.unsettledAt, activeProjection.thread.unsettledAt);
@@ -307,21 +317,21 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         commandId: CommandId.make("runtime-layer-lifecycle-resettle"),
         threadId,
       });
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.pin",
         commandId: CommandId.make("runtime-layer-lifecycle-pin-settled"),
         threadId,
       });
-      const pinnedProjection = yield* orchestrator.getThreadProjection(threadId);
+      const pinnedProjection = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(pinnedProjection.thread.settledOverride, "active");
       assert.isNotNull(pinnedProjection.thread.unsettledAt);
 
-      const archive = yield* orchestrator.dispatch({
+      const archive = yield* (yield* ThreadRetentionWrites)({
         type: "thread.archive",
         commandId: CommandId.make("runtime-layer-lifecycle-archive"),
         threadId,
       });
-      const archivedShell = yield* orchestrator.getShellSnapshot();
+      const archivedShell = yield* projectionReads.getShellSnapshot();
       assert.notInclude(
         archivedShell.threads.map((thread) => thread.id),
         threadId,
@@ -330,13 +340,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         archivedShell.archivedThreads.map((thread) => thread.id),
         threadId,
       );
-      const activeOnlyShell = yield* orchestrator.getShellSnapshot({ location: "active" });
+      const activeOnlyShell = yield* projectionReads.getShellSnapshot({ location: "active" });
       assert.notInclude(
         activeOnlyShell.threads.map((thread) => thread.id),
         threadId,
       );
       assert.lengthOf(activeOnlyShell.archivedThreads, 0);
-      const archiveOnlyShell = yield* orchestrator.getShellSnapshot({ location: "archive" });
+      const archiveOnlyShell = yield* projectionReads.getShellSnapshot({ location: "archive" });
       assert.lengthOf(archiveOnlyShell.threads, 0);
       assert.include(
         archiveOnlyShell.archivedThreads.map((thread) => thread.id),
@@ -345,7 +355,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.deepEqual(
         shellStreamItemFromThreadShell({
           stored: archive.storedEvents[0]!,
-          shell: yield* orchestrator.getThreadShell(threadId),
+          shell: yield* projectionReads.getThreadShell(threadId),
         }),
         {
           kind: "thread.removed",
@@ -355,12 +365,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         },
       );
 
-      const remove = yield* orchestrator.dispatch({
+      const remove = yield* (yield* ThreadRetentionWrites)({
         type: "thread.delete",
         commandId: CommandId.make("runtime-layer-lifecycle-delete"),
         threadId,
       });
-      const deletedShell = yield* orchestrator.getShellSnapshot();
+      const deletedShell = yield* projectionReads.getShellSnapshot();
       assert.notInclude(
         deletedShell.threads.map((thread) => thread.id),
         threadId,
@@ -372,7 +382,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.deepEqual(
         shellStreamItemFromThreadShell({
           stored: remove.storedEvents[0]!,
-          shell: yield* orchestrator.getThreadShell(threadId),
+          shell: yield* projectionReads.getThreadShell(threadId),
         }),
         {
           kind: "thread.removed",
@@ -382,7 +392,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         },
       );
 
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(projection.thread.title, "Renamed lifecycle thread");
       assert.equal(projection.thread.branch, "feature/v2");
       assert.equal(projection.thread.worktreePath, "/tmp/t3-v2-worktree");
@@ -396,15 +406,15 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("persists rejected command receipts across retries", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const writeRetention = yield* ThreadRetentionWrites;
       const command = {
         type: "thread.archive" as const,
         commandId: CommandId.make("runtime-layer-rejected-command"),
         threadId: ThreadId.make("runtime-layer-missing-thread"),
       };
 
-      const first = yield* orchestrator.dispatch(command).pipe(Effect.flip);
-      const retry = yield* orchestrator.dispatch(command).pipe(Effect.flip);
+      const first = yield* writeRetention(command).pipe(Effect.flip);
+      const retry = yield* writeRetention(command).pipe(Effect.flip);
 
       assert.equal(first._tag, "OrchestratorProjectionError");
       assert.equal(retry._tag, "OrchestratorCommandPreviouslyRejectedError");
@@ -416,6 +426,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make("runtime-layer-restart-continuation");
         yield* orchestrator.dispatch({
@@ -444,7 +455,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           modelSelection,
           dispatchMode: { type: "start_immediately" },
         });
-        const original = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const original = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         const now = yield* DateTime.now;
         yield* eventSink.commitCommand({
           commandId: CommandId.make("restart-cancel"),
@@ -499,7 +510,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         };
         yield* orchestrator.dispatch(command);
         yield* orchestrator.dispatch(command);
-        const admitted = yield* orchestrator.getThreadProjection(threadId);
+        const admitted = yield* projectionReads.getThreadProjection(threadId);
         assert.lengthOf(admitted.runs, 3);
         assert.equal(admitted.runs[2]?.restartContinuationOfRunId, original.id);
         const continuationItems = admitted.turnItems.filter(
@@ -517,7 +528,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           commandId: CommandId.make("restart-stale-race"),
           messageId: MessageId.make("restart-stale-race"),
         });
-        const raced = yield* orchestrator.getThreadProjection(threadId);
+        const raced = yield* projectionReads.getThreadProjection(threadId);
         assert.lengthOf(raced.runs, 3);
         assert.isFalse(raced.messages.some((message) => message.id === "restart-stale-race"));
       }),
@@ -538,6 +549,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     ([status, kind, admitted]) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-restart-${status}-${kind}-source`);
         yield* orchestrator.dispatch({
@@ -566,7 +578,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           modelSelection,
           dispatchMode: { type: "start_immediately" },
         });
-        const original = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const original = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         const now = yield* DateTime.now;
         yield* eventSink.commitCommand({
           commandId: CommandId.make(`restart-${status}-${kind}-reconcile`),
@@ -617,7 +629,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           dispatchMode: { type: "start_immediately" },
           restartContinuationOfRunId: original.id,
         });
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(projection.runs[0]?.status, status);
         assert.deepEqual(
           projection.runs.slice(1).map((run) => run.restartContinuationOfRunId),
@@ -629,6 +641,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("rejects settling a thread while a run is active", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-active-settle-thread");
 
       yield* orchestrator.dispatch({
@@ -684,7 +697,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
       assert.equal(error._tag, "OrchestratorDispatchError");
       assert.equal(error.cause, `Thread ${threadId} is still running. Stop it before settling.`);
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(projection.runs[0]?.status, "starting");
       assert.isNull(projection.thread.settledOverride);
       assert.isNull(projection.thread.settledAt);
@@ -695,6 +708,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("keeps a linked environment's sender on started and queued messages", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-linked-sender-thread");
       const linkedSender = {
         environmentId: EnvironmentId.make("environment-linked"),
@@ -734,7 +748,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         });
       }
 
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       for (const suffix of ["started", "queued"]) {
         const message = projection.messages.find(
           (candidate) => candidate.id === `runtime-layer-linked-sender-${suffix}`,
@@ -787,11 +801,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         modelSelection,
         dispatchMode: { type: "start_immediately" },
       });
-      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
+      const run = (yield* threadManagement.getThreadProjection(threadId)).runs[0];
       if (run === undefined) return yield* Effect.die(new Error("Run missing."));
 
-      const settled = yield* orchestrator
-        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "thread.settled" })
+      const settled = yield* (yield* EventSink.EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "thread.settled" })
         .pipe(Stream.runHead, Effect.forkChild);
       const result = yield* threadManagement.settleThread({
         threadId,
@@ -799,7 +813,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         byOwnAgent: true,
       });
       assert.deepEqual(result, { settlesWhenTurnEnds: true });
-      assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.settledOverride);
+      assert.isNull((yield* threadManagement.getThreadProjection(threadId)).thread.settledOverride);
       const now = yield* DateTime.now;
       yield* eventSink.write({
         commandId: CommandId.make("runtime-layer-settle-after-run-completed"),
@@ -816,7 +830,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       });
       yield* Fiber.join(settled);
 
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* threadManagement.getThreadProjection(threadId);
       assert.equal(projection.thread.settledOverride, "settled");
     }),
   );
@@ -824,6 +838,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("settles past held automatic messages but preserves a held user queue", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-settle-automatic-queued");
 
@@ -894,7 +909,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
       const holdQueueAfterRestart = (commandId: string) =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* projectionReads.getThreadProjection(threadId);
           const now = yield* DateTime.now;
           yield* eventSink.commitCommand({
             commandId: CommandId.make(commandId),
@@ -918,7 +933,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           });
         });
       yield* holdQueueAfterRestart("settle-automatic-restart");
-      const beforeSettle = yield* orchestrator.getThreadProjection(threadId);
+      const beforeSettle = yield* projectionReads.getThreadProjection(threadId);
       const oldestRun = beforeSettle.runs.reduce((oldest, run) =>
         run.ordinal < oldest.ordinal ? run : oldest,
       );
@@ -934,7 +949,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         })
         .pipe(Effect.flip);
       assert.equal(staleSettle._tag, "OrchestratorDispatchError");
-      assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.settledAt);
+      assert.isNull((yield* projectionReads.getThreadProjection(threadId)).thread.settledAt);
 
       yield* orchestrator.dispatch({
         type: "thread.settle",
@@ -942,7 +957,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         threadId,
         expectedLatestRunId: latestRun.id,
       });
-      const settled = yield* orchestrator.getThreadProjection(threadId);
+      const settled = yield* projectionReads.getThreadProjection(threadId);
       assert.isNotNull(settled.thread.settledAt);
       assert.isTrue(settled.runs.every((run) => run.status === "cancelled"));
 
@@ -979,7 +994,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         error.cause,
         `Thread ${threadId} has a queued message. Send it or remove it from the queue before settling.`,
       );
-      const blocked = yield* orchestrator.getThreadProjection(threadId);
+      const blocked = yield* projectionReads.getThreadProjection(threadId);
       assert.isNull(blocked.thread.settledAt);
       assert.deepEqual(
         blocked.runs.filter((run) => run.status === "queued").map((run) => run.userMessageId),
@@ -991,6 +1006,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("rejects archiving an idle parent until its delegated child completes", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("archive-delegated-parent");
       const projectId = ProjectId.make("archive-delegated-project");
@@ -1027,8 +1043,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         modelSelection,
         dispatchMode: { type: "start_immediately" },
       });
-      const parentRun = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
-      yield* orchestrator.dispatch({
+      const parentRun = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         createdBy: "agent",
         creationSource: "mcp",
@@ -1042,7 +1058,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         interactionMode: "default",
         completionWake: "always",
       });
-      const delegatedParentRun = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      const delegatedParentRun = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
       const now = yield* DateTime.now;
       yield* sink.write({
         events: [
@@ -1056,7 +1072,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           },
         ],
       });
-      const parent = yield* orchestrator.getThreadProjection(threadId);
+      const parent = yield* projectionReads.getThreadProjection(threadId);
       const task = parent.subagents[0]!;
       assert.equal(parent.runs[0]?.status, "completed");
       assert.equal(task.origin, "app_owned");
@@ -1064,22 +1080,20 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.isNotNull(task.childThreadId);
 
       // Archive must preserve the idle parent's path for receiving this child's result.
-      const error = yield* orchestrator
-        .dispatch({
-          type: "thread.archive",
-          commandId: CommandId.make("archive-delegated-blocked"),
-          threadId,
-        })
-        .pipe(Effect.flip);
+      const error = yield* (yield* ThreadRetentionWrites)({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-delegated-blocked"),
+        threadId,
+      }).pipe(Effect.flip);
       assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
       assert.equal(
         error.cause,
         `Thread ${threadId} has running delegated tasks. Wait for them or cancel them before archiving.`,
       );
-      assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
+      assert.isNull((yield* projectionReads.getThreadProjection(threadId)).thread.archivedAt);
 
       const childThreadId = task.childThreadId!;
-      const childRun = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+      const childRun = (yield* projectionReads.getThreadProjection(childThreadId)).runs[0]!;
       yield* sink.write({
         events: [
           {
@@ -1100,18 +1114,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           },
         ],
       });
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.archive",
         commandId: CommandId.make("archive-delegated-allowed"),
         threadId,
       });
-      assert.isNotNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
+      assert.isNotNull((yield* projectionReads.getThreadProjection(threadId)).thread.archivedAt);
     }),
   );
 
   it.effect("cancels preparing work on archive and keeps it cancelled through replay", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-layer-archive-preparing-thread");
       yield* orchestrator.dispatch({
@@ -1140,25 +1155,28 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         modelSelection,
         dispatchMode: { type: "defer_start" },
       });
-      const before = yield* orchestrator.getThreadProjection(threadId);
+      const before = yield* projectionReads.getThreadProjection(threadId);
       assert.lengthOf(before.runs, 1);
       assert.isEmpty(before.subagents);
       const run = before.runs[0]!;
       assert.equal(run.status, "preparing");
       const preparation = before.turnItems.find((item) => item.type === "command_execution")!;
       assert.equal(preparation.status, "running");
-      assert.isEmpty((yield* orchestrator.getThreadShell(threadId))!.pendingBackgroundTasks);
+      assert.isEmpty((yield* projectionReads.getThreadShell(threadId))!.pendingBackgroundTasks);
 
       const archive = {
         type: "thread.archive" as const,
         commandId: CommandId.make("archive-preparing-archive"),
         threadId,
       };
-      const archivedResult = yield* orchestrator.dispatch(archive);
-      assert.equal((yield* orchestrator.dispatch(archive)).sequence, archivedResult.sequence);
+      const archivedResult = yield* (yield* ThreadRetentionWrites)(archive);
+      assert.equal(
+        (yield* (yield* ThreadRetentionWrites)(archive)).sequence,
+        archivedResult.sequence,
+      );
 
       const assertCancelled = Effect.gen(function* () {
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         const cancelledRun = projection.runs.find((candidate) => candidate.id === run.id)!;
         assert.equal(cancelledRun.status, "cancelled");
         assert.isNull(cancelledRun.queuePosition);
@@ -1172,16 +1190,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         assert.equal(item.title, "Workspace preparation cancelled");
         assert.deepEqual(item.completedAt, cancelledRun.completedAt);
         assert.deepEqual(item.updatedAt, cancelledRun.completedAt);
-        assert.isEmpty((yield* orchestrator.getThreadShell(threadId))!.pendingBackgroundTasks);
-        assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
+        assert.isEmpty((yield* projectionReads.getThreadShell(threadId))!.pendingBackgroundTasks);
+        yield* TestClock.adjust("0 millis");
+        assert.isFalse(yield* (yield* ProjectionStoreV2).canStartQueuedRun(threadId));
       });
-      assert.isNotNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
+      assert.isNotNull((yield* projectionReads.getThreadProjection(threadId)).thread.archivedAt);
       yield* assertCancelled;
       assert.isTrue((yield* maintenance.rebuild).valid);
       yield* assertCancelled;
 
       // Late preparation callbacks must not revive archived runs, even after reopen.
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.unarchive",
         commandId: CommandId.make("archive-preparing-unarchive"),
         threadId,
@@ -1218,6 +1237,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("starts a wake's work clock from the run that ran before it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService.ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("runtime-layer-wake-work-start-thread");
       const messageId = (key: string) => MessageId.make(`runtime-layer-wake-work-start-${key}`);
@@ -1260,7 +1280,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
             key === "prompt" ? { type: "start_immediately" } : { type: "queue_after_active" },
         });
       const runFor = (key: string) =>
-        Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) => {
+        Effect.map(projectionReads.getThreadProjection(threadId), ({ runs }) => {
           const run = runs.find((candidate) => candidate.userMessageId === messageId(key));
           assert.isDefined(run);
           return run;
@@ -1272,7 +1292,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.isUndefined((yield* runFor("early-wake")).workStartedAt);
 
       const startedRunIds = yield* Queue.unbounded<RunId>();
-      const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+        threadId: threadId,
+      });
       yield* eventSink.stream({ threadId, afterSequence }).pipe(
         Stream.runForEach((stored) =>
           stored.event.type === "run.updated" && stored.event.payload.status === "starting"
@@ -1341,6 +1363,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     ({ origin, delivery }) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`work-clock-${origin}-${delivery}`);
         const originalMessageId = MessageId.make(`${threadId}-original`);
@@ -1390,7 +1413,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         const drainsOnEnd = delivery === "queued" || delivery === "resume-before-stop-ends";
         if (delivery === "queued" || held) yield* dispatchFollowUp;
         const startedRunIds = yield* Queue.unbounded<RunId>();
-        const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: threadId,
+        });
         yield* eventSink.stream({ threadId, afterSequence }).pipe(
           Stream.runForEach((stored) =>
             stored.event.type === "run.updated" && stored.event.payload.status === "starting"
@@ -1400,7 +1425,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           Effect.forkScoped,
         );
         yield* Effect.yieldNow;
-        const original = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const original = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === originalMessageId,
         );
         assert.isDefined(original);
@@ -1440,7 +1465,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           });
         }
         if (held) {
-          const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          const queued = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
             (run) => run.userMessageId === followUpMessageId,
           );
           assert.isDefined(queued);
@@ -1511,7 +1536,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         });
         if (delivery === "held-resume") {
           yield* TestClock.adjust("3 hours");
-          const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          const queued = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
             (run) => run.userMessageId === followUpMessageId,
           );
           assert.isDefined(queued);
@@ -1523,7 +1548,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           });
         } else if (delivery === "after-completion") yield* dispatchFollowUp;
         const startedRunId = drainsOnEnd ? yield* Queue.take(startedRunIds) : null;
-        const followUp = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const followUp = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === followUpMessageId,
         );
         assert.isDefined(followUp);
@@ -1546,6 +1571,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     (stopped) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make(`runtime-layer-continuation-start-retry-${stopped}`);
@@ -1565,7 +1591,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           worktreePath: process.cwd(),
         });
         const runFor = (key: string) =>
-          Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) =>
+          Effect.map(projectionReads.getThreadProjection(threadId), ({ runs }) =>
             runs.find((candidate) => candidate.userMessageId === messageId(key)),
           );
         const write = (
@@ -1649,7 +1675,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         const queued = (yield* runFor("queued"))!;
         // The failure holds the queue after the reactor scheduled any retry.
         const held = yield* eventSink
-          .stream({ threadId, afterSequence: yield* orchestrator.getThreadEventSequence(threadId) })
+          .stream({
+            threadId,
+            afterSequence: yield* (yield* EventSink.EventSinkV2).latestSequence({
+              threadId: threadId,
+            }),
+          })
           .pipe(
             Stream.filter(
               (stored) =>
@@ -1697,7 +1728,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           },
         ]);
         yield* Fiber.join(held);
-        const retriesOf = Effect.map(orchestrator.getThreadProjection(threadId), ({ runs }) =>
+        const retriesOf = Effect.map(projectionReads.getThreadProjection(threadId), ({ runs }) =>
           runs.filter((run) => run.restartContinuationOfRunId === continuation.id),
         );
         yield* worker.drain();
@@ -1733,6 +1764,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     ({ trigger, started }) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const threadId = ThreadId.make(`queue-hold-${trigger}-${started}`);
         yield* orchestrator.dispatch({
@@ -1763,7 +1795,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
             dispatchMode: { type: index === 0 ? "start_immediately" : "queue_after_active" },
           });
         }
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const source = before.runs[0]!;
         if (started) {
           yield* (yield* EventSink.EventSinkV2).write({
@@ -1802,8 +1834,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         yield* recovery.reconcile("startup");
         const maintenance = yield* ProjectionReplay.ProjectionReplay;
         assert.isTrue((yield* maintenance.rebuild).valid);
-        assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
-        const held = yield* orchestrator.getThreadProjection(threadId);
+        yield* TestClock.adjust("0 millis");
+        assert.isFalse(yield* (yield* ProjectionStoreV2).canStartQueuedRun(threadId));
+        const held = yield* projectionReads.getThreadProjection(threadId);
         assert.deepEqual(
           held.runs.map((run) => run.status),
           [started ? "cancelled" : "queued", "queued", "queued"],
@@ -1856,7 +1889,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
             text: "Edited second message",
           });
         }
-        assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
+        yield* TestClock.adjust("0 millis");
+        assert.isFalse(yield* (yield* ProjectionStoreV2).canStartQueuedRun(threadId));
         const resume = {
           type: "queue.resume" as const,
           commandId: CommandId.make(`${threadId}:resume`),
@@ -1864,7 +1898,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         };
         yield* orchestrator.dispatch(resume);
         yield* orchestrator.dispatch(resume);
-        const resumed = yield* orchestrator.getThreadProjection(threadId);
+        const resumed = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           resumed.runs.find((run) => run.id === (started ? first.id : second.id))?.status,
           "starting",
@@ -1904,7 +1938,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
             runId: source.id,
           });
         }
-        const afterRetries = yield* orchestrator.getThreadProjection(threadId);
+        const afterRetries = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           afterRetries.runs.length,
           3,
@@ -1919,6 +1953,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
     (trigger) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const outbox = yield* EffectOutbox.EffectOutboxV2;
         const parentThreadId = ThreadId.make(`delegate-resend-${trigger}`);
@@ -1948,8 +1983,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           modelSelection,
           dispatchMode: { type: "start_immediately" },
         });
-        const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
-        yield* orchestrator.dispatch({
+        const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs[0]!;
+        yield* orchestrator.requestDelegatedTask({
           type: "delegated_task.request",
           commandId: CommandId.make(`${parentThreadId}:delegate`),
           parentThreadId,
@@ -1963,9 +1998,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           createdBy: "agent",
           creationSource: "mcp",
         });
-        const threadId = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0]!
+        const threadId = (yield* projectionReads.getThreadProjection(parentThreadId)).subagents[0]!
           .childThreadId!;
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const run = before.runs[0]!;
         const attempt = before.attempts.find((row) => row.id === run.activeAttemptId)!;
         const rootNode = before.nodes.find((row) => row.id === run.rootNodeId)!;
@@ -2002,7 +2037,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           ],
         });
         const expectResent = Effect.gen(function* () {
-          const child = yield* orchestrator.getThreadProjection(threadId);
+          const child = yield* projectionReads.getThreadProjection(threadId);
           assert.deepEqual(
             child.runs.map((row) => [row.id, row.status, row.startedAt]),
             [[run.id, "starting", null]],
@@ -2023,10 +2058,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         yield* recovery.reconcile("startup");
         yield* orchestrator.recoverDelegatedTasks;
         yield* expectResent;
-        assert.deepInclude((yield* orchestrator.getThreadProjection(parentThreadId)).subagents[0], {
-          status: "running",
-          result: null,
-        });
+        assert.deepInclude(
+          (yield* projectionReads.getThreadProjection(parentThreadId)).subagents[0],
+          {
+            status: "running",
+            result: null,
+          },
+        );
       }),
   );
 });

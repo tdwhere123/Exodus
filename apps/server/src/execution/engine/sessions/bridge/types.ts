@@ -14,8 +14,6 @@ import type {
   MessageId,
   NodeId,
   ProviderDriverKind,
-  ProviderSessionId,
-  RunAttemptId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -32,6 +30,7 @@ import type {
   AgentRuntimeSession,
   AgentRuntimeSessionError,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
+import type { RuntimeTurnOwner } from "../../../binding/RuntimeTurnOwner.ts";
 import type { ProviderAdapterV2Event } from "../../policy/runtime/providerRuntimeEvents.ts";
 
 export interface TrackedTool {
@@ -55,12 +54,9 @@ export interface TrackedContent {
 }
 
 export interface TrackedRequest {
-  readonly itemId: TurnItemId;
-  readonly nodeId: NodeId;
   readonly runtimeRequestId: RuntimeRequestId;
   readonly method: "select" | "confirm" | "input" | "editor" | "ask_user";
   readonly kind: OrchestrationV2RuntimeRequest["kind"];
-  readonly ordinal: number;
   readonly createdAt: DateTime.Utc;
   readonly node: OrchestrationV2ExecutionNode;
   readonly turnItem?: OrchestrationV2TurnItem | undefined;
@@ -70,14 +66,11 @@ export interface BridgeTurnContext {
   readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly runOrdinal: number;
-  readonly attemptId: RunAttemptId;
   readonly rootNodeId: NodeId;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly providerTurn: OrchestrationV2ProviderTurn;
-  readonly startedAt: DateTime.Utc;
   readonly toolItems: Map<string, TrackedTool>;
   readonly contentItems: Map<number, TrackedContent>;
-  readonly requests: Map<string, TrackedRequest>;
   nextItemOrdinal: number;
   abortRequested?: boolean | undefined;
   compactionItem?:
@@ -92,16 +85,13 @@ export interface BridgeTurnContext {
 }
 
 export interface BridgeMutableState {
-  readonly fallbackAppThreadId: ThreadId;
-  readonly fallbackSessionId: ProviderSessionId;
   activeThread: OrchestrationV2ProviderThread | null;
-  activeTurn: BridgeTurnContext | null;
   stopRequested: boolean;
   readonly endEvents?: (() => Effect.Effect<void>) | undefined;
   sessionEntity: OrchestrationV2ProviderSession;
   readonly sessionEntityRef: Ref.Ref<OrchestrationV2ProviderSession>;
-  readonly pendingRequests: Map<string, TrackedRequest>;
   currentRuntime: {
+    readonly owner: TurnOwner;
     session: AgentRuntimeSession;
     scope: Scope.Closeable;
     forwarder: Fiber.Fiber<void, never>;
@@ -109,6 +99,8 @@ export interface BridgeMutableState {
 }
 
 export type EmitEvent = (ev: ProviderAdapterV2Event) => Effect.Effect<void>;
+
+export type TurnOwner = RuntimeTurnOwner<BridgeTurnContext, TrackedRequest>;
 
 export const isRecord = (u: unknown): u is Record<string, unknown> =>
   typeof u === "object" && u !== null && !Array.isArray(u);

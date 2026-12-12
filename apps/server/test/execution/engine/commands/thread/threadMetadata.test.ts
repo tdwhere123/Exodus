@@ -35,6 +35,7 @@ import {
 } from "../../../../../src/execution/engine/commands/thread/threadMetadata.ts";
 import {
   makeThreadOrganizationCommands,
+  makeThreadOrganizationWrites,
   usageLimitHoldsQueue,
 } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 
@@ -224,7 +225,7 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
         providerSessions: {} as never,
         providerSwitchService: {} as never,
       });
-      const organization = makeThreadOrganizationCommands({
+      const dispatchThreadAvailabilityMutation = makeThreadOrganizationCommands({
         projectionStore,
         idAllocator,
         dispatchRuntimeRequestRespond: () => Effect.void,
@@ -235,11 +236,8 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
         projectionStore,
         projects,
         idAllocator,
-        dispatchThreadLinkMutation: () => Effect.void,
-        dispatchThreadOrganizationMutation: organization.dispatchThreadOrganizationMutation,
+        dispatchThreadAvailabilityMutation,
         dispatchThreadMetadataMutation: metadata.dispatchThreadMetadataMutation,
-        closePendingLinkRequests: () => Effect.void,
-        disposeAllDelegatedCompletionCohorts: () => Effect.void,
       });
 
       const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
@@ -266,16 +264,25 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
       );
       assert.isTrue(Exit.isFailure(duplicateCreate));
 
-      yield* organization.dispatchThreadVisit(
-        {
-          type: "thread.visit",
-          commandId,
-          threadId,
-          visitedAt: DateTime.formatIso(now),
-          opened: true,
-        },
-        events,
-      );
+      const writeOrganization = makeThreadOrganizationWrites({
+        projectionStore,
+        idAllocator,
+        threadDispatch: { withLock: (_id, effect) => effect },
+        commit: (_command, plan) =>
+          plan.pipe(
+            Effect.tap(({ events: planned }) =>
+              Ref.update(events, (current) => [...current, ...planned]),
+            ),
+            Effect.as({ sequence: 0, storedEvents: [] }),
+          ),
+      });
+      yield* writeOrganization({
+        type: "thread.visit",
+        commandId,
+        threadId,
+        visitedAt: DateTime.formatIso(now),
+        opened: true,
+      });
       yield* metadata.dispatchProviderSessionDetach(
         {
           type: "provider-session.detach",

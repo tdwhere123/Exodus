@@ -191,7 +191,7 @@ it.effect("closes a secret card recorded under an earlier root after a steering 
     });
 
     const record = (commandId: string, nodeId: NodeId, turnItemId: TurnItemId) =>
-      orchestrator.dispatch({
+      orchestrator.recordAccessRequest({
         type: "secret_request.record",
         commandId: CommandId.make(commandId),
         threadId,
@@ -215,7 +215,11 @@ it.effect("closes a secret card recorded under an earlier root after a steering 
           }),
         );
 
-    yield* record("secret-request-record:open", originalRoot, cardId);
+    const accepted = yield* record("secret-request-record:open", originalRoot, cardId);
+    const replay = yield* record("secret-request-record:open", originalRoot, cardId);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.sequence, accepted.sequence);
+    assert.deepEqual(replay.storedEvents, accepted.storedEvents);
     const opened = yield* readCard(cardId);
     assert.equal(opened?.secretStatus, "pending");
     assert.equal(opened?.providerTurnId, originalTurnId);
@@ -265,7 +269,7 @@ it.effect("closes a secret card recorded under an earlier root after a steering 
     });
 
     // The waiting call only carries the card's own node; closing must still work.
-    yield* orchestrator.dispatch({
+    yield* orchestrator.recordAccessRequest({
       type: "secret_request.record",
       commandId: CommandId.make("secret-request-record:close"),
       threadId,

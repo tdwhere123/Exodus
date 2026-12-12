@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - fail at suite registration if pinned Pi is absent.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -14,7 +15,6 @@ import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { idleCompactionWindow } from "../../../src/execution/engine/policy/IdleCompaction.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -114,7 +114,7 @@ it.live.each(cases)("$name", (scenario) =>
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       const bots = yield* BotService;
       const main = yield* MainService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
       const { bot } = yield* bots.createBot({
         name: "Idle compaction fixture",
@@ -128,12 +128,8 @@ it.live.each(cases)("$name", (scenario) =>
           text: `Conversation turn ${ordinal}`,
         });
         const { threadId, messageId } = sent.result;
-        const found = yield* orchestrator
-          .streamStoredEventsFrom({
-            threadId,
-            afterSequence: 0,
-            eventType: "run.updated",
-          })
+        const found = yield* (yield* EventSinkV2)
+          .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" })
           .pipe(
             Stream.filter(
               ({ event }) =>
@@ -152,7 +148,7 @@ it.live.each(cases)("$name", (scenario) =>
       yield* send(1);
       const { threadId, runId } = yield* send(2);
       expect(pi.endpoint.requests).toHaveLength(2);
-      const initial = yield* orchestrator.getThreadProjection(threadId);
+      const initial = yield* projectionReads.getThreadProjection(threadId);
       const usage = initial.providerTurns.find(
         (turn) => turn.nodeId === initial.runs.find((run) => run.id === runId)?.rootNodeId,
       )?.tokenUsage;
@@ -173,7 +169,7 @@ it.live.each(cases)("$name", (scenario) =>
       }
       expect(pi.endpoint.requests.at(-1)?.rawBody).toContain("Conversation turn 3");
 
-      const returned = yield* orchestrator.getThreadProjection(threadId);
+      const returned = yield* projectionReads.getThreadProjection(threadId);
       expect(
         returned.messages.filter(({ role }) => role === "user").map(({ text }) => text),
       ).toEqual(["Conversation turn 1", "Conversation turn 2", "Conversation turn 3"]);

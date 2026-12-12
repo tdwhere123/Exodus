@@ -35,12 +35,17 @@ import {
 } from "../../../binding/executionDispatch.ts";
 import { OrdinaryMainReturn } from "../../../binding/DispatchEffect.ts";
 import {
+  BindingSend,
+  makeOwnedBindingSend,
+  prepareBindingOpen,
+  type OpenThread,
+} from "../dispatch/bindingSend.ts";
+import {
   IdleCompactionSink,
   makeCompactOnReturn,
 } from "../../sessions/IdleCompactionMaintenance.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { withCommandMetrics } from "../../../../platform/observability/Metrics.ts";
-import { AcceptedCommandSettlement } from "../../../../platform/sqlite/OrchestrationCommandReceipts.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import * as TaskFolderStore from "../../../../workspace/files/fs/TaskFolderStore.ts";
 import { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
@@ -62,34 +67,53 @@ import * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
 import { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import { makeCommandRouter } from "./commandRouter.ts";
 import { DispatchTargetProject, refuseAboveDispatchModeLimit } from "./context.ts";
+import { ThreadLinkWrites, type ThreadLinkMutationCommand } from "../thread/threadLinks.ts";
+import {
+  ThreadOrganizationWrites,
+  type ThreadOrganizationWrite,
+} from "../thread/threadOrganization.ts";
+import { ThreadTitleWrites } from "../title/threadTitle.ts";
+import {
+  ThreadRetentionWrites,
+  type ThreadRetentionCommand,
+} from "../thread/retention/ThreadRetention.ts";
+import { withThreadWrites } from "./threadWritePorts.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
+import {
+  makeRemoteTaskWrites,
+  type RemoteTaskMutationCommand,
+} from "../delegation/remoteDelegation.ts";
+import {
+  makeAccessRequestWriter,
+  type AccessRequestRecordCommand,
+} from "../thread/recordCommands.ts";
 import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
 import {
   buildCommandCommitInput,
   commandSpanAttributes,
   commandThreadId,
   isReceiptOnlyDispatchPlan,
+  type BindingControlCommand,
+  type RuntimeRequestCommand,
   type OrchestratorV2DispatchResult,
   planPostCommitFollowUps,
   resolveCommandDispatchLockStrategy,
   resolveExecutionRunAttachment,
   shouldFlushQueueBeforeMessageDispatch,
-  shouldRecordRejectedCommandReceipt,
+  recordDispatchPlanRejection,
   shouldSkipForkSourceLock,
   validateDispatchPlan,
   validateThreadCommandReceipt,
 } from "./dispatchPlan.ts";
 import {
-  formatCommandRejectionError,
   mapDispatchError,
   mapProjectionError,
-  normalizeRejectedDispatchError,
   OrchestratorDispatchError,
   OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "./errors.ts";
-import { startOrchestratorReactions } from "./reactions.ts";
-import { makeOrchestratorReadFacade, type OrchestratorV2ReadShape } from "./readFacade.ts";
+import { makeChildSettlement } from "../delegation/childSettlement.ts";
+import { startBindingQueueLifecycle } from "../queue/bindingQueueLifecycle.ts";
 
 export { DispatchTargetProject } from "./context.ts";
 export { providerTurnForRun } from "../thread/contextTransferState.ts";
@@ -104,8 +128,7 @@ export {
   OrchestratorV2Error,
 } from "./errors.ts";
 
-export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
-  readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+export interface OrchestratorV2Shape {
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -117,7 +140,7 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
     readonly taskId: NodeId;
     readonly command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>;
     readonly stopDescendants: (
-      dispatch: OrchestratorV2Shape["dispatch"],
+      mutateRemoteTask: OrchestratorV2Shape["mutateRemoteTask"],
     ) => Effect.Effect<void, E, R>;
   }) => Effect.Effect<void, E | OrchestratorV2Error, R>;
   readonly delegatedTaskResultPending: (
@@ -129,8 +152,30 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   ) => Effect.Effect<boolean, OrchestratorProjectionError>;
   /** Declined continuations emit no thread event; this still wakes waiters. */
   readonly awaitRestartContinuation: (run: OrchestrationV2Run) => Effect.Effect<void>;
+  readonly requestDelegatedTask: (
+    command: Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
+    snapshotId?: ExecutionSnapshotId,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly dispatch: (
-    command: OrchestrationV2ServerCommand,
+    command: Exclude<
+      OrchestrationV2ServerCommand,
+      | { type: "delegated_task.request" | "thread.title.regeneration.complete" }
+      | ThreadLinkMutationCommand
+      | RemoteTaskMutationCommand
+      | ThreadOrganizationWrite
+      | ThreadRetentionCommand
+      | AccessRequestRecordCommand
+    >,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  readonly mutateRemoteTask: (
+    command: RemoteTaskMutationCommand,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  readonly recordAccessRequest: ReturnType<typeof makeAccessRequestWriter>;
+  readonly dispatchBindingControl: (
+    command: BindingControlCommand,
+  ) => Effect.Effect<void, OrchestratorV2Error>;
+  readonly dispatchRuntimeRequest: (
+    command: RuntimeRequestCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   /** Record the native clear outcome, with original application message ids in delivery order when known. */
   readonly reconcileSteerClear: (input: {
@@ -168,25 +213,6 @@ const provideDispatchContext =
       : withSnapshot;
   };
 
-const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(function* (
-  eventSink: EventSinkV2["Service"],
-  input: Parameters<typeof buildCommandCommitInput>[0],
-) {
-  const { command, plan } = input;
-  const proof = queueResultProof(command, plan.events);
-  const committed = yield* eventSink
-    .commitCommand(buildCommandCommitInput({ ...input, plan }))
-    .pipe(
-      Effect.provideService(AcceptedCommandSettlement, {
-        commandId: command.commandId,
-        proof,
-      }),
-      mapDispatchError(command),
-    );
-
-  return { committed, proof };
-});
-
 const createSystemEventWriter = (
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
   eventSink: EventSinkV2["Service"],
@@ -213,31 +239,6 @@ const createSystemEventWriter = (
 
   return { makeSystemEvent, writeSystemEvents };
 };
-
-/** Persist only final planning rejections, in the caller's dispatch lock scope. */
-const recordDispatchPlanRejection = Effect.fnUntraced(function* (
-  eventSink: Pick<EventSinkV2["Service"], "commitRejectedCommand">,
-  command: OrchestrationV2ServerCommand,
-  cause: OrchestratorV2Error,
-) {
-  if (
-    command.type === "queue.reconcile-steer-clear" ||
-    !shouldRecordRejectedCommandReceipt(cause)
-  ) {
-    return yield* cause;
-  }
-  const rejectedAt = yield* DateTime.now;
-  const receipt = yield* eventSink
-    .commitRejectedCommand({
-      commandId: command.commandId,
-      threadId: commandThreadId(command),
-      commandType: command.type,
-      rejectedAt,
-      error: formatCommandRejectionError(cause),
-    })
-    .pipe(mapDispatchError(command));
-  return yield* normalizeRejectedDispatchError(command.type, receipt.status, cause);
-});
 
 const resolveCommandExecutionAttachment = Effect.fn("Orchestrator.resolveExecutionAttachment")(
   function* (
@@ -273,6 +274,136 @@ const makeRestartContinuationReader = (
     return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
   }),
 });
+
+const checkDispatchProject = Effect.fnUntraced(function* (
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
+  command: OrchestrationV2ServerCommand,
+) {
+  if (command.type !== "message.dispatch") return;
+  const targetProject = yield* DispatchTargetProject;
+  if (targetProject === undefined) return;
+  const thread = yield* projectionStore.getThread(command.threadId).pipe(mapDispatchError(command));
+  if (targetProject !== thread.projectId) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The destination thread belongs to a different project.",
+    });
+  }
+});
+
+const checkDispatchModes = Effect.fnUntraced(function* (
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadShell">,
+  command: OrchestrationV2ServerCommand,
+  opening: OpenThread | null,
+) {
+  // Recheck under the lock; the user may have raised modes since sender preflight.
+  if ((yield* DispatchModeLimit) === undefined) return;
+  const threadId = commandThreadId(command);
+  const modes =
+    opening ?? (yield* projectionStore.getThreadShell(threadId).pipe(mapProjectionError(threadId)));
+  if (modes !== null) yield* refuseAboveDispatchModeLimit(command, threadId, modes);
+});
+
+const makeScopedCommandDispatch = ({
+  projectionStore,
+  threadDispatch,
+  messageIntake,
+  findThread,
+  dispatchWithReceiptEffect,
+}: Pick<ReturnType<typeof makeCommandRouter>, "findThread"> & {
+  readonly projectionStore: ProjectionStoreV2["Service"];
+  readonly threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
+  readonly messageIntake: KeyedLock.KeyedLock<ThreadId>;
+  readonly dispatchWithReceiptEffect: (
+    command: OrchestrationV2ServerCommand,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+}) => {
+  // Follow-up intake and Stop serialize on the parent before taking the child lock.
+  const withSubagentParentLock = <A, E, R>(threadId: ThreadId, dispatch: Effect.Effect<A, E, R>) =>
+    appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(
+      mapProjectionError(threadId),
+      Effect.flatMap((parentThreadId) =>
+        parentThreadId === undefined ? dispatch : threadDispatch.withLock(parentThreadId, dispatch),
+      ),
+    );
+
+  // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
+  const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
+    const lockStrategy = resolveCommandDispatchLockStrategy(command);
+    const dispatch = threadDispatch.withLock(
+      commandThreadId(command),
+      dispatchWithReceiptEffect(command),
+    );
+    switch (lockStrategy.kind) {
+      case "fork": {
+        // A fork holds its source's lock, so a source deletion and its fork never interleave. A
+        // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
+        // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
+        const source = yield* findThread(lockStrategy.sourceThreadId);
+        const target = yield* findThread(lockStrategy.targetThreadId);
+        const skipsSourceLock = shouldSkipForkSourceLock(
+          command as Extract<OrchestrationV2ServerCommand, { readonly type: "thread.fork" }>,
+          source,
+          target,
+        );
+        return yield* skipsSourceLock
+          ? dispatch
+          : threadDispatch.withLock(lockStrategy.sourceThreadId, dispatch);
+      }
+      case "message_intake":
+        // Taken before the lineage read, so a message whose read yields keeps its
+        // place ahead of later messages to the same thread.
+        return yield* messageIntake.withLock(
+          lockStrategy.threadId,
+          lockStrategy.checkParentLock
+            ? withSubagentParentLock(lockStrategy.threadId, dispatch)
+            : dispatch,
+        );
+      case "thread":
+        return yield* lockStrategy.checkParentLock
+          ? withSubagentParentLock(lockStrategy.threadId, dispatch)
+          : dispatch;
+    }
+  });
+
+  const dispatchRuntimeRequest: OrchestratorV2Shape["dispatchRuntimeRequest"] = Effect.fn(
+    "Orchestrator.dispatchRuntimeRequest",
+  )((command) => {
+    const dispatch = threadDispatch.withLock(command.threadId, dispatchWithReceiptEffect(command));
+    return command.type === "runtime-request.respond"
+      ? withSubagentParentLock(command.threadId, dispatch)
+      : dispatch;
+  });
+  return { dispatchWithReceipt, withSubagentParentLock, dispatchRuntimeRequest };
+};
+
+function makeReceiptReplay(
+  eventSink: Pick<EventSinkV2["Service"], "readByCommandId">,
+  startAcceptedQueue: ReturnType<typeof makeAcceptedQueueStart>,
+) {
+  return Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
+    command: OrchestrationV2ServerCommand,
+    receipt: CommandReceiptV2,
+    committedEvents?: ReadonlyArray<OrchestrationV2StoredEvent>,
+  ) {
+    yield* validateThreadCommandReceipt(command, receipt);
+    const storedEvents =
+      committedEvents ??
+      (yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(
+        Stream.runCollect,
+        Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
+        mapDispatchError(command),
+      ));
+    yield* validateSteerClearReceipt(command, receipt, storedEvents);
+    yield* startAcceptedQueue(command, receipt, true);
+    return {
+      sequence: receipt.resultSequence,
+      storedEvents,
+      replayed: true,
+    } satisfies OrchestratorV2DispatchResult;
+  });
+}
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
@@ -314,7 +445,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     commandPolicy,
     contextHandoffService,
     effectOutbox,
-    eventSink,
     idAllocator,
     projects,
     taskFolderStore,
@@ -333,64 +463,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     dispatchWithReceiptEffect: (command) => dispatchWithReceiptEffect(command),
     dispatchWithReceipt: (command) => dispatchWithReceipt(command),
   });
-  const {
-    dispatchOnce,
-    findThread,
-    liveSideChatIds,
-    startNextQueuedRun,
-    requeueUnreadSteers,
-    resumeQueuedRuns,
-    offerDelegatedCompletionDeliveries,
-    stopReachedRun,
-  } = router;
+  const { findThread, queue, offerDelegatedCompletionDeliveries, stopReachedRun } = router;
 
-  const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, startNextQueuedRun });
+  const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, queue });
 
-  const replayCommandReceipt = Effect.fn("orchestrationV2.dispatch.replayReceipt")(function* (
+  const replayCommandReceipt = makeReceiptReplay(eventSink, startAcceptedQueue);
+
+  const commitWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: OrchestrationV2ServerCommand,
-    receipt: CommandReceiptV2,
-    committedEvents?: ReadonlyArray<OrchestrationV2StoredEvent>,
-  ) {
-    yield* validateThreadCommandReceipt(command, receipt);
-    const storedEvents =
-      committedEvents ??
-      (yield* eventSink.readByCommandId({ commandId: command.commandId }).pipe(
-        Stream.runCollect,
-        Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
-        mapDispatchError(command),
-      ));
-    yield* validateSteerClearReceipt(command, receipt, storedEvents);
-    yield* startAcceptedQueue(command, receipt, storedEvents, true);
-    return {
-      sequence: receipt.resultSequence,
-      storedEvents,
-      replayed: true,
-    } satisfies OrchestratorV2DispatchResult;
-  });
-
-  /** `sideChatIds` are the live side chats a delete, archive, or unarchive cascades to, read under their locks. */
-  const dispatchWithReceiptEffect = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
-    command: OrchestrationV2ServerCommand,
-    sideChatIds: ReadonlyArray<ThreadId> = [],
+    preparePlan: typeof router.plan,
     cancelledTask?: OrchestrationV2Subagent,
+    bindingOpen?: OpenThread | null,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
 
-    if (command.type === "message.dispatch") {
-      const targetProject = yield* DispatchTargetProject;
-      if (targetProject !== undefined) {
-        const thread = yield* projectionStore
-          .getThread(command.threadId)
-          .pipe(mapDispatchError(command));
-        if (targetProject !== thread.projectId) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "The destination thread belongs to a different project.",
-          });
-        }
-      }
-    }
+    yield* checkDispatchProject(projectionStore, command);
 
     const existingReceipt = yield* commandReceipts
       .getByCommandId(command.commandId)
@@ -405,30 +492,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       sourceAuthorization,
     ).pipe(mapDispatchError(command));
     command = execution.command;
+    const opening =
+      bindingOpen !== undefined && command.type === "message.dispatch"
+        ? yield* prepareBindingOpen(projectionStore, serverSettings, command, bindingOpen)
+        : null;
 
-    // Recheck under the lock; the user may have raised modes since sender preflight.
-    const limit = yield* DispatchModeLimit;
-    if (limit !== undefined) {
-      // Fork and merge-back sources are unlocked; validate the modes copied by their dispatch.
-      const threadId = commandThreadId(command);
-      const shell = yield* projectionStore
-        .getThreadShell(threadId)
-        .pipe(mapProjectionError(threadId));
-      if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
-    }
+    yield* checkDispatchModes(projectionStore, command, opening);
 
     // The run-end release can lag behind a new send; start the queue first so the send waits behind it.
     // A steer follow-up takes its place first and starts the queue after it commits. A send that
     // beats the run-end reaction places the ended run's unread steers before it starts anything.
-    if (shouldFlushQueueBeforeMessageDispatch(command)) {
-      yield* mapDispatchError(command)(
-        requeueUnreadSteers(command.threadId).pipe(
-          Effect.andThen(startNextQueuedRun(command.threadId, { latestRunEnded: true })),
-        ),
-      );
+    if (opening === null && shouldFlushQueueBeforeMessageDispatch(command)) {
+      yield* mapDispatchError(command)(queue.catchUpBeforeSend(command.threadId));
     }
 
-    const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+    const plan = yield* preparePlan(command, opening).pipe(
       provideDispatchContext(command, executionSql, execution.snapshotId),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
@@ -502,13 +580,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
     }
-    const { committed, proof } = yield* commitDispatchPlan(eventSink, {
-      command,
-      plan,
-      acceptedAt,
-      execution: executionAttachment,
-      cancelledTaskEvent,
-    });
+    const committed = yield* eventSink
+      .commitCommand({
+        ...buildCommandCommitInput({
+          command,
+          plan,
+          acceptedAt,
+          execution: executionAttachment,
+          cancelledTaskEvent,
+        }),
+        resultProof: queueResultProof(command, plan.events),
+      })
+      .pipe(mapDispatchError(command));
 
     const startsQueue =
       command.type === "queued-run.start" ||
@@ -519,11 +602,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     yield* validateThreadCommandReceipt(command, committed.receipt);
     if (startsQueue) {
-      yield* startAcceptedQueue(
-        command,
-        proof === undefined ? committed.receipt : { ...committed.receipt, resultProof: proof },
-        committed.storedEvents,
-      );
+      yield* startAcceptedQueue(command, committed.receipt);
     }
     const followUps = planPostCommitFollowUps(command, committed.storedEvents);
     if (followUps.offerDelegatedDeliveriesThreadId !== undefined) {
@@ -538,9 +617,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (followUps.advanceQueueAfterSteerFollowUpThreadId !== undefined) {
       yield* mapDispatchError(command)(
-        startNextQueuedRun(followUps.advanceQueueAfterSteerFollowUpThreadId, {
-          latestRunEnded: true,
-        }),
+        queue.advanceAfterSteer(followUps.advanceQueueAfterSteerFollowUpThreadId),
       );
     }
 
@@ -551,89 +628,75 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     } satisfies OrchestratorV2DispatchResult;
   }, withCommandMetrics);
 
-  // Follow-up intake and Stop serialize on the parent before taking the child lock.
-  const withSubagentParentLock = <A, E, R>(threadId: ThreadId, dispatch: Effect.Effect<A, E, R>) =>
-    appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(
-      mapProjectionError(threadId),
-      Effect.flatMap((parentThreadId) =>
-        parentThreadId === undefined ? dispatch : threadDispatch.withLock(parentThreadId, dispatch),
-      ),
-    );
+  const dispatchWithReceiptEffect = (
+    command: OrchestrationV2ServerCommand,
+    cancelledTask?: OrchestrationV2Subagent,
+    bindingOpen?: OpenThread | null,
+  ) => commitWithReceipt(command, router.plan, cancelledTask, bindingOpen);
 
-  // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
-  const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
-    const lockStrategy = resolveCommandDispatchLockStrategy(command);
-    const dispatch = threadDispatch.withLock(
-      commandThreadId(command),
-      dispatchWithReceiptEffect(command),
-    );
-    switch (lockStrategy.kind) {
-      case "fork": {
-        // A fork holds its source's lock, so a source deletion and its fork never interleave. A
-        // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
-        // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
-        const source = yield* findThread(lockStrategy.sourceThreadId);
-        const target = yield* findThread(lockStrategy.targetThreadId);
-        const skipsSourceLock = shouldSkipForkSourceLock(
-          command as Extract<OrchestrationV2ServerCommand, { readonly type: "thread.fork" }>,
-          source,
-          target,
-        );
-        return yield* skipsSourceLock
-          ? dispatch
-          : threadDispatch.withLock(lockStrategy.sourceThreadId, dispatch);
-      }
-      case "side_chat_cascade": {
-        const cascade = threadDispatch.withLock(
-          lockStrategy.threadId,
-          liveSideChatIds(lockStrategy.threadId).pipe(
-            Effect.flatMap((sideChatIds) =>
-              sideChatIds.reduce(
-                (locked, sideChatId) => threadDispatch.withLock(sideChatId, locked),
-                dispatchWithReceiptEffect(command, sideChatIds),
-              ),
-            ),
-          ),
-        );
-        return yield* lockStrategy.serializeDeletions
-          ? threadDispatch.withDeletionLock(cascade)
-          : cascade;
-      }
-      case "message_intake":
-        // Taken before the lineage read, so a message whose read yields keeps its
-        // place ahead of later messages to the same thread.
-        return yield* messageIntake.withLock(
-          lockStrategy.threadId,
-          lockStrategy.checkParentLock
-            ? withSubagentParentLock(lockStrategy.threadId, dispatch)
-            : dispatch,
-        );
-      case "thread":
-        return yield* lockStrategy.checkParentLock
-          ? withSubagentParentLock(lockStrategy.threadId, dispatch)
-          : dispatch;
-    }
+  const remoteTasks = makeRemoteTaskWrites(threadDispatch, (command) =>
+    commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
+  );
+
+  const { dispatchWithReceipt, withSubagentParentLock, dispatchRuntimeRequest } =
+    makeScopedCommandDispatch({
+      projectionStore,
+      threadDispatch,
+      messageIntake,
+      findThread,
+      dispatchWithReceiptEffect,
+    });
+
+  const childSettlement = yield* makeChildSettlement({
+    projectionStore,
+    threadDispatch,
+    finalizeAppOwnedSubagent: router.finalizeAppOwnedSubagent,
+    offerChildTaskDeliveries: router.offerChildTaskDeliveries,
+    finalizeDelegatedCompletionDelivery: router.finalizeDelegatedCompletionDelivery,
   });
-
-  yield* startOrchestratorReactions({
+  yield* startBindingQueueLifecycle({
     projectionStore,
     eventSink,
     threadDispatch,
-    dispatchWithReceiptEffect,
-    router,
+    queue,
+    retryContinuationStart: router.retryContinuationStart,
+    childSettlement,
+    commitSteer: (command) => commitWithReceipt(command, () => router.planRunControl(command)),
   });
 
-  return OrchestratorV2.of({
-    resumeQueuedRuns: resumeQueuedRuns(startNextQueuedRun),
+  const send = makeOwnedBindingSend(
+    threadDispatch,
+    messageIntake,
+    withSubagentParentLock,
+    (message, opening) => dispatchWithReceiptEffect(message, undefined, opening),
+  );
+
+  const controls = OrchestratorV2.of({
     ...makeDelegationRecovery({
       projectionStore,
       threadDispatch,
       dispatchWithReceiptEffect,
-      dispatchWithReceipt,
+      remoteTasks,
       router,
     }),
     ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: dispatchWithReceipt,
+    mutateRemoteTask: remoteTasks.mutateRemoteTask,
+    recordAccessRequest: makeAccessRequestWriter(threadDispatch, (command) =>
+      commitWithReceipt(command, () => router.planAccessRequestRecord(command)),
+    ),
+    // Delegation owns the parent lock; its child, origin task and Run commit together.
+    requestDelegatedTask: Effect.fn("Execution.requestDelegatedTask")((command, snapshotId) =>
+      threadDispatch
+        .withLock(command.parentThreadId, dispatchWithReceiptEffect(command))
+        .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId)),
+    ),
+    dispatchBindingControl: Effect.fn("OrchestratorV2.dispatchBindingControl")((command) =>
+      threadDispatch
+        .withLock(command.threadId, dispatchWithReceiptEffect(command))
+        .pipe(Effect.asVoid),
+    ),
+    dispatchRuntimeRequest,
     reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
       dispatchWithReceipt({
         type: "queue.reconcile-steer-clear",
@@ -673,12 +736,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       );
     }),
-    ...makeOrchestratorReadFacade({ projectionStore, eventSink }),
   });
+  return Context.make(OrchestratorV2, controls).pipe(
+    Context.add(BindingSend, send),
+    withThreadWrites({
+      projectionStore,
+      threadDispatch,
+      projects,
+      idAllocator,
+      eventSink,
+      retention: router.retentionParticipants,
+      commit: (command, plan) => commitWithReceipt(command, () => plan),
+    }),
+  );
 });
 
 export const layer: Layer.Layer<
-  OrchestratorV2,
+  | OrchestratorV2
+  | BindingSend
+  | ThreadLinkWrites
+  | ThreadOrganizationWrites
+  | ThreadTitleWrites
+  | ThreadRetentionWrites,
   never,
   | FileSystem.FileSystem
   | Path.Path
@@ -697,6 +776,6 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
-> = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(
+> = Layer.effectContext(makeOrchestrator()).pipe(
   Layer.provide(Layer.merge(ThreadCommandExecutor.layer, WorktreeSetupTracker.layer)),
 );

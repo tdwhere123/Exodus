@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
@@ -159,8 +160,8 @@ it.effect(
       const testLayer = DelegatedTaskQuestionReactor.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            layerLiveDomainEventFixture(Stream.empty),
             Layer.mock(Orchestrator.OrchestratorV2)({
-              streamDomainEvents: Stream.empty,
               dispatch: (command) =>
                 Ref.update(dispatched, (current) => [...current, command]).pipe(
                   Effect.as({ sequence: currentSeq(command) } as never),
@@ -314,8 +315,8 @@ it.effect(
       const testLayer = DelegatedTaskQuestionReactor.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
+            layerLiveDomainEventFixture(Stream.empty),
             Layer.mock(Orchestrator.OrchestratorV2)({
-              streamDomainEvents: Stream.empty,
               dispatch: (command) =>
                 Ref.update(dispatched, (current) => [...current, command]).pipe(
                   Effect.as({ sequence: 1 } as never),

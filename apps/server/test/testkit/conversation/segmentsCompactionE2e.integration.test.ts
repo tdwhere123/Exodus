@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - fail at suite registration if pinned Pi is absent.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
@@ -103,8 +104,9 @@ const waitForCompletedRun = Effect.fn("SegmentsCompactionE2e.waitForCompletedRun
   send: { readonly threadId: ThreadId; readonly messageId: MessageId },
 ) {
   const payload = Option.getOrThrow(
-    yield* orchestrator
-      .streamStoredEventsFrom({
+    yield* (yield* EventSinkV2)
+      .stream({
+        bounded: true,
         threadId: send.threadId,
         afterSequence: 0,
         eventType: "run.updated",
@@ -204,6 +206,7 @@ it.live(
         const main = yield* MainService;
         const projects = yield* ProjectService;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const chapters = yield* ChapterService;
         const sql = yield* SqlClient.SqlClient;
 
@@ -290,7 +293,7 @@ it.live(
         yield* idleCompaction.compactWhenDue(bindingA.threadId, run2.id);
 
         expect(pi.endpoint.requests).toHaveLength(3);
-        const threadAfterCompaction = yield* orchestrator.getThreadProjection(bindingA.threadId);
+        const threadAfterCompaction = yield* projectionReads.getThreadProjection(bindingA.threadId);
         expect(threadAfterCompaction.runs).toHaveLength(2);
         expect(threadAfterCompaction.runs.map((run) => run.id)).toEqual([run1.id, run2.id]);
         expect(threadAfterCompaction.messages.some((msg) => msg.text === "/compact")).toBe(false);

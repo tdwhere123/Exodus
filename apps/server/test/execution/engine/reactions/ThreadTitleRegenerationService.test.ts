@@ -1,3 +1,4 @@
+import { ThreadTitleWrites } from "../../../../src/execution/engine/commands/title/threadTitle.ts";
 import { assert, describe, it, vi } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -15,7 +16,9 @@ import { ChatAttachmentId, type ChatAttachment } from "@exodus/contracts/content
 import { TextGenerationError } from "@exodus/contracts/workspace";
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -102,6 +105,7 @@ function makeHarness(
   const layerTitleRegeneration = ThreadTitleRegeneration.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        layerOrchestrator,
         layerThreadManagement,
         layerProjectedProjects,
         Layer.mock(TextGeneration.TextGeneration)({ generateThreadTitle }),
@@ -694,6 +698,19 @@ describe("ThreadTitleRegenerationService", () => {
           assert.include(call?.message, "USER:\nInvestigate the flaky login test");
           const projection = yield* threads.getThreadProjection(threadId);
           assert.equal(projection.thread.title, "Fresh title");
+          const completionId = CommandId.make(`${requestId}:title-complete`);
+          const titleEffects = yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(
+            completionId,
+          );
+          assert.deepEqual(
+            titleEffects.map((effect) => [effect.id, effect.request]),
+            [
+              [
+                `effect:${completionId}:provider-session.apply-thread-title`,
+                { type: "provider-session.apply-thread-title", title: "Fresh title" },
+              ],
+            ],
+          );
           assert.isNotOk(projection.thread.titleRegeneration);
           assert.deepInclude(projection.thread.lastTitleRegeneration, {
             requestId,
@@ -980,6 +997,70 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
+  it.effect("records a stale completion once without overwriting a manual rename in flight", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const allowReturn = yield* Deferred.make<void>();
+      const harness = makeHarness({
+        generateTitle: () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(allowReturn)),
+            Effect.as({ title: "Outdated model title" }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const writer = yield* ThreadTitleWrites;
+        const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threadId = yield* createThread({
+          command: "command:title:race:create",
+          thread: "thread:title:race",
+        });
+        yield* dispatchUserMessage({
+          command: "command:title:race:message",
+          threadId,
+          text: "Some conversation",
+        });
+        const requestId = yield* armRegeneration({ command: "command:title:race:1", threadId });
+        const pending = yield* titleRegeneration
+          .execute({
+            threadId,
+            requestId,
+            kind: { type: "regenerate" },
+          })
+          .pipe(Effect.forkScoped);
+        yield* Deferred.await(started);
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("command:title:race:manual"),
+          threadId,
+          title: "Keep my manual title",
+        });
+        const manual = (yield* threads.getThreadProjection(threadId)).thread;
+        yield* Deferred.succeed(allowReturn, undefined);
+        yield* Fiber.join(pending);
+
+        const commandId = CommandId.make(`${requestId}:title-complete`);
+        const replay = yield* writer({
+          type: "thread.title.regeneration.complete",
+          commandId,
+          threadId,
+          requestId,
+          title: "Outdated model title",
+          outcome: { status: "renamed" },
+        });
+        assert.isTrue(replay.replayed);
+        assert.deepEqual(
+          replay.storedEvents.map(({ event }) => event.type),
+          ["thread.metadata-updated"],
+        );
+        assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
+        assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread, manual);
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("records an unchanged outcome when the model keeps the current title", () =>
     Effect.gen(function* () {
       const harness = makeHarness({
@@ -1009,6 +1090,20 @@ describe("ThreadTitleRegenerationService", () => {
           requestId,
           status: "unchanged",
         });
+        const commandId = CommandId.make(`${requestId}:title-complete`);
+        const replay = yield* (yield* ThreadTitleWrites)({
+          type: "thread.title.regeneration.complete",
+          commandId,
+          threadId,
+          requestId,
+          outcome: { status: "unchanged" },
+        });
+        assert.isTrue(replay.replayed);
+        assert.lengthOf(replay.storedEvents, 1);
+        assert.deepEqual(
+          yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(commandId),
+          [],
+        );
       }).pipe(Effect.provide(harness.layer));
     }),
   );

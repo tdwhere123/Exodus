@@ -152,16 +152,9 @@ export const initializeRunStream = Effect.fnUntraced(function* ({
           attempt: input.attempt,
           ...(input.shouldFinalizeRun === undefined
             ? {}
-            : {
-                shouldFinalizeRun: input.shouldFinalizeRun,
-                // Stop may commit between the ownership read and this
-                // terminal write. Gate the events and checkpoint together.
-                writeIfRunCurrent: {
-                  activeAttemptId: input.attempt.id,
-                  expectedStatus: "running" as const,
-                  unlessInterruptRequested: settledTerminal !== terminal,
-                },
-              }),
+            : { shouldFinalizeRun: input.shouldFinalizeRun }),
+          // Stop may commit between the ownership read and this terminal write.
+          unlessInterruptRequested: settledTerminal !== terminal,
           ...(input.hasUnpairedRunInterruptRequest === undefined
             ? {}
             : {

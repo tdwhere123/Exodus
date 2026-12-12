@@ -22,8 +22,8 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import {
-  type ExodusDispatchEffect,
-  dispatchNative,
+  type BindingDelivery,
+  type BindingSender,
   isRoomDeliveryMessage,
   nativeCommandReferences,
 } from "../../../execution/binding/DispatchEffect.ts";
@@ -404,8 +404,8 @@ const appendDeliveryProjection = Effect.fn("RoomDelivery.appendProjection")(func
 });
 
 export const dispatchRoomDelivery = Effect.fn("RoomDelivery.dispatch")(function* <E, R>(
-  effect: { id: string; threadId: ThreadId; request: ExodusDispatchEffect },
-  native: Parameters<typeof dispatchNative<E, R>>[0],
+  effect: BindingDelivery,
+  send: BindingSender<E, R>,
   timeout: Duration.Input,
 ) {
   const commandId = CommandId.make(effect.request.message.messageId);
@@ -424,26 +424,26 @@ export const dispatchRoomDelivery = Effect.fn("RoomDelivery.dispatch")(function*
   yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       if ((yield* recordDispatchStatus(commandId, "claim")) !== "dispatch") return;
-      yield* restore(
-        dispatchNative(native, effect).pipe(Effect.timeout(timeout), Effect.result),
-      ).pipe(Effect.ensuring(recordDispatchStatus(commandId, "settle").pipe(Effect.orDie)));
+      yield* restore(send(effect).pipe(Effect.timeout(timeout), Effect.result)).pipe(
+        Effect.ensuring(recordDispatchStatus(commandId, "settle").pipe(Effect.orDie)),
+      );
     }),
   );
 });
 
-export const makeRoomDeliveryDispatcher = Effect.fn("RoomDelivery.makeDispatcher")(function* <E>(
-  native: Parameters<typeof dispatchNative<E, never>>[0],
+export const makeRoomDeliveryDispatcher = Effect.fn("RoomDelivery.makeDispatcher")(function* (
   timeout: Duration.Input,
 ) {
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   const events = Option.getOrUndefined(yield* Effect.serviceOption(OrchestrationEventStore));
   return Effect.fn("RoomDelivery.dispatchClaimed")(function* (
-    effect: Parameters<typeof dispatchRoomDelivery>[0],
+    effect: BindingDelivery,
+    send: BindingSender,
   ) {
     if (sql === undefined || events === undefined) {
       return yield* Effect.fail({ _tag: "configuration_unavailable" } as const);
     }
-    yield* dispatchRoomDelivery(effect, native, timeout).pipe(
+    yield* dispatchRoomDelivery(effect, send, timeout).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(OrchestrationEventStore, events),
     );

@@ -55,14 +55,12 @@ import {
   workerCaller,
 } from "../../access/session/Authorization.testkit.ts";
 import { createSourceDisclosureInTx } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
-import {
-  DispatchExecutionSnapshot,
-  readExecutionSnapshot,
-} from "../../../src/execution/binding/executionSnapshots.ts";
+import { readExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
 import {
   RuntimePolicyResolveError,
   RuntimePolicyV2,
 } from "../../../src/execution/engine/projects/RuntimePolicy.ts";
+import { OrchestratorDispatchError } from "../../../src/execution/engine/commands/router/errors.ts";
 import { ExodusDispatchEffect } from "../../../src/execution/binding/DispatchEffect.ts";
 import { ProjectStoreV2 } from "../../../src/workspace/project/store/ProjectStore.ts";
 import {
@@ -368,7 +366,7 @@ it.effect(
         Schema.fromJsonString(ExodusDispatchEffect),
       );
       const admittedRequest = yield* decodeDispatchRequest(outboxEffect!.payloadJson);
-      let admittedCwd: string | null = null;
+      let admittedSnapshotId: typeof decoded.attempt.executionSnapshotId = null;
       let dispatchMode: "succeed" | "reject" | "unconfirmed" = "succeed";
       const originNotices: Array<{ readonly text?: string; readonly messageId?: string }> = [];
       const hostThreads = Layer.mock(ThreadManagementService)({
@@ -376,25 +374,33 @@ it.effect(
           Effect.succeed({
             runs: [{ rootNodeId: "node-root-1" }],
           })) as ThreadManagementService["Service"]["getThreadRecords"],
-        dispatch: ((command: {
-          readonly type?: string;
-          readonly messageId?: string;
-          readonly text?: string;
-        }) =>
-          Effect.gen(function* () {
+        dispatch: (command) =>
+          Effect.sync(() => {
             if (
-              command.type === "message.dispatch" &&
-              String(command.messageId ?? "").startsWith("worker-unconfirmed:")
+              command.type !== "message.dispatch" ||
+              !command.messageId.startsWith("worker-unconfirmed:")
             ) {
-              originNotices.push(command);
-              return;
+              throw new Error("Only an owed origin notice may use generic dispatch.");
             }
+            originNotices.push(command);
+            return { sequence: 1, storedEvents: [] };
+          }),
+        requestDelegatedTask: (command, snapshotId) =>
+          Effect.gen(function* () {
+            expect(command.parentThreadId).toBe(mainCaller.threadId);
+            expect(command.parentRunId).toBe(RunId.make(`run:${mainCaller.threadId}`));
+            expect(command.parentNodeId).toBe("node-root-1");
+            expect(snapshotId).toBeDefined();
             if (dispatchMode === "reject") {
-              return yield* new RuntimePolicyResolveError({
-                projectId: ProjectId.make("exodus-isolated-worker:rejected"),
-                providerInstanceId: ProviderInstanceId.make("pi-main"),
-                reason: "missing_record",
-                cause: "Isolated worker snapshot was not found.",
+              return yield* new OrchestratorDispatchError({
+                commandType: command.type,
+                commandId: command.commandId,
+                cause: new RuntimePolicyResolveError({
+                  projectId: ProjectId.make("exodus-isolated-worker:rejected"),
+                  providerInstanceId: ProviderInstanceId.make("pi-main"),
+                  reason: "missing_record",
+                  cause: "Isolated worker snapshot was not found.",
+                }),
               });
             }
             if (dispatchMode === "unconfirmed") {
@@ -403,12 +409,9 @@ it.effect(
                 instanceId: ProviderInstanceId.make("pi-main"),
               });
             }
-            const snapshotId = yield* DispatchExecutionSnapshot;
-            if (snapshotId !== undefined) {
-              const admittedSnapshot = yield* readExecutionSnapshot({ snapshotId });
-              admittedCwd = admittedSnapshot?.workspaceIdentity.cwd ?? null;
-            }
-          })) as unknown as ThreadManagementService["Service"]["dispatch"],
+            admittedSnapshotId = snapshotId ?? null;
+            return { sequence: 1, storedEvents: [] };
+          }),
       });
       const dispatchHost = (
         request: typeof admittedRequest,
@@ -420,10 +423,13 @@ it.effect(
           return yield* reconciler.dispatch(
             { id: `effect-${threadId}`, threadId, request },
             willRetry,
+            () => Effect.die("Parent-run delegation must not dispatch a standalone Worker."),
           );
         }).pipe(Effect.provide(workReconcilerLayer.pipe(Layer.provide(hostThreads))));
       yield* dispatchHost(admittedRequest, decoded.childThreadId, true);
-      expect(admittedCwd).toBe(expectedIsolatedCwd);
+      expect(admittedSnapshotId).toBe(decoded.attempt.executionSnapshotId);
+      const admittedSnapshot = yield* readExecutionSnapshot({ snapshotId: admittedSnapshotId! });
+      expect(admittedSnapshot?.workspaceIdentity.cwd).toBe(expectedIsolatedCwd);
       const admittedAttempt = yield* readWorkAttemptInTx(decoded.attempt.attemptId);
       expect(admittedAttempt?.phase).not.toBe("result_committed");
       expect(admittedAttempt?.failureReason ?? null).toBeNull();
@@ -828,7 +834,9 @@ it.effect(
       ).toBe("success");
       yield* Effect.gen(function* () {
         const reconciler = yield* WorkReconciler;
-        yield* reconciler.dispatch({ id: queued.id, threadId: childThreadId, request }, false);
+        yield* reconciler.dispatch({ id: queued.id, threadId: childThreadId, request }, false, () =>
+          Effect.die("A revoked Worker must not dispatch."),
+        );
       }).pipe(Effect.provide(workReconcilerLayer));
       expect(yield* readWorkAttemptInTx(attempt.attemptId)).toMatchObject({
         phase: "result_committed",

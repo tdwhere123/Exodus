@@ -17,7 +17,7 @@ import {
 } from "../../policy/messages/RestartBackgroundNote.ts";
 import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
 import type { makeCommandRouter } from "../router/commandRouter.ts";
-import { commandThreadId, type OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
+import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import {
   mapDispatchError,
   OrchestratorProjectionError,
@@ -25,17 +25,34 @@ import {
 } from "../router/errors.ts";
 import { isLiveRun } from "../stop/threadStop.ts";
 import { appOwnedSubagentParentThreadId } from "./delegationRequests.ts";
-import {
-  delegatedTaskTerminalStatus,
-  progressAfterTurn,
-  type SubagentFinalizationDeps,
-} from "./subagentFinalization.ts";
+import { delegatedTaskTerminalStatus, progressAfterTurn } from "./subagentFinalization.ts";
+
+import type { RemoteTaskMutationCommand } from "./remoteDelegation.ts";
+
+type MutateRemoteTask = (
+  command: RemoteTaskMutationCommand,
+) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+
+interface RemoteTaskWrites {
+  readonly commitRemoteTaskMutation: MutateRemoteTask;
+  readonly mutateRemoteTask: MutateRemoteTask;
+}
+
+function writeUnderDescendantStopLock(
+  writes: RemoteTaskWrites,
+  heldThreadId: ThreadId,
+): MutateRemoteTask {
+  return (command) =>
+    command.parentThreadId === heldThreadId
+      ? writes.commitRemoteTaskMutation(command)
+      : writes.mutateRemoteTask(command);
+}
 
 export function makeDelegationRecovery({
   projectionStore,
   threadDispatch,
   dispatchWithReceiptEffect,
-  dispatchWithReceipt,
+  remoteTasks,
   router: {
     finalizeAppOwnedSubagent,
     finalizeDelegatedCompletionDelivery,
@@ -49,10 +66,9 @@ export function makeDelegationRecovery({
   readonly threadDispatch: ThreadCommandExecutor["Service"];
   readonly dispatchWithReceiptEffect: (
     command: OrchestrationV2ServerCommand,
-    sideChatIds?: ReadonlyArray<ThreadId>,
     cancelledTask?: OrchestrationV2Subagent,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  readonly dispatchWithReceipt: SubagentFinalizationDeps["dispatchWithReceipt"];
+  readonly remoteTasks: RemoteTaskWrites;
   readonly router: Pick<
     ReturnType<typeof makeCommandRouter>,
     | "finalizeAppOwnedSubagent"
@@ -262,9 +278,7 @@ export function makeDelegationRecovery({
     readonly parentThreadId: ThreadId;
     readonly taskId: NodeId;
     readonly command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>;
-    readonly stopDescendants: (
-      dispatch: SubagentFinalizationDeps["dispatchWithReceipt"],
-    ) => Effect.Effect<void, E, R>;
+    readonly stopDescendants: (mutateRemoteTask: MutateRemoteTask) => Effect.Effect<void, E, R>;
   }) {
     const { command } = input;
     return yield* threadDispatch.withLock(
@@ -301,10 +315,8 @@ export function makeDelegationRecovery({
           command.threadId,
           Effect.gen(function* () {
             // Hold intake closed until descendants stop and this thread's Stop commits.
-            yield* input.stopDescendants((command) =>
-              commandThreadId(command) === input.command.threadId
-                ? dispatchWithReceiptEffect(command)
-                : dispatchWithReceipt(command),
+            yield* input.stopDescendants(
+              writeUnderDescendantStopLock(remoteTasks, command.threadId),
             );
             const child = yield* projectionStore
               .getThreadRecords(
@@ -331,7 +343,7 @@ export function makeDelegationRecovery({
                 ? { ...task, cancelledRunId: cancelledRun.id, updatedAt: now }
                 : undefined;
             // The marker, Stop receipt and interrupt outbox commit together under both locks.
-            yield* dispatchWithReceiptEffect(command, [], cancelledTask);
+            yield* dispatchWithReceiptEffect(command, cancelledTask);
           }),
         );
         yield* finalizeAppOwnedSubagent(command.threadId).pipe(mapDispatchError(command));

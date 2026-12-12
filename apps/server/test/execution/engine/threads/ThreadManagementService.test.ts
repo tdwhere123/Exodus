@@ -1,3 +1,5 @@
+import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -32,14 +34,17 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { AgentScope } from "@exodus/shared/AgentScope";
 
-import * as ServerEnvironment from "../../../../src/host/connection/endpoints/ServerEnvironment.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
 import * as CommandReceiptStore from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
+import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
+import * as EventStore from "../../../../src/execution/engine/journal/EventStore.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreReadError } from "../../../../src/execution/engine/projection/errors.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import {
   ThreadWorktreeRestore,
@@ -99,8 +104,130 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("workflowRun");
 });
 
-const layerReceiptsTest = CommandReceiptStore.layer.pipe(
+const layerStorageTest = EventSink.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(CommandReceiptStore.layer, ProjectionStore.layer, EventStore.layer),
+  ),
   Layer.provide(SqlitePersistence.layerMemory),
+  Layer.merge(
+    Layer.mergeAll(
+      Layer.succeed(ThreadOrganizationWrites, () => Effect.die("Unexpected organization write")),
+      Layer.succeed(ThreadRetentionWrites, () => Effect.die("Unexpected retention write")),
+    ),
+  ),
+);
+
+it.effect(
+  "uses the injected projection reader instead of the command router for bounded reads",
+  () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("projection-reader-thread");
+      const childThreadId = ThreadId.make("projection-reader-child");
+      const projectId = ProjectId.make("projection-reader-project");
+      const reads: Array<unknown> = [];
+      const unreadable = ThreadId.make("projection-reader-unknown-thread");
+      const fullProjection = {
+        thread: { id: threadId, projectId, deletedAt: null },
+        runs: [],
+      } as unknown as OrchestrationV2ThreadProjection;
+      const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getThreadProjection: (id) =>
+          Effect.sync(() => reads.push(["full projection", id])).pipe(
+            Effect.andThen(
+              id === unreadable
+                ? Effect.fail(new ProjectionStoreReadError({ threadId: id }))
+                : Effect.succeed(fullProjection),
+            ),
+          ),
+        getThreadRecords: (id, fields, filter) =>
+          Effect.sync(() => {
+            reads.push(["records", id, fields, filter]);
+            return {
+              thread: { id, projectId, deletedAt: null },
+              runs: [],
+            } as unknown as OrchestrationV2ThreadProjection;
+          }),
+        getThreadShell: (id, options) =>
+          Effect.sync(() => {
+            reads.push(["shell", id, options]);
+            return null;
+          }),
+        getShellSnapshot: (options) =>
+          Effect.sync(() => {
+            reads.push(["snapshot", options]);
+            return { schemaVersion: 1, snapshotSequence: 73, threads: [], archivedThreads: [] };
+          }),
+        listActiveShellIndex: () =>
+          Effect.sync(() => {
+            reads.push(["index"]);
+            return [];
+          }),
+        getRunCount: (id) =>
+          Effect.sync(() => {
+            reads.push(["run count", id]);
+            return 37;
+          }),
+        listAppOwnedChildThreadIds: (id) =>
+          Effect.sync(() => {
+            reads.push(["children", id]);
+            return [childThreadId];
+          }),
+        listActiveThreads: (id) =>
+          Effect.sync(() => {
+            reads.push(["project list", id]);
+            return [];
+          }),
+      });
+      const threads = yield* ThreadManagementService.ThreadManagementService.pipe(
+        Effect.provide(
+          ThreadManagementService.layer.pipe(
+            Layer.provide(projections),
+            Layer.provide(layerStorageTest),
+            Layer.provide(Layer.mock(Orchestrator.OrchestratorV2)({})),
+            Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+            Layer.provide(ServerSettings.layerTest()),
+          ),
+        ),
+      );
+      expect(yield* threads.getThreadProjection(threadId)).toBe(fullProjection);
+      expect(yield* threads.getThreadProjection(unreadable).pipe(Effect.flip)).toMatchObject({
+        _tag: "OrchestratorProjectionError",
+        threadId: unreadable,
+        cause: { _tag: "ProjectionStoreReadError", threadId: unreadable },
+      });
+      expect(yield* threads.getRunCount(threadId)).toBe(37);
+      expect(yield* threads.listAppOwnedChildThreadIds(threadId)).toEqual([childThreadId]);
+      expect(yield* threads.listProjectThreads({ projectId, includeSubagents: false })).toEqual([]);
+      expect(
+        yield* threads.getProjectThreadRecords({ projectId, threadId }, ["runs"], {
+          latestRunLimit: 1,
+        }),
+      ).toMatchObject({ thread: { id: threadId }, runs: [] });
+      expect(
+        yield* threads
+          .getProjectThreadRecords({ projectId: ProjectId.make("another-project"), threadId }, [
+            "runs",
+          ])
+          .pipe(Effect.flip),
+      ).toMatchObject({ _tag: "ThreadManagementThreadNotFoundError", threadId });
+      expect(yield* threads.getThreadShell(threadId, { includeInheritedItems: false })).toBeNull();
+      expect(
+        (yield* threads.getShellSnapshot({ projectId, threadIds: [threadId] })).snapshotSequence,
+      ).toBe(73);
+      expect(yield* threads.listActiveShellIndex()).toEqual([]);
+      expect(reads).toEqual([
+        ["full projection", threadId],
+        ["full projection", unreadable],
+        ["run count", threadId],
+        ["children", threadId],
+        ["project list", projectId],
+        ["records", threadId, ["runs"], { latestRunLimit: 1 }],
+        ["records", threadId, ["runs"], undefined],
+        ["shell", threadId, { includeInheritedItems: false }],
+        ["snapshot", { projectId, threadIds: [threadId] }],
+        ["index"],
+      ]);
+    }),
 );
 
 const layerDispatchChokepointTest =
@@ -108,28 +235,32 @@ const layerDispatchChokepointTest =
     ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: {
-                id: ThreadId.make("thread:thread-management:chokepoint"),
-                projectId: ProjectId.make("project:thread-management:chokepoint"),
-                deletedAt: null,
-                modelSelection: {
-                  instanceId: ProviderInstanceId.make("pi_work"),
-                  model: "test",
+        Layer.merge(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command.type);
+                return { sequence: 1, storedEvents: [] } as never;
+              }),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: {
+                  id: ThreadId.make("thread:thread-management:chokepoint"),
+                  projectId: ProjectId.make("project:thread-management:chokepoint"),
+                  deletedAt: null,
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("pi_work"),
+                    model: "test",
+                  },
                 },
-              },
-            } as unknown as OrchestrationV2ThreadProjection),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              dispatched.push(command.type);
-              return { sequence: 1, storedEvents: [] } as never;
-            }),
-        }),
+              } as unknown as OrchestrationV2ThreadProjection),
+          }),
+        ),
       ),
       Layer.provide(settingsLayer),
-      Layer.provideMerge(layerReceiptsTest),
+      Layer.provideMerge(layerStorageTest),
     );
 
 it.effect(
@@ -243,47 +374,51 @@ it.effect.each([
     ),
     Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
     Layer.provide(
-      Layer.mock(Orchestrator.OrchestratorV2)({
-        getThreadRecords: () =>
-          Effect.succeed({
-            thread: {
-              id: threadId,
-              projectId,
-              deletedAt: null,
-              archivedAt: null,
-              worktreePath: "/worktrees/gone",
-              branch: "t3/gone",
-              modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "test" },
-            },
-            runs: running
-              ? [
-                  {
-                    id: RunId.make("run:thread-management:worktree-gone"),
-                    status: "running",
-                    activeAttemptId: "attempt:thread-management:worktree-gone",
-                  },
-                ]
-              : [],
-            providerTurns: running
-              ? [
-                  {
-                    runAttemptId: "attempt:thread-management:worktree-gone",
-                    status: "running",
-                  },
-                ]
-              : [],
-            messages: [],
-            turnItems: [],
-          } as unknown as OrchestrationV2ThreadProjection),
-        dispatch: (command) =>
-          Effect.sync(() => {
-            dispatched.push(command.type);
-            return { sequence: 1, storedEvents: [] } as never;
-          }),
-      }),
+      Layer.merge(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command.type);
+              return { sequence: 1, storedEvents: [] } as never;
+            }),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: {
+                id: threadId,
+                projectId,
+                deletedAt: null,
+                archivedAt: null,
+                worktreePath: "/worktrees/gone",
+                branch: "t3/gone",
+                modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "test" },
+              },
+              runs: running
+                ? [
+                    {
+                      id: RunId.make("run:thread-management:worktree-gone"),
+                      status: "running",
+                      activeAttemptId: "attempt:thread-management:worktree-gone",
+                    },
+                  ]
+                : [],
+              providerTurns: running
+                ? [
+                    {
+                      runAttemptId: "attempt:thread-management:worktree-gone",
+                      status: "running",
+                    },
+                  ]
+                : [],
+              messages: [],
+              turnItems: [],
+            } as unknown as OrchestrationV2ThreadProjection),
+        }),
+      ),
     ),
     Layer.provide(ServerSettings.layerTest()),
-    Layer.provideMerge(layerReceiptsTest),
+    Layer.provideMerge(layerStorageTest),
   );
 
   return Effect.gen(function* () {
@@ -318,6 +453,7 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
     const runId = RunId.make("run:thread-management:wait-restart");
     const continuationId = RunId.make("run:thread-management:wait-restart:2");
     const subscribed = yield* Deferred.make<void>();
+    let observedWatermark = false;
     const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
     let runs: Array<{
       id: RunId;
@@ -330,29 +466,44 @@ it.effect("waitForThread follows a restart continuation instead of the cut run",
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadEventSequence: () => Effect.succeed(0),
-          restartContinuationPending: (run) => Effect.succeed(pending && run.id === runId),
-          awaitRestartContinuation: () => Effect.never,
-          streamStoredEventsFrom: (input) =>
-            input?.eventType === "run.updated"
-              ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
-                  Stream.drain,
-                  Stream.concat(Stream.fromQueue(events)),
-                )
-              : Stream.never,
-          getThreadRecords: () =>
-            Effect.sync(
-              () =>
-                ({
-                  thread: { id: threadId, projectId, deletedAt: null },
-                  runs,
-                }) as unknown as OrchestrationV2ThreadProjection,
-            ),
-        }),
+        Layer.merge(
+          Layer.merge(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              restartContinuationPending: (run) => Effect.succeed(pending && run.id === runId),
+              awaitRestartContinuation: () => Effect.never,
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: () =>
+                Effect.sync(() => {
+                  expect(observedWatermark).toBe(true);
+                  return {
+                    thread: { id: threadId, projectId, deletedAt: null },
+                    runs,
+                  } as unknown as OrchestrationV2ThreadProjection;
+                }),
+            }),
+          ),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: (input) =>
+              Effect.sync(() => {
+                expect(input).toEqual({ threadId: threadId });
+                observedWatermark = true;
+                return 0;
+              }),
+            stream: (input) => {
+              expect(input).toMatchObject({ threadId: threadId, afterSequence: 0, bounded: true });
+              return input?.eventType === "run.updated"
+                ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                    Stream.drain,
+                    Stream.concat(Stream.fromQueue(events)),
+                  )
+                : Stream.never;
+            },
+          }),
+        ),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -388,6 +539,7 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
     const parentThreadId = ThreadId.make("thread:thread-management:wait-delegated-task");
     const taskId = NodeId.make("node:thread-management:wait-delegated-task");
     const subscribed = yield* Deferred.make<void>();
+    let observedWatermark = false;
     const events = yield* Queue.unbounded<OrchestrationV2StoredEvent>();
     let task = {
       id: taskId,
@@ -405,27 +557,45 @@ it.effect("waitForDelegatedTask on the production layer returns when a stored ev
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadEventSequence: () => Effect.succeed(0),
-          streamStoredEventsFrom: (input) =>
-            input?.eventType === "subagent.updated" && input.threadId === parentThreadId
-              ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
-                  Stream.drain,
-                  Stream.concat(Stream.fromQueue(events)),
-                )
-              : Stream.never,
-          getThreadRecords: () =>
-            Effect.sync(
-              () =>
-                ({
-                  thread: { id: parentThreadId, projectId, deletedAt: null },
-                  subagents: [task],
-                }) as unknown as OrchestrationV2ThreadProjection,
-            ),
-        }),
+        Layer.merge(
+          Layer.merge(
+            Layer.mock(Orchestrator.OrchestratorV2)({}),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: () =>
+                Effect.sync(() => {
+                  expect(observedWatermark).toBe(true);
+                  return {
+                    thread: { id: parentThreadId, projectId, deletedAt: null },
+                    subagents: [task],
+                  } as unknown as OrchestrationV2ThreadProjection;
+                }),
+            }),
+          ),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: (input) =>
+              Effect.sync(() => {
+                expect(input).toEqual({ threadId: parentThreadId });
+                observedWatermark = true;
+                return 0;
+              }),
+            stream: (input) => {
+              expect(input).toMatchObject({
+                threadId: parentThreadId,
+                afterSequence: 0,
+                bounded: true,
+              });
+              return input?.eventType === "subagent.updated" && input.threadId === parentThreadId
+                ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                    Stream.drain,
+                    Stream.concat(Stream.fromQueue(events)),
+                  )
+                : Stream.never;
+            },
+          }),
+        ),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -475,32 +645,40 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadEventSequence: () => Effect.succeed(0),
-          restartContinuationPending: () => Effect.succeed(false),
-          delegatedTaskResultPending: () => Effect.succeed(false),
-          streamStoredEventsFrom: (input) =>
-            input?.eventType === "subagent.updated"
-              ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
-                  Stream.drain,
-                  Stream.concat(Stream.fromQueue(events)),
-                )
-              : Stream.never,
-          getThreadRecords: () =>
-            Effect.sync(
-              () =>
-                ({
-                  thread: { id: threadId, projectId, deletedAt: null },
-                  runs,
-                  messages: [],
-                  subagents,
-                  providerThreads: [],
-                }) as unknown as OrchestrationV2ThreadProjection,
-            ),
-        }),
+        Layer.merge(
+          Layer.merge(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              restartContinuationPending: () => Effect.succeed(false),
+              delegatedTaskResultPending: () => Effect.succeed(false),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: () =>
+                Effect.sync(
+                  () =>
+                    ({
+                      thread: { id: threadId, projectId, deletedAt: null },
+                      runs,
+                      messages: [],
+                      subagents,
+                      providerThreads: [],
+                    }) as unknown as OrchestrationV2ThreadProjection,
+                ),
+            }),
+          ),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: () => Effect.succeed(0),
+            stream: (input) =>
+              input?.eventType === "subagent.updated"
+                ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                    Stream.drain,
+                    Stream.concat(Stream.fromQueue(events)),
+                  )
+                : Stream.never,
+          }),
+        ),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -559,33 +737,41 @@ it.effect(
       const layerTest = ThreadManagementService.layer.pipe(
         Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
         Layer.provide(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            getThreadEventSequence: () => Effect.succeed(0),
-            restartContinuationPending: () => Effect.succeed(false),
-            streamStoredEventsFrom: (input) =>
-              input?.eventType === "run.output-submitted"
-                ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
-                    Stream.drain,
-                    Stream.concat(Stream.fromQueue(events)),
-                  )
-                : Stream.never,
-            getThreadRecords: () =>
-              Effect.sync(
-                () =>
-                  ({
-                    thread: { id: threadId, projectId, deletedAt: null },
-                    runs,
-                  }) as unknown as OrchestrationV2ThreadProjection,
-              ),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                submitted.push(command);
-                return { sequence: 1 } as never;
+          Layer.merge(
+            Layer.merge(
+              Layer.mock(Orchestrator.OrchestratorV2)({
+                restartContinuationPending: () => Effect.succeed(false),
+                dispatch: (command) =>
+                  Effect.sync(() => {
+                    submitted.push(command);
+                    return { sequence: 1 } as never;
+                  }),
               }),
-          }),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getThreadRecords: () =>
+                  Effect.sync(
+                    () =>
+                      ({
+                        thread: { id: threadId, projectId, deletedAt: null },
+                        runs,
+                      }) as unknown as OrchestrationV2ThreadProjection,
+                  ),
+              }),
+            ),
+            Layer.mock(EventSink.EventSinkV2)({
+              latestSequence: () => Effect.succeed(0),
+              stream: (input) =>
+                input?.eventType === "run.output-submitted"
+                  ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                      Stream.drain,
+                      Stream.concat(Stream.fromQueue(events)),
+                    )
+                  : Stream.never,
+            }),
+          ),
         ),
         Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(layerReceiptsTest),
+        Layer.provide(layerStorageTest),
       );
       const service = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.provide(layerTest),
@@ -660,23 +846,31 @@ it.effect("waitForThread settles delegated work on a thread rolled back past its
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadEventSequence: () => Effect.succeed(0),
-          restartContinuationPending: () => Effect.succeed(false),
-          delegatedTaskResultPending: () => Effect.succeed(false),
-          streamStoredEventsFrom: () => Stream.never,
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: { id: threadId, projectId, deletedAt: null },
-              runs: [rolledBack],
-              messages: [],
-              subagents: [],
-              providerThreads: [],
-            } as unknown as OrchestrationV2ThreadProjection),
-        }),
+        Layer.merge(
+          Layer.merge(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              restartContinuationPending: () => Effect.succeed(false),
+              delegatedTaskResultPending: () => Effect.succeed(false),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: () =>
+                Effect.succeed({
+                  thread: { id: threadId, projectId, deletedAt: null },
+                  runs: [rolledBack],
+                  messages: [],
+                  subagents: [],
+                  providerThreads: [],
+                } as unknown as OrchestrationV2ThreadProjection),
+            }),
+          ),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: () => Effect.succeed(0),
+            stream: () => Stream.never,
+          }),
+        ),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -711,22 +905,30 @@ it.effect("waitForThread waits for output only from a run that was asked for one
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadEventSequence: () => Effect.succeed(0),
-          restartContinuationPending: () => Effect.succeed(false),
-          streamStoredEventsFrom: () => Stream.never,
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: { id: threadId, projectId, deletedAt: null },
-              runs: [
-                { id: askedRunId, status: "completed", outputSchema: { type: "object" } },
-                { id: plainRunId, status: "completed" },
-              ],
-            } as unknown as OrchestrationV2ThreadProjection),
-        }),
+        Layer.merge(
+          Layer.merge(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              restartContinuationPending: () => Effect.succeed(false),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: () =>
+                Effect.succeed({
+                  thread: { id: threadId, projectId, deletedAt: null },
+                  runs: [
+                    { id: askedRunId, status: "completed", outputSchema: { type: "object" } },
+                    { id: plainRunId, status: "completed" },
+                  ],
+                } as unknown as OrchestrationV2ThreadProjection),
+            }),
+          ),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: () => Effect.succeed(0),
+            stream: () => Stream.never,
+          }),
+        ),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -760,26 +962,34 @@ it.effect("waitForThread returns the cut run once its continuation is declined",
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadEventSequence: () => Effect.succeed(0),
-          restartContinuationPending: () => Effect.succeed(pending),
-          awaitRestartContinuation: () => Deferred.await(declined),
-          streamStoredEventsFrom: (input) =>
-            input?.eventType === "run.updated"
-              ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
-                  Stream.drain,
-                  Stream.concat(Stream.never),
-                )
-              : Stream.never,
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: { id: threadId, projectId, deletedAt: null },
-              runs: [{ id: runId, status: "cancelled" }],
-            } as unknown as OrchestrationV2ThreadProjection),
-        }),
+        Layer.merge(
+          Layer.merge(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              restartContinuationPending: () => Effect.succeed(pending),
+              awaitRestartContinuation: () => Deferred.await(declined),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: () =>
+                Effect.succeed({
+                  thread: { id: threadId, projectId, deletedAt: null },
+                  runs: [{ id: runId, status: "cancelled" }],
+                } as unknown as OrchestrationV2ThreadProjection),
+            }),
+          ),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: () => Effect.succeed(0),
+            stream: (input) =>
+              input?.eventType === "run.updated"
+                ? Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                    Stream.drain,
+                    Stream.concat(Stream.never),
+                  )
+                : Stream.never,
+          }),
+        ),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -855,17 +1065,20 @@ it.effect.each([
       const layerTest = ThreadManagementService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.mock(Orchestrator.OrchestratorV2)({
-              getThreadRecords: () =>
-                Effect.succeed({
-                  thread: {
-                    id: threadId,
-                    deletedAt: null,
-                    activeProviderThreadId: providerThreadId,
-                  },
-                  providerThreads: [providerThread],
-                } as unknown as OrchestrationV2ThreadProjection),
-            }),
+            Layer.merge(
+              Layer.mock(Orchestrator.OrchestratorV2)({}),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getThreadRecords: () =>
+                  Effect.succeed({
+                    thread: {
+                      id: threadId,
+                      deletedAt: null,
+                      activeProviderThreadId: providerThreadId,
+                    },
+                    providerThreads: [providerThread],
+                  } as unknown as OrchestrationV2ThreadProjection),
+              }),
+            ),
             Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
               get: () =>
                 Effect.succeed(state === "no-session" ? Option.none() : Option.some(runtime)),
@@ -873,7 +1086,7 @@ it.effect.each([
           ),
         ),
         Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(layerReceiptsTest),
+        Layer.provide(layerStorageTest),
       );
       const result = yield* Effect.gen(function* () {
         const service = yield* ThreadManagementService.ThreadManagementService;
@@ -953,80 +1166,95 @@ it.effect.each([
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadEventSequence: () =>
-            Effect.sync(() => {
-              if (followUp === "replayed-notification" && sequenceReads++ === 2) sequence = 1;
-              return sequence;
+        Layer.merge(
+          Layer.merge(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              restartContinuationPending: () => Effect.succeed(false),
+              dispatch: (command) =>
+                Effect.gen(function* () {
+                  if (followUp !== "none" && !raced) {
+                    raced = true;
+                    rejectedCommandId = command.commandId;
+                    return yield* new Orchestrator.OrchestratorDispatchError({
+                      commandId: command.commandId,
+                      commandType: command.type,
+                      cause: "Thread is still running",
+                    });
+                  }
+                  if (
+                    followUp === "replayed-notification" &&
+                    command.commandId === rejectedCommandId
+                  ) {
+                    yield* Deferred.succeed(replayRejected, undefined);
+                    return yield* new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+                      commandId: command.commandId,
+                      commandType: command.type,
+                      detail: "Thread is still running",
+                    });
+                  }
+                  dispatched.push(command.type);
+                  return { sequence: 1, storedEvents: [] } as never;
+                }),
             }),
-          restartContinuationPending: () => Effect.succeed(false),
-          streamStoredEventsFrom: () =>
-            Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
-              Stream.drain,
-              Stream.concat(Stream.fromQueue(events)),
-            ),
-          getThreadRecords: (_threadId, _fields, filter) =>
-            Effect.sync(
-              () =>
-                ({
-                  thread: { id: threadId, projectId, deletedAt: null },
-                  runs: raced ? [...runs, nextRun] : runs,
-                  messages: [
-                    { id: MessageId.make("original"), runId, role: "user" as const },
-                    {
-                      id: nextRun.userMessageId,
-                      runId: followUp === "promoted-to-steer" ? runId : followUpId,
-                      role: "user" as const,
-                      ...(followUp.endsWith("notification") ? { notification: {} } : {}),
-                      ...(followUp.endsWith("delegated") ? { delegatedCompletion: {} } : {}),
-                    },
-                    { id: MessageId.make("reply"), runId: followUpId, role: "assistant" as const },
-                    ...(followUp === "steered-notification"
-                      ? [
-                          {
-                            id: MessageId.make("user-steer"),
-                            runId: followUpId,
-                            role: "user" as const,
-                          },
-                        ]
-                      : []),
-                  ].filter(
-                    (message) =>
-                      (filter?.messageIds === undefined ||
-                        filter.messageIds.includes(message.id)) &&
-                      (filter?.messageRunIds === undefined ||
-                        filter.messageRunIds.includes(message.runId)) &&
-                      (filter?.messageRoles === undefined ||
-                        filter.messageRoles.includes(message.role)),
-                  ),
-                }) as unknown as OrchestrationV2ThreadProjection,
-            ),
-          dispatch: (command) =>
-            Effect.gen(function* () {
-              if (followUp !== "none" && !raced) {
-                raced = true;
-                rejectedCommandId = command.commandId;
-                return yield* new Orchestrator.OrchestratorDispatchError({
-                  commandId: command.commandId,
-                  commandType: command.type,
-                  cause: "Thread is still running",
-                });
-              }
-              if (followUp === "replayed-notification" && command.commandId === rejectedCommandId) {
-                yield* Deferred.succeed(replayRejected, undefined);
-                return yield* new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
-                  commandId: command.commandId,
-                  commandType: command.type,
-                  detail: "Thread is still running",
-                });
-              }
-              dispatched.push(command.type);
-              return { sequence: 1, storedEvents: [] } as never;
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadRecords: (_threadId, _fields, filter) =>
+                Effect.sync(
+                  () =>
+                    ({
+                      thread: { id: threadId, projectId, deletedAt: null },
+                      runs: raced ? [...runs, nextRun] : runs,
+                      messages: [
+                        { id: MessageId.make("original"), runId, role: "user" as const },
+                        {
+                          id: nextRun.userMessageId,
+                          runId: followUp === "promoted-to-steer" ? runId : followUpId,
+                          role: "user" as const,
+                          ...(followUp.endsWith("notification") ? { notification: {} } : {}),
+                          ...(followUp.endsWith("delegated") ? { delegatedCompletion: {} } : {}),
+                        },
+                        {
+                          id: MessageId.make("reply"),
+                          runId: followUpId,
+                          role: "assistant" as const,
+                        },
+                        ...(followUp === "steered-notification"
+                          ? [
+                              {
+                                id: MessageId.make("user-steer"),
+                                runId: followUpId,
+                                role: "user" as const,
+                              },
+                            ]
+                          : []),
+                      ].filter(
+                        (message) =>
+                          (filter?.messageIds === undefined ||
+                            filter.messageIds.includes(message.id)) &&
+                          (filter?.messageRunIds === undefined ||
+                            filter.messageRunIds.includes(message.runId)) &&
+                          (filter?.messageRoles === undefined ||
+                            filter.messageRoles.includes(message.role)),
+                      ),
+                    }) as unknown as OrchestrationV2ThreadProjection,
+                ),
             }),
-        }),
+          ),
+          Layer.mock(EventSink.EventSinkV2)({
+            latestSequence: () =>
+              Effect.sync(() => {
+                if (followUp === "replayed-notification" && sequenceReads++ === 2) sequence = 1;
+                return sequence;
+              }),
+            stream: () =>
+              Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                Stream.drain,
+                Stream.concat(Stream.fromQueue(events)),
+              ),
+          }),
+        ),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const service = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(layerTest),
@@ -1137,36 +1365,42 @@ it.effect.each([
         }),
       ),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: { id: threadId, deletedAt: null },
-              runs: [
-                {
-                  id: runId,
-                  ordinal: 1,
-                  status: "settledRun" in row ? "completed" : "running",
-                  activeAttemptId: "attempt",
-                },
-                // A queued follow-up neither supersedes the request nor becomes the target.
-                { id: RunId.make("run:queued-follow-up"), ordinal: 2, status: "queued" },
-              ],
-              providerThreads: [{ id: providerThreadId, appThreadId: threadId, providerSessionId }],
-              providerTurns: [
-                {
-                  id: "provider-turn:force-stop",
-                  providerThreadId,
-                  runAttemptId: "attempt",
-                  status: "settledRun" in row ? "completed" : "running",
-                },
-              ],
-            } as unknown as OrchestrationV2ThreadProjection),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              dispatched.push(command);
-              return { sequence: 1, storedEvents: [] } as never;
-            }),
-        }),
+        Layer.merge(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            dispatch: (command) =>
+              Effect.sync(() => {
+                dispatched.push(command);
+                return { sequence: 1, storedEvents: [] } as never;
+              }),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: { id: threadId, deletedAt: null },
+                runs: [
+                  {
+                    id: runId,
+                    ordinal: 1,
+                    status: "settledRun" in row ? "completed" : "running",
+                    activeAttemptId: "attempt",
+                  },
+                  // A queued follow-up neither supersedes the request nor becomes the target.
+                  { id: RunId.make("run:queued-follow-up"), ordinal: 2, status: "queued" },
+                ],
+                providerThreads: [
+                  { id: providerThreadId, appThreadId: threadId, providerSessionId },
+                ],
+                providerTurns: [
+                  {
+                    id: "provider-turn:force-stop",
+                    providerThreadId,
+                    runAttemptId: "attempt",
+                    status: "settledRun" in row ? "completed" : "running",
+                  },
+                ],
+              } as unknown as OrchestrationV2ThreadProjection),
+          }),
+        ),
       ),
       Layer.provide(
         Layer.succeed(AgentScope, {
@@ -1175,7 +1409,7 @@ it.effect.each([
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     yield* Effect.gen(function* () {
       const service = yield* ThreadManagementService.ThreadManagementService;
@@ -1202,18 +1436,21 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
     const layerTest = ThreadManagementService.layer.pipe(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadRecords: () =>
-            Effect.succeed({
-              thread: { id: threadId, deletedAt: null },
-              runs: [
-                { id: RunId.make("run:stopped"), ordinal: 1, status: "running" },
-                { id: RunId.make("run:newer"), ordinal: 2, status: "running" },
-              ],
-              providerThreads: [],
-              providerTurns: [],
-            } as unknown as OrchestrationV2ThreadProjection),
-        }),
+        Layer.merge(
+          Layer.mock(Orchestrator.OrchestratorV2)({}),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadRecords: () =>
+              Effect.succeed({
+                thread: { id: threadId, deletedAt: null },
+                runs: [
+                  { id: RunId.make("run:stopped"), ordinal: 1, status: "running" },
+                  { id: RunId.make("run:newer"), ordinal: 2, status: "running" },
+                ],
+                providerThreads: [],
+                providerTurns: [],
+              } as unknown as OrchestrationV2ThreadProjection),
+          }),
+        ),
       ),
       Layer.provide(
         Layer.succeed(AgentScope, {
@@ -1222,7 +1459,7 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),
-      Layer.provide(layerReceiptsTest),
+      Layer.provide(layerStorageTest),
     );
     const error = yield* Effect.gen(function* () {
       const service = yield* ThreadManagementService.ThreadManagementService;
@@ -1233,78 +1470,4 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
     expect(error.reason).toBe("superseded");
     expect(killed).toBe(false);
   }),
-);
-
-it.effect(
-  "admits two transcript exports at a time and frees a slot on failure or interruption",
-  () =>
-    Effect.gen(function* () {
-      const started = yield* Queue.unbounded<string>();
-      const gates = new Map(
-        ["a", "b", "c", "d", "e", "f"].map((id) => [
-          id,
-          Deferred.makeUnsafe<void, Orchestrator.OrchestratorV2Error>(),
-        ]),
-      );
-      const layerTest = ThreadManagementService.layer.pipe(
-        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-        Layer.provide(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            getTranscriptByteFloor: () => Effect.succeed(0),
-            getThreadSnapshot: (threadId) =>
-              Queue.offer(started, threadId).pipe(
-                Effect.andThen(Deferred.await(gates.get(threadId)!)),
-                Effect.as({
-                  schemaVersion: 1,
-                  snapshotSequence: 1,
-                  projection: {
-                    thread: { id: threadId, title: threadId },
-                    updatedAt: DateTime.makeUnsafe(0),
-                    visibleTurnItems: [],
-                  } as unknown as OrchestrationV2ThreadProjection,
-                }),
-              ),
-          }),
-        ),
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(layerReceiptsTest),
-      );
-
-      yield* Effect.gen(function* () {
-        const threads = yield* ThreadManagementService.ThreadManagementService;
-        const exportThread = (id: string) =>
-          threads.getThreadTranscript(ThreadId.make(id)).pipe(
-            Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
-              getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:export")),
-            }),
-            Effect.forkChild({ startImmediately: true }),
-          );
-        const a = yield* exportThread("a");
-        const b = yield* exportThread("b");
-        const c = yield* exportThread("c");
-        const d = yield* exportThread("d");
-        const e = yield* exportThread("e");
-        const f = yield* exportThread("f");
-        expect(yield* Queue.takeAll(started)).toEqual(["a", "b"]);
-
-        yield* Fiber.interrupt(c);
-        yield* Deferred.fail(
-          gates.get("a")!,
-          new Orchestrator.OrchestratorProjectionError({ threadId: ThreadId.make("a"), cause: "" }),
-        );
-        expect(yield* Queue.take(started)).toBe("d");
-        yield* Fiber.interrupt(b);
-        expect(yield* Queue.take(started)).toBe("e");
-        yield* Deferred.succeed(gates.get("d")!, undefined);
-        expect(yield* Queue.take(started)).toBe("f");
-        yield* Deferred.succeed(gates.get("e")!, undefined);
-        yield* Deferred.succeed(gates.get("f")!, undefined);
-
-        expect((yield* Fiber.await(a))._tag).toBe("Failure");
-        expect((yield* Fiber.join(d)).threadId).toBe("d");
-        expect((yield* Fiber.join(e)).threadId).toBe("e");
-        expect((yield* Fiber.join(f)).threadId).toBe("f");
-        expect(yield* Queue.size(started)).toBe(0);
-      }).pipe(Effect.provide(layerTest));
-    }),
 );

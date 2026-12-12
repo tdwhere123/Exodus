@@ -219,6 +219,7 @@ export function legacyForkFallbackNotice({
 }
 
 interface StrictForkStart {
+  readonly targetProviderThreadId: OrchestrationV2ProviderThread["id"];
   readonly transfer: OrchestrationV2ContextTransfer;
   readonly thread: OrchestrationV2AppThread;
   readonly run: OrchestrationV2Run;
@@ -232,7 +233,15 @@ interface StrictForkStart {
 }
 
 const executeStrictFork = Effect.fn("ThreadForkService.executeStrictFork")(function* (
-  { transfer, thread, run, session, runtimePolicy, projectionStore }: StrictForkStart,
+  {
+    transfer,
+    thread,
+    run,
+    session,
+    runtimePolicy,
+    projectionStore,
+    targetProviderThreadId,
+  }: StrictForkStart,
   bindings: Effect.Success<ReturnType<typeof readForkBindings>>,
 ) {
   if (pendingNativeForkForRun(transfer, run.id) === undefined) {
@@ -301,6 +310,7 @@ const executeStrictFork = Effect.fn("ThreadForkService.executeStrictFork")(funct
     sourceProviderTurns: forkProviderTurns(source),
     providerTurnId: sourceTurn.id,
     targetThreadId: thread.id,
+    targetProviderThreadId,
     modelSelection: run.modelSelection,
     runtimePolicy,
     strictNativeFork: true,

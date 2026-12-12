@@ -76,6 +76,7 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
   const textGeneration = yield* TextGeneration.TextGeneration;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const eventSink = yield* EventSink.EventSinkV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -142,14 +143,14 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
     input: ThreadLaunchInput,
     threadId: ThreadId,
   ) {
-    const projection = yield* threads
+    const projection = yield* projections
       .getThreadRecords(threadId, ["runs"])
       .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
     if (
       projection.thread.projectId !== input.projectId ||
       projection.thread.archivedAt !== null ||
       projection.thread.deletedAt !== null ||
-      (yield* threads
+      (yield* projections
         .getMessageCount(threadId)
         .pipe(Effect.mapError(mapError(input, "update-thread", threadId)))) > 0 ||
       projection.runs.length > 0
@@ -176,6 +177,7 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
     receipts,
     ids,
     threads,
+    eventSink,
     managedFolders,
     taskFolders,
     worktreeIsShared: yield* makeWorktreeSharingCheck,

@@ -68,6 +68,7 @@ interface QueueStartOptions extends QueuedRunTargets {
   readonly latestRunEnded?: boolean;
   readonly userStarted?: boolean;
   readonly replayingReceipt?: boolean;
+  readonly releasedPauseVersion?: number | undefined;
 }
 
 function matchesQueuedRunTarget(runId: RunId, targets: QueuedRunTargets = {}): boolean {
@@ -193,6 +194,84 @@ function readQueuedRunClaim(
   };
 }
 
+type QueueStartProjection = Pick<
+  ProjectionStoreV2["Service"],
+  "getThreadRecords" | "canStartQueuedRun"
+>;
+
+type QueueStartRecovery = Pick<
+  ReturnType<typeof makeQueuedRunRecovery>,
+  "claimQueuedRun" | "releaseUnattendedHolds" | "requeueUnreadSteers"
+>;
+
+function continueAfterProviderHold(options: QueueStartOptions): QueueStartOptions {
+  // Recheck other providers without inheriting the failure of the one just held.
+  return {
+    queuedRunId: options.queuedRunId,
+    allowedRunIds: options.allowedRunIds,
+    releasedPauseVersion: options.releasedPauseVersion,
+    ...(options.userStarted === true ? { userStarted: true } : {}),
+  };
+}
+
+function makeQueueProgress<E>(
+  startNextQueuedRun: (threadId: ThreadId, options: QueueStartOptions) => Effect.Effect<void, E>,
+  {
+    releaseUnattendedHolds,
+    requeueUnreadSteers,
+  }: Pick<
+    ReturnType<typeof makeQueuedRunRecovery>,
+    "releaseUnattendedHolds" | "requeueUnreadSteers"
+  >,
+) {
+  // Live terminal advancement and accepted commands reach the same claim under the caller's lock.
+  const advanceAfterTerminal = Effect.fn("BindingQueue.advanceAfterTerminal")(function* (
+    threadId: ThreadId,
+    run: Pick<OrchestrationV2Run, "id" | "status">,
+  ) {
+    if (run.status === "completed") yield* releaseUnattendedHolds(threadId, run.id);
+    yield* requeueUnreadSteers(threadId, [run.id]).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to read unread steers", { threadId, cause }),
+      ),
+    );
+    yield* startNextQueuedRun(threadId, {
+      endedRunId: run.id,
+      ...(run.status === "failed" ? { failedRunId: run.id } : {}),
+    });
+  });
+
+  const advanceAfterLatestTerminal = Effect.fn("BindingQueue.advanceAfterLatestTerminal")(
+    (threadId: ThreadId) => startNextQueuedRun(threadId, { latestRunEnded: true }),
+  );
+
+  return {
+    advanceAfterTerminal,
+    advanceAfterSteer: advanceAfterLatestTerminal,
+    catchUpBeforeSend: Effect.fn("BindingQueue.catchUpBeforeSend")((threadId: ThreadId) =>
+      requeueUnreadSteers(threadId).pipe(Effect.andThen(advanceAfterLatestTerminal(threadId))),
+    ),
+    startSelected: Effect.fn("BindingQueue.startSelected")(
+      (threadId: ThreadId, runId: RunId, replayingReceipt: boolean) =>
+        startNextQueuedRun(threadId, { userStarted: true, queuedRunId: runId, replayingReceipt }),
+    ),
+    startReleased: Effect.fn("BindingQueue.startReleased")(
+      (
+        threadId: ThreadId,
+        allowedRunIds: ReadonlySet<RunId>,
+        replayingReceipt: boolean,
+        releasedPauseVersion?: number,
+      ) =>
+        startNextQueuedRun(threadId, {
+          userStarted: true,
+          allowedRunIds,
+          replayingReceipt,
+          releasedPauseVersion,
+        }),
+    ),
+  };
+}
+
 export function makeQueuedRunStart({
   projectionStore,
   idAllocator,
@@ -204,12 +283,9 @@ export function makeQueuedRunStart({
   readCommandProjection,
   nextTurnItemOrdinal,
   writeSystemEvents,
-  claimQueuedRun,
+  recovery,
 }: {
-  readonly projectionStore: Pick<
-    ProjectionStoreV2["Service"],
-    "getThreadRecords" | "canStartQueuedRun"
-  >;
+  readonly projectionStore: QueueStartProjection;
   readonly idAllocator: IdAllocatorV2["Service"];
   readonly providerAdapters: Pick<ProviderAdapterRegistryV2["Service"], "get">;
   readonly providerSwitchService: Pick<ProviderSwitchServiceV2["Service"], "plan">;
@@ -223,7 +299,7 @@ export function makeQueuedRunStart({
     projection: Pick<OrchestrationV2ThreadProjection, "thread" | "turnItems">,
   ) => Effect.Effect<number, OrchestratorProjectionError>;
   readonly writeSystemEvents: WriteQueueEvents;
-  readonly claimQueuedRun: ReturnType<typeof makeQueuedRunRecovery>["claimQueuedRun"];
+  readonly recovery: QueueStartRecovery;
 }) {
   const emitQueuedRunCancellation = makeEmitQueuedRunCancellation(idAllocator, projectionStore);
 
@@ -551,7 +627,14 @@ export function makeQueuedRunStart({
       }
       // Publish wake changes only once the candidate has passed the start checks.
       yield* writeQueueWakeEvents(projection, staleWakes, now);
-      yield* claimQueuedRun({ ...claim, ...providerPlan, projection, queuedRun, endedRunId, now });
+      yield* recovery.claimQueuedRun({
+        ...claim,
+        ...providerPlan,
+        projection,
+        queuedRun,
+        endedRunId,
+        now,
+      });
     },
     (effect, projection, run) =>
       effect.pipe(Effect.catch((cause) => failQueuedRunStart(projection.thread.id, cause, run.id))),
@@ -561,7 +644,10 @@ export function makeQueuedRunStart({
     threadId: ThreadId,
     options?: QueueStartOptions,
   ) {
-    if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
+    // Stop and release use the same writer lock as the claim, including while provider planning awaits.
+    if (!(yield* projectionStore.canStartQueuedRun(threadId, options?.releasedPauseVersion))) {
+      return;
+    }
     const projection = yield* readCommandProjection(threadId);
     const now = yield* DateTime.now;
     const replayingReceipt = options?.replayingReceipt === true;
@@ -674,17 +760,17 @@ export function makeQueuedRunStart({
 
   const startNextQueuedRun = Effect.fn("Orchestrator.drainQueueHead")(function* (
     threadId: ThreadId,
-    options?: QueueStartOptions,
+    options: QueueStartOptions,
   ) {
     let newlyHeld = yield* startNextQueuedRunOnce(threadId, options);
     while (newlyHeld === true) {
-      newlyHeld = yield* startNextQueuedRunOnce(threadId, {
-        queuedRunId: options?.queuedRunId,
-        allowedRunIds: options?.allowedRunIds,
-        ...(options?.userStarted === true ? { userStarted: true } : {}),
-      });
+      newlyHeld = yield* startNextQueuedRunOnce(threadId, continueAfterProviderHold(options));
     }
   });
 
-  return { emitQueuedRunCancellation, isStaleQuestionWake, startNextQueuedRun };
+  return {
+    emitQueuedRunCancellation,
+    isStaleQuestionWake,
+    queue: makeQueueProgress(startNextQueuedRun, recovery),
+  };
 }

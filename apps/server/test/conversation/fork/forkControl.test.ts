@@ -122,6 +122,7 @@ const send = Effect.fn("ForkControlTest.send")(function* (
   text: string,
   type: "start_immediately" | "queue_after_active",
 ) {
+  const fullProjectionReads = yield* ThreadManagement.ThreadManagementService;
   const messageId = MessageId.make(text);
   yield* orchestrator.dispatch({
     type: "message.dispatch",
@@ -135,7 +136,7 @@ const send = Effect.fn("ForkControlTest.send")(function* (
     createdBy: "user",
     creationSource: "web",
   });
-  const { runs } = yield* orchestrator.getThreadProjection(threadId);
+  const { runs } = yield* fullProjectionReads.getThreadProjection(threadId);
   const run = runs.find((candidate) => candidate.userMessageId === messageId);
   if (run === undefined || run.activeAttemptId === null) {
     return yield* Effect.die("Native dispatch did not create a run with an attempt");
@@ -234,8 +235,8 @@ it.effect("recovers an unsettled Fork queue reservation with the same native com
     const nativeIds: CommandId[] = [];
     const threads = {
       getThreadProjection: deps.threads.getThreadProjection,
-      dispatch: Effect.fn("ForkControlTest.dispatchWithLostResponse")(function* (
-        command: Parameters<typeof deps.threads.dispatch>[0],
+      dispatchBindingControl: Effect.fn("ForkControlTest.dispatchWithLostResponse")(function* (
+        command: Parameters<typeof deps.threads.dispatchBindingControl>[0],
       ) {
         nativeIds.push(command.commandId);
         if (nativeIds.length === 1) {
@@ -245,7 +246,7 @@ it.effect("recovers an unsettled Fork queue reservation with the same native com
             cause: "Native transport failed before producing a receipt",
           });
         }
-        return yield* deps.threads.dispatch(command);
+        return yield* deps.threads.dispatchBindingControl(command);
       }),
     };
     const pending = yield* dispatchForkControl({ ...deps, threads }, envelope);

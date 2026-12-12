@@ -26,7 +26,7 @@ const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 export interface RequestSecretDependencies {
   readonly threadManagement: Pick<
     ThreadManagementService.ThreadManagementService["Service"],
-    "getThreadShell" | "getThreadRecords" | "dispatch"
+    "getThreadShell" | "getThreadRecords" | "recordAccessRequest"
   >;
   readonly callerContext: ReturnType<typeof makeCallerContext>;
   readonly secretRequests: Pick<
@@ -175,7 +175,7 @@ export const makeRequestSecret = (deps: RequestSecretDependencies) => {
     );
     const record = (secretStatus: "pending" | "cancelled") =>
       threadManagement
-        .dispatch({
+        .recordAccessRequest({
           type: "secret_request.record",
           commandId: McpInvocationContext.stableMcpCommandId({
             scope,

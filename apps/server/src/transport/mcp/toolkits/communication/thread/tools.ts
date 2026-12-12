@@ -29,6 +29,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import { ExodusToolCategoryTag } from "../../../../../access/tool-policy/toolExposurePolicy.ts";
 import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../../../../protocol/command/McpInvocationContext.ts";
 
@@ -87,6 +88,7 @@ const queueEntry = Schema.Struct({
 const QUEUE_READ_ACTIONS = ["list", "read"] as const;
 const QueueTool = Tool.make("exodus_queue", {
   ...commandTool,
+  dependencies: [...commandTool.dependencies, ProjectionStoreV2],
   description:
     "Manage a thread's queued messages. Omit `threadId` for this thread. list: send order, paged by `cursor` and `limit`. read: up to 16,000 chars of one. edit: replace the text of a plain-text item. cancel: remove the item. promote_to_steer: send it as steering to the active `targetRunId`. Writes require the expected revision from list or read.",
   parameters: Schema.Struct({

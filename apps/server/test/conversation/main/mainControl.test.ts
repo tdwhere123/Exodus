@@ -40,7 +40,7 @@ it.effect("reserves a stop before native dispatch and recovers after a lost resu
               runs: [{ id: runId, activeAttemptId: expectedVersion }],
               attempts: [],
             } as unknown as OrchestrationV2ThreadProjection),
-          dispatch: (command) =>
+          dispatchBindingControl: (command) =>
             Effect.gen(function* () {
               nativeCalls += 1;
               assert(command.type === "run.interrupt");

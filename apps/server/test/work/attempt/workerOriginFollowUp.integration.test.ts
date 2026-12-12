@@ -9,6 +9,7 @@ import {
 import {
   BindingId,
   BotId,
+  CommandId,
   ConversationId,
   MessageId,
   ProjectId,
@@ -25,7 +26,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
-import type { ExodusDispatchEffect } from "../../../src/protocol/command/DispatchEffect.ts";
+import {
+  nativeCommandReferences,
+  type ExodusDispatchEffect,
+} from "../../../src/protocol/command/DispatchEffect.ts";
+import { DispatchExecutionSnapshot } from "../../../src/execution/binding/executionSnapshots.ts";
+import { makeBindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { workerContinuationSnapshotPrefix } from "../../../src/execution/binding/executionDispatch.ts";
 import {
   ThreadManagementProviderInstanceDisabledError,
@@ -501,6 +507,42 @@ const workerEffect = (worker: {
   },
 });
 
+it.effect("opens an authorized standalone Worker with the frozen snapshot in one delivery", () =>
+  Effect.gen(function* () {
+    yield* seedPlatform;
+    const worker = yield* admitUnknownWorker("single-binding");
+    const effect = workerEffect(worker);
+    const expectedId = CommandId.make("server:exodus:dispatch:" + effect.id);
+    assert.deepEqual(nativeCommandReferences(effect), [
+      { commandId: expectedId, messageId: effect.request.message.messageId },
+    ]);
+    const observed: string[] = [];
+    const send = makeBindingSend((message, opening) =>
+      Effect.gen(function* () {
+        assert.equal(opening?.commandId, expectedId);
+        assert.equal(opening?.threadId, worker.childThreadId);
+        assert.equal(message.threadId, worker.childThreadId);
+        assert.equal(message.messageId, effect.request.message.messageId);
+        assert.isFalse("worker" in message);
+        assert.equal(yield* DispatchExecutionSnapshot, worker.snapshotId);
+        observed.push(message.commandId);
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const reconciler = yield* WorkReconciler;
+      yield* reconciler.dispatch(effect, false, send);
+    }).pipe(
+      Effect.provide(
+        workReconcilerLayer.pipe(
+          Layer.provide(Layer.mock(ThreadManagementService)({})),
+          Layer.provide(OrchestrationEventStore.layer),
+        ),
+      ),
+    );
+    assert.deepEqual(observed, [expectedId]);
+  }).pipe(Effect.provide(databaseLayer)),
+);
+
 it.effect(
   "keeps the origin obligation across a failed dispatch restart before and after the notice is accepted",
   () =>
@@ -540,7 +582,9 @@ it.effect(
       );
       const blocked = yield* Effect.gen(function* () {
         const reconciler = yield* WorkReconciler;
-        return yield* reconciler.dispatch(workerEffect(worker), false).pipe(Effect.exit);
+        return yield* reconciler
+          .dispatch(workerEffect(worker), false, () => Effect.fail(originDispatchUnavailable))
+          .pipe(Effect.exit);
       }).pipe(Effect.provide(reconcilerLayer));
       assert.equal(blocked._tag, "Failure");
       assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "accepted");
@@ -556,7 +600,9 @@ it.effect(
       `;
       yield* Effect.gen(function* () {
         const reconciler = yield* WorkReconciler;
-        const accepted = yield* reconciler.dispatch(workerEffect(worker), false).pipe(Effect.exit);
+        const accepted = yield* reconciler
+          .dispatch(workerEffect(worker), false, () => Effect.fail(originDispatchUnavailable))
+          .pipe(Effect.exit);
         // The native dispatch remains unconfirmed, even though the DB update succeeded.
         assert.equal(accepted._tag, "Failure");
         assert.equal(notices.length, 0);
@@ -709,7 +755,11 @@ it.effect.each(["user", "bot-deletion"] as const)(
               expectedVersion: null,
               now: t1,
             }).pipe(Effect.asVoid)
-          : cancelBotDeletionWorkInTx(botId, t1).pipe(Effect.asVoid);
+          : cancelBotDeletionWorkInTx(
+              botId,
+              t1,
+              StartupBarriers.cancelUnstartedBotEffectsInTx,
+            ).pipe(Effect.asVoid);
       yield* sql`CREATE TRIGGER refuse_origin BEFORE INSERT ON exodus_work_origin_confirmations BEGIN SELECT RAISE(ABORT, 'fixture: reject obligation'); END`;
       const rolledBack = yield* sql.withTransaction(cancel).pipe(Effect.exit);
       assert.equal(rolledBack._tag, "Failure");
@@ -812,7 +862,9 @@ it.effect.each(["user", "bot-deletion"] as const)(
           cancelWorkItemInTx({ workItemId: received.workItemId, expectedVersion: null, now: t1 }),
         );
       } else {
-        yield* sql.withTransaction(cancelBotDeletionWorkInTx(botId, t1));
+        yield* sql.withTransaction(
+          cancelBotDeletionWorkInTx(botId, t1, StartupBarriers.cancelUnstartedBotEffectsInTx),
+        );
       }
       assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
       assert.equal(yield* obligationKind(received.attemptId), null);
@@ -823,7 +875,7 @@ it.effect("writes the origin obligation when bot deletion marks a started attemp
   Effect.gen(function* () {
     yield* seedPlatform;
     const worker = yield* admitUnknownWorker("deletion");
-    yield* cancelBotDeletionWorkInTx(botId, t1);
+    yield* cancelBotDeletionWorkInTx(botId, t1, StartupBarriers.cancelUnstartedBotEffectsInTx);
     assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
     assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
   }).pipe(Effect.provide(databaseLayer)),

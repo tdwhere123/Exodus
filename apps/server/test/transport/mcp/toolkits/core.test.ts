@@ -45,7 +45,7 @@ import * as ThreadLaunchService from "../../../../src/execution/engine/threads/T
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
 import { makeThreadListPage } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
-import type * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
 import * as PreviewBrowser from "../../../../src/workspace/preview/browser/PreviewBrowser.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -129,6 +129,7 @@ it.effect("checks capability through the production registration", () =>
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
@@ -164,6 +165,7 @@ it.effect("an answered question reports already answered instead of not found", 
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
@@ -209,7 +211,8 @@ it.effect("an answered question reports already answered instead of not found", 
                     },
                   ],
                 }),
-              dispatch: () => Effect.die("an answered question must not dispatch again"),
+              dispatchRuntimeRequest: () =>
+                Effect.die("an answered question must not dispatch again"),
             }),
           ),
         ),
@@ -242,6 +245,7 @@ it.effect("a pending question read keeps option previews", () => {
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
@@ -390,6 +394,7 @@ it.effect("denies organize without capability instead of succeeding silently", (
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
@@ -403,7 +408,7 @@ it.effect("denies organize without capability instead of succeeding silently", (
                   ),
                 ),
               listActiveShellIndex: () => Effect.succeed([]),
-              dispatch: () => Effect.succeed({ sequence: 1 } as never),
+              writeThreadOrganization: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
             }),
           ),
         ),
@@ -413,10 +418,7 @@ it.effect("denies organize without capability instead of succeeding silently", (
 );
 
 // A thread read whose runs or messages are bounded by nothing but the thread.
-const historyReads = (
-  reads: Array<string>,
-  queued?: { readonly attachments: ReadonlyArray<unknown>; readonly dispatched: Array<unknown> },
-) => {
+const historyReads = (reads: Array<string>, dispatched: Array<unknown> = []) => {
   const record = (
     fields: ReadonlyArray<string>,
     filter: ProjectionStore.ProjectionRecordFilter | undefined,
@@ -441,24 +443,15 @@ const historyReads = (
     McpToolAccessTestkit.withThreadOwnerQueries({
       getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
       getProjectThreadRecords: (_target, fields, filter) =>
-        Effect.sync(() => record(fields, filter)).pipe(Effect.as(projection as never)),
-      getThreadRecords: (_id, fields, filter) =>
         Effect.sync(() => record(fields, filter)).pipe(
           Effect.as({
             ...projection,
-            runs:
-              queued === undefined
-                ? projection.runs
-                : [{ id: "run:queued", status: "queued", userMessageId: "message:queued" }],
+            runs: [{ id: "run:queued", status: "queued", userMessageId: "message:queued" }],
           } as never),
         ),
-      getMessagesById: () =>
-        Effect.succeed(new Map(queued === undefined ? [] : [["message:queued", queued]]) as never),
       hasReceipt: () => Effect.succeed(false),
       dispatch: (command) =>
-        Effect.sync(() => queued?.dispatched.push(command)).pipe(
-          Effect.as({ sequence: 1 } as never),
-        ),
+        Effect.sync(() => dispatched.push(command)).pipe(Effect.as({ sequence: 1 } as never)),
     }),
   );
 };
@@ -474,8 +467,18 @@ it.effect("exodus_queue list and read load only the queued runs and their messag
           Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
-    yield* call({ action: "list" });
-    yield* call({ action: "read", queuedRunId: "run:queued" });
+    const listed = yield* call({ action: "list" });
+    const read = yield* call({ action: "read", queuedRunId: "run:queued" });
+    const entry = {
+      queuedRunId: "run:queued",
+      revision: 0,
+      text: "queued reply",
+      truncated: false,
+    };
+    expect(listed.isError).not.toBe(true);
+    expect(read.isError).not.toBe(true);
+    expect(listed.structuredContent).toEqual({ items: [entry], nextCursor: null });
+    expect(read.structuredContent).toEqual(entry);
     expect(reads).toEqual([]);
   }).pipe(
     Effect.provide(
@@ -483,6 +486,19 @@ it.effect("exodus_queue list and read load only the queued runs and their messag
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(historyReads(reads)),
+        Layer.provide(
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getMessagesById: (id, messageIds) => {
+              expect(id).toBe(threadId);
+              expect(messageIds).toEqual(["message:queued"]);
+              return Effect.succeed(
+                new Map([
+                  ["message:queued", { id: "message:queued", text: "queued reply" }],
+                ]) as never,
+              );
+            },
+          }),
+        ),
       ),
     ),
   );
@@ -531,9 +547,10 @@ it.effect("queue edits require a revision and refuse a provider sign-out", () =>
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
-        Layer.provide(historyReads(reads, { attachments: [], dispatched })),
+        Layer.provide(historyReads(reads, dispatched)),
       ),
     ),
   );
@@ -561,6 +578,7 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
@@ -602,6 +620,7 @@ it.effect("keeps unexpected handler defects private through the production regis
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
@@ -675,6 +694,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
@@ -693,7 +713,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
                   },
                 } as never),
               listActiveShellIndex: () => Effect.succeed([]),
-              dispatch: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
+              writeThreadOrganization: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
             }),
           ),
         ),
@@ -741,6 +761,7 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
@@ -764,7 +785,7 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
                   indexEntry("pinned-keyless", true, null),
                   indexEntry("unpinned-stale-key", false, "b"),
                 ]),
-              dispatch: (command) => {
+              writeThreadOrganization: (command) => {
                 dispatched.push(command);
                 return Effect.succeed({ sequence: dispatched.length, storedEvents: [] });
               },
@@ -802,6 +823,7 @@ it.effect("search names the calling thread, so an agent can tell its own match a
   }).pipe(
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
@@ -864,6 +886,7 @@ it.effect("a read-only client reads threads and is refused every write before it
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
         Layer.provide(
@@ -920,6 +943,7 @@ it.effect("hides act-as-caller tools from a client caller", () =>
   }).pipe(
     Effect.provide(
       layerOrchestratorToolkit.pipe(
+        Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
@@ -958,6 +982,7 @@ it.effect(
     }).pipe(
       Effect.provide(
         layerOrchestratorToolkit.pipe(
+          Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
@@ -1020,6 +1045,7 @@ it.effect(
     }).pipe(
       Effect.provide(
         layerOrchestratorToolkit.pipe(
+          Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
@@ -1115,6 +1141,17 @@ it.effect(
     }).pipe(
       Effect.provide(
         layerOrchestratorToolkit.pipe(
+          Layer.provide(
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getTimelinePage: () =>
+                Effect.succeed({
+                  items: [row],
+                  totalItems: 1,
+                  hasMore: false,
+                  hasEarlier: false,
+                }),
+            }),
+          ),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(
@@ -1124,13 +1161,6 @@ it.effect(
                 getProjectThreadRecords: () =>
                   Effect.succeed(McpToolAccessTestkit.idleThreadProjection(shell)),
                 getRunCount: () => Effect.succeed(1),
-                getTimelinePage: () =>
-                  Effect.succeed({
-                    items: [row],
-                    totalItems: 1,
-                    hasMore: false,
-                    hasEarlier: false,
-                  }),
                 interruptThread: (input) =>
                   Effect.sync(() => {
                     interrupted.push(input.threadId);
@@ -1340,6 +1370,7 @@ it.effect(
     }).pipe(
       Effect.provide(
         layerOrchestratorToolkit.pipe(
+          Layer.provide(Layer.mock(ProjectionStore.ProjectionStoreV2)({})),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provide(NodeCrypto.layer),
           Layer.provide(

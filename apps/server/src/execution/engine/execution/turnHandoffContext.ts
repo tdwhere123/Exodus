@@ -17,15 +17,7 @@ import {
   latestNativeContextUsage,
 } from "@exodus/provider-core/server/handoffBudget";
 import { isSlashCommandMessage } from "../continuity/ContextHandoffDelivery.ts";
-import {
-  ProviderAdapterTurnStartError,
-  ProviderResumeUnsupportedError,
-} from "../policy/runtime/providerRuntimeErrors.ts";
-import {
-  resumeTurnInput,
-  type ProviderAdapterV2ResumeTurnInput,
-  type ProviderAdapterV2SessionRuntime,
-} from "../policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../policy/runtime/providerRuntimeTypes.ts";
 import type * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 type TurnStartProjection = Effect.Success<
@@ -298,54 +290,3 @@ export const makeHandoffContextForThread =
       }),
     };
   };
-
-export const makeDeliverySession = (
-  session: ProviderAdapterV2SessionRuntime,
-  startWithHandoffs: (
-    input: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
-    compact?: boolean,
-  ) => ReturnType<ProviderAdapterV2SessionRuntime["startTurn"]>,
-) => {
-  let deliver: typeof startWithHandoffs | undefined = startWithHandoffs;
-  const start = (
-    input: Parameters<ProviderAdapterV2SessionRuntime["startTurn"]>[0],
-    compact = false,
-  ) =>
-    Effect.suspend(() => {
-      if (deliver !== undefined) return deliver(input, compact);
-      return compact && session.compactThread !== undefined
-        ? session.compactThread(input)
-        : session.startTurn(input);
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          deliver = undefined;
-        }),
-      ),
-    );
-  return {
-    ...session,
-    startTurn: (input: Parameters<typeof session.startTurn>[0]) => start(input),
-    // Pending context can prompt a resume, so even a session without native resume takes one.
-    resumeTurn: (input: ProviderAdapterV2ResumeTurnInput) =>
-      session.resumeTurn === undefined && deliver === undefined
-        ? Effect.fail(
-            new ProviderAdapterTurnStartError({
-              driver: session.driver,
-              threadId: input.threadId,
-              providerThreadId: input.providerThread.id,
-              runId: input.runId,
-              cause: new ProviderResumeUnsupportedError({
-                driver: session.driver,
-                providerThreadId: input.providerThread.id,
-              }),
-            }),
-          )
-        : start(resumeTurnInput(input)),
-    ...(session.compactThread === undefined
-      ? {}
-      : {
-          compactThread: (input: Parameters<typeof session.startTurn>[0]) => start(input, true),
-        }),
-  };
-};

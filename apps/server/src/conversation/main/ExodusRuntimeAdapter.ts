@@ -308,12 +308,10 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
     }
   }
   const sql = yield* SqlClient.SqlClient;
+  // A pending send is not proof of creation. If its first turn fails, the next
+  // delivery must still be able to open this exact binding under the thread lock.
   const [nativeThread] = yield* sql`
     SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${prep.targetThreadId}
-    UNION ALL
-    SELECT 1 FROM orchestration_v2_effect_outbox WHERE thread_id = ${prep.targetThreadId}
-      AND effect_type = 'exodus.native.dispatch' AND status IN ('pending', 'running')
-      AND json_type(payload_json, '$.create') = 'object'
     LIMIT 1
   `;
   return { changes, bindingCreated, createNativeThread: nativeThread === undefined };

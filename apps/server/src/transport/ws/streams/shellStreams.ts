@@ -30,7 +30,7 @@ import {
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "../../../execution/engine/streams/ShellStream.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
 import * as OrchestrationEventStore from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../../../workspace/project/store/ProjectEnrichmentService.ts";
 import * as ProjectService from "../../../workspace/project/store/ProjectService.ts";
@@ -104,7 +104,7 @@ const projectShellItem = Effect.fn("ws.orchestrationV2.projectShellItem")(functi
 });
 
 const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(function* (
-  threadManagement: ThreadManagementService.ThreadManagementService["Service"],
+  projections: ProjectionStoreV2["Service"],
   projectService: ProjectService.ProjectService["Service"],
   events: ReadonlyArray<ShellApplicationEvent>,
 ) {
@@ -115,9 +115,7 @@ const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(func
   // A failed batch can't name its thread, so the scalar reads below report which one is bad.
   const batch =
     threadIds.length > 1
-      ? yield* threadManagement
-          .getShellSnapshot({ threadIds })
-          .pipe(Effect.orElseSucceed(() => null))
+      ? yield* projections.getShellSnapshot({ threadIds }).pipe(Effect.orElseSucceed(() => null))
       : null;
   const batchedShells =
     batch === null
@@ -135,7 +133,7 @@ const projectShellItems = Effect.fn("ws.orchestrationV2.projectShellItems")(func
         const threadId = stored.event.threadId;
         const shell =
           batchedShells === null
-            ? yield* threadManagement.getThreadShell(threadId)
+            ? yield* projections.getThreadShell(threadId)
             : (batchedShells.get(threadId) ?? null);
         return shellStreamItemFromThreadShell({ stored, shell });
       }),
@@ -161,7 +159,7 @@ const loadProjectMetadataSnapshot = Effect.fn("ws.orchestrationV2.loadProjectMet
 
 const loadShellSnapshot = Effect.fn("ws.orchestrationV2.loadShellSnapshot")(function* (deps: {
   readonly sql: SqlClient.SqlClient;
-  readonly threadManagement: ThreadManagementService.ThreadManagementService["Service"];
+  readonly projections: ProjectionStoreV2["Service"];
   readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
   readonly projects: ProjectStore.ProjectStoreV2["Service"];
   readonly input: SubscribeOrchestrationV2ShellInput;
@@ -169,9 +167,9 @@ const loadShellSnapshot = Effect.fn("ws.orchestrationV2.loadShellSnapshot")(func
 }) {
   const forSubscriber = yield* loadSubscriberShellSnapshot({
     sql: deps.sql,
-    listShellIndex: deps.threadManagement.listActiveShellIndex(),
+    listShellIndex: deps.projections.listActiveShellIndex(),
     readThreads: (threadIds) =>
-      deps.threadManagement.readShellSnapshot({
+      deps.projections.readShellSnapshot({
         location: "active",
         ...(threadIds === undefined ? {} : { threadIds }),
       }),
@@ -223,7 +221,7 @@ const resolveShellResumeStream = Effect.fnUntraced(function* <
 >(deps: {
   readonly input: SubscribeOrchestrationV2ShellInput;
   readonly afterSequence: number;
-  readonly threadManagement: ThreadManagementService.ThreadManagementService["Service"];
+  readonly projections: ProjectionStoreV2["Service"];
   readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
   readonly projects: ProjectStore.ProjectStoreV2["Service"];
   readonly subagentState: { threadIds: Set<string> };
@@ -254,9 +252,7 @@ const resolveShellResumeStream = Effect.fnUntraced(function* <
     return yield* deps.fromSnapshot;
   }
 
-  deps.subagentState.threadIds = new Set(
-    yield* deps.threadManagement.listActiveSubagentThreadIds(),
-  );
+  deps.subagentState.threadIds = new Set(yield* deps.projections.listActiveSubagentThreadIds());
 
   const loaded = yield* loadProjectMetadataSnapshot(deps.projects, highWater);
   // Read before replying: the range is budgeted above, and a prune pass during the read
@@ -286,7 +282,7 @@ const resolveShellResumeStream = Effect.fnUntraced(function* <
 export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subscribeShell")(
   function* (input: SubscribeOrchestrationV2ShellInput) {
     const sql = yield* SqlClient.SqlClient;
-    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const projections = yield* ProjectionStoreV2;
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const projectService = yield* ProjectService.ProjectService;
@@ -301,7 +297,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       stream.pipe(
         Stream.groupedWithin(512, Duration.millis(50)),
         Stream.mapEffect((events) =>
-          projectShellItems(threadManagement, projectService, Array.from(events)),
+          projectShellItems(projections, projectService, Array.from(events)),
         ),
         Stream.flatMap(Stream.fromIterable),
         skipUnchangedThreadShells,
@@ -361,7 +357,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const loadFullSnapshotStream = () =>
       loadShellSnapshot({
         sql,
-        threadManagement,
+        projections,
         applicationEvents,
         projects,
         input,
@@ -386,7 +382,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
         : resolveShellResumeStream({
             input,
             afterSequence: input.afterSequence,
-            threadManagement,
+            projections,
             applicationEvents,
             projects,
             subagentState,

@@ -42,7 +42,8 @@ import { IssueService } from "../../../src/workspace/source-control/issue/IssueS
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { PreviewAutomationBroker } from "../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import { openAgentRuntimeSession } from "../../../src/execution/engine/sessions/bridge/openAgentRuntimeSession.ts";
 import { ProviderAdapterRegistryV2 } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -222,7 +223,8 @@ const makeFullMcpRegistrations = (
           namedProjectsRoot: "/fixture",
           isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
         }),
-        Layer.mock(Orchestrator.OrchestratorV2)({
+        Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadShell: mockThreadShell,
         }),
         Layer.mock(PeerForwarding)({}),
@@ -289,6 +291,7 @@ const startRealPiScenario = Effect.fn("ProgressiveExposure.start")(function* (in
   const mcpObservationRuleAuthorizer = yield* McpObservationRuleAuthorizer;
   const providerSessions = yield* McpProviderSessions.McpProviderSessions;
   const registrations = makeFullMcpRegistrations(() => projectA, input.onPullRequestList).pipe(
+    Layer.provide(ProjectionStore.layer),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(ServerConfig.ServerConfig, config),

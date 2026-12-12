@@ -163,7 +163,7 @@ const withService = <A, E>(
               ],
             } as never),
           ),
-        dispatch: (command) => {
+        recordAccessRequest: (command) => {
           if (command.type === "secret_request.record" && failedRecords > 0) {
             failedRecords -= 1;
             return Effect.fail(new Error("orchestrator unavailable") as never);

@@ -51,7 +51,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
-import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -81,6 +80,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -150,30 +150,32 @@ const awaitRunStatus = Effect.fn("ForkE2E.awaitRunStatus")(function* (
   messageId: MessageId,
   statuses: ReadonlyArray<OrchestrationV2Run["status"]>,
 ) {
-  const orchestrator = yield* OrchestratorV2;
-  const current = yield* orchestrator.getThreadProjection(threadId).pipe(
+  const projectionReads = yield* ProjectionStoreV2;
+  const current = yield* projectionReads.getThreadProjection(threadId).pipe(
     Effect.map((proj) =>
       proj.runs.find((run) => run.userMessageId === messageId && statuses.includes(run.status)),
     ),
-    Effect.catchTags({ OrchestratorProjectionError: () => Effect.undefined }),
+    Effect.orElseSucceed(() => undefined),
   );
   if (current !== undefined) return current;
-  const found = yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
-    Stream.filter(
-      ({ event }) =>
-        (event.type === "run.created" || event.type === "run.updated") &&
-        event.payload.userMessageId === messageId &&
-        statuses.includes(event.payload.status),
-    ),
-    Stream.runHead,
-    Effect.timeoutOrElse({
-      duration: "25 seconds",
-      orElse: () =>
-        Effect.die(
-          new Error(`Timed out waiting for run status (${statuses.join(",")}) on ${threadId}`),
-        ),
-    }),
-  );
+  const found = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0 })
+    .pipe(
+      Stream.filter(
+        ({ event }) =>
+          (event.type === "run.created" || event.type === "run.updated") &&
+          event.payload.userMessageId === messageId &&
+          statuses.includes(event.payload.status),
+      ),
+      Stream.runHead,
+      Effect.timeoutOrElse({
+        duration: "25 seconds",
+        orElse: () =>
+          Effect.die(
+            new Error(`Timed out waiting for run status (${statuses.join(",")}) on ${threadId}`),
+          ),
+      }),
+    );
   const { event } = Option.getOrThrow(found);
   if (event.type !== "run.created" && event.type !== "run.updated") {
     throw new Error("Expected run lifecycle event");
@@ -263,7 +265,7 @@ it.live(
         const bots = yield* BotService;
         const main = yield* MainService;
         const projects = yield* ProjectService;
-        const orchestrator = yield* OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const events = yield* EventSinkV2;
         const registry = yield* McpSessionRegistry;
         const timeline = yield* TimelineQuery;
@@ -455,7 +457,7 @@ it.live(
         expect(created.fork.threadId).not.toBe(send1.threadId);
         expect(pi.endpoint.requestCount).toBe(requestsBeforeFork);
 
-        const forkBeforeSend = yield* orchestrator.getThreadProjection(created.fork.threadId);
+        const forkBeforeSend = yield* projectionReads.getThreadProjection(created.fork.threadId);
         expect(forkBeforeSend.runs).toEqual([]);
         expect(forkBeforeSend.thread.queuePause).toBeUndefined();
         expect(forkBeforeSend.contextTransfers).toMatchObject([
@@ -469,9 +471,9 @@ it.live(
             status: "pending_native_fork",
           }),
         );
-        expect((yield* orchestrator.getThreadProjection(send1.threadId)).runs.at(-1)?.status).toBe(
-          "queued",
-        );
+        expect(
+          (yield* projectionReads.getThreadProjection(send1.threadId)).runs.at(-1)?.status,
+        ).toBe("queued");
 
         const exodusEvents = yield* OrchestrationEventStore;
         const beforeActivation = yield* exodusEvents.latestExodusSequence;
@@ -517,7 +519,7 @@ it.live(
         const activeFork = decodeCreateResult(activated.value);
         assert(activeFork.kind === "created");
         expect(activeFork.fork.status).toBe("active");
-        const forkRun1Running = (yield* orchestrator.getThreadProjection(
+        const forkRun1Running = (yield* projectionReads.getThreadProjection(
           created.fork.threadId,
         )).runs.find((r) => r.userMessageId === forkSent1.messageId)!;
         const { config: forkMcpCfg } = yield* registry.issue({
@@ -556,8 +558,8 @@ it.live(
         expect(forkReq1Json).not.toContain("QUEUED_RUN_3_EXCLUDED");
 
         // Verify Pi child process was spawned on a distinct child session file and inherited only allowed Skills.
-        const mainProj = yield* orchestrator.getThreadProjection(send1.threadId);
-        const forkProj = yield* orchestrator.getThreadProjection(created.fork.threadId);
+        const mainProj = yield* projectionReads.getThreadProjection(send1.threadId);
+        const forkProj = yield* projectionReads.getThreadProjection(created.fork.threadId);
         const parentSessionFile = mainProj.providerThreads.find(
           ({ id }) => id === run1.providerThreadId,
         )?.nativeThreadRef?.nativeId;
@@ -622,7 +624,7 @@ it.live(
         );
 
         // Unblock Main's held queue and verify Main still runs Bot's baseline default model.
-        const mainPause = (yield* orchestrator.getThreadProjection(send1.threadId)).thread
+        const mainPause = (yield* projectionReads.getThreadProjection(send1.threadId)).thread
           .queuePause!;
         const mainSend4 = (yield* main.send({
           botId: bot.botId,
@@ -713,7 +715,7 @@ it.live(
         const bots = yield* BotService;
         const main = yield* MainService;
         const projects = yield* ProjectService;
-        const orchestrator = yield* OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const forks = yield* ForkService;
         const eventStore = yield* OrchestrationEventStore;
         const timeline = yield* TimelineQuery;
@@ -930,7 +932,7 @@ it.live(
         assert(activeFork.kind === "created");
         expect(activeFork.fork.status).toBe("pending_native_fork");
 
-        const forkProjection = yield* orchestrator.getThreadProjection(activeFork.fork.threadId);
+        const forkProjection = yield* projectionReads.getThreadProjection(activeFork.fork.threadId);
         const parentSessionPath =
           forkProjection.contextTransfers[0]?.basePoint?.providerThreadRef?.nativeId;
         expect(parentSessionPath).toEqual(expect.any(String));
@@ -981,7 +983,7 @@ it.live(
         );
         expect(failedForkRun.status).toBe("failed");
         expect(pi.endpoint.requestCount).toBe(requestsBeforeRuntimeFail);
-        const afterFailProj = yield* orchestrator.getThreadProjection(activeFork.fork.threadId);
+        const afterFailProj = yield* projectionReads.getThreadProjection(activeFork.fork.threadId);
         expect(afterFailProj.contextHandoffs).toEqual([]);
         expect(afterFailProj.contextTransfers).toMatchObject([
           { status: "failed", resolution: null },

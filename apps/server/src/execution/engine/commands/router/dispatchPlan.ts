@@ -9,7 +9,7 @@ import {
 } from "@exodus/contracts/execution";
 import type { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import type * as DateTime from "effect/DateTime";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { runtimeResponseMessageId } from "../../../binding/executionDispatch.ts";
@@ -20,11 +20,89 @@ import type {
 } from "../../journal/EffectOutbox.ts";
 import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import {
+  formatCommandRejectionError,
+  mapDispatchError,
+  normalizeRejectedDispatchError,
   OrchestratorCommandIdConflictError,
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
   type OrchestratorV2Error,
 } from "./errors.ts";
+
+type InterruptRun = Extract<OrchestrationV2ServerCommand, { type: "run.interrupt" }>;
+type QueueDisposition = Extract<
+  OrchestrationV2ServerCommand,
+  { type: "queue.resume" | "queue.clear" }
+>;
+type QueueMutation = Extract<
+  OrchestrationV2ServerCommand,
+  { type: "queued-run.edit" | "queued-run.cancel" | "queued-message.promote-to-steer" }
+>;
+
+const runControlTags = [
+  "run.interrupt",
+  "thread.stop",
+  "queued-run.start",
+  "queue.reconcile-steer-clear",
+  "queue.resume",
+  "queue.clear",
+  "queued-run.edit",
+  "queued-run.cancel",
+  "queued-message.promote-to-steer",
+] as const satisfies readonly OrchestrationV2ServerCommand["type"][];
+const runControlTagSet: ReadonlySet<OrchestrationV2ServerCommand["type"]> = new Set(runControlTags);
+
+export type RunControlCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { type: (typeof runControlTags)[number] }
+>;
+
+/** A public binding must name the exact attempt or queue generation it observed. */
+export type BindingControlCommand =
+  | (InterruptRun & Required<Pick<InterruptRun, "expectedVersion">>)
+  | (QueueDisposition & Required<Pick<QueueDisposition, "expectedPauseVersion">>)
+  | QueueMutation;
+
+export function isRunControlCommand(
+  command: OrchestrationV2ServerCommand,
+): command is RunControlCommand {
+  return runControlTagSet.has(command.type);
+}
+
+export function isBindingControlCommand(
+  command: OrchestrationV2ServerCommand,
+): command is BindingControlCommand {
+  switch (command.type) {
+    case "run.interrupt":
+      return command.expectedVersion !== undefined;
+    case "queue.resume":
+    case "queue.clear":
+      return command.expectedPauseVersion !== undefined;
+    case "queued-run.edit":
+    case "queued-run.cancel":
+    case "queued-message.promote-to-steer":
+      return true;
+    default:
+      return false;
+  }
+}
+
+export type RuntimeRequestCommand = Extract<
+  OrchestrationV2ServerCommand,
+  {
+    type: "runtime-request.respond" | "thread.user-input.dismiss" | "runtime-request.delivery.fail";
+  }
+>;
+
+export function isRuntimeRequestCommand(
+  command: OrchestrationV2ServerCommand,
+): command is RuntimeRequestCommand {
+  return (
+    command.type === "runtime-request.respond" ||
+    command.type === "thread.user-input.dismiss" ||
+    command.type === "runtime-request.delivery.fail"
+  );
+}
 
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
@@ -57,11 +135,6 @@ export type CommandDispatchLockStrategy =
       readonly kind: "fork";
       readonly sourceThreadId: ThreadId;
       readonly targetThreadId: ThreadId;
-    }
-  | {
-      readonly kind: "side_chat_cascade";
-      readonly threadId: ThreadId;
-      readonly serializeDeletions: boolean;
     }
   | {
       readonly kind: "message_intake";
@@ -277,17 +350,6 @@ export function resolveCommandDispatchLockStrategy(
       targetThreadId: command.targetThreadId,
     };
   }
-  if (
-    command.type === "thread.delete" ||
-    command.type === "thread.archive" ||
-    command.type === "thread.unarchive"
-  ) {
-    return {
-      kind: "side_chat_cascade",
-      threadId: command.threadId,
-      serializeDeletions: command.type === "thread.delete",
-    };
-  }
   const message =
     command.type === "thread.metadata.update" ? metadataUpdateContinuation(command) : command;
   if (message?.type === "message.dispatch") {
@@ -403,6 +465,31 @@ function isRetryablePolicyLookup(cause: unknown): boolean {
 }
 
 // A mode the user can change, or a lookup that can recover, must not pin the command id.
+/** Persist only final planning rejections, in the caller's dispatch lock scope. */
+export const recordDispatchPlanRejection = Effect.fnUntraced(function* (
+  eventSink: Pick<EventSinkV2Shape, "commitRejectedCommand">,
+  command: OrchestrationV2ServerCommand,
+  cause: OrchestratorV2Error,
+) {
+  if (
+    command.type === "queue.reconcile-steer-clear" ||
+    !shouldRecordRejectedCommandReceipt(cause)
+  ) {
+    return yield* cause;
+  }
+  const rejectedAt = yield* DateTime.now;
+  const receipt = yield* eventSink
+    .commitRejectedCommand({
+      commandId: command.commandId,
+      threadId: commandThreadId(command),
+      commandType: command.type,
+      rejectedAt,
+      error: formatCommandRejectionError(cause),
+    })
+    .pipe(mapDispatchError(command));
+  return yield* normalizeRejectedDispatchError(command.type, receipt.status, cause);
+});
+
 export function shouldRecordRejectedCommandReceipt(cause: OrchestratorV2Error): boolean {
   return cause._tag !== "OrchestratorThreadAboveModeLimitError" && !isRetryablePolicyLookup(cause);
 }

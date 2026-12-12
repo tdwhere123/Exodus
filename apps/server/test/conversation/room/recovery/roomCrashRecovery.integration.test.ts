@@ -105,9 +105,15 @@ const readDeliveryStates = Effect.fn("RoomCrashTest.readDeliveries")(function* (
 
 const readNativeCounts = Effect.fn("RoomCrashTest.readNativeCounts")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const [counts] = yield* sql<{ threads: number; dispatches: number; messages: number }>`
-    SELECT (SELECT count(*) FROM orchestration_command_receipts
-      WHERE command_type = 'thread.create' AND status = 'accepted') AS threads,
+  const [counts] = yield* sql<{
+    threads: number;
+    creates: number;
+    dispatches: number;
+    messages: number;
+  }>`
+    SELECT (SELECT count(*) FROM orchestration_v2_projection_threads) AS threads,
+      (SELECT count(*) FROM orchestration_command_receipts
+      WHERE command_type = 'thread.create') AS creates,
       (SELECT count(*) FROM orchestration_command_receipts
       WHERE command_type = 'message.dispatch' AND status = 'accepted') AS dispatches,
       (SELECT count(*) FROM orchestration_events WHERE aggregate_kind = 'thread'
@@ -125,6 +131,7 @@ const assertReservations = Effect.fn("RoomCrashTest.assertReservations")(functio
     SELECT (SELECT count(*) FROM exodus_room_messages) AS messages,
       (SELECT count(*) FROM exodus_source_refs) AS sources,
       (SELECT count(*) FROM exodus_recipient_deliveries) AS deliveries,
+      (SELECT count(*) FROM exodus_command_receipts, json_each(native_commands_json)) AS nativeRefs,
       (SELECT count(*) FROM orchestration_v2_effect_outbox WHERE effect_type = 'exodus.native.dispatch') AS effects
   `;
   const messageCount =
@@ -134,6 +141,7 @@ const assertReservations = Effect.fn("RoomCrashTest.assertReservations")(functio
     messages: messageCount,
     sources: messageCount,
     deliveries: recipientCount,
+    nativeRefs: recipientCount,
     effects: recipientCount,
   });
   const states = (yield* readDeliveryStates()).map(({ botId, status, effectStatus }) => ({
@@ -146,7 +154,7 @@ const assertReservations = Effect.fn("RoomCrashTest.assertReservations")(functio
     return;
   }
   const [status, effectStatus] =
-    phase === "after-native-dispatch" || phase === "after-lazy-thread-creation"
+    phase === "after-native-dispatch" || phase === "before-binding-commit"
       ? ["dispatching", "running"]
       : phase === "between-recipients" || phase === "during-reply-publication"
         ? ["native_accepted", "succeeded"]
@@ -165,7 +173,12 @@ const assertNativeDeliveries = Effect.fn("RoomCrashTest.assertNativeDeliveries")
   assert.equal(message?.bodyText, officialText);
   assert.equal(message?.publicationStatus, "committed");
   assert.equal(message?.seq, 1);
-  assert.deepEqual(yield* readNativeCounts(), { threads: 2, dispatches: 2, messages: 2 });
+  assert.deepEqual(yield* readNativeCounts(), {
+    threads: 2,
+    creates: 0,
+    dispatches: 2,
+    messages: 2,
+  });
   const deliveries = yield* readDeliveryStates();
   assert.deepEqual(
     deliveries.map(({ botId, status, effectStatus, attemptCount }) => ({
@@ -222,7 +235,8 @@ it.live.each(crashWindows)("recovers a real SIGKILL %s", (phase) =>
         ? 1
         : 0;
       assert.deepEqual(nativeBefore, {
-        threads: phase === "after-lazy-thread-creation" ? 1 : previousDispatches,
+        threads: previousDispatches,
+        creates: 0,
         dispatches: previousDispatches,
         messages: previousDispatches,
       });
@@ -258,31 +272,38 @@ it.live.each(crashWindows)("recovers a real SIGKILL %s", (phase) =>
       }
       assert.deepEqual(yield* recovery.reconcile({ processLost: true }), {
         deliveriesChanged:
-          phase === "after-native-dispatch" || phase === "after-lazy-thread-creation" ? 1 : 0,
+          phase === "after-native-dispatch" || phase === "before-binding-commit" ? 1 : 0,
         effectsSettled:
-          phase === "after-native-dispatch" || phase === "after-lazy-thread-creation" ? 1 : 0,
+          phase === "after-native-dispatch" || phase === "before-binding-commit" ? 1 : 0,
         effectsRequeued: 0,
         repliesInterrupted: phase === "during-reply-publication" ? 1 : 0,
       });
       assert.deepEqual(yield* readNativeCounts(), nativeBefore);
-      const commands: CommandId[] = [];
+      const commands: string[] = [];
       const run = runRoomEffect({
-        beforeNative: (command) =>
+        beforeSend: ({ id }) =>
           Effect.sync(() => {
-            if (command.type === "message.dispatch") commands.push(command.commandId);
+            commands.push(id);
           }),
       });
-      if (phase === "after-lazy-thread-creation") {
+      if (phase === "before-binding-commit" || phase === "after-native-dispatch") {
         const [cedarDelivery] = yield* readDeliveryStates();
-        assert.equal(cedarDelivery?.status, "unknown");
-        assert.equal(cedarDelivery?.effectStatus, "cancelled");
-        assert.equal(cedarDelivery?.attemptCount, 1);
-        const retry = yield* dispatchRoomDeliveryCommand({
+        const retry = dispatchRoomDeliveryCommand({
           command: RoomRetryDeliveryCommand,
-          requestId: RequestId.make("recover-lazy-room-delivery"),
+          requestId: RequestId.make("recover-room-delivery"),
           payload: { roomId, deliveryId: cedarDelivery!.deliveryId },
         });
-        assert.equal(retry.outcome.kind, "success");
+        if (phase === "before-binding-commit") {
+          assert.equal(cedarDelivery?.status, "unknown");
+          assert.equal(cedarDelivery?.effectStatus, "cancelled");
+          assert.equal(cedarDelivery?.attemptCount, 1);
+          const retried = yield* retry;
+          assert.equal(retried.outcome.kind, "success");
+          assert.deepEqual(yield* retry, retried);
+        } else {
+          assert.equal(cedarDelivery?.status, "native_accepted");
+          assert.equal((yield* Effect.flip(retry))._tag, "target_invalidated");
+        }
       }
       for (let i = 0; i < 2 - previousDispatches; i++) assert.isTrue(yield* run);
       assert.lengthOf(commands, 2 - previousDispatches);

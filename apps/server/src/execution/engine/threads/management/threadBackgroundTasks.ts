@@ -11,14 +11,18 @@ import {
 } from "./threadManagementTypes.ts";
 import type { makeThreadDispatch } from "./threadDispatch.ts";
 
+type ThreadBackgroundTaskDependencies = Pick<ReturnType<typeof makeThreadDispatch>, "dispatch"> & {
+  readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
+  readonly mutateRemoteTask: ThreadManagementServiceShape["mutateRemoteTask"];
+  readonly sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"];
+};
+
 export const makeThreadBackgroundTasks = ({
   dispatch,
-  orchestrator,
+  getThreadRecords,
+  mutateRemoteTask,
   sessions,
-}: Pick<ReturnType<typeof makeThreadDispatch>, "dispatch"> & {
-  readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
-  readonly sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"];
-}) => {
+}: ThreadBackgroundTaskDependencies) => {
   const awaitBackgroundTasks: ThreadManagementServiceShape["awaitBackgroundTasks"] = Effect.fn(
     "ThreadManagementService.awaitBackgroundTasks",
   )(function* (input) {
@@ -28,9 +32,9 @@ export const makeThreadBackgroundTasks = ({
         reason: "unavailable",
         ...(cause === undefined ? {} : { cause }),
       });
-    const records = yield* orchestrator
-      .getThreadRecords(input.threadId, ["providerThreads"])
-      .pipe(Effect.mapError(unavailable));
+    const records = yield* getThreadRecords(input.threadId, ["providerThreads"]).pipe(
+      Effect.mapError(unavailable),
+    );
     const providerThread = records.providerThreads.find(
       (candidate) =>
         candidate.id === records.thread.activeProviderThreadId &&
@@ -77,7 +81,7 @@ export const makeThreadBackgroundTasks = ({
   const stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"] = Effect.fn(
     "ThreadManagementService.stopDelegatedTasks",
   )(function* (input) {
-    const { subagents } = yield* orchestrator.getThreadRecords(input.threadId, ["subagents"]);
+    const { subagents } = yield* getThreadRecords(input.threadId, ["subagents"]);
     const failures: Array<
       Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
     > = [];
@@ -89,7 +93,7 @@ export const makeThreadBackgroundTasks = ({
         // One with its result keeps it, but its thread there may run follow-up work.
         if (task.remoteChild === undefined) continue;
         const commandId = CommandId.make(`${input.commandId}:stop:${task.id}`);
-        yield* (input.remoteDispatch ?? dispatch)(
+        yield* (input.mutateRemoteTask ?? mutateRemoteTask)(
           task.result === null
             ? {
                 type: "delegated_task.remote.complete",
