@@ -195,9 +195,6 @@ export function makeDelegatedDeliveryOffers({
       yield* continuationRequests.offer({
         threadId,
         providerThreadId: providerThread.id,
-        driver: providerThread.driver,
-        detail: null,
-        delivery: "message_text",
         delegatedCompletion: {
           parentRunId,
           generation: delivery.generation,
