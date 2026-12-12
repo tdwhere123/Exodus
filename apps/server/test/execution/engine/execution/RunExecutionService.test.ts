@@ -907,7 +907,6 @@ it.effect("rechecks run ownership immediately before calling the provider", () =
       } as OrchestrationV2CheckpointScope,
       providerThread,
       attempt,
-      attemptId,
       providerTurnOrdinal: 1,
       shouldStartProviderTurn: () =>
         Ref.modify(guardCalls, (calls) => [calls === 0, calls + 1] as const),
@@ -993,7 +992,6 @@ it.effect("fails the run when its ownership check cannot be read before calling 
           driver,
         } as OrchestrationV2ProviderThread,
         attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
-        attemptId,
         providerTurnOrdinal: 1,
         shouldStartProviderTurn: () =>
           Ref.getAndUpdate(guardCalls, (calls) => calls + 1).pipe(
@@ -1100,7 +1098,6 @@ it.effect(
             driver,
           } as OrchestrationV2ProviderThread,
           attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
-          attemptId,
           providerTurnOrdinal: 1,
           message: {
             messageId: MessageId.make(`message:compact-routing:${index}`),
@@ -1168,11 +1165,11 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
           }),
           layerTurnItemPositionsTest,
           mockEventSink({
-            writeWithEffects: (input) =>
+            writeIfRunCurrent: (input) =>
               Ref.update(writes, (current) => [
                 ...current,
-                { events: input.events, effects: input.effects },
-              ]).pipe(Effect.as([])),
+                { events: input.events, effects: input.effects ?? [] },
+              ]).pipe(Effect.as({ committed: true, storedEvents: [] })),
           }),
           IdAllocator.layer,
           ThreadCommandExecutor.layer,
@@ -1210,7 +1207,6 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
           id: attemptId,
           providerTurnId: null,
         } as OrchestrationV2RunAttempt,
-        attemptId,
         providerTurnOrdinal: 1,
         message: {
           messageId: MessageId.make("message:run-execution-baseline-failure"),
@@ -1312,7 +1308,6 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
             driver,
           } as OrchestrationV2ProviderThread,
           attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
-          attemptId,
           baseline,
           providerTurnOrdinal: 1,
           message: {
@@ -1445,7 +1440,6 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
             providerTurnId: null,
             status: "running",
           } as OrchestrationV2RunAttempt,
-          attemptId,
           providerTurnOrdinal: 1,
           ...(scenario === "start-guard"
             ? { shouldStartProviderTurn: () => Effect.succeed(false) }
@@ -1548,7 +1542,7 @@ it.effect("ingests new member threads of an owned child after the root turn term
           layerTurnItemPositionsTest,
           mockEventSink({
             write: () => Effect.succeed([]),
-            writeWithEffects: (input) =>
+            writeIfRunCurrent: (input) =>
               Effect.gen(function* () {
                 if (
                   input.events.some(
@@ -1557,9 +1551,8 @@ it.effect("ingests new member threads of an owned child after the root turn term
                 ) {
                   yield* Ref.update(order, (current) => [...current, "root-finalized"]);
                 }
-                return [];
+                return { committed: true, storedEvents: [] };
               }),
-            writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
           }),
           IdAllocator.layer,
           ThreadCommandExecutor.layer,
@@ -1726,7 +1719,6 @@ it.effect("ingests new member threads of an owned child after the root turn term
           providerTurnId: rootProviderTurnId,
           reason: "initial",
         } as OrchestrationV2RunAttempt,
-        attemptId,
         providerTurnOrdinal: 1,
         message: {
           messageId: MessageId.make("message:run-execution-late-child:user"),
@@ -1783,12 +1775,12 @@ it.effect("ends a nested native subagent and its thread when the root run is int
           layerTurnItemPositionsTest,
           mockEventSink({
             write: () => Effect.succeed([]),
-            writeWithEffects: (input) =>
+            writeIfRunCurrent: (input) =>
               Effect.as(
                 input.events.some((event) => event.type === "run.updated")
                   ? Deferred.succeed(finalized, input.events)
                   : Effect.void,
-                [],
+                { committed: true, storedEvents: [] },
               ),
           }),
           IdAllocator.layer,
@@ -1864,7 +1856,6 @@ it.effect("ends a nested native subagent and its thread when the root run is int
         } as OrchestrationV2CheckpointScope,
         providerThread: { id: providerThreadId, driver } as OrchestrationV2ProviderThread,
         attempt: { id: attemptId, providerTurnId: rootProviderTurnId } as OrchestrationV2RunAttempt,
-        attemptId,
         providerTurnOrdinal: 1,
         message: {
           messageId: MessageId.make(`message:${key}:user`),
@@ -2403,12 +2394,11 @@ it.effect(
             layerTurnItemPositionsTest,
             mockEventSink({
               write: () => Effect.succeed([]),
-              writeWithEffects: (input) =>
+              writeIfRunCurrent: (input) =>
                 Effect.gen(function* () {
                   yield* Ref.update(written, (current) => [...current, ...input.events]);
-                  return [];
+                  return { committed: true, storedEvents: [] };
                 }),
-              writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
             }),
             IdAllocator.layer,
             ThreadCommandExecutor.layer,
@@ -2621,7 +2611,6 @@ it.effect(
             id: ids.attemptId,
             providerTurnId: ids.rootProviderTurnId,
           } as OrchestrationV2RunAttempt,
-          attemptId: ids.attemptId,
           relatedThreadIds: [unrelatedChildThreadId, memberThreadId],
           providerTurnOrdinal: 1,
           message: {
@@ -2908,7 +2897,6 @@ it.effect("settles native subagents when a workspace handoff completes the root 
           id: ids.attemptId,
           providerTurnId: ids.rootProviderTurnId,
         } as OrchestrationV2RunAttempt,
-        attemptId: ids.attemptId,
         providerTurnOrdinal: 1,
         shouldFinalizeRun: () => Effect.succeed(true),
         hasWorkspaceMoved: () => Effect.succeed(true),
@@ -4265,7 +4253,6 @@ function captureRootRunTermination(input: {
               ? ids.rootProviderTurnId
               : input.initialProviderTurnId,
         } as OrchestrationV2RunAttempt,
-        attemptId: ids.attemptId,
         providerTurnOrdinal: 1,
         shouldFinalizeRun: input.shouldFinalizeRun,
         loadUnsettledWork,
@@ -4708,7 +4695,7 @@ function runBackgroundItemScenario(
           mockEventSink({
             ...(coordinator === undefined ? {} : { consumeProviderEvents: coordinator.consume }),
             write: () => Effect.succeed([]),
-            writeWithEffects: (input) =>
+            writeIfRunCurrent: (input) =>
               Effect.gen(function* () {
                 if (
                   input.events.some(
@@ -4718,9 +4705,8 @@ function runBackgroundItemScenario(
                   yield* Ref.update(observed, (current) => [...current, "root-finalized"]);
                   yield* options?.onFinalized?.(input.events) ?? Effect.void;
                 }
-                return [];
+                return { committed: true, storedEvents: [] };
               }),
-            writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
           }),
           IdAllocator.layer,
           ThreadCommandExecutor.layer,
@@ -4811,7 +4797,6 @@ function runBackgroundItemScenario(
           id: ids.attemptId,
           providerTurnId: ids.rootProviderTurnId,
         } as OrchestrationV2RunAttempt,
-        attemptId: ids.attemptId,
         ...(options?.loadInheritedBackgroundTurnItems === undefined
           ? {}
           : {

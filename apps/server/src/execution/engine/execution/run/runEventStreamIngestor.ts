@@ -262,10 +262,6 @@ export const startRunEventStream = Effect.fnUntraced(function* ({
               checkpointScope: input.checkpointScope,
               providerThread,
               attempt: input.attempt,
-              writeIfRunCurrent: {
-                activeAttemptId: input.attempt.id,
-                expectedStatus: "running",
-              },
               openRunOwnedSubagents: openSubagents,
               ...(abandonedProviderTurn === null ? {} : { abandonedProviderTurn }),
               ...(recoveredHandoffs === undefined ? {} : { restoredHandoffs: recoveredHandoffs }),

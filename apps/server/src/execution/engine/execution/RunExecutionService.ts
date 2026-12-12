@@ -168,10 +168,6 @@ export const layer: Layer.Layer<
                 ),
                 failureItemPersisted: false,
                 refreshAfterTurn,
-                writeIfRunCurrent: {
-                  activeAttemptId: input.attemptId,
-                  expectedStatus: "running",
-                },
               });
               return null;
             }),
@@ -232,7 +228,7 @@ export const layer: Layer.Layer<
             : {
                 restartContinuationOfRunId: input.run.restartContinuationOfRunId,
               }),
-          attemptId: input.attemptId,
+          attemptId: input.attempt.id,
           rootNodeId: input.rootNode.id,
           providerThread: input.providerThread,
           message: input.message,
@@ -311,10 +307,6 @@ export const layer: Layer.Layer<
                           checkpointScope: input.checkpointScope,
                           providerThread,
                           attempt: input.attempt,
-                          writeIfRunCurrent: {
-                            activeAttemptId: input.attempt.id,
-                            expectedStatus: "running",
-                          },
                           openRunOwnedSubagents: openSubagents,
                           terminal: makeFailedTerminalEvent(
                             makeProviderFailure({

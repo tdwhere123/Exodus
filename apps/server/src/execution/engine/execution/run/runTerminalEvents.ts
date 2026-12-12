@@ -8,7 +8,7 @@ import type {
   OrchestrationV2RunAttempt,
   OrchestrationV2TurnItem,
 } from "@exodus/contracts/execution";
-import { CommandId, type RunAttemptId } from "@exodus/contracts/protocol/identity";
+import { CommandId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -102,11 +102,7 @@ export const makeRunTerminalEvents = ({
       readonly completedAt?: DateTime.Utc;
       readonly failureItemPersisted: boolean;
       readonly refreshAfterTurn: Effect.Effect<void>;
-      readonly writeIfRunCurrent?: {
-        readonly activeAttemptId: RunAttemptId;
-        readonly expectedStatus: OrchestrationV2Run["status"];
-        readonly unlessInterruptRequested?: boolean;
-      };
+      readonly unlessInterruptRequested?: boolean;
     }) {
       const completedAt = input.completedAt ?? (yield* DateTime.now);
       const finalizedAttempt: OrchestrationV2RunAttempt = {
@@ -388,43 +384,41 @@ export const makeRunTerminalEvents = ({
           },
           ...restoredHandoffEvents,
         ],
-      } satisfies Parameters<typeof eventSink.writeWithEffects>[0];
-      if (input.writeIfRunCurrent !== undefined) {
-        const result = yield* eventSink.writeIfRunCurrent({
-          threadId: input.run.threadId,
-          runId: input.run.id,
-          activeAttemptId: input.writeIfRunCurrent.activeAttemptId,
-          expectedStatus: input.writeIfRunCurrent.expectedStatus,
-          ...(input.writeIfRunCurrent.unlessInterruptRequested === true
-            ? {
-                unlessInterruptRequested: {
-                  requestId: idAllocator.derive.runSignalTurnItem({
-                    runId: input.run.id,
-                    signal: "interrupt-request",
-                  }),
-                  resultId: idAllocator.derive.runSignalTurnItem({
-                    runId: input.run.id,
-                    signal: "interrupt-result",
-                  }),
-                },
-              }
-            : {}),
-          events: finalization.events,
-          effects: finalization.effects,
-        });
-        if (!result.committed) {
-          if (restoredHandoffEvents.length > 0) {
-            yield* eventSink.writeWithEffects({
-              effects: [],
-              events: restoredHandoffEvents,
-            });
-            yield* input.refreshAfterTurn;
-          }
-          return false;
+      } satisfies Pick<Parameters<typeof eventSink.writeIfRunCurrent>[0], "events" | "effects">;
+      // The persisted active attempt owns both the terminal state and its checkpoint effect.
+      const result = yield* eventSink.writeIfRunCurrent({
+        threadId: input.run.threadId,
+        runId: input.run.id,
+        activeAttemptId: input.attempt.id,
+        expectedStatus: "running",
+        ...(input.unlessInterruptRequested === true
+          ? {
+              unlessInterruptRequested: {
+                requestId: idAllocator.derive.runSignalTurnItem({
+                  runId: input.run.id,
+                  signal: "interrupt-request",
+                }),
+                resultId: idAllocator.derive.runSignalTurnItem({
+                  runId: input.run.id,
+                  signal: "interrupt-result",
+                }),
+              },
+            }
+          : {}),
+        events: finalization.events,
+        effects: finalization.effects,
+      });
+      if (!result.committed) {
+        if (restoredHandoffEvents.length > 0) {
+          yield* eventSink.writeWithEffects({
+            effects: [],
+            events: restoredHandoffEvents,
+          });
+          yield* input.refreshAfterTurn;
         }
-      } else {
-        yield* eventSink.writeWithEffects(finalization);
+        return false;
       }
+
       yield* input.refreshAfterTurn;
       return true;
     },

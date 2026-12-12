@@ -13,7 +13,6 @@ import {
   type NodeId,
   type ProviderSessionId,
   type ProviderThreadId,
-  type RunAttemptId,
   type ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
@@ -72,7 +71,6 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly checkpointScope: OrchestrationV2CheckpointScope;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly attempt: OrchestrationV2RunAttempt;
-  readonly attemptId: RunAttemptId;
   /** Waits for a baseline started with `forkBaseline`; without it the run captures one itself. */
   readonly baseline?: Effect.Effect<void>;
   readonly providerTurnOrdinal: number;

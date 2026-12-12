@@ -1748,7 +1748,7 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
                           providerSessionId: input.providerSessionId,
                           providerThreadId: run.providerThreadId!,
                           providerTurnId: providerTurn.id,
-                          interruptedAttemptId: input.attemptId,
+                          interruptedAttemptId: input.attempt.id,
                         },
                       },
                     ])

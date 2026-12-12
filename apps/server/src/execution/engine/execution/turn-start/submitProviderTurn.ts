@@ -33,7 +33,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
   projection,
   snapshot,
   run,
-  attempt,
   providerThread,
   message,
   checkpointScope,
@@ -78,7 +77,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
     | "projection"
     | "snapshot"
     | "run"
-    | "attempt"
     | "providerThread"
     | "message"
     | "checkpointScope"
@@ -313,7 +311,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
     checkpointScope,
     providerThread: runningProviderThread,
     attempt: runningAttempt,
-    attemptId: attempt.id,
     baseline,
     loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
     relatedThreadIds: routableSubagents.flatMap((subagent) =>
