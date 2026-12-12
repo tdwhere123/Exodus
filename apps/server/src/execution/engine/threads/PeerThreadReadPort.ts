@@ -2,12 +2,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as ThreadManagement from "./ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
+import { makeTurnItemQuery } from "./ThreadHistory.ts";
 
 export interface PeerThreadReadPortShape {
-  readonly getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"];
-  readonly getThreadHistoryPage: ThreadManagement.ThreadManagementService["Service"]["getThreadHistoryPage"];
-  readonly getTurnItem: ThreadManagement.ThreadManagementService["Service"]["getTurnItem"];
+  readonly getThreadShell: ProjectionStoreV2["Service"]["getThreadShell"];
+  readonly getThreadHistoryPage: ProjectionStoreV2["Service"]["getThreadHistoryPage"];
+  readonly getTurnItem: ReturnType<typeof makeTurnItemQuery>;
 }
 
 export class PeerThreadReadPort extends Context.Service<
@@ -16,11 +17,11 @@ export class PeerThreadReadPort extends Context.Service<
 >()("@exodus/server/execution/engine/threads/PeerThreadReadPort") {}
 
 const make = Effect.gen(function* () {
-  const threads = yield* ThreadManagement.ThreadManagementService;
+  const projections = yield* ProjectionStoreV2;
   return PeerThreadReadPort.of({
-    getThreadShell: threads.getThreadShell,
-    getThreadHistoryPage: threads.getThreadHistoryPage,
-    getTurnItem: threads.getTurnItem,
+    getThreadShell: projections.getThreadShell,
+    getThreadHistoryPage: projections.getThreadHistoryPage,
+    getTurnItem: makeTurnItemQuery(projections.getTurnItem),
   });
 });
 

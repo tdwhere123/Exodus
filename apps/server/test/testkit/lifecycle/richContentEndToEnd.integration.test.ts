@@ -90,6 +90,7 @@ import {
   RICH_CONTENT_CHANNEL_SELECTION,
 } from "../../../src/transport/mcp/toolkits/content/html/tools.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import { ProviderAdapterRegistryV2 } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -616,7 +617,7 @@ const layerAssetDependencies = Layer.mergeAll(
   layerReaderDatabase,
   layerAssetConfig,
   WorkspacePaths.layer,
-  Layer.mock(Orchestrator.OrchestratorV2)({}),
+  Layer.mock(ProjectionStoreV2)({}),
   Layer.mock(NativeAppIconResolver.NativeAppIconResolver)({}),
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
   Layer.mock(WorkspacePreviewRevisions.WorkspacePreviewRevisions)({}),

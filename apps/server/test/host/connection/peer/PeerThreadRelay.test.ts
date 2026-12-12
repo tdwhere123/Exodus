@@ -37,6 +37,7 @@ import * as OrchestrationEventStore from "../../../../src/platform/sqlite/Orches
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as PeerThreadReadPort from "../../../../src/execution/engine/threads/PeerThreadReadPort.ts";
+import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as LinkThreadHttp from "../../../../src/transport/http/peer/linkThreadHttp.ts";
 import * as PeerLinks from "../../../../src/host/connection/peer/PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
@@ -71,19 +72,22 @@ const serveBox = Effect.gen(function* () {
   const live = yield* Queue.unbounded<OrchestrationV2StoredEvent, Cause.Done>();
   const closed = yield* Deferred.make<void>();
   const threads = Layer.mock(ThreadManagement.ThreadManagementService)({
+    streamStoredEventsFrom: () =>
+      Stream.fromQueue(live).pipe(Stream.ensuring(Deferred.succeed(closed, undefined))),
+  });
+  const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
     getThreadShell: (threadId) => Effect.succeed(threadId === boxThread ? boxShell : null),
     getThreadSnapshotWindow: () =>
       Effect.succeed({ snapshotSequence: 7, projection: boxProjection } as never),
-    streamStoredEventsFrom: () =>
-      Stream.fromQueue(live).pipe(Stream.ensuring(Deferred.succeed(closed, undefined))),
     getThreadHistoryPage: (_threadId, cursor) =>
       Effect.succeed({ snapshotSequence: 7, items: [], hasMoreHistory: false, nextCursor: cursor }),
-    getTurnItem: () => Effect.succeed({ item: null }),
+    getTurnItem: () => Effect.succeed(null),
   });
   const peer = yield* servePeer(box, Layer.empty, LinkThreadHttp.layer).pipe(
     Effect.provide(
       Layer.mergeAll(
-        PeerThreadReadPort.layer.pipe(Layer.provideMerge(threads)),
+        threads,
+        PeerThreadReadPort.layer.pipe(Layer.provideMerge(projections)),
         Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
       ),
     ),

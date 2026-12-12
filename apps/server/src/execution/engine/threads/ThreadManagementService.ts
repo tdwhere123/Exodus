@@ -30,7 +30,6 @@ export {
   type ThreadManagementInterruptInput,
   type ThreadManagementInterruptResult,
   ThreadManagementThreadNotFoundError,
-  ThreadTranscriptTooLargeError,
   ThreadManagementRunNotFoundError,
   ThreadManagementThreadArchivedError,
   ThreadManagementNoSteerableRunError,
@@ -69,17 +68,15 @@ const make = Effect.gen(function* () {
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
   const {
-    getThreadTranscript,
     getProjectThreadRecords,
     listProjectThreads,
-    getTurnItem,
     listProjectThreadPage,
     getReadableThread,
     getTimelineMessages,
     workerRuntimeRequestSourceIds,
     loadDelegatedTaskView,
     waitForDelegatedTask: waitDelegatedQuery,
-  } = yield* makeThreadQueries({ orchestrator });
+  } = makeThreadQueries({ orchestrator });
   const {
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,
@@ -122,17 +119,12 @@ const make = Effect.gen(function* () {
     searchThreadStream: orchestrator.searchThreadStream,
     searchThread: orchestrator.searchThread,
     dispatch,
-    getThreadHistoryPage: orchestrator.getThreadHistoryPage,
     getTimelinePage: orchestrator.getTimelinePage,
     getMessageCount: orchestrator.getMessageCount,
     getRunCount: orchestrator.getRunCount,
     getMessagesById: orchestrator.getMessagesById,
-    getTurnItem,
     getThreadRecords: orchestrator.getThreadRecords,
     getThreadProjection: orchestrator.getThreadProjection,
-    getThreadSnapshot: orchestrator.getThreadSnapshot,
-    getThreadTranscript,
-    getThreadSnapshotWindow: orchestrator.getThreadSnapshotWindow,
     getProjectThreadRecords,
     getAgentAwarenessSnapshot: orchestrator.getAgentAwarenessSnapshot,
     getShellSnapshot: orchestrator.getShellSnapshot,

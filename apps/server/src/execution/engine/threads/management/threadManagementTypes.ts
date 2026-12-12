@@ -7,7 +7,6 @@ import type {
   ModelSelection,
   OrchestrationV2Actor,
   OrchestrationV2Command,
-  OrchestrationV2GetTurnItemResult,
   OrchestrationV2ServerCommand,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ConversationMessage,
@@ -19,7 +18,6 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadTranscript,
   OrchestrationV2TurnItem,
   ProviderInteractionMode,
   RuntimeMode,
@@ -41,13 +39,11 @@ import {
   RunId,
   ThreadId,
   type ScheduledTaskId,
-  type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
-import type * as ServerEnvironment from "../../../../host/connection/endpoints/ServerEnvironment.ts";
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
 export interface ThreadManagementProvenance {
@@ -329,15 +325,6 @@ export class ThreadManagementThreadNotFoundError extends Schema.TaggedError<Thre
   }
 }
 
-export class ThreadTranscriptTooLargeError extends Schema.TaggedError<ThreadTranscriptTooLargeError>()(
-  "ThreadTranscriptTooLargeError",
-  { threadId: ThreadId },
-) {
-  override get message(): string {
-    return "The thread transcript exceeds the file attachment limit.";
-  }
-}
-
 export class ThreadManagementRunNotFoundError extends Schema.TaggedError<ThreadManagementRunNotFoundError>()(
   "ThreadManagementRunNotFoundError",
   {
@@ -537,28 +524,14 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
-  readonly getThreadHistoryPage: Orchestrator.OrchestratorV2["Service"]["getThreadHistoryPage"];
   readonly getTimelinePage: Orchestrator.OrchestratorV2["Service"]["getTimelinePage"];
   readonly getMessageCount: Orchestrator.OrchestratorV2["Service"]["getMessageCount"];
   readonly getRunCount: Orchestrator.OrchestratorV2["Service"]["getRunCount"];
   readonly getMessagesById: Orchestrator.OrchestratorV2["Service"]["getMessagesById"];
-  readonly getTurnItem: (input: {
-    readonly threadId: ThreadId;
-    readonly itemId: TurnItemId;
-  }) => Effect.Effect<OrchestrationV2GetTurnItemResult, Orchestrator.OrchestratorV2Error>;
   readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, Orchestrator.OrchestratorV2Error>;
-  readonly getThreadSnapshot: Orchestrator.OrchestratorV2["Service"]["getThreadSnapshot"];
-  readonly getThreadTranscript: (
-    threadId: ThreadId,
-  ) => Effect.Effect<
-    OrchestrationV2ThreadTranscript,
-    Orchestrator.OrchestratorV2Error | ThreadTranscriptTooLargeError,
-    ServerEnvironment.ServerEnvironmentIdentity
-  >;
-  readonly getThreadSnapshotWindow: Orchestrator.OrchestratorV2["Service"]["getThreadSnapshotWindow"];
   readonly getProjectThreadRecords: <K extends ProjectionRecordField>(
     input: { readonly projectId: ProjectId; readonly threadId: ThreadId },
     fields: ReadonlyArray<K>,

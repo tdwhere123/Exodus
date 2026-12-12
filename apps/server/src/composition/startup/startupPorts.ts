@@ -12,7 +12,7 @@ import {
   AssetWorkspace,
 } from "../../content/media/assetWorkspace.ts";
 import { SpeechTextGeneration } from "../../content/media/speech/lexicon/postProcessing.ts";
-import { OrchestratorV2 } from "../../execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
 import * as TextGeneration from "../../execution/provider/text-generation/TextGeneration.ts";
 import * as ServerConfig from "../../platform/config/ServerConfig.ts";
@@ -51,7 +51,10 @@ export const layerSpeechTextGeneration = Layer.effect(
   }),
 );
 
-export const layerAssetTurnItems = Layer.effect(AssetTurnItems, OrchestratorV2);
+export const layerAssetTurnItems = Layer.effect(
+  AssetTurnItems,
+  ProjectionStoreV2.pipe(Effect.map(({ getTurnItem }) => ({ getTurnItem }))),
+);
 
 export const layerAssetFavicon = Layer.effect(
   AssetFavicon,

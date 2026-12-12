@@ -383,8 +383,8 @@ export const makeRuntimeDependencies = (input: {
   ).pipe(Layer.provide(layerOrchestrationV2Runtime));
 
   const layerOrchestrationApplication = CheckpointDiffQuery.layer.pipe(
-    Layer.provide(ProjectionStoreV2.layer),
     Layer.provideMerge(PeerThreadReadPort.layer),
+    Layer.provideMerge(ProjectionStoreV2.layer),
     Layer.provideMerge(
       GitTurnCheckpointService.layer.pipe(Layer.provideMerge(layerGitTurnCheckpoints)),
     ),

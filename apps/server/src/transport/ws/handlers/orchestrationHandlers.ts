@@ -42,6 +42,8 @@ import {
 } from "../../../execution/engine/streams/ShellStream.ts";
 import * as ThreadLaunchService from "../../../execution/engine/threads/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
+import { makeTurnItemQuery } from "../../../execution/engine/threads/ThreadHistory.ts";
 import * as ThreadMessageIntake from "../../../execution/engine/threads/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../execution/engine/streams/ThreadSearch.ts";
 import * as ThreadViewers from "../../../execution/engine/live/ThreadViewers.ts";
@@ -93,6 +95,8 @@ export const makeExodusCommandHandlers = Effect.fn("ws.handlers.exodusCommandDis
 export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestration")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const projections = yield* ProjectionStoreV2;
+  const getTurnItem = makeTurnItemQuery(projections.getTurnItem);
   const intakeContext = yield* Effect.context<
     | ThreadManagementService.ThreadManagementService
     | ThreadLaunchService.ThreadLaunchService
@@ -206,7 +210,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
     [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
       threadManagement.forceStopThread(input),
     [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
-      threadManagement.getTurnItem(input).pipe(
+      getTurnItem(input).pipe(
         Effect.mapError(
           (cause) =>
             new OrchestrationV2GetThreadProjectionError({
@@ -311,7 +315,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(
           // Bound compatibility snapshots so pre-pagination clients cannot materialize unlimited transcripts.
-          threadManagement
+          projections
             .getThreadSnapshotWindow(input.threadId, {
               rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
             })

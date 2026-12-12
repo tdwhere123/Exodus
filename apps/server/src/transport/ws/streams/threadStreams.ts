@@ -23,6 +23,7 @@ import {
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
 } from "../../../execution/engine/history/threadHistoryPaging.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
 import {
   makeLiveBodyDeduper,
   projectDomainEventForWire,
@@ -43,18 +44,20 @@ export interface SubscribeOrchestrationV2ThreadInput {
   readonly acceptCompactIds?: boolean | undefined;
 }
 
-function shouldUseBoundedThreadSnapshot(input: {
-  readonly acceptBoundedSnapshot?: boolean | undefined;
-  readonly acceptDeferredWork?: boolean | undefined;
-}): boolean {
-  return input.acceptBoundedSnapshot === true;
+function threadSnapshotWindow(input: SubscribeOrchestrationV2ThreadInput) {
+  if (input.acceptBoundedSnapshot !== true) return undefined;
+  return {
+    rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+    deferWork: input.acceptDeferredWork === true,
+    userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+  };
 }
 
 // Replay negotiation runs inside the ws.orchestrationV2.subscribeThread span.
 const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
   readonly request: SubscribeOrchestrationV2ThreadInput;
   readonly afterSequence: number;
-  readonly threadManagement: ThreadManagementService.ThreadManagementService["Service"];
+  readonly projections: Pick<ProjectionStoreV2["Service"], "getThreadShell">;
   readonly applicationEvents: OrchestrationEventStore.OrchestrationEventStore["Service"];
   readonly loadReplayThrough: (
     afterSequence: number,
@@ -75,7 +78,7 @@ const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
     stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
   ) => Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>;
 }) {
-  const { request, afterSequence, threadManagement, applicationEvents } = input;
+  const { request, afterSequence, projections, applicationEvents } = input;
   const highWater = yield* applicationEvents.latestAgentSequence(request.threadId).pipe(
     Effect.mapError(
       (cause) =>
@@ -125,7 +128,7 @@ const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
     return yield* input.snapshotThenLive();
   }
   if (stats.hasCreateEvent) {
-    const shell = yield* threadManagement.getThreadShell(request.threadId).pipe(
+    const shell = yield* projections.getThreadShell(request.threadId).pipe(
       Effect.mapError(
         (cause) =>
           new OrchestrationV2GetThreadProjectionError({
@@ -176,6 +179,7 @@ const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
 export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subscribeThread")(
   function* (input: SubscribeOrchestrationV2ThreadInput) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const projections = yield* ProjectionStoreV2;
     const dedupeBodies = input.acceptDedupedBodies === true;
     // Replay, snapshot, and live tail share one deduper: it must see every delivered record.
     const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) =>
@@ -238,15 +242,11 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         : Stream.empty;
 
     const snapshotThenLive = Effect.fn("ws.orchestrationV2.threadSnapshotThenLive")(function* () {
-      const useBoundedSnapshot = shouldUseBoundedThreadSnapshot(input);
+      const snapshotWindow = threadSnapshotWindow(input);
       const snapshot = yield* (
-        useBoundedSnapshot
-          ? threadManagement.getThreadSnapshotWindow(input.threadId, {
-              rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
-              deferWork: input.acceptDeferredWork === true,
-              userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
-            })
-          : threadManagement.getThreadSnapshot(input.threadId)
+        snapshotWindow === undefined
+          ? projections.getThreadSnapshot(input.threadId)
+          : projections.getThreadSnapshotWindow(input.threadId, snapshotWindow)
       ).pipe(
         Effect.mapError(
           (cause) =>
@@ -258,21 +258,22 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
         ),
       );
       const { snapshotSequence } = snapshot;
-      const snapshotItem = useBoundedSnapshot
-        ? buildBoundedThreadStreamSnapshot({
-            ...snapshot,
-            compactTurnItems: input.acceptCompactTurnItems === true,
-            dedupeBodies,
-            compactIds: input.acceptCompactIds === true,
-          })
-        : (() => {
-            const projection = projectThreadProjectionForWire(snapshot.projection);
-            return {
-              kind: "snapshot" as const,
-              snapshotSequence,
-              projection: dedupeBodies ? dedupeSnapshotBodies(projection) : projection,
-            };
-          })();
+      const snapshotItem =
+        snapshotWindow !== undefined
+          ? buildBoundedThreadStreamSnapshot({
+              ...snapshot,
+              compactTurnItems: input.acceptCompactTurnItems === true,
+              dedupeBodies,
+              compactIds: input.acceptCompactIds === true,
+            })
+          : (() => {
+              const projection = projectThreadProjectionForWire(snapshot.projection);
+              return {
+                kind: "snapshot" as const,
+                snapshotSequence,
+                projection: dedupeBodies ? dedupeSnapshotBodies(projection) : projection,
+              };
+            })();
       return rpcInitialItems([snapshotItem]).pipe(
         Stream.concat(completionMarker),
         Stream.concat(eventStreamFrom(snapshotSequence)),
@@ -285,7 +286,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       return yield* resumeThreadFromCursor({
         request: input,
         afterSequence: input.afterSequence,
-        threadManagement,
+        projections,
         applicationEvents,
         loadReplayThrough,
         snapshotThenLive,

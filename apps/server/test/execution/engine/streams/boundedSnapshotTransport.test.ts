@@ -81,22 +81,10 @@ const store = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
   SqlitePersistence.layerMemory,
 );
-const management = Layer.unwrap(
-  Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    return Layer.mock(ThreadManagementService.ThreadManagementService)({
-      getThreadSnapshot: (id) => projections.getThreadSnapshot(id).pipe(Effect.orDie),
-      getThreadSnapshotWindow: (id, options) =>
-        projections.getThreadSnapshotWindow(id, options).pipe(Effect.orDie),
-      getThreadHistoryPage: (id, cursor, throughEntryId, conversationOnly) =>
-        projections
-          .getThreadHistoryPage(id, cursor, throughEntryId, conversationOnly)
-          .pipe(Effect.orDie),
-      streamStoredEventsFrom: (input) =>
-        input?.threadId === BODIES ? Stream.fromIterable(bodiesLiveTail()) : Stream.empty,
-    });
-  }),
-);
+const management = Layer.mock(ThreadManagementService.ThreadManagementService)({
+  streamStoredEventsFrom: (input) =>
+    input?.threadId === BODIES ? Stream.fromIterable(bodiesLiveTail()) : Stream.empty,
+});
 
 class OrchestrationApi extends HttpApi.make("environment").add(
   EnvironmentHttpApi.groups.orchestration,

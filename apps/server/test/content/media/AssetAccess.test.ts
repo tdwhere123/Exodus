@@ -35,7 +35,7 @@ import * as WorkspacePreviewRevisions from "../../../src/content/media/Workspace
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import { makeFakeWslHost } from "../../testkit/harness/fakeWsl.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectFaviconResolver from "../../../src/workspace/project/store/ProjectFaviconResolver.ts";
 import * as ExodusProjectFileLoader from "../../../src/workspace/project/store/ExodusProjectFileLoader.ts";
 import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
@@ -129,7 +129,7 @@ const oversizedScreenshotItem = {
 const layerAssetDependencies = Layer.mergeAll(
   layerReaderDatabase,
   NodeHttpPlatform.layer,
-  Layer.mock(Orchestrator.OrchestratorV2)({
+  Layer.mock(ProjectionStoreV2)({
     getTurnItem: ({ itemId }) =>
       Effect.succeed(
         itemId === screenshotItem.id

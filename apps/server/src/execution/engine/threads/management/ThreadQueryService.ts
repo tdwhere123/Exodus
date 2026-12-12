@@ -4,7 +4,6 @@ import {
   ProviderRequestKind,
   type OrchestrationV2ThreadShell,
 } from "@exodus/contracts/execution";
-import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@exodus/contracts/content";
 import type {
   MessageId,
   NodeId,
@@ -13,12 +12,10 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Schema from "effect/Schema";
-import { threadTranscriptHeader } from "@exodus/shared/threadTranscript";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type {
@@ -42,11 +39,7 @@ import {
   delegatedTaskRuns,
   latestTerminalResultRun,
 } from "../../policy/messages/RestartBackgroundNote.ts";
-import * as ServerEnvironment from "../../../../host/connection/endpoints/ServerEnvironment.ts";
-import { projectedRowEncodedBytes } from "../../history/threadHistoryPaging.ts";
-import { projectTurnItemForDetail } from "../../history/WireProjection.ts";
 import {
-  ThreadTranscriptTooLargeError,
   ThreadManagementThreadNotFoundError,
   ThreadManagementProjectionLoadError,
   ThreadManagementProjectThreadsListError,
@@ -80,47 +73,11 @@ const matchesThreadListFilter = (
   return true;
 };
 
-export const makeThreadQueries = Effect.fnUntraced(function* ({
+export const makeThreadQueries = ({
   orchestrator,
 }: {
   readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
-}) {
-  // Full-thread exports can otherwise hold every SQLite reader and stall ordinary thread opens.
-  const transcriptExportPermits = yield* Semaphore.make(2);
-  const getThreadTranscript = Effect.fn("orchestrationV2.threadManagement.getThreadTranscript")(
-    function* (threadId: ThreadId) {
-      const byteFloor = yield* orchestrator.getTranscriptByteFloor(
-        threadId,
-        PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-      );
-      if (byteFloor > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-        return yield* new ThreadTranscriptTooLargeError({ threadId });
-      }
-      const { projection } = yield* orchestrator.getThreadSnapshot(threadId);
-      const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
-      const transcript = {
-        threadId: projection.thread.id,
-        title: projection.thread.title,
-        updatedAt: projection.updatedAt,
-        items: projection.visibleTurnItems,
-      };
-      let sizeBytes = Buffer.byteLength(
-        threadTranscriptHeader(yield* environment.getEnvironmentId, transcript),
-        "utf8",
-      );
-      if (sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-        return yield* new ThreadTranscriptTooLargeError({ threadId });
-      }
-      for (const row of transcript.items) {
-        sizeBytes += projectedRowEncodedBytes(row) + 1;
-        if (sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
-          return yield* new ThreadTranscriptTooLargeError({ threadId });
-        }
-      }
-      return transcript;
-    },
-    transcriptExportPermits.withPermits(1),
-  );
+}) => {
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
     input,
     fields,
@@ -166,15 +123,6 @@ export const makeThreadQueries = Effect.fnUntraced(function* ({
       ),
     );
 
-  const getTurnItem: ThreadManagementServiceShape["getTurnItem"] = Effect.fn(
-    "ThreadManagementService.getTurnItem",
-  )(function (input) {
-    return orchestrator
-      .getTurnItem(input)
-      .pipe(
-        Effect.map((item) => ({ item: item === null ? null : projectTurnItemForDetail(item) })),
-      );
-  });
   const listPage = makeThreadListPage({
     listProjectThreads,
     listActiveShellIndex: orchestrator.listActiveShellIndex,
@@ -186,14 +134,12 @@ export const makeThreadQueries = Effect.fnUntraced(function* ({
     getThreadRecords: orchestrator.getThreadRecords,
   });
   return {
-    getThreadTranscript,
     getProjectThreadRecords,
     listProjectThreads,
-    getTurnItem,
     ...listPage,
     ...reads,
   };
-});
+};
 
 const listFailure = (cause: unknown) => new ThreadManagementProjectThreadsListError({ cause });
 
