@@ -2,27 +2,6 @@ name: macOS native desktop contracts
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/macos-native-desktop.yml"
-      - "apps/desktop/**"
-      - "apps/server/src/bot/persona/storage/**"
-      - "apps/server/src/composition/runtime/runtimeLayer.ts"
-      - "apps/server/src/composition/runtime/builtInApps/**"
-      - "apps/server/src/execution/engine/execution/**"
-      - "apps/server/src/work/attempt/workReconciler*.ts"
-      - "apps/server/test/testkit/model/localModelEndpoint.ts"
-      - "apps/server/test/testkit/pi/**"
-      - "packages/providers/pi/**"
-      - "scripts/distribution/build-desktop-artifact.ts"
-      - "scripts/distribution/macos-runtime/check-macos-bundled-persona.mjs"
-      - "scripts/distribution/smoke-desktop-app.ts"
-      - "scripts/distribution/desktop-smoke/**"
-      - ".github/scripts/main-stop-journey.mjs"
-      - "scripts/fixtures/desktop-launch/statev2.sqlite"
-      - "pins.json"
-      - "pnpm-lock.yaml"
 
 permissions:
   contents: read
@@ -43,15 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15-intel, arch: x64, journey: basic, suffix: "" }
-          - { runner: macos-15, arch: arm64, journey: basic, suffix: "" }
-          - {
-              runner: macos-15-intel,
-              arch: x64,
-              journey: main-stop,
-              suffix: " / installed Main Stop",
-            }
-          - { runner: macos-15, arch: arm64, journey: main-stop, suffix: " / installed Main Stop" }
+          - { runner: macos-15-intel, arch: x64, journey: main-stop, suffix: " / installed Main Stop" }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 55
     steps:

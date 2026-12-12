@@ -130,6 +130,7 @@ export async function exerciseMainStop({
   markStage,
   timeLimit,
   withTimeout,
+  readSecondTurnDiagnostic,
 }) {
   let app = await openBot(initialLink);
   const input = () => app.page.locator('[data-slot="composer-input"]');
@@ -226,9 +227,11 @@ export async function exerciseMainStop({
       timeLimit,
     );
   } catch (error) {
+    const evidence = readSecondTurnFailure(readState, nextPrompt, userProjectionSeen);
+    const boundary = await readSecondTurnDiagnostic?.(app.page, error).catch(() => "unavailable");
     console.error(
       "Main Stop second-turn evidence:",
-      JSON.stringify(readSecondTurnFailure(readState, nextPrompt, userProjectionSeen)),
+      JSON.stringify({ ...evidence, ...(boundary === undefined ? {} : { boundary }) }),
     );
     throw error;
   }

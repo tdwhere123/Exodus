@@ -7,6 +7,7 @@ import type {
   ModelReply,
   startLocalModelEndpoint,
 } from "../../../apps/server/test/testkit/model/localModelEndpoint.ts";
+import { createMainStopDiagnostic } from "./installedMainStopDiagnostic.ts";
 import { FRESH_BOT_NAME } from "./seedBotHistory.ts";
 
 type Endpoint = Awaited<ReturnType<typeof startLocalModelEndpoint>>;
@@ -84,6 +85,7 @@ interface BrowserStopJourney {
       readonly selectJourneyBot: (page: Page) => Promise<void>;
       readonly restartHost: () => Promise<Page>;
       readonly readState: () => unknown;
+      readonly readSecondTurnDiagnostic?: (page: Page, error: unknown) => Promise<unknown>;
       readonly endpoint: Endpoint;
       readonly model: string;
       readonly modelReached: Gate;
@@ -129,6 +131,10 @@ export async function prepareInstalledMainStop(text: TextFixture) {
           .waitFor({ state: "visible" });
       };
       const readState = () => witness.readMainStopState(input.databasePath, input.conversationId);
+      const diagnostic =
+        process.platform === "darwin" && process.arch === "x64"
+          ? createMainStopDiagnostic(text.nextPrompt, input)
+          : undefined;
       await witness.exerciseMainStop({
         ...text,
         initialLink: input.page,
@@ -141,8 +147,16 @@ export async function prepareInstalledMainStop(text: TextFixture) {
           };
         },
         selectJourneyBot,
-        restartHost: input.reopenApp,
+        restartHost:
+          diagnostic === undefined
+            ? input.reopenApp
+            : async () => {
+                const page = await input.reopenApp();
+                await diagnostic.observe(page);
+                return page;
+              },
         readState,
+        ...(diagnostic === undefined ? {} : { readSecondTurnDiagnostic: diagnostic.read }),
         endpoint: input.endpoint,
         model: input.model,
         modelReached,
