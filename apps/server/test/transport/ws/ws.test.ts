@@ -184,6 +184,7 @@ import { USAGE_LIMITS_COMMAND } from "@exodus/shared/usageLimits";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
 
+import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
@@ -404,19 +405,26 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell") =>
           }).pipe(Effect.flatMap(consume));
     });
     const items = yield* subscription.pipe(
-      Effect.provide(replaySnapshotProbe()),
-      Effect.provideService(ThreadManagement.ThreadManagementService, {
-        streamStoredEventsFrom: (
-          input: Parameters<
-            ThreadManagement.ThreadManagementService["Service"]["streamStoredEventsFrom"]
-          >[0],
-        ) => {
-          assert.equal(input?.afterSequence, highWater!.sequence);
-          return store
-            .streamApplicationEvents({ afterSequence: input?.afterSequence ?? 0 })
-            .pipe(Stream.filter((event): event is OrchestrationV2StoredEvent => "event" in event));
-        },
-      } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+      Effect.provide(
+        Layer.merge(
+          replaySnapshotProbe(),
+          Layer.mock(EventSink.EventSinkV2)({
+            stream: (input) => {
+              assert.deepEqual(input, {
+                threadId,
+                afterSequence: highWater!.sequence,
+                bounded: true,
+              });
+              return store
+                .streamApplicationEvents({ afterSequence: input?.afterSequence ?? 0 })
+                .pipe(
+                  Stream.filter((event): event is OrchestrationV2StoredEvent => "event" in event),
+                  Stream.orDie,
+                );
+            },
+          }),
+        ),
+      ),
       Effect.provideService(ProjectStore.ProjectStoreV2, {
         listShells: () => Effect.succeed([]),
       } as unknown as ProjectStore.ProjectStoreV2["Service"]),
@@ -488,17 +496,21 @@ it.effect("coalesces streaming replay before synchronization and the live tail",
       requestCompletionMarker: true,
     }).pipe(
       Effect.flatMap(Stream.runCollect),
-      Effect.provide(replaySnapshotProbe()),
-      Effect.provideService(ThreadManagement.ThreadManagementService, {
-        streamStoredEventsFrom: () =>
-          Stream.unwrap(
-            insert(4, "Next", false).pipe(
-              Effect.map(() =>
-                store.readAgentEvents({ threadId, afterSequence: completed!.sequence }),
-              ),
-            ),
-          ),
-      } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+      Effect.provide(
+        Layer.merge(
+          replaySnapshotProbe(),
+          Layer.mock(EventSink.EventSinkV2)({
+            stream: () =>
+              Stream.unwrap(
+                insert(4, "Next", false).pipe(
+                  Effect.map(() =>
+                    store.readAgentEvents({ threadId, afterSequence: completed!.sequence }),
+                  ),
+                ),
+              ).pipe(Stream.orDie),
+          }),
+        ),
+      ),
     );
     assert.deepEqual(
       items.map((item) =>
@@ -713,10 +725,14 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
       subscribeOrchestrationV2Thread({ threadId, afterSequence: 0, acceptDedupedBodies }).pipe(
         Effect.flatMap(Stream.runCollect),
         Effect.map((items) => Array.from(items)),
-        Effect.provide(replaySnapshotProbe()),
-        Effect.provideService(ThreadManagement.ThreadManagementService, {
-          streamStoredEventsFrom: () => Stream.fromIterable(live),
-        } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+        Effect.provide(
+          Layer.merge(
+            replaySnapshotProbe(),
+            Layer.mock(EventSink.EventSinkV2)({
+              stream: () => Stream.fromIterable(live),
+            }),
+          ),
+        ),
       );
     const [deduped, first, second] = yield* Effect.forEach([true, false, false], subscribe);
 
@@ -944,6 +960,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(TerminalManager.TerminalManager)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
   Layer.mock(ThreadManagement.ThreadManagementService)({}),
+  Layer.mock(EventSink.EventSinkV2)({}),
   Layer.mock(ProjectionStoreV2)({}),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
@@ -2150,10 +2167,7 @@ it.effect.each([
       });
       const exit = yield* subscription.pipe(
         Effect.provide(
-          Layer.merge(
-            replaySnapshotProbe(true),
-            Layer.mock(ThreadManagement.ThreadManagementService)({}),
-          ),
+          Layer.merge(replaySnapshotProbe(true), Layer.mock(EventSink.EventSinkV2)({})),
         ),
         Effect.provideService(ProjectStore.ProjectStoreV2, {
           listShells: () => Effect.succeed([]),
@@ -2219,12 +2233,7 @@ it.effect.each(["thread", "shell"] as const)(
         return stream;
       }).pipe(
         Effect.provideService(Statement.CurrentTransformer, gateReplayRead),
-        Effect.provide(
-          Layer.merge(
-            replaySnapshotProbe(),
-            Layer.mock(ThreadManagement.ThreadManagementService)({}),
-          ),
-        ),
+        Effect.provide(Layer.merge(replaySnapshotProbe(), Layer.mock(EventSink.EventSinkV2)({}))),
         Effect.provideService(ProjectStore.ProjectStoreV2, {
           listShells: () => Effect.succeed([]),
         } as unknown as ProjectStore.ProjectStoreV2["Service"]),
@@ -2338,10 +2347,14 @@ it.effect.each([
         );
       });
       const exit = yield* subscription.pipe(
-        Effect.provide(replaySnapshotProbe()),
-        Effect.provideService(ThreadManagement.ThreadManagementService, {
-          streamStoredEventsFrom: () => Stream.empty,
-        } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+        Effect.provide(
+          Layer.merge(
+            replaySnapshotProbe(),
+            Layer.mock(EventSink.EventSinkV2)({
+              stream: () => Stream.empty,
+            }),
+          ),
+        ),
         Effect.provideService(ProjectStore.ProjectStoreV2, {
           listShells: () => Effect.succeed([project]),
         } as unknown as ProjectStore.ProjectStoreV2["Service"]),

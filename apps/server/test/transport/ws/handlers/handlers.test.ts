@@ -89,6 +89,7 @@ import * as ProjectStore from "../../../../src/workspace/project/store/ProjectSt
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ThreadIssueService from "../../../../src/execution/engine/threads/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../../../../src/execution/engine/threads/ThreadLaunchService.ts";
+import { EventSinkV2 } from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadSearch from "../../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -176,6 +177,7 @@ const layerBaseMocks = Layer.mergeAll(
   Layer.mock(PhysicalResourceProjection)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+  Layer.mock(EventSinkV2)({}),
   Layer.mock(ProjectionStoreV2)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
   Layer.mock(DocumentText.DocumentText)({}),

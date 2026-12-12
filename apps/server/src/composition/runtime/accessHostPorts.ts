@@ -13,6 +13,11 @@ import { McpObservationRuleAuthorizer } from "../../access/session/McpAccess.ts"
 import { authorizeObservationRuleTarget } from "../../automation/delivery/observationClaim.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
+import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
+import {
+  mapProjectionError,
+  OrchestratorDomainEventStreamError,
+} from "../../execution/engine/commands/router/errors.ts";
 import * as ProjectionStore from "../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../execution/provider/registry/ProviderRegistry.ts";
@@ -196,6 +201,7 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
   PeerRuntimePorts.RemoteDelegationRuntimePort,
   Effect.gen(function* () {
     const threads = yield* ThreadManagementService.ThreadManagementService;
+    const events = yield* EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const projects = yield* ProjectService.ProjectService;
     const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -245,19 +251,24 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
       ),
       getThreadEventSequence: Effect.fn("accessHostPorts.getThreadEventSequence")(
         function* (threadId) {
-          return yield* threads
-            .getThreadEventSequence(threadId)
-            .pipe(Effect.mapError(operationError));
+          return yield* events
+            .latestSequence({ threadId })
+            .pipe(mapProjectionError(threadId), Effect.mapError(operationError));
         },
       ),
       streamSubagentUpdatesFrom: (threadId, afterSequence) =>
-        threads
-          .streamStoredEventsFrom({
+        events
+          .stream({
             threadId,
             afterSequence,
             eventType: "subagent.updated",
+            bounded: true,
           })
-          .pipe(Stream.mapError(operationError)),
+          .pipe(
+            Stream.mapError((cause) =>
+              operationError(new OrchestratorDomainEventStreamError({ cause })),
+            ),
+          ),
       streamDomainEvents: threads.streamDomainEvents.pipe(Stream.mapError(operationError)),
       getOpenRemoteDelegatedTasks: projections.getOpenRemoteDelegatedTasks.pipe(
         Effect.mapError(operationError),

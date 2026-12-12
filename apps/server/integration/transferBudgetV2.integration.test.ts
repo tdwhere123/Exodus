@@ -57,7 +57,6 @@ import * as OrchestrationEventStore from "../src/platform/sqlite/OrchestrationEv
 import * as EventStore from "../src/execution/engine/journal/EventStore.ts";
 import * as EventSink from "../src/execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagementService from "../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectStore from "../src/workspace/project/store/ProjectStore.ts";
 import * as ProjectService from "../src/workspace/project/store/ProjectService.ts";
 import * as ProjectEnrichmentService from "../src/workspace/project/store/ProjectEnrichmentService.ts";
@@ -164,15 +163,6 @@ const layerPersistence = EventSink.layer.pipe(
   Layer.provideMerge(OrchestrationEventStore.layer),
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
-const layerManagement = Layer.unwrap(
-  Effect.gen(function* () {
-    const sink = yield* EventSink.EventSinkV2;
-    return Layer.mock(ThreadManagementService.ThreadManagementService)({
-      streamStoredEventsFrom: (input) =>
-        sink.stream({ ...input, bounded: true }).pipe(Stream.orDie),
-    });
-  }),
-);
 const layerEnrichment = Layer.unwrap(
   Effect.gen(function* () {
     const changes = yield* PubSub.unbounded<never>();
@@ -187,17 +177,14 @@ const layerEnrichment = Layer.unwrap(
     });
   }),
 );
-const layerServices = layerManagement.pipe(
-  Layer.provideMerge(
-    Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-      getEnvironmentId: Effect.succeed(EnvironmentId.make("transfer-test")),
-    }),
-  ),
-  Layer.provideMerge(ProjectStore.layer),
-  Layer.provideMerge(Layer.mock(ProjectService.ProjectService)({})),
-  Layer.provideMerge(layerEnrichment),
-  Layer.provideMerge(layerPersistence),
-);
+const layerServices = Layer.mergeAll(
+  Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("transfer-test")),
+  }),
+  ProjectStore.layer,
+  Layer.mock(ProjectService.ProjectService)({}),
+  layerEnrichment,
+).pipe(Layer.provideMerge(layerPersistence));
 class TransferApi extends HttpApi.make("environment").add(
   EnvironmentHttpApi.groups.orchestration,
 ) {}

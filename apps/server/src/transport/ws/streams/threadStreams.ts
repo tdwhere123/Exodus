@@ -22,7 +22,8 @@ import {
   THREAD_HISTORY_PAGE_POLICY,
   THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
 } from "../../../execution/engine/history/threadHistoryPaging.ts";
-import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
+import { EventSinkV2 } from "../../../execution/engine/commit/EventSink.ts";
+import { OrchestratorDomainEventStreamError } from "../../../execution/engine/commands/router/errors.ts";
 import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
 import {
   makeLiveBodyDeduper,
@@ -178,7 +179,7 @@ const resumeThreadFromCursor = Effect.fnUntraced(function* (input: {
 
 export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subscribeThread")(
   function* (input: SubscribeOrchestrationV2ThreadInput) {
-    const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const events = yield* EventSinkV2;
     const projections = yield* ProjectionStoreV2;
     const dedupeBodies = input.acceptDedupedBodies === true;
     // Replay, snapshot, and live tail share one deduper: it must see every delivered record.
@@ -190,10 +191,11 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       "orchestration_v2.thread_id": input.threadId,
     });
     const eventStreamFrom = (afterSequence: number) =>
-      threadManagement
-        .streamStoredEventsFrom({
+      events
+        .stream({
           threadId: input.threadId,
           afterSequence,
+          bounded: true,
         })
         .pipe(
           Stream.map(threadStreamEventItem),
@@ -203,7 +205,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
               new OrchestrationV2GetThreadProjectionError({
                 threadId: input.threadId,
                 message: `Failed while streaming orchestration V2 thread ${input.threadId}`,
-                cause,
+                cause: new OrchestratorDomainEventStreamError({ cause }),
               }),
           ),
         );

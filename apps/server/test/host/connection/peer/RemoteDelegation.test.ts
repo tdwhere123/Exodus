@@ -759,7 +759,7 @@ const makeLaptop = (
   /** The laptop's links from before a restart, which keep their sessions there. */
   kept?: Context.Context<Layer.Success<ReturnType<typeof layerLinkingEnvironment>>>,
   /** Runs as each follow attempt here starts, on its follower's fiber. */
-  beforeFollow: Effect.Effect<void, Orchestrator.OrchestratorV2Error> = Effect.void,
+  beforeFollow: Effect.Effect<void, EventSink.EventSinkV2Error> = Effect.void,
 ) =>
   Effect.gen(function* () {
     const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
@@ -791,13 +791,19 @@ const makeLaptop = (
           Layer.provide(layerRemoteDelegationRuntimePort),
           Layer.provide(
             Layer.effect(
-              ThreadManagement.ThreadManagementService,
+              EventSink.EventSinkV2,
               Effect.gen(function* () {
-                const threads = yield* ThreadManagement.ThreadManagementService;
+                const events = yield* EventSink.EventSinkV2;
                 return {
-                  ...threads,
-                  getThreadEventSequence: (threadId: ThreadId) =>
-                    beforeFollow.pipe(Effect.andThen(threads.getThreadEventSequence(threadId))),
+                  ...events,
+                  latestSequence: (input) =>
+                    input?.threadId === undefined
+                      ? events.latestSequence(input)
+                      : beforeFollow.pipe(Effect.andThen(events.latestSequence(input))),
+                  stream: (input) => {
+                    if (input?.eventType === "subagent.updated") expect(input.bounded).toBe(true);
+                    return events.stream(input);
+                  },
                 };
               }),
             ),
@@ -2396,15 +2402,11 @@ it.effect.each(["a still-running wait", "a failed attempt"] as const)(
           defect,
           between === "a still-running wait"
             ? Effect.void
-            : Effect.fail(
-                new Orchestrator.OrchestratorProjectionError({ threadId: parentThreadId }),
-              ),
+            : Effect.fail(new EventSink.EventSinkStreamError({ threadId: parentThreadId })),
           defect,
           between === "a still-running wait"
             ? Effect.void
-            : Effect.fail(
-                new Orchestrator.OrchestratorProjectionError({ threadId: parentThreadId }),
-              ),
+            : Effect.fail(new EventSink.EventSinkStreamError({ threadId: parentThreadId })),
           defect,
         ];
         // Past the script, the run there has ended, so the next attempt completes the task.
