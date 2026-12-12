@@ -221,6 +221,88 @@ it.effect(
     }).pipe(Effect.provide(dbServiceLayer)),
 );
 
+it.effect("keeps independent concurrent saves and clears the last save marker", () =>
+  Effect.gen(function* () {
+    yield* seedMainActor;
+    const service = yield* RichContentService;
+    const viewId = RichViewId.make("view-save");
+    yield* service.createView({
+      viewId,
+      author: { kind: "system", originBindingId: null },
+      conversationId: mainCaller.conversationId,
+      nodes: [["text", { id: "note", text: "Save me" }]],
+    });
+    const target = { viewId, principal: humanOperate };
+    const results = yield* Effect.all(
+      [
+        service.saveView({ ...target, savedName: "  Checklist  " }),
+        service.saveView({ ...target, pinned: true }),
+        service.saveView({ ...target, reusable: true }),
+      ],
+      { concurrency: "unbounded" },
+    );
+    expect(results.map((result) => result.kind)).toEqual(["saved", "saved", "saved"]);
+    expect(yield* service.replayView(target)).toMatchObject({
+      kind: "ready",
+      view: { savedName: "Checklist", pinned: true, reusable: true, savedAt: expect.any(String) },
+    });
+    expect(yield* service.saveView({ ...target, savedName: null })).toMatchObject({
+      kind: "saved",
+      view: { savedName: null, pinned: true, reusable: true, savedAt: expect.any(String) },
+    });
+    expect(yield* service.saveView({ ...target, pinned: false, reusable: false })).toMatchObject({
+      kind: "saved",
+      view: { savedName: null, pinned: false, reusable: false, savedAt: null },
+    });
+  }).pipe(Effect.provide(dbServiceLayer)),
+);
+
+it.effect("replays submitted fields from the committed revision until access is revoked", () =>
+  Effect.gen(function* () {
+    yield* seedMainActor;
+    const credential = yield* seedRichExecution(mainCaller);
+    const service = yield* RichContentService;
+    const viewId = RichViewId.make("view-history");
+    const state = { first: "A", second: "B" };
+    const buttons = (key: string) =>
+      ["submit", "continue"].map((actionKind) => [
+        "button",
+        { id: actionKind, label: actionKind, action: ["@Submit", { include: [key], actionKind }] },
+      ]);
+    yield* service.createView({ viewId, credential, state, nodes: buttons("first") });
+    for (const actionKind of ["submit", "continue"]) {
+      const receipt = yield* service.submitAction({
+        caller: mainCaller,
+        principal: humanOperate,
+        envelope: {
+          channel: "server",
+          actionId: RichActionId.make("action-" + actionKind),
+          viewId,
+          sourceVersion: EntityVersion.make(1),
+          componentId: RichComponentId.make(actionKind),
+          actionKind,
+          payload: { values: state },
+        },
+      });
+      expect(receipt.submittedValues).toEqual({ first: "A" });
+    }
+    yield* service.reviseView({ viewId, state, nodes: buttons("second") });
+    const query = { conversationId: mainCaller.conversationId, caller: mainCaller };
+    const history = yield* service.listViews(query);
+    expect(history.views[0]?.sourceVersion).toBe(2);
+    expect(history.actionReceipts).toHaveLength(2);
+    for (const receipt of history.actionReceipts) {
+      expect(receipt.sourceVersion).toBe(1);
+      expect(receipt.submittedValues).toEqual({ first: "A" });
+      if (receipt.actionKind === "continue") expect(receipt.continuationDispatch).toBe("not_sent");
+    }
+    yield* revokeProject("revoke-main", { botId, projectId: projectA });
+    const revoked = yield* service.listViews(query);
+    expect(revoked.views).toMatchObject([{ viewId, status: "invalidated", nodes: [] }]);
+    expect(revoked.actionReceipts).toEqual([]);
+  }).pipe(Effect.provide(dbServiceLayer)),
+);
+
 it.effect(
   "enforces live cross-session SourceAuthorization and caller grants on saved/pinned/reusable views",
   () =>
@@ -412,6 +494,21 @@ it.effect(
           { id: "ex-a", snippet: "Secret Project A text" },
         ]);
       }
+
+      // Turning off reuse would invalidate the target session. Rejection must leave A intact.
+      const rejected = yield* service.saveView({
+        viewId: privateViewId,
+        caller: updatedCredB,
+        reusable: false,
+        savedName: null,
+      });
+      expect(rejected.kind).toBe("rejected");
+      expect(
+        yield* service.replayView({ viewId: privateViewId, caller: mainCaller }),
+      ).toMatchObject({
+        kind: "ready",
+        view: { savedName: "Audit Checklist", reusable: true },
+      });
 
       const reused = yield* service.reuseView({
         sourceViewId: privateViewId,
