@@ -11,7 +11,6 @@ import {
 import { ProviderAdapterTurnStartError } from "../../policy/runtime/providerRuntimeErrors.ts";
 import {
   resumeTurnInput,
-  type ProviderAdapterV2HistoricalContext,
   type ProviderAdapterV2TurnInput,
 } from "../../policy/runtime/providerRuntimeTypes.ts";
 import * as RunExecutionService from "../RunExecutionService.ts";
@@ -167,15 +166,6 @@ export const submitProviderTurn = Effect.fnUntraced(function* ({
         providerThread: runningProviderThread,
         budget,
         alreadyDeliveredItemIds: deliveredItemIds,
-        ...(protectedExecution || session.injectHistory === undefined
-          ? {}
-          : {
-              inject: (history: ProviderAdapterV2HistoricalContext) =>
-                session.injectHistory!({
-                  providerThread: runningProviderThread,
-                  ...history,
-                }),
-            }),
         persist: persistHandoff,
       });
       if (!(yield* isCurrentAttemptInStatus("running"))) return;

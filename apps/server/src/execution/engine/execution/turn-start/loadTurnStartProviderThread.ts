@@ -360,7 +360,7 @@ const tryResumeProviderThread = Effect.fnUntraced(function* (ctx: TurnStartLoadA
             providerThreadId: ctx.providerThread.id,
             runId: ctx.runId,
             cause: uncertainDelivery
-              ? "Uncertain native history injection"
+              ? "Uncertain history handoff delivery"
               : "Native session holds none of the kept conversation",
           }),
         )

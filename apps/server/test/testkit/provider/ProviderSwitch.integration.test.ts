@@ -1,6 +1,5 @@
 import { liveCommittedEvents } from "../execution/liveDomainEventFixture.ts";
 import { vi } from "vite-plus/test";
-import { historyResponseItems } from "@exodus/provider-core/server/handoffBudget";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -40,9 +39,9 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import * as Schema from "effect/Schema";
 
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+import { ExodusTurnPrepareError } from "../../../src/execution/context/turnContext.ts";
 import { CommandPolicyCapabilityUnsupportedError } from "../../../src/execution/engine/policy/CommandPolicy.ts";
 
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
@@ -60,14 +59,9 @@ import {
   ProviderAdapterTurnStartError,
 } from "../../../src/execution/engine/policy/runtime/providerRuntimeErrors.ts";
 import type { ProviderAdapterV2Event } from "../../../src/execution/engine/policy/runtime/providerRuntimeEvents.ts";
-import type {
-  ProviderAdapterV2HistoricalContext,
-  ProviderAdapterV2SessionRuntime,
-} from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
+import type { ProviderAdapterV2SessionRuntime } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
-
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const threadId = ThreadId.make("thread:provider-switch");
 const projectId = ProjectId.make("project:provider-switch");
@@ -102,11 +96,9 @@ function makeTestAdapter(input: {
   readonly responseByRunOrdinal: Readonly<Record<number, string>>;
   readonly responseByThreadId?: Readonly<Record<string, Readonly<Record<number, string>>>>;
   readonly capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>;
-  readonly injectedHistory?: Ref.Ref<ReadonlyArray<unknown>>;
   readonly failStartOnce?: Ref.Ref<boolean>;
   readonly refuseStarts?: Ref.Ref<number>;
   readonly refusalCause?: unknown;
-  readonly failInjectionOnce?: Ref.Ref<boolean>;
   readonly nativeThreadGeneration?: Ref.Ref<number>;
   readonly failResume?: boolean;
   readonly failResumeOnce?: Ref.Ref<boolean>;
@@ -255,29 +247,6 @@ function makeTestAdapter(input: {
                 return yield* unimplemented(input.driver, "simulated native resume failure");
               return providerThread;
             }),
-          ...(input.injectedHistory === undefined
-            ? {}
-            : {
-                injectHistory: (history: ProviderAdapterV2HistoricalContext) =>
-                  Ref.update(input.injectedHistory!, (current) => [
-                    ...current,
-                    ...historyResponseItems(history.messages, history.context),
-                  ]).pipe(
-                    Effect.andThen(
-                      Effect.gen(function* () {
-                        if (
-                          input.failInjectionOnce !== undefined &&
-                          (yield* Ref.getAndSet(input.failInjectionOnce, false))
-                        )
-                          return yield* unimplemented(
-                            input.driver,
-                            "lost injection acknowledgement",
-                          );
-                        return true;
-                      }),
-                    ),
-                  ),
-              }),
           compactThread: (turnInput) => runtime.startTurn(turnInput),
           startTurn: (turnInput) =>
             Effect.gen(function* () {
@@ -285,7 +254,10 @@ function makeTestAdapter(input: {
                 input.failStartOnce !== undefined &&
                 (yield* Ref.getAndSet(input.failStartOnce, false))
               )
-                return yield* unimplemented(input.driver, "turn start failed after injection");
+                return yield* unimplemented(
+                  input.driver,
+                  "provider turn start was not acknowledged",
+                );
               if (
                 input.refuseStarts !== undefined &&
                 (yield* Ref.getAndUpdate(input.refuseStarts, (left) => Math.max(0, left - 1))) > 0
@@ -547,32 +519,31 @@ const waitForIdle = Effect.fn("ProviderSwitchTest.waitForIdle")(function* (
 
 describe("orchestration v2 provider switching", () => {
   it.live.each([
-    "compact-native",
+    "compact-inline",
     "compact-legacy",
     "large-current-input",
     "screenshot-fallback",
-    "screenshot-reported-capacity-native",
-    "screenshot-option-change-retry-native",
-    "screenshot-exhausted-target-oversized-native",
-    "screenshot-exhausted-target-tight-native",
-    "screenshot-exhausted-target-background-native",
-    "screenshot-exhausted-target-subagent-native",
-    "prior-images-reasoning-change-replacement-small-native",
+    "screenshot-reported-capacity",
+    "screenshot-option-change-retry",
+    "screenshot-exhausted-target-oversized",
+    "screenshot-exhausted-target-tight",
+    "screenshot-exhausted-target-background",
+    "screenshot-exhausted-target-subagent",
+    "prior-images-reasoning-change-replacement-small",
     "source-prior-images-fallback",
-    "prior-images-telemetry-native",
-    "prior-images-unsent-native",
-    "prior-images-legacy-replacement-native",
+    "prior-images-telemetry",
+    "prior-images-unsent",
+    "prior-images-legacy-replacement",
     "delivery-write-failure",
   ] as const)("preserves handoffs through %s", (scenario) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace(`handoff-${scenario}`);
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
       const reasoningScenario = scenario.includes("reasoning-change");
       const turnUsageScenario = reasoningScenario || scenario.includes("turn-usage");
       const modelScenario =
         scenario.includes("model") || scenario.includes("option-change") || reasoningScenario;
-      const failStartOnce = yield* Ref.make(false);
+      const refuseStarts = yield* Ref.make(0);
       const failResumeOnce = yield* Ref.make(false);
       const generation = yield* Ref.make(0);
       const pendingBackgroundWork = yield* Ref.make(false);
@@ -614,7 +585,9 @@ describe("orchestration v2 provider switching", () => {
             ? { 2: "x".repeat(64_000) }
             : {},
           capturedTurns,
-          ...(scenario.includes("retry") || scenario.includes("unsent") ? { failStartOnce } : {}),
+          ...(scenario.includes("retry") || scenario.includes("unsent")
+            ? { refuseStarts, refusalCause: new ExodusTurnPrepareError({ reason: "fixture" }) }
+            : {}),
           ...(replaceNative ? { failResumeOnce, nativeThreadGeneration: generation } : {}),
           ...(exhaustedTarget ? { nativeThreadGeneration: generation } : {}),
           ...(scenario.includes("target-background") || scenario.includes("target-subagent")
@@ -656,9 +629,6 @@ describe("orchestration v2 provider switching", () => {
                       scenario.includes("target-tight") ? 18_241 : 32_000,
                   }
                 : {}),
-          ...(scenario.endsWith("-native") || scenario === "large-current-input"
-            ? { injectedHistory }
-            : {}),
         }),
       ]);
       yield* Effect.gen(function* () {
@@ -772,7 +742,7 @@ describe("orchestration v2 provider switching", () => {
                 ? "x".repeat(9_000)
                 : "Continue work";
         if (returning) {
-          if (scenario.includes("unsent")) yield* Ref.set(failStartOnce, true);
+          if (scenario.includes("unsent")) yield* Ref.set(refuseStarts, 1);
           yield* dispatch(
             2,
             turnUsageScenario
@@ -783,6 +753,11 @@ describe("orchestration v2 provider switching", () => {
             PI_WORK_MODEL_SELECTION,
           );
           yield* wait(2);
+          if (scenario.includes("unsent")) {
+            const refused = yield* projectionReads.getThreadProjection(threadId);
+            assert.equal(refused.runs.at(-1)?.status, "failed");
+            assert.isUndefined(refused.contextHandoffs.at(-1)?.delivery);
+          }
           if (exhaustedTarget) {
             assert.equal(
               (yield* projectionReads.getThreadProjection(threadId)).runs.at(-1)?.status,
@@ -874,10 +849,10 @@ describe("orchestration v2 provider switching", () => {
           yield* wait(3);
         }
         if (replaceNative) {
-          // Switching back to Codex already released Claude's session.
+          // Switching back to the source account already released the target session.
           yield* Ref.set(failResumeOnce, true);
         }
-        if (scenario.includes("retry")) yield* Ref.set(failStartOnce, true);
+        if (scenario.includes("retry")) yield* Ref.set(refuseStarts, 1);
         if (scenario.includes("target-background") || scenario.includes("target-subagent"))
           yield* Ref.set(pendingBackgroundWork, true);
         yield* dispatch(targetOrdinal, current, targetSelection);
@@ -985,9 +960,7 @@ describe("orchestration v2 provider switching", () => {
         assert.equal(projection.runs.at(-1)?.status, "completed");
         if (priorImages) {
           const handoff = projection.contextHandoffs.at(-1)!;
-          const context = scenario.endsWith("-native")
-            ? yield* encodeJson(yield* Ref.get(injectedHistory))
-            : (yield* Ref.get(capturedTurns)).at(-1)!.text;
+          const context = (yield* Ref.get(capturedTurns)).at(-1)!.text;
           const shouldFit =
             turnUsageScenario ||
             sourcePriorImages ||
@@ -1038,21 +1011,24 @@ describe("orchestration v2 provider switching", () => {
         if (scenario.startsWith("screenshot")) {
           assert.deepEqual((yield* Ref.get(capturedTurns)).at(-1)!.attachments, screenshots);
         }
-        if (scenario === "compact-legacy") {
-          const { history: _history, ...legacyHandoff } = handoff;
-          yield* eventSink.write({
-            events: [
-              {
-                id: EventId.make("legacy-handoff-shape"),
-                type: "context-handoff.updated",
-                threadId,
-                runId: handoff.targetRunId,
-                occurredAt: yield* DateTime.now,
-                payload: legacyHandoff,
-              },
-            ],
-          });
+        if (scenario.startsWith("compact")) {
           assert.isUndefined(handoff.delivery);
+          assert.equal((yield* Ref.get(capturedTurns)).at(-1)!.text, "/compact");
+          if (scenario === "compact-legacy") {
+            const { history: _history, ...legacyHandoff } = handoff;
+            yield* eventSink.write({
+              events: [
+                {
+                  id: EventId.make("legacy-handoff-shape"),
+                  type: "context-handoff.updated",
+                  threadId,
+                  runId: handoff.targetRunId,
+                  occurredAt: yield* DateTime.now,
+                  payload: legacyHandoff,
+                },
+              ],
+            });
+          }
           yield* dispatch(3, "Continue after compact", PI_WORK_MODEL_SELECTION);
           yield* wait(3);
           assert.include(
@@ -1064,25 +1040,35 @@ describe("orchestration v2 provider switching", () => {
               ?.status,
             "inline",
           );
-        } else if (
-          scenario === "delivery-write-failure" ||
-          (scenario.startsWith("screenshot") && scenario.endsWith("fallback"))
-        ) {
+        } else {
           assert.equal(
             handoff.delivery?.status,
-            scenario.startsWith("screenshot") ? "inline" : "pending",
+            scenario === "delivery-write-failure" ? "pending" : "inline",
           );
-          assert.include(
-            (yield* Ref.get(capturedTurns)).at(-1)!.text,
-            "Original request with constraints",
-          );
-        } else {
-          assert.equal(handoff.delivery?.status, "injected");
-          assert.equal((yield* Ref.get(capturedTurns)).at(-1)!.text, current);
-          assert.include(
-            yield* encodeJson(yield* Ref.get(injectedHistory)),
-            "Original request with constraints",
-          );
+          const turns = yield* Ref.get(capturedTurns);
+          const lastTurn = turns.at(-1)!;
+          assert.isTrue(lastTurn.text.endsWith(current));
+          if (scenario === "large-current-input" || scenario.includes("option-change")) {
+            const firstTargetTurn = turns.find(
+              (turn) => turn.modelSelection.instanceId === PI_WORK_MODEL_SELECTION.instanceId,
+            )!;
+            const originalItem = projection.turnItems.find(
+              (item) =>
+                item.type === "user_message" && item.text === "Original request with constraints",
+            )!;
+            assert.include(firstTargetTurn.text, "Original request with constraints");
+            assert.isTrue(
+              projection.contextHandoffs.some(
+                ({ delivery }) =>
+                  delivery?.status === "inline" && delivery.itemIds.includes(originalItem.id),
+              ),
+            );
+            assert.notInclude(handoff.delivery!.itemIds, originalItem.id);
+            assert.include(lastTurn.text, "New source constraint");
+            assert.notInclude(lastTurn.text, "Original request with constraints");
+          } else {
+            assert.include(lastTurn.text, "Original request with constraints");
+          }
         }
       }).pipe(
         Effect.provide(
@@ -1102,8 +1088,8 @@ describe("orchestration v2 provider switching", () => {
     }),
   );
   it.live.each([
-    "turn-start",
-    "injection",
+    "turn-start-refused",
+    "turn-start-unconfirmed",
     "large-missed-request",
     "exhausted-target-retry",
   ] as const)(
@@ -1112,8 +1098,9 @@ describe("orchestration v2 provider switching", () => {
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace(`handoff-retry-${failure}`);
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
         const failOnce = yield* Ref.make(true);
+        const refuseOnce = yield* Ref.make(1);
+        const unconfirmed = failure === "turn-start-unconfirmed";
         const generation = yield* Ref.make(0);
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
@@ -1131,12 +1118,14 @@ describe("orchestration v2 provider switching", () => {
             modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: {},
             capturedTurns,
-            injectedHistory,
             nativeThreadGeneration: generation,
             getModelContextWindow: () => 32_000,
-            ...(failure !== "injection"
+            ...(unconfirmed
               ? { failStartOnce: failOnce }
-              : { failInjectionOnce: failOnce }),
+              : {
+                  refuseStarts: refuseOnce,
+                  refusalCause: new ExodusTurnPrepareError({ reason: "fixture" }),
+                }),
           }),
         ]);
         yield* Effect.gen(function* () {
@@ -1203,11 +1192,10 @@ describe("orchestration v2 provider switching", () => {
           yield* wait(2, "failed");
           const failed = yield* projectionReads.getThreadProjection(threadId);
           const failedHandoff = failed.contextHandoffs.at(-1)!;
-          assert.equal(
-            failedHandoff.delivery?.status,
-            failure !== "injection" ? "injected" : "pending",
-          );
-          const historyBeforeRetry = (yield* Ref.get(injectedHistory)).length;
+          assert.equal(failedHandoff.delivery?.status, unconfirmed ? "pending" : undefined);
+          const failedNativeThreadId = failed.providerThreads.find(
+            (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
+          )?.nativeThreadRef?.nativeId;
           if (failure === "exhausted-target-retry") {
             const target = failed.providerThreads.find(
               (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
@@ -1230,42 +1218,28 @@ describe("orchestration v2 provider switching", () => {
           yield* wait(3, "completed");
           const retried = yield* projectionReads.getThreadProjection(threadId);
           const lastTurn = (yield* Ref.get(capturedTurns)).at(-1)!;
-          assert.equal(lastTurn.text, retryText);
-          if (failure !== "injection" && failure !== "exhausted-target-retry") {
-            const delta = yield* encodeJson(
-              (yield* Ref.get(injectedHistory)).slice(historyBeforeRetry),
-            );
-            if (failure === "large-missed-request") {
-              assert.include(delta, "omitted 1 items");
-              const missedRequest = retried.turnItems.find(
-                (item) => item.type === "user_message" && item.text === "x".repeat(7_000),
-              )!;
-              const delivery = retried.contextHandoffs.at(-1)!.delivery!;
-              assert.include(delivery.omittedItemIds ?? [], missedRequest.id);
-              assert.notInclude(delivery.itemIds, missedRequest.id);
-            } else assert.include(delta, "First target request");
-            assert.notInclude(delta, "Original request with constraints");
-            assert.notInclude(delta, "Original partial work");
-            assert.equal(yield* Ref.get(generation), 1);
+          assert.isTrue(lastTurn.text.endsWith(retryText));
+          assert.equal(lastTurn.text.split("Original request with constraints").length - 1, 1);
+          assert.equal(lastTurn.text.split("Original partial work").length - 1, 1);
+          if (failure === "large-missed-request") {
+            assert.include(lastTurn.text, "omitted 1 items");
+            const missedRequest = retried.turnItems.find(
+              (item) => item.type === "user_message" && item.text === "x".repeat(7_000),
+            )!;
+            const delivery = retried.contextHandoffs.at(-1)!.delivery!;
+            assert.include(delivery.omittedItemIds ?? [], missedRequest.id);
+            assert.notInclude(delivery.itemIds, missedRequest.id);
           } else {
-            assert.equal(yield* Ref.get(generation), 2);
-            assert.notEqual(
-              retried.contextHandoffs.at(-1)?.delivery?.nativeThreadId,
-              failedHandoff.delivery?.nativeThreadId,
-            );
-            const newHistory = yield* encodeJson(
-              (yield* Ref.get(injectedHistory)).slice(historyBeforeRetry),
-            );
-            assert.include(newHistory, "Original request with constraints");
-            assert.include(newHistory, "Original partial work");
-            assert.notInclude(newHistory, "Retry target request");
+            assert.include(lastTurn.text, "First target request");
           }
-          const beforeFollowup = yield* Ref.get(injectedHistory);
+          const replaceNative = unconfirmed || failure === "exhausted-target-retry";
+          assert.equal(yield* Ref.get(generation), replaceNative ? 2 : 1);
+          if (replaceNative) assert.notEqual(lastTurn.nativeThreadId, failedNativeThreadId);
+          else assert.equal(lastTurn.nativeThreadId, failedNativeThreadId);
           const followup = "z".repeat(6_000);
           yield* dispatch(4, followup, PI_WORK_MODEL_SELECTION);
           yield* wait(4, "completed");
           assert.equal((yield* Ref.get(capturedTurns)).at(-1)!.text, followup);
-          assert.deepEqual(yield* Ref.get(injectedHistory), beforeFollowup);
           assert.equal(
             (yield* projectionReads.getThreadProjection(threadId)).contextHandoffs.length,
             retried.contextHandoffs.length,
@@ -1889,7 +1863,6 @@ describe("orchestration v2 provider switching", () => {
         const cwd = yield* checkpointWorkspace(name);
         const failStartOnce = yield* Ref.make(false);
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
         const oldResult = `old result ${"o".repeat(2_500)}`;
         const latestResult = `latest result ${"l".repeat(2_500)}`;
         const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
@@ -1900,7 +1873,6 @@ describe("orchestration v2 provider switching", () => {
             modelSelection: PI_WORK_MODEL_SELECTION,
             responseByRunOrdinal: { 1: oldResult, 3: latestResult },
             capturedTurns,
-            injectedHistory,
             failResume: true,
             ...(missed ? { failStartOnce } : { failedRunOrdinals: new Set([2]) }),
             nativeThreadGeneration: yield* Ref.make(0),
@@ -1966,7 +1938,6 @@ describe("orchestration v2 provider switching", () => {
           yield* Ref.set(failStartOnce, missed);
           yield* runAfterDetach(2, missed ? `Request 2 ${"r".repeat(6_000)}` : "Request 2");
           yield* runAfterDetach(3, "Request 3");
-          const historyBeforeRun4 = (yield* Ref.get(injectedHistory)).length;
           yield* runAfterDetach(4, "Request 4");
 
           const projection = yield* projectionReads.getThreadProjection(threadId);
@@ -1982,9 +1953,7 @@ describe("orchestration v2 provider switching", () => {
             )?.delivery?.nativeThreadId,
             run4NativeThreadId,
           );
-          const run4History = yield* encodeJson(
-            (yield* Ref.get(injectedHistory)).slice(historyBeforeRun4),
-          );
+          const run4History = (yield* Ref.get(capturedTurns)).at(-1)!.text;
           assert.include(run4History, "Original brief");
           assert.include(run4History, latestResult);
         }).pipe(
@@ -2087,7 +2056,6 @@ describe("orchestration v2 provider switching", () => {
           const name = `rollback-kept-context-${scenario.driver}-${scenario.history}`;
           const cwd = yield* checkpointWorkspace(name);
           const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-          const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
           const failResumeOnce = yield* Ref.make(false);
           const nativeThreadGeneration = yield* Ref.make(0);
           const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
@@ -2098,7 +2066,6 @@ describe("orchestration v2 provider switching", () => {
               modelSelection: scenario.modelSelection,
               responseByRunOrdinal: { 1: "noted", 2: "noted", 3: "noted" },
               capturedTurns,
-              injectedHistory,
               failResumeOnce,
               nativeThreadGeneration,
               rollback: scenario.rollback,
@@ -2255,13 +2222,10 @@ describe("orchestration v2 provider switching", () => {
               yield* worker.drain();
               yield* Ref.set(failResumeOnce, true);
             }
-            const historyBeforeRun3 = (yield* Ref.get(injectedHistory)).length;
             yield* runToCompletion(first + 2, "What did I say first?");
 
             const run3 = (yield* Ref.get(capturedTurns)).at(-1);
-            const delivered =
-              (run3?.text ?? "") +
-              (yield* encodeJson((yield* Ref.get(injectedHistory)).slice(historyBeforeRun3)));
+            const delivered = run3?.text ?? "";
             for (const kept of scenario.delivers) {
               assert.include(delivered, kept, "the agent's session lacks this kept turn");
             }
@@ -2307,26 +2271,25 @@ describe("orchestration v2 provider switching", () => {
   it.live.each(
     (
       [
-        ["failed", false, false, false, false],
-        ["failed", false, false, false, true],
-        ["failed", true, true, true],
+        ["failed", false, false, false],
+        ["failed", false, false, true],
+        ["failed", true, true, false],
         ["interrupted", false, true, false],
-        ["interrupted", true, false, true],
+        ["interrupted", true, false, false],
         ["cancelled", false, false, false],
         ["cancelled", true, true, false],
       ] as const
     ).map(
-      ([status, queued, returning, native, broken]) =>
+      ([status, queued, returning, broken]) =>
         [
-          `${status}${broken ? " broken" : ""} context ${queued ? "through the queue" : "immediately"} to ${returning ? "a returning" : "a new"} provider via ${native ? "native history" : "text"}`,
-          { status, queued, returning, native, broken },
+          `${status}${broken ? " broken" : ""} context ${queued ? "through the queue" : "immediately"} to ${returning ? "a returning" : "a new"} provider`,
+          { status, queued, returning, broken },
         ] as const,
     ),
-  )("hands off %s", ([, { status, queued, returning, native, broken }]) =>
+  )("hands off %s", ([, { status, queued, returning, broken }]) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace(`handoff-${status}-${queued}-${returning}`);
       const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       const sourceOrdinal = returning ? 2 : 1;
@@ -2349,9 +2312,6 @@ describe("orchestration v2 provider switching", () => {
             modelSelection,
             responseByRunOrdinal: { [sourceOrdinal]: partialResponse },
             capturedTurns,
-            ...(native && modelSelection.instanceId === targetSelection.instanceId
-              ? { injectedHistory }
-              : {}),
             ...(modelSelection.instanceId === sourceSelection.instanceId
               ? {
                   failedRunOrdinals: new Set(status === "failed" ? [sourceOrdinal] : []),
@@ -2460,21 +2420,12 @@ describe("orchestration v2 provider switching", () => {
           to: sourceOrdinal,
         });
         const delivered = (yield* Ref.get(capturedTurns)).at(-1)!;
-        const history = yield* Ref.get(injectedHistory);
-        const deliveredHistory = native ? yield* encodeJson(history) : delivered.text;
+        const deliveredHistory = delivered.text;
         assert.include(deliveredHistory, originalPrompt);
         assert.include(deliveredHistory, partialResponse);
         assert.include(deliveredHistory, `run-status=${status}`);
-        if (native) {
-          assert.equal(delivered.text, "Continue");
-          assert.notInclude(deliveredHistory, '"text":"Continue"');
-          assert.include(deliveredHistory, '"role":"assistant"');
-          assert.include(deliveredHistory, '"role":"user"');
-          assert.equal(handoff?.delivery?.status, "injected");
-        } else {
-          assert.include(delivered.text, "User message:\nContinue");
-          assert.equal(handoff?.delivery?.status, "inline");
-        }
+        assert.include(deliveredHistory, "User message:\nContinue");
+        assert.equal(handoff?.delivery?.status, "inline");
         assert.notInclude(deliveredHistory, "Earlier successful request.");
         yield* dispatch("back", "Finish the remaining work", sourceSelection);
         yield* waitForRun(sourceOrdinal + 2, "completed");

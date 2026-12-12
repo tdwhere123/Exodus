@@ -115,12 +115,6 @@ function curatedCauseMessages(cause: unknown): {
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
-        case "ContextHandoffDeliveryUncertainError":
-          return {
-            known:
-              "Exodus could not confirm whether conversation history reached the provider. Retry the turn to recover the session.",
-            category: categoryMessage(),
-          };
         case "ProviderAdapterOpenSessionError": {
           const open = cause as Record<string, unknown>;
           if (open.driver === "pi" && open.unavailableReason === "pi_native_windows") {

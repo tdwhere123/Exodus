@@ -6,13 +6,11 @@ import type {
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import { ProviderAdapterTurnStartError } from "../policy/runtime/providerRuntimeErrors.ts";
 import type {
-  ProviderAdapterV2HistoricalContext,
   ProviderAdapterV2SessionRuntime,
   ProviderAdapterV2TurnInput,
 } from "../policy/runtime/providerRuntimeTypes.ts";
 import { ContextHandoffBudgetError } from "@exodus/provider-core/server/failure";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import {
   historyCost,
   renderHistory,
@@ -119,7 +117,7 @@ const emptyDelivery = {
   protectedReferences: [] as ReadonlyArray<ContextReferenceMaterial>,
 };
 
-interface HandoffDeliveryInput<InjectError, PersistError, BudgetError, AuthorizationError> {
+interface HandoffDeliveryInput<PersistError, BudgetError, AuthorizationError> {
   readonly handoffs: ReadonlyArray<OrchestrationV2ContextHandoff>;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly budget: number | Effect.Effect<number, BudgetError>;
@@ -130,15 +128,12 @@ interface HandoffDeliveryInput<InjectError, PersistError, BudgetError, Authoriza
     AuthorizationError
   >;
   readonly alreadyDeliveredItemIds: ReadonlySet<string>;
-  readonly inject?: (
-    history: ProviderAdapterV2HistoricalContext,
-  ) => Effect.Effect<boolean, InjectError>;
   readonly persist: (handoff: OrchestrationV2ContextHandoff) => Effect.Effect<void, PersistError>;
 }
 
-/** Persist around injection; ambiguous delivery requires a fresh native thread. Call unsent if refused before prompt consumption. */
+/** Reserve inline delivery before starting a turn, and restore it if the prompt is refused. */
 export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextHandoffs")(
-  function* <I = never, P = never, B = never, A = never>(input: HandoffDeliveryInput<I, P, B, A>) {
+  function* <P = never, B = never, A = never>(input: HandoffDeliveryInput<P, B, A>) {
     const nativeThreadId = input.providerThread.nativeThreadRef?.nativeId ?? undefined;
     const pending = input.handoffs.filter(
       (handoff) =>
@@ -156,8 +151,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         excludedUnverifiedHistory: pending.length > 0,
       };
     }
-    if (pending.length === 0 || (input.deferInline && input.inject === undefined))
-      return emptyDelivery;
+    if (pending.length === 0 || input.deferInline) return emptyDelivery;
     const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
     let coverage = pending
       .map(
@@ -196,11 +190,10 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       budget,
     });
     if (historyCost(selected.messages, selected.context) > budget) {
-      if (input.deferInline) return emptyDelivery;
       return yield* new ContextHandoffBudgetError();
     }
     const omittedItemIds = new Set(selected.omittedItemIds);
-    const persist = (status: "pending" | "injected" | "inline") =>
+    const persist = (status: "pending" | "inline") =>
       Effect.forEach(
         pending,
         (handoff) =>
@@ -230,33 +223,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
           }),
         { discard: true },
       );
-    if (input.inject !== undefined && nativeThreadId !== undefined) {
-      if (
-        pending.some(
-          (handoff) =>
-            handoff.delivery?.nativeThreadId === nativeThreadId &&
-            handoff.delivery.status === "pending",
-        )
-      ) {
-        return yield* new ContextHandoffDeliveryUncertainError();
-      }
-      yield* persist("pending");
-      const injected = yield* input.inject({
-        messages: selected.messages,
-        context: selected.context,
-      });
-      if (injected) {
-        yield* persist("injected");
-        return emptyDelivery;
-      }
-    } else {
-      yield* persist("pending");
-    }
-    if (input.deferInline) {
-      // Compaction cannot carry inline transcripts; retain for the next turn if native injection is unsupported.
-      yield* Effect.forEach(pending, input.persist, { discard: true });
-      return emptyDelivery;
-    }
+    yield* persist("pending");
     return {
       context: renderHistory(selected.messages, selected.context),
       delivered: persist("inline"),
@@ -267,12 +234,3 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     };
   },
 );
-
-export class ContextHandoffDeliveryUncertainError extends Schema.TaggedError<ContextHandoffDeliveryUncertainError>()(
-  "ContextHandoffDeliveryUncertainError",
-  {},
-) {
-  override get message() {
-    return "Historical context delivery is uncertain; replace the native thread before retrying.";
-  }
-}

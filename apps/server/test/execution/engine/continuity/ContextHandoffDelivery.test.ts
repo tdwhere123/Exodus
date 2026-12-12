@@ -1,11 +1,13 @@
-import type { ProviderAdapterV2HistoricalContext } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ContextHandoffId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  Revision,
   RunId,
+  SourceId,
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
@@ -17,25 +19,24 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { historyCost, historyResponseItems } from "@exodus/provider-core/server/handoffBudget";
 import { deliverContextHandoffs } from "../../../../src/execution/engine/continuity/ContextHandoffDelivery.ts";
 
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeHandoff = Schema.decodeUnknownSync(OrchestrationV2ContextHandoff);
 
 const now = DateTime.makeUnsafe("2026-09-17T00:00:00Z");
 const threadId = ThreadId.make("thread:handoff");
+const nativeThreadId = "native:target";
 const providerThread: OrchestrationV2ProviderThread = {
   id: ProviderThreadId.make("provider-thread:target"),
-  driver: ProviderDriverKind.make("codex"),
-  providerInstanceId: ProviderInstanceId.make("codex"),
+  driver: ProviderDriverKind.make("pi"),
+  providerInstanceId: ProviderInstanceId.make("pi"),
   providerSessionId: null,
   appThreadId: threadId,
   ownerNodeId: null,
   nativeThreadRef: {
-    driver: ProviderDriverKind.make("codex"),
+    driver: ProviderDriverKind.make("pi"),
     strength: "strong",
-    nativeId: "native:target",
+    nativeId: nativeThreadId,
   },
   nativeConversationHeadRef: null,
   status: "idle",
@@ -86,10 +87,7 @@ const handoff: OrchestrationV2ContextHandoff = {
 };
 
 describe("handoff delivery", () => {
-  it.effect.each([
-    { native: true, label: "injected" },
-    { native: false, label: "inline" },
-  ])("records omitted recovery coverage separately from $label text", ({ native }) =>
+  it.effect("records omitted recovery coverage separately from inline text", () =>
     Effect.gen(function* () {
       const omittedBeforeDelivery = TurnItemId.make("item:omitted-during-preparation");
       const oversized = message("item:oversized", "user", "x".repeat(20_000));
@@ -107,22 +105,16 @@ describe("handoff delivery", () => {
         providerThread,
         budget: 16_000,
         alreadyDeliveredItemIds: new Set(),
-        inject: (value) => {
-          assert.include(value.context, "omitted 2 items");
-          assert.notInclude(
-            value.messages.map((item) => item.itemId),
-            oversized.itemId,
-          );
-          return Effect.succeed(native);
-        },
         persist: (value) =>
           Effect.sync(() => {
             durable = value;
           }),
       });
-      assert.equal(durable.delivery?.status, native ? "injected" : "pending");
+      assert.include(result.context, "omitted 2 items");
+      assert.notInclude(result.context, oversized.text);
+      assert.equal(durable.delivery?.status, "pending");
       yield* result.delivered;
-      assert.equal(durable.delivery?.status, native ? "injected" : "inline");
+      assert.equal(durable.delivery?.status, "inline");
       assert.deepEqual(
         durable.delivery?.itemIds,
         messages.map((item) => item.itemId),
@@ -132,20 +124,14 @@ describe("handoff delivery", () => {
     }),
   );
 
-  it.effect("persists successful injection before turn start and skips it on retry", () =>
+  it.effect("does not repeat inline history after acceptance on the same native thread", () =>
     Effect.gen(function* () {
       let durable = handoff;
-      const history: unknown[] = [];
       const statuses: string[] = [];
       const input = {
         providerThread,
         budget: 16_000,
         alreadyDeliveredItemIds: new Set<string>(),
-        inject: (value: ProviderAdapterV2HistoricalContext) =>
-          Effect.sync(() => {
-            history.push(...historyResponseItems(value.messages, value.context));
-            return true;
-          }),
         persist: (value: OrchestrationV2ContextHandoff) =>
           Effect.sync(() => {
             durable = value;
@@ -153,72 +139,65 @@ describe("handoff delivery", () => {
           }),
       };
       const first = yield* deliverContextHandoffs({ ...input, handoffs: [durable] });
-      assert.equal(first.context, "");
-      assert.deepEqual(statuses, ["pending", "injected"]);
-      assert.lengthOf(history, 3);
+      assert.include(first.context, messages[0]!.text);
+      assert.deepEqual(statuses, ["pending"]);
+      yield* first.delivered;
       const second = yield* deliverContextHandoffs({ ...input, handoffs: [durable] });
       assert.equal(second.context, "");
-      assert.lengthOf(history, 3);
+      assert.deepEqual(statuses, ["pending", "inline"]);
     }),
   );
 
-  it.effect(
-    "uses the same selection on explicit native fallback, marking only accepted input",
-    () =>
-      Effect.gen(function* () {
-        let durable = handoff;
-        const result = yield* deliverContextHandoffs({
-          handoffs: [handoff],
-          providerThread,
-          budget: 16_000,
-          alreadyDeliveredItemIds: new Set(),
-          inject: () => Effect.succeed(false),
-          persist: (value) =>
-            Effect.sync(() => {
-              durable = value;
-            }),
-        });
-        assert.include(result.context, messages[0]!.text);
-        assert.include(result.context, messages[1]!.text);
-        assert.equal(durable.delivery?.status, "pending");
-        yield* result.delivered;
-        assert.equal(durable.delivery?.status, "inline");
-      }),
-  );
-
-  it.effect(
-    "defers unsupported compaction history until a normal turn without marking delivery uncertain",
-    () =>
-      Effect.gen(function* () {
-        let durable = handoff;
-        const persist = (value: OrchestrationV2ContextHandoff) =>
+  it.effect("keeps user and assistant text exact and marks only accepted inline input", () =>
+    Effect.gen(function* () {
+      let durable = handoff;
+      const result = yield* deliverContextHandoffs({
+        handoffs: [handoff],
+        providerThread,
+        budget: 16_000,
+        alreadyDeliveredItemIds: new Set(),
+        persist: (value) =>
           Effect.sync(() => {
             durable = value;
-          });
-        const compact = yield* deliverContextHandoffs({
-          handoffs: [durable],
-          providerThread,
-          budget: 16_000,
-          alreadyDeliveredItemIds: new Set(),
-          deferInline: true,
-          inject: () => Effect.succeed(false),
-          persist,
+          }),
+      });
+      assert.include(result.context, messages[0]!.text);
+      assert.include(result.context, messages[1]!.text);
+      assert.equal(durable.delivery?.status, "pending");
+      yield* result.delivered;
+      assert.equal(durable.delivery?.status, "inline");
+    }),
+  );
+
+  it.effect("defers handoff history during compaction until a normal turn", () =>
+    Effect.gen(function* () {
+      let durable = handoff;
+      const persist = (value: OrchestrationV2ContextHandoff) =>
+        Effect.sync(() => {
+          durable = value;
         });
-        yield* compact.delivered;
-        assert.equal(compact.context, "");
-        assert.isUndefined((() => durable.delivery)());
-        const next = yield* deliverContextHandoffs({
-          handoffs: [durable],
-          providerThread,
-          budget: 16_000,
-          alreadyDeliveredItemIds: new Set(),
-          inject: () => Effect.succeed(false),
-          persist,
-        });
-        assert.include(next.context, messages[0]!.text);
-        yield* next.delivered;
-        assert.equal(durable.delivery?.status, "inline");
-      }),
+      const compact = yield* deliverContextHandoffs({
+        handoffs: [durable],
+        providerThread,
+        budget: 16_000,
+        alreadyDeliveredItemIds: new Set(),
+        deferInline: true,
+        persist,
+      });
+      yield* compact.delivered;
+      assert.equal(compact.context, "");
+      assert.isUndefined((() => durable.delivery)());
+      const next = yield* deliverContextHandoffs({
+        handoffs: [durable],
+        providerThread,
+        budget: 16_000,
+        alreadyDeliveredItemIds: new Set(),
+        persist,
+      });
+      assert.include(next.context, messages[0]!.text);
+      yield* next.delivered;
+      assert.equal(durable.delivery?.status, "inline");
+    }),
   );
 
   it.effect("bounds accumulated recovery markers while keeping omitted history discoverable", () =>
@@ -227,53 +206,86 @@ describe("handoff delivery", () => {
         ...handoff,
         id: ContextHandoffId.make(`handoff:retry:${index}`),
       }));
-      let captured: ProviderAdapterV2HistoricalContext | undefined;
       const result = yield* deliverContextHandoffs({
         handoffs: many,
         providerThread,
         budget: 2_500,
         alreadyDeliveredItemIds: new Set(),
-        inject: (history) =>
-          Effect.sync(() => {
-            captured = history;
-            return true;
-          }),
         persist: () => Effect.void,
       });
-      assert.equal(result.context, "");
-      assert.isDefined(captured);
-      assert.include(captured.context, "detailed coverage references omitted");
-      assert.include(captured.context, "exodus_thread_read");
-      assert.include(captured.context, threadId);
-      assert.isAtMost(historyCost(captured.messages, captured.context), 2_500);
-      assert.isAbove(captured.messages.length, 0);
+      assert.include(result.context, "detailed coverage references omitted");
+      assert.include(result.context, "exodus_thread_read");
+      assert.include(result.context, threadId);
+      assert.isAtMost(Buffer.byteLength(result.context), 2_500);
+      assert.include(result.context, messages[0]!.text);
     }),
   );
 
-  it.effect("does not redeliver after ambiguous injection failure", () =>
+  it.effect("passes prepared references to a protected turn without rendering raw history", () =>
     Effect.gen(function* () {
-      let durable = handoff;
-      let calls = 0;
+      const projectId = ProjectId.make("project:handoff");
+      const preparedReference = {
+        category: "handoff_exchange",
+        text: "Prepared source material",
+        source: {
+          sourceId: SourceId.make("source:handoff"),
+          revision: Revision.make(1),
+          owner: { kind: "project", projectId },
+          locator: { kind: "project_file", projectId, path: "fixture.md" },
+          author: { kind: "user" },
+          digest: "fixture-digest",
+          publicationStatus: "committed",
+          createdAt: "2026-09-17T00:00:00.000Z",
+          deletedAt: null,
+        },
+      } as const;
+      let prepared = 0;
       const input = {
+        handoffs: [handoff],
         providerThread,
         budget: 16_000,
         alreadyDeliveredItemIds: new Set<string>(),
-        inject: () =>
-          Effect.sync(() => {
-            calls++;
-          }).pipe(Effect.andThen(Effect.fail("connection lost"))),
-        persist: (value: OrchestrationV2ContextHandoff) =>
-          Effect.sync(() => {
-            durable = value;
-          }),
+        requireSourceAuthorization: true,
+        prepareProtectedReferences: Effect.sync(() => {
+          prepared++;
+          return [preparedReference];
+        }),
+        persist: () => Effect.die("raw historical handoff must not be marked as delivered"),
       };
-      yield* deliverContextHandoffs({ ...input, handoffs: [durable] }).pipe(Effect.result);
-      assert.equal(durable.delivery?.status, "pending");
-      const retry = yield* deliverContextHandoffs({ ...input, handoffs: [durable] }).pipe(
-        Effect.result,
-      );
-      assert.equal(retry._tag, "Failure");
-      assert.equal(calls, 1);
+      const protectedTurn = yield* deliverContextHandoffs(input);
+      assert.equal(protectedTurn.context, "");
+      assert.deepEqual(protectedTurn.inlineHandoffs, []);
+      assert.deepEqual(protectedTurn.protectedReferences, [preparedReference]);
+      assert.isTrue(protectedTurn.excludedUnverifiedHistory);
+      assert.equal(prepared, 1);
+      yield* protectedTurn.delivered;
+      const compact = yield* deliverContextHandoffs({ ...input, deferInline: true });
+      assert.equal(compact.context, "");
+      assert.deepEqual(compact.protectedReferences, []);
+      assert.equal(prepared, 1);
+    }),
+  );
+
+  it.effect("honors existing injected evidence for the same native thread", () =>
+    Effect.gen(function* () {
+      const result = yield* deliverContextHandoffs({
+        handoffs: [
+          {
+            ...handoff,
+            delivery: {
+              nativeThreadId,
+              status: "injected",
+              itemIds: messages.map(({ itemId }) => itemId),
+            },
+          },
+        ],
+        providerThread,
+        budget: 16_000,
+        alreadyDeliveredItemIds: new Set(),
+        persist: () => Effect.die("older accepted evidence must not be rewritten"),
+      });
+      assert.equal(result.context, "");
+      yield* result.delivered;
     }),
   );
 
@@ -287,24 +299,17 @@ describe("handoff delivery", () => {
           messages: [...messages, message("item:three", "assistant", "Latest result")],
         },
       };
-      let delivered: ReadonlyArray<unknown> = [];
-      yield* deliverContextHandoffs({
+      const result = yield* deliverContextHandoffs({
         handoffs: [handoff, extra],
         providerThread,
         budget: 2_500,
         alreadyDeliveredItemIds: new Set(["item:one"]),
-        inject: (value) =>
-          Effect.sync(() => {
-            delivered = historyResponseItems(value.messages, value.context);
-            return true;
-          }),
         persist: () => Effect.void,
       });
-      const serialized = yield* encodeJson(delivered);
-      assert.isAtMost(Buffer.byteLength(serialized), 2_500);
-      assert.notInclude(serialized, "Preserve every line");
-      assert.equal(serialized.split("Partial work").length - 1, 1);
-      assert.include(serialized, "Latest result");
+      assert.isAtMost(Buffer.byteLength(result.context), 2_500);
+      assert.notInclude(result.context, "Preserve every line");
+      assert.equal(result.context.split("Partial work").length - 1, 1);
+      assert.include(result.context, "Latest result");
     }),
   );
 
@@ -316,12 +321,10 @@ describe("handoff delivery", () => {
         providerThread,
         budget: 0,
         alreadyDeliveredItemIds: new Set(),
-        inject: () =>
+        persist: () =>
           Effect.sync(() => {
             calls++;
-            return true;
           }),
-        persist: () => Effect.void,
       }).pipe(Effect.result);
       assert.equal(result._tag, "Failure");
       assert.equal(calls, 0);

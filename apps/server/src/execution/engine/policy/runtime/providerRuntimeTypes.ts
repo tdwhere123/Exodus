@@ -28,7 +28,6 @@ import {
   ProviderInteractionMode,
   ProviderUserInputAnswers,
   RuntimeMode,
-  type OrchestrationV2HistoricalMessage,
 } from "@exodus/contracts/execution";
 import { ChatAttachment } from "@exodus/contracts/content";
 import type { CompactIdle } from "@exodus/provider-core/server/maintenanceCompaction";
@@ -254,11 +253,6 @@ export interface ProviderAdapterV2EventSubscription {
   readonly close: Effect.Effect<void>;
 }
 
-export interface ProviderAdapterV2HistoricalContext {
-  readonly messages: ReadonlyArray<OrchestrationV2HistoricalMessage>;
-  readonly context: string;
-}
-
 export type ProviderAdapterV2SubagentOutcome = {
   readonly status: "completed" | "failed" | "cancelled";
   readonly completedAt: NonNullable<OrchestrationV2Subagent["completedAt"]>;
@@ -297,12 +291,6 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly modelSelection?: ModelSelection;
     readonly runtimePolicy?: ProviderAdapterV2RuntimePolicy;
   }) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterV2Error>;
-  /** False means the native protocol explicitly does not support history injection. */
-  readonly injectHistory?: (
-    input: ProviderAdapterV2HistoricalContext & {
-      readonly providerThread: OrchestrationV2ProviderThread;
-    },
-  ) => Effect.Effect<boolean, ProviderAdapterV2Error>;
   readonly startTurn: (
     input: ProviderAdapterV2TurnInput,
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
