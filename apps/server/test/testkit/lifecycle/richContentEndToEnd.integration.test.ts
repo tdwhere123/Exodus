@@ -89,7 +89,6 @@ import {
   HtmlRenderToolkit,
   RICH_CONTENT_CHANNEL_SELECTION,
 } from "../../../src/transport/mcp/toolkits/content/html/tools.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import {
   ProjectionStoreV2,
@@ -406,7 +405,7 @@ const makeFullMcpRegistrations = (
           isScratchProject: (id) => Effect.succeed(id === scratchProjectId),
         }),
         Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
-        Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: mockThreadShell }),
+        Layer.mock(ProjectionStoreV2)({ getThreadShell: mockThreadShell }),
         Layer.mock(PeerForwarding)({}),
         Layer.mock(PeerLinkRequests)({}),
         Layer.mock(PeerLinks)({}),

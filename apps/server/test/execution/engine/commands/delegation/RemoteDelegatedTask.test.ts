@@ -198,6 +198,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
   it.effect("is recorded on its parent without a child thread here, once", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const parent = yield* seedLiveParent("records");
       const request = {
         type: "delegated_task.remote.request" as const,
@@ -223,7 +224,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const item = projection.turnItems.find((candidate) => candidate.type === "subagent");
       assert.deepEqual(item?.type === "subagent" ? item.remoteChild : undefined, remoteChild);
       // No thread was created here for the child.
-      assert.equal(yield* orchestrator.getThreadShell(remoteChild.threadId), null);
+      assert.equal(yield* projectionReads.getThreadShell(remoteChild.threadId), null);
       const other = yield* seedLiveParent("records-no-task");
       const index = yield* (yield* ProjectionStore.ProjectionStoreV2).listActiveShellIndex();
       assert.isTrue(index.find((entry) => entry.id === parent.threadId)?.hasRemoteTasks);
@@ -234,7 +235,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         commandId: CommandId.make("command:archive:records"),
         threadId: parent.threadId,
       });
-      assert.isNotNull((yield* orchestrator.getThreadShell(parent.threadId))?.archivedAt);
+      assert.isNotNull((yield* projectionReads.getThreadShell(parent.threadId))?.archivedAt);
     }),
   );
 

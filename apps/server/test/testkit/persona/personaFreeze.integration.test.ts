@@ -25,6 +25,7 @@ import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectService from "../../../src/workspace/project/store/ProjectService.ts";
 import { CommandAdmission } from "../../../src/execution/binding/CommandAdmission.ts";
 import { readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";
@@ -99,7 +100,7 @@ const createBoundThread = Effect.fn("PersonaFreeze.createBoundThread")(function*
     createdBy: "user",
     creationSource: "web",
   });
-  return { orchestrator, selection, cwd: pi.cwd };
+  return { orchestrator, selection, cwd: pi.cwd, projections: yield* ProjectionStoreV2 };
 });
 
 const awaitCreatedRun = (
@@ -194,11 +195,11 @@ const enqueue = Effect.fn("PersonaFreeze.admitTurn")(function* (
 });
 
 const storeUnverifiedHandoff = Effect.fn("PersonaFreeze.storeUnverifiedHandoff")(function* (
-  orchestrator: Orchestrator.OrchestratorV2["Service"],
+  projections: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
   runId: RunId,
   summaryText = historyMarker,
 ) {
-  const projection = yield* orchestrator.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+  const projection = yield* projections.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
   const run = projection.runs[0];
   if (run?.providerThreadId == null) return yield* Effect.die("Missing queued provider thread.");
   const sink = yield* EventSink.EventSinkV2;
@@ -287,7 +288,7 @@ it.live("uses the persona revisions accepted by the production queue for each Pi
       const secondDispatch = yield* enqueue(fx, "Second queued message", true);
       const first = yield* firstDispatch;
       const second = yield* secondDispatch;
-      yield* storeUnverifiedHandoff(fx.orchestrator, first);
+      yield* storeUnverifiedHandoff(fx.projections, first);
       for (const [runId, revision] of [
         [first, 1],
         [second, 2],
@@ -349,10 +350,10 @@ it.live("retains the native session when protected recovery excludes an oversize
       const first = yield* yield* enqueue(fx, "Prior native message");
       yield* Effect.promise(() => started.promise).pipe(Effect.timeout("15 seconds"));
       const second = yield* yield* enqueue(fx, "Continue the native conversation", true);
-      yield* storeUnverifiedHandoff(fx.orchestrator, second, historyMarker.repeat(2_000));
+      yield* storeUnverifiedHandoff(fx.projections, second, historyMarker.repeat(2_000));
       release.resolve();
       yield* awaitRun(fx.orchestrator, second, "completed");
-      const { attempts } = yield* fx.orchestrator.getThreadRecords(threadId, ["attempts"], {
+      const { attempts } = yield* fx.projections.getThreadRecords(threadId, ["attempts"], {
         runIds: [first, second],
       });
       const firstNative = attempts.find(({ runId }) => runId === first)?.nativeThreadId;

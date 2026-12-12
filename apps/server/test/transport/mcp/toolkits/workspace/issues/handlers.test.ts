@@ -1,3 +1,4 @@
+import { ProjectionStoreV2 } from "../../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import {
   EnvironmentId,
   ProjectId,
@@ -25,7 +26,6 @@ import type { Tool } from "effect/ai";
 
 import * as IssueService from "../../../../../../src/workspace/source-control/issue/IssueService.ts";
 import * as IssueTrackerRegistry from "../../../../../../src/composition/drivers/IssueTrackerRegistry.ts";
-import * as Orchestrator from "../../../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ThreadIssueService from "../../../../../../src/execution/engine/threads/ThreadIssueService.ts";
 import { v2PullRequestThread } from "../../../../../testkit/execution/pullRequestFixtures.ts";
 import * as IssueTrackerBindings from "../../../../../../src/workspace/source-control/issue/IssueTrackerBindings.ts";
@@ -154,7 +154,7 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (
   const links = yield* Ref.make<ReadonlyArray<ThreadIssueService.LinkThreadIssueInput>>([]);
   const layerDependencies = Layer.mergeAll(
     projectLayer,
-    Layer.mock(Orchestrator.OrchestratorV2)({
+    Layer.mock(ProjectionStoreV2)({
       getThreadShell: (id) => Effect.succeed(id === THREAD_ID ? makeThread(issues) : null),
     }),
     issueLayer ??

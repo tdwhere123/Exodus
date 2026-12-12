@@ -81,13 +81,20 @@ const matchesThreadListFilter = (
 };
 
 export const makeThreadQueries = ({
-  orchestrator,
+  getThreadRecords,
+  getThreadShell,
+  getShellSnapshot,
+  listActiveShellIndex,
+  delegatedTaskResultPending,
   projections,
   getRunCount,
   eventSink,
 }: {
-  readonly orchestrator: Omit<ThreadReadQueryDeps["orchestrator"], "getRunCount"> &
-    Pick<ThreadManagementServiceShape, "listActiveShellIndex" | "getShellSnapshot">;
+  readonly getThreadRecords: ThreadManagementServiceShape["getThreadRecords"];
+  readonly getThreadShell: ThreadManagementServiceShape["getThreadShell"];
+  readonly getShellSnapshot: ThreadManagementServiceShape["getShellSnapshot"];
+  readonly listActiveShellIndex: ThreadManagementServiceShape["listActiveShellIndex"];
+  readonly delegatedTaskResultPending: ThreadReadQueryDeps["orchestrator"]["delegatedTaskResultPending"];
   readonly projections: Pick<ProjectionStoreV2["Service"], "listActiveThreads">;
   readonly getRunCount: ThreadManagementServiceShape["getRunCount"];
   readonly eventSink: ThreadReadQueryDeps["eventSink"];
@@ -97,7 +104,7 @@ export const makeThreadQueries = ({
     fields,
     filter,
   ) =>
-    orchestrator.getThreadRecords(input.threadId, fields, filter).pipe(
+    getThreadRecords(input.threadId, fields, filter).pipe(
       Effect.mapError(
         (cause) =>
           new ThreadManagementProjectionLoadError({
@@ -140,14 +147,14 @@ export const makeThreadQueries = ({
 
   const listPage = makeThreadListPage({
     listProjectThreads,
-    listActiveShellIndex: orchestrator.listActiveShellIndex,
-    getShellSnapshot: orchestrator.getShellSnapshot,
+    listActiveShellIndex,
+    getShellSnapshot,
   });
   const reads = makeThreadReadQueries({
-    orchestrator: { ...orchestrator, getRunCount },
+    orchestrator: { getThreadShell, getRunCount, getThreadRecords, delegatedTaskResultPending },
     eventSink,
     getProjectThreadRecords,
-    getThreadRecords: orchestrator.getThreadRecords,
+    getThreadRecords,
   });
   return {
     getProjectThreadRecords,

@@ -1,3 +1,4 @@
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { assert, it } from "@effect/vitest";
 import { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";
@@ -13,6 +14,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
   it.effect("keeps the branch pull request when linking another pull request", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("branch-pr-link");
@@ -38,7 +40,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
         branch: "feature/pr-links",
         worktreePath: null,
       });
-      const snapshot = yield* orchestrator.getShellSnapshot();
+      const snapshot = yield* projectionReads.getShellSnapshot();
       yield* writeLink({
         type: "thread.pull-request.sync",
         commandId: CommandId.make("branch-pr-discover"),
@@ -71,7 +73,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
           source: "manual",
         });
         assert.deepEqual(
-          (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.map((link) => link.number),
+          (yield* projectionReads.getThreadShell(threadId))?.pullRequests?.map(
+            (link) => link.number,
+          ),
           number === 3 ? [1, 2, 3] : [1, 2],
         );
       }
@@ -95,7 +99,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
       });
       assert.isTrue((yield* maintenance.rebuild).valid);
       assert.deepEqual(
-        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.map((link) => link.number),
+        (yield* projectionReads.getThreadShell(threadId))?.pullRequests?.map((link) => link.number),
         [2, 3, 4],
       );
     }),
@@ -104,6 +108,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
   it.effect("keeps the branch pull request beside one opened in another repository", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const projectId = ProjectId.make("repository-pr-project");
       yield* seedProject({
@@ -132,7 +137,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
           branch: "feature/pr-links",
           worktreePath: null,
         });
-        const snapshot = yield* orchestrator.getShellSnapshot();
+        const snapshot = yield* projectionReads.getShellSnapshot();
         yield* writeLink({
           type: "thread.pull-request.sync",
           commandId: CommandId.make(`${id}-discover`),
@@ -162,7 +167,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
           url: `https://github.com/${created.repository}/pull/${created.number}`,
           source: "created",
         });
-        return (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.map(
+        return (yield* projectionReads.getThreadShell(threadId))?.pullRequests?.map(
           (link) => `${link.repository}#${link.number}`,
         );
       });
@@ -182,6 +187,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
   it.effect("retains multiple pull requests and dismissed stack members through rebuilds", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-multiple-pull-requests");
@@ -211,7 +217,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
           source: number === 1 ? "manual" : "stack",
         });
       }
-      const linked = yield* orchestrator.getThreadShell(threadId);
+      const linked = yield* projectionReads.getThreadShell(threadId);
       assert.deepEqual(
         linked?.pullRequests?.map(({ host, repository, number }) => ({ host, repository, number })),
         [1, 2].map((number) => ({ host: "github.com", repository: "pingdotgg/t3code", number })),
@@ -231,10 +237,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
         number: 1,
       });
       assert.deepEqual(
-        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.map(({ number, source }) => ({
-          number,
-          source,
-        })),
+        (yield* projectionReads.getThreadShell(threadId))?.pullRequests?.map(
+          ({ number, source }) => ({
+            number,
+            source,
+          }),
+        ),
         [{ number: 2, source: "stack-dismissed" }],
       );
       yield* writeLink({
@@ -247,12 +255,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
         source: "stack",
       });
       assert.equal(
-        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.source,
+        (yield* projectionReads.getThreadShell(threadId))?.pullRequests?.[0]?.source,
         "stack-dismissed",
       );
       assert.isTrue((yield* maintenance.rebuild).valid);
       assert.equal(
-        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.source,
+        (yield* projectionReads.getThreadShell(threadId))?.pullRequests?.[0]?.source,
         "stack-dismissed",
       );
       yield* writeLink({
@@ -265,7 +273,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
         source: "manual",
       });
       assert.equal(
-        (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.source,
+        (yield* projectionReads.getThreadShell(threadId))?.pullRequests?.[0]?.source,
         "manual",
       );
     }),
@@ -274,6 +282,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
   it.effect("links an issue, syncs its snapshot, and unlinks it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("runtime-issue-links");
@@ -341,7 +350,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
         source: "agent",
       });
       yield* worker.drain();
-      const linked = yield* orchestrator.getThreadShell(threadId);
+      const linked = yield* projectionReads.getThreadShell(threadId);
       assert.deepEqual(
         linked?.issues?.map(({ host, scope, key, source, title }) => ({
           host,
@@ -372,7 +381,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
       assert.equal(replay.replayed, true);
       assert.equal(replay.sequence, committed.sequence);
       assert.deepEqual(replay.storedEvents, committed.storedEvents);
-      assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.issues, []);
+      assert.deepEqual((yield* projectionReads.getThreadShell(threadId))?.issues, []);
       assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).thread.issues, []);
     }),
   );

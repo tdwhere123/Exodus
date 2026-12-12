@@ -476,6 +476,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
           const fs = yield* FileSystem.FileSystem;
           const sql = yield* SqlClient.SqlClient;
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
           const projects = yield* ProjectService.ProjectService;
           const policy = yield* RuntimePolicy.RuntimePolicyV2;
           const finalization = yield* RunFinalizationService.RunFinalizationService;
@@ -526,7 +527,7 @@ describe("projectless Main de-ADE runtime behavior", () => {
             creationSource: "web",
           });
 
-          const threadShell = yield* orchestrator.getThreadShell(threadId);
+          const threadShell = yield* projectionReads.getThreadShell(threadId);
           expect(threadShell).not.toBeNull();
 
           const mainAppThread = {

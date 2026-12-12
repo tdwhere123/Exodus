@@ -19,12 +19,14 @@ import type {
   RuntimeMode,
 } from "@exodus/contracts/execution";
 import type {
+  ActiveShellIndexEntry,
   ActiveThreadListEntry,
   ProjectionRecordField,
   ProjectionRecordFilter,
   ProjectionRecords,
   ShellSnapshotOptions,
 } from "../../projection/ProjectionStore.ts";
+import type { ThreadOrganizationWrites } from "../../commands/thread/threadOrganization.ts";
 import type { ChatAttachment } from "@exodus/contracts/content";
 import {
   type CommandId,
@@ -503,12 +505,17 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
   readonly mutateRemoteTask: Orchestrator.OrchestratorV2["Service"]["mutateRemoteTask"];
+  readonly writeThreadOrganization: ThreadOrganizationWrites["Service"];
   readonly dispatchBindingControl: Orchestrator.OrchestratorV2["Service"]["dispatchBindingControl"];
   readonly dispatchRuntimeRequest: Orchestrator.OrchestratorV2["Service"]["dispatchRuntimeRequest"];
   readonly getRunCount: (
     threadId: ThreadId,
   ) => Effect.Effect<number, Orchestrator.OrchestratorV2Error>;
-  readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
+  readonly getThreadRecords: <K extends ProjectionRecordField>(
+    threadId: ThreadId,
+    fields: ReadonlyArray<K>,
+    filter?: ProjectionRecordFilter,
+  ) => Effect.Effect<ProjectionRecords<K>, Orchestrator.OrchestratorV2Error>;
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, Orchestrator.OrchestratorV2Error>;
@@ -531,8 +538,14 @@ export interface ThreadManagementServiceShape {
       | "includeInheritedItems"
     >,
   ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>;
-  readonly listActiveShellIndex: Orchestrator.OrchestratorV2["Service"]["listActiveShellIndex"];
-  readonly getThreadShell: Orchestrator.OrchestratorV2["Service"]["getThreadShell"];
+  readonly listActiveShellIndex: () => Effect.Effect<
+    ReadonlyArray<ActiveShellIndexEntry>,
+    Orchestrator.OrchestratorV2Error
+  >;
+  readonly getThreadShell: (
+    threadId: ThreadId,
+    options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
+  ) => Effect.Effect<OrchestrationV2ThreadShell | null, Orchestrator.OrchestratorV2Error>;
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, Orchestrator.OrchestratorV2Error>;

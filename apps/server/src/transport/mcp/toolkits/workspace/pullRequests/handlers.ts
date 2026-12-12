@@ -19,7 +19,8 @@ import { listCursors, readCursors, type ReadCursor } from "./pagination.ts";
 
 import * as GitManager from "../../../../../workspace/source-control/git/workflows/GitManager.ts";
 import { ThreadLinkWrites } from "../../../../../execution/engine/commands/thread/threadLinks.ts";
-import * as Orchestrator from "../../../../../execution/engine/commands/router/Orchestrator.ts";
+import { mapProjectionError } from "../../../../../execution/engine/commands/router/errors.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
 import * as ProjectService from "../../../../../workspace/project/store/ProjectService.ts";
 import {
   resolveTarget,
@@ -218,11 +219,16 @@ function projectForPullRequest(
 }
 
 const make = Effect.gen(function* () {
-  const engine = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStoreV2;
   const writeThreadLink = yield* ThreadLinkWrites;
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
+
+  const getThreadShell = (
+    threadId: ThreadId,
+    options?: { readonly includeInheritedItems?: boolean },
+  ) => projections.getThreadShell(threadId, options).pipe(mapProjectionError(threadId));
 
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
@@ -246,12 +252,17 @@ const make = Effect.gen(function* () {
     if (threadId === undefined) {
       return yield* new PullRequestThreadRequiredError();
     }
-    const thread = yield* engine.getThreadShell(threadId).pipe(
+    const thread = yield* getThreadShell(threadId).pipe(
       Effect.map(Option.fromNullishOr),
       Effect.mapError((cause) => new Failure({ cause })),
     );
     if (Option.isNone(thread) || thread.value.deletedAt !== null) {
-      return yield* threadNotFound(engine, scope, threadId, `Thread ${threadId} was not found.`);
+      return yield* threadNotFound(
+        { getThreadShell },
+        scope,
+        threadId,
+        `Thread ${threadId} was not found.`,
+      );
     }
     yield* authorizeTarget(scope, { threadId, projectId: thread.value.projectId });
     return thread.value;
@@ -300,7 +311,7 @@ const make = Effect.gen(function* () {
     const callerThread =
       scope.thread === undefined
         ? undefined
-        : yield* engine.getThreadShell(scope.thread.threadId).pipe(
+        : yield* getThreadShell(scope.thread.threadId).pipe(
             Effect.orElseSucceed(() => null),
             Effect.map((shell) => shell ?? undefined),
           );

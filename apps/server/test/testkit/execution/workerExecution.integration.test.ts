@@ -43,6 +43,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { ProviderRuntimeRecoveryService } from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import {
@@ -607,7 +608,8 @@ it.live("runs protected Workers in a granted target project from active and idle
       ]);
 
       const resultRunId = terminal!.runId!;
-      const resultPage = yield* orchestration.getThreadRecords(
+      const threadReads = yield* ThreadManagementService;
+      const resultPage = yield* threadReads.getThreadRecords(
         delegated.childThreadId,
         ["messages"],
         {

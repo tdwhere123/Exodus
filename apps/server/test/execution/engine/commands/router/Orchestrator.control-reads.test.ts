@@ -1,3 +1,4 @@
+import { ThreadOrganizationWrites } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import * as NodeSqlite from "node:sqlite";
 import { CodexProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
 
@@ -533,14 +534,13 @@ const completeAndSnoozeThread = Effect.fn("test.completeAndSnoozeThread")(functi
 
 it.effect("mark unread retires an expired snooze so a dismissed wake stays dismissed", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const { threadId, completedAt, snoozedUntil } = yield* completeAndSnoozeThread(
       "mark-unread-expired-snooze",
       1,
     );
     yield* TestClock.adjust("2 minutes");
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadOrganizationWrites)({
       type: "thread.visit",
       commandId: CommandId.make("dismiss-woke"),
       threadId,
@@ -549,7 +549,7 @@ it.effect("mark unread retires an expired snooze so a dismissed wake stays dismi
     const dismissed = yield* projections.getThread(threadId);
     assert.deepEqual(dismissed.lastVisitedAt, snoozedUntil);
 
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadOrganizationWrites)({
       type: "thread.mark-unread",
       commandId: CommandId.make("mark-unread-expired-snooze"),
       threadId,
@@ -566,14 +566,13 @@ it.effect("mark unread retires an expired snooze so a dismissed wake stays dismi
 
 it.effect("mark unread leaves a future snooze untouched", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const { threadId, completedAt } = yield* completeAndSnoozeThread(
       "mark-unread-future-snooze",
       60,
     );
     yield* TestClock.adjust("1 minute");
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadOrganizationWrites)({
       type: "thread.visit",
       commandId: CommandId.make("visit-snoozed"),
       threadId,
@@ -582,7 +581,7 @@ it.effect("mark unread leaves a future snooze untouched", () =>
     const visited = yield* projections.getThread(threadId);
     assert.isNotNull(visited.snoozedUntil);
 
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadOrganizationWrites)({
       type: "thread.mark-unread",
       commandId: CommandId.make("mark-unread-future-snooze"),
       threadId,

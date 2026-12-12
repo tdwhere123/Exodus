@@ -3010,6 +3010,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("pauses queued follow-up cards and resumes them", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:held-followup-parent");
@@ -3114,7 +3115,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               Stream.runHead,
             );
         }
-        const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const shell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (row) => row.id === parentThreadId,
         )!;
         assert.isFalse((shell.pendingBackgroundTasks ?? []).some((row) => row.taskId === task.id));
@@ -4624,6 +4625,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
       (outcome) =>
         Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ThreadManagementService;
           const eventSink = yield* EventSink.EventSinkV2;
           const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
           const now = yield* DateTime.now;
@@ -4718,7 +4720,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
           let run = childProjection.runs.find((row) => row.userMessageId === messageId)!;
           assert.isDefined(run.delegatedTaskId);
-          const workingParent = yield* orchestrator.getShellSnapshot();
+          const workingParent = yield* projectionReads.getShellSnapshot();
           const backgroundTask = workingParent.threads
             .find((thread) => thread.id === parentThreadId)
             ?.pendingBackgroundTasks?.find((task) => task.kind === "subagent");
@@ -4996,6 +4998,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("tracks a child's usage-limit auto-resume as a follow-up", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:limit-resume-parent");
@@ -5067,7 +5070,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           ],
         });
         yield* orchestrator.recoverDelegatedTasks;
-        const childShell = Effect.map(orchestrator.getShellSnapshot(), (snapshot) =>
+        const childShell = Effect.map(projectionReads.getShellSnapshot(), (snapshot) =>
           snapshot.threads.find((thread) => thread.id === child.childThreadId),
         );
         const arm = limitRecoveryCommand((yield* childShell)!, true, DateTime.toEpochMillis(now));
@@ -5101,6 +5104,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("serializes a recovered child answer with its parent and tracks the follow-up", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:question-answer-parent");
@@ -5254,7 +5258,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         assert.equal(followup?.childThreadId, child.childThreadId);
         assert.isNull(followup?.result);
         assert.isTrue(
-          (yield* orchestrator.getThreadShell(parentThreadId))?.pendingBackgroundTasks?.some(
+          (yield* projectionReads.getThreadShell(parentThreadId))?.pendingBackgroundTasks?.some(
             (task) => task.kind === "subagent" && task.childThreadId === child.childThreadId,
           ),
         );

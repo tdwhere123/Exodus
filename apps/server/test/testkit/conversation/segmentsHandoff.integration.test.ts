@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - verify the installed pinned test runtime at suite registration.
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as NodeFS from "node:fs";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
@@ -189,6 +190,7 @@ it.live(
         const dispatchCommand = yield* makeCommandDispatch(operatorPrincipal);
         const projects = yield* ProjectService;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         const fs = yield* FileSystem.FileSystem;
         const cwdA = yield* fs.makeTempDirectoryScoped({ prefix: "main-segment-a-" });
@@ -292,7 +294,7 @@ it.live(
         const completedA = yield* terminal(orchestrator, firstA);
         expect(completedA.status).toBe("completed");
         yield* Effect.promise(() => queuedArrived.promise).pipe(Effect.timeout("12 seconds"));
-        const recordsA = yield* orchestrator.getThreadRecords(a.binding.threadId, ["runs"]);
+        const recordsA = yield* projectionReads.getThreadRecords(a.binding.threadId, ["runs"]);
         const runningA = recordsA.runs.find(
           ({ userMessageId }) => userMessageId === queuedA.messageId,
         );
@@ -305,7 +307,7 @@ it.live(
         expect(stopped.result.threadId).toBe(a.binding.threadId);
         const interrupted = yield* terminal(orchestrator, queuedA);
         expect(interrupted.status).toBe("interrupted");
-        const recordsB = yield* orchestrator.getThreadRecords(b.binding.threadId, ["runs"]);
+        const recordsB = yield* projectionReads.getThreadRecords(b.binding.threadId, ["runs"]);
         expect(
           recordsB.runs.find(({ userMessageId }) => userMessageId === sentB.messageId)?.status,
         ).toBe("running");
@@ -329,7 +331,7 @@ it.live(
         );
         assert(back.kind === "switched");
         expect(back.binding.threadId).toBe(a.binding.threadId);
-        const pause = (yield* orchestrator.getThreadRecords(a.binding.threadId, ["runs"])).thread
+        const pause = (yield* projectionReads.getThreadRecords(a.binding.threadId, ["runs"])).thread
           .queuePause;
         const resumed = (yield* main.send({
           botId: bot.botId,

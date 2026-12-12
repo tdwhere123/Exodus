@@ -26,7 +26,6 @@ import {
 } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { IssuesToolkit } from "../../../src/transport/mcp/toolkits/workspace/issues/tools.ts";
 import * as IssuesHandlers from "../../../src/transport/mcp/toolkits/workspace/issues/handlers.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -253,7 +252,6 @@ const layerTargets = Layer.mergeAll(
     }),
   ),
   Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
-  Layer.mock(Orchestrator.OrchestratorV2)({ getThreadShell: (id) => Effect.succeed(shellFor(id)) }),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
   Layer.mock(ThreadLaunch.ThreadLaunchService)({
@@ -597,7 +595,16 @@ it.live("applies project grants to issue, pull request and project MCP tools", (
       McpHttpServer.layerProjectRegistration,
       McpHttpServer.layerPullRequestsToolkit,
       McpHttpServer.toolkitRegistration(IssuesToolkit, IssuesHandlers.layer),
-    ).pipe(Layer.provide(layerTargets));
+    ).pipe(
+      Layer.provide(
+        Layer.merge(
+          layerTargets,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadShell: (id) => Effect.succeed(shellFor(id)),
+          }),
+        ),
+      ),
+    );
     const http = yield* makeExecutionHttp(registrations);
     const runId = RunId.make("project-and-forge-tools");
     const cases = [

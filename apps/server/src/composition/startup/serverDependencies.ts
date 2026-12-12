@@ -582,7 +582,7 @@ export const makeServerRoutes = () =>
     Layer.provide(
       PeerLinkRequests.layer.pipe(Layer.provide(AccessHostPorts.layerPeerLinkThreadPort)),
     ),
-    Layer.provide(ThreadIssueService.layer),
+    Layer.provide(ThreadIssueService.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
     Layer.provide(layerSpeechTextGeneration),
     Layer.provide(layerWorkspaceTextGeneration),
     Layer.provide(layerHtmlProjectFiles),

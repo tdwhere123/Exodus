@@ -67,11 +67,12 @@ import * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
 import { ThreadForkServiceV2 } from "../../continuity/ThreadForkService.ts";
 import { makeCommandRouter } from "./commandRouter.ts";
 import { DispatchTargetProject, refuseAboveDispatchModeLimit } from "./context.ts";
+import { ThreadLinkWrites, type ThreadLinkMutationCommand } from "../thread/threadLinks.ts";
 import {
-  ThreadLinkWrites,
-  makeThreadLinkWrites,
-  type ThreadLinkMutationCommand,
-} from "../thread/threadLinks.ts";
+  ThreadOrganizationWrites,
+  type ThreadOrganizationWrite,
+} from "../thread/threadOrganization.ts";
+import { withThreadWrites } from "./threadWritePorts.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
 import type { RemoteTaskMutationCommand } from "../delegation/remoteDelegation.ts";
 import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
@@ -147,7 +148,10 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   readonly dispatch: (
     command: Exclude<
       OrchestrationV2ServerCommand,
-      { type: "delegated_task.request" } | ThreadLinkMutationCommand | RemoteTaskMutationCommand
+      | { type: "delegated_task.request" }
+      | ThreadLinkMutationCommand
+      | RemoteTaskMutationCommand
+      | ThreadOrganizationWrite
     >,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly mutateRemoteTask: (
@@ -657,15 +661,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const mutateRemoteTask: OrchestratorV2Shape["mutateRemoteTask"] = (command) =>
     threadDispatch.withLock(command.parentThreadId, commitRemoteTaskMutation(command));
 
-  const links = makeThreadLinkWrites({
-    projectionStore,
-    threadDispatch,
-    projects,
-    idAllocator,
-    eventSink,
-    commit: (command, plan) => commitWithReceipt(command, () => plan),
-  });
-
   const { dispatchWithReceipt, withSubagentParentLock, dispatchRuntimeRequest } =
     makeScopedCommandDispatch({
       projectionStore,
@@ -758,12 +753,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
   return Context.make(OrchestratorV2, controls).pipe(
     Context.add(BindingSend, send),
-    Context.add(ThreadLinkWrites, links),
+    withThreadWrites({
+      projectionStore,
+      threadDispatch,
+      projects,
+      idAllocator,
+      eventSink,
+      commit: (command, plan) => commitWithReceipt(command, () => plan),
+    }),
   );
 });
 
 export const layer: Layer.Layer<
-  OrchestratorV2 | BindingSend | ThreadLinkWrites,
+  OrchestratorV2 | BindingSend | ThreadLinkWrites | ThreadOrganizationWrites,
   never,
   | FileSystem.FileSystem
   | Path.Path

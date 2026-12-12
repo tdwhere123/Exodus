@@ -1,3 +1,5 @@
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -42,6 +44,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("applies lifecycle commands idempotently and emits archive/removal shell deltas", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const writeLink = yield* ThreadLinkWrites;
       const threadId = ThreadId.make("runtime-layer-lifecycle-thread");
       const projectId = ProjectId.make("runtime-layer-lifecycle-project");
@@ -95,7 +98,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       const projectionAfterStaleWorkspaceUpdate = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(projectionAfterStaleWorkspaceUpdate.thread.branch, "feature/v2");
       assert.equal(projectionAfterStaleWorkspaceUpdate.thread.worktreePath, "/tmp/t3-v2-worktree");
-      const pullRequestSnapshot = yield* orchestrator.getShellSnapshot();
+      const pullRequestSnapshot = yield* projectionReads.getShellSnapshot();
       const pullRequest = {
         projectId,
         repository: "owner/repository",
@@ -127,7 +130,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         "OrchestratorCommandPreviouslyRejectedError",
       );
       // An unrelated thread event during discovery must not drop the branch pull request.
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.visit",
         commandId: CommandId.make("runtime-layer-lifecycle-visit-during-pr-sync"),
         threadId,
@@ -203,7 +206,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         threadId,
         modelSelection: { ...modelSelection, model: "gpt-5.5" },
       });
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.active.reorder",
         commandId: CommandId.make("runtime-layer-lifecycle-active-order"),
         threadId,
@@ -213,7 +216,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
       const shellOf = (shell: Pick<OrchestrationV2ShellSnapshot, "threads">) =>
         shell.threads.find((thread) => thread.id === threadId)!;
-      const untaggedShell = shellOf(yield* orchestrator.getShellSnapshot());
+      const untaggedShell = shellOf(yield* projectionReads.getShellSnapshot());
       yield* TestClock.adjust("1 minute");
       for (const [step, tag, tagged, expected] of [
         ["add", "demo", true, ["demo"]],
@@ -222,7 +225,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         ["remove", "demo", false, ["private"]],
         ["remove-last", "private", false, []],
       ] as const) {
-        yield* orchestrator.dispatch({
+        yield* (yield* ThreadOrganizationWrites)({
           type: "thread.tag.set",
           commandId: CommandId.make(`runtime-layer-lifecycle-tag-${step}`),
           threadId,
@@ -230,12 +233,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           tagged,
         });
         assert.deepEqual(
-          shellOf(yield* orchestrator.getShellSnapshot()).tags ?? [],
+          shellOf(yield* projectionReads.getShellSnapshot()).tags ?? [],
           expected,
           step,
         );
       }
-      const taggedShell = shellOf(yield* orchestrator.getShellSnapshot());
+      const taggedShell = shellOf(yield* projectionReads.getShellSnapshot());
       // Tags are not activity, so the thread keeps its place in thread lists.
       assert.equal(
         DateTime.toEpochMillis(taggedShell.updatedAt),
@@ -299,7 +302,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.equal(activeProjection.thread.settledOverride, "active");
       assert.isNull(activeProjection.thread.settledAt);
       assert.isNotNull(activeProjection.thread.unsettledAt);
-      const activeShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+      const activeShell = (yield* projectionReads.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       );
       assert.deepEqual(activeShell?.unsettledAt, activeProjection.thread.unsettledAt);
@@ -309,7 +312,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         commandId: CommandId.make("runtime-layer-lifecycle-resettle"),
         threadId,
       });
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.pin",
         commandId: CommandId.make("runtime-layer-lifecycle-pin-settled"),
         threadId,
@@ -323,7 +326,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         commandId: CommandId.make("runtime-layer-lifecycle-archive"),
         threadId,
       });
-      const archivedShell = yield* orchestrator.getShellSnapshot();
+      const archivedShell = yield* projectionReads.getShellSnapshot();
       assert.notInclude(
         archivedShell.threads.map((thread) => thread.id),
         threadId,
@@ -332,13 +335,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         archivedShell.archivedThreads.map((thread) => thread.id),
         threadId,
       );
-      const activeOnlyShell = yield* orchestrator.getShellSnapshot({ location: "active" });
+      const activeOnlyShell = yield* projectionReads.getShellSnapshot({ location: "active" });
       assert.notInclude(
         activeOnlyShell.threads.map((thread) => thread.id),
         threadId,
       );
       assert.lengthOf(activeOnlyShell.archivedThreads, 0);
-      const archiveOnlyShell = yield* orchestrator.getShellSnapshot({ location: "archive" });
+      const archiveOnlyShell = yield* projectionReads.getShellSnapshot({ location: "archive" });
       assert.lengthOf(archiveOnlyShell.threads, 0);
       assert.include(
         archiveOnlyShell.archivedThreads.map((thread) => thread.id),
@@ -347,7 +350,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.deepEqual(
         shellStreamItemFromThreadShell({
           stored: archive.storedEvents[0]!,
-          shell: yield* orchestrator.getThreadShell(threadId),
+          shell: yield* projectionReads.getThreadShell(threadId),
         }),
         {
           kind: "thread.removed",
@@ -362,7 +365,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         commandId: CommandId.make("runtime-layer-lifecycle-delete"),
         threadId,
       });
-      const deletedShell = yield* orchestrator.getShellSnapshot();
+      const deletedShell = yield* projectionReads.getShellSnapshot();
       assert.notInclude(
         deletedShell.threads.map((thread) => thread.id),
         threadId,
@@ -374,7 +377,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.deepEqual(
         shellStreamItemFromThreadShell({
           stored: remove.storedEvents[0]!,
-          shell: yield* orchestrator.getThreadShell(threadId),
+          shell: yield* projectionReads.getThreadShell(threadId),
         }),
         {
           kind: "thread.removed",
@@ -1114,6 +1117,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
   it.effect("cancels preparing work on archive and keeps it cancelled through replay", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const threadId = ThreadId.make("runtime-layer-archive-preparing-thread");
       yield* orchestrator.dispatch({
@@ -1149,7 +1153,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.equal(run.status, "preparing");
       const preparation = before.turnItems.find((item) => item.type === "command_execution")!;
       assert.equal(preparation.status, "running");
-      assert.isEmpty((yield* orchestrator.getThreadShell(threadId))!.pendingBackgroundTasks);
+      assert.isEmpty((yield* projectionReads.getThreadShell(threadId))!.pendingBackgroundTasks);
 
       const archive = {
         type: "thread.archive" as const,
@@ -1174,7 +1178,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         assert.equal(item.title, "Workspace preparation cancelled");
         assert.deepEqual(item.completedAt, cancelledRun.completedAt);
         assert.deepEqual(item.updatedAt, cancelledRun.completedAt);
-        assert.isEmpty((yield* orchestrator.getThreadShell(threadId))!.pendingBackgroundTasks);
+        assert.isEmpty((yield* projectionReads.getThreadShell(threadId))!.pendingBackgroundTasks);
         assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
       });
       assert.isNotNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);

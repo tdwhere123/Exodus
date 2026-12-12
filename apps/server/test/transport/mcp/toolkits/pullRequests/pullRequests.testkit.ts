@@ -1,3 +1,4 @@
+import { ProjectionStoreV2 } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import {
   EnvironmentId,
   ProjectId,
@@ -196,7 +197,7 @@ export const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function*
         ),
     }),
     Layer.succeed(ThreadLinkWrites, writeLink),
-    Layer.mock(Orchestrator.OrchestratorV2)({
+    Layer.mock(ProjectionStoreV2)({
       getThreadShell: (id) =>
         Effect.succeed(id === thread?.id ? v2PullRequestThread(thread) : null),
     }),

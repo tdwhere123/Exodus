@@ -1,3 +1,4 @@
+import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -274,6 +275,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const projectId = ProjectId.make("runtime-layer-snoozed-project");
       const threadId = ThreadId.make("runtime-layer-snoozed-thread");
       const snoozedUntil = "2099-07-25T09:00:00.000Z";
@@ -318,7 +320,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         snoozedUntil,
       });
 
-      const shell = yield* orchestrator.getShellSnapshot();
+      const shell = yield* projectionReads.getShellSnapshot();
       const thread = shell.threads.find((candidate) => candidate.id === threadId);
       assert.isDefined(thread);
       assert.equal(DateTime.formatIso(thread.snoozedUntil!), snoozedUntil);
@@ -382,6 +384,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const scratchProjectId = ProjectId.make("runtime-layer-adopt-scratch");
       const folderProjectId = ProjectId.make("runtime-layer-adopt-folder");
       const otherProjectId = ProjectId.make("runtime-layer-adopt-other");
@@ -451,7 +454,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
       );
 
       yield* adopt(idleThreadId, folderProjectId, "folder");
-      const shell = yield* orchestrator.getShellSnapshot();
+      const shell = yield* projectionReads.getShellSnapshot();
       const moved = shell.threads.find((thread) => thread.id === idleThreadId);
       assert.equal(moved?.projectId, folderProjectId);
       assert.isNull(moved?.worktreePath);

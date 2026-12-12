@@ -1,3 +1,4 @@
+import { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -127,7 +128,7 @@ it.effect(
       });
 
       // Advance the native thread stream so maintenance may remove the dispatch events.
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.visit",
         commandId: CommandId.make("command:evidence-visit"),
         threadId,

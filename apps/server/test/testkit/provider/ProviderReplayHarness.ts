@@ -1,3 +1,4 @@
+import type { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { layer as layerExodusEvents } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { RoomContextProvider } from "../../../src/conversation/room/context/roomContextProvider.ts";
 import {
@@ -59,6 +60,7 @@ import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import type { BindingSend } from "../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { type ThreadLinkWrites } from "../../../src/execution/engine/commands/thread/threadLinks.ts";
+import { mapProjectionError } from "../../../src/execution/engine/commands/router/errors.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -276,6 +278,7 @@ function layerProviderReplay<Transcript extends ProviderReplayTranscript, Error>
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
   | ThreadLinkWrites
+  | ThreadOrganizationWrites
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
   | ProjectionStore.ProjectionStoreV2
@@ -325,6 +328,7 @@ export function layerWithRegistry<Error>(
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
   | ThreadLinkWrites
+  | ThreadOrganizationWrites
   | BindingSend
   | EffectOutbox.EffectOutboxV2
   | EffectWorker.OrchestrationEffectWorkerV2
@@ -648,16 +652,18 @@ export function layerWithRegistry<Error>(
   const layerThreadManagementProvided = Layer.unwrap(
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
       return Layer.mock(ThreadManagementService.ThreadManagementService)({
         dispatch: orchestrator.dispatch,
-        getThreadRecords: orchestrator.getThreadRecords,
+        getThreadRecords: (threadId, fields, filter) =>
+          projections.getThreadRecords(threadId, fields, filter).pipe(mapProjectionError(threadId)),
         getThreadProjection: orchestrator.getThreadProjection,
         recoverDelegatedTask: orchestrator.recoverDelegatedTask,
         cancelDelegatedTask: orchestrator.cancelDelegatedTask,
         delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
       });
     }),
-  ).pipe(Layer.provide(layerOrchestratorProvided));
+  ).pipe(Layer.provide(Layer.merge(layerOrchestratorProvided, layerProjectionsProvided)));
   const layerContinuationWorkerProvided =
     options.runContinuationWorker === true
       ? ProviderContinuationService.layer.pipe(

@@ -39,6 +39,10 @@ import {
 } from "../../../../../execution/binding/executionDispatch.ts";
 import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
 import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
+import {
+  isThreadOrganizationWrite,
+  type ThreadOrganizationWrite,
+} from "../../../../../execution/engine/commands/thread/threadOrganization.ts";
 import type * as ThreadManagement from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
 import { queuedRunsInDeliveryOrder } from "../../../../../execution/engine/policy/QueuedRunOrder.ts";
@@ -525,7 +529,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
       }
-      let command: ThreadCommand;
+      let command: ThreadCommand | ThreadOrganizationWrite;
       switch (input.action) {
         case "snooze":
           if (input.snoozedUntil === undefined) {
@@ -554,7 +558,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         default:
           command = { ...common, type: `thread.${input.action}` };
       }
-      const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
+      const result = yield* (
+        isThreadOrganizationWrite(command)
+          ? threads.writeThreadOrganization(command)
+          : threads.dispatch(command)
+      ).pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
     }),
   ),

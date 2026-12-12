@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
@@ -188,7 +189,8 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
       yield* dispatchFrozen(first, yield* freeze("active-snapshot"));
       yield* drain;
       yield* Effect.promise(() => firstRequest.promise).pipe(Effect.timeout("12 seconds"));
-      const records = orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
+      const projections = Context.get(runtime, ProjectionStoreV2);
+      const records = projections.getThreadRecords(threadId, ["runs", "messages"]);
       const active = (yield* records).runs.find((run) => run.userMessageId === activeMessageId);
       if (active?.activeAttemptId == null) return yield* Effect.die("Missing active Pi attempt");
       const activeSnapshot = yield* readExecutionSnapshot({ runId: active.id });

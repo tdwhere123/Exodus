@@ -25,6 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { insertConversation } from "../../access/session/Authorization.testkit.ts";
@@ -289,7 +290,8 @@ it.live(
       yield* Effect.addFinalizer(() => first.release);
       const pi = yield* makePiTestHarness({ replies: [first.reply] });
       yield* Effect.gen(function* () {
-        const { orchestrator, sendParent, fork } = yield* fixture(pi);
+        const { sendParent, fork } = yield* fixture(pi);
+        const projections = yield* ProjectionStoreV2;
         const sent = yield* sendParent(parentFirst);
         yield* first.reached;
         const run = yield* awaitRun(sent.threadId, sent.messageId, ["running"]);
@@ -300,7 +302,7 @@ it.live(
           expect(yield* Effect.flip(fork(sent.threadId, run.id, target))).toMatchObject({
             cause: { _tag: "StrictNativeForkUnavailableError", reason },
           });
-          expect(yield* orchestrator.getThreadShell(ThreadId.make(target))).toBeNull();
+          expect(yield* projections.getThreadShell(ThreadId.make(target))).toBeNull();
           expect(pi.endpoint.requestCount).toBe(1);
           yield* first.release;
           expect((yield* awaitRun(sent.threadId, sent.messageId, terminal)).status).toBe(

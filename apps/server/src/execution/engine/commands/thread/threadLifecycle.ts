@@ -39,7 +39,7 @@ import {
   liveProviderSessionsForIds,
   type ThreadMetadataMutationCommand,
 } from "./threadMetadata.ts";
-import type { ThreadOrganizationMutationCommand } from "./threadOrganization.ts";
+import type { ThreadAvailabilityMutationCommand } from "./threadOrganization.ts";
 
 export const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 
@@ -50,7 +50,7 @@ export type ThreadLifecycleMutationCommand = Extract<
 
 export type ThreadMutationCommand =
   | ThreadLifecycleMutationCommand
-  | ThreadOrganizationMutationCommand
+  | ThreadAvailabilityMutationCommand
   | ThreadMetadataMutationCommand;
 
 const rejectDispatch = (
@@ -92,8 +92,8 @@ export interface ThreadLifecycleCommandDeps {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly projects: ProjectStoreV2["Service"];
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
-  readonly dispatchThreadOrganizationMutation: (
-    command: ThreadOrganizationMutationCommand,
+  readonly dispatchThreadAvailabilityMutation: (
+    command: ThreadAvailabilityMutationCommand,
     thread: OrchestrationV2AppThread,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
@@ -160,7 +160,7 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
     projectionStore,
     projects,
     idAllocator,
-    dispatchThreadOrganizationMutation,
+    dispatchThreadAvailabilityMutation,
     dispatchThreadMetadataMutation,
     closePendingLinkRequests,
     disposeAllDelegatedCompletionCohorts,
@@ -528,13 +528,7 @@ export function makeThreadLifecycleCommands(deps: ThreadLifecycleCommandDeps) {
       case "thread.snooze":
       case "thread.unsnooze":
       case "thread.auto-settle.set":
-      case "thread.pin":
-      case "thread.unpin":
-      case "thread.pin.reorder":
-      case "thread.active.reorder":
-      case "thread.tag.set":
-      case "thread.mark-unread":
-        return yield* dispatchThreadOrganizationMutation(command, thread, events, effects);
+        return yield* dispatchThreadAvailabilityMutation(command, thread, events, effects);
       case "thread.metadata.update":
       case "thread.title.regeneration.complete":
       case "thread.runtime-mode.set":

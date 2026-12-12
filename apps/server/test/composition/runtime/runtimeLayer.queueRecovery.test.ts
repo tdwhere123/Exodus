@@ -19,6 +19,7 @@ import * as Orchestrator from "../../../src/execution/engine/commands/router/Orc
 import * as EventSink from "../../../src/execution/engine/commit/EventSink.ts";
 import * as ProviderRuntimeRecoveryService from "../../../src/execution/engine/reactions/ProviderRuntimeRecoveryService.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import {
   alternateInstanceId,
   layerQueueResumeDisabledInstanceTest,
@@ -39,6 +40,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
     ([reason, stopped]) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const events = yield* EventSink.EventSinkV2;
         const caseKey = `${reason}:${stopped}`;
         const threadId = ThreadId.make(`manual-resume:${caseKey}`);
@@ -152,13 +154,13 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
               },
             ],
           });
-          const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
+          const shell = (yield* projectionReads.getShellSnapshot()).threads.find(
             (thread) => thread.id === threadId,
           )!;
           yield* orchestrator.dispatch(
             limitRecoveryCommand(shell, true, DateTime.toEpochMillis(now))!,
           );
-          const armed = (yield* orchestrator.getShellSnapshot()).threads.find(
+          const armed = (yield* projectionReads.getShellSnapshot()).threads.find(
             (thread) => thread.id === threadId,
           )!;
           scheduledResume = limitRecoveryCommand(armed, true, Date.parse(resetAt));
@@ -243,6 +245,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
   ] as const)("guards a scheduled usage-limit continuation against %s", (scenario) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const events = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make(`recovery:${scenario}`);
       const projectId = ProjectId.make(`recovery:project:${scenario}`);
@@ -367,7 +370,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.equal(resumeHeldQueue._tag, "Failure");
         assert.isTrue((yield* orchestrator.getThreadProjection(threadId)).runs[1]?.queueHeld);
       }
-      const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
+      const shell = (yield* projectionReads.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       )!;
       assert.isNull(limitRecoveryCommand(shell, false, DateTime.toEpochMillis(now)));
@@ -465,7 +468,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             snooze: false,
           })).find((row) => row.id === threadId),
         );
-        const stoppedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const stoppedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         )!;
         assert.isNull(limitRecoveryCommand(stoppedShell, true, DateTime.toEpochMillis(now)));
@@ -483,7 +486,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         : arm;
       if (stopBeforeArm) yield* orchestrator.dispatch(armCommand);
       else yield* orchestrator.autoArmLimitRecovery(automaticArm);
-      let armedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+      let armedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
         (thread) => thread.id === threadId,
       )!;
       assert.deepEqual(armedShell.limitRecovery, {
@@ -501,7 +504,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.equal(pause.hold?.reason, "user_stop");
         const projections = yield* ProjectionStore.ProjectionStoreV2;
         const sweep = { now: yield* DateTime.now, autoResume: true, snooze: false };
-        const currentShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const currentShell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (row) => row.id === threadId,
         )!;
         const stale = limitRecoveryCommand(currentShell, true, DateTime.toEpochMillis(sweep.now));
@@ -556,7 +559,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             snooze: true,
           },
         });
-        armedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        armedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         )!;
         assert.equal(DateTime.toEpochMillis(armedShell.snoozedUntil!), Date.parse(resetAt));
@@ -598,7 +601,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           threadId,
           limitRecovery: { runId: run.id, resetAt, autoResume: true },
         });
-        armedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        armedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         )!;
         assert.isTrue(armedShell.limitRecovery!.autoResume);
@@ -676,7 +679,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         yield* orchestrator.dispatch(resume!);
         assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
         yield* TestClock.adjust("1 minute");
-        const current = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const current = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         )!;
         const freshResume = limitRecoveryCommand(
@@ -725,7 +728,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           commandId: CommandId.make(`recovery:stop:${scenario}`),
           threadId,
         });
-        const stoppedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const stoppedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         )!;
         assert.deepInclude(stoppedShell.limitRecovery, { runId: run.id, autoResume: false });
@@ -764,7 +767,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         });
         yield* orchestrator.dispatch(resume!);
         assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
-        const rearmedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const rearmedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         )!;
         const freshResume = limitRecoveryCommand(
@@ -848,7 +851,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         yield* (yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService).reconcile(
           "startup",
         );
-        const restartedShell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const restartedShell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         )!;
         const retry = limitRecoveryCommand(

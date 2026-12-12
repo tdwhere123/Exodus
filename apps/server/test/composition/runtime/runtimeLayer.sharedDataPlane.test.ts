@@ -1,3 +1,4 @@
+import { ThreadManagementService } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { assert, it } from "@effect/vitest";
 import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
 import { CommandId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
@@ -18,6 +19,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
   it.effect("persists only the changed PR link and replays it without losing other links", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const writeLink = yield* ThreadLinkWrites;
       const maintenance = yield* ProjectionReplay.ProjectionReplay;
       const sql = yield* SqlClient.SqlClient;
@@ -63,7 +65,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
         number: 3,
         ...thirdLink,
       });
-      const before = yield* orchestrator.getThreadShell(threadId);
+      const before = yield* projectionReads.getThreadShell(threadId);
       yield* writeLink({
         type: "thread.pull-request-link.sync",
         commandId: CommandId.make("compact-pr-sync"),
@@ -97,7 +99,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
       const payload = JSON.parse(rows[0]!.payload_json);
       assert.equal(payload.number, 2);
       assert.isUndefined(payload.pullRequests);
-      const after = yield* orchestrator.getThreadShell(threadId);
+      const after = yield* projectionReads.getThreadShell(threadId);
       assert.equal(after?.pullRequests?.length, 3);
       assert.deepEqual(after?.pullRequests?.[0], before?.pullRequests?.[0]);
       assert.deepEqual(after?.pullRequests?.[2], before?.pullRequests?.[2]);
@@ -106,7 +108,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("PR link events", (it
       assert.deepInclude(after?.pullRequests?.[2], thirdLink);
       assert.isTrue((yield* maintenance.rebuild).valid);
       assert.deepEqual(
-        (yield* orchestrator.getThreadShell(threadId))?.pullRequests,
+        (yield* projectionReads.getThreadShell(threadId))?.pullRequests,
         after?.pullRequests,
       );
     }),

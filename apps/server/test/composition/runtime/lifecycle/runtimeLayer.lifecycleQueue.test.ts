@@ -1,3 +1,4 @@
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
@@ -245,6 +246,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
     (failureClass) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-failed-queue-${failureClass}`);
 
@@ -370,7 +372,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         const after = yield* orchestrator.getThreadProjection(threadId);
         assert.equal(after.runs.find((run) => run.id === queuedRun.id)?.status, "queued");
         assert.isFalse(after.turnItems.some((item) => item.runId === queuedRun.id));
-        const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        const shell = (yield* projectionReads.getShellSnapshot()).threads.find(
           (thread) => thread.id === threadId,
         );
         assert.equal(shell?.latestRunId, activeRun.id);

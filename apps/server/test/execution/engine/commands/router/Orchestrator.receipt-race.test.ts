@@ -1,3 +1,4 @@
+import { ThreadOrganizationWrites } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { vi } from "vite-plus/test";
 import { assert, it } from "@effect/vitest";
 import {
@@ -419,7 +420,7 @@ it.effect.each(["queued-run.start", "queue.resume"] as const)(
     Effect.gen(function* () {
       const { threadId, orchestrator, projections, readRuns, selected } = yield* makeHeldQueue();
       const commandId = CommandId.make("pin:receipt-queue");
-      yield* orchestrator.dispatch({ type: "thread.pin", commandId, threadId });
+      yield* (yield* ThreadOrganizationWrites)({ type: "thread.pin", commandId, threadId });
       const before = yield* readRuns;
       assert.equal(before.find((run) => run.id === selected.id)?.queueHeld, true);
       assert.isTrue(yield* projections.canStartQueuedRun(threadId));

@@ -1,3 +1,4 @@
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointId,
@@ -743,6 +744,7 @@ const askSideChat = (
 it.effect("resolves an explicit checkpoint fork to its source run", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projectionReads = yield* ProjectionStoreV2;
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
     const parentId = ThreadId.make("checkpoint-fork-parent");
@@ -790,7 +792,7 @@ it.effect("resolves an explicit checkpoint fork to its source run", () =>
       createdBy: "user",
       creationSource: "mcp",
     });
-    const child = yield* orchestrator.getThreadShell(childId);
+    const child = yield* projectionReads.getThreadShell(childId);
     assert.deepEqual(child?.forkedFrom, { type: "run", threadId: parentId, runId });
   }).pipe(Effect.provide(forkCases[0]!.layer)),
 );

@@ -6,10 +6,11 @@ import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import { ThreadOrganizationWrites } from "../commands/thread/threadOrganization.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { ThreadWorktreeRestore } from "../../../workspace/files/leases/restoreMissingWorktree.ts";
-import { mapProjectionError } from "../commands/router/errors.ts";
+import { mapProjectionError, shellProjectionError } from "../commands/router/errors.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 import type { ThreadManagementServiceShape } from "./management/threadManagementTypes.ts";
 import { makeThreadQueries } from "./management/ThreadQueryService.ts";
@@ -66,6 +67,18 @@ const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSinkV2;
+  const getThreadRecords: ThreadManagementServiceShape["getThreadRecords"] = (
+    threadId,
+    fields,
+    filter,
+  ) => projections.getThreadRecords(threadId, fields, filter).pipe(mapProjectionError(threadId));
+  const getThreadShell: ThreadManagementServiceShape["getThreadShell"] = (threadId, options) =>
+    projections.getThreadShell(threadId, options).pipe(mapProjectionError(threadId));
+  const getShellSnapshot: ThreadManagementServiceShape["getShellSnapshot"] = (options) =>
+    projections.getShellSnapshot(options).pipe(Effect.mapError(shellProjectionError));
+  const listActiveShellIndex: ThreadManagementServiceShape["listActiveShellIndex"] = () =>
+    projections.listActiveShellIndex().pipe(Effect.mapError(shellProjectionError));
+  const writeThreadOrganization = yield* ThreadOrganizationWrites;
   const getRunCount: ThreadManagementServiceShape["getRunCount"] = (threadId) =>
     projections.getRunCount(threadId).pipe(mapProjectionError(threadId));
   const listAppOwnedChildThreadIds: ThreadManagementServiceShape["listAppOwnedChildThreadIds"] = (
@@ -86,7 +99,16 @@ const make = Effect.gen(function* () {
     workerRuntimeRequestSourceIds,
     loadDelegatedTaskView,
     waitForDelegatedTask: waitDelegatedQuery,
-  } = makeThreadQueries({ orchestrator, projections, getRunCount, eventSink });
+  } = makeThreadQueries({
+    getThreadRecords,
+    getThreadShell,
+    getShellSnapshot,
+    listActiveShellIndex,
+    getRunCount,
+    delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
+    projections,
+    eventSink,
+  });
   const {
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,
@@ -94,8 +116,9 @@ const make = Effect.gen(function* () {
     dispatch,
     requestDelegatedTask,
     createSiblingThread,
-  } = makeThreadDispatch({ orchestrator, receipts, serverSettings });
+  } = makeThreadDispatch({ orchestrator, getThreadRecords, receipts, serverSettings });
   const { sendToThread, submitRunOutput } = makeThreadMessageCommands({
+    getThreadRecords,
     getProjectThreadRecords,
     hasReceipt,
     dispatch,
@@ -105,6 +128,8 @@ const make = Effect.gen(function* () {
   });
   const { waitForThread, settleAfterRun, settleThread, interruptThread, forceStopThread } =
     makeThreadCommandWaiter({
+      getThreadRecords,
+      getThreadShell,
       getProjectThreadRecords,
       dispatch,
       orchestrator,
@@ -116,15 +141,16 @@ const make = Effect.gen(function* () {
     });
   const { awaitBackgroundTasks, stopDelegatedTasks } = makeThreadBackgroundTasks({
     dispatch,
-    orchestrator,
+    getThreadRecords,
+    mutateRemoteTask: orchestrator.mutateRemoteTask,
     sessions,
   });
   const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
   const { cancelAppOwnedDelegatedTask, waitForDelegatedTask } = makeThreadDelegation({
     dispatch,
     orchestrator: {
-      getThreadRecords: orchestrator.getThreadRecords,
-      getThreadShell: orchestrator.getThreadShell,
+      getThreadRecords,
+      getThreadShell,
       listAppOwnedChildThreadIds,
       cancelDelegatedTask: orchestrator.cancelDelegatedTask,
     },
@@ -134,15 +160,16 @@ const make = Effect.gen(function* () {
   return ThreadManagementService.of({
     dispatch,
     mutateRemoteTask: orchestrator.mutateRemoteTask,
+    writeThreadOrganization,
     dispatchBindingControl: orchestrator.dispatchBindingControl,
     dispatchRuntimeRequest: orchestrator.dispatchRuntimeRequest,
     getRunCount,
-    getThreadRecords: orchestrator.getThreadRecords,
+    getThreadRecords,
     getThreadProjection: orchestrator.getThreadProjection,
     getProjectThreadRecords,
-    getShellSnapshot: orchestrator.getShellSnapshot,
-    listActiveShellIndex: orchestrator.listActiveShellIndex,
-    getThreadShell: orchestrator.getThreadShell,
+    getShellSnapshot,
+    listActiveShellIndex,
+    getThreadShell,
     listAppOwnedChildThreadIds,
     listProjectThreads,
     listProjectThreadPage,
@@ -185,6 +212,7 @@ export const layerWithWorktreeRestore: Layer.Layer<
   never,
   | ThreadWorktreeRestore
   | Orchestrator.OrchestratorV2
+  | ThreadOrganizationWrites
   | ProviderSessionManager.ProviderSessionManagerV2
   | ProjectionStore.ProjectionStoreV2
   | EventSinkV2

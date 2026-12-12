@@ -408,7 +408,7 @@ it.effect("denies organize without capability instead of succeeding silently", (
                   ),
                 ),
               listActiveShellIndex: () => Effect.succeed([]),
-              dispatch: () => Effect.succeed({ sequence: 1 } as never),
+              writeThreadOrganization: () => Effect.succeed({ sequence: 1, storedEvents: [] }),
             }),
           ),
         ),
@@ -713,7 +713,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
                   },
                 } as never),
               listActiveShellIndex: () => Effect.succeed([]),
-              dispatch: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
+              writeThreadOrganization: () => Effect.succeed({ sequence: 7, storedEvents: [] }),
             }),
           ),
         ),
@@ -785,7 +785,7 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
                   indexEntry("pinned-keyless", true, null),
                   indexEntry("unpinned-stale-key", false, "b"),
                 ]),
-              dispatch: (command) => {
+              writeThreadOrganization: (command) => {
                 dispatched.push(command);
                 return Effect.succeed({ sequence: dispatched.length, storedEvents: [] });
               },

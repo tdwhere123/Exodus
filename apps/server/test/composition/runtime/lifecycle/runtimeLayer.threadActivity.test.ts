@@ -1,3 +1,5 @@
+import { ThreadManagementService } from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -23,6 +25,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const projectId = ProjectId.make("runtime-layer-visited-project");
       const threadId = ThreadId.make("runtime-layer-visited-thread");
       const visitedAt = "2026-07-24T01:00:00.000Z";
@@ -52,12 +55,17 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
       const createdUpdatedAt = created.thread.updatedAt;
 
       yield* TestClock.adjust("1 second");
-      yield* orchestrator.dispatch({
+      const writeOrganization = yield* ThreadOrganizationWrites;
+      const visitCommand = {
         type: "thread.visit",
         commandId: CommandId.make("runtime-layer-visited-thread-visit"),
         threadId,
         visitedAt,
-      });
+      } as const;
+      const written = yield* writeOrganization(visitCommand);
+      const replay = yield* writeOrganization(visitCommand);
+      assert.deepEqual(replay, { ...written, replayed: true });
+      assert.lengthOf(written.storedEvents, 1);
       const visited = yield* orchestrator.getThreadProjection(threadId);
       assert.isNotNull(visited.thread.lastVisitedAt);
       assert.equal(DateTime.formatIso(visited.thread.lastVisitedAt!), visitedAt);
@@ -76,7 +84,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         assert.includeMembers(["lastVisitedAt", "opens", "threadId"], keys);
       }
 
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.visit",
         commandId: CommandId.make("runtime-layer-visited-thread-visit-stale"),
         threadId,
@@ -87,19 +95,17 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
       // A stale visit with no open changes nothing, so it stores nothing.
       assert.deepEqual(yield* visitPayloadKeys("runtime-layer-visited-thread-visit-stale"), []);
 
-      const shell = yield* orchestrator.getShellSnapshot();
+      const shell = yield* projectionReads.getShellSnapshot();
       const thread = shell.threads.find((candidate) => candidate.id === threadId);
       assert.isDefined(thread);
       assert.equal(DateTime.formatIso(thread!.lastVisitedAt!), visitedAt);
       assert.deepEqual(thread!.updatedAt, createdUpdatedAt);
 
-      const markUnread = yield* orchestrator
-        .dispatch({
-          type: "thread.mark-unread",
-          commandId: CommandId.make("runtime-layer-visited-thread-mark-unread"),
-          threadId,
-        })
-        .pipe(Effect.flip);
+      const markUnread = yield* (yield* ThreadOrganizationWrites)({
+        type: "thread.mark-unread",
+        commandId: CommandId.make("runtime-layer-visited-thread-mark-unread"),
+        threadId,
+      }).pipe(Effect.flip);
       assert.instanceOf(markUnread, Orchestrator.OrchestratorDispatchError);
 
       yield* sql`INSERT INTO orchestration_v2_projection_turn_items (
@@ -109,7 +115,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         ${visitedAt}, '{broken'
       )`;
       const nextVisitedAt = "2026-07-24T02:00:00.000Z";
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.visit",
         commandId: CommandId.make("runtime-layer-visited-without-history"),
         threadId,
@@ -121,14 +127,12 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
       `;
       assert.equal(watermark!.visited_at, nextVisitedAt);
       assert.equal(watermark!.updated_at, DateTime.formatIso(createdUpdatedAt));
-      const invalidVisit = yield* orchestrator
-        .dispatch({
-          type: "thread.visit",
-          commandId: CommandId.make("runtime-layer-visited-invalid-timestamp"),
-          threadId,
-          visitedAt: "invalid-timestamp",
-        })
-        .pipe(Effect.flip);
+      const invalidVisit = yield* (yield* ThreadOrganizationWrites)({
+        type: "thread.visit",
+        commandId: CommandId.make("runtime-layer-visited-invalid-timestamp"),
+        threadId,
+        visitedAt: "invalid-timestamp",
+      }).pipe(Effect.flip);
       assert.instanceOf(invalidVisit, Orchestrator.OrchestratorDispatchError);
     }),
   );
@@ -136,6 +140,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
   it.effect("marks unread before the user's last turn when an automatic compaction followed", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const threadId = ThreadId.make("runtime-layer-mark-unread-compacted");
       const turnCompletedAt = DateTime.makeUnsafe("2026-07-24T10:00:00.000Z");
       yield* orchestrator.dispatch({
@@ -216,7 +221,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         }),
       });
 
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.mark-unread",
         commandId: CommandId.make(`${threadId}:mark-unread`),
         threadId,
@@ -226,17 +231,17 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         projection.thread.lastVisitedAt,
         DateTime.subtract(turnCompletedAt, { milliseconds: 1 }),
       );
-      const shell = yield* orchestrator.getThreadShell(threadId);
+      const shell = yield* projectionReads.getThreadShell(threadId);
       assert.deepEqual(shell!.latestRunCompletedAt, turnCompletedAt);
       assert.deepEqual(shell!.lastVisitedAt, projection.thread.lastVisitedAt);
 
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadOrganizationWrites)({
         type: "thread.visit",
         commandId: CommandId.make(`${threadId}:visit`),
         threadId,
         visitedAt: DateTime.formatIso(turnCompletedAt),
       });
-      const revisited = yield* orchestrator.getThreadShell(threadId);
+      const revisited = yield* projectionReads.getThreadShell(threadId);
       assert.deepEqual(revisited!.lastVisitedAt, turnCompletedAt);
     }),
   );
@@ -248,6 +253,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make("runtime-layer-opened-thread");
         yield* orchestrator.dispatch({
           type: "thread.create",
@@ -263,9 +269,10 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
           branch: null,
           worktreePath: null,
         });
+        const writeOrganization = yield* ThreadOrganizationWrites;
         let visits = 0;
         const visit = (input: { readonly opened?: boolean; readonly searchQuery?: string }) =>
-          orchestrator.dispatch({
+          writeOrganization({
             type: "thread.visit",
             commandId: CommandId.make(`runtime-layer-opened-visit-${++visits}`),
             threadId,
@@ -274,7 +281,7 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("thread opens", (it) 
             ...input,
           });
         const opens = Effect.map(
-          orchestrator.getShellSnapshot(),
+          projectionReads.getShellSnapshot(),
           (shell) => shell.threads.find((thread) => thread.id === threadId)?.opens ?? null,
         );
         const start = DateTime.toEpochMillis(yield* DateTime.now);

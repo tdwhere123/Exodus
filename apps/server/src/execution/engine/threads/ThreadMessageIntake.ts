@@ -8,6 +8,7 @@ import { resolveAttachmentPath } from "../../../content/attachment/attachmentSto
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import { ThreadLinkWrites, isThreadLinkMutation } from "../commands/thread/threadLinks.ts";
+import { isThreadOrganizationWrite } from "../commands/thread/threadOrganization.ts";
 import { isRuntimeRequestCommand } from "../commands/router/dispatchPlan.ts";
 
 import * as AttachmentClaims from "../journal/AttachmentClaims.ts";
@@ -130,6 +131,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   if (command.type === "delegated_task.request")
     return yield* threads.requestDelegatedTask(command);
   if (isThreadLinkMutation(command)) return yield* (yield* ThreadLinkWrites)(command);
+  if (isThreadOrganizationWrite(command)) return yield* threads.writeThreadOrganization(command);
   if (isRuntimeRequestCommand(command)) return yield* threads.dispatchRuntimeRequest(command);
   if (command.type !== "message.dispatch") return yield* threads.dispatch(command);
   const claimed = yield* AttachmentClaims.claimPendingAttachments({

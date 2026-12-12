@@ -547,15 +547,14 @@ export function makeCommandRouter({
     dispatchPreparedRunFail,
     dispatchPreparedRunRetry,
   } = makePreparedRunCommands({ projectionStore, idAllocator, runtimePolicy });
-  const { dispatchThreadVisit, dispatchThreadOrganizationMutation } =
-    makeThreadOrganizationCommands({
-      projectionStore,
-      idAllocator,
-      dispatchRuntimeRequestRespond: (...args) =>
-        runtimeRequests.dispatchRuntimeRequestRespond(...args).pipe(Effect.asVoid),
-      dispatchQueuedRunCancel,
-      closePendingLinkRequests,
-    });
+  const dispatchThreadAvailabilityMutation = makeThreadOrganizationCommands({
+    projectionStore,
+    idAllocator,
+    dispatchRuntimeRequestRespond: (...args) =>
+      runtimeRequests.dispatchRuntimeRequestRespond(...args).pipe(Effect.asVoid),
+    dispatchQueuedRunCancel,
+    closePendingLinkRequests,
+  });
   const {
     findThread,
     liveSideChatIds,
@@ -569,7 +568,7 @@ export function makeCommandRouter({
     projectionStore,
     projects,
     idAllocator,
-    dispatchThreadOrganizationMutation,
+    dispatchThreadAvailabilityMutation,
     dispatchThreadMetadataMutation,
     closePendingLinkRequests,
     disposeAllDelegatedCompletionCohorts,
@@ -605,9 +604,6 @@ export function makeCommandRouter({
         }
         break;
       }
-      case "thread.visit":
-        yield* dispatchThreadVisit(command, events);
-        break;
       case "thread.auto-settle":
         yield* dispatchThreadAutoSettle(command, events, effects);
         break;
@@ -622,12 +618,6 @@ export function makeCommandRouter({
       case "thread.snooze":
       case "thread.unsnooze":
       case "thread.auto-settle.set":
-      case "thread.pin":
-      case "thread.unpin":
-      case "thread.pin.reorder":
-      case "thread.active.reorder":
-      case "thread.tag.set":
-      case "thread.mark-unread":
       case "thread.title.regeneration.complete":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":

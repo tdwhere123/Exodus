@@ -22,7 +22,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { listLinkedIssueThreads } from "../../../workspace/source-control/issue/linkedThreads.ts";
 import { ThreadLinkWrites } from "../commands/thread/threadLinks.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import type * as Orchestrator from "../commands/router/Orchestrator.ts";
+import { mapProjectionError } from "../commands/router/errors.ts";
+import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 
 export interface LinkThreadIssueInput {
   readonly threadId: ThreadId;
@@ -56,7 +58,7 @@ export class ThreadIssueService extends Context.Service<
 >()("@exodus/server/execution/engine/threads/ThreadIssueService") {}
 
 const make = Effect.gen(function* () {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStoreV2;
   const writeThreadLink = yield* ThreadLinkWrites;
   const random = yield* SecureRandom.SecureRandom;
   const sql = yield* SqlClient.SqlClient;
@@ -68,13 +70,12 @@ const make = Effect.gen(function* () {
     );
 
   const isLinked = (threadId: ThreadId, key: ThreadIssueKey) =>
-    orchestrator
-      .getThreadShell(threadId)
-      .pipe(
-        Effect.map(
-          (thread) => thread?.issues?.some((link) => threadIssueKeysEqual(link, key)) === true,
-        ),
-      );
+    projections.getThreadShell(threadId).pipe(
+      mapProjectionError(threadId),
+      Effect.map(
+        (thread) => thread?.issues?.some((link) => threadIssueKeysEqual(link, key)) === true,
+      ),
+    );
 
   const link: ThreadIssueService["Service"]["link"] = Effect.fn("ThreadIssueService.link")(
     function* (input) {

@@ -399,7 +399,7 @@ it.effect.each([
       }
       const childBeforeStop = yield* orchestrator.getThreadProjection(childThreadId);
       assert.lengthOf(
-        ((yield* orchestrator.getThreadShell(parentThreadId))?.pendingBackgroundTasks ?? []).filter(
+        ((yield* projections.getThreadShell(parentThreadId))?.pendingBackgroundTasks ?? []).filter(
           (task) => task.kind === "subagent",
         ),
         1,
@@ -436,7 +436,7 @@ it.effect.each([
       if (expected === "cancelled") {
         assert.lengthOf(
           (
-            (yield* orchestrator.getThreadShell(parentThreadId))?.pendingBackgroundTasks ?? []
+            (yield* projections.getThreadShell(parentThreadId))?.pendingBackgroundTasks ?? []
           ).filter((task) => task.kind === "subagent"),
           0,
         );
@@ -873,6 +873,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
   (type) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make(`thread:stop-buffered:${type}`);
       yield* createTestThread(threadId);
       yield* send(threadId, "active", "start_immediately");
@@ -920,7 +921,7 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
         stopped.nodes.find((node) => node.id === buffered.rootNodeId)?.status,
         "cancelled",
       );
-      assert.equal((yield* orchestrator.getThreadShell(threadId))?.pausedQueuedCount, 2);
+      assert.equal((yield* projectionReads.getThreadShell(threadId))?.pausedQueuedCount, 2);
     }).pipe(Effect.provide(layerTest)),
 );
 
