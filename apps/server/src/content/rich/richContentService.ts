@@ -73,6 +73,7 @@ import {
 import {
   checkLiveBotAuthorStatus,
   evaluateLiveView,
+  evaluateSourceRefAccess,
   listViewInvalidatedFallback,
   verifyLiveViewScope,
   verifyNodesOnWrite,
@@ -297,20 +298,61 @@ const runReviseView = Effect.fn("RichContentService.reviseView")(function* (
   });
 });
 
+const canReadRetiredReceipts = Effect.fn("RichContentService.canReadRetiredReceipts")(function* (
+  view: RichViewRecord,
+  caller: ExecutionCallerContext | undefined,
+  sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
+  conversationId: ConversationId,
+  principal?: VerifiedHumanPrincipal,
+) {
+  const scope = yield* verifyLiveViewScope(view, caller, sourceAuth, {
+    enforceOriginBindingAlways: false,
+    readRetiredReceiptHistory: true,
+    targetConversationId: conversationId,
+    ...(principal === undefined ? {} : { principal }),
+  });
+  if (!scope.ok) return false;
+  for (const ref of view.referencedSources) {
+    const access = yield* evaluateSourceRefAccess(
+      ref,
+      { view, ...scope, ...(principal === undefined ? {} : { principal }) },
+      sourceAuth,
+    );
+    if (!access.ok) return false;
+  }
+  return true;
+});
+
 const runListConversationViews = Effect.fn("RichContentService.listConversationViews")(function* (
   conversationId: ConversationId,
   caller: ExecutionCallerContext | undefined,
   sourceAuth: Context.Service.Shape<typeof SourceAuthorization>,
   principal?: VerifiedHumanPrincipal,
+  includeReceipts = false,
 ) {
   const views = yield* listViewsByConversation(conversationId);
   const replayed: Array<RichReplayedView> = [];
+  const receiptViewIds: Array<RichViewId> = [];
   for (const view of views) {
+    if (view.status === "invalidated") {
+      replayed.push(listViewInvalidatedFallback(view));
+      if (
+        includeReceipts &&
+        (yield* canReadRetiredReceipts(view, caller, sourceAuth, conversationId, principal))
+      ) {
+        receiptViewIds.push(view.viewId);
+      }
+      continue;
+    }
     const evaluated = yield* evaluateLiveView(view, caller, sourceAuth, principal, conversationId);
-    if (evaluated.kind === "ready") replayed.push(evaluated.view);
-    else if (evaluated.kind === "invalidated") replayed.push(listViewInvalidatedFallback(view));
+    if (evaluated.kind === "ready") {
+      replayed.push(evaluated.view);
+      if (includeReceipts) receiptViewIds.push(view.viewId);
+    } else if (evaluated.kind === "invalidated") {
+      replayed.push(listViewInvalidatedFallback(view));
+    }
   }
-  return replayed;
+  return { views: replayed, receiptViewIds };
 });
 
 const runListSavedViews = Effect.fn("RichContentService.listSavedViews")(function* (
@@ -603,19 +645,21 @@ const make = Effect.gen(function* () {
       conversationId: ConversationId,
       caller?: ExecutionCallerContext,
       options?: { readonly principal?: VerifiedHumanPrincipal },
-    ) => mapFault(runListConversationViews(conversationId, caller, sourceAuth, options?.principal)),
+    ) =>
+      mapFault(
+        runListConversationViews(conversationId, caller, sourceAuth, options?.principal),
+      ).pipe(Effect.map(({ views }) => views)),
     listViews: (input: ListRichViewsInput) =>
       mapFault(
         Effect.gen(function* () {
-          const views = yield* runListConversationViews(
+          const { views, receiptViewIds } = yield* runListConversationViews(
             input.conversationId,
             input.caller,
             sourceAuth,
             input.principal,
+            true,
           );
-          const actionReceipts = yield* listActionReceiptsForViews(
-            views.filter((view) => view.status === "active").map((view) => view.viewId),
-          );
+          const actionReceipts = yield* listActionReceiptsForViews(receiptViewIds);
           return { views, actionReceipts };
         }),
       ),

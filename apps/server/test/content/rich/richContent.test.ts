@@ -296,6 +296,11 @@ it.effect("replays submitted fields from the committed revision until access is 
       expect(receipt.submittedValues).toEqual({ first: "A" });
       if (receipt.actionKind === "continue") expect(receipt.continuationDispatch).toBe("not_sent");
     }
+    expect(yield* service.invalidateView(viewId)).toBe(true);
+    const retired = yield* service.listViews(query);
+    expect(retired.views).toMatchObject([{ viewId, status: "invalidated", nodes: [] }]);
+    expect(retired.actionReceipts).toEqual(history.actionReceipts);
+
     yield* revokeProject("revoke-main", { botId, projectId: projectA });
     const revoked = yield* service.listViews(query);
     expect(revoked.views).toMatchObject([{ viewId, status: "invalidated", nodes: [] }]);
