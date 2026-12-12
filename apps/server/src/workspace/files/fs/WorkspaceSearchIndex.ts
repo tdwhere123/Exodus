@@ -34,7 +34,6 @@ import { type IgnoreDecision, type IgnoreFile, parseIgnoreFile } from "./IgnoreP
 const WORKSPACE_INDEX_MAX_ENTRIES = 25_000;
 export const WORKSPACE_INDEX_IDLE_TTL = "15 minutes";
 const PATHS_CACHE_TTL_MS = 2_000;
-const CONTENT_SEARCH_MAX_MATCHES_PER_FILE = 100;
 const CONTENT_SEARCH_MAX_FILE_BYTES = 4 * 1024 * 1024;
 const BINARY_SNIFF_BYTES = 8 * 1024;
 const CONTENT_SCAN_CONCURRENCY = 8;
@@ -406,7 +405,7 @@ function filterAndRankEntries(
 }
 
 const RG_BASE_ARGS = ["--no-config", "--hidden", "--glob", "!.git"] as const;
-const GIT_GREP_ARGS = ["grep", "--untracked", "--no-color", "-I", "-n", "-z", "-m", "100"] as const;
+const GIT_GREP_ARGS = ["grep", "--untracked", "--no-color", "-I", "-n", "-z"] as const;
 
 type IgnoreStackEntry = { readonly directory: string; readonly file: IgnoreFile };
 
@@ -1057,6 +1056,8 @@ const runContentQueryWithFallback = function* <E>(
 
 function contentPrefilterFlags(input: ContentSearchInput) {
   return [
+    // Only cap raw hits when they all count. Whole-word filtering can discard early lines.
+    ...(input.wholeWord ? [] : ["-m", String(input.limit + 1)]),
     ...(input.wholeWord && !input.useRegex && ASCII_WORD.test(input.query) ? ["-w"] : []),
     ...(["-e", input.query, "--", "."] as const),
   ];
@@ -1079,8 +1080,6 @@ const searchContentsWithRipgrep = Effect.fn("WorkspaceSearchIndex.searchContents
           [
             "--json",
             ...RG_BASE_ARGS,
-            "--max-count",
-            String(CONTENT_SEARCH_MAX_MATCHES_PER_FILE),
             "--max-filesize",
             "4M",
             ...rgScopeArgs(env.root, gitTopLevel),
@@ -1243,7 +1242,7 @@ const searchContentsWithPlainScan = Effect.fn("WorkspaceSearchIndex.searchConten
                 rel,
                 regex,
                 input.wholeWord,
-                CONTENT_SEARCH_MAX_MATCHES_PER_FILE,
+                input.limit + 1,
               ),
             ),
         ),
@@ -1325,9 +1324,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     readonly loadedAtMs: number;
   };
   let cachedSnapshot: PathSnapshot | undefined;
-  let pendingSnapshot:
-    | Deferred.Deferred<PathSnapshot, WorkspaceSearchIndexSearchFailed>
-    | undefined;
+  let pendingSnapshot: Deferred.Deferred<void, WorkspaceSearchIndexSearchFailed> | undefined;
   let snapshotEpoch = 0;
   const indexScope = yield* Effect.scope;
 
@@ -1336,9 +1333,14 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
       const now = yield* Clock.currentTimeMillis;
       if (cachedSnapshot !== undefined && now - cachedSnapshot.loadedAtMs < PATHS_CACHE_TTL_MS)
         return cachedSnapshot;
-      if (pendingSnapshot !== undefined) return yield* Deferred.await(pendingSnapshot);
+      // A refresh can invalidate a scan before or after any caller joins it.
+      // Completion only wakes readers; only the current epoch populates the cache.
+      if (pendingSnapshot !== undefined) {
+        yield* Deferred.await(pendingSnapshot);
+        continue;
+      }
       const startEpoch = snapshotEpoch;
-      const deferred = yield* Deferred.make<PathSnapshot, WorkspaceSearchIndexSearchFailed>();
+      const deferred = yield* Deferred.make<void, WorkspaceSearchIndexSearchFailed>();
       pendingSnapshot = deferred;
       yield* Effect.gen(function* () {
         const result = yield* runTiered(env, {
@@ -1349,9 +1351,8 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
               Effect.map((r) => finalizeEntries(r.entries, r.truncated)),
             ),
         });
-        const snapshot = { ...result, loadedAtMs: yield* Clock.currentTimeMillis };
-        if (snapshotEpoch === startEpoch) cachedSnapshot = snapshot;
-        return snapshot;
+        const loadedAtMs = yield* Clock.currentTimeMillis;
+        if (snapshotEpoch === startEpoch) cachedSnapshot = { ...result, loadedAtMs };
       }).pipe(
         Effect.mapError(
           (cause) =>
@@ -1369,8 +1370,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
         }),
         Effect.forkIn(indexScope),
       );
-      const snapshot = yield* Deferred.await(deferred);
-      if (snapshotEpoch === startEpoch) return snapshot;
+      yield* Deferred.await(deferred);
     }
   };
 
