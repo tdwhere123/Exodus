@@ -1,13 +1,17 @@
+import type { ApplicationStoredEvent } from "@exodus/contracts/protocol/projection";
 import { ThreadId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { awaitStartupRecovery } from "../../execution/recovery/startupBarriers.ts";
 import * as scheduledWork from "../../platform/clock/scheduledWork.ts";
+import type { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 
 /**
  * Registers an event-driven sweep loop backed by `Scheduler`/`DueHint` when available
@@ -118,4 +122,49 @@ export const sweepCancelledAttempts = Effect.fn("WorkReconciler.sweepCancelled")
     LIMIT 1
   `;
   return remaining.length > 0;
+});
+
+// Only identifiers are needed to reconcile against the current durable projection.
+function workerSignal(stored: ApplicationStoredEvent) {
+  const { sequence } = stored;
+  const event = "event" in stored ? stored.event : null;
+  switch (event?.type) {
+    case "run.created":
+    case "run.updated":
+      return { sequence, threadId: event.threadId, confirmedOnly: false };
+    case "runtime-request.updated":
+      return { sequence, threadId: event.threadId, confirmedOnly: true };
+    case "subagent.updated":
+      if (
+        event.payload.origin === "app_owned" &&
+        (event.payload.completionWake === "always" || event.payload.completionWake === "never")
+      ) {
+        return { sequence, threadId: event.payload.childThreadId, confirmedOnly: true };
+      }
+  }
+  return { sequence, threadId: null, confirmedOnly: false };
+}
+
+export const observeWorkerRunEvents = Effect.fn("WorkReconciler.observeWorkerRunEvents")(function* <
+  E,
+  R,
+>(
+  events: OrchestrationEventStore["Service"],
+  afterSequence: number,
+  reconcile: (threadId: ThreadId, confirmedOnly: boolean) => Effect.Effect<void, E, R>,
+) {
+  let cursor = afterSequence;
+  yield* Effect.suspend(() =>
+    Stream.runForEach(
+      events.streamProjectedApplicationEvents({ afterSequence: cursor, project: workerSignal }),
+      Effect.fn("WorkReconciler.consumeApplicationEvent")(function* (signal) {
+        if (signal.threadId !== null) yield* reconcile(signal.threadId, signal.confirmedOnly);
+        // Reopen from the last handled sequence, never from the failed event or a new high water.
+        cursor = signal.sequence;
+      }),
+    ),
+  ).pipe(
+    Effect.tapError((cause) => Effect.logWarning("Worker event stream will resume", cause)),
+    Effect.retry(Schedule.spaced("1 second")),
+  );
 });
