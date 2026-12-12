@@ -28,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
+import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ProjectStoreV2 } from "../../../../src/workspace/project/store/ProjectStore.ts";
 import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/RuntimePolicy.ts";
@@ -51,6 +52,7 @@ import {
   readRoomDelivery,
 } from "../../../../src/conversation/room/delivery/roomDeliveryControl.ts";
 import {
+  type BindingDelivery,
   ExodusDispatchEffect,
   isRoomDeliveryMessage,
   nativeCommandReferences,
@@ -261,17 +263,27 @@ it.effect("cancels only the pending effect for the target recipient", () =>
 it.effect("surfaces native acceptance and rejection independently", () =>
   Effect.gen(function* () {
     const { first, second } = yield* seed();
-    const native = Effect.fn("RoomDeliveryTest.dispatch")(function* (
-      command: Parameters<Parameters<typeof dispatchRoomDelivery>[1]>[0],
-    ) {
-      if (command.type !== "message.dispatch") return;
-      assert.isTrue(isRoomDeliveryMessage(command.messageId));
-      const accepted = command.threadId === first.threadId;
-      yield* nativeReceipt({ ...command, accepted });
+    const send = Effect.fn("RoomDeliveryTest.send")(function* (delivery: BindingDelivery) {
+      const {
+        threadId,
+        request: {
+          message: { messageId },
+        },
+      } = delivery;
+      assert.isTrue(isRoomDeliveryMessage(messageId));
+      const [reference] = nativeCommandReferences(delivery);
+      const accepted = threadId === first.threadId;
+      yield* nativeReceipt({ commandId: reference!.commandId, threadId, messageId, accepted });
       if (!accepted) return yield* Effect.fail("Fixture rejection");
     });
-    for (const effect of yield* effects())
-      yield* dispatchRoomDelivery(effect, native, "30 seconds");
+    for (const effect of yield* effects()) {
+      yield* dispatchRoomDelivery(effect, send, "30 seconds");
+      yield* dispatchRoomDelivery(
+        effect,
+        () => Effect.die("Duplicate Room dispatch"),
+        "30 seconds",
+      );
+    }
     assert.equal((yield* readRoomDelivery(first))?.status, "native_accepted");
     assert.equal((yield* readRoomDelivery(second))?.status, "rejected");
   }).pipe(Effect.provide(layer)),
@@ -387,8 +399,8 @@ it.effect("reserves Room control requests before native effects and reconciles r
     const native = yield* OrchestratorV2;
     const running = yield* startRecipient(first);
     yield* startRecipient(second);
-    for (const effect of yield* effects())
-      yield* dispatchRoomDelivery(effect, native.dispatch, "30 seconds");
+    const send = yield* BindingSend;
+    for (const effect of yield* effects()) yield* dispatchRoomDelivery(effect, send, "30 seconds");
     const firstBefore = yield* native.getThreadProjection(first.threadId);
     const secondBefore = yield* native.getThreadProjection(second.threadId);
     const queued = firstBefore.runs.find(
@@ -490,8 +502,8 @@ it.effect("keeps a hold established after a Room delivery was admitted", () =>
       disposition: null,
     });
 
-    for (const effect of yield* effects())
-      yield* dispatchRoomDelivery(effect, native.dispatch, "30 seconds");
+    const send = yield* BindingSend;
+    for (const effect of yield* effects()) yield* dispatchRoomDelivery(effect, send, "30 seconds");
 
     const after = yield* native.getThreadProjection(first.threadId);
     assert.deepEqual(after.thread.queuePause, paused.thread.queuePause);

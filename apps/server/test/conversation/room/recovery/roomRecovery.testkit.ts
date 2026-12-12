@@ -1,6 +1,6 @@
 import { layerOutboxEffectHandlers } from "../../../../src/composition/runtime/runtimePorts.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { PI_DRIVER_KIND, type OrchestrationV2Command } from "@exodus/contracts/execution";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import {
   ProjectId,
   ProviderInstanceId,
@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../../../src/platform/config/ServerConfig.ts";
+import type { BindingDelivery } from "../../../../src/execution/binding/DispatchEffect.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
@@ -61,10 +62,10 @@ export const crashWindows = [
   "between-recipients",
   "after-native-dispatch",
   "during-reply-publication",
-  "after-lazy-thread-creation",
+  "before-binding-commit",
 ] as const;
 
-const pi = ProviderInstanceId.make("room-recovery-pi");
+const pi = ProviderInstanceId.make("pi");
 const scratch = ProjectId.make("room-recovery-scratch");
 const model = "fixture/model";
 const time = "2026-11-26T00:00:00.000Z";
@@ -214,11 +215,12 @@ export const roomSend = (roomId: RoomId) =>
 
 export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function* (
   options: {
-    readonly beforeNative?: (command: OrchestrationV2Command) => Effect.Effect<void>;
-    readonly afterNative?: (command: OrchestrationV2Command) => Effect.Effect<void>;
+    readonly beforeSend?: (delivery: BindingDelivery) => Effect.Effect<void>;
+    readonly afterSend?: (delivery: BindingDelivery) => Effect.Effect<void>;
   } = {},
 ) {
   const native = yield* OrchestratorV2;
+  const send = yield* BindingSend;
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
@@ -226,23 +228,20 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
   const layerDispatchDependencies = Layer.mergeAll(
     Layer.succeed(SqlClient.SqlClient, sql),
     Layer.succeed(OrchestrationEventStore, events),
-    Layer.mock(ThreadManagementService)({
-      dispatch: Effect.fn("RoomRecoveryFixture.dispatchNative")(function* (command) {
-        if (command.type !== "thread.create" && command.type !== "message.dispatch") {
-          return yield* Effect.die("Expected a Room native dispatch command");
-        }
-        yield* options.beforeNative?.(command) ?? Effect.void;
-        const result = yield* native.dispatch(command);
-        yield* options.afterNative?.(command) ?? Effect.void;
-        return result;
+    Layer.mock(ThreadManagementService)({}),
+    Layer.succeed(
+      BindingSend,
+      Effect.fn("RoomRecoveryFixture.send")(function* (delivery: BindingDelivery) {
+        yield* options.beforeSend?.(delivery) ?? Effect.void;
+        yield* send(delivery);
+        yield* options.afterSend?.(delivery) ?? Effect.void;
       }),
-    }),
+    ),
   );
   const executor = Layer.fresh(EffectWorker.layerExecutor).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(OrchestratorV2, native),
-        Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
         Layer.fresh(layerOutboxEffectHandlers),
         Layer.mock(CheckpointRollbackServiceV2)({}),

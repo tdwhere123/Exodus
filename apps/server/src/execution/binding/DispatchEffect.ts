@@ -77,15 +77,19 @@ export interface BindingDelivery {
   readonly request: ExodusDispatchEffect;
 }
 
+export type BindingSender<E = unknown, R = never> = (
+  delivery: BindingDelivery,
+) => Effect.Effect<void, E, R>;
+
 export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(function* <E, W, D>(
   input: BindingDelivery,
-  send: (delivery: BindingDelivery) => Effect.Effect<void, E>,
+  send: BindingSender<E>,
   launchWorker: ((effect: typeof input, willRetry: boolean) => Effect.Effect<void, W>) | undefined,
-  dispatchRoom: (effect: typeof input) => Effect.Effect<void, D>,
+  dispatchRoom: (effect: BindingDelivery, send: BindingSender<E>) => Effect.Effect<void, D>,
   willRetry: boolean,
 ) {
   if (isRoomDeliveryMessage(input.request.message.messageId)) {
-    yield* dispatchRoom(input);
+    yield* dispatchRoom(input, send);
   } else if (input.request.message.worker === undefined) {
     yield* send(input);
   } else {

@@ -98,9 +98,8 @@ export function nativeCommandReferences(effect: {
     commandId: nativeDispatchCommandId(effect.id),
     messageId: effect.request.message.messageId,
   };
-  // Only claimed Room deliveries and detached Workers still have a separate creation receipt.
-  return effect.request.create !== null &&
-    (message.worker !== undefined || isRoomDeliveryMessage(message.messageId))
+  // Only standalone Workers still have a separate creation receipt.
+  return effect.request.create !== null && message.worker !== undefined
     ? [{ commandId: nativeCreateCommandId(effect.threadId), messageId: null }, dispatch]
     : [dispatch];
 }

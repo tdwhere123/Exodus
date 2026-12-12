@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { startEffectWorkerWithRelay } from "../../../../src/composition/startup/serverRuntimeStartup.ts";
+import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { EffectOutboxV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -67,6 +68,7 @@ it.live("clears a held Room queue only with the matching explicit pause version"
       const roomId = yield* seedRoom();
       const sql = yield* SqlClient.SqlClient;
       const native = yield* OrchestratorV2;
+      const sendBinding = yield* BindingSend;
       const send = Effect.fn("RoomRecoveryTest.sendToCedar")(function* (
         text: string,
         choices?: SendRoomMessagePayload["heldQueueDispositions"],
@@ -88,7 +90,7 @@ it.live("clears a held Room queue only with the matching explicit pause version"
           FROM orchestration_v2_effect_outbox WHERE effect_id = ${receipt.receiptId + ":0"}
         `;
         const request = yield* decodeRoomEffect(effect!.payload);
-        yield* dispatchRoomDelivery({ ...effect!, request }, native.dispatch, "5 seconds");
+        yield* dispatchRoomDelivery({ ...effect!, request }, sendBinding, "5 seconds");
         return (yield* readRoomDelivery({ commandId: CommandId.make(request.message.messageId) }))!;
       });
       const active = yield* send("Active Room turn");
@@ -191,10 +193,8 @@ it.live(
         const accepted = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         const worker = yield* runRoomEffect({
-          afterNative: (command) =>
-            command.type === "message.dispatch"
-              ? Deferred.succeed(accepted, undefined).pipe(Effect.andThen(Deferred.await(release)))
-              : Effect.void,
+          afterSend: () =>
+            Deferred.succeed(accepted, undefined).pipe(Effect.andThen(Deferred.await(release))),
         }).pipe(Effect.forkScoped);
         yield* Deferred.await(accepted);
         const recovery = yield* RoomRecoveryService;
@@ -264,10 +264,7 @@ it.effect("settles a timed-out native Room effect as unknown without resubmittin
       yield* admitRoomMessage(roomSend(roomId));
       const entered = yield* Deferred.make<void>();
       const worker = yield* runRoomEffect({
-        beforeNative: (command) =>
-          command.type === "message.dispatch"
-            ? Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never))
-            : Effect.void,
+        beforeSend: () => Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
       }).pipe(Effect.forkScoped);
       yield* Deferred.await(entered);
       const sql = yield* SqlClient.SqlClient;
@@ -311,7 +308,7 @@ it.live("skips native dispatch when the claimed Room delivery belongs to a remov
       yield* (yield* RoomRecoveryService).reconcile({ roomId });
       assert.isTrue(
         yield* runRoomEffect({
-          beforeNative: () => Effect.die("A cancelled Room delivery reached the native dispatcher"),
+          beforeSend: () => Effect.die("A cancelled Room delivery reached the native dispatcher"),
         }),
       );
       assert.deepEqual(

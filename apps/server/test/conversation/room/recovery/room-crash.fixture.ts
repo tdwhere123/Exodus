@@ -36,11 +36,22 @@ const pauseBeforeCommit = Effect.fn("RoomCrashFixture.pauseBeforeCommit")(functi
     withTransaction(
       Effect.gen(function* () {
         const result = yield* effect;
-        const [staged] = yield* sql`
-        SELECT 1 FROM exodus_command_receipts
-        WHERE request_id = ${requestId} AND json_extract(outcome_json, '$.kind') = 'success'
-      `;
-        // Only the outer admission transaction can see the staged receipt and all preceding writes.
+        // Stop with the receipt and its dependent writes visible inside the transaction,
+        // never between two separately committed commands for opening and first send.
+        const [staged] =
+          phase === "before-admission-commit"
+            ? yield* sql`
+              SELECT 1 FROM exodus_command_receipts
+              WHERE request_id = ${requestId} AND json_extract(outcome_json, '$.kind') = 'success'
+            `
+            : yield* sql`
+              SELECT 1 FROM orchestration_command_receipts receipt
+              JOIN orchestration_events opened ON opened.command_id = receipt.command_id
+              JOIN orchestration_events started ON started.command_id = receipt.command_id
+              WHERE receipt.command_type = 'message.dispatch' AND receipt.status = 'accepted'
+                AND opened.event_type = 'thread.created' AND started.event_type = 'run.created'
+                AND opened.stream_id = started.stream_id
+            `;
         if (staged !== undefined) return yield* pauseForKill;
         return result;
       }),
@@ -108,12 +119,9 @@ NodeRuntime.runMain(
     const receipt = yield* admitRoomMessage(roomSend(roomId));
     if (receipt.outcome.kind !== "success") return yield* Effect.die(receipt.outcome);
     if (phase === "after-admission-commit") return yield* pauseForKill;
+    if (phase === "before-binding-commit") yield* pauseBeforeCommit();
     const worked = yield* runRoomEffect({
-      afterNative: (command) =>
-        (phase === "after-native-dispatch" && command.type === "message.dispatch") ||
-        (phase === "after-lazy-thread-creation" && command.type === "thread.create")
-          ? pauseForKill
-          : Effect.void,
+      afterSend: () => (phase === "after-native-dispatch" ? pauseForKill : Effect.void),
     });
     if (!worked) return yield* Effect.die("No Room outbox effect was claimed");
     if (phase === "between-recipients") return yield* pauseForKill;
