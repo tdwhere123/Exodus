@@ -117,6 +117,7 @@ const make = Effect.gen(function* () {
     });
   return ThreadManagementService.of({
     dispatch,
+    dispatchBindingControl: orchestrator.dispatchBindingControl,
     getTimelinePage: orchestrator.getTimelinePage,
     getMessageCount: orchestrator.getMessageCount,
     getRunCount: orchestrator.getRunCount,

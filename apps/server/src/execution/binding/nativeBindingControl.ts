@@ -4,7 +4,6 @@ import {
   ThreadId,
   BindingId,
   BotId,
-  type RunAttemptId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
 import { OrchestrationV2Command } from "@exodus/contracts/execution";
@@ -15,25 +14,24 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import {
+  isBindingControlCommand,
+  type BindingControlCommand,
+} from "../engine/commands/router/dispatchPlan.ts";
 import { readNativeControlReceipt } from "../engine/journal/CommandReceiptStore.ts";
 import { isActiveRun } from "../engine/policy/CommandPolicy.ts";
 import { isProjectionStoreThreadNotFoundError } from "../engine/projection/errors.ts";
 import type { ThreadManagementService } from "../engine/threads/ThreadManagementService.ts";
 import type { CommandAdmission, PreconditionError } from "./CommandAdmission.ts";
 
-type NativeQueueControl = Extract<
-  OrchestrationV2Command,
-  { type: "queue.resume" | "queue.clear" }
-> & {
-  readonly expectedPauseVersion: typeof PositiveInt.Type;
-};
-type NativeStopControl = Extract<OrchestrationV2Command, { type: "run.interrupt" }> & {
-  readonly expectedVersion: RunAttemptId;
-};
-type NativeBindingControl = NativeQueueControl | NativeStopControl;
+type NativeBindingControl = Extract<
+  BindingControlCommand,
+  { type: "run.interrupt" | "queue.resume" | "queue.clear" }
+>;
+type NativeQueueControl = Exclude<NativeBindingControl, { type: "run.interrupt" }>;
 type NativeControlThreads = Pick<
   ThreadManagementService["Service"],
-  "getThreadProjection" | "dispatch"
+  "getThreadProjection" | "dispatchBindingControl"
 >;
 
 const ControlTarget = Schema.Struct({ botId: BotId, bindingId: BindingId, threadId: ThreadId });
@@ -111,10 +109,12 @@ function extractQueueControlProofResult(command: NativeQueueControl, recorded: N
 }
 
 function isNativeBindingControl(command: OrchestrationV2Command): command is NativeBindingControl {
-  return command.type === "run.interrupt"
-    ? command.expectedVersion !== undefined
-    : (command.type === "queue.resume" || command.type === "queue.clear") &&
-        command.expectedPauseVersion !== undefined;
+  return (
+    isBindingControlCommand(command) &&
+    (command.type === "run.interrupt" ||
+      command.type === "queue.resume" ||
+      command.type === "queue.clear")
+  );
 }
 
 type ReadControlTarget = Effect.Effect<
@@ -167,7 +167,7 @@ const executeReservedNativeBindingControl = Effect.fn("NativeBindingControl.exec
       );
       if (preflight._tag === "Failure") return Effect.fail(preflight.failure);
       if (!preflight.success) return;
-      yield* threads.dispatch(command).pipe(Effect.ignore);
+      yield* threads.dispatchBindingControl(command).pipe(Effect.ignore);
       receipt = yield* readNativeControlReceipt(sql, command).pipe(
         Effect.catchTags({ SqlError: () => Effect.undefined }),
       );

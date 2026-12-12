@@ -473,6 +473,18 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
           }),
       });
 
+      const dispatchThread = Effect.fn("JourneyTestkit.dispatchThread")((
+        command: OrchestrationV2ServerCommand,
+      ) => {
+        const runDefault = Effect.sync(() => {
+          dispatchedCommands.push(command);
+          eventSequence += 1;
+          return { sequence: eventSequence, storedEvents: [] };
+        });
+        return dispatchOverride === undefined
+          ? runDefault
+          : dispatchOverride(command, () => runDefault);
+      });
       const threadMgmtLayer = Layer.mock(ThreadManagementService)({
         getThreadProjection: (threadId) => {
           const found = threadProjections.get(threadId);
@@ -480,16 +492,10 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
             ? Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never)
             : Effect.succeed(found as never);
         },
-        dispatch: (command) => {
-          const runDefault = Effect.sync(() => {
-            dispatchedCommands.push(command);
-            eventSequence += 1;
-            return { sequence: eventSequence, storedEvents: [] };
-          });
-          return dispatchOverride === undefined
-            ? runDefault
-            : dispatchOverride(command, () => runDefault);
-        },
+        dispatch: dispatchThread,
+        dispatchBindingControl: Effect.fn("JourneyTestkit.dispatchBindingControl")((command) =>
+          dispatchThread(command).pipe(Effect.asVoid),
+        ),
       });
 
       const hostResourcesLayer = Layer.succeed(HostResources, {

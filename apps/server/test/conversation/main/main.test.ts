@@ -144,10 +144,10 @@ const makeUnitLayer = (options: {
         ? Effect.fail({ _tag: "ThreadManagementThreadNotFoundError" } as never)
         : Effect.succeed(projection as never);
     },
-    dispatch: (command) => {
-      options.dispatchedCommands.push(command as unknown as Record<string, unknown>);
-      return Effect.succeed({ eventSequence: 1 } as never);
-    },
+    dispatchBindingControl: (command) =>
+      Effect.sync(() => {
+        options.dispatchedCommands.push(command);
+      }),
   });
   const providerInstancesLayer = Layer.mock(ProviderInstanceRegistry)({
     getInstance: (id) =>

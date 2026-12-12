@@ -57,6 +57,8 @@ import {
 import {
   type CancelUnsettledEffectsSpec,
   type CommandDispatchPlan,
+  type RunControlCommand,
+  isRunControlCommand,
   commandSpanAttributes,
   metadataUpdateContinuation,
   threadCreateInitialMessage,
@@ -115,6 +117,69 @@ function makeMessagePlanner(
     return yield* finalizeCommandDispatchPlan(context, { cancelUnsettledEffects });
   });
 }
+
+const makeRunControlPlanner = ({
+  projectionStore,
+  dispatchUserRunInterrupt,
+  dispatchThreadStop,
+  dispatchQueuedMessagePromoteToSteer,
+  dispatchQueueDisposition,
+  dispatchQueuedRunCancel,
+  dispatchQueuedRunEdit,
+}: {
+  readonly projectionStore: ProjectionStoreV2["Service"];
+  readonly dispatchUserRunInterrupt: ReturnType<
+    typeof makeStopCommands
+  >["dispatchUserRunInterrupt"];
+  readonly dispatchThreadStop: ReturnType<typeof makeStopCommands>["dispatchThreadStop"];
+  readonly dispatchQueuedMessagePromoteToSteer: ReturnType<
+    typeof makeQueueMutationCommands
+  >["dispatchQueuedMessagePromoteToSteer"];
+  readonly dispatchQueueDisposition: ReturnType<
+    typeof makeQueueMutationCommands
+  >["dispatchQueueDisposition"];
+  readonly dispatchQueuedRunCancel: ReturnType<
+    typeof makeQueueMutationCommands
+  >["dispatchQueuedRunCancel"];
+  readonly dispatchQueuedRunEdit: ReturnType<
+    typeof makeQueueMutationCommands
+  >["dispatchQueuedRunEdit"];
+}) =>
+  // Receipt commit owns the span; all Stop/queue transitions share this planner.
+  Effect.fnUntraced(function* (
+    command: RunControlCommand,
+  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const dispatchContext = yield* createCommandDispatchContext();
+    const { events, effects } = dispatchContext;
+    let cancelUnsettledEffects: CancelUnsettledEffectsSpec | undefined;
+    switch (command.type) {
+      case "run.interrupt":
+        if (yield* alreadySettledForceStop(projectionStore, command)) {
+          return { ...(yield* finalizeCommandDispatchPlan(dispatchContext)), idempotentNoop: true };
+        }
+        cancelUnsettledEffects = yield* dispatchUserRunInterrupt(command, events, effects);
+        break;
+      case "thread.stop":
+        cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
+        break;
+      case "queued-message.promote-to-steer":
+        yield* dispatchQueuedMessagePromoteToSteer(command, events, effects);
+        break;
+      case "queue.reconcile-steer-clear":
+      case "queued-run.start":
+      case "queue.resume":
+      case "queue.clear":
+        yield* dispatchQueueDisposition(command, events);
+        break;
+      case "queued-run.cancel":
+        yield* dispatchQueuedRunCancel(command, events);
+        break;
+      case "queued-run.edit":
+        yield* dispatchQueuedRunEdit(command, events);
+        break;
+    }
+    return yield* finalizeCommandDispatchPlan(dispatchContext, { cancelUnsettledEffects });
+  });
 
 export function makeCommandRouter({
   workspaceIsHeld,
@@ -489,6 +554,15 @@ export function makeCommandRouter({
     closePendingLinkRequests,
     disposeAllDelegatedCompletionCohorts,
   });
+  const planRunControl = makeRunControlPlanner({
+    projectionStore,
+    dispatchUserRunInterrupt,
+    dispatchThreadStop,
+    dispatchQueuedMessagePromoteToSteer,
+    dispatchQueueDisposition,
+    dispatchQueuedRunCancel,
+    dispatchQueuedRunEdit,
+  });
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
     command: Exclude<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
     sideChatIds: ReadonlyArray<ThreadId>,
@@ -588,30 +662,6 @@ export function makeCommandRouter({
       case "subagent.stop":
         yield* dispatchSubagentStop(command, events, effects);
         break;
-      case "run.interrupt":
-        if (yield* alreadySettledForceStop(projectionStore, command)) {
-          return { ...(yield* finalizeCommandDispatchPlan(dispatchContext)), idempotentNoop: true };
-        }
-        cancelUnsettledEffects = yield* dispatchUserRunInterrupt(command, events, effects);
-        break;
-      case "thread.stop":
-        cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
-        break;
-      case "queued-message.promote-to-steer":
-        yield* dispatchQueuedMessagePromoteToSteer(command, events, effects);
-        break;
-      case "queue.reconcile-steer-clear":
-      case "queued-run.start":
-      case "queue.resume":
-      case "queue.clear":
-        yield* dispatchQueueDisposition(command, events);
-        break;
-      case "queued-run.cancel":
-        yield* dispatchQueuedRunCancel(command, events);
-        break;
-      case "queued-run.edit":
-        yield* dispatchQueuedRunEdit(command, events);
-        break;
       case "run.output.submit":
         yield* dispatchRunOutputSubmit(command, events);
         break;
@@ -677,14 +727,23 @@ export function makeCommandRouter({
     });
   });
 
+  const planMessage = makeMessagePlanner(
+    projectionStore,
+    dispatchThreadCreate,
+    dispatchMessage,
+    recordSubagentFollowup,
+  );
   return {
-    planMessage: makeMessagePlanner(
-      projectionStore,
-      dispatchThreadCreate,
-      dispatchMessage,
-      recordSubagentFollowup,
-    ),
-    dispatchOnce,
+    plan: (
+      command: OrchestrationV2ServerCommand,
+      opening: Parameters<typeof planMessage>[1],
+      sideChatIds: ReadonlyArray<ThreadId>,
+    ) =>
+      command.type === "message.dispatch"
+        ? planMessage(command, opening)
+        : isRunControlCommand(command)
+          ? planRunControl(command)
+          : dispatchOnce(command, sideChatIds),
     findThread,
     liveSideChatIds,
     startNextQueuedRun,

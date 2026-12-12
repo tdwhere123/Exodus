@@ -39,6 +39,10 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  isBindingControlCommand,
+  type BindingControlCommand,
+} from "../../execution/engine/commands/router/dispatchPlan.ts";
 import { readNativeControlReceipt } from "../../execution/engine/journal/CommandReceiptStore.ts";
 import { isActiveRun } from "../../execution/engine/policy/CommandPolicy.ts";
 import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
@@ -301,19 +305,6 @@ export const recordRejectedMainReceipt = Effect.fn("ExodusMainControl.recordReje
   },
 );
 
-type NativeMainControl = Extract<
-  OrchestrationV2Command,
-  {
-    readonly type:
-      | "run.interrupt"
-      | "queued-run.edit"
-      | "queued-run.cancel"
-      | "queue.resume"
-      | "queue.clear"
-      | "queued-message.promote-to-steer";
-  }
->;
-
 const ReservedMainControl = Schema.Struct({
   command: OrchestrationV2Command,
   target: MainQueueMutationResult,
@@ -358,14 +349,14 @@ const resolveControlTarget = Effect.fn("ExodusMainControl.resolveTarget")(functi
   } satisfies MainQueueMutationResult;
 });
 
-function controlRunId(command: NativeMainControl): RunId | undefined {
+function controlRunId(command: BindingControlCommand): RunId | undefined {
   if (command.type === "queued-message.promote-to-steer") return command.queuedRunId;
   return "runId" in command ? command.runId : undefined;
 }
 
 const validateNativeTarget = Effect.fn("ExodusMainControl.validateNativeTarget")(function* (
   threads: ThreadManagement.ThreadManagementService["Service"],
-  command: NativeMainControl,
+  command: BindingControlCommand,
 ) {
   const { thread, runs, attempts } = yield* threads
     .getThreadProjection(command.threadId)
@@ -425,15 +416,7 @@ const executeReservedControl = Effect.fn("ExodusMainControl.executeReserved")(fu
   const { command, target } = yield* decodeReservedMainControl(intent).pipe(
     Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
   );
-  if (
-    (command.type !== "run.interrupt" &&
-      command.type !== "queued-run.edit" &&
-      command.type !== "queued-run.cancel" &&
-      command.type !== "queue.resume" &&
-      command.type !== "queue.clear" &&
-      command.type !== "queued-message.promote-to-steer") ||
-    command.threadId !== target.threadId
-  ) {
+  if (!isBindingControlCommand(command) || command.threadId !== target.threadId) {
     return yield* Effect.fail({ _tag: "internal_fault" } as const);
   }
   const write = (recorded: Effect.Success<ReturnType<typeof readNativeControlReceipt>>) => {
@@ -499,7 +482,7 @@ const executeReservedControl = Effect.fn("ExodusMainControl.executeReserved")(fu
     if (!isMainCommandError(preflight.failure)) return yield* preflight.failure;
     return Effect.fail(preflight.failure.commandError);
   }
-  const dispatched = yield* Effect.result(threads.dispatch(command));
+  const dispatched = yield* Effect.result(threads.dispatchBindingControl(command));
   if (Result.isSuccess(dispatched)) return write(yield* readNativeControlReceipt(sql, command));
 
   const reconciled = yield* readNativeControlReceipt(sql, command);
@@ -530,7 +513,7 @@ const runReservedMainControlImpl = Effect.fn("ExodusMainControl.runReserved")(fu
   botId: BotId,
   runId: RunId | undefined,
   stopping: boolean,
-  makeCommand: (threadId: ThreadId, commandId: CommandId) => NativeMainControl,
+  makeCommand: (threadId: ThreadId, commandId: CommandId) => BindingControlCommand,
   decodeResult: (
     value: unknown,
   ) => Effect.Effect<CommandResultFor<MainControlCommandTag>, Schema.SchemaError>,
@@ -581,7 +564,7 @@ function runReservedMainControl<
   botId: BotId,
   runId: RunId | undefined,
   stopping: boolean,
-  makeCommand: (threadId: ThreadId, commandId: CommandId) => NativeMainControl,
+  makeCommand: (threadId: ThreadId, commandId: CommandId) => BindingControlCommand,
   decodeResult: (value: unknown) => Effect.Effect<T, Schema.SchemaError>,
 ): Effect.Effect<
   { readonly receipt: CommandReceipt<E["command"]>; readonly result: T },
@@ -593,7 +576,7 @@ function runReservedMainControl(
   botId: BotId,
   runId: RunId | undefined,
   stopping: boolean,
-  makeCommand: (threadId: ThreadId, commandId: CommandId) => NativeMainControl,
+  makeCommand: (threadId: ThreadId, commandId: CommandId) => BindingControlCommand,
   decodeResult: (
     value: unknown,
   ) => Effect.Effect<CommandResultFor<MainControlCommandTag>, Schema.SchemaError>,
@@ -644,7 +627,7 @@ const runQueueMutation = Effect.fn("ExodusMainControl.runQueueMutation")(functio
   deps: MainControlDeps,
   envelope: E,
   decode: (value: unknown) => Effect.Effect<P, Schema.SchemaError>,
-  makeCommand: (payload: P, threadId: ThreadId, commandId: CommandId) => NativeMainControl,
+  makeCommand: (payload: P, threadId: ThreadId, commandId: CommandId) => BindingControlCommand,
 ): Effect.fn.Return<
   { readonly receipt: CommandReceipt<E["command"]>; readonly result: MainQueueMutationResult },
   MainCommandError

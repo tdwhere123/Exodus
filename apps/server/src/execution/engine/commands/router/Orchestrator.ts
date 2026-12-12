@@ -74,6 +74,7 @@ import {
   commandSpanAttributes,
   commandThreadId,
   isReceiptOnlyDispatchPlan,
+  type BindingControlCommand,
   mayStartSubagentFollowup,
   type OrchestratorV2DispatchResult,
   planPostCommitFollowUps,
@@ -138,6 +139,9 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   readonly dispatch: (
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  readonly dispatchBindingControl: (
+    command: BindingControlCommand,
+  ) => Effect.Effect<void, OrchestratorV2Error>;
   /** Record the native clear outcome, with original application message ids in delivery order when known. */
   readonly reconcileSteerClear: (input: {
     readonly threadId: ThreadId;
@@ -351,7 +355,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     dispatchWithReceipt: (command) => dispatchWithReceipt(command),
   });
   const {
-    dispatchOnce,
     findThread,
     liveSideChatIds,
     startNextQueuedRun,
@@ -427,11 +430,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    const plan = yield* (
-      command.type === "message.dispatch"
-        ? router.planMessage(command, opening)
-        : dispatchOnce(command, sideChatIds)
-    ).pipe(
+    const plan = yield* router.plan(command, opening, sideChatIds).pipe(
       provideDispatchContext(command, executionSql, execution.snapshotId),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
@@ -653,6 +652,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
     ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: dispatchWithReceipt,
+    dispatchBindingControl: Effect.fn("OrchestratorV2.dispatchBindingControl")((command) =>
+      threadDispatch
+        .withLock(command.threadId, dispatchWithReceiptEffect(command))
+        .pipe(Effect.asVoid),
+    ),
     reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
       dispatchWithReceipt({
         type: "queue.reconcile-steer-clear",

@@ -234,8 +234,8 @@ it.effect("recovers an unsettled Fork queue reservation with the same native com
     const nativeIds: CommandId[] = [];
     const threads = {
       getThreadProjection: deps.threads.getThreadProjection,
-      dispatch: Effect.fn("ForkControlTest.dispatchWithLostResponse")(function* (
-        command: Parameters<typeof deps.threads.dispatch>[0],
+      dispatchBindingControl: Effect.fn("ForkControlTest.dispatchWithLostResponse")(function* (
+        command: Parameters<typeof deps.threads.dispatchBindingControl>[0],
       ) {
         nativeIds.push(command.commandId);
         if (nativeIds.length === 1) {
@@ -245,7 +245,7 @@ it.effect("recovers an unsettled Fork queue reservation with the same native com
             cause: "Native transport failed before producing a receipt",
           });
         }
-        return yield* deps.threads.dispatch(command);
+        return yield* deps.threads.dispatchBindingControl(command);
       }),
     };
     const pending = yield* dispatchForkControl({ ...deps, threads }, envelope);
