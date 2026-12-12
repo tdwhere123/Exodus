@@ -299,13 +299,13 @@ const make = Effect.gen(function* () {
       : run;
   });
 
-  const admit: CommandAdmission["Service"]["admit"] = <E extends CommandEnvelope>(
+  const admit = Effect.fn("ExodusCommandAdmission.admit")(function* <E extends CommandEnvelope>(
     envelope: E,
     write: CommandWrite<E["command"]>,
     eventSink?: AdmissionSink,
     prepare?: Prepare<CommandReceipt<E["command"]>>,
-  ) =>
-    transact<CommandResultFor<E["command"]>, CommandReceipt<E["command"]>>(
+  ): Effect.fn.Return<CommandReceipt<E["command"]>, CommandError> {
+    return yield* transact<CommandResultFor<E["command"]>, CommandReceipt<E["command"]>>(
       envelope,
       write,
       {
@@ -328,9 +328,13 @@ const make = Effect.gen(function* () {
       eventSink,
       prepare,
     );
+  });
 
-  const admitInternal = <Value>(request: InternalAdmissionRequest<Value>, write: Write<Value>) =>
-    transact<Value, InternalCommandReceipt>(request, write, {
+  const admitInternal = Effect.fn("ExodusCommandAdmission.admitInternal")(function* <Value>(
+    request: InternalAdmissionRequest<Value>,
+    write: Write<Value>,
+  ): Effect.fn.Return<InternalCommandReceipt, CommandError> {
+    return yield* transact<Value, InternalCommandReceipt>(request, write, {
       read: readInternalReceipt(sql, request.requestId),
       encode: (draft) =>
         draft.outcome.kind === "error"
@@ -343,6 +347,7 @@ const make = Effect.gen(function* () {
       insert: (fingerprint, receipt, metadata) =>
         insertInternalReceipt(sql, request.command, fingerprint, receipt, metadata),
     });
+  });
 
   const admitWithNativeControl = yield* makeReservedCommandAdmission(sql, events);
   return CommandAdmission.of({ admit, admitInternal, admitWithNativeControl });
