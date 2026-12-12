@@ -31,6 +31,7 @@ import * as EffectOutbox from "../../../src/execution/engine/journal/EffectOutbo
 import * as ProjectStore from "../../../src/workspace/project/store/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../provider/ProviderReplayHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as CommandReceiptStore from "../../../src/execution/engine/journal/CommandReceiptStore.ts";
 import * as ServerSettings from "../../../src/host/settings/serverSettings.ts";
@@ -381,6 +382,7 @@ it.live("rejects an admitted output call after a newer Run becomes active", () =
         Layer.provide(
           Layer.mergeAll(
             NodeCrypto.layer,
+            Layer.mock(ProjectionStoreV2)({}),
             Layer.succeed(ThreadManagement.ThreadManagementService, fx.threads),
             Layer.mock(ThreadSearch.ThreadSearch)({}),
           ),

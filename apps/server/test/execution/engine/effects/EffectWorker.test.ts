@@ -331,7 +331,7 @@ it.effect("does not report an answer whose last delivery attempt is interrupted"
       events: yield* Ref.make<ReadonlyArray<string>>([]),
       respond: () => Effect.interrupt,
       threads: {
-        dispatch: (command) =>
+        dispatchRuntimeRequest: (command) =>
           Ref.update(reported, (count) =>
             command.type === "runtime-request.delivery.fail" ? count + 1 : count,
           ).pipe(Effect.as({ sequence: 1, storedEvents: [] })),

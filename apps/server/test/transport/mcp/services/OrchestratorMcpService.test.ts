@@ -52,6 +52,7 @@ import {
 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import { makeThreadListPage } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
+import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as ProjectService from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -145,6 +146,7 @@ describe("OrchestratorMcpService", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
             getThreadRecords: (threadId) =>
@@ -300,6 +302,7 @@ describe("OrchestratorMcpService", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
             getThreadRecords: (threadId) =>
@@ -456,6 +459,7 @@ describe("OrchestratorMcpService", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
             getThreadRecords: (threadId) =>
@@ -553,6 +557,7 @@ describe("OrchestratorMcpService", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
             getThreadRecords: (threadId) =>
@@ -666,6 +671,7 @@ describe("OrchestratorMcpService", () => {
       const layerDependencies = Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           withThreadOwnerQueries({
             getThreadRecords: (threadId) =>
@@ -806,6 +812,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         const layerDependencies = Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)(
             withThreadOwnerQueries({
               getThreadRecords: () => Effect.succeed(parentProjection([])),
@@ -892,6 +899,7 @@ describe("OrchestratorMcpService thread lookup", () => {
         Layer.mergeAll(
           NodeServices.layer,
           NodeCrypto.layer,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)(
             withThreadOwnerQueries({
               getThreadShell: (threadId) =>
@@ -1227,6 +1235,7 @@ describe("OrchestratorMcpService thread list", () => {
       Layer.mergeAll(
         NodeServices.layer,
         NodeCrypto.layer,
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)(
           (() => {
             const listProjectThreads = (input: {
@@ -1516,6 +1525,7 @@ describe("OrchestratorMcpService thread stop", () => {
         Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
       );
       const layerTest = layerOrchestratorService.pipe(
+        Layer.provide(ProjectionStore.layer.pipe(Layer.provide(layerDatabase))),
         Layer.provideMerge(layerThreads),
         Layer.provide(
           Layer.mergeAll(
@@ -1862,53 +1872,7 @@ describe("OrchestratorMcpService thread stop", () => {
             getThreadEventSequence: () => Effect.succeed(1),
             delegatedTaskResultPending: () => Effect.succeed(false),
             hasReceipt: () => Effect.succeed(false),
-            getTimelinePage: () =>
-              Effect.succeed({
-                items:
-                  childRunStatus === "completed"
-                    ? [
-                        {
-                          position: 0,
-                          visibility: "visible",
-                          sourceThreadId: cThreadId,
-                          item: {
-                            id: MessageId.make("msg_child_a"),
-                            threadId: cThreadId,
-                            runId: cRunId,
-                            nodeId: NodeId.make("node_child_root"),
-                            providerThreadId: null,
-                            providerTurnId: null,
-                            nativeItemRef: null,
-                            parentItemId: null,
-                            ordinal: 1,
-                            status: "completed",
-                            title: null,
-                            startedAt: now,
-                            completedAt: now,
-                            updatedAt: now,
-                            type: "assistant_message",
-                            messageId: MessageId.make("msg_child_a"),
-                            text: "Finished worker result",
-                            attachments: [],
-                            streaming: false,
-                            createdBy: "agent",
-                            creationSource: "provider",
-                          },
-                        },
-                      ]
-                    : [],
-                totalItems: childRunStatus === "completed" ? 1 : 0,
-              } as never),
-            getMessagesById: () =>
-              Effect.succeed(
-                new Map(
-                  childRunStatus === "completed"
-                    ? makeChildProj().messages.map((m) => [m.id, m])
-                    : [],
-                ) as never,
-              ),
             getRunCount: () => Effect.succeed(1),
-            findThreadLineage: (id) => Effect.succeed({ id, projectId: pId, fork: null } as never),
             waitForThread: () =>
               Effect.succeed({ timedOut: true, run: makeChildProj().runs[0] } as never),
             streamStoredEventsFrom: () =>
@@ -1938,6 +1902,47 @@ describe("OrchestratorMcpService thread stop", () => {
           Layer.provideMerge(layerThreads),
           Layer.provide(
             Layer.mergeAll(
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getTimelinePage: () =>
+                  Effect.succeed({
+                    items:
+                      childRunStatus === "completed"
+                        ? [
+                            {
+                              position: 0,
+                              visibility: "visible",
+                              sourceThreadId: cThreadId,
+                              item: {
+                                id: MessageId.make("msg_child_a"),
+                                threadId: cThreadId,
+                                runId: cRunId,
+                                nodeId: NodeId.make("node_child_root"),
+                                providerThreadId: null,
+                                providerTurnId: null,
+                                nativeItemRef: null,
+                                parentItemId: null,
+                                ordinal: 1,
+                                status: "completed",
+                                title: null,
+                                startedAt: now,
+                                completedAt: now,
+                                updatedAt: now,
+                                type: "assistant_message",
+                                messageId: MessageId.make("msg_child_a"),
+                                text: "Finished worker result",
+                                attachments: [],
+                                streaming: false,
+                                createdBy: "agent",
+                                creationSource: "provider",
+                              },
+                            },
+                          ]
+                        : [],
+                    totalItems: childRunStatus === "completed" ? 1 : 0,
+                  } as never),
+                findThreadLineage: (id) =>
+                  Effect.succeed({ id, projectId: pId, fork: null } as never),
+              }),
               NodeServices.layer,
               NodeCrypto.layer,
               ProviderAdapterRegistry.layerFromAdapters([
@@ -2047,6 +2052,7 @@ describe("OrchestratorMcpService thread stop", () => {
           Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
         );
         const layerTest = layerOrchestratorService.pipe(
+          Layer.provide(ProjectionStore.layer.pipe(Layer.provide(layerDatabase))),
           Layer.provideMerge(layerThreads),
           Layer.provide(
             Layer.mergeAll(

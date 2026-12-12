@@ -38,6 +38,7 @@ import {
   RuntimeRequestBotActor,
 } from "../../../../../execution/binding/executionDispatch.ts";
 import { SourceAuthorization } from "../../../../../access/disclosure/SourceAuthorization.ts";
+import { ProjectionStoreV2 } from "../../../../../execution/engine/projection/ProjectionStore.ts";
 import type * as ThreadManagement from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
 import { queuedRunsInDeliveryOrder } from "../../../../../execution/engine/policy/QueuedRunOrder.ts";
@@ -366,7 +367,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           yield* assertSameLink(context, thread);
         }
         const common = { threadId: thread.id, commandId: yield* newCommandId(), requestId };
-        let command: OrchestrationV2Command;
+        let command: Parameters<
+          ThreadManagement.ThreadManagementService["Service"]["dispatchRuntimeRequest"]
+        >[0];
         if (input.action === "escalate") {
           if (
             context.origin === undefined ||
@@ -392,7 +395,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           };
         }
         const result = yield* context.threads
-          .dispatch(command)
+          .dispatchRuntimeRequest(command)
           .pipe(
             Effect.provideService(RuntimeRequestActor, "agent"),
             Effect.provideService(RuntimeRequestBotActor, context.origin),
@@ -433,10 +436,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     (input) => input.action === "list" || input.action === "read",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { threads, projection: queued } = yield* readThread(input.threadId, ["runs"], {
+        const { projection: queued } = yield* readThread(input.threadId, ["runs"], {
           runStatuses: ["queued"],
         });
-        const messages = yield* threads
+        const projections = yield* ProjectionStoreV2;
+        const messages = yield* projections
           .getMessagesById(
             queued.thread.id,
             queued.runs.map((run) => run.userMessageId),

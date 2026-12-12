@@ -58,6 +58,8 @@ import {
   type CancelUnsettledEffectsSpec,
   type CommandDispatchPlan,
   type RunControlCommand,
+  type RuntimeRequestCommand,
+  isRuntimeRequestCommand,
   isRunControlCommand,
   commandSpanAttributes,
   metadataUpdateContinuation,
@@ -179,6 +181,34 @@ const makeRunControlPlanner = ({
         break;
     }
     return yield* finalizeCommandDispatchPlan(dispatchContext, { cancelUnsettledEffects });
+  });
+
+// Answers and dismissals reuse request identity and the receipt's own transaction.
+const makeRuntimeRequestPlanner = ({
+  dispatchRuntimeRequestRespond,
+  dispatchThreadUserInputDismiss,
+  dispatchRuntimeRequestDeliveryFail,
+}: ReturnType<typeof makeRuntimeRequestCommands>) =>
+  Effect.fnUntraced(function* (
+    command: RuntimeRequestCommand,
+  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const dispatchContext = yield* createCommandDispatchContext();
+    const { events, effects } = dispatchContext;
+    switch (command.type) {
+      case "runtime-request.respond":
+        if (yield* dispatchRuntimeRequestRespond(command, events, effects)) {
+          const plan = yield* finalizeCommandDispatchPlan(dispatchContext);
+          return { ...plan, idempotentNoop: true };
+        }
+        break;
+      case "thread.user-input.dismiss":
+        yield* dispatchThreadUserInputDismiss(command, events, effects);
+        break;
+      case "runtime-request.delivery.fail":
+        yield* dispatchRuntimeRequestDeliveryFail(command, events);
+        break;
+    }
+    return yield* finalizeCommandDispatchPlan(dispatchContext);
   });
 
 export function makeCommandRouter({
@@ -506,11 +536,7 @@ export function makeCommandRouter({
     idAllocator,
     dispatchMessage,
   });
-  const {
-    dispatchRuntimeRequestRespond,
-    dispatchRuntimeRequestDeliveryFail,
-    dispatchThreadUserInputDismiss,
-  } = makeRuntimeRequestCommands({
+  const runtimeRequests = makeRuntimeRequestCommands({
     projectionStore,
     idAllocator,
     providerSessions,
@@ -520,6 +546,7 @@ export function makeCommandRouter({
     recordSubagentFollowup: (dispatchCommand, events) =>
       recordSubagentFollowup(dispatchCommand, events).pipe(mapDispatchError(dispatchCommand)),
   });
+  const planRuntimeRequest = makeRuntimeRequestPlanner(runtimeRequests);
   const {
     dispatchPreparedRunProgress,
     dispatchPreparedRunRelease,
@@ -531,7 +558,7 @@ export function makeCommandRouter({
       projectionStore,
       idAllocator,
       dispatchRuntimeRequestRespond: (...args) =>
-        dispatchRuntimeRequestRespond(...args).pipe(Effect.asVoid),
+        runtimeRequests.dispatchRuntimeRequestRespond(...args).pipe(Effect.asVoid),
       dispatchQueuedRunCancel,
       closePendingLinkRequests,
     });
@@ -653,15 +680,6 @@ export function makeCommandRouter({
       case "prepared-run.retry":
         yield* dispatchPreparedRunRetry(command, events);
         break;
-      case "runtime-request.respond":
-        if (yield* dispatchRuntimeRequestRespond(command, events, effects)) {
-          const plan = yield* finalizeCommandDispatchPlan(dispatchContext);
-          return { ...plan, idempotentNoop: true };
-        }
-        break;
-      case "thread.user-input.dismiss":
-        yield* dispatchThreadUserInputDismiss(command, events, effects);
-        break;
       case "subagent.stop":
         yield* dispatchSubagentStop(command, events, effects);
         break;
@@ -673,9 +691,6 @@ export function makeCommandRouter({
         break;
       case "checkpoint.rollback.fail":
         yield* dispatchCheckpointRollbackFail(command, events);
-        break;
-      case "runtime-request.delivery.fail":
-        yield* dispatchRuntimeRequestDeliveryFail(command, events);
         break;
       case "thread.background-work.settle":
         yield* dispatchBackgroundWorkSettle(command, events, effects);
@@ -745,7 +760,9 @@ export function makeCommandRouter({
           ? planDelegatedTaskRequest(command)
           : isRunControlCommand(command)
             ? planRunControl(command)
-            : dispatchOnce(command, sideChatIds),
+            : isRuntimeRequestCommand(command)
+              ? planRuntimeRequest(command)
+              : dispatchOnce(command, sideChatIds),
     findThread,
     liveSideChatIds,
     startNextQueuedRun,

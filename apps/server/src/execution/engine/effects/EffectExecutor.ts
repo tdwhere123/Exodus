@@ -448,7 +448,7 @@ export const layerExecutor = Layer.effect(
                   willRetry || Cause.hasInterruptsOnly(cause)
                     ? Effect.void
                     : threads
-                        .dispatch({
+                        .dispatchRuntimeRequest({
                           type: "runtime-request.delivery.fail",
                           commandId: CommandId.make(`${effect.commandId}:delivery-failed`),
                           threadId: effect.threadId,
@@ -584,7 +584,7 @@ export const layerExecutor = Layer.effect(
             ).pipe(Effect.mapError(mapEffectFailure(effect)));
           case "exodus.worker.answer":
             return threads
-              .dispatch(workerAnswerCommand({ ...effect, request: effect.request }))
+              .dispatchRuntimeRequest(workerAnswerCommand({ ...effect, request: effect.request }))
               .pipe(
                 Effect.provideService(RuntimeRequestActor, "user"),
                 Effect.asVoid,

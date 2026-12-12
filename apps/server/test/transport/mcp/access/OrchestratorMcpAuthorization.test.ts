@@ -17,6 +17,7 @@ import {
   makeThreadListPage,
   makeThreadReadQueries,
 } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProviderRegistry from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
 import * as RemoteDelegation from "../../../../src/host/connection/peer/RemoteDelegation.ts";
@@ -82,6 +83,10 @@ const mcpLayer = OrchestratorMcpService.layer.pipe(
     Layer.mergeAll(
       NodeServices.layer,
       NodeCrypto.layer,
+      Layer.mock(ProjectionStoreV2)({
+        getTimelinePage: () =>
+          Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
+      }),
       Layer.mock(ThreadManagementService.ThreadManagementService)(
         (() => {
           const getThreadRecords = (id: ThreadId) =>
@@ -127,8 +132,6 @@ const mcpLayer = OrchestratorMcpService.layer.pipe(
             getThreadShell,
             getProjectThreadRecords,
             getRunCount,
-            getTimelinePage: () =>
-              Effect.succeed({ items: [], totalItems: 0, hasMore: false, hasEarlier: false }),
             listProjectThreads,
             getShellSnapshot,
             listActiveShellIndex,

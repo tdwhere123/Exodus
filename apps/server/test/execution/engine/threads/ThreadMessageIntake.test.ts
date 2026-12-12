@@ -61,6 +61,7 @@ const layerFailingDispatchHandler =
 const layerFailingDispatch = (captured: OrchestrationV2ServerCommand[]) =>
   Layer.mock(ThreadManagementService.ThreadManagementService)({
     dispatch: layerFailingDispatchHandler(captured),
+    dispatchRuntimeRequest: layerFailingDispatchHandler(captured),
   });
 
 const NOW = DateTime.makeUnsafe("2026-09-13T00:00:00.000Z");
@@ -240,7 +241,7 @@ it.effect("releases claimed copies when the command was already rejected", () =>
     }).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatch: (command) =>
+          dispatchRuntimeRequest: (command) =>
             Effect.fail(
               new OrchestratorCommandPreviouslyRejectedError({
                 commandId: command.commandId,
@@ -307,7 +308,7 @@ it.effect("releases claimed copies when dispatch replays an earlier accepted res
     }).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatch: () => Effect.succeed({ sequence: 1, storedEvents }),
+          dispatchRuntimeRequest: () => Effect.succeed({ sequence: 1, storedEvents }),
         }),
       ),
       Effect.result,
@@ -377,7 +378,7 @@ it.effect("a retried response re-claims the preserved pending uploads", () =>
     const retry = yield* dispatchCommand(command).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          dispatch: (dispatched) => {
+          dispatchRuntimeRequest: (dispatched) => {
             captured.push(dispatched);
             return Effect.succeed({ sequence: 1, storedEvents: [] });
           },

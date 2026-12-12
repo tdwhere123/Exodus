@@ -84,6 +84,23 @@ export function isBindingControlCommand(
   }
 }
 
+export type RuntimeRequestCommand = Extract<
+  OrchestrationV2ServerCommand,
+  {
+    type: "runtime-request.respond" | "thread.user-input.dismiss" | "runtime-request.delivery.fail";
+  }
+>;
+
+export function isRuntimeRequestCommand(
+  command: OrchestrationV2ServerCommand,
+): command is RuntimeRequestCommand {
+  return (
+    command.type === "runtime-request.respond" ||
+    command.type === "thread.user-input.dismiss" ||
+    command.type === "runtime-request.delivery.fail"
+  );
+}
+
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
   readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>;

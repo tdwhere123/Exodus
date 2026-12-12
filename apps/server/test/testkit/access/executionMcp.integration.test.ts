@@ -90,6 +90,7 @@ it.live("rejects ungranted search and stale MCP credentials while the new Run ca
         Layer.provide(
           Layer.mergeAll(
             NodeCrypto.layer,
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
             Layer.mock(ThreadManagement.ThreadManagementService)(
               withThreadOwnerQueries({
                 getThreadShell: () =>
@@ -454,19 +455,11 @@ it.live(
         Layer.provide(
           Layer.mergeAll(
             layerTargets,
+            Layer.succeed(ProjectionStore.ProjectionStoreV2, store),
             Layer.mock(ThreadManagement.ThreadManagementService)(
               withThreadOwnerQueries({
                 getThreadShell: (id, options) =>
                   store.getThreadShell(id, options).pipe(Effect.orDie),
-                findThreadLineage: (id) =>
-                  store
-                    .findThreadLineage(id)
-                    .pipe(
-                      Effect.mapError(
-                        (cause) =>
-                          new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
-                      ),
-                    ),
                 listProjectThreads: ({ projectId }) =>
                   store.listActiveThreads(projectId).pipe(Effect.orDie),
                 getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
@@ -475,8 +468,6 @@ it.live(
                 getProjectThreadRecords: ({ threadId }, fields, filter) =>
                   store.getThreadRecords(threadId, fields, filter).pipe(Effect.orDie),
                 getRunCount: (id) => store.getRunCount(id).pipe(Effect.orDie),
-                getTimelinePage: (id, options) =>
-                  store.getTimelinePage(id, options).pipe(Effect.orDie),
                 listActiveShellIndex: () => Effect.succeed([]),
               }),
             ),

@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../../../content/attachment/attachmentStore.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import { isRuntimeRequestCommand } from "../commands/router/dispatchPlan.ts";
 
 import * as AttachmentClaims from "../journal/AttachmentClaims.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
@@ -91,7 +92,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       return { answers, attachmentsByQuestionId };
     }).pipe(Effect.onError(() => AttachmentClaims.releaseClaimedAttachments(claimedPaths)));
     return yield* threads
-      .dispatch({
+      .dispatchRuntimeRequest({
         ...command,
         answers: prepared.answers,
         attachmentsByQuestionId: prepared.attachmentsByQuestionId,
@@ -127,6 +128,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   }
   if (command.type === "delegated_task.request")
     return yield* threads.requestDelegatedTask(command);
+  if (isRuntimeRequestCommand(command)) return yield* threads.dispatchRuntimeRequest(command);
   if (command.type !== "message.dispatch") return yield* threads.dispatch(command);
   const claimed = yield* AttachmentClaims.claimPendingAttachments({
     threadId: command.threadId,

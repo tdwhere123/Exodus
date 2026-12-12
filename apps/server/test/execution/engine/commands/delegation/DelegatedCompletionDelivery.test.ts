@@ -5224,7 +5224,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         const spy = vi.spyOn(executor, "withLock").mockImplementation(observeLock);
         yield* Effect.gen(function* () {
           const answer = yield* orchestrator
-            .dispatch({
+            .dispatchRuntimeRequest({
               type: "runtime-request.respond",
               commandId: CommandId.make("command:question-answer"),
               threadId: child.childThreadId,

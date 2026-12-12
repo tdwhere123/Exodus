@@ -140,13 +140,13 @@ describe("commands/runtimeRequests", () => {
           requestId,
           decision: "decline",
         } as const;
-        const accepted = yield* orchestration.dispatch(answer);
+        const accepted = yield* orchestration.dispatchRuntimeRequest(answer);
         assert.lengthOf(accepted.storedEvents, 1);
         const replay = { ...answer, commandId: CommandId.make("native-answer-replay") };
-        assert.lengthOf((yield* orchestration.dispatch(replay)).storedEvents, 0);
-        assert.isTrue((yield* orchestration.dispatch(replay)).replayed);
+        assert.lengthOf((yield* orchestration.dispatchRuntimeRequest(replay)).storedEvents, 0);
+        assert.isTrue((yield* orchestration.dispatchRuntimeRequest(replay)).replayed);
         const rejected = yield* orchestration
-          .dispatch({
+          .dispatchRuntimeRequest({
             ...answer,
             commandId: CommandId.make("native-answer-conflict"),
             decision: "cancel",

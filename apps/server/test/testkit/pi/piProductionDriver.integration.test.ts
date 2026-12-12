@@ -26,6 +26,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../src/execution/engine/streams/ThreadSearch.ts";
 import { BUILT_IN_DRIVERS } from "../../../src/composition/drivers/providerBuiltInDrivers.ts";
@@ -280,6 +281,7 @@ describe("Pinned Pi production driver orchestration", () => {
         Layer.provide(
           Layer.mergeAll(
             NodeCrypto.layer,
+            Layer.mock(ProjectionStoreV2)({}),
             Layer.mock(ThreadManagement.ThreadManagementService)({
               getThreadShell: () =>
                 Effect.succeed({ ...liveThreadShell(mainCaller.threadId), projectId: projectA }),

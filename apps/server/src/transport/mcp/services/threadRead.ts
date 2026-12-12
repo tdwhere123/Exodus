@@ -15,7 +15,10 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import * as ExodusMcpAccess from "../../../access/session/McpAccess.ts";
-import { inheritedRunFork } from "../../../execution/engine/projection/ProjectionStore.ts";
+import {
+  inheritedRunFork,
+  type ProjectionStoreV2,
+} from "../../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import type { makeCallerContext } from "../access/callerContext.ts";
 import type {
@@ -43,15 +46,14 @@ import {
 type ThreadReadManagement = Pick<
   ThreadManagementService.ThreadManagementService["Service"],
   | "getThreadShell"
-  | "findThreadLineage"
   | "listProjectThreadPage"
   | "getReadableThread"
   | "getTimelineMessages"
   | "workerRuntimeRequestSourceIds"
-  | "getTimelinePage"
 >;
 
 interface ThreadReadDependencies {
+  readonly projections: Pick<ProjectionStoreV2["Service"], "findThreadLineage" | "getTimelinePage">;
   readonly threadManagement: ThreadReadManagement;
   readonly callerContext: Pick<
     ReturnType<typeof makeCallerContext>,
@@ -116,13 +118,13 @@ const loadAuthorizedReadableThread = Effect.fn(
 
 const resolveAuthorizedAncestry = Effect.fn("OrchestratorMcpService.resolveAuthorizedAncestry")(
   function* (
-    threadManagement: ThreadReadManagement,
+    projections: ThreadReadDependencies["projections"],
     scope: McpInvocationScope,
     thread: Pick<OrchestrationV2ThreadShell, "id" | "projectId" | "forkedFrom" | "lineage">,
   ) {
     if (scope.thread === undefined) return { sourceProjects: undefined, parentVisible: true };
     const readAncestor = (threadId: ThreadId) =>
-      threadManagement.findThreadLineage(threadId).pipe(Effect.mapError(unavailable));
+      projections.findThreadLineage(threadId).pipe(Effect.mapError(unavailable));
     const sourceVisible = ({
       id,
       projectId,
@@ -196,14 +198,14 @@ const listScopedThreads = (deps: ThreadReadDependencies) =>
     const threads = yield* Effect.forEach(page, (shell) =>
       Effect.gen(function* () {
         const { sourceProjects, parentVisible } = yield* resolveAuthorizedAncestry(
-          deps.threadManagement,
+          deps.projections,
           scope,
           shell,
         );
         const item = listItemFromShell(scope, shell, nowMs);
         const itemCount =
           sourceProjects !== undefined && inheritedRunFork(shell) !== null
-            ? (yield* deps.threadManagement
+            ? (yield* deps.projections
                 .getTimelinePage(shell.id, { sourceProjects, limit: 0 })
                 .pipe(Effect.mapError(unavailable))).totalItems
             : item.itemCount;
@@ -244,11 +246,11 @@ const readScopedThread = (deps: ThreadReadDependencies) =>
       (input.afterPosition === undefined &&
         (scope.thread !== undefined || scope.client?.linked === true));
     const { sourceProjects, parentVisible } = yield* resolveAuthorizedAncestry(
-      deps.threadManagement,
+      deps.projections,
       scope,
       target.thread,
     );
-    const timeline = yield* deps.threadManagement
+    const timeline = yield* deps.projections
       .getTimelinePage(input.threadId, {
         ...(input.afterPosition === undefined ? {} : { afterPosition: input.afterPosition }),
         ...(newestFirst
@@ -259,7 +261,16 @@ const readScopedThread = (deps: ThreadReadDependencies) =>
         ...(sourceProjects === undefined ? {} : { sourceProjects }),
         ...(input.itemId === undefined ? {} : { itemId: input.itemId }),
       })
-      .pipe(Effect.mapError(sourceProjects === undefined ? threadManagementFailure : unavailable));
+      .pipe(
+        Effect.mapError(() =>
+          sourceProjects === undefined
+            ? failure(
+                "orchestration_error",
+                `Failed to load orchestration projection for thread ${input.threadId}.`,
+              )
+            : unavailable(),
+        ),
+      );
     const messagesByThreadId = yield* deps.threadManagement
       .getTimelineMessages({
         projectId: shell.projectId,

@@ -26,6 +26,7 @@ import * as McpInvocationContext from "../../../../../../src/protocol/command/Mc
 import * as McpToolAccessTestkit from "../../../access/McpToolAccess.testkit.ts";
 import * as ServerSettings from "../../../../../../src/host/settings/serverSettings.ts";
 import * as ThreadCommandExecutor from "../../../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
+import { ProjectionStoreV2 } from "../../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagement from "../../../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../../../../src/platform/sqlite/Sqlite.ts";
 import * as ThreadSearch from "../../../../../../src/execution/engine/streams/ThreadSearch.ts";
@@ -187,7 +188,7 @@ const makeHarness = (dispatched: Array<unknown>) => {
           ...(projections.get(id) ?? parentProjection),
           subagents: id === parentThreadId ? parentSubagents : [],
         } as never),
-      dispatch: (command) =>
+      dispatchRuntimeRequest: (command) =>
         Effect.sync(() => {
           dispatched.push(command);
           return { sequence: dispatched.length } as never;
@@ -202,6 +203,7 @@ const makeHarness = (dispatched: Array<unknown>) => {
     Layer.provide(ThreadCommandExecutor.layer),
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(layerMockThreads),
+    Layer.provide(Layer.mock(ProjectionStoreV2)({})),
     Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
   );
 };

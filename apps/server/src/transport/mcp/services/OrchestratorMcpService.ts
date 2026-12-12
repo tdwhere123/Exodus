@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { ProjectionStoreV2 } from "../../../execution/engine/projection/ProjectionStore.ts";
 import * as ThreadManagementService from "../../../execution/engine/threads/ThreadManagementService.ts";
 import {
   advertisedModel,
@@ -152,6 +153,7 @@ const make = Effect.gen(function* () {
   });
 
   const { listThreads, readThread } = makeThreadRead({
+    projections: yield* ProjectionStoreV2,
     threadManagement,
     callerContext,
     requireProject,
@@ -178,6 +180,7 @@ export const layer: Layer.Layer<
   OrchestratorMcpService,
   never,
   | SecureRandom.SecureRandom
+  | ProjectionStoreV2
   | ThreadManagementService.ThreadManagementService
   | ProjectService.ProjectService
   | RemoteDelegation.RemoteDelegation

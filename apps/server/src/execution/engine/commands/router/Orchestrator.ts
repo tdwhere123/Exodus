@@ -75,6 +75,7 @@ import {
   commandThreadId,
   isReceiptOnlyDispatchPlan,
   type BindingControlCommand,
+  type RuntimeRequestCommand,
   mayStartSubagentFollowup,
   type OrchestratorV2DispatchResult,
   planPostCommitFollowUps,
@@ -146,6 +147,9 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   readonly dispatchBindingControl: (
     command: BindingControlCommand,
   ) => Effect.Effect<void, OrchestratorV2Error>;
+  readonly dispatchRuntimeRequest: (
+    command: RuntimeRequestCommand,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   /** Record the native clear outcome, with original application message ids in delivery order when known. */
   readonly reconcileSteerClear: (input: {
     readonly threadId: ThreadId;
@@ -298,6 +302,97 @@ const checkDispatchModes = Effect.fnUntraced(function* (
     opening ?? (yield* projectionStore.getThreadShell(threadId).pipe(mapProjectionError(threadId)));
   if (modes !== null) yield* refuseAboveDispatchModeLimit(command, threadId, modes);
 });
+
+const makeScopedCommandDispatch = ({
+  projectionStore,
+  threadDispatch,
+  messageIntake,
+  findThread,
+  liveSideChatIds,
+  dispatchWithReceiptEffect,
+}: Pick<ReturnType<typeof makeCommandRouter>, "findThread" | "liveSideChatIds"> & {
+  readonly projectionStore: ProjectionStoreV2["Service"];
+  readonly threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
+  readonly messageIntake: KeyedLock.KeyedLock<ThreadId>;
+  readonly dispatchWithReceiptEffect: (
+    command: OrchestrationV2ServerCommand,
+    sideChatIds?: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+}) => {
+  // Follow-up intake and Stop serialize on the parent before taking the child lock.
+  const withSubagentParentLock = <A, E, R>(threadId: ThreadId, dispatch: Effect.Effect<A, E, R>) =>
+    appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(
+      mapProjectionError(threadId),
+      Effect.flatMap((parentThreadId) =>
+        parentThreadId === undefined ? dispatch : threadDispatch.withLock(parentThreadId, dispatch),
+      ),
+    );
+
+  // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
+  const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
+    const lockStrategy = resolveCommandDispatchLockStrategy(command);
+    const dispatch = threadDispatch.withLock(
+      commandThreadId(command),
+      dispatchWithReceiptEffect(command),
+    );
+    switch (lockStrategy.kind) {
+      case "fork": {
+        // A fork holds its source's lock, so a source deletion and its fork never interleave. A
+        // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
+        // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
+        const source = yield* findThread(lockStrategy.sourceThreadId);
+        const target = yield* findThread(lockStrategy.targetThreadId);
+        const skipsSourceLock = shouldSkipForkSourceLock(
+          command as Extract<OrchestrationV2ServerCommand, { readonly type: "thread.fork" }>,
+          source,
+          target,
+        );
+        return yield* skipsSourceLock
+          ? dispatch
+          : threadDispatch.withLock(lockStrategy.sourceThreadId, dispatch);
+      }
+      case "side_chat_cascade": {
+        const cascade = threadDispatch.withLock(
+          lockStrategy.threadId,
+          liveSideChatIds(lockStrategy.threadId).pipe(
+            Effect.flatMap((sideChatIds) =>
+              sideChatIds.reduce(
+                (locked, sideChatId) => threadDispatch.withLock(sideChatId, locked),
+                dispatchWithReceiptEffect(command, sideChatIds),
+              ),
+            ),
+          ),
+        );
+        return yield* lockStrategy.serializeDeletions
+          ? threadDispatch.withDeletionLock(cascade)
+          : cascade;
+      }
+      case "message_intake":
+        // Taken before the lineage read, so a message whose read yields keeps its
+        // place ahead of later messages to the same thread.
+        return yield* messageIntake.withLock(
+          lockStrategy.threadId,
+          lockStrategy.checkParentLock
+            ? withSubagentParentLock(lockStrategy.threadId, dispatch)
+            : dispatch,
+        );
+      case "thread":
+        return yield* lockStrategy.checkParentLock
+          ? withSubagentParentLock(lockStrategy.threadId, dispatch)
+          : dispatch;
+    }
+  });
+
+  const dispatchRuntimeRequest: OrchestratorV2Shape["dispatchRuntimeRequest"] = Effect.fn(
+    "Orchestrator.dispatchRuntimeRequest",
+  )((command) => {
+    const dispatch = threadDispatch.withLock(command.threadId, dispatchWithReceiptEffect(command));
+    return command.type === "runtime-request.respond"
+      ? withSubagentParentLock(command.threadId, dispatch)
+      : dispatch;
+  });
+  return { dispatchWithReceipt, withSubagentParentLock, dispatchRuntimeRequest };
+};
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
@@ -558,69 +653,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     } satisfies OrchestratorV2DispatchResult;
   }, withCommandMetrics);
 
-  // Follow-up intake and Stop serialize on the parent before taking the child lock.
-  const withSubagentParentLock = <A, E, R>(threadId: ThreadId, dispatch: Effect.Effect<A, E, R>) =>
-    appOwnedSubagentParentThreadId(projectionStore, threadId).pipe(
-      mapProjectionError(threadId),
-      Effect.flatMap((parentThreadId) =>
-        parentThreadId === undefined ? dispatch : threadDispatch.withLock(parentThreadId, dispatch),
-      ),
-    );
-
-  // dispatchWithReceiptEffect owns the dispatch span; this wrapper selects the thread locks.
-  const dispatchWithReceipt = Effect.fnUntraced(function* (command: OrchestrationV2ServerCommand) {
-    const lockStrategy = resolveCommandDispatchLockStrategy(command);
-    const dispatch = threadDispatch.withLock(
-      commandThreadId(command),
-      dispatchWithReceiptEffect(command),
-    );
-    switch (lockStrategy.kind) {
-      case "fork": {
-        // A fork holds its source's lock, so a source deletion and its fork never interleave. A
-        // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
-        // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
-        const source = yield* findThread(lockStrategy.sourceThreadId);
-        const target = yield* findThread(lockStrategy.targetThreadId);
-        const skipsSourceLock = shouldSkipForkSourceLock(
-          command as Extract<OrchestrationV2ServerCommand, { readonly type: "thread.fork" }>,
-          source,
-          target,
-        );
-        return yield* skipsSourceLock
-          ? dispatch
-          : threadDispatch.withLock(lockStrategy.sourceThreadId, dispatch);
-      }
-      case "side_chat_cascade": {
-        const cascade = threadDispatch.withLock(
-          lockStrategy.threadId,
-          liveSideChatIds(lockStrategy.threadId).pipe(
-            Effect.flatMap((sideChatIds) =>
-              sideChatIds.reduce(
-                (locked, sideChatId) => threadDispatch.withLock(sideChatId, locked),
-                dispatchWithReceiptEffect(command, sideChatIds),
-              ),
-            ),
-          ),
-        );
-        return yield* lockStrategy.serializeDeletions
-          ? threadDispatch.withDeletionLock(cascade)
-          : cascade;
-      }
-      case "message_intake":
-        // Taken before the lineage read, so a message whose read yields keeps its
-        // place ahead of later messages to the same thread.
-        return yield* messageIntake.withLock(
-          lockStrategy.threadId,
-          lockStrategy.checkParentLock
-            ? withSubagentParentLock(lockStrategy.threadId, dispatch)
-            : dispatch,
-        );
-      case "thread":
-        return yield* lockStrategy.checkParentLock
-          ? withSubagentParentLock(lockStrategy.threadId, dispatch)
-          : dispatch;
-    }
-  });
+  const { dispatchWithReceipt, withSubagentParentLock, dispatchRuntimeRequest } =
+    makeScopedCommandDispatch({
+      projectionStore,
+      threadDispatch,
+      messageIntake,
+      findThread,
+      liveSideChatIds,
+      dispatchWithReceiptEffect,
+    });
 
   yield* startOrchestratorReactions({
     projectionStore,
@@ -667,6 +708,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .withLock(command.threadId, dispatchWithReceiptEffect(command))
         .pipe(Effect.asVoid),
     ),
+    dispatchRuntimeRequest,
     reconcileSteerClear: Effect.fn("OrchestratorV2.reconcileSteerClear")((input) =>
       dispatchWithReceipt({
         type: "queue.reconcile-steer-clear",
