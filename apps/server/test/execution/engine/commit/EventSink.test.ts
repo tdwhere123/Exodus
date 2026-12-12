@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -105,6 +106,129 @@ it.effect("takes a fresh live watermark for every domain subscription without a 
     assert.deepEqual(yield* Stream.runCollect(events), [event]);
     assert.deepEqual(subscriptions, [{ afterSequence: 20 }, { afterSequence: 40 }]);
   }),
+);
+
+it.effect("inserts only the final native receipt and keeps its first committed owner", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const commandId = CommandId.make("commit-once");
+    const makeCommand = (threadId: ThreadId) => ({
+      commandId,
+      threadId,
+      commandType: "thread.create",
+      acceptedAt: now,
+      events: [threadCreatedEvent({ id: threadId, thread: makeThread(threadId, now), now })],
+      effects: [],
+    });
+    yield* sql`CREATE TEMP TABLE receipt_writes (operation TEXT, sequence INTEGER)`;
+    yield* sql`
+      CREATE TEMP TRIGGER receipt_insert AFTER INSERT ON orchestration_command_receipts
+      BEGIN INSERT INTO receipt_writes VALUES ('insert', NEW.result_sequence); END
+    `;
+    yield* sql`
+      CREATE TEMP TRIGGER receipt_update AFTER UPDATE ON orchestration_command_receipts
+      BEGIN INSERT INTO receipt_writes VALUES ('update', NEW.result_sequence); END
+    `;
+    const first = makeCommand(ThreadId.make("first-owner"));
+    const accepted = yield* sink.commitCommand(first);
+    assert.isTrue(accepted.committed);
+    const receiptSequence = accepted.storedEvents[0]!.sequence;
+    assert.isAbove(receiptSequence, 0);
+    assert.equal(accepted.receipt.resultSequence, receiptSequence);
+    const duplicate = yield* sink.commitCommand(makeCommand(ThreadId.make("other-thread")));
+    assert.isFalse(duplicate.committed);
+    assert.deepEqual(duplicate.receipt, accepted.receipt);
+    assert.deepEqual(duplicate.storedEvents, accepted.storedEvents);
+    assert.deepEqual(yield* sql`SELECT operation, sequence FROM receipt_writes`, [
+      { operation: "insert", sequence: receiptSequence },
+    ]);
+
+    const projectId = ProjectId.make("project-owner");
+    const projectCommandId = CommandId.make("commit-project-once");
+    const occurredAt = DateTime.formatIso(now);
+    const createProject = {
+      commandId: projectCommandId,
+      projectId,
+      commandType: "project.create",
+      acceptedAt: now,
+      event: {
+        eventId: EventId.make("project-owner-created"),
+        type: "project.created",
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt,
+        commandId: projectCommandId,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        payload: {
+          projectId,
+          title: "Local Project",
+          workspaceRoot: "/fixture-project",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: occurredAt,
+          updatedAt: occurredAt,
+        },
+      },
+    } as const;
+    const project = yield* sink.commitProjectCommand(createProject);
+    assert.isTrue(project.committed);
+    assert.deepEqual(yield* sink.commitProjectCommand(createProject), {
+      receipt: { ...project.receipt, resultProof: null },
+      committed: false,
+    });
+    yield* Effect.flip(sink.commitProjectCommand({ ...createProject, commandId }));
+    const wrongAggregate = yield* Effect.exit(
+      sink.commitCommand({
+        ...first,
+        commandId: projectCommandId,
+      }),
+    );
+    assert.isTrue(Exit.isFailure(wrongAggregate));
+
+    // Simulate an unexpected same-transaction receipt between lookup and final
+    // insert. Any staged event, projection, and competing receipt must roll back.
+    const otherId = CommandId.make("conflict-before-final-receipt");
+    yield* sql`
+      CREATE TEMP TRIGGER inject_collision AFTER INSERT ON orchestration_events
+      WHEN NEW.command_id = 'conflict-before-final-receipt'
+      BEGIN
+        INSERT INTO orchestration_command_receipts
+          (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type)
+        VALUES (NEW.command_id, 'project', 'foreign', NEW.occurred_at, NEW.sequence, 'accepted', 'project.create');
+      END
+    `;
+    const failed = yield* Effect.flip(
+      sink.commitCommand({
+        ...makeCommand(ThreadId.make("must-not-exist")),
+        commandId: otherId,
+      }),
+    );
+    assert.instanceOf(failed, EventSink.EventSinkWriteError);
+    assert.equal(yield* sink.latestSequence(), receiptSequence);
+    assert.deepEqual(
+      yield* sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id='must-not-exist'`,
+      [],
+    );
+    assert.deepEqual(
+      yield* sql`SELECT 1 FROM orchestration_command_receipts WHERE command_id=${otherId}`,
+      [],
+    );
+    assert.deepEqual(yield* sql`SELECT operation, sequence FROM receipt_writes ORDER BY rowid`, [
+      { operation: "insert", sequence: receiptSequence },
+      { operation: "insert", sequence: project.receipt.resultSequence },
+    ]);
+  }).pipe(
+    Effect.provide(
+      EventSink.layer.pipe(
+        Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
+  ),
 );
 
 it.effect("rejects a planned fork whose source was deleted before it committed", () =>

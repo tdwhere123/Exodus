@@ -355,21 +355,38 @@ const layerBase: Layer.Layer<
       publishStoredEvents,
     });
 
-    const existingCommandResult =
-      /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-      Effect.fnUntraced(function* (commandId: CommandId) {
-        const existing = yield* commandReceipts.getByCommandId(commandId);
-        if (Option.isNone(existing)) {
-          return yield* Effect.die(
-            new Error(`Command receipt ${commandId} disappeared during its transaction.`),
-          );
-        }
-        const storedEvents = yield* eventStore.readByCommandId({ commandId }).pipe(
-          Stream.runCollect,
-          Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> => Array.from(events)),
-        );
-        return { receipt: existing.value, storedEvents };
-      });
+    const insertFinalReceipt = Effect.fn("EventSink.insertFinalReceipt")(function* <
+      Receipt extends
+        | CommandReceiptStore.CommandReceiptV2
+        | CommandReceiptStore.ProjectCommandReceiptV2,
+    >(receipt: Receipt) {
+      if (!(yield* commandReceipts.insertIfAbsent(receipt))) {
+        // A competing connection cannot insert after BEGIN IMMEDIATE. If an
+        // in-transaction participant did, roll back instead of publishing either result.
+        return yield* new EventSinkWriteError({
+          commandId: receipt.commandId,
+          eventCount: 0,
+          cause: "Command receipt appeared during its transaction.",
+        });
+      }
+      return receipt;
+    });
+
+    // Planning does not lock the source. Recheck inside the receipt transaction:
+    // once deletion commits, maintenance can remove the source's checkpoints.
+    const hasMissingForkSource = Effect.fnUntraced(function* (
+      events: ReadonlyArray<OrchestrationV2DomainEvent>,
+    ) {
+      for (const event of events) {
+        if (event.type !== "thread.created" || event.payload.forkedFrom?.type !== "run") continue;
+        const source = yield* sql`
+          SELECT 1 FROM orchestration_v2_projection_threads
+          WHERE thread_id = ${event.payload.forkedFrom.threadId} AND deleted_at IS NULL
+        `;
+        if (source.length === 0) return true;
+      }
+      return false;
+    });
 
     const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
       input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
@@ -377,19 +394,34 @@ const layerBase: Layer.Layer<
       const result = yield* commitThenPublish(
         [input.threadId, ...projectedThreadIds(input.events)],
         Effect.gen(function* () {
-          const reservation: CommandReceiptStore.CommandReceiptV2 = {
+          const existing = yield* commandReceipts.lookupForCommit(input.commandId);
+          if (existing !== undefined) {
+            if (!("threadId" in existing)) {
+              return yield* Effect.die(
+                new Error(`Command ${input.commandId} already belongs to a project.`),
+              );
+            }
+            const storedEvents = yield* eventStore
+              .readByCommandId({ commandId: input.commandId })
+              .pipe(
+                Stream.runCollect,
+                Effect.map((events): ReadonlyArray<OrchestrationV2StoredEvent> =>
+                  Array.from(events),
+                ),
+              );
+            return {
+              receipt: existing,
+              storedEvents,
+              committed: false as const,
+              cancelledEffectIds: [],
+            };
+          }
+          const receiptIdentity = {
             commandId: input.commandId,
             threadId: input.threadId,
             commandType: input.commandType,
             acceptedAt: input.acceptedAt,
-            resultSequence: 0,
-            status: "accepted",
-            error: null,
           };
-          if (!(yield* commandReceipts.insertIfAbsent(reservation))) {
-            const existing = yield* existingCommandResult(input.commandId);
-            return { ...existing, committed: false as const, cancelledEffectIds: [] };
-          }
           if (
             input.execution !== undefined &&
             !(yield* participants.onCommandExecutionAssociate(sql, input.execution))
@@ -401,34 +433,20 @@ const layerBase: Layer.Layer<
             });
           }
 
-          // Planning does not lock the source. Once deletion commits, maintenance
-          // can remove its checkpoints, so a new fork must not revive that history.
-          if (input.commandType === "thread.fork") {
-            for (const event of input.events) {
-              if (event.type !== "thread.created" || event.payload.forkedFrom?.type !== "run")
-                continue;
-              const sourceId = event.payload.forkedFrom.threadId;
-              const source = yield* sql`
-                SELECT 1 FROM orchestration_v2_projection_threads
-                WHERE thread_id = ${sourceId} AND deleted_at IS NULL
-              `;
-              if (source.length === 0) {
-                const receipt: CommandReceiptStore.CommandReceiptV2 = {
-                  ...reservation,
-                  resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
-                  status: "rejected",
-                  error: "Cannot fork a missing or deleted thread.",
-                  resultProof: null,
-                };
-                yield* commandReceipts.upsert(receipt);
-                return {
-                  receipt,
-                  storedEvents: [],
-                  committed: false as const,
-                  cancelledEffectIds: [],
-                };
-              }
-            }
+          if (input.commandType === "thread.fork" && (yield* hasMissingForkSource(input.events))) {
+            const receipt = yield* insertFinalReceipt({
+              ...receiptIdentity,
+              resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
+              status: "rejected",
+              error: "Cannot fork a missing or deleted thread.",
+              resultProof: null,
+            });
+            return {
+              receipt,
+              storedEvents: [],
+              committed: false as const,
+              cancelledEffectIds: [],
+            };
           }
 
           const runId = input.updateDelegatedCompletionOnlyRunId;
@@ -464,12 +482,13 @@ const layerBase: Layer.Layer<
               : [];
           if (bindingChanges.length > 0) yield* eventStore.appendExodusEvents(bindingChanges);
           yield* effectOutbox.enqueue(input.effects);
-          const receipt: CommandReceiptStore.CommandReceiptV2 = {
-            ...reservation,
+          const receipt = yield* insertFinalReceipt({
+            ...receiptIdentity,
             resultSequence: sequence,
+            status: "accepted",
+            error: null,
             resultProof: input.resultProof ?? null,
-          };
-          yield* commandReceipts.upsert(receipt);
+          });
           const cancelledEffectIds =
             input.cancelUnsettledEffects === undefined
               ? []
@@ -548,17 +567,14 @@ const layerBase: Layer.Layer<
         const result = yield* commitThenPublish(
           [],
           Effect.gen(function* () {
-            const reserved: CommandReceiptStore.ProjectCommandReceiptV2 = {
-              commandId: input.commandId,
-              projectId: input.projectId,
-              commandType: input.commandType,
-              acceptedAt: input.acceptedAt,
-              resultSequence: 0,
-              status: "accepted",
-              error: null,
-            };
-            if (!(yield* commandReceipts.insertIfAbsent(reserved))) {
-              return { receipt: yield* existingProjectReceipt(input.commandId), event: undefined };
+            const existing = yield* commandReceipts.lookupForCommit(input.commandId);
+            if (existing !== undefined) {
+              if (!("projectId" in existing)) {
+                return yield* Effect.fail(
+                  `Command ${input.commandId} was already used by a thread command.` as const,
+                );
+              }
+              return { receipt: existing, event: undefined };
             }
             const event = yield* eventStore.appendProjectEvent(input.event);
             yield* projectStore.apply(event);
@@ -569,8 +585,15 @@ const layerBase: Layer.Layer<
                 ownerId: event.payload.projectId,
               }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             }
-            const receipt = { ...reserved, resultSequence: event.sequence };
-            yield* commandReceipts.upsert(receipt);
+            const receipt = yield* insertFinalReceipt({
+              commandId: input.commandId,
+              projectId: input.projectId,
+              commandType: input.commandType,
+              acceptedAt: input.acceptedAt,
+              resultSequence: event.sequence,
+              status: "accepted",
+              error: null,
+            });
             return { receipt, event };
           }),
           (result) =>

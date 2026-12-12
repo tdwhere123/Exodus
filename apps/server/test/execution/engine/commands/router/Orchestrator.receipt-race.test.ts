@@ -917,7 +917,7 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
       assert.isNotNull(pause?.hold);
       yield* sql`
         CREATE TRIGGER abort_bound_queue_proof
-        BEFORE UPDATE OF result_proof_json ON orchestration_command_receipts
+        BEFORE INSERT ON orchestration_command_receipts
         WHEN NEW.command_type = 'message.dispatch' AND NEW.result_proof_json IS NOT NULL
         BEGIN SELECT RAISE(ABORT, 'fixture proof write refused'); END
       `;

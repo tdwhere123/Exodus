@@ -59,7 +59,7 @@ it.effect("persists and decodes structured result proofs while reading legacy nu
     const loaded = Option.getOrUndefined(yield* store.getByCommandId(CommandId.make("cmd-resume")));
     assert.deepEqual(loaded?.resultProof, resumeProof);
 
-    // Upsert with a new project receipt proof round-trips cleanly.
+    // A new project receipt proof round-trips cleanly.
     const projectProof = {
       schemaVersion: 1,
       commandType: "project.create",
@@ -69,7 +69,7 @@ it.effect("persists and decodes structured result proofs while reading legacy nu
       pauseVersion: null,
       affectedRunIds: [],
     } as const;
-    yield* store.upsert({
+    yield* store.insertIfAbsent({
       commandId: CommandId.make("cmd-project"),
       projectId: ProjectId.make("proj-1"),
       commandType: "project.create",
@@ -97,22 +97,12 @@ it.effect("persists and decodes structured result proofs while reading legacy nu
     );
     assert.equal(legacy?.resultProof, null);
 
-    // Accepted upsert omitting resultProof preserves an existing proof written in the same transaction.
-    yield* store.upsert({
-      commandId: CommandId.make("cmd-resume"),
-      threadId: ThreadId.make("th-1"),
-      commandType: "queue.resume",
-      acceptedAt,
-      resultSequence: 10,
-      status: "accepted",
-      error: null,
-    });
-    const preserved = Option.getOrUndefined(
-      yield* store.getByCommandId(CommandId.make("cmd-resume")),
+    assert.deepEqual(yield* sql.withTransaction(store.lookupForCommit(receipt.commandId)), loaded);
+    assert.deepEqual(
+      yield* sql.withTransaction(store.lookupForCommit(CommandId.make("cmd-project"))),
+      loadedProject,
     );
-    assert.deepEqual(preserved?.resultProof, resumeProof);
-    yield* store.upsert({ ...receipt, resultProof: null });
-    assert.isNull(Option.getOrThrow(yield* store.getByCommandId(receipt.commandId)).resultProof);
+    assert.instanceOf(yield* Effect.flip(store.lookupForCommit(receipt.commandId)), Error);
   }).pipe(Effect.provide(testLayer)),
 );
 

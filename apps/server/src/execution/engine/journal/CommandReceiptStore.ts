@@ -73,9 +73,10 @@ export class CommandReceiptStoreV2 extends Context.Service<
     readonly insertIfAbsent: (
       receipt: AnyCommandReceiptV2,
     ) => Effect.Effect<boolean, CommandReceiptStoreWriteError>;
-    readonly upsert: (
-      receipt: AnyCommandReceiptV2,
-    ) => Effect.Effect<void, CommandReceiptStoreWriteError>;
+    /** Check the shared native command ID on the committing transaction's connection. */
+    readonly lookupForCommit: (
+      commandId: CommandId,
+    ) => Effect.Effect<AnyCommandReceiptV2 | undefined, CommandReceiptStoreReadError>;
     readonly getByCommandId: (
       commandId: CommandId,
     ) => Effect.Effect<Option.Option<CommandReceiptV2>, CommandReceiptStoreReadError>;
@@ -130,28 +131,13 @@ export const readNativeControlReceipt = Effect.fn("CommandReceiptStore.readNativ
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  const write = Effect.fn("CommandReceiptStore.write")(
-    function* (receipt: AnyCommandReceiptV2, mode: "insert" | "upsert") {
+  const insertIfAbsent = Effect.fn("CommandReceiptStore.insertIfAbsent")(
+    function* (receipt: AnyCommandReceiptV2) {
       const row = yield* encodeReceipt(
         "projectId" in receipt
           ? { ...receipt, aggregateKind: "project", aggregateId: receipt.projectId }
           : { ...receipt, aggregateKind: "thread", aggregateId: receipt.threadId },
       );
-      // Omission preserves a settled proof. Explicit null clears it.
-      const onConflict =
-        mode === "insert"
-          ? sql`DO NOTHING`
-          : sql`
-        DO UPDATE SET
-          aggregate_kind = excluded.aggregate_kind,
-          aggregate_id = excluded.aggregate_id,
-          command_type = excluded.command_type,
-          accepted_at = excluded.accepted_at,
-          result_sequence = excluded.result_sequence,
-          status = excluded.status,
-          error = excluded.error,
-          result_proof_json = ${row.resultProof === undefined ? sql`result_proof_json` : sql`excluded.result_proof_json`}
-      `;
       const rows = yield* sql`
         INSERT INTO orchestration_command_receipts (
           command_id, aggregate_kind, aggregate_id, command_type, accepted_at,
@@ -160,7 +146,7 @@ const make = Effect.gen(function* () {
           ${row.commandId}, ${row.aggregateKind}, ${row.aggregateId}, ${row.commandType},
           ${row.acceptedAt}, ${row.resultSequence}, ${row.status}, ${row.error}, ${row.resultProof ?? null}
         )
-        ON CONFLICT (command_id) ${onConflict}
+        ON CONFLICT (command_id) DO NOTHING
         RETURNING command_id
       `;
       return rows.length === 1;
@@ -180,11 +166,17 @@ const make = Effect.gen(function* () {
     );
 
   return CommandReceiptStoreV2.of({
-    insertIfAbsent: Effect.fn("CommandReceiptStore.insertIfAbsent")(function* (receipt) {
-      return yield* write(receipt, "insert");
-    }),
-    upsert: Effect.fn("CommandReceiptStore.upsert")(function* (receipt) {
-      yield* write(receipt, "upsert");
+    insertIfAbsent,
+    lookupForCommit: Effect.fn("CommandReceiptStore.lookupForCommit")(function* (commandId) {
+      if (Option.isNone(yield* Effect.serviceOption(sql.transactionService))) {
+        return yield* new CommandReceiptStoreReadError({
+          commandId,
+          cause: "Command commit lookup requires a SQLite transaction.",
+        });
+      }
+      return yield* readReceipt(sql, commandId).pipe(
+        Effect.mapError((cause) => new CommandReceiptStoreReadError({ commandId, cause })),
+      );
     }),
     getByCommandId: Effect.fn("CommandReceiptStore.getByCommandId")(function* (commandId) {
       const receipt = yield* find(commandId);
