@@ -177,6 +177,7 @@ export const captureThreadLaunchDependencies = Effect.fnUntraced(function* ({
     receipts,
     ids,
     threads,
+    eventSink,
     managedFolders,
     taskFolders,
     worktreeIsShared: yield* makeWorktreeSharingCheck,

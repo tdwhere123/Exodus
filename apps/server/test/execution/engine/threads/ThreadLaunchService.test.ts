@@ -1,5 +1,9 @@
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import {
+  EventSinkV2,
+  type EventSinkV2Shape,
+} from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as WorktreeSetupTracker from "../../../../src/workspace/project/worktrees/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../../../../src/workspace/project/clone/ProjectCloneTracker.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
@@ -153,6 +157,7 @@ interface HarnessOptions {
     dispatch: ThreadManagement.ThreadManagementService["Service"]["dispatch"],
   ) => ReturnType<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>;
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
+  readonly wrapLaunchEvents?: (events: EventSinkV2Shape) => EventSinkV2Shape;
 }
 
 function makeHarness(options: HarnessOptions = {}) {
@@ -277,6 +282,13 @@ function makeHarness(options: HarnessOptions = {}) {
             });
           }),
         ).pipe(Layer.provide(layerThreadManagement));
+  const wrapLaunchEvents = options.wrapLaunchEvents;
+  const layerLaunchEvents =
+    wrapLaunchEvents === undefined
+      ? layerOrchestrator
+      : Layer.effect(EventSinkV2, Effect.map(EventSinkV2, wrapLaunchEvents)).pipe(
+          Layer.provideMerge(layerOrchestrator),
+        );
   const layerLaunch = ThreadLaunch.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -285,7 +297,7 @@ function makeHarness(options: HarnessOptions = {}) {
         ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
         NodeServices.layer,
         layerReceipts,
-        layerOrchestrator,
+        layerLaunchEvents,
         IdAllocator.layer,
         options.getLaunchSettings === undefined
           ? Layer.empty
@@ -1662,7 +1674,24 @@ it.effect.each(["fails", "is interrupted"] as const)(
       const fetchEntered = yield* Deferred.make<void>();
       const allowFetch = yield* Deferred.make<void>();
       let fetchFailures = 1;
+      let capturedCursor: { threadId: ThreadId | undefined; sequence: number } | undefined;
+      let replayInput: Parameters<EventSinkV2Shape["stream"]>[0];
       const harness = makeHarness({
+        wrapLaunchEvents: (events) => ({
+          ...events,
+          latestSequence: (input) =>
+            events.latestSequence(input).pipe(
+              Effect.tap((sequence) =>
+                Effect.sync(() => {
+                  capturedCursor = { threadId: input?.threadId, sequence };
+                }),
+              ),
+            ),
+          stream: (input) => {
+            replayInput = input;
+            return events.stream(input);
+          },
+        }),
         fetchWorktreeBaseCommit: () =>
           fetchFailures-- <= 0
             ? Effect.succeed({ commitSha: "remote-main-sha", remoteRefName: "origin/main" })
@@ -1693,6 +1722,15 @@ it.effect.each(["fails", "is interrupted"] as const)(
           }),
         );
         yield* Deferred.await(fetchEntered);
+        assert.equal(capturedCursor?.threadId, launched.threadId);
+        const afterSequence = capturedCursor?.sequence ?? 0;
+        assert.isAtLeast(afterSequence, 1);
+        assert.deepEqual(replayInput, {
+          threadId: launched.threadId,
+          afterSequence,
+          eventType: "run.updated",
+          bounded: true,
+        });
         const queued = yield* threads.sendToThread({
           projectId,
           commandId: CommandId.make(`command:launch:queued-setup-${ending}:follow-up`),
