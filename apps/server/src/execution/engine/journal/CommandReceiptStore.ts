@@ -180,20 +180,24 @@ const make = Effect.gen(function* () {
     );
 
   return CommandReceiptStoreV2.of({
-    insertIfAbsent: (receipt) => write(receipt, "insert"),
-    upsert: (receipt) => write(receipt, "upsert").pipe(Effect.asVoid),
-    getByCommandId: (commandId) =>
-      find(commandId).pipe(
-        Effect.map((receipt) =>
-          receipt !== undefined && "threadId" in receipt ? Option.some(receipt) : Option.none(),
-        ),
-      ),
-    getProjectByCommandId: (commandId) =>
-      find(commandId).pipe(
-        Effect.map((receipt) =>
-          receipt !== undefined && "projectId" in receipt ? Option.some(receipt) : Option.none(),
-        ),
-      ),
+    insertIfAbsent: Effect.fn("CommandReceiptStore.insertIfAbsent")(function* (receipt) {
+      return yield* write(receipt, "insert");
+    }),
+    upsert: Effect.fn("CommandReceiptStore.upsert")(function* (receipt) {
+      yield* write(receipt, "upsert");
+    }),
+    getByCommandId: Effect.fn("CommandReceiptStore.getByCommandId")(function* (commandId) {
+      const receipt = yield* find(commandId);
+      return receipt !== undefined && "threadId" in receipt ? Option.some(receipt) : Option.none();
+    }),
+    getProjectByCommandId: Effect.fn("CommandReceiptStore.getProjectByCommandId")(
+      function* (commandId) {
+        const receipt = yield* find(commandId);
+        return receipt !== undefined && "projectId" in receipt
+          ? Option.some(receipt)
+          : Option.none();
+      },
+    ),
   });
 });
 
