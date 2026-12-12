@@ -34,6 +34,7 @@ import { type IgnoreDecision, type IgnoreFile, parseIgnoreFile } from "./IgnoreP
 const WORKSPACE_INDEX_MAX_ENTRIES = 25_000;
 export const WORKSPACE_INDEX_IDLE_TTL = "15 minutes";
 const PATHS_CACHE_TTL_MS = 2_000;
+const CONTENT_SEARCH_MAX_MATCHES_PER_FILE = 100;
 const CONTENT_SEARCH_MAX_FILE_BYTES = 4 * 1024 * 1024;
 const BINARY_SNIFF_BYTES = 8 * 1024;
 const CONTENT_SCAN_CONCURRENCY = 8;
@@ -405,7 +406,7 @@ function filterAndRankEntries(
 }
 
 const RG_BASE_ARGS = ["--no-config", "--hidden", "--glob", "!.git"] as const;
-const GIT_GREP_ARGS = ["grep", "--untracked", "--no-color", "-I", "-n", "-z"] as const;
+const GIT_GREP_ARGS = ["grep", "--untracked", "--no-color", "-I", "-n", "-z", "-m", "100"] as const;
 
 type IgnoreStackEntry = { readonly directory: string; readonly file: IgnoreFile };
 
@@ -1056,8 +1057,6 @@ const runContentQueryWithFallback = function* <E>(
 
 function contentPrefilterFlags(input: ContentSearchInput) {
   return [
-    // Only cap raw hits when they all count. Whole-word filtering can discard early lines.
-    ...(input.wholeWord ? [] : ["-m", String(input.limit + 1)]),
     ...(input.wholeWord && !input.useRegex && ASCII_WORD.test(input.query) ? ["-w"] : []),
     ...(["-e", input.query, "--", "."] as const),
   ];
@@ -1080,6 +1079,8 @@ const searchContentsWithRipgrep = Effect.fn("WorkspaceSearchIndex.searchContents
           [
             "--json",
             ...RG_BASE_ARGS,
+            "--max-count",
+            String(CONTENT_SEARCH_MAX_MATCHES_PER_FILE),
             "--max-filesize",
             "4M",
             ...rgScopeArgs(env.root, gitTopLevel),
@@ -1242,7 +1243,7 @@ const searchContentsWithPlainScan = Effect.fn("WorkspaceSearchIndex.searchConten
                 rel,
                 regex,
                 input.wholeWord,
-                input.limit + 1,
+                CONTENT_SEARCH_MAX_MATCHES_PER_FILE,
               ),
             ),
         ),

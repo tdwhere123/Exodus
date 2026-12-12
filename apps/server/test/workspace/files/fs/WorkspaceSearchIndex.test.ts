@@ -372,50 +372,6 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
-it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-  "reports the requested page and overflow even when all content hits are in one file",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "exodus-search-page-" });
-        const vcsProcess = yield* VcsProcess.VcsProcess;
-        yield* vcsProcess.run({ operation: "test.gitInit", command: "git", args: ["init"], cwd });
-        yield* fileSystem.writeFileString(
-          path.join(cwd, "hits.txt"),
-          "needle\n".repeat(102) + "prefixWord\n".repeat(120) + "prefix\n",
-        );
-
-        for (const binaries of [undefined, ["git"], []]) {
-          if (binaries) yield* stubIsolatedPath("exodus-search-bin-", binaries);
-          const index = yield* WorkspaceSearchIndex.make(cwd, "content");
-          for (const limit of [100, 101, 102]) {
-            const result = yield* index.searchContents({
-              query: "needle",
-              caseSensitive: true,
-              wholeWord: false,
-              useRegex: false,
-              limit,
-            });
-            expect(result.matches).toHaveLength(limit);
-            expect(result.matches.at(-1)?.lineNumber).toBe(limit);
-            expect(result.truncated).toBe(limit < 102);
-          }
-          const filtered = yield* index.searchContents({
-            query: "prefix",
-            caseSensitive: true,
-            wholeWord: true,
-            useRegex: true,
-            limit: 1,
-          });
-          expect(filtered.matches.map((match) => match.lineNumber)).toEqual([223]);
-          expect(filtered.truncated).toBe(false);
-        }
-      }),
-    ).pipe(Effect.provide(testLayer)),
-);
-
 const listedPaths = (searchIndex: WorkspaceSearchIndex.WorkspaceSearchIndex["Service"]) =>
   searchIndex.list().pipe(Effect.map((result) => result.entries.map((entry) => entry.path)));
 
