@@ -4,6 +4,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  PositiveInt,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -16,13 +17,18 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2HeldQueueDisposition,
 } from "@exodus/contracts/execution";
-import { CodexProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
+import {
+  CodexProviderCapabilitiesV2,
+  PiProviderCapabilitiesV2,
+} from "../../../../testkit/execution/testProviderCapabilities.ts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Ref from "effect/Ref";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 
@@ -32,6 +38,8 @@ import * as CommandReceiptStore from "../../../../../src/execution/engine/journa
 import * as ProjectionStore from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../../testkit/provider/ProviderReplayHarness.ts";
+import { BindingSend } from "../../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
+import { nativeDispatchCommandId } from "../../../../../src/protocol/command/DispatchEffect.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -40,12 +48,15 @@ const secondaryInstanceId = ProviderInstanceId.make("codex-secondary");
 const secondaryModelSelection = { instanceId: secondaryInstanceId, model: "gpt-5.1-codex" };
 // Holds model-selection planning until both racing commands have read no receipt.
 let capabilityGate: Effect.Effect<void> | undefined;
-const makeAdapter = (id: ProviderInstanceId) =>
+const piSelection = { instanceId: ProviderInstanceId.make("pi"), model: "fixture/pi" };
+const makeAdapter = (id: ProviderInstanceId, driverName = "codex") =>
   ({
     instanceId: id,
-    driver: ProviderDriverKind.make("codex"),
+    driver: ProviderDriverKind.make(driverName),
     getCapabilities: () =>
-      (capabilityGate ?? Effect.void).pipe(Effect.as(CodexProviderCapabilitiesV2)),
+      (capabilityGate ?? Effect.void).pipe(
+        Effect.as(driverName === "pi" ? PiProviderCapabilitiesV2 : CodexProviderCapabilitiesV2),
+      ),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("No provider process needed for metadata controls"),
   }) as ProviderRuntimeEntry;
@@ -58,12 +69,18 @@ const layerTest = Layer.mergeAll(
   CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "receipt-race" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter, secondaryAdapter]),
+    ProviderAdapterRegistry.layerFromAdapters([
+      adapter,
+      secondaryAdapter,
+      makeAdapter(piSelection.instanceId, "pi"),
+    ]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
 );
 
-const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* () {
+const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
+  initialSelection = modelSelection,
+) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = ThreadId.make("thread:receipt-queue");
@@ -73,7 +90,7 @@ const makeQueueThread = Effect.fn("ReceiptRaceTest.makeQueueThread")(function* (
     threadId,
     projectId: ProjectId.make("project:receipt-race"),
     title: "Queue receipt replay",
-    modelSelection,
+    modelSelection: initialSelection,
     runtimeMode: "full-access",
     interactionMode: "default",
     branch: null,
@@ -815,6 +832,228 @@ it.effect("clear and send cancels retained runs in the send receipt", () =>
       ),
     );
     assert.isTrue(receipt.storedEvents.some(({ event }) => event.type === "run.created"));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+const heldBindingSendFixture = Effect.fn("ReceiptRaceTest.heldBindingSendFixture")(function* (
+  action: OrchestrationV2HeldQueueDisposition["action"],
+) {
+  const fixture = yield* makeQueueThread(piSelection);
+  const { projections, threadId, send, readRun } = fixture;
+  const submit = yield* BindingSend;
+  yield* send("active", "start_immediately");
+  yield* send("retained", "queue_after_active");
+  const active = yield* readRun("active");
+  const now = yield* DateTime.now;
+  // Restore an already reconciled Stop. Like startup projection replay, this
+  // seeds state without publishing a competing fresh run-terminal wake.
+  yield* projections.apply({
+    id: EventId.make("held-binding-send:previous-stop"),
+    type: "run.updated",
+    threadId,
+    runId: active.id,
+    occurredAt: now,
+    payload: { ...active, status: "interrupted", completedAt: now },
+  });
+  yield* projections.apply({
+    id: EventId.make("held-binding-send:previous-pause"),
+    type: "thread.queue-pause-updated",
+    threadId,
+    occurredAt: now,
+    payload: {
+      version: PositiveInt.make(1),
+      hold: {
+        reason: "user_stop",
+        runId: active.id,
+        interruptCommandId: CommandId.make("stop:binding-proof"),
+        steerClear: { status: "reconciled", messageIds: [] },
+      },
+    },
+  });
+  const delivery = {
+    id: "held-binding-send",
+    threadId,
+    request: {
+      type: "exodus.native.dispatch",
+      create: null,
+      message: {
+        type: "message.dispatch",
+        messageId: MessageId.make("message:replacement"),
+        text: "replacement",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        heldQueueDisposition: { action, expectedPauseVersion: PositiveInt.make(1) },
+        createdBy: "user",
+        creationSource: "web",
+      },
+    },
+  } satisfies Parameters<BindingSend["Service"]>[0];
+  const deliver = (choice = delivery.request.message.heldQueueDisposition) =>
+    submit({
+      ...delivery,
+      request: {
+        ...delivery.request,
+        message: { ...delivery.request.message, heldQueueDisposition: choice },
+      },
+    });
+  return { ...fixture, deliver, commandId: nativeDispatchCommandId(delivery.id) };
+});
+
+it.effect.each(["clear_and_send", "resume_then_send"] as const)(
+  "commits held BindingSend %s, its pause release and proof atomically",
+  (action) =>
+    Effect.gen(function* () {
+      const { commandId, deliver, projections, threadId, readRuns, readRun } =
+        yield* heldBindingSendFixture(action);
+      const sql = yield* SqlClient.SqlClient;
+      const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const before = yield* readRuns;
+      const pause = (yield* projections.getThread(threadId)).queuePause;
+      const sequence = yield* eventSink.latestSequence({ threadId });
+      assert.equal(pause?.version, 1);
+      assert.isNotNull(pause?.hold);
+      yield* sql`
+        CREATE TRIGGER abort_bound_queue_proof
+        BEFORE UPDATE OF result_proof_json ON orchestration_command_receipts
+        WHEN NEW.command_type = 'message.dispatch' AND NEW.result_proof_json IS NOT NULL
+        BEGIN SELECT RAISE(ABORT, 'fixture proof write refused'); END
+      `;
+      const failed = yield* deliver().pipe(
+        Effect.ensuring(sql`DROP TRIGGER abort_bound_queue_proof`.pipe(Effect.orDie)),
+        Effect.flip,
+      );
+      assert.instanceOf(failed.cause, EventSink.EventSinkWriteError);
+      assert.isTrue(Option.isNone(yield* receipts.getByCommandId(commandId)));
+      assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
+      assert.deepEqual(yield* readRuns, before);
+      assert.deepEqual((yield* projections.getThread(threadId)).queuePause, pause);
+
+      yield* deliver();
+      const receipt = Option.getOrUndefined(yield* receipts.getByCommandId(commandId));
+      const retained = yield* readRun("retained");
+      const replacement = yield* readRun("replacement");
+      assert.equal(receipt?.status, "accepted");
+      assert.deepEqual(receipt?.resultProof?.target, { kind: "thread", threadId });
+      assert.equal(receipt?.resultProof?.pauseVersion, 2);
+      assert.deepEqual(
+        receipt?.resultProof?.outcome,
+        action === "clear_and_send"
+          ? { kind: "cleared", cancelledRunIds: [retained.id] }
+          : { kind: "resumed", resumedRunIds: [retained.id, replacement.id] },
+      );
+      assert.deepEqual((yield* projections.getThread(threadId)).queuePause, {
+        version: 2,
+        hold: null,
+      });
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["clear_and_send", "resume_then_send"] as const)(
+  "replays the original held BindingSend %s after pruning, never a different choice or a later head",
+  (action) =>
+    Effect.gen(function* () {
+      const { commandId, deliver, threadId, projections, send, readRun, readRuns, completeRun } =
+        yield* heldBindingSendFixture(action);
+      const sql = yield* SqlClient.SqlClient;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const commit = eventSink.commitCommand;
+      {
+        using _lostResult = vi.spyOn(eventSink, "commitCommand").mockImplementation((input) =>
+          commit(input).pipe(
+            Effect.tap((result) =>
+              input.commandId === commandId && result.committed
+                ? new EventSink.EventSinkWriteError({
+                    commandId,
+                    eventCount: result.storedEvents.length,
+                    cause: "fixture lost committed result",
+                  })
+                : Effect.void,
+            ),
+          ),
+        );
+        yield* deliver().pipe(Effect.flip);
+      }
+      // Clearing has no earlier FIFO head, so the admission transaction already
+      // starts the replacement. Resuming leaves it behind the accepted retained Run.
+      assert.equal(
+        (yield* readRun("replacement")).status,
+        action === "clear_and_send" ? "starting" : "queued",
+      );
+      const beforeReplay = yield* readRuns;
+      yield* sql`DELETE FROM orchestration_events WHERE command_id = ${commandId}`;
+      const sequence = yield* eventSink.latestSequence({ threadId });
+      for (const choice of [
+        { action, expectedPauseVersion: PositiveInt.make(2) },
+        {
+          action: action === "clear_and_send" ? "resume_then_send" : "clear_and_send",
+          expectedPauseVersion: PositiveInt.make(1),
+        },
+      ] as const) {
+        const mismatch = yield* deliver(choice).pipe(Effect.flip);
+        assert.include(String(mismatch.cause), "does not match the held queue choice and pause");
+        assert.deepEqual(yield* readRuns, beforeReplay);
+        assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
+      }
+      yield* deliver();
+      if (action === "resume_then_send") {
+        assert.equal((yield* readRun("retained")).status, "starting");
+        assert.equal((yield* readRun("replacement")).status, "queued");
+        yield* completeRun(yield* readRun("retained"));
+        yield* deliver();
+      } else {
+        assert.equal((yield* readRun("retained")).status, "cancelled");
+        assert.deepEqual(yield* readRuns, beforeReplay);
+        assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
+      }
+      assert.equal((yield* readRun("replacement")).status, "starting");
+      yield* completeRun(yield* readRun("replacement"));
+      yield* send("later blocker", "start_immediately");
+      yield* send("later", "queue_after_active");
+      yield* completeRun(yield* readRun("later blocker"));
+      assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+      const afterOriginal = yield* eventSink.latestSequence({ threadId });
+      yield* deliver();
+      assert.equal((yield* readRun("later")).status, "queued");
+      assert.equal(yield* eventSink.latestSequence({ threadId }), afterOriginal);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("versioned Resume refuses a stored clear proof without starting the later queue", () =>
+  Effect.gen(function* () {
+    const { orchestrator, threadId, send, readRun, completeRun, readRuns } =
+      yield* heldBindingSendFixture("resume_then_send");
+    const sql = yield* SqlClient.SqlClient;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const command = {
+      type: "queue.resume",
+      commandId: CommandId.make("resume:wrong-proof-kind"),
+      threadId,
+      expectedPauseVersion: PositiveInt.make(1),
+    } as const;
+    yield* orchestrator.dispatchBindingControl(command);
+    assert.equal((yield* readRun("retained")).status, "starting");
+    yield* completeRun(yield* readRun("retained"));
+    yield* send("later blocker", "start_immediately");
+    yield* send("later", "queue_after_active");
+    yield* completeRun(yield* readRun("later blocker"));
+
+    // Preserve a well-formed receipt whose outcome contradicts its command.
+    const updated = yield* sql`
+      UPDATE orchestration_command_receipts
+      SET result_proof_json = json_set(result_proof_json, '$.outcome',
+        json_object('kind', 'cleared', 'cancelledRunIds', json_array()))
+      WHERE command_id = ${command.commandId}
+      RETURNING command_id
+    `;
+    assert.lengthOf(updated, 1);
+    const before = yield* readRuns;
+    const sequence = yield* eventSink.latestSequence({ threadId });
+    const mismatch = yield* orchestrator.dispatchBindingControl(command).pipe(Effect.flip);
+    assert.include(String(mismatch.cause), "does not identify a resumed queue");
+    assert.deepEqual(yield* readRuns, before);
+    assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
+    assert.equal((yield* readRun("later")).status, "queued");
   }).pipe(Effect.provide(layerTest)),
 );
 

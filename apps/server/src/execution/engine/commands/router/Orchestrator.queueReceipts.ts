@@ -110,6 +110,31 @@ const startQueueFromProof = Effect.fn("orchestrationV2.dispatch.startQueueFromPr
       cause: "The receipt proof identifies a different user-stop pause version.",
     });
   }
+  // An accepted held send can resume only its original user choice, even
+  // when the command's retained events have already been pruned.
+  const held = command.type === "message.dispatch" ? command.heldQueueDisposition : undefined;
+  if (
+    held !== undefined &&
+    (proof.pauseVersion !== held.expectedPauseVersion + 1 ||
+      proof.outcome.kind !== (held.action === "clear_and_send" ? "cleared" : "resumed"))
+  ) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The receipt proof does not match the held queue choice and pause version.",
+    });
+  }
+  if (
+    command.type === "queue.resume" &&
+    command.expectedPauseVersion !== undefined &&
+    proof.outcome.kind !== "resumed"
+  ) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The receipt proof does not identify a resumed queue.",
+    });
+  }
   if (proof.pauseVersion !== null) {
     const thread = yield* projectionStore
       .getThread(receipt.threadId)
