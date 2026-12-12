@@ -124,6 +124,8 @@ import { ProviderInstanceRegistry } from "../../../../src/execution/provider/reg
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
 const managedWorktreesDir = "/tmp/provider-turn-start-worktrees";
+import { rootProviderTurnInput } from "../../../../src/execution/engine/execution/run/runExecutionTypes.ts";
+
 const decodeExecutionSnapshot = Schema.decodeEffect(ExecutionSnapshot);
 // fs.realpath applies `..` and `.` before following symlinks.
 const normalize = (target: string) => {
@@ -1083,24 +1085,17 @@ function makeLocalCommandHarness(input: {
                   } as never)
                 : Effect.die("A local command must not open a native session."),
   );
-  const startRootRun = vi.fn<
-    (
-      input: RunExecutionService.RunExecutionServiceV2StartRootRunInput,
-    ) => Effect.Effect<void, RunExecutionService.RunExecutionServiceV2Error>
-  >((runInput) =>
-    input.sideChat !== undefined
-      ? (runInput.resume
-          ? runInput.session.resumeTurn!({
-              ...runInput,
-              messageId: runInput.message.messageId,
-            } as never)
-          : runInput.session.startTurn(runInput as never)
-        ).pipe(Effect.orDie)
-      : input.failReadsAfterRunning === true || input.previousTurn !== undefined
-        ? Effect.suspend(() =>
-            providerBusy ? Effect.die("The previous provider turn is still running.") : Effect.void,
-          )
-        : Effect.die("A local command must not start a native turn."),
+  const startRootRun = vi.fn<RunExecutionService.RunExecutionServiceV2["Service"]["startRootRun"]>(
+    (runInput, submitTurn) =>
+      input.sideChat !== undefined
+        ? submitTurn(rootProviderTurnInput(runInput)).pipe(Effect.orDie)
+        : input.failReadsAfterRunning === true || input.previousTurn !== undefined
+          ? Effect.suspend(() =>
+              providerBusy
+                ? Effect.die("The previous provider turn is still running.")
+                : Effect.void,
+            )
+          : Effect.die("A local command must not start a native turn."),
   );
   const failReadIfRunning = Effect.suspend(() =>
     input.failReadsAfterRunning === true &&
@@ -1679,90 +1674,92 @@ effectIt.effect("preserves a replacement committed before exhausted start settle
       harness.startRootRun.mockImplementation((input) =>
         Effect.gen(function* () {
           const execution = yield* RunExecutionService.RunExecutionServiceV2;
-          yield* execution.startRootRun({
-            ...input,
-            session: {
-              ...input.session,
-              events: Stream.concat(
-                Stream.succeed({
-                  type: "provider_turn.updated" as const,
-                  driver: input.providerThread.driver,
-                  threadId: run.threadId,
-                  providerTurn,
-                }),
-                Stream.never,
-              ),
-              startTurn: () =>
-                Effect.gen(function* () {
-                  yield* Deferred.await(turnIngested);
-                  const current = harness.projection();
-                  expect(current.runs[0]?.status).toBe("running");
-                  // Steering commits a new attempt while the original start still owns the lane.
-                  harness.setProjection({
-                    ...current,
-                    runs: [
-                      {
-                        ...current.runs[0]!,
-                        status: "starting",
-                        activeAttemptId: replacementAttemptId,
-                        rootNodeId: replacementRootId,
-                      },
-                    ],
-                    attempts: [
-                      {
-                        ...current.attempts[0]!,
-                        status: "superseded",
-                        completedAt: current.updatedAt,
-                      },
-                      {
-                        ...projection.attempts[0]!,
-                        id: replacementAttemptId,
-                        rootNodeId: replacementRootId,
-                        attemptOrdinal: 2,
-                        reason: "steering_restart",
-                      },
-                    ],
-                    nodes: [
-                      {
-                        ...current.nodes[0]!,
-                        status: "interrupted",
-                        completedAt: current.updatedAt,
-                      },
-                      {
-                        ...projection.nodes[0]!,
-                        id: replacementRootId,
-                        rootNodeId: replacementRootId,
-                      },
-                    ],
-                  });
-                  protectedProjection = harness.projection();
-                  yield* outbox
-                    .enqueue([
-                      {
-                        id: "effect:replacement-restart",
-                        commandId: CommandId.make("command:replacement-restart"),
-                        threadId: run.threadId,
-                        request: {
-                          type: "provider-turn.restart",
-                          runId: run.id,
-                          providerSessionId: input.providerSessionId,
-                          providerThreadId: run.providerThreadId!,
-                          providerTurnId: providerTurn.id,
-                          interruptedAttemptId: input.attempt.id,
-                        },
-                      },
-                    ])
-                    .pipe(Effect.orDie);
-                  return yield* new ProviderAdapterTurnStartError({
-                    driver: input.session.driver,
+          yield* execution.startRootRun(
+            {
+              ...input,
+              session: {
+                ...input.session,
+                events: Stream.concat(
+                  Stream.succeed({
+                    type: "provider_turn.updated" as const,
+                    driver: input.providerThread.driver,
                     threadId: run.threadId,
-                    providerThreadId: run.providerThreadId!,
-                    runId: run.id,
-                    cause: "provider start failed after publishing its turn",
-                  });
-                }),
+                    providerTurn,
+                  }),
+                  Stream.never,
+                ),
+              },
             },
-          });
+            () =>
+              Effect.gen(function* () {
+                yield* Deferred.await(turnIngested);
+                const current = harness.projection();
+                expect(current.runs[0]?.status).toBe("running");
+                // Steering commits a new attempt while the original start still owns the lane.
+                harness.setProjection({
+                  ...current,
+                  runs: [
+                    {
+                      ...current.runs[0]!,
+                      status: "starting",
+                      activeAttemptId: replacementAttemptId,
+                      rootNodeId: replacementRootId,
+                    },
+                  ],
+                  attempts: [
+                    {
+                      ...current.attempts[0]!,
+                      status: "superseded",
+                      completedAt: current.updatedAt,
+                    },
+                    {
+                      ...projection.attempts[0]!,
+                      id: replacementAttemptId,
+                      rootNodeId: replacementRootId,
+                      attemptOrdinal: 2,
+                      reason: "steering_restart",
+                    },
+                  ],
+                  nodes: [
+                    {
+                      ...current.nodes[0]!,
+                      status: "interrupted",
+                      completedAt: current.updatedAt,
+                    },
+                    {
+                      ...projection.nodes[0]!,
+                      id: replacementRootId,
+                      rootNodeId: replacementRootId,
+                    },
+                  ],
+                });
+                protectedProjection = harness.projection();
+                yield* outbox
+                  .enqueue([
+                    {
+                      id: "effect:replacement-restart",
+                      commandId: CommandId.make("command:replacement-restart"),
+                      threadId: run.threadId,
+                      request: {
+                        type: "provider-turn.restart",
+                        runId: run.id,
+                        providerSessionId: input.providerSessionId,
+                        providerThreadId: run.providerThreadId!,
+                        providerTurnId: providerTurn.id,
+                        interruptedAttemptId: input.attempt.id,
+                      },
+                    },
+                  ])
+                  .pipe(Effect.orDie);
+                return yield* new ProviderAdapterTurnStartError({
+                  driver: input.session.driver,
+                  threadId: run.threadId,
+                  providerThreadId: run.providerThreadId!,
+                  runId: run.id,
+                  cause: "provider start failed after publishing its turn",
+                });
+              }),
+          );
         }).pipe(
           Effect.tapError((error) =>
             Effect.sync(() => {
@@ -1932,6 +1929,7 @@ effectIt.effect(
           expect.objectContaining({
             runtimePolicy: expect.objectContaining({ cwd: worktreePath }),
           }),
+          expect.any(Function),
         );
         expect(harness.projection().runs.at(-1)?.status).toBe("running");
       }
@@ -2756,6 +2754,7 @@ effectIt.effect.each(["cleanup-first", "startup-first"])(
           appThread: expect.objectContaining({ worktreePath }),
           runtimePolicy: expect.objectContaining({ cwd: worktreePath }),
         }),
+        expect.any(Function),
       );
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

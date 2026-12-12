@@ -84,6 +84,21 @@ import * as RunFinalizationService from "../../../../src/execution/engine/execut
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "../../../../src/execution/engine/journal/TurnItemPositionStore.ts";
 
+import {
+  requestedProviderTurn,
+  submitNativeProviderTurn,
+} from "../../../../src/execution/engine/execution/turn-start/providerTurnSubmission.ts";
+
+const startFixtureRun = (
+  service: RunExecutionService.RunExecutionServiceV2["Service"],
+  input: Omit<RunExecutionService.RunExecutionServiceV2StartRootRunInput, "session"> & {
+    readonly session: ProviderAdapterV2SessionRuntime;
+  },
+) =>
+  service.startRootRun(input, (turn) =>
+    submitNativeProviderTurn(input.session, turn, requestedProviderTurn(turn)),
+  );
+
 const mockEventSink = (implementation: Partial<EventSink.EventSinkV2["Service"]>) =>
   Layer.mock(EventSink.EventSinkV2)({
     consumeProviderEvents: (source, process, after) =>
@@ -895,7 +910,7 @@ it.effect("rechecks run ownership immediately before calling the provider", () =
       startTurn: () => Ref.update(providerStarts, (count) => count + 1),
     } as unknown as ProviderAdapterV2SessionRuntime;
 
-    yield* runExecution.startRootRun({
+    yield* startFixtureRun(runExecution, {
       commandId: CommandId.make("command:run-execution-start-guard"),
       appThread: rootAppThread(threadId),
       providerSessionId,
@@ -972,7 +987,7 @@ it.effect("fails the run when its ownership check cannot be read before calling 
 
     yield* Effect.gen(function* () {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* runExecution.startRootRun({
+      yield* startFixtureRun(runExecution, {
         commandId: CommandId.make("command:run-execution-start-guard-read"),
         appThread: rootAppThread(threadId),
         providerSessionId: ProviderSessionId.make("session:run-execution-start-guard-read"),
@@ -1066,7 +1081,7 @@ it.effect(
       for (const [index, testCase] of cases.entries()) {
         const threadId = ThreadId.make(`thread:compact-routing:${index}`);
         const attemptId = RunAttemptId.make(`attempt:compact-routing:${index}`);
-        yield* runExecution.startRootRun({
+        yield* startFixtureRun(runExecution, {
           commandId: CommandId.make(`command:compact-routing:${index}`),
           appThread: rootAppThread(threadId),
           providerSessionId: ProviderSessionId.make(`session:compact-routing:${index}`),
@@ -1183,7 +1198,7 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
 
     yield* Effect.gen(function* () {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* runExecution.startRootRun({
+      yield* startFixtureRun(runExecution, {
         commandId: CommandId.make("command:run-execution-baseline-failure"),
         appThread: rootAppThread(threadId),
         providerSessionId,
@@ -1289,48 +1304,46 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
         run,
         checkpointScope,
       });
-      const started = yield* runExecution
-        .startRootRun({
-          commandId: CommandId.make("command:run-execution-forked-baseline"),
-          appThread: rootAppThread(threadId),
-          providerSessionId: ProviderSessionId.make("session:run-execution-forked-baseline"),
-          session: {
-            events: Stream.never,
-            startTurn: () => Ref.update(order, (current) => [...current, "prompt"]),
-          } as unknown as ProviderAdapterV2SessionRuntime,
-          run,
-          rootNode: {
-            id: NodeId.make("node:run-execution-forked-baseline"),
-          } as OrchestrationV2ExecutionNode,
-          checkpointScope,
-          providerThread: {
-            id: ProviderThreadId.make("provider-thread:run-execution-forked-baseline"),
-            driver,
-          } as OrchestrationV2ProviderThread,
-          attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
-          baseline,
-          providerTurnOrdinal: 1,
-          message: {
-            messageId: MessageId.make("message:run-execution-forked-baseline"),
-            text: "Wait for the baseline.",
-            attachments: [],
-            createdBy: "user",
-            creationSource: "web",
+      const started = yield* startFixtureRun(runExecution, {
+        commandId: CommandId.make("command:run-execution-forked-baseline"),
+        appThread: rootAppThread(threadId),
+        providerSessionId: ProviderSessionId.make("session:run-execution-forked-baseline"),
+        session: {
+          events: Stream.never,
+          startTurn: () => Ref.update(order, (current) => [...current, "prompt"]),
+        } as unknown as ProviderAdapterV2SessionRuntime,
+        run,
+        rootNode: {
+          id: NodeId.make("node:run-execution-forked-baseline"),
+        } as OrchestrationV2ExecutionNode,
+        checkpointScope,
+        providerThread: {
+          id: ProviderThreadId.make("provider-thread:run-execution-forked-baseline"),
+          driver,
+        } as OrchestrationV2ProviderThread,
+        attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
+        baseline,
+        providerTurnOrdinal: 1,
+        message: {
+          messageId: MessageId.make("message:run-execution-forked-baseline"),
+          text: "Wait for the baseline.",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+        },
+        modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+        runtimePolicy: {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+          approvalPolicy: "never",
+          sandboxPolicy: {
+            type: "readOnly",
+            access: { type: "fullAccess" },
+            networkAccess: false,
           },
-          modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-          runtimePolicy: {
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            cwd: process.cwd(),
-            approvalPolicy: "never",
-            sandboxPolicy: {
-              type: "readOnly",
-              access: { type: "fullAccess" },
-              networkAccess: false,
-            },
-          },
-        })
-        .pipe(Effect.forkChild);
+        },
+      }).pipe(Effect.forkChild);
       yield* TestClock.adjust("1 second");
       yield* Fiber.join(started);
     }).pipe(Effect.provide(layerTest));
@@ -1414,7 +1427,7 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
 
       const result = yield* Effect.gen(function* () {
         const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-        yield* runExecution.startRootRun({
+        yield* startFixtureRun(runExecution, {
           commandId: CommandId.make("command:run-execution-settings-failure"),
           appThread: rootAppThread(threadId),
           providerSessionId,
@@ -1692,7 +1705,7 @@ it.effect("ingests new member threads of an owned child after the root turn term
 
     yield* Effect.gen(function* () {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* runExecution.startRootRun({
+      yield* startFixtureRun(runExecution, {
         commandId: CommandId.make("command:run-execution-late-child"),
         appThread: rootAppThread(threadId),
         providerSessionId,
@@ -1841,7 +1854,7 @@ it.effect("ends a nested native subagent and its thread when the root run is int
 
     yield* Effect.gen(function* () {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* runExecution.startRootRun({
+      yield* startFixtureRun(runExecution, {
         commandId: CommandId.make(`command:${key}`),
         appThread: rootAppThread(threadId),
         providerSessionId: ProviderSessionId.make(`session:${key}`),
@@ -2493,7 +2506,7 @@ it.effect(
 
       yield* Effect.gen(function* () {
         const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-        yield* runExecution.startRootRun({
+        yield* startFixtureRun(runExecution, {
           commandId: CommandId.make("command:subagent-interrupt-cascade"),
           appThread: rootAppThread(ids.threadId),
           providerSessionId: ProviderSessionId.make("session:subagent-interrupt-cascade"),
@@ -2859,7 +2872,7 @@ it.effect("settles native subagents when a workspace handoff completes the root 
 
     yield* Effect.gen(function* () {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* runExecution.startRootRun({
+      yield* startFixtureRun(runExecution, {
         commandId: CommandId.make("command:subagent-workspace-handoff"),
         appThread: rootAppThread(ids.threadId),
         providerSessionId: ProviderSessionId.make("session:subagent-workspace-handoff"),
@@ -4187,7 +4200,7 @@ function captureRootRunTermination(input: {
 
     const previewActivityEnded = yield* Effect.gen(function* () {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      const start = runExecution.startRootRun({
+      const start = startFixtureRun(runExecution, {
         commandId: CommandId.make(`command:${input.key}`),
         appThread: rootAppThread(ids.threadId),
         providerSessionId: ProviderSessionId.make(`session:${input.key}`),
@@ -4747,7 +4760,7 @@ function runBackgroundItemScenario(
 
     yield* Effect.gen(function* () {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* runExecution.startRootRun({
+      yield* startFixtureRun(runExecution, {
         commandId: CommandId.make(`command:${key}`),
         appThread: rootAppThread(ids.threadId),
         providerSessionId: ProviderSessionId.make(`session:${key}`),

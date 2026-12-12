@@ -13,11 +13,6 @@ import type * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import type * as GitTurnCheckpointService from "../../../workspace/source-control/git/GitTurnCheckpointService.ts";
 import type * as EventSink from "../commit/EventSink.ts";
 import type * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
-import {
-  ProviderAdapterTurnStartError,
-  ProviderCompactionUnsupportedError,
-  ProviderResumeUnsupportedError,
-} from "../policy/runtime/providerRuntimeErrors.ts";
 import type * as ProviderEventIngestor from "../commit/ProviderEventIngestor.ts";
 import { makeProviderFailure } from "@exodus/provider-core/server/failure";
 import * as RuntimePolicy from "../projects/RuntimePolicy.ts";
@@ -25,6 +20,7 @@ import type * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts"
 import type * as TurnItemPositionStore from "../journal/TurnItemPositionStore.ts";
 import {
   type RunExecutionServiceV2Shape,
+  rootProviderTurnInput,
   RunExecutionStartError,
 } from "./run/runExecutionTypes.ts";
 import { captureRunExecutionDependencies } from "./run/runExecutionDependencies.ts";
@@ -89,7 +85,7 @@ export const layer: Layer.Layer<
           Effect.forkChild({ startImmediately: true }),
           Effect.map(Fiber.join),
         ),
-      startRootRun: Effect.fn("RunExecutionService.startRootRun")(function* (input) {
+      startRootRun: Effect.fn("RunExecutionService.startRootRun")(function* (input, submitTurn) {
         // Startup failure and stream shutdown can report the same attempt.
         const refreshAfterTurn = yield* Effect.cached(
           RuntimePolicy.whenProjectScoped(
@@ -214,27 +210,6 @@ export const layer: Layer.Layer<
           }),
         );
         yield* touchMcpCredential;
-        const turnInput = {
-          appThread: input.appThread,
-          threadId: input.run.threadId,
-          runId: input.run.id,
-          runOrdinal: input.run.ordinal,
-          providerTurnOrdinal: input.providerTurnOrdinal,
-          ...(input.nativeThreadHasTurns === undefined
-            ? {}
-            : { nativeThreadHasTurns: input.nativeThreadHasTurns }),
-          ...(input.run.restartContinuationOfRunId === undefined
-            ? {}
-            : {
-                restartContinuationOfRunId: input.run.restartContinuationOfRunId,
-              }),
-          attemptId: input.attempt.id,
-          rootNodeId: input.rootNode.id,
-          providerThread: input.providerThread,
-          message: input.message,
-          modelSelection: input.modelSelection,
-          runtimePolicy: input.runtimePolicy,
-        };
         // Check before starting the turn: ingestion can settle the run while
         // it awaits. A failed ownership read fails the start below.
         const shouldStart =
@@ -246,41 +221,10 @@ export const layer: Layer.Layer<
           return;
         }
 
-        const compact =
-          input.message.attachments.length === 0 &&
-          input.message.text.trim().toLowerCase() === "/compact";
-        const { message: _message, ...resumeInput } = turnInput;
-        const startTurn =
-          input.resume === true
-            ? (input.session.resumeTurn?.({ ...resumeInput, messageId: input.message.messageId }) ??
-              Effect.fail(
-                new ProviderAdapterTurnStartError({
-                  driver: input.session.driver,
-                  threadId: input.run.threadId,
-                  providerThreadId: input.providerThread.id,
-                  runId: input.run.id,
-                  cause: new ProviderResumeUnsupportedError({
-                    driver: input.session.driver,
-                    providerThreadId: input.providerThread.id,
-                  }),
-                }),
-              ))
-            : compact
-              ? (input.session.compactThread?.(turnInput) ??
-                Effect.fail(
-                  new ProviderAdapterTurnStartError({
-                    driver: input.session.driver,
-                    threadId: input.run.threadId,
-                    providerThreadId: input.providerThread.id,
-                    runId: input.run.id,
-                    cause: new ProviderCompactionUnsupportedError({
-                      driver: input.session.driver,
-                      providerThreadId: input.providerThread.id,
-                    }),
-                  }),
-                ))
-              : input.session.startTurn(turnInput);
-        yield* Effect.andThen(shouldStart, startTurn).pipe(
+        yield* Effect.andThen(
+          shouldStart,
+          Effect.suspend(() => submitTurn(rootProviderTurnInput(input))),
+        ).pipe(
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.
           Effect.tap(() =>
