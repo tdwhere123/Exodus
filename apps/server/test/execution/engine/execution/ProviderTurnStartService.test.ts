@@ -90,6 +90,7 @@ import * as ThreadTitleRegenerationService from "../../../../src/execution/engin
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import {
   ProviderAdapterEventStreamError,
@@ -1332,6 +1333,7 @@ function layerStartEffectWorker(
       Layer.mergeAll(
         harness.layer,
         Layer.mock(Orchestrator.OrchestratorV2)({}),
+        Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControlService.ProviderTurnControlServiceV2)(control),
         Layer.mock(RunFinalizationService.RunFinalizationService)({}),

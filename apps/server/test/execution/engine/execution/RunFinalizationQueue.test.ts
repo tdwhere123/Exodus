@@ -16,6 +16,7 @@ import * as CheckpointCapture from "../../../../src/execution/engine/checkpoints
 import * as CheckpointRollback from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
 import * as EffectOutbox from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
+import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderSessions from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
@@ -92,6 +93,7 @@ it.effect.each([
       Layer.mergeAll(
         finalization,
         Layer.mock(Orchestrator.OrchestratorV2)({}),
+        Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.mock(ProviderSessions.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControl.ProviderTurnControlServiceV2)({}),
         Layer.mock(CheckpointRollback.CheckpointRollbackServiceV2)({}),

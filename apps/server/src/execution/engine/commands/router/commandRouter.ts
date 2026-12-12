@@ -91,6 +91,31 @@ const dispatchUnsupported = (command: OrchestrationV2ServerCommand) =>
     }),
   );
 
+function makeMessagePlanner(
+  projectionStore: ProjectionStoreV2["Service"],
+  dispatchThreadCreate: ReturnType<typeof makeThreadLifecycleCommands>["dispatchThreadCreate"],
+  dispatchMessage: ReturnType<typeof makeMessageDispatchCommands>["dispatchMessage"],
+  recordSubagentFollowup: ReturnType<
+    typeof makeDelegationRequestCommands
+  >["recordSubagentFollowup"],
+) {
+  // Opening a binding and admitting its first message share one pending projection,
+  // one execution attachment and one commit. A failure cannot leave an idle shell.
+  return Effect.fn("Execution.planMessage")(function* (
+    command: Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+    opening: Extract<OrchestrationV2ServerCommand, { type: "thread.create" }> | null,
+  ) {
+    const context = yield* createCommandDispatchContext();
+    const { events, effects } = context;
+    if (opening === null) yield* refuseNativeSubagentMessage(projectionStore, command);
+    else yield* dispatchThreadCreate(opening, events);
+    const cancelUnsettledEffects = yield* dispatchMessage(command, events, effects);
+    if (opening === null)
+      yield* recordSubagentFollowup(command, events).pipe(mapDispatchError(command));
+    return yield* finalizeCommandDispatchPlan(context, { cancelUnsettledEffects });
+  });
+}
+
 export function makeCommandRouter({
   workspaceIsHeld,
   commandPolicy,
@@ -465,7 +490,7 @@ export function makeCommandRouter({
     disposeAllDelegatedCompletionCohorts,
   });
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
-    command: OrchestrationV2ServerCommand,
+    command: Exclude<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
     sideChatIds: ReadonlyArray<ThreadId>,
   ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
@@ -536,12 +561,6 @@ export function makeCommandRouter({
       case "thread.project.adopt-folder":
         yield* dispatchThreadProjectAdoptFolder(command, events);
         break;
-      case "message.dispatch": {
-        yield* refuseNativeSubagentMessage(projectionStore, command);
-        cancelUnsettledEffects = yield* dispatchMessage(command, events, effects);
-        yield* recordSubagentFollowup(command, events).pipe(mapDispatchError(command));
-        break;
-      }
       case "notification.delivery.accept":
         updateDelegatedCompletionOnlyRunId = yield* dispatchNotificationAccepted(command, events);
         break;
@@ -659,6 +678,12 @@ export function makeCommandRouter({
   });
 
   return {
+    planMessage: makeMessagePlanner(
+      projectionStore,
+      dispatchThreadCreate,
+      dispatchMessage,
+      recordSubagentFollowup,
+    ),
     dispatchOnce,
     findThread,
     liveSideChatIds,

@@ -71,18 +71,15 @@ export const dispatchNative = Effect.fn("ExodusDispatchEffect.dispatchNative")(f
   );
 });
 
-export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(function* <
-  E,
-  R,
-  W,
-  D,
->(
-  input: {
-    readonly id: string;
-    readonly threadId: ThreadId;
-    readonly request: ExodusDispatchEffect;
-  },
-  native: (command: NativeDispatchCommand) => Effect.Effect<unknown, E, R>,
+export interface BindingDelivery {
+  readonly id: string;
+  readonly threadId: ThreadId;
+  readonly request: ExodusDispatchEffect;
+}
+
+export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(function* <E, W, D>(
+  input: BindingDelivery,
+  send: (delivery: BindingDelivery) => Effect.Effect<void, E>,
   launchWorker: ((effect: typeof input, willRetry: boolean) => Effect.Effect<void, W>) | undefined,
   dispatchRoom: (effect: typeof input) => Effect.Effect<void, D>,
   willRetry: boolean,
@@ -90,7 +87,7 @@ export const dispatchExodusEffect = Effect.fn("ExodusDispatchEffect.dispatch")(f
   if (isRoomDeliveryMessage(input.request.message.messageId)) {
     yield* dispatchRoom(input);
   } else if (input.request.message.worker === undefined) {
-    yield* dispatchNative(native, input);
+    yield* send(input);
   } else {
     if (launchWorker === undefined) return yield* Effect.fail("Worker dispatcher is unavailable.");
     yield* launchWorker(input, willRetry);

@@ -4,6 +4,7 @@ import {
   CommandId,
   IsoDateTime,
   MessageId,
+  ProjectId,
   EntityVersion,
   ReceiptId,
   RequestId,
@@ -22,7 +23,7 @@ import { OrchestrationEffectWorkerV2 } from "../../../src/execution/engine/effec
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProjectionMaintenance from "../../../src/execution/engine/projection/ProjectionMaintenance.ts";
 import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
-import { admitFixture, botId, envelope, threadId } from "./Admission.testkit.ts";
+import { admitFixture, botId, envelope, instanceId, threadId } from "./Admission.testkit.ts";
 import { recoveryLayer } from "./AdmissionRecovery.testkit.ts";
 import { makeEvidenceQuery } from "../../../src/protocol/command/EvidenceQuery.ts";
 
@@ -88,11 +89,6 @@ it.effect(
       const { runs } = yield* orchestrator.getThreadProjection(threadId);
       assert.lengthOf(runs, 1);
       const runId = runs[0]!.id;
-      const create = {
-        commandId: CommandId.make(`server:exodus:create:${threadId}`),
-        threadId,
-        runId: null,
-      };
       const dispatch = {
         commandId: CommandId.make(`server:exodus:dispatch:${effectId}`),
         threadId,
@@ -101,7 +97,7 @@ it.effect(
       assert.deepEqual(accepted, {
         ...fields,
         effects: [{ effectId, status: "succeeded" }],
-        native: [create, dispatch],
+        native: [dispatch],
       });
       assert.deepEqual(yield* query({ kind: "receipt", receiptId: receipt.receiptId }), accepted);
       assert.deepEqual(yield* query({ kind: "attempt", attemptId }), accepted);
@@ -144,14 +140,15 @@ it.effect(
       assert.isAbove((yield* maintenance.pruneEventStore()).deletedEventCount, 0);
       assert.deepEqual(
         yield* sql`
-      SELECT command_id FROM orchestration_events WHERE command_id = ${dispatch.commandId}
-    `,
-        [],
+          SELECT event_type AS kind FROM orchestration_events WHERE command_id = ${dispatch.commandId}
+        `,
+        // The thread's replay anchor now belongs to this same delivery.
+        [{ kind: "thread.created" }],
       );
       assert.deepEqual(yield* read, {
         ...fields,
         effects: [],
-        native: [create, { ...dispatch, runId: null }],
+        native: [{ ...dispatch, runId: null }],
       });
       assert.deepEqual(yield* query({ kind: "receipt", receiptId: ReceiptId.make("missing") }), {
         kind: "not_found",
@@ -267,4 +264,72 @@ it.effect.each([{ secret: "x" }, 123] as const)(
       const query = yield* makeEvidenceQuery();
       assert.deepEqual(yield* query({ kind: "request", requestId }), { kind: "not_found" });
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "resumes a pending binding delivery when the thread was already opened before restart",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const worker = yield* OrchestrationEffectWorkerV2;
+      const orchestrator = yield* OrchestratorV2;
+      const receipt = yield* admitFixture();
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("server:exodus:create:" + threadId),
+        threadId,
+        projectId: ProjectId.make("project:admission"),
+        title: "Admission fixture",
+        modelSelection: { instanceId, model: "fixture-model" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "system",
+        creationSource: "server",
+      });
+      assert.isTrue(yield* worker.runOnce());
+      assert.deepEqual(yield* admitFixture(), receipt);
+      const { runs, messages } = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(runs, 1);
+      assert.lengthOf(messages, 1);
+      assert.deepEqual(
+        yield* sql`
+      SELECT COUNT(*) AS count FROM orchestration_events
+      WHERE stream_id = ${threadId} AND event_type = 'thread.created'
+    `,
+        [{ count: 1 }],
+      );
+    }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("a failed Run commit also rolls back the opening event and its delivery receipt", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const worker = yield* OrchestrationEffectWorkerV2;
+    const receipt = yield* admitFixture();
+    yield* sql`
+      CREATE TEMP TRIGGER fail_first_run BEFORE INSERT ON orchestration_events
+      WHEN NEW.event_type = 'run.created'
+      BEGIN SELECT RAISE(ABORT, 'failed first Run'); END
+    `;
+    assert.isTrue(yield* worker.runOnce());
+    assert.deepEqual(
+      yield* sql`
+      SELECT
+        (SELECT COUNT(*) FROM orchestration_events WHERE stream_id = ${threadId}) AS events,
+        (SELECT COUNT(*) FROM orchestration_command_receipts WHERE aggregate_id = ${threadId}) AS receipts,
+        (SELECT COUNT(*) FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}) AS threads
+    `,
+      [{ events: 0, receipts: 0, threads: 0 }],
+    );
+    yield* sql`DROP TRIGGER fail_first_run`;
+    yield* TestClock.adjust("1 minute");
+    assert.isTrue(yield* worker.runOnce());
+    const effects = yield* (yield* EffectOutboxV2).listByCommandId(
+      CommandId.make("server:exodus:receipt:" + receipt.receiptId),
+    );
+    assert.equal(effects[0]?.status, "succeeded");
+    assert.equal(effects[0]?.attemptCount, 2);
+  }).pipe(Effect.provide(testLayer)),
 );

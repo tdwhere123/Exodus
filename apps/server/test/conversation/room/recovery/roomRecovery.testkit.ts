@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import { ServerConfig } from "../../../../src/platform/config/ServerConfig.ts";
+import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import { CheckpointRollbackServiceV2 } from "../../../../src/execution/engine/checkpoints/CheckpointRollbackService.ts";
@@ -241,6 +242,7 @@ export const runRoomEffect = Effect.fn("RoomRecoveryFixture.runEffect")(function
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(OrchestratorV2, native),
+        Layer.succeed(BindingSend, () => Effect.die("Unexpected binding send.")),
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
         Layer.fresh(layerOutboxEffectHandlers),
         Layer.mock(CheckpointRollbackServiceV2)({}),

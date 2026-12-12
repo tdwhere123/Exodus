@@ -205,7 +205,7 @@ it.effect(
         assert.deepEqual(
           yield* sql`SELECT json_array_length(native_commands_json) AS commands
           FROM exodus_command_receipts WHERE receipt_id = ${receipt.receiptId}`,
-          [{ commands: 2 }],
+          [{ commands: 1 }],
         );
         assert.deepEqual(yield* countBusinessWrites(), {
           version: 1,
@@ -318,7 +318,19 @@ it.live.each(["before-commit", "after-commit", "mid-effect"] as const)(
         assert.lengthOf(effects, 1);
         assert.equal(effects[0]?.status, "succeeded");
         assert.equal(effects[0]?.attemptCount, 1);
-        assert.deepEqual(yield* nativeReceipts("thread.create"), [{ count: 1 }]);
+        assert.deepEqual(yield* nativeReceipts("thread.create"), [{ count: 0 }]);
+        const dispatchId = CommandId.make("server:exodus:dispatch:" + receipt.receiptId + ":0");
+        assert.deepEqual(
+          yield* sql`
+            SELECT event_type AS kind, command_id AS commandId FROM orchestration_events
+            WHERE stream_id = ${threadId} AND event_type IN ('thread.created', 'run.created')
+            ORDER BY sequence
+          `,
+          [
+            { kind: "thread.created", commandId: dispatchId },
+            { kind: "run.created", commandId: dispatchId },
+          ],
+        );
         assert.deepEqual(yield* nativeReceipts("message.dispatch"), [{ count: 1 }]);
         assert.deepEqual(
           yield* sql`

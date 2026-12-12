@@ -35,6 +35,12 @@ import {
 } from "../../../binding/executionDispatch.ts";
 import { OrdinaryMainReturn } from "../../../binding/DispatchEffect.ts";
 import {
+  BindingSend,
+  makeBindingSend,
+  prepareBindingOpen,
+  type OpenThread,
+} from "../dispatch/bindingSend.ts";
+import {
   IdleCompactionSink,
   makeCompactOnReturn,
 } from "../../sessions/IdleCompactionMaintenance.ts";
@@ -68,6 +74,7 @@ import {
   commandSpanAttributes,
   commandThreadId,
   isReceiptOnlyDispatchPlan,
+  mayStartSubagentFollowup,
   type OrchestratorV2DispatchResult,
   planPostCommitFollowUps,
   resolveCommandDispatchLockStrategy,
@@ -254,6 +261,36 @@ const makeRestartContinuationReader = (
   }),
 });
 
+const checkDispatchProject = Effect.fnUntraced(function* (
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
+  command: OrchestrationV2ServerCommand,
+) {
+  if (command.type !== "message.dispatch") return;
+  const targetProject = yield* DispatchTargetProject;
+  if (targetProject === undefined) return;
+  const thread = yield* projectionStore.getThread(command.threadId).pipe(mapDispatchError(command));
+  if (targetProject !== thread.projectId) {
+    return yield* new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: "The destination thread belongs to a different project.",
+    });
+  }
+});
+
+const checkDispatchModes = Effect.fnUntraced(function* (
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadShell">,
+  command: OrchestrationV2ServerCommand,
+  opening: OpenThread | null,
+) {
+  // Recheck under the lock; the user may have raised modes since sender preflight.
+  if ((yield* DispatchModeLimit) === undefined) return;
+  const threadId = commandThreadId(command);
+  const modes =
+    opening ?? (yield* projectionStore.getThreadShell(threadId).pipe(mapProjectionError(threadId)));
+  if (modes !== null) yield* refuseAboveDispatchModeLimit(command, threadId, modes);
+});
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const executionSql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const sourceAuthorization = Option.getOrUndefined(
@@ -353,24 +390,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: OrchestrationV2ServerCommand,
     sideChatIds: ReadonlyArray<ThreadId> = [],
     cancelledTask?: OrchestrationV2Subagent,
+    bindingOpen?: OpenThread | null,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
 
-    if (command.type === "message.dispatch") {
-      const targetProject = yield* DispatchTargetProject;
-      if (targetProject !== undefined) {
-        const thread = yield* projectionStore
-          .getThread(command.threadId)
-          .pipe(mapDispatchError(command));
-        if (targetProject !== thread.projectId) {
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "The destination thread belongs to a different project.",
-          });
-        }
-      }
-    }
+    yield* checkDispatchProject(projectionStore, command);
 
     const existingReceipt = yield* commandReceipts
       .getByCommandId(command.commandId)
@@ -385,22 +409,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       sourceAuthorization,
     ).pipe(mapDispatchError(command));
     command = execution.command;
+    const opening =
+      bindingOpen !== undefined && command.type === "message.dispatch"
+        ? yield* prepareBindingOpen(projectionStore, serverSettings, command, bindingOpen)
+        : null;
 
-    // Recheck under the lock; the user may have raised modes since sender preflight.
-    const limit = yield* DispatchModeLimit;
-    if (limit !== undefined) {
-      // Fork and merge-back sources are unlocked; validate the modes copied by their dispatch.
-      const threadId = commandThreadId(command);
-      const shell = yield* projectionStore
-        .getThreadShell(threadId)
-        .pipe(mapProjectionError(threadId));
-      if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
-    }
+    yield* checkDispatchModes(projectionStore, command, opening);
 
     // The run-end release can lag behind a new send; start the queue first so the send waits behind it.
     // A steer follow-up takes its place first and starts the queue after it commits. A send that
     // beats the run-end reaction places the ended run's unread steers before it starts anything.
-    if (shouldFlushQueueBeforeMessageDispatch(command)) {
+    if (opening === null && shouldFlushQueueBeforeMessageDispatch(command)) {
       yield* mapDispatchError(command)(
         requeueUnreadSteers(command.threadId).pipe(
           Effect.andThen(startNextQueuedRun(command.threadId, { latestRunEnded: true })),
@@ -408,7 +427,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+    const plan = yield* (
+      command.type === "message.dispatch"
+        ? router.planMessage(command, opening)
+        : dispatchOnce(command, sideChatIds)
+    ).pipe(
       provideDispatchContext(command, executionSql, execution.snapshotId),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
@@ -604,7 +627,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     router,
   });
 
-  return OrchestratorV2.of({
+  // Binding deliveries never enter the generic command router or issue an
+  // independent create. Retain intake ordering and the same writer lock as Stop.
+  const send = makeBindingSend((message, opening) => {
+    const dispatch = threadDispatch.withLock(
+      message.threadId,
+      dispatchWithReceiptEffect(message, [], undefined, opening),
+    );
+    return messageIntake.withLock(
+      message.threadId,
+      opening === null && mayStartSubagentFollowup(message)
+        ? withSubagentParentLock(message.threadId, dispatch)
+        : dispatch,
+    );
+  });
+
+  const controls = OrchestratorV2.of({
     resumeQueuedRuns: resumeQueuedRuns(startNextQueuedRun),
     ...makeDelegationRecovery({
       projectionStore,
@@ -656,10 +694,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
     ...makeOrchestratorReadFacade({ projectionStore, eventSink }),
   });
+  return Context.make(OrchestratorV2, controls).pipe(Context.add(BindingSend, send));
 });
 
 export const layer: Layer.Layer<
-  OrchestratorV2,
+  OrchestratorV2 | BindingSend,
   never,
   | FileSystem.FileSystem
   | Path.Path
@@ -678,6 +717,6 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | TaskFolderStore.TaskFolderStore
   | ThreadForkServiceV2
-> = Layer.effect(OrchestratorV2, makeOrchestrator()).pipe(
+> = Layer.effectContext(makeOrchestrator()).pipe(
   Layer.provide(Layer.merge(ThreadCommandExecutor.layer, WorktreeSetupTracker.layer)),
 );
