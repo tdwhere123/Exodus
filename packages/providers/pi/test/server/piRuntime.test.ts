@@ -604,6 +604,85 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
         ),
     );
 
+    for (const outcome of ["completed", "failed", "interrupted"] as const) {
+      it.effect(
+        `settles a retrying Pi turn as ${outcome} without the previous attempt's error`,
+        () =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const harness = yield* makeFakePiHarness();
+              const spawner = Layer.succeed(
+                ChildProcessSpawner.ChildProcessSpawner,
+                harness.spawner,
+              );
+              const driver = yield* buildDriver().pipe(Effect.provide(spawner));
+              const session = yield* driver
+                .openSession(baseOpenInput)
+                .pipe(Effect.provide(spawner));
+              const settled =
+                yield* Deferred.make<Extract<AgentRuntimeEvent, { type: "turn.settled" }>>();
+              const scheduled = yield* Deferred.make<void>();
+              yield* Stream.runForEach(session.events, (event) => {
+                if (event.type === "retry.updated" && event.status === "scheduled")
+                  return Deferred.succeed(scheduled, undefined);
+                if (event.type === "turn.settled") return Deferred.succeed(settled, event);
+                return Effect.void;
+              }).pipe(Effect.forkScoped);
+
+              yield* session.startTurn({ turnId: "t-retry", prompt: "try again" });
+              yield* harness.pushEvent({ type: "agent_start" });
+              yield* harness.pushEvent({
+                type: "message_end",
+                message: { role: "assistant", stopReason: "error", errorMessage: "rate limit" },
+              });
+              yield* harness.pushEvent({ type: "agent_end", willRetry: true });
+              yield* harness.pushEvent({ type: "auto_retry_start", attempt: 1, maxAttempts: 1 });
+              yield* Deferred.await(scheduled);
+              assert.isFalse(yield* Deferred.isDone(settled));
+
+              if (outcome === "interrupted") {
+                yield* session.abort();
+              } else {
+                yield* harness.pushEvent({ type: "agent_start" });
+                yield* harness.pushEvent({
+                  type: "message_end",
+                  message: {
+                    role: "assistant",
+                    ...(outcome === "completed"
+                      ? { stopReason: "stop", content: [{ type: "text", text: "recovered" }] }
+                      : { stopReason: "error", errorMessage: "final failure" }),
+                  },
+                });
+                if (outcome === "failed")
+                  yield* harness.pushEvent({ type: "agent_end", willRetry: false });
+              }
+              yield* harness.pushEvent({
+                type: "auto_retry_end",
+                attempt: 1,
+                success: outcome === "completed",
+                ...(outcome === "interrupted" ? { finalError: "Retry cancelled" } : {}),
+                ...(outcome === "failed" ? { finalError: "final failure" } : {}),
+              });
+              if (outcome === "completed")
+                yield* harness.pushEvent({ type: "agent_end", willRetry: false });
+              yield* harness.pushEvent({
+                type: "agent_settled",
+                aborted: outcome === "interrupted",
+              });
+
+              const event = yield* Deferred.await(settled);
+              assert.strictEqual(event.outcome, outcome);
+              assert.strictEqual(
+                event.errorMessage,
+                outcome === "failed" ? "final failure" : undefined,
+              );
+              if (outcome === "completed") assert.strictEqual(event.assistantText, "recovered");
+              if (outcome === "interrupted") assert.strictEqual(event.stopReason, "aborted");
+            }),
+          ),
+      );
+    }
+
     it.effect("handles interactions, compaction queuing, retry progression, and abort", () =>
       Effect.scoped(
         Effect.gen(function* () {
