@@ -368,7 +368,7 @@ const layerBase: Layer.Layer<
       const result = yield* commitThenPublish(
         [input.threadId, ...projectedThreadIds(input.events)],
         Effect.gen(function* () {
-          const reserved = yield* commandReceipts.insertIfAbsent({
+          const reservation: CommandReceiptStore.CommandReceiptV2 = {
             commandId: input.commandId,
             threadId: input.threadId,
             commandType: input.commandType,
@@ -376,8 +376,8 @@ const layerBase: Layer.Layer<
             resultSequence: 0,
             status: "accepted",
             error: null,
-          });
-          if (!reserved) {
+          };
+          if (!(yield* commandReceipts.insertIfAbsent(reservation))) {
             const existing = yield* existingCommandResult(input.commandId);
             return { ...existing, committed: false as const, cancelledEffectIds: [] };
           }
@@ -405,10 +405,7 @@ const layerBase: Layer.Layer<
               `;
               if (source.length === 0) {
                 const receipt: CommandReceiptStore.CommandReceiptV2 = {
-                  commandId: input.commandId,
-                  threadId: input.threadId,
-                  commandType: input.commandType,
-                  acceptedAt: input.acceptedAt,
+                  ...reservation,
                   resultSequence: yield* eventStore.latestSequence({ threadId: input.threadId }),
                   status: "rejected",
                   error: "Cannot fork a missing or deleted thread.",
@@ -459,13 +456,8 @@ const layerBase: Layer.Layer<
           if (bindingChanges.length > 0) yield* eventStore.appendExodusEvents(bindingChanges);
           yield* effectOutbox.enqueue(input.effects);
           const receipt: CommandReceiptStore.CommandReceiptV2 = {
-            commandId: input.commandId,
-            threadId: input.threadId,
-            commandType: input.commandType,
-            acceptedAt: input.acceptedAt,
+            ...reservation,
             resultSequence: sequence,
-            status: "accepted",
-            error: null,
             resultProof: input.resultProof ?? null,
           };
           yield* commandReceipts.upsert(receipt);
