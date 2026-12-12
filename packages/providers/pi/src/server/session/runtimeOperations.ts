@@ -309,6 +309,9 @@ const piAbortTurn = Effect.fn("PiRuntime.abort")(function* (
     }
     return { status: "unknown" as const };
   }
+  if (abortInput?.turnId !== undefined && abortInput.turnId !== turn.turnId) {
+    return { status: "unknown" as const };
+  }
   turn.abortRequested = true;
   const nativeClear = yield* ctx.steerQueue.clear(
     ctx.connection,
@@ -326,16 +329,17 @@ const piAbortTurn = Effect.fn("PiRuntime.abort")(function* (
     const idx = clearedId === undefined ? -1 : turn.steerAssemblyIds.indexOf(clearedId);
     if (idx >= 0) turn.steerAssemblyIds.splice(idx, 1);
   }
-  if (
-    abortInput?.reason === "shutdown" ||
+  // Pi abort has no turn ID. While clear_queue or permit cleanup was in flight,
+  // this turn could have settled and its successor could already be running.
+  if (ctx.activeTurn === turn && !turn.settled) {
+    const abort = ctx.connection.send({ type: "abort" });
+    yield* abortInput?.reason === "shutdown" ||
     turn.activeCompaction !== null ||
     ctx.compactionPrompts.compacting
-  ) {
-    yield* ctx.connection.send({ type: "abort" }).pipe(Effect.ignore);
-  } else {
-    yield* ctx.connection
-      .send({ type: "abort" })
-      .pipe(Effect.mapError((cause) => piSessionErr("abort", "Failed to send abort", cause)));
+      ? abort.pipe(Effect.ignore)
+      : abort.pipe(
+          Effect.mapError((cause) => piSessionErr("abort", "Failed to send abort", cause)),
+        );
   }
   return native.status === "cleared"
     ? { status: "cleared" as const, unconsumedMessageIds: native.unreadMessageIds }
