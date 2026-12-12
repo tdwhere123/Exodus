@@ -169,6 +169,7 @@ export function recoveryLayer(directory: string) {
     OrchestratorV2.useSync((orchestrator) =>
       ThreadManagementService.of({
         dispatch: orchestrator.dispatch,
+        dispatchBindingControl: orchestrator.dispatchBindingControl,
       } as ThreadManagementService["Service"]),
     ),
   ).pipe(Layer.provide(native));

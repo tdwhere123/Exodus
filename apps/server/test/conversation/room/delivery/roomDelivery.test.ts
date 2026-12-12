@@ -437,8 +437,8 @@ it.effect("reserves Room control requests before native effects and reconciles r
     const cancelRequest = command(RoomCancelDeliveryCommand, { deliveryId: first.deliveryId });
     const dispatched: string[] = [];
     const dependencies = Layer.mock(ThreadManagementService)({
-      dispatch: Effect.fn("RoomDeliveryTest.dispatchControl")(function* (
-        nativeCommand: Parameters<typeof native.dispatch>[0],
+      dispatchBindingControl: Effect.fn("RoomDeliveryTest.dispatchControl")(function* (
+        nativeCommand: Parameters<typeof native.dispatchBindingControl>[0],
       ) {
         const request = nativeCommand.type === "run.interrupt" ? stopRequest : cancelRequest;
         // Race another command at the last boundary before the native mutation.
@@ -462,7 +462,7 @@ it.effect("reserves Room control requests before native effects and reconciles r
         `.pipe(Effect.orDie);
         assert.isUndefined(nativeReceipt);
         dispatched.push(nativeCommand.type);
-        return yield* native.dispatch(nativeCommand);
+        yield* native.dispatchBindingControl(nativeCommand);
       }),
     });
     const stop = dispatchRoomDeliveryCommand;
@@ -519,7 +519,13 @@ it.effect("keeps a hold established after a Room delivery was admitted", () =>
     const stop = dispatchRoomDeliveryCommand;
     const receipt = yield* stop(
       command(RoomStopMemberRunCommand, { botId: a, runId: active.id }),
-    ).pipe(Effect.provide(Layer.mock(ThreadManagementService)({ dispatch: native.dispatch })));
+    ).pipe(
+      Effect.provide(
+        Layer.mock(ThreadManagementService)({
+          dispatchBindingControl: native.dispatchBindingControl,
+        }),
+      ),
+    );
     assert.equal(receipt.outcome.kind, "success");
     const paused = yield* native.getThreadProjection(first.threadId);
     assert.isNotNull(paused.thread.queuePause?.hold);
