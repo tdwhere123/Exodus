@@ -64,8 +64,6 @@ export type ExodusWorkerAnswerEffect = typeof ExodusWorkerAnswerEffect.Type;
 
 export const admissionEffectCommandId = (receiptId: ReceiptId) =>
   CommandId.make(`server:exodus:receipt:${receiptId}`);
-export const nativeCreateCommandId = (threadId: ThreadId) =>
-  CommandId.make(`server:exodus:create:${threadId}`);
 export const nativeDispatchCommandId = (id: string) =>
   CommandId.make(`server:exodus:dispatch:${id}`);
 export const isRoomDeliveryMessage = (messageId: MessageId): boolean =>
@@ -94,14 +92,7 @@ export function nativeCommandReferences(effect: {
     const commandId = workerDelegationCommandId(snapshotId);
     return [{ commandId, messageId: derive.delegatedTaskMessage({ commandId }) }];
   }
-  const dispatch = {
-    commandId: nativeDispatchCommandId(effect.id),
-    messageId: effect.request.message.messageId,
-  };
-  // Only standalone Workers still have a separate creation receipt.
-  return effect.request.create !== null && message.worker !== undefined
-    ? [{ commandId: nativeCreateCommandId(effect.threadId), messageId: null }, dispatch]
-    : [dispatch];
+  return [{ commandId: nativeDispatchCommandId(effect.id), messageId: message.messageId }];
 }
 
 export function workerAnswerCommand(effect: {

@@ -420,6 +420,7 @@ it.effect(
           return yield* reconciler.dispatch(
             { id: `effect-${threadId}`, threadId, request },
             willRetry,
+            () => Effect.die("Parent-run delegation must not dispatch a standalone Worker."),
           );
         }).pipe(Effect.provide(workReconcilerLayer.pipe(Layer.provide(hostThreads))));
       yield* dispatchHost(admittedRequest, decoded.childThreadId, true);
@@ -828,7 +829,9 @@ it.effect(
       ).toBe("success");
       yield* Effect.gen(function* () {
         const reconciler = yield* WorkReconciler;
-        yield* reconciler.dispatch({ id: queued.id, threadId: childThreadId, request }, false);
+        yield* reconciler.dispatch({ id: queued.id, threadId: childThreadId, request }, false, () =>
+          Effect.die("A revoked Worker must not dispatch."),
+        );
       }).pipe(Effect.provide(workReconcilerLayer));
       expect(yield* readWorkAttemptInTx(attempt.attemptId)).toMatchObject({
         phase: "result_committed",

@@ -254,6 +254,7 @@ it.effect(
       yield* reconciler.dispatch(
         { id: effect.id, threadId: effect.threadId, request: effect.request },
         false,
+        () => Effect.die("A completed delegation must not start another Worker."),
       );
       const settledConvItem = yield* readWorkItemInTx(convWork.workItem.workItemId);
       expect(settledConvItem?.status).toBe("completed");

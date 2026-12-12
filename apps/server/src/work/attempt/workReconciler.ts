@@ -19,7 +19,8 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
-  dispatchNative,
+  type BindingDelivery,
+  type BindingSender,
   workerDelegationCommandId,
   type ExodusDispatchEffect,
 } from "../../execution/binding/DispatchEffect.ts";
@@ -71,11 +72,6 @@ import {
   workAttemptChange,
 } from "../item/workStore.ts";
 
-type WorkerEffect = {
-  readonly id: string;
-  readonly threadId: ThreadId;
-  readonly request: ExodusDispatchEffect;
-};
 type WorkerObservation = {
   readonly taskId: NonNullable<WorkAttempt["delegatedTaskId"]>;
   readonly resultRunId: RunId;
@@ -154,8 +150,9 @@ export class WorkReconciler extends Context.Service<
   WorkReconciler,
   {
     readonly dispatch: (
-      effect: WorkerEffect,
+      effect: BindingDelivery,
       willRetry: boolean,
+      send: BindingSender<Error>,
     ) => Effect.Effect<void, WorkerDispatchError>;
     readonly observe: (
       input: WorkerObservation,
@@ -531,16 +528,24 @@ const make = Effect.gen(function* () {
 
   const executeConfirmedWorkerDispatch = Effect.fn("WorkReconciler.executeConfirmedDispatch")(
     function* (
-      effect: WorkerEffect,
+      effect: BindingDelivery,
       attempt: WorkAttempt,
       origin: Effect.Success<ReturnType<typeof readWorkerOrigin>> | null,
       completionWake: "always" | "never",
       willRetry: boolean,
+      send: BindingSender<Error>,
     ) {
       const run = Effect.gen(function* () {
-        if (attempt.parentRunId === null || origin === null) {
-          yield* dispatchNative(threads.dispatch, effect);
+        if (attempt.parentRunId === null) {
+          yield* send(effect);
         } else {
+          // A delegation cannot turn into a standalone execution if its parent disappeared.
+          if (origin === null)
+            return yield* failedDispatch(
+              attempt,
+              "failed",
+              "The Worker parent Run is no longer available.",
+            );
           const { runs } = yield* threads.getThreadRecords(origin.threadId, ["runs"], {
             runIds: [attempt.parentRunId],
           });
@@ -597,8 +602,9 @@ const make = Effect.gen(function* () {
   );
 
   const dispatch = Effect.fn("WorkReconciler.dispatch")(function* (
-    effect: WorkerEffect,
+    effect: BindingDelivery,
     willRetry: boolean,
+    send: BindingSender<Error>,
   ) {
     const attempt = yield* readWorkAttemptByChildThreadInTx(effect.threadId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -607,6 +613,7 @@ const make = Effect.gen(function* () {
       attempt === undefined ||
       effect.request.message.worker?.attemptId !== attempt.attemptId ||
       effect.request.message.worker.launchMode !== attempt.launchMode ||
+      (attempt.launchMode === "idle_standalone") !== (attempt.parentRunId === null) ||
       attempt.executionSnapshotId === null ||
       effect.request.snapshotId !== attempt.executionSnapshotId ||
       effect.request.create === null
@@ -687,6 +694,7 @@ const make = Effect.gen(function* () {
       origin,
       work.origin.initiator.kind === "bot" ? "always" : "never",
       willRetry,
+      send,
     );
   });
 
@@ -778,9 +786,9 @@ const make = Effect.gen(function* () {
         settle(threadId).pipe(Effect.mapError((cause) => new WorkerDispatchError({ cause }))),
       ),
     ),
-    dispatch: Effect.fn("WorkReconciler.runDispatch")((effect, willRetry) =>
+    dispatch: Effect.fn("WorkReconciler.runDispatch")((effect, willRetry, send) =>
       withSql(
-        dispatch(effect, willRetry).pipe(
+        dispatch(effect, willRetry, send).pipe(
           Effect.mapError((cause) => new WorkerDispatchError({ cause })),
         ),
       ),

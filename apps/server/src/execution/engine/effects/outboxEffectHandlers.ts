@@ -34,7 +34,11 @@ export class RichContinuationPort extends Context.Reference<RichContinuationDisp
 
 export class OutboxEffectHandlers extends Context.Reference<{
   readonly dispatchWorker?:
-    | ((effect: BindingDelivery, willRetry: boolean) => Effect.Effect<void, Error>)
+    | ((
+        effect: BindingDelivery,
+        willRetry: boolean,
+        send: BindingSender<Error>,
+      ) => Effect.Effect<void, Error>)
     | undefined;
   readonly dispatchRichContinuation?: RichContinuationDispatch | undefined;
   readonly dispatchRoom: (
