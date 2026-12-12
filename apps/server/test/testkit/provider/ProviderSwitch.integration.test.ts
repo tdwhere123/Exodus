@@ -710,7 +710,11 @@ describe("orchestration v2 provider switching", () => {
             dispatchMode: { type: "start_immediately" },
           });
         const wait = (ordinal: number) =>
-          orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+          Stream.unwrap(
+            Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+              committedEvents.stream({ bounded: false }),
+            ),
+          ).pipe(
             Stream.filter(
               ({ event }) =>
                 event.type === "run.updated" &&
@@ -1143,7 +1147,11 @@ describe("orchestration v2 provider switching", () => {
               dispatchMode: { type: "start_immediately" },
             });
           const wait = (ordinal: number, status: "failed" | "completed") =>
-            orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+            Stream.unwrap(
+              Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+                committedEvents.stream({ bounded: false }),
+              ),
+            ).pipe(
               Stream.filter(
                 ({ event }) =>
                   event.type === "run.updated" &&
@@ -1314,7 +1322,11 @@ describe("orchestration v2 provider switching", () => {
             dispatchMode: { type: "start_immediately" },
           });
         const wait = (ordinal: number) =>
-          orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+          Stream.unwrap(
+            Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+              committedEvents.stream({ bounded: false }),
+            ),
+          ).pipe(
             Stream.filter(
               ({ event }) =>
                 event.type === "run.updated" &&
@@ -1404,7 +1416,7 @@ describe("orchestration v2 provider switching", () => {
               modelSelection: PI_WORK_MODEL_SELECTION,
               dispatchMode: { type: "start_immediately" },
             });
-            yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+            yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
               Stream.filter(
                 ({ event }) =>
                   event.type === "run.updated" &&
@@ -1521,7 +1533,7 @@ describe("orchestration v2 provider switching", () => {
         ordinal: number,
       ) => Effect.Effect<
         number,
-        Orchestrator.OrchestratorV2Error | EffectWorker.OrchestrationEffectWorkerError
+        EventSink.EventSinkV2Error | EffectWorker.OrchestrationEffectWorkerError
       >;
     }) => Effect.Effect<A, E, R>,
   ) =>
@@ -1531,6 +1543,7 @@ describe("orchestration v2 provider switching", () => {
         return yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const events = yield* EventSink.EventSinkV2;
           yield* orchestrator.dispatch({
             type: "thread.create",
             commandId: CommandId.make("unverified-replacement:create"),
@@ -1562,7 +1575,7 @@ describe("orchestration v2 provider switching", () => {
                 dispatchMode: { type: "start_immediately" },
               }),
             awaitSettled: (ordinal) =>
-              orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+              events.stream({ bounded: false }).pipe(
                 Stream.filter(
                   ({ event }) =>
                     event.type === "run.updated" &&
@@ -1906,7 +1919,7 @@ describe("orchestration v2 provider switching", () => {
               modelSelection: PI_WORK_MODEL_SELECTION,
               dispatchMode: { type: "start_immediately" },
             });
-            yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+            yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
               Stream.filter(
                 ({ event }) =>
                   event.type === "run.updated" &&
@@ -2095,7 +2108,7 @@ describe("orchestration v2 provider switching", () => {
                 ...(freshContext ? { freshContext: true } : {}),
                 dispatchMode: { type: "start_immediately" },
               });
-              yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+              yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
                 Stream.filter(
                   ({ event }) =>
                     event.type === "run.updated" &&
@@ -2190,7 +2203,7 @@ describe("orchestration v2 provider switching", () => {
               checkpointId: keptCheckpoint.id,
               restoreFiles: false,
             });
-            yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+            yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
               Stream.filter(
                 ({ event }) =>
                   (event.type === "run.updated" &&
@@ -2346,7 +2359,11 @@ describe("orchestration v2 provider switching", () => {
           ordinal: number,
           expectedStatus: "completed" | "failed" | "interrupted" | "cancelled",
         ) =>
-          orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+          Stream.unwrap(
+            Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+              committedEvents.stream({ bounded: false }),
+            ),
+          ).pipe(
             Stream.filter(
               ({ event }) =>
                 event.type === "run.updated" &&
@@ -2557,24 +2574,29 @@ describe("orchestration v2 provider switching", () => {
         // The handoff itself is not a failure: the run completes once the session closes.
         // waiting is the provider-finished state; completed is the later checkpoint write.
         // Capture the durable cursor before mutating so replay cannot skip either write.
-        const afterSequence = yield* orchestrator.getThreadEventSequence(scenarioThreadId);
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: scenarioThreadId,
+        });
         const awaitRunStatus = (status: "waiting" | "completed") =>
-          orchestrator
-            .streamStoredEventsFrom({
-              threadId: scenarioThreadId,
-              afterSequence,
-              eventType: "run.updated",
-            })
-            .pipe(
-              Stream.filter(
-                ({ event }) =>
-                  event.type === "run.updated" &&
-                  event.threadId === scenarioThreadId &&
-                  event.payload.status === status,
-              ),
-              Stream.take(1),
-              Stream.runDrain,
-            );
+          Stream.unwrap(
+            Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+              committedEvents.stream({
+                bounded: true,
+                threadId: scenarioThreadId,
+                afterSequence,
+                eventType: "run.updated",
+              }),
+            ),
+          ).pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.threadId === scenarioThreadId &&
+                event.payload.status === status,
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+          );
         yield* orchestrator.dispatch({
           type: "thread.metadata.update",
           commandId: CommandId.make(`command:${key}:release`),
@@ -2643,7 +2665,11 @@ describe("orchestration v2 provider switching", () => {
             const orchestrator = yield* Orchestrator.OrchestratorV2;
             const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
             const waitForRun = (ordinal: number) =>
-              orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+              Stream.unwrap(
+                Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+                  committedEvents.stream({ bounded: false }),
+                ),
+              ).pipe(
                 Stream.filter(
                   ({ event }) =>
                     event.type === "run.updated" &&
@@ -3003,7 +3029,11 @@ describe("orchestration v2 provider switching", () => {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const waitForRun = (ordinal: number) =>
-            orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+            Stream.unwrap(
+              Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+                committedEvents.stream({ bounded: false }),
+              ),
+            ).pipe(
               Stream.filter(
                 ({ event }) =>
                   event.type === "run.updated" &&
@@ -3191,7 +3221,7 @@ describe("orchestration v2 provider switching", () => {
           ],
         });
         yield* orchestrator.resumeQueuedRuns;
-        yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+        yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
           Stream.filter(
             (event) =>
               event.event.type === "run.updated" &&
@@ -3379,7 +3409,7 @@ describe("orchestration v2 provider switching", () => {
           ],
         });
         yield* orchestrator.resumeQueuedRuns;
-        yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+        yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
           Stream.filter(
             (event) =>
               event.event.type === "run.updated" &&
@@ -3595,7 +3625,7 @@ describe("orchestration v2 provider switching", () => {
             ?.id;
           assert.isDefined(queuedRunId);
           yield* Deferred.succeed(releaseFirst, undefined);
-          yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+          yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
             Stream.filter(
               ({ event }) =>
                 event.type === "run.updated" &&
@@ -4831,7 +4861,7 @@ describe("orchestration v2 provider switching", () => {
           assert.isDefined(wake);
           assert.equal(wake.status, "queued");
           yield* Deferred.succeed(release, undefined);
-          yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+          yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
             Stream.filter(
               ({ event }) =>
                 event.type === "run.updated" &&
@@ -4844,7 +4874,7 @@ describe("orchestration v2 provider switching", () => {
 
           if (delivery === "automatic") {
             yield* dispatch("Take over the work", selection);
-            yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+            yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
               Stream.filter(
                 ({ event }) =>
                   event.type === "run.updated" &&
@@ -5054,7 +5084,7 @@ describe("orchestration v2 provider switching", () => {
           ],
         });
         yield* orchestrator.resumeQueuedRuns;
-        yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+        yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
           Stream.filter(
             (event) =>
               event.event.type === "run.updated" &&

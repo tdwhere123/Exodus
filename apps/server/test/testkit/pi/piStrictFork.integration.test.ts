@@ -69,17 +69,18 @@ const awaitRun = Effect.fn("StrictForkFixture.awaitRun")(function* (
   messageId: MessageId,
   statuses: ReadonlyArray<OrchestrationV2Run["status"]>,
 ) {
-  const orchestrator = yield* OrchestratorV2;
-  const found = yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
-    Stream.filter(
-      ({ event }) =>
-        (event.type === "run.created" || event.type === "run.updated") &&
-        event.payload.userMessageId === messageId &&
-        statuses.includes(event.payload.status),
-    ),
-    Stream.runHead,
-    Effect.timeout("15 seconds"),
-  );
+  const found = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0 })
+    .pipe(
+      Stream.filter(
+        ({ event }) =>
+          (event.type === "run.created" || event.type === "run.updated") &&
+          event.payload.userMessageId === messageId &&
+          statuses.includes(event.payload.status),
+      ),
+      Stream.runHead,
+      Effect.timeout("15 seconds"),
+    );
   const { event } = Option.getOrThrow(found);
   if (event.type !== "run.created" && event.type !== "run.updated") throw new Error("Missing Run");
   return event.payload;

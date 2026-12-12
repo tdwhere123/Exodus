@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration checks the pinned executable.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { ChatAttachmentId } from "@exodus/contracts/content";
 import { CommandId, EventId, MessageId, Revision } from "@exodus/contracts/protocol/identity";
@@ -116,6 +117,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         },
       ).pipe(Layer.build);
       const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
+      const events = Context.get(runtime, EventSinkV2);
       const worker = Context.get(runtime, EffectWorker.OrchestrationEffectWorkerV2);
       const drain = worker.drain().pipe(Effect.timeout("12 seconds"));
       yield* orchestrator.dispatch({
@@ -247,7 +249,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         cause: expect.stringContaining("awaiting steer reconciliation"),
       });
       yield* EffectWorker.runDaemon.pipe(Effect.provide(runtime), Effect.forkScoped);
-      yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+      yield* events.stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
         Stream.filter(
           ({ event }) =>
             event.type === "thread.queue-pause-updated" &&
@@ -286,7 +288,7 @@ it.live.each(["resume_then_send", "clear_and_send"] as const)(
         cause: expect.stringContaining("Choose whether to resume or clear"),
       });
       yield* dispatchFrozen({ ...next, heldQueueDisposition }, nextSnapshotId);
-      yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+      yield* events.stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
         Stream.filter(
           ({ event }) =>
             event.type === "run.updated" &&

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - verify the installed pinned test runtime at suite registration.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -91,8 +92,9 @@ const terminal = Effect.fn("SegmentHandoffIntegration.terminal")(function* (
   send: { readonly threadId: ThreadId; readonly messageId: MessageId },
 ) {
   return Option.getOrThrow(
-    yield* orchestrator
-      .streamStoredEventsFrom({
+    yield* (yield* EventSinkV2)
+      .stream({
+        bounded: true,
         threadId: send.threadId,
         afterSequence: 0,
         eventType: "run.updated",

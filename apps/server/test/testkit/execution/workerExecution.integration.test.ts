@@ -487,8 +487,9 @@ it.live("runs protected Workers in a granted target project from active and idle
 
       const delegated = readAccepted(yield* startFromMcp("cross-project-worker"));
       expect(delegated.attempt.launchMode).toBe("parent_run_delegation");
-      const pending = yield* orchestration
-        .streamStoredEventsFrom({
+      const pending = yield* (yield* EventSinkV2)
+        .stream({
+          bounded: true,
           threadId: delegated.childThreadId,
           afterSequence: 0,
           eventType: "runtime-request.updated",
@@ -633,8 +634,8 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(yield* listWorkDeliveriesForItemInTx(delegated.workItem.workItemId)).toMatchObject([
         { observedByRunId: run.id, observedAt: expect.any(String) },
       ]);
-      const completion = yield* orchestration
-        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "message.updated" })
+      const completion = yield* (yield* EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "message.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>
@@ -655,8 +656,8 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(pendingWake?.status).toBe("queued");
       expect(pi.endpoint.requests).toHaveLength(3);
       release.resolve();
-      yield* orchestration
-        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
+      yield* (yield* EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>

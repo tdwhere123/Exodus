@@ -23,6 +23,11 @@ import {
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type * as ProviderSessionManager from "../../sessions/ProviderSessionManager.ts";
 import type * as ThreadCommandExecutor from "../../commit/ThreadCommandExecutor.ts";
+import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
+import {
+  mapProjectionError,
+  OrchestratorDomainEventStreamError,
+} from "../../commands/router/errors.ts";
 import { isWorkerDelegationId } from "../../../binding/workerCausality.ts";
 import { cancelledBeforeStart, runOutcome } from "../../policy/messages/RestartBackgroundNote.ts";
 import {
@@ -112,10 +117,22 @@ const withAssembledWait =
   (input) =>
     waitForThread(input).pipe(Effect.flatMap((result) => assembleThreadWait(deps, input, result)));
 
+const waitWakeEventTypes = (untilOutput: boolean, untilDelegatedWorkSettled: boolean) =>
+  [
+    "run.updated",
+    "thread.deleted",
+    ...(untilOutput ? (["run.output-submitted"] as const) : []),
+    // Delegated work may settle when its task, delivery, or provider background state changes.
+    ...(untilDelegatedWorkSettled
+      ? (["subagent.updated", "provider-thread.updated"] as const)
+      : []),
+  ] as const;
+
 export const makeThreadCommandWaiter = ({
   getProjectThreadRecords,
   dispatch,
   orchestrator,
+  eventSink,
   threadDispatch,
   layerScope,
   agentScope,
@@ -124,6 +141,7 @@ export const makeThreadCommandWaiter = ({
   readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
   readonly dispatch: ThreadManagementServiceShape["dispatch"];
   readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
+  readonly eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream">;
   readonly threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
   readonly layerScope: Scope.Scope;
   readonly agentScope: AgentScopeShape;
@@ -140,9 +158,9 @@ export const makeThreadCommandWaiter = ({
       });
     // Taken before the first read, so a run update between that read and
     // the subscription below still replays.
-    const afterSequence = yield* orchestrator
-      .getThreadEventSequence(input.threadId)
-      .pipe(Effect.mapError(loadError));
+    const afterSequence = yield* eventSink
+      .latestSequence({ threadId: input.threadId })
+      .pipe(mapProjectionError(input.threadId), Effect.mapError(loadError));
     const target = yield* getProjectThreadRecords(input, ["runs"]);
     const selectedRun =
       input.runId === undefined
@@ -222,27 +240,17 @@ export const makeThreadCommandWaiter = ({
     // the wait too.
     const wait = Stream.merge(
       Stream.mergeAll(
-        (
-          [
-            "run.updated",
-            "thread.deleted",
-            ...(input.untilOutput === true ? (["run.output-submitted"] as const) : []),
-            // What delegated work reads besides runs: tasks and their
-            // deliveries, and a provider thread's background tasks.
-            ...(untilDelegatedWorkSettled
-              ? (["subagent.updated", "provider-thread.updated"] as const)
-              : []),
-          ] as const
-        ).map((eventType) =>
-          orchestrator.streamStoredEventsFrom({
+        waitWakeEventTypes(input.untilOutput === true, untilDelegatedWorkSettled).map((eventType) =>
+          eventSink.stream({
             threadId: input.threadId,
             afterSequence,
             eventType,
+            bounded: true,
           }),
         ),
         { concurrency: "unbounded" },
       ).pipe(
-        Stream.mapError(loadError),
+        Stream.mapError((cause) => loadError(new OrchestratorDomainEventStreamError({ cause }))),
         Stream.filter(
           (stored) =>
             untilDelegatedWorkSettled ||
@@ -277,9 +285,13 @@ export const makeThreadCommandWaiter = ({
   )(function* (input) {
     const { run } = yield* waitForThread({ ...input, timeoutMs: SETTLE_AFTER_RUN_WAIT_MS });
     if (run?.status !== "completed") return;
-    const afterSequence = yield* orchestrator.getThreadEventSequence(input.threadId);
+    const afterSequence = yield* eventSink
+      .latestSequence({ threadId: input.threadId })
+      .pipe(mapProjectionError(input.threadId));
     const trySettle = Effect.gen(function* () {
-      const sequence = yield* orchestrator.getThreadEventSequence(input.threadId);
+      const sequence = yield* eventSink
+        .latestSequence({ threadId: input.threadId })
+        .pipe(mapProjectionError(input.threadId));
       const records = yield* getProjectThreadRecords(input, ["runs"]);
       const later = records.runs.filter((candidate) => candidate.ordinal > run.ordinal);
       const cancelledMessageIds = later
@@ -355,13 +367,17 @@ export const makeThreadCommandWaiter = ({
     });
     yield* Stream.fromEffect(trySettle).pipe(
       Stream.concat(
-        orchestrator
-          .streamStoredEventsFrom({
+        eventSink
+          .stream({
             threadId: input.threadId,
             afterSequence,
             eventType: "run.updated",
+            bounded: true,
           })
-          .pipe(Stream.mapEffect(() => trySettle)),
+          .pipe(
+            Stream.mapError((cause) => new OrchestratorDomainEventStreamError({ cause })),
+            Stream.mapEffect(() => trySettle),
+          ),
       ),
       Stream.filter((done) => done),
       Stream.runHead,

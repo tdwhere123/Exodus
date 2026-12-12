@@ -442,7 +442,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             },
           ],
         });
-        const previousSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        const previousSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: threadId,
+        });
         const rollback = orchestrator.dispatch({
           type: "checkpoint.rollback",
           commandId,
@@ -479,7 +481,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             worktreePath: path.dirname(process.cwd()),
           });
           const overlapCommandId = CommandId.make("runtime-rollback-overlap");
-          const overlapSequence = yield* orchestrator.getThreadEventSequence(threadId);
+          const overlapSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+            threadId: threadId,
+          });
           const overlap = yield* orchestrator
             .dispatch({
               type: "checkpoint.rollback",
@@ -490,7 +494,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             })
             .pipe(Effect.flip);
           assert.match(String(overlap.cause), /isolated worktree/);
-          assert.equal(yield* orchestrator.getThreadEventSequence(threadId), overlapSequence);
+          assert.equal(
+            yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+            overlapSequence,
+          );
           assert.deepEqual(yield* outbox.listByCommandId(overlapCommandId), []);
           yield* orchestrator.dispatch({
             type: "thread.metadata.update",
@@ -499,7 +506,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             worktreePath: null,
           });
           const sharedCommandId = CommandId.make("runtime-rollback-shared");
-          const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+          const sequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+            threadId: threadId,
+          });
           const shared = yield* orchestrator
             .dispatch({
               type: "checkpoint.rollback",
@@ -510,7 +519,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             })
             .pipe(Effect.flip);
           assert.match(String(shared.cause), /isolated worktree/);
-          assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+          assert.equal(
+            yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+            sequence,
+          );
           assert.deepEqual(yield* outbox.listByCommandId(sharedCommandId), []);
           const conversationOnly = yield* orchestrator.dispatch({
             type: "checkpoint.rollback",
@@ -530,7 +542,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             threadId,
           });
           const deletedCommandId = CommandId.make("runtime-rollback-deleted");
-          const deletedSequence = yield* orchestrator.getThreadEventSequence(threadId);
+          const deletedSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+            threadId: threadId,
+          });
           const deleted = yield* orchestrator
             .dispatch({
               type: "checkpoint.rollback",
@@ -543,7 +557,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             .pipe(Effect.flip);
           assert.instanceOf(deleted, Orchestrator.OrchestratorDispatchError);
           assert.equal(deleted.cause, `Thread ${threadId} is deleted.`);
-          assert.equal(yield* orchestrator.getThreadEventSequence(threadId), deletedSequence);
+          assert.equal(
+            yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+            deletedSequence,
+          );
           assert.deepEqual(yield* outbox.listByCommandId(deletedCommandId), []);
         } else {
           const error = yield* rollback.pipe(Effect.flip);
@@ -552,7 +569,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             error.cause,
             `Checkpoint ${checkpointId} is ${status} and cannot be restored.`,
           );
-          assert.equal(yield* orchestrator.getThreadEventSequence(threadId), previousSequence);
+          assert.equal(
+            yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+            previousSequence,
+          );
           assert.deepEqual(
             yield* eventSink.readByCommandId({ commandId }).pipe(Stream.runCollect),
             [],
@@ -1017,7 +1037,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         .pipe(Effect.forkScoped);
       yield* Deferred.await(lockHeld);
 
-      const afterSequence = yield* orchestrator.getThreadEventSequence(idleThreadId);
+      const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+        threadId: idleThreadId,
+      });
       const queuedRunStarted = yield* eventSink
         .stream({ threadId: idleThreadId, afterSequence })
         .pipe(

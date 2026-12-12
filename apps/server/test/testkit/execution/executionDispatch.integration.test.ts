@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration verifies the artifact path synchronously.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
@@ -148,7 +149,8 @@ const setup = Effect.fn("ExecutionDispatchFixture.setup")(function* (
     creationSource: "web",
   });
   const outbox = Context.get(runtime, EffectOutbox.EffectOutboxV2);
-  return { pi, orchestrator, threads, outbox, now, otherSelection };
+  const events = Context.get(runtime, EventSinkV2);
+  return { pi, orchestrator, threads, outbox, now, otherSelection, events };
 });
 
 type Fixture = Effect.Success<ReturnType<typeof setup>>;
@@ -205,24 +207,22 @@ const admitFrozen = Effect.fn("ExecutionDispatchFixture.admitFrozen")(function* 
 });
 
 const waitForRun = (
-  { orchestrator }: Fixture,
+  { orchestrator, events }: Fixture,
   runId: RunId,
   status: OrchestrationV2Run["status"],
 ) =>
-  orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
-    .pipe(
-      Stream.filter(
-        ({ event }) =>
-          event.type === "run.updated" &&
-          event.payload.id === runId &&
-          event.payload.status === status,
-      ),
-      Stream.runHead,
-      Effect.andThen(orchestrator.getThreadRecords(threadId, ["runs"])),
-      Effect.map(({ runs }) => runs.find((run) => run.id === runId)),
-      Effect.timeout("12 seconds"),
-    );
+  events.stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" }).pipe(
+    Stream.filter(
+      ({ event }) =>
+        event.type === "run.updated" &&
+        event.payload.id === runId &&
+        event.payload.status === status,
+    ),
+    Stream.runHead,
+    Effect.andThen(orchestrator.getThreadRecords(threadId, ["runs"])),
+    Effect.map(({ runs }) => runs.find((run) => run.id === runId)),
+    Effect.timeout("12 seconds"),
+  );
 
 it.live("starts a queued frozen model after a selection change and keeps it through a steer", () =>
   Effect.gen(function* () {

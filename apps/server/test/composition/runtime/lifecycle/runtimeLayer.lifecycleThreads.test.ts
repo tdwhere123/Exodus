@@ -792,8 +792,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
       if (run === undefined) return yield* Effect.die(new Error("Run missing."));
 
-      const settled = yield* orchestrator
-        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "thread.settled" })
+      const settled = yield* (yield* EventSink.EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "thread.settled" })
         .pipe(Stream.runHead, Effect.forkChild);
       const result = yield* threadManagement.settleThread({
         threadId,
@@ -1274,7 +1274,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.isUndefined((yield* runFor("early-wake")).workStartedAt);
 
       const startedRunIds = yield* Queue.unbounded<RunId>();
-      const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+        threadId: threadId,
+      });
       yield* eventSink.stream({ threadId, afterSequence }).pipe(
         Stream.runForEach((stored) =>
           stored.event.type === "run.updated" && stored.event.payload.status === "starting"
@@ -1392,7 +1394,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         const drainsOnEnd = delivery === "queued" || delivery === "resume-before-stop-ends";
         if (delivery === "queued" || held) yield* dispatchFollowUp;
         const startedRunIds = yield* Queue.unbounded<RunId>();
-        const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: threadId,
+        });
         yield* eventSink.stream({ threadId, afterSequence }).pipe(
           Stream.runForEach((stored) =>
             stored.event.type === "run.updated" && stored.event.payload.status === "starting"
@@ -1651,7 +1655,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         const queued = (yield* runFor("queued"))!;
         // The failure holds the queue after the reactor scheduled any retry.
         const held = yield* eventSink
-          .stream({ threadId, afterSequence: yield* orchestrator.getThreadEventSequence(threadId) })
+          .stream({
+            threadId,
+            afterSequence: yield* (yield* EventSink.EventSinkV2).latestSequence({
+              threadId: threadId,
+            }),
+          })
           .pipe(
             Stream.filter(
               (stored) =>

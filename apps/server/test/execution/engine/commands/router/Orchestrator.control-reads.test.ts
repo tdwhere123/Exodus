@@ -207,7 +207,7 @@ it.effect.each(
       });
     }
     const before = yield* projections.getThreadProjection(threadId);
-    const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+    const sequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId });
     const commandId = CommandId.make("switch-instance");
     const target = {
       instanceId:
@@ -234,7 +234,10 @@ it.effect.each(
         [],
         "a refused switch must not release the provider session",
       );
-      assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+      assert.equal(
+        yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+        sequence,
+      );
       assert.ok(Result.isFailure(outcome));
       assert.instanceOf(outcome.failure, Orchestrator.OrchestratorProviderSelectionBusyError);
     } else {
@@ -749,7 +752,9 @@ it.effect(
         const normalizedAnswers = { ...answers, codex: ["Green"] };
         if (mode === "live") {
           const pending = yield* projections.getRuntimeResponseContext(threadId, requestId);
-          const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+          const sequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+            threadId: threadId,
+          });
           for (const [index, value] of [
             null,
             42,
@@ -772,7 +777,10 @@ it.effect(
               yield* projections.getRuntimeResponseContext(threadId, requestId),
               pending,
             );
-            assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+            assert.equal(
+              yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+              sequence,
+            );
             assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
           }
         }
@@ -1936,7 +1944,7 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
     const before = yield* projections.getThread(threadId);
     assert.isNotNull(before.activeProviderThreadId);
     assert.equal(before.deletedAt !== null, deleted);
-    const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+    const sequence = yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId });
     yield* TestClock.adjust("1 second");
     const duplicate = {
       ...create,
@@ -1950,7 +1958,10 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
     assert.equal(refused._tag, "OrchestratorThreadAlreadyExistsError");
     assert.equal(refused.message, `Thread ${threadId} already exists. Use a new thread id.`);
     assert.deepEqual(yield* projections.getThread(threadId), before);
-    assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+    assert.equal(
+      yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+      sequence,
+    );
     const retried = yield* orchestrator.dispatch(duplicate).pipe(Effect.flip);
     assert.equal(retried._tag, "OrchestratorCommandPreviouslyRejectedError");
     assert.include(retried.message, refused.message);
@@ -2388,7 +2399,10 @@ it.effect("replays a thread.create receipt without changing the thread", () =>
     // Marked so client analytics do not count the retry again.
     assert.deepEqual(replayed, { ...original, replayed: true });
     assert.deepEqual(yield* projections.getThread(threadId), before);
-    assert.equal(yield* orchestrator.getThreadEventSequence(threadId), original.sequence);
+    assert.equal(
+      yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+      original.sequence,
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 

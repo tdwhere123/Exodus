@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the pinned executable at suite registration.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -156,21 +157,22 @@ const awaitRun = Effect.fn("BotBatchTest.awaitRun")(function* (
   messageId: string,
   status: "queued" | "completed" | "interrupted",
 ) {
-  const orchestrator = yield* OrchestratorV2;
-  const result = yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
-    Stream.filterMap(({ event }) =>
-      (event.type === "run.created" || event.type === "run.updated") &&
-      event.payload.userMessageId === messageId &&
-      event.payload.status === status
-        ? Result.succeed(event.payload)
-        : Result.failVoid,
-    ),
-    Stream.runHead,
-    Effect.timeoutOrElse({
-      duration: "15 seconds",
-      orElse: () => Effect.die(`Main message ${messageId} did not reach ${status}`),
-    }),
-  );
+  const result = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0 })
+    .pipe(
+      Stream.filterMap(({ event }) =>
+        (event.type === "run.created" || event.type === "run.updated") &&
+        event.payload.userMessageId === messageId &&
+        event.payload.status === status
+          ? Result.succeed(event.payload)
+          : Result.failVoid,
+      ),
+      Stream.runHead,
+      Effect.timeoutOrElse({
+        duration: "15 seconds",
+        orElse: () => Effect.die(`Main message ${messageId} did not reach ${status}`),
+      }),
+    );
   return Option.getOrThrow(result);
 });
 

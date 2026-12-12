@@ -222,8 +222,10 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
           getRunCount,
           getThreadRecords: projectionOf,
           delegatedTaskResultPending: () => Effect.succeed(false),
-          getThreadEventSequence: () => Effect.die("Unexpected event cursor lookup"),
-          streamStoredEventsFrom: () => {
+        },
+        eventSink: {
+          latestSequence: () => Effect.die("Unexpected event cursor lookup"),
+          stream: () => {
             throw new Error("Unexpected event subscription");
           },
         },

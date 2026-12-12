@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify the pinned local Pi fixture.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { RequestId } from "@exodus/contracts/protocol/identity";
 import { StartWorkerResult } from "@exodus/contracts/work";
@@ -139,8 +140,8 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
         { chunks: [{ text: "Origin handled the failed Worker." }] },
       );
       releaseParent.resolve();
-      const completion = yield* orchestration
-        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "message.updated" })
+      const completion = yield* (yield* EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "message.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>
@@ -153,8 +154,8 @@ it.live("delivers a confirmed projectless Worker failure to its real origin Main
           Effect.timeout("15 seconds"),
         );
       expect(completion.event.type).toBe("message.updated");
-      const replyEvent = yield* orchestration
-        .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "message.updated" })
+      const replyEvent = yield* (yield* EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "message.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>

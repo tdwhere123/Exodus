@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - fail at suite registration if pinned Pi is absent.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it, vi } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -162,12 +163,8 @@ it.live.each(cases)("$name", (scenario) =>
           text: `Conversation turn ${ordinal}`,
         });
         const { threadId, messageId } = sent.result;
-        const found = yield* orchestrator
-          .streamStoredEventsFrom({
-            threadId,
-            afterSequence: 0,
-            eventType: "run.updated",
-          })
+        const found = yield* (yield* EventSinkV2)
+          .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" })
           .pipe(
             Stream.filter(
               ({ event }) =>

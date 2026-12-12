@@ -470,6 +470,10 @@ const boxToolkitLayer = (thread: BoxThread) => {
         getRunCount,
         getThreadRecords: projectionOf,
       } as never,
+      eventSink: {
+        latestSequence: () => Effect.die("Unexpected box event cursor lookup"),
+        stream: () => Stream.die("Unexpected box event subscription"),
+      },
       getProjectThreadRecords,
       getThreadRecords: projectionOf,
     }),
@@ -1093,8 +1097,9 @@ const delegateToBox = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>)
 
 /** Waits until the task here has the result its thread there ended with. */
 const taskResult = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>, taskId: NodeId) =>
-  laptopEnv.orchestrator
-    .streamStoredEventsFrom({
+  laptopEnv.sink
+    .stream({
+      bounded: true,
       threadId: parentThreadId,
       afterSequence: 0,
       eventType: "subagent.updated",
@@ -2280,8 +2285,9 @@ it.effect("a stop the box refuses because the parent was lowered ends instead of
 
       // The box refuses that stop; the follower records it as settled and
       // stops, so nothing retries it, now or after a restart.
-      const settled = yield* a.orchestrator
-        .streamStoredEventsFrom({
+      const settled = yield* a.sink
+        .stream({
+          bounded: true,
           threadId: parentThreadId,
           afterSequence: 0,
           eventType: "subagent.updated",
@@ -2448,8 +2454,9 @@ const stoppedThere = (
   // `null` for a cancel's stop, which carries no count.
   stopCount: number | null = 1,
 ) =>
-  laptopEnv.orchestrator
-    .streamStoredEventsFrom({
+  laptopEnv.sink
+    .stream({
+      bounded: true,
       threadId: parentThreadId,
       afterSequence: 0,
       eventType: "subagent.updated",
@@ -2515,8 +2522,9 @@ it.effect("a follower that keeps hitting defects leaves a stop it owes owed", ()
         threadId: parentThreadId,
         commandId: CommandId.make("command:stop:laptop-parent-defective-follower"),
       });
-      const owedAgain = a.orchestrator
-        .streamStoredEventsFrom({
+      const owedAgain = a.sink
+        .stream({
+          bounded: true,
           threadId: parentThreadId,
           afterSequence: 0,
           eventType: "subagent.updated",

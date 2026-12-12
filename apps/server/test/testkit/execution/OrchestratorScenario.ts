@@ -1,3 +1,4 @@
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import type {
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
@@ -268,7 +269,7 @@ export function runOrchestratorV2Scenario(
 ): Effect.Effect<
   OrchestratorV2ScenarioResult,
   Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
-  Orchestrator.OrchestratorV2 | ThreadLinkWrites
+  Orchestrator.OrchestratorV2 | ThreadLinkWrites | EventSinkV2
 > {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -278,7 +279,7 @@ export function runOrchestratorV2Scenario(
       let releaseWatch:
         | { readonly threadId: ThreadId; readonly released: Deferred.Deferred<void> }
         | undefined;
-      yield* orchestrator.streamStoredEventsFrom({ bounded: false }).pipe(
+      yield* (yield* EventSinkV2).stream({ bounded: false }).pipe(
         Stream.runForEach((stored) =>
           Ref.update(observedStoredEvents, (existing) => [...existing, stored]).pipe(
             Effect.andThen(

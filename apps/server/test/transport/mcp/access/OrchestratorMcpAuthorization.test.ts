@@ -147,6 +147,12 @@ const mcpLayer = OrchestratorMcpService.layer.pipe(
                 getThreadRecords,
                 delegatedTaskResultPending: () => Effect.succeed(false),
               } as never,
+              eventSink: {
+                latestSequence: () => Effect.die("Unexpected authorization event cursor lookup"),
+                stream: () => {
+                  throw new Error("Unexpected authorization event subscription");
+                },
+              },
               getProjectThreadRecords,
               getThreadRecords,
             }),

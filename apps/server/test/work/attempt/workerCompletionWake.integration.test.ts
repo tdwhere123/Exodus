@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Check the pinned Pi fixture before registering tests.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { SetBotSkillsConfigCommand } from "@exodus/contracts/bot";
 import {
@@ -68,7 +69,7 @@ const waitForParent = Effect.fn("WorkerCompletionTest.waitForParent")(function* 
   const read = orchestration.getThreadProjection(threadId);
   const current = yield* read;
   if (until(current)) return current;
-  return yield* orchestration.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+  return yield* (yield* EventSinkV2).stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
     Stream.mapEffect(() => read),
     Stream.filter(until),
     Stream.runHead,

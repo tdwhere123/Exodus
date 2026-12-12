@@ -127,7 +127,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
         );
 
         const promotedRunIds = yield* Queue.unbounded<RunId>();
-        const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: threadId,
+        });
         yield* eventSink.stream({ threadId, afterSequence }).pipe(
           Stream.runForEach((stored) =>
             stored.event.type === "run.updated" && stored.event.payload.status === "starting"
@@ -284,7 +286,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
 
         const promotedRunIds = yield* Queue.unbounded<RunId>();
         const heldRunIds = yield* Queue.unbounded<RunId>();
-        const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+        const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: threadId,
+        });
         yield* eventSink.stream({ threadId, afterSequence }).pipe(
           Stream.runForEach((stored) =>
             stored.event.type !== "run.updated"
@@ -419,7 +423,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       // Run updates in commit order; the run-update listener handles them in this order too.
       const runUpdates: Array<OrchestrationV2Run> = [];
       yield* eventSink
-        .stream({ threadId, afterSequence: yield* orchestrator.getThreadEventSequence(threadId) })
+        .stream({
+          threadId,
+          afterSequence: yield* (yield* EventSink.EventSinkV2).latestSequence({
+            threadId: threadId,
+          }),
+        })
         .pipe(
           Stream.runForEach((stored) => {
             if (stored.event.type !== "run.updated") return Effect.void;
@@ -1831,7 +1840,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       assert.equal((yield* runFor("continue")).status, "queued");
 
       const startedRunIds = yield* Queue.unbounded<RunId>();
-      const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+        threadId: threadId,
+      });
       yield* eventSink.stream({ threadId, afterSequence }).pipe(
         Stream.runForEach((stored) =>
           stored.event.type === "run.updated" && stored.event.payload.status === "starting"
@@ -2169,7 +2180,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - run queue", (it) => {
       const [active, wake, queued] = [runFor("active"), runFor("wake"), runFor("queued")];
       assert.equal(wake.status, "queued");
       assert.notEqual(wake.queueHeld, true);
-      const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+      const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+        threadId: threadId,
+      });
       const firstUpdateOf = (runId: RunId) =>
         eventSink.stream({ threadId, afterSequence }).pipe(
           Stream.filter(

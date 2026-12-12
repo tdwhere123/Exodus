@@ -317,8 +317,9 @@ it.live(
             botId: primary.botId,
             text: "Settle a first Pi turn.",
           })).result;
-          const settled = yield* orchestrator
-            .streamStoredEventsFrom({
+          const settled = yield* (yield* EventSinkV2)
+            .stream({
+              bounded: true,
               threadId: first.threadId,
               afterSequence: 0,
               eventType: "run.updated",

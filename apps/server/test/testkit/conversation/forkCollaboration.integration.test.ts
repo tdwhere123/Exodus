@@ -158,22 +158,24 @@ const awaitRunStatus = Effect.fn("ForkE2E.awaitRunStatus")(function* (
     Effect.catchTags({ OrchestratorProjectionError: () => Effect.undefined }),
   );
   if (current !== undefined) return current;
-  const found = yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
-    Stream.filter(
-      ({ event }) =>
-        (event.type === "run.created" || event.type === "run.updated") &&
-        event.payload.userMessageId === messageId &&
-        statuses.includes(event.payload.status),
-    ),
-    Stream.runHead,
-    Effect.timeoutOrElse({
-      duration: "25 seconds",
-      orElse: () =>
-        Effect.die(
-          new Error(`Timed out waiting for run status (${statuses.join(",")}) on ${threadId}`),
-        ),
-    }),
-  );
+  const found = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0 })
+    .pipe(
+      Stream.filter(
+        ({ event }) =>
+          (event.type === "run.created" || event.type === "run.updated") &&
+          event.payload.userMessageId === messageId &&
+          statuses.includes(event.payload.status),
+      ),
+      Stream.runHead,
+      Effect.timeoutOrElse({
+        duration: "25 seconds",
+        orElse: () =>
+          Effect.die(
+            new Error(`Timed out waiting for run status (${statuses.join(",")}) on ${threadId}`),
+          ),
+      }),
+    );
   const { event } = Option.getOrThrow(found);
   if (event.type !== "run.created" && event.type !== "run.updated") {
     throw new Error("Expected run lifecycle event");

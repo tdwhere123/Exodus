@@ -94,7 +94,7 @@ const waitForThread = Effect.fn("WorkerQuestionTest.waitForThread")(function* (
   const read = orchestration.getThreadProjection(threadId);
   const current = yield* read;
   if (until(current)) return current;
-  return yield* orchestration.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
+  return yield* (yield* EventSinkV2).stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
     Stream.mapEffect(() => read),
     Stream.filter(until),
     Stream.runHead,

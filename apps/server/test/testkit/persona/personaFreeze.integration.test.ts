@@ -107,22 +107,29 @@ const awaitCreatedRun = (
   messageId: MessageId,
   queued: boolean,
 ) =>
-  orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.created" })
-    .pipe(
-      Stream.filterMap(({ event }) =>
-        event.type === "run.created" && event.payload.userMessageId === messageId
-          ? Result.succeed(event.payload)
-          : Result.failVoid,
-      ),
-      Stream.runHead,
-      Effect.timeout("15 seconds"),
-      Effect.map((run) => {
-        const admitted = Option.getOrThrow(run);
-        expect(admitted.status).toBe(queued ? "queued" : "starting");
-        return admitted.id;
+  Stream.unwrap(
+    Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+      committedEvents.stream({
+        bounded: true,
+        threadId,
+        afterSequence: 0,
+        eventType: "run.created",
       }),
-    );
+    ),
+  ).pipe(
+    Stream.filterMap(({ event }) =>
+      event.type === "run.created" && event.payload.userMessageId === messageId
+        ? Result.succeed(event.payload)
+        : Result.failVoid,
+    ),
+    Stream.runHead,
+    Effect.timeout("15 seconds"),
+    Effect.map((run) => {
+      const admitted = Option.getOrThrow(run);
+      expect(admitted.status).toBe(queued ? "queued" : "starting");
+      return admitted.id;
+    }),
+  );
 
 const snapshotFor = (
   { cwd, selection }: Effect.Success<ReturnType<typeof createBoundThread>>,
@@ -228,18 +235,25 @@ const awaitRun = (
   runId: RunId,
   status: OrchestrationV2Run["status"],
 ) =>
-  orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
-    .pipe(
-      Stream.filter(
-        ({ event }) =>
-          event.type === "run.updated" &&
-          event.payload.id === runId &&
-          event.payload.status === status,
-      ),
-      Stream.runHead,
-      Effect.timeout("15 seconds"),
-    );
+  Stream.unwrap(
+    Effect.map(EventSink.EventSinkV2, (committedEvents) =>
+      committedEvents.stream({
+        bounded: true,
+        threadId,
+        afterSequence: 0,
+        eventType: "run.updated",
+      }),
+    ),
+  ).pipe(
+    Stream.filter(
+      ({ event }) =>
+        event.type === "run.updated" &&
+        event.payload.id === runId &&
+        event.payload.status === status,
+    ),
+    Stream.runHead,
+    Effect.timeout("15 seconds"),
+  );
 
 it.live("uses the persona revisions accepted by the production queue for each Pi turn", () =>
   Effect.gen(function* () {

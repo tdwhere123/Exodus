@@ -431,7 +431,9 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         const parent = yield* seedLiveParent("remote-never-reject");
         const environmentId = EnvironmentId.make("env:remote-never");
         const remoteThreadId = ThreadId.make("thread:remote-never-box");
-        const initialSequence = yield* orchestrator.getThreadEventSequence(parent.threadId);
+        const initialSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: parent.threadId,
+        });
 
         const rejectedInitial = yield* Effect.exit(
           orchestrator.dispatch({
@@ -448,7 +450,10 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
           }),
         );
         assert.isTrue(Exit.isFailure(rejectedInitial));
-        assert.equal(yield* orchestrator.getThreadEventSequence(parent.threadId), initialSequence);
+        assert.equal(
+          yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: parent.threadId }),
+          initialSequence,
+        );
         const afterInitial = yield* orchestrator.getThreadProjection(parent.threadId);
         assert.equal(afterInitial.subagents.length, 0);
 
@@ -494,7 +499,9 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
           ],
         });
 
-        const beforeFollowUpSeq = yield* orchestrator.getThreadEventSequence(parent.threadId);
+        const beforeFollowUpSeq = yield* (yield* EventSink.EventSinkV2).latestSequence({
+          threadId: parent.threadId,
+        });
         const rejectedFollowUp = yield* Effect.exit(
           orchestrator.dispatch({
             type: "delegated_task.remote.request",
@@ -511,7 +518,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         );
         assert.isTrue(Exit.isFailure(rejectedFollowUp));
         assert.equal(
-          yield* orchestrator.getThreadEventSequence(parent.threadId),
+          yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: parent.threadId }),
           beforeFollowUpSeq,
         );
         const afterFollowUp = yield* orchestrator.getThreadProjection(parent.threadId);

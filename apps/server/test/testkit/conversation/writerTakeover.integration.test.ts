@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Require the immutable Pi artifact.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import { AuthOrchestrationReadScope, GrantBotProjectCommand } from "@exodus/contracts/access";
 import { RoomSendMessageCommand } from "@exodus/contracts/conversation";
@@ -123,12 +124,8 @@ it.live("stops an exact supervised Room writer before reporting handoff success"
       if (!binding) return yield* Effect.die("Room delivery binding not found.");
       const { threadId } = binding;
 
-      yield* threads
-        .streamStoredEventsFrom({
-          threadId,
-          afterSequence: 0,
-          eventType: "runtime-request.updated",
-        })
+      yield* (yield* EventSinkV2)
+        .stream({ bounded: true, threadId, afterSequence: 0, eventType: "runtime-request.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>

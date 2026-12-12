@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - fail at suite registration if pinned Pi is absent.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
@@ -103,8 +104,9 @@ const waitForCompletedRun = Effect.fn("SegmentsCompactionE2e.waitForCompletedRun
   send: { readonly threadId: ThreadId; readonly messageId: MessageId },
 ) {
   const payload = Option.getOrThrow(
-    yield* orchestrator
-      .streamStoredEventsFrom({
+    yield* (yield* EventSinkV2)
+      .stream({
+        bounded: true,
         threadId: send.threadId,
         afterSequence: 0,
         eventType: "run.updated",

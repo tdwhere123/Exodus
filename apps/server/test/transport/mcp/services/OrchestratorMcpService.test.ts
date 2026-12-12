@@ -1858,33 +1858,37 @@ describe("OrchestratorMcpService thread stop", () => {
           }) as unknown as OrchestrationV2ThreadProjection;
 
         const layerThreads = Layer.mock(ThreadManagementService.ThreadManagementService)(
-          withThreadOwnerQueries({
-            getThreadShell: (id) =>
-              Effect.succeed(
-                (id === pThreadId ? makeParentProj() : makeChildProj()).thread as never,
-              ),
-            getProjectThreadRecords: ({ threadId: id }) =>
-              Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
-            getThreadRecords: (id) =>
-              Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
-            getThreadProjection: (id) =>
-              Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
-            getThreadEventSequence: () => Effect.succeed(1),
-            delegatedTaskResultPending: () => Effect.succeed(false),
-            hasReceipt: () => Effect.succeed(false),
-            getRunCount: () => Effect.succeed(1),
-            waitForThread: () =>
-              Effect.succeed({ timedOut: true, run: makeChildProj().runs[0] } as never),
-            streamStoredEventsFrom: () =>
-              Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
-                Stream.flatMap(() => Stream.never),
-              ),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                dispatched.push(command);
-                return { sequence: dispatched.length, storedEvents: [] };
-              }),
-          }),
+          withThreadOwnerQueries(
+            {
+              getThreadShell: (id) =>
+                Effect.succeed(
+                  (id === pThreadId ? makeParentProj() : makeChildProj()).thread as never,
+                ),
+              getProjectThreadRecords: ({ threadId: id }) =>
+                Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
+              getThreadRecords: (id) =>
+                Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
+              getThreadProjection: (id) =>
+                Effect.succeed((id === pThreadId ? makeParentProj() : makeChildProj()) as never),
+              delegatedTaskResultPending: () => Effect.succeed(false),
+              hasReceipt: () => Effect.succeed(false),
+              getRunCount: () => Effect.succeed(1),
+              waitForThread: () =>
+                Effect.succeed({ timedOut: true, run: makeChildProj().runs[0] } as never),
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  dispatched.push(command);
+                  return { sequence: dispatched.length, storedEvents: [] };
+                }),
+            },
+            {
+              latestSequence: () => Effect.succeed(1),
+              stream: () =>
+                Stream.fromEffect(Deferred.succeed(subscribed, undefined)).pipe(
+                  Stream.flatMap(() => Stream.never),
+                ),
+            },
+          ),
         );
 
         const providerEntry = {

@@ -6,6 +6,7 @@ import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import { EventSinkV2 } from "../commit/EventSink.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
 import { ThreadWorktreeRestore } from "../../../workspace/files/leases/restoreMissingWorktree.ts";
 import { mapProjectionError } from "../commands/router/errors.ts";
@@ -64,6 +65,7 @@ const make = Effect.gen(function* () {
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const eventSink = yield* EventSinkV2;
   const getRunCount: ThreadManagementServiceShape["getRunCount"] = (threadId) =>
     projections.getRunCount(threadId).pipe(mapProjectionError(threadId));
   const listAppOwnedChildThreadIds: ThreadManagementServiceShape["listAppOwnedChildThreadIds"] = (
@@ -84,7 +86,7 @@ const make = Effect.gen(function* () {
     workerRuntimeRequestSourceIds,
     loadDelegatedTaskView,
     waitForDelegatedTask: waitDelegatedQuery,
-  } = makeThreadQueries({ orchestrator, projections, getRunCount });
+  } = makeThreadQueries({ orchestrator, projections, getRunCount, eventSink });
   const {
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,
@@ -106,6 +108,7 @@ const make = Effect.gen(function* () {
       getProjectThreadRecords,
       dispatch,
       orchestrator,
+      eventSink,
       threadDispatch,
       layerScope,
       agentScope,
@@ -163,11 +166,9 @@ const make = Effect.gen(function* () {
     stopDelegatedTasks,
     forceStopThread,
     awaitBackgroundTasks,
-    getThreadEventSequence: orchestrator.getThreadEventSequence,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,
     cancelDelegatedTask: orchestrator.cancelDelegatedTask,
     delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
-    streamStoredEventsFrom: orchestrator.streamStoredEventsFrom,
     streamDomainEvents: orchestrator.streamDomainEvents,
   });
 });
@@ -185,6 +186,7 @@ export const layerWithWorktreeRestore: Layer.Layer<
   | Orchestrator.OrchestratorV2
   | ProviderSessionManager.ProviderSessionManagerV2
   | ProjectionStore.ProjectionStoreV2
+  | EventSinkV2
   | ServerSettings.ServerSettingsService
   | CommandReceiptStore.CommandReceiptStoreV2
 > = Layer.effect(ThreadManagementService, make).pipe(Layer.provide(ThreadCommandExecutor.layer));

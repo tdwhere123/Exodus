@@ -1,5 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Verify pinned Pi executable before registering tests.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -112,12 +113,8 @@ const waitForNativeRunStatus = Effect.fn("RoomE2E.waitForRunStatus")(function* (
   );
   const current = yield* checkCurrent;
   if (current !== undefined) return current;
-  return yield* orchestrator
-    .streamStoredEventsFrom({
-      threadId: input.threadId,
-      afterSequence: 0,
-      eventType: "run.updated",
-    })
+  return yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId: input.threadId, afterSequence: 0, eventType: "run.updated" })
     .pipe(
       Stream.filter(
         ({ event }) =>
@@ -1304,8 +1301,9 @@ it.live(
           first,
           Effect.fn(function* (d) {
             const threadId = yield* deliveryThreadId(d);
-            const event = yield* orchestrator
-              .streamStoredEventsFrom({
+            const event = yield* (yield* EventSinkV2)
+              .stream({
+                bounded: true,
                 threadId,
                 afterSequence: 0,
                 eventType: "runtime-request.updated",

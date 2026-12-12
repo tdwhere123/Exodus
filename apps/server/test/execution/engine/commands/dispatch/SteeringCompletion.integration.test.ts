@@ -2344,7 +2344,9 @@ it.effect.each(["auto", "deferred", "promote-edited"] as const)(
             };
           }
           const before = yield* orchestrator.getThreadProjection(threadId);
-          const sequence = yield* orchestrator.getThreadEventSequence(threadId);
+          const sequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+            threadId: threadId,
+          });
           const error = yield* orchestrator.dispatch(command).pipe(Effect.flip);
           assert.instanceOf(error, Orchestrator.OrchestratorCommandRejectedError);
           assert.equal(
@@ -2354,7 +2356,10 @@ it.effect.each(["auto", "deferred", "promote-edited"] as const)(
           assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
           assert.deepEqual(yield* sink.readByCommandId({ commandId }).pipe(Stream.runCollect), []);
           yield* worker.drain();
-          assert.equal(yield* orchestrator.getThreadEventSequence(threadId), sequence);
+          assert.equal(
+            yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: threadId }),
+            sequence,
+          );
           assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
           assert.deepEqual(steered, []);
           assert.deepEqual(interrupted, []);
@@ -2920,8 +2925,8 @@ it.effect.each(["resume_then_send", "clear_and_send"] as const)(
           status: "unknown",
           messageIds: [uncertainId],
         });
-        const replay = yield* orchestrator
-          .streamStoredEventsFrom({ threadId, afterSequence: stop.sequence })
+        const replay = yield* (yield* EventSink.EventSinkV2)
+          .stream({ bounded: true, threadId, afterSequence: stop.sequence })
           .pipe(
             Stream.map(({ event }) => event),
             Stream.filter((event) => event.type === "thread.queue-pause-updated"),

@@ -1711,12 +1711,13 @@ const seedQueuedMergeBack = (prefix: string) =>
 const finishBusyRunAndWaitForQueueReaction = Effect.fn(
   "ThreadForkTest.finishBusyRunAndWaitForQueueReaction",
 )(function* (threadId: ThreadId, busyRunId: RunId, queuedRunId: RunId, allowStartFailure = false) {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const afterSequence = yield* orchestrator.getThreadEventSequence(threadId);
+  const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+    threadId: threadId,
+  });
   yield* completeBusyRun(threadId, busyRunId);
   // The terminal event wakes the queue reactor. Wait for its durable claim, not a second start.
-  yield* orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence, eventType: "run.updated" })
+  yield* (yield* EventSink.EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence, eventType: "run.updated" })
     .pipe(
       Stream.filter(
         ({ event }) =>
@@ -1799,12 +1800,8 @@ it.effect("queued parent message delivers merge-back after the busy run finishes
       yield* worker.drain();
       yield* TestClock.adjust("1 second");
     }
-    yield* orchestrator
-      .streamStoredEventsFrom({
-        threadId: parentId,
-        afterSequence,
-        eventType: "run.updated",
-      })
+    yield* (yield* EventSink.EventSinkV2)
+      .stream({ bounded: true, threadId: parentId, afterSequence, eventType: "run.updated" })
       .pipe(
         Stream.filter(
           ({ event }) =>
@@ -2129,7 +2126,9 @@ it.effect("queue.clear releases a reserved merge-back so a later turn does not i
     );
 
     yield* completeBusyRun(parentId, parentBusyRunId);
-    const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+    const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+      threadId: parentId,
+    });
     yield* orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make("queued-merge-back-clear-retry"),
@@ -2145,12 +2144,8 @@ it.effect("queue.clear releases a reserved merge-back so a later turn does not i
       yield* worker.drain();
       yield* TestClock.adjust("1 second");
     }
-    yield* orchestrator
-      .streamStoredEventsFrom({
-        threadId: parentId,
-        afterSequence,
-        eventType: "run.updated",
-      })
+    yield* (yield* EventSink.EventSinkV2)
+      .stream({ bounded: true, threadId: parentId, afterSequence, eventType: "run.updated" })
       .pipe(
         Stream.filter(
           ({ event }) =>
@@ -2208,7 +2203,9 @@ it.effect(
       );
 
       control.failCapabilities = false;
-      const afterSequence = yield* orchestrator.getThreadEventSequence(parentId);
+      const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+        threadId: parentId,
+      });
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("queued-merge-back-fail-retry"),
@@ -2224,12 +2221,8 @@ it.effect(
         yield* worker.drain();
         yield* TestClock.adjust("1 second");
       }
-      yield* orchestrator
-        .streamStoredEventsFrom({
-          threadId: parentId,
-          afterSequence,
-          eventType: "run.updated",
-        })
+      yield* (yield* EventSink.EventSinkV2)
+        .stream({ bounded: true, threadId: parentId, afterSequence, eventType: "run.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>
@@ -2331,12 +2324,8 @@ it.effect(
         yield* worker.drain();
         yield* TestClock.adjust("1 second");
       }
-      yield* orchestrator
-        .streamStoredEventsFrom({
-          threadId: parentId,
-          afterSequence,
-          eventType: "run.updated",
-        })
+      yield* (yield* EventSink.EventSinkV2)
+        .stream({ bounded: true, threadId: parentId, afterSequence, eventType: "run.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>
@@ -2435,12 +2424,8 @@ it.effect(
         yield* worker.drain();
         yield* TestClock.adjust("1 second");
       }
-      yield* orchestrator
-        .streamStoredEventsFrom({
-          threadId: parentId,
-          afterSequence,
-          eventType: "run.updated",
-        })
+      yield* (yield* EventSink.EventSinkV2)
+        .stream({ bounded: true, threadId: parentId, afterSequence, eventType: "run.updated" })
         .pipe(
           Stream.filter(
             ({ event }) =>
@@ -2663,18 +2648,16 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
       createdBy: "user",
       creationSource: "web",
     });
-    const afterSequence = yield* orchestrator.getThreadEventSequence(targetThreadId);
+    const afterSequence = yield* (yield* EventSink.EventSinkV2).latestSequence({
+      threadId: targetThreadId,
+    });
     // Run every start attempt so the last one runs with willRetry false.
     for (let attempt = 0; attempt < 5; attempt++) {
       yield* worker.drain();
       yield* TestClock.adjust("1 second");
     }
-    yield* orchestrator
-      .streamStoredEventsFrom({
-        threadId: targetThreadId,
-        afterSequence,
-        eventType: "run.updated",
-      })
+    yield* (yield* EventSink.EventSinkV2)
+      .stream({ bounded: true, threadId: targetThreadId, afterSequence, eventType: "run.updated" })
       .pipe(
         Stream.filter(
           ({ event }) =>

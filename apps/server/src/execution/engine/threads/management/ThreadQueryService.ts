@@ -17,7 +17,12 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { shellProjectionError } from "../../commands/router/errors.ts";
+import {
+  mapProjectionError,
+  OrchestratorDomainEventStreamError,
+  shellProjectionError,
+} from "../../commands/router/errors.ts";
+import type { EventSinkV2Shape } from "../../commit/EventSink.ts";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 import type {
   ProjectionRecordField,
@@ -79,11 +84,13 @@ export const makeThreadQueries = ({
   orchestrator,
   projections,
   getRunCount,
+  eventSink,
 }: {
   readonly orchestrator: Omit<ThreadReadQueryDeps["orchestrator"], "getRunCount"> &
     Pick<ThreadManagementServiceShape, "listActiveShellIndex" | "getShellSnapshot">;
   readonly projections: Pick<ProjectionStoreV2["Service"], "listActiveThreads">;
   readonly getRunCount: ThreadManagementServiceShape["getRunCount"];
+  readonly eventSink: ThreadReadQueryDeps["eventSink"];
 }) => {
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
     input,
@@ -138,6 +145,7 @@ export const makeThreadQueries = ({
   });
   const reads = makeThreadReadQueries({
     orchestrator: { ...orchestrator, getRunCount },
+    eventSink,
     getProjectThreadRecords,
     getThreadRecords: orchestrator.getThreadRecords,
   });
@@ -261,9 +269,8 @@ type ThreadReadQueryDeps = {
       childThreadId: ThreadId,
       taskId?: NodeId,
     ) => Effect.Effect<boolean, ThreadReadError>;
-    readonly getThreadEventSequence: (threadId: ThreadId) => Effect.Effect<number, ThreadReadError>;
-    readonly streamStoredEventsFrom: Orchestrator.OrchestratorV2["Service"]["streamStoredEventsFrom"];
   };
+  readonly eventSink: Pick<EventSinkV2Shape, "latestSequence" | "stream">;
   readonly getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"];
   readonly getThreadRecords: ThreadRecordLookup;
 };
@@ -573,16 +580,15 @@ const makeWaitForDelegatedTask = (
   deps: ThreadReadQueryDeps,
 ): ThreadManagementServiceShape["waitForDelegatedTask"] => {
   const load = makeLoadDelegatedTaskView(deps);
-  const streamStoredEventsFrom = deps.orchestrator.streamStoredEventsFrom;
   return Effect.fn("ThreadManagementService.waitForDelegatedTask")(function* (input) {
     const loadError = (cause: unknown) =>
       new ThreadManagementProjectionLoadError({
         threadId: input.parentThreadId,
         cause,
       });
-    const afterSequence = yield* deps.orchestrator
-      .getThreadEventSequence(input.parentThreadId)
-      .pipe(Effect.mapError(loadError));
+    const afterSequence = yield* deps.eventSink
+      .latestSequence({ threadId: input.parentThreadId })
+      .pipe(mapProjectionError(input.parentThreadId), Effect.mapError(loadError));
     const initial = yield* load(input);
     if (initial === null || delegatedTaskWaitEnded(initial)) {
       return { view: initial, timedOut: false };
@@ -594,23 +600,26 @@ const makeWaitForDelegatedTask = (
         : TASK_WAKE_EVENTS;
     const waited = yield* Stream.mergeAll(
       wakeEvents.map(({ thread, eventType }) =>
-        streamStoredEventsFrom({
-          threadId:
-            thread === "parent" || childThreadId === null ? input.parentThreadId : childThreadId,
-          afterSequence,
-          eventType,
-        }).pipe(
-          Stream.filter(
-            ({ event }) =>
-              thread === "child" ||
-              event.type !== "subagent.updated" ||
-              event.payload.id === input.taskId,
+        deps.eventSink
+          .stream({
+            threadId:
+              thread === "parent" || childThreadId === null ? input.parentThreadId : childThreadId,
+            afterSequence,
+            eventType,
+            bounded: true,
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                thread === "child" ||
+                event.type !== "subagent.updated" ||
+                event.payload.id === input.taskId,
+            ),
           ),
-        ),
       ),
       { concurrency: "unbounded" },
     ).pipe(
-      Stream.mapError(loadError),
+      Stream.mapError((cause) => loadError(new OrchestratorDomainEventStreamError({ cause }))),
       Stream.mapEffect(() => load(input)),
       Stream.filter((view) => view !== null && delegatedTaskWaitEnded(view)),
       Stream.runHead,

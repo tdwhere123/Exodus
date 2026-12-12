@@ -1,7 +1,6 @@
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
   OrchestrationV2DomainEvent,
-  OrchestrationV2StoredEvent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellSnapshot,
@@ -45,20 +44,6 @@ export interface OrchestratorV2ReadShape {
     threadId: ThreadId,
     options?: Pick<ShellSnapshotOptions, "includeInheritedItems">,
   ) => Effect.Effect<OrchestrationV2ThreadShell | null, OrchestratorV2Error>;
-  readonly getThreadEventSequence: (
-    threadId: ThreadId,
-  ) => Effect.Effect<number, OrchestratorV2Error>;
-  /** Events arrive projected for the wire and shared by every subscriber; never mutate them. */
-  readonly streamStoredEventsFrom: (input?: {
-    readonly threadId?: ThreadId;
-    readonly afterSequence?: number;
-    readonly eventType?: OrchestrationV2DomainEvent["type"];
-    /**
-     * RPC/WS omit this and keep overflow-fail reconnect. Internal watches pass
-     * `false` so overflow resyncs from the last delivered durable sequence.
-     */
-    readonly bounded?: boolean;
-  }) => Stream.Stream<OrchestrationV2StoredEvent, OrchestratorV2Error>;
   readonly streamDomainEvents: Stream.Stream<OrchestrationV2DomainEvent, OrchestratorV2Error>;
 }
 
@@ -93,20 +78,6 @@ export function makeOrchestratorReadFacade({
         .getThreadShell(threadId, options)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
-    getThreadEventSequence: Effect.fn("OrchestratorV2.getThreadEventSequence")(function (threadId) {
-      return eventSink
-        .latestSequence({ threadId })
-        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-    }),
-    streamStoredEventsFrom: (input) =>
-      eventSink.stream({ ...input, bounded: input?.bounded ?? true }).pipe(
-        Stream.mapError(
-          (cause) =>
-            new OrchestratorDomainEventStreamError({
-              cause,
-            }),
-        ),
-      ),
     streamDomainEvents: liveDomainEvents(eventSink).pipe(
       Stream.mapError(
         (cause) =>

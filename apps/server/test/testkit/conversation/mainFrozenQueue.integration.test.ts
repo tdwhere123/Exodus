@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - suite registration needs pinned Pi executable availability synchronously.
 import * as NodeFS from "node:fs";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -141,8 +142,8 @@ const awaitQueuedRun = Effect.fn("MainFrozenQueue.awaitQueuedRun")(function* (
   threadId: ThreadId,
   messageId: string,
 ) {
-  const found = yield* orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.created" })
+  const found = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.created" })
     .pipe(
       Stream.filterMap(({ event }) =>
         event.type === "run.created" &&
@@ -162,8 +163,8 @@ const awaitRunTerminal = Effect.fn("MainFrozenQueue.awaitRunTerminal")(function*
   threadId: ThreadId,
   messageId: string,
 ) {
-  const found = yield* orchestrator
-    .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
+  const found = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" })
     .pipe(
       Stream.filterMap(({ event }) =>
         event.type === "run.updated" &&

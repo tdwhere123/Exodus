@@ -346,6 +346,7 @@ function makeHarness(options: HarnessOptions = {}) {
   return {
     layer: Layer.mergeAll(
       layerLaunch,
+      Layer.effect(EventSinkV2, EventSinkV2).pipe(Layer.provide(layerOrchestrator)),
       Layer.effect(ThreadLinkWrites, ThreadLinkWrites).pipe(Layer.provide(layerOrchestrator)),
       layerRegistry,
       layerThreadManagement,
@@ -1041,7 +1042,7 @@ const worktreeStrategy = { type: "worktree", baseRef: "main", startFromOrigin: t
 const preparationSettled = (threadId: ThreadId) =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
-    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+    yield* (yield* EventSinkV2).stream({ bounded: true, threadId }).pipe(
       Stream.filter(
         (stored) =>
           stored.event.type === "run.updated" &&
@@ -1143,7 +1144,7 @@ it.effect("renames a temporary branch with a configured prefix when generation s
         workspace: { type: "worktree", baseRef: "main" },
       }),
     );
-    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+    yield* (yield* EventSinkV2).stream({ bounded: true, threadId: launched.threadId }).pipe(
       Stream.filter((stored) => stored.commandId === "prefix-rename:branch-rename"),
       Stream.runHead,
     );
@@ -1487,7 +1488,7 @@ it.effect("shows the fetch diagnosis when preparing a worktree from origin fails
         workspace: { type: "worktree", baseRef: "main", startFromOrigin: true },
       }),
     );
-    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+    yield* (yield* EventSinkV2).stream({ bounded: true, threadId: launched.threadId }).pipe(
       Stream.filter(
         (stored) => stored.event.type === "run.updated" && stored.event.payload.status === "failed",
       ),
@@ -1547,7 +1548,7 @@ it.effect("names the missing base branch when a worktree cannot be created from 
           workspace: { type: "worktree", baseRef: "master", startFromOrigin: true },
         }),
       );
-      yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      yield* (yield* EventSinkV2).stream({ bounded: true, threadId: launched.threadId }).pipe(
         Stream.filter(
           (stored) =>
             stored.event.type === "run.updated" && stored.event.payload.status === "failed",
@@ -1762,7 +1763,7 @@ it.effect.each(["fails", "is interrupted"] as const)(
           });
         }
 
-        yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+        yield* (yield* EventSinkV2).stream({ bounded: true, threadId: launched.threadId }).pipe(
           Stream.filter(
             (stored) =>
               stored.event.type === "run.updated" && stored.event.payload.queueHeld === true,
@@ -1856,7 +1857,6 @@ it.effect("fails a run whose preparation failure could not be stored until stora
     });
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
       const input = launchInput({
         command: "command:launch:storage-full",
         thread: "thread:launch:storage-full",
@@ -1870,7 +1870,7 @@ it.effect("fails a run whose preparation failure could not be stored until stora
       yield* TestClock.adjust("0 seconds");
       assert.equal(preparations, 1);
       yield* TestClock.adjust("1 second");
-      yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      yield* (yield* EventSinkV2).stream({ bounded: true, threadId: launched.threadId }).pipe(
         Stream.filter(
           (stored) =>
             stored.event.type === "run.updated" && stored.event.payload.status === "failed",
@@ -1921,7 +1921,7 @@ it.effect.each(["failed", "interrupted"] as const)(
           runId: launched.projection.runs[0]!.id,
         });
       }
-      yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+      yield* (yield* EventSinkV2).stream({ bounded: true, threadId: launched.threadId }).pipe(
         Stream.filter(
           (stored) => stored.event.type === "run.updated" && stored.event.payload.status === ending,
         ),
@@ -2024,7 +2024,6 @@ it.effect("replays a server-allocated launch", () =>
     });
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
       const { threadId: _unusedThreadId, ...rest } = launchInput({
         command: "command:launch:allocated-retry",
         thread: "unused",
@@ -2033,8 +2032,8 @@ it.effect("replays a server-allocated launch", () =>
       });
       const first = yield* launches.launch(rest);
       // One commit holds the thread and its first run, so no client sees the thread idle between.
-      const launchCommits = yield* threads
-        .streamStoredEventsFrom({ threadId: first.threadId })
+      const launchCommits = yield* (yield* EventSinkV2)
+        .stream({ bounded: true, threadId: first.threadId })
         .pipe(
           Stream.filter(
             (stored) =>
@@ -2061,7 +2060,7 @@ it.effect("replays a server-allocated launch", () =>
       assert.equal(retry.projection.messages[0]?.id, first.projection.messages[0]?.id);
       assert.equal(retry.projection.runs[0]?.id, first.projection.runs[0]?.id);
       yield* Deferred.succeed(allowSetup, undefined);
-      yield* threads.streamStoredEventsFrom({ threadId: first.threadId }).pipe(
+      yield* (yield* EventSinkV2).stream({ bounded: true, threadId: first.threadId }).pipe(
         Stream.filter(
           (stored) =>
             stored.commandId === CommandId.make(`${rest.commandId}:release`) &&

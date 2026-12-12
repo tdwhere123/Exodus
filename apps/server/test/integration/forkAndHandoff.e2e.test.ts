@@ -1,3 +1,4 @@
+import { EventSinkV2 } from "../../src/execution/engine/commit/EventSink.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -102,17 +103,18 @@ const completedRun = Effect.fn("ForkJourney.completedRun")(function* (
   threadId: ThreadId,
   messageId: MessageId,
 ) {
-  const orchestrator = yield* OrchestratorV2;
-  const found = yield* orchestrator.streamStoredEventsFrom({ threadId, afterSequence: 0 }).pipe(
-    Stream.filter(
-      ({ event }) =>
-        (event.type === "run.updated" || event.type === "run.created") &&
-        event.payload.userMessageId === messageId &&
-        ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status),
-    ),
-    Stream.runHead,
-    Effect.timeout("40 seconds"),
-  );
+  const found = yield* (yield* EventSinkV2)
+    .stream({ bounded: true, threadId, afterSequence: 0 })
+    .pipe(
+      Stream.filter(
+        ({ event }) =>
+          (event.type === "run.updated" || event.type === "run.created") &&
+          event.payload.userMessageId === messageId &&
+          ["completed", "failed", "cancelled", "interrupted"].includes(event.payload.status),
+      ),
+      Stream.runHead,
+      Effect.timeout("40 seconds"),
+    );
   const { event } = Option.getOrThrow(found);
   assert(event.type === "run.created" || event.type === "run.updated");
   expect(event.payload.status).toBe("completed");

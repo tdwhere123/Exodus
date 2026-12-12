@@ -1,3 +1,4 @@
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import { WorkspaceTextGeneration } from "../../../src/workspace/source-control/forge/workspaceTextGeneration.ts";
 import { TextGeneration } from "../../../src/execution/provider/text-generation/TextGeneration.ts";
 // @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off - verify real boundary isolation with pinned Pi and workspace search index.
@@ -628,8 +629,8 @@ describe("projectless Main de-ADE runtime behavior", () => {
           }
           const mainRunId: RunId = createdRunEvent.payload.id;
 
-          yield* orchestrator
-            .streamStoredEventsFrom({ threadId, afterSequence: 0, eventType: "run.updated" })
+          yield* (yield* EventSinkV2)
+            .stream({ bounded: true, threadId, afterSequence: 0, eventType: "run.updated" })
             .pipe(
               Stream.filter(
                 ({ event }) =>
