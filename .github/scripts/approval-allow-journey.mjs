@@ -13,31 +13,6 @@ import {
 } from "./approval-journey.mjs";
 import { room, roomSurface } from "./room-journey.mjs";
 
-const knownBaselineRevision = "55cd7c2338dc5c1262577af35d12abca95f93ed5";
-
-function verifyHumanApprovalAudit({ arm, productRevision, before, after }) {
-  // The old Pi bridge sent the correct response, then re-emitted its original
-  // command request plus terminal status/time. The old projection lost both
-  // audit fields. Do not accept missing, partial, or incorrect metadata elsewhere.
-  const receipts = [before, after];
-  if (
-    arm === "baseline" &&
-    productRevision === knownBaselineRevision &&
-    receipts.every(
-      ({ kind, status, decision, actor }) =>
-        kind === "command" && status === "resolved" && decision === null && actor === null,
-    )
-  ) {
-    return "known_legacy_gap";
-  }
-  for (const receipt of receipts) {
-    NodeAssert.equal(receipt.status, "resolved");
-    NodeAssert.equal(receipt.decision, "accept");
-    NodeAssert.equal(receipt.actor, "user");
-  }
-  return "human_accept";
-}
-
 function responseEffects(databasePath, request) {
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   try {
@@ -168,17 +143,10 @@ export async function exerciseAllowedApproval(input) {
   );
 
   markStage("approval-allowed-durable-human-actor");
-  const audit = verifyHumanApprovalAudit({
-    arm: input.arm,
-    productRevision: input.productRevision,
-    before: before.receipt,
-    after: after.receipt,
-  });
-  if (audit === "known_legacy_gap") {
-    console.warn(
-      "KNOWN BASELINE GAP: Room Approve took effect and did not replay, but both human audit fields were absent before and after restart.",
-    );
-    return;
+  for (const receipt of [before.receipt, after.receipt]) {
+    NodeAssert.equal(receipt.status, "resolved");
+    NodeAssert.equal(receipt.decision, "accept");
+    NodeAssert.equal(receipt.actor, "user");
   }
   console.log("PASS: Room Approve retained a resolved accept by a human after Host restart.");
 }

@@ -1,5 +1,5 @@
-// Same verification on each revision. Fixtures stay in a disposable profile; messages enter
-// through the built browser UI, not a database insert, request mock, or retired CLI send.
+// Fixtures stay in a disposable profile. Messages enter through the built browser UI,
+// not a database insert, request mock, or retired CLI send.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -34,7 +34,8 @@ import { exerciseRich, richModelReplies } from "./rich-journey.mjs";
 import { exerciseRoom, room, roomDiagnosticCounts } from "./room-journey.mjs";
 import { exerciseWorker, startWorkerModelFixture } from "./worker-journey.mjs";
 
-const [, , checkout, mode, journey = "main", arm] = process.argv;
+const [, , checkout, mode, journey = "main"] = process.argv;
+NodeAssert.ok(process.argv.length <= 5, "Unexpected journey argument");
 NodeAssert.ok(
   checkout && [undefined, "--fixture-only", "--preflight-only", "--browser"].includes(mode),
 );
@@ -58,8 +59,7 @@ const filesMode = journey === "files";
 const richMode = journey === "rich";
 const workerMode = journey === "worker";
 const freshSchema = richMode || workerMode || reconnectMode;
-if (workerMode || mainStopMode || reconnectMode) NodeAssert.equal(mode, "--browser");
-if (richMode) NodeAssert.ok(mode === "--browser" && (arm === "baseline" || arm === "candidate"));
+if (workerMode || mainStopMode || reconnectMode || richMode) NodeAssert.equal(mode, "--browser");
 const roomCoordinatorMode = journey === "room-coordinator";
 const approvalAllowMode = journey === "approval-allow";
 const approvalMode = journey === "approval" || approvalAllowMode;
@@ -177,8 +177,7 @@ function seededProfile(copyReleaseFixture = true) {
 }
 
 async function pinnedPiPreflight() {
-  // The harness is checked out separately from the product, so resolve its host boundary
-  // from the exact revision and that revision's dependencies.
+  // Resolve the host boundary from the checkout under test.
   const HostProcess = await import(
     NodeURL.pathToFileURL(absolute("packages/shared/src/host/process/HostProcess.ts")).href
   );
@@ -654,7 +653,7 @@ try {
       endpoint = await startWorkerModelFixture(fixture.startLocalModelEndpoint, prompt);
     } else if (richTitle !== null) {
       endpoint = await fixture.startLocalModelEndpoint(
-        ...richModelReplies({ title: richTitle, reply, arm }),
+        ...richModelReplies({ title: richTitle, reply }),
       );
     } else if (approvalMode) {
       endpoint = await fixture.startLocalModelEndpoint(
@@ -724,8 +723,7 @@ try {
         },
       });
     } else if (richTitle !== null) {
-      // Initialize each product's database through actual startup: the committed desktop smoke
-      // profile predates Tuple-JSON, so copying it would make the candidate falsely fail.
+      // The tuple schema must be initialized by the current Host before seeding.
       await stopHost();
       stage = "rich-seed-unbound-bot";
       seededProfile(false);
@@ -740,7 +738,6 @@ try {
         databasePath,
         conversationId: bot.conversation,
         title: richTitle,
-        arm,
         prompt,
         reply,
         endpoint,
@@ -769,13 +766,6 @@ try {
       );
     } else if (approvalMode) {
       stage = "approval-pairing";
-      const productRevision =
-        arm === "baseline"
-          ? NodeChildProcess.execFileSync("git", ["rev-parse", "HEAD"], {
-              cwd: repo,
-              encoding: "utf8",
-            }).trim()
-          : undefined;
       const exerciseApproval = approvalAllowMode ? exerciseAllowedApproval : exerciseDeniedApproval;
       await exerciseApproval({
         initialLink,
@@ -794,8 +784,6 @@ try {
         prompt,
         reply,
         endpoint,
-        arm,
-        productRevision,
       });
     } else if (roomMode) {
       stage = "room-pairing";

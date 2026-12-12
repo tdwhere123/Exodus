@@ -1,7 +1,9 @@
-name: Conversation journey comparison
+name: Conversation journeys
 
 on:
+  workflow_dispatch:
   pull_request:
+    branches: [main]
     types: [opened, reopened, synchronize]
     paths:
       - ".github/workflows/conversation-journey.yml"
@@ -14,55 +16,38 @@ on:
       - ".github/scripts/rich-journey.mjs"
       - ".github/scripts/files-journey.mjs"
       - ".github/scripts/worker-journey.mjs"
+      - "apps/server/**"
+      - "apps/web/**"
+      - "packages/**"
+      - "scripts/fixtures/desktop-launch/statev2.sqlite"
+      - "pins.json"
+      - "package.json"
+      - "pnpm-lock.yaml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: conversation-journey-${{ github.event.pull_request.number }}
+  group: conversation-journey-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   conversation:
-    # Temporary evidence for the two revisions under review; not a release or a general gate.
-    if: github.event.pull_request.number == 47 && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.repository == 'tdwhere123/Exodus' &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner))
     # Playwright supports this runner image with its standard Chromium sandbox. If the runner
     # cannot launch sandboxed Chromium, fail the prerequisite rather than change host policy.
     runs-on: ubuntu-22.04
     # Ten journey caps total 68 minutes; reserve 18 more for setup and build.
     timeout-minutes: 86
-    name: Main, Room, Approval, Rich View, Project Files, and Worker browser journeys (${{ matrix.arm }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arm: baseline
-            revision: 55cd7c2338dc5c1262577af35d12abca95f93ed5
-          - arm: candidate
-            revision: 466dc494021376e26d95099ca1165f89a62fb6d5
+    name: Main, Room, Approval, Rich View, Project Files, and Worker browser journeys
     steps:
-      - name: Checkout the comparison harness
+      - name: Check out the product and its journeys at the same revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          path: harness
-          persist-credentials: false
-          sparse-checkout: |
-            .github/scripts/verify-conversation-journey.mjs
-            .github/scripts/main-reconnect-journey.mjs
-            .github/scripts/main-stop-journey.mjs
-            .github/scripts/room-journey.mjs
-            .github/scripts/approval-journey.mjs
-            .github/scripts/approval-allow-journey.mjs
-            .github/scripts/rich-journey.mjs
-            .github/scripts/files-journey.mjs
-            .github/scripts/worker-journey.mjs
-          sparse-checkout-cone-mode: false
-
-      - name: Checkout the exact product revision
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          ref: ${{ matrix.revision }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: source
           persist-credentials: false
           sparse-checkout: |
@@ -74,7 +59,7 @@ jobs:
       - name: Confirm the product revision
         working-directory: source
         env:
-          EXPECTED: ${{ matrix.revision }}
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           actual="$(git rev-parse HEAD)"
           test "$actual" = "$EXPECTED"
@@ -101,7 +86,7 @@ jobs:
         run: vp install --frozen-lockfile
 
       - name: Check the release-format fixture and pinned Pi
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --preflight-only
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --preflight-only
 
       - name: Build Host with its web client
         id: host_build
@@ -138,55 +123,49 @@ jobs:
 
       - name: Send a real message and read it after Host restart
         timeout-minutes: 7
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source
+        run: node source/.github/scripts/verify-conversation-journey.mjs source
 
       - name: Route Room @ and read the same reply and receipt after Host restart
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser room
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser room
 
       - name: Route an unmentioned Room message only to the Coordinator and reopen its receipt
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser room-coordinator
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser room-coordinator
 
       - name: Deny a real Room file-change request without creating the disposable file
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
-        env:
-          ARM: ${{ matrix.arm }}
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser approval "$ARM"
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser approval
 
       - name: Approve one disposable Room file write and reopen the receipt after Host restart
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
-        env:
-          ARM: ${{ matrix.arm }}
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser approval-allow "$ARM"
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser approval-allow
 
       - name: Build a rich view and reopen it after Host restart
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 6
-        env:
-          ARM: ${{ matrix.arm }}
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser rich "$ARM"
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser rich
 
       - name: Save a project Markdown edit and reopen it after Host restart
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser files
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser files
 
       - name: Open and read a completed local Worker and its returned Main result
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 6
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser worker
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser worker
 
       - name: Stop an in-flight Main request and explicitly resume after Host restart
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser main-stop
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser main-stop
 
       - name: Continue an in-flight Main reply after a browser WebSocket reconnect
         if: ${{ !cancelled() && steps.host_build.outcome == 'success' && steps.chromium_ready.outcome == 'success' }}
         timeout-minutes: 7
-        run: node harness/.github/scripts/verify-conversation-journey.mjs source --browser main-reconnect
+        run: node source/.github/scripts/verify-conversation-journey.mjs source --browser main-reconnect
