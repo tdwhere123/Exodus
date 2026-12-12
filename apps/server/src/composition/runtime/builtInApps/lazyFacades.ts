@@ -1,11 +1,14 @@
 import type { PreviewReportProfilesInput } from "@exodus/contracts/workspace";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as RcMap from "effect/RcMap";
+import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -390,8 +393,8 @@ export const layerLazyPreview = Layer.effectContext(
     const config = yield* ServerConfig.ServerConfig;
     const scope = yield* Effect.scope;
 
-    let pendingAgentCount = 0;
-    const activeAgentReleases: Array<() => void> = [];
+    // Pi connections can outlive a scanner generation or start before the first one.
+    const agents = new Set<{ release: (() => void) | undefined }>();
     const activeWatchers = new Set<
       Parameters<PortScanner.PortDiscovery["Service"]["watchAgentCommandStops"]>[0]
     >();
@@ -401,8 +404,9 @@ export const layerLazyPreview = Layer.effectContext(
     >();
 
     const clearPreviewTracking = Effect.gen(function* () {
-      while (activeAgentReleases.length > 0) {
-        activeAgentReleases.pop()!();
+      for (const agent of agents) {
+        agent.release?.();
+        agent.release = undefined;
       }
       for (const watcherScope of activeWatcherScopes.values()) {
         yield* Scope.close(watcherScope, Exit.void);
@@ -415,8 +419,8 @@ export const layerLazyPreview = Layer.effectContext(
         onActivate: Effect.fn("PortDiscovery.onActivate")(function* (ctx) {
           yield* clearPreviewTracking;
           const discovery = Context.getUnsafe(ctx, PortDiscoveryTag);
-          for (let index = 0; index < pendingAgentCount; index += 1) {
-            activeAgentReleases.push(discovery.trackAgent());
+          for (const agent of agents) {
+            agent.release ??= discovery.trackAgent();
           }
           for (const watcher of activeWatchers) {
             const wScope = Scope.makeUnsafe();
@@ -437,23 +441,11 @@ export const layerLazyPreview = Layer.effectContext(
           .pipe(Effect.flatMap((svc) => svc.subscribe(input, listener))),
       retain: lazyScopedEffectValue(registry, "preview", PortDiscoveryTag, (svc) => svc.retain),
       trackAgent: () => {
-        pendingAgentCount += 1;
-        let innerStop: (() => void) | undefined;
         const active = registry.peekSync("preview", PortDiscoveryTag);
-        if (Option.isSome(active)) {
-          innerStop = active.value.trackAgent();
-          activeAgentReleases.push(innerStop);
-        }
-        let stopped = false;
+        const agent = { release: Option.isSome(active) ? active.value.trackAgent() : undefined };
+        agents.add(agent);
         return () => {
-          if (stopped) return;
-          stopped = true;
-          pendingAgentCount = Math.max(0, pendingAgentCount - 1);
-          if (innerStop !== undefined) {
-            const idx = activeAgentReleases.indexOf(innerStop);
-            if (idx >= 0) activeAgentReleases.splice(idx, 1);
-            innerStop();
-          }
+          if (agents.delete(agent)) agent.release?.();
         };
       },
       watchAgentCommandStops: Effect.fn("PortDiscovery.watchAgentCommandStops")(
@@ -644,36 +636,43 @@ export const layerLazyWorkflows = Layer.effectContext(
     const settingsOpt = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
     if (Option.isSome(settingsOpt)) {
       const settingsService = settingsOpt.value;
-      let enabledScope: Scope.Closeable | undefined;
-      const syncEnabled = Effect.fn("Workflows.syncEnabled")(function* (enabled: boolean) {
-        if (enabled && enabledScope === undefined) {
-          const nextScope = Scope.makeUnsafe();
-          enabledScope = nextScope;
-          yield* registry
-            .acquire("workflow")
-            .pipe(Effect.orDie, Effect.provideService(Scope.Scope, nextScope), Effect.asVoid);
-        } else if (!enabled && enabledScope !== undefined) {
-          const closing = enabledScope;
-          enabledScope = undefined;
-          yield* Scope.close(closing, Exit.void);
-        }
-      });
+      const changes = yield* settingsService.subscribeChanges;
       const current = yield* settingsService.getSettings.pipe(
         Effect.orElseSucceed(() => undefined),
       );
+
+      // The fiber owns both the retry delay and the lease. Each failed attempt
+      // releases its scope, and disabling cancels either state without ending the listener.
+      let lease: Fiber.Fiber<void> | undefined;
+      const syncEnabled = Effect.fn("Workflows.syncEnabled")(function* (
+        enabled: boolean,
+        ready: Effect.Effect<void> = Effect.void,
+      ) {
+        if (!enabled) {
+          if (lease !== undefined) yield* Fiber.interrupt(lease);
+          lease = undefined;
+        } else if (lease === undefined || lease.pollUnsafe() !== undefined) {
+          lease = yield* registry
+            .acquire("workflow")
+            .pipe(
+              Effect.ensuring(ready),
+              Effect.andThen(Effect.never),
+              Effect.scoped,
+              Effect.retry({ schedule: Schedule.spaced("1 second"), times: 1 }),
+              Effect.ignoreCause({ log: true }),
+              Effect.forkIn(layerScope),
+            );
+        }
+      });
       if (current?.workflowsEnabled === true) {
-        yield* syncEnabled(true).pipe(Effect.ignoreCause({ log: true }));
+        // Preserve startup readiness without waiting on a retry.
+        const firstAttempt = yield* Deferred.make<void>();
+        yield* syncEnabled(true, Deferred.succeed(firstAttempt, undefined).pipe(Effect.asVoid));
+        yield* Deferred.await(firstAttempt);
       }
-      if (settingsService.subscribeChanges !== undefined) {
-        const changes = yield* settingsService.subscribeChanges;
-        yield* changes.pipe(
-          Stream.runForEach((next) => syncEnabled(next.workflowsEnabled)),
-          Effect.ignoreCause({ log: true }),
-          Effect.forkIn(layerScope),
-        );
-      }
-      yield* Effect.addFinalizer(() =>
-        enabledScope === undefined ? Effect.void : Scope.close(enabledScope, Exit.void),
+      yield* changes.pipe(
+        Stream.runForEach((next) => syncEnabled(next.workflowsEnabled)),
+        Effect.forkIn(layerScope),
       );
     }
 
