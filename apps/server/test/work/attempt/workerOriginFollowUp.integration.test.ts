@@ -755,7 +755,11 @@ it.effect.each(["user", "bot-deletion"] as const)(
               expectedVersion: null,
               now: t1,
             }).pipe(Effect.asVoid)
-          : cancelBotDeletionWorkInTx(botId, t1).pipe(Effect.asVoid);
+          : cancelBotDeletionWorkInTx(
+              botId,
+              t1,
+              StartupBarriers.cancelUnstartedBotEffectsInTx,
+            ).pipe(Effect.asVoid);
       yield* sql`CREATE TRIGGER refuse_origin BEFORE INSERT ON exodus_work_origin_confirmations BEGIN SELECT RAISE(ABORT, 'fixture: reject obligation'); END`;
       const rolledBack = yield* sql.withTransaction(cancel).pipe(Effect.exit);
       assert.equal(rolledBack._tag, "Failure");
@@ -858,7 +862,9 @@ it.effect.each(["user", "bot-deletion"] as const)(
           cancelWorkItemInTx({ workItemId: received.workItemId, expectedVersion: null, now: t1 }),
         );
       } else {
-        yield* sql.withTransaction(cancelBotDeletionWorkInTx(botId, t1));
+        yield* sql.withTransaction(
+          cancelBotDeletionWorkInTx(botId, t1, StartupBarriers.cancelUnstartedBotEffectsInTx),
+        );
       }
       assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
       assert.equal(yield* obligationKind(received.attemptId), null);
@@ -869,7 +875,7 @@ it.effect("writes the origin obligation when bot deletion marks a started attemp
   Effect.gen(function* () {
     yield* seedPlatform;
     const worker = yield* admitUnknownWorker("deletion");
-    yield* cancelBotDeletionWorkInTx(botId, t1);
+    yield* cancelBotDeletionWorkInTx(botId, t1, StartupBarriers.cancelUnstartedBotEffectsInTx);
     assert.equal((yield* readWorkAttemptInTx(worker.attemptId))?.phase, "dispatch_unknown");
     assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
   }).pipe(Effect.provide(databaseLayer)),

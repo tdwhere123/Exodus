@@ -1,3 +1,4 @@
+import type { BotId, IsoDateTime } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -11,6 +12,7 @@ import { readBotSkillConfigs, resolveBotSkills } from "../../bot/identity/botSki
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { BotLifecycleParticipants } from "../../bot/lifecycle/botLifecycleParticipants.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
+import { cancelUnstartedBotEffectsInTx } from "../../execution/recovery/startupBarriers.ts";
 import { WorkBotParticipant } from "../../work/attempt/workAdmission.ts";
 import { cancelBotDeletionWorkInTx } from "../../work/item/workStore.ts";
 import { resolveManagedProviderSessionDirectories } from "../drivers/providerBuiltInDrivers.ts";
@@ -23,7 +25,9 @@ export const layerBotLifecycleParticipants = Layer.succeed(BotLifecycleParticipa
   onDeleteInTx: {
     cleanupObservations: cleanupBotObservationsOnDeleteInTx,
     cleanupScheduledTasks: () => Effect.void,
-    cancelDeletionWork: cancelBotDeletionWorkInTx,
+    cancelDeletionWork: Effect.fnUntraced(function* (botId: BotId, now: IsoDateTime) {
+      return yield* cancelBotDeletionWorkInTx(botId, now, cancelUnstartedBotEffectsInTx);
+    }),
   },
   onDeleteResources: {
     resolveSessionDirectories: resolveManagedProviderSessionDirectories,

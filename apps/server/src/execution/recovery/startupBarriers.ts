@@ -16,10 +16,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import type { Fragment } from "effect/sql/Statement";
-import {
-  RECONCILE_BEFORE_RETRY_EFFECT_TYPES,
-  REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS,
-} from "../engine/journal/effectRequests.ts";
+import { transitionEffectInTx } from "../engine/journal/effectOutboxWrites.ts";
+import { REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS } from "../engine/journal/effectRequests.ts";
 
 type BarrierTarget = {
   readonly botId?: BotId;
@@ -54,7 +52,30 @@ const teardownEffects = REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS.filter(
     type === "attachment.cleanup" ||
     type === "delegated-tasks.stop",
 );
-export { teardownEffects };
+
+// Live Bot deletion may settle only unclaimed work; any prior claimant is reconciled at startup.
+export const cancelUnstartedBotEffectsInTx = Effect.fn(
+  "StartupBarrierRegistry.cancelUnstartedBotEffects",
+)(function* (sql: SqlClient.SqlClient, botId: BotId, now: string) {
+  yield* transitionEffectInTx(
+    sql,
+    sql`status = 'pending' AND attempt_count = 0 AND effect_type NOT IN ${sql.in(teardownEffects)}
+          AND thread_id IN (
+            SELECT thread_id FROM exodus_execution_bindings WHERE bot_id = ${botId}
+            UNION
+            SELECT attempt.child_thread_id FROM exodus_work_attempts attempt
+            JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
+            WHERE work.responsible_bot_id = ${botId}
+          )`,
+    {
+      status: "cancelled",
+      outcomeCode: "cancelled",
+      lastError: blockedEffectReason,
+      clearLeaseExpiry: true,
+    },
+    { at: now, discardIds: true },
+  );
+});
 
 export class StartupBarrierRegistry extends Context.Service<
   StartupBarrierRegistry,
@@ -137,23 +158,9 @@ const readBarriers = Effect.fn("StartupBarrierRegistry.read")(function* (
   const bindings = yield* sql<{ id: BindingId }>`
     SELECT binding_id AS id FROM exodus_execution_bindings WHERE status = 'invalidated'
   `;
-  const cancelled = yield* sql<{ effect_id: string }>`
-    UPDATE orchestration_v2_effect_outbox AS effect
-    SET status = 'cancelled',
-        outcome_code = CASE
-          WHEN (attempt_count > 0 OR status = 'running')
-            AND effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)}
-          THEN 'unknown_native_effect'
-          ELSE 'cancelled'
-        END,
-        lease_owner = NULL, lease_expires_at = NULL, completed_at = ${loadedAt},
-        updated_at = ${loadedAt}, last_error = CASE
-          WHEN (attempt_count > 0 OR status = 'running')
-            AND effect_type IN ${sql.in(RECONCILE_BEFORE_RETRY_EFFECT_TYPES)}
-          THEN ${blockedUnknownEffectReason}
-          ELSE ${blockedEffectReason}
-        END
-    WHERE status IN ('pending', 'running') AND effect_type NOT IN ${sql.in(teardownEffects)} AND (
+  const cancelled = yield* transitionEffectInTx(
+    sql,
+    sql`status IN ('pending', 'running') AND effect_type NOT IN ${sql.in(teardownEffects)} AND (
       ${blockedThread(sql, sql`effect.thread_id`)}
       OR (effect.effect_type = 'exodus.native.dispatch' AND EXISTS (
         SELECT 1 FROM exodus_recipient_deliveries delivery
@@ -164,8 +171,15 @@ const readBarriers = Effect.fn("StartupBarrierRegistry.read")(function* (
           AND delivery.status = 'cancelled'
       ))
     )
-    RETURNING effect_id
-  `;
+    `,
+    {
+      status: "cancelled",
+      outcomeCode: "startup-barrier",
+      lastError: blockedEffectReason,
+      unknownError: blockedUnknownEffectReason,
+    },
+    { at: loadedAt },
+  );
   return {
     barrierEpoch,
     loadedAt,

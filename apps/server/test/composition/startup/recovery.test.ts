@@ -1047,6 +1047,11 @@ it.effect.each(["pending", "running", "admitted"] as const)(
         VALUES (${native!.commandId}, 'thread', ${effect.threadId}, ${at}, 1, 'accepted', 'message.dispatch')
       `;
       }
+      const previousLeaseExpiry = "2100-01-01T00:00:00.000Z";
+      yield* sql`
+        UPDATE orchestration_v2_effect_outbox SET lease_expires_at = ${previousLeaseExpiry}
+        WHERE effect_id = ${effect.id}
+      `;
       yield* establishDeletionBarrierInTx({ botId });
       assert.include(yield* readWorkItemInTx(workItem.workItemId), { status: "cancelled" });
       const phase = dispatchState === "pending" ? "result_committed" : "dispatch_unknown";
@@ -1055,13 +1060,26 @@ it.effect.each(["pending", "running", "admitted"] as const)(
         terminalOutcome: dispatchState === "pending" ? "cancelled" : null,
       });
       const effectState = sql`
-      SELECT status, outcome_code AS outcomeCode, last_error AS reason
+      SELECT status, outcome_code AS outcomeCode, last_error AS reason,
+        lease_expires_at AS leaseExpiry, lease_owner AS leaseOwner
       FROM orchestration_v2_effect_outbox WHERE effect_id = ${effect.id}
     `;
       assert.deepEqual(yield* effectState, [
         dispatchState === "pending"
-          ? { status: "cancelled", outcomeCode: "cancelled", reason: Barriers.blockedEffectReason }
-          : { status: "running", outcomeCode: null, reason: null },
+          ? {
+              status: "cancelled",
+              outcomeCode: "cancelled",
+              reason: Barriers.blockedEffectReason,
+              leaseExpiry: null,
+              leaseOwner: null,
+            }
+          : {
+              status: "running",
+              outcomeCode: null,
+              reason: null,
+              leaseExpiry: previousLeaseExpiry,
+              leaseOwner: "previous-process",
+            },
       ]);
 
       const recovery = yield* Recovery.ExodusRecoveryService;
@@ -1069,8 +1087,16 @@ it.effect.each(["pending", "running", "admitted"] as const)(
       assert.equal(report.unknownEffectsHeld, dispatchState === "running" ? 1 : 0);
       assert.deepEqual(yield* effectState, [
         dispatchState === "admitted"
-          ? { status: "succeeded", outcomeCode: "succeeded", reason: null }
+          ? {
+              status: "succeeded",
+              outcomeCode: "succeeded",
+              reason: null,
+              leaseExpiry: null,
+              leaseOwner: null,
+            }
           : {
+              leaseExpiry: null,
+              leaseOwner: null,
               status: "cancelled",
               outcomeCode: dispatchState === "running" ? "unknown_native_effect" : "cancelled",
               reason:

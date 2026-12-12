@@ -33,6 +33,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import {
   type WorkStateError,
   appendRetryAttempt,
@@ -51,7 +52,6 @@ import {
   waitForUnknownDispatch,
 } from "./workState.ts";
 import { cancelPendingProjectGrantRequestsForWorkItemInTx } from "../../access/project-grants/projectGrantRequestStore.ts";
-import { blockedEffectReason, teardownEffects } from "../../execution/recovery/startupBarriers.ts";
 import { encodeArtifactsJson, encodeAudienceJson, encodeRemoteRunJson } from "./workRowCodec.ts";
 import {
   listWorkAttemptsForItemInTx,
@@ -704,9 +704,16 @@ export const recordDeliveryObservedByRunInTx = Effect.fn("ExodusWorkStore.record
   },
 );
 
+type CancelUnstartedBotEffects = (
+  sql: SqlClient.SqlClient,
+  botId: BotId,
+  now: IsoDateTime,
+) => Effect.Effect<void, SqlError>;
+
 export const cancelBotDeletionWorkInTx = Effect.fn("ExodusWorkStore.cancelDeletionWork")(function* (
   botId: BotId,
   now: IsoDateTime,
+  cancelUnstartedEffectsInTx: CancelUnstartedBotEffects,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const items = yield* sql<{ workItemId: WorkItemId }>`
@@ -715,20 +722,7 @@ export const cancelBotDeletionWorkInTx = Effect.fn("ExodusWorkStore.cancelDeleti
       WHERE responsible_bot_id = ${botId} AND status IN ('open', 'running', 'waiting')
       RETURNING work_item_id AS workItemId
     `;
-  yield* sql`
-      UPDATE orchestration_v2_effect_outbox
-      SET status = 'cancelled', outcome_code = 'cancelled', updated_at = ${now},
-          completed_at = ${now}, lease_owner = NULL, lease_expires_at = NULL,
-          last_error = ${blockedEffectReason}
-      WHERE status = 'pending' AND attempt_count = 0 AND effect_type NOT IN ${sql.in(teardownEffects)}
-        AND thread_id IN (
-        SELECT thread_id FROM exodus_execution_bindings WHERE bot_id = ${botId}
-        UNION
-        SELECT attempt.child_thread_id FROM exodus_work_attempts attempt
-        JOIN exodus_work_items work ON work.work_item_id = attempt.work_item_id
-        WHERE work.responsible_bot_id = ${botId}
-      )
-    `;
+  yield* cancelUnstartedEffectsInTx(sql, botId, now);
   const changes: Array<DomainProjectionChange> = [];
   for (const { workItemId } of items) {
     const item = yield* readWorkItemInTx(workItemId).pipe(

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
+import { transitionEffectInTx } from "../engine/journal/effectOutboxWrites.ts";
 import { RECONCILE_BEFORE_RETRY_EFFECT_TYPES } from "../engine/journal/effectRequests.ts";
 import {
   ExodusDispatchEffect,
@@ -87,21 +88,27 @@ const reconcileNativeEffectsInTx = Effect.fn("NativeEffectRecovery.reconcileNati
     `;
     const accepted = receipt?.status === "accepted" || admitted !== undefined;
     if (held === 1 && !accepted && !rejected) continue;
-    const reason = accepted
-      ? null
-      : rejected
-        ? receipt.error === null
-          ? nativeRejectionPrefix
-          : `${nativeRejectionPrefix} ${receipt.error}`
-        : unknownNativeEffectReason;
-    const outcomeCode = accepted ? "succeeded" : rejected ? "failed" : "unknown_native_effect";
-    yield* sql`
-      UPDATE orchestration_v2_effect_outbox
-      SET status = ${accepted ? "succeeded" : rejected ? "failed" : "cancelled"},
-        outcome_code = ${outcomeCode}, lease_owner = NULL,
-        updated_at = ${now}, completed_at = ${now}, last_error = ${reason}
-      WHERE effect_id = ${id}
-    `;
+    yield* transitionEffectInTx(
+      sql,
+      sql`effect_id = ${id}`,
+      accepted
+        ? { status: "succeeded", outcomeCode: "succeeded", lastError: null }
+        : rejected
+          ? {
+              status: "failed",
+              outcomeCode: "failed",
+              lastError:
+                receipt.error === null
+                  ? nativeRejectionPrefix
+                  : `${nativeRejectionPrefix} ${receipt.error}`,
+            }
+          : {
+              status: "cancelled",
+              outcomeCode: "unknown_native_effect",
+              lastError: unknownNativeEffectReason,
+            },
+      { at: now, discardIds: true },
+    );
     settled.push(id);
     if (!accepted && !rejected) cancelled++;
   }
@@ -119,12 +126,9 @@ export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.
   ) {
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        const cancelled = yield* sql<{ effect_id: string }>`
-        UPDATE orchestration_v2_effect_outbox AS effect
-        SET status = 'cancelled', outcome_code = 'cancelled', lease_owner = NULL, completed_at = ${now},
-          updated_at = ${now},
-          last_error = 'Cancelled because the server process ended before the effect completed.'
-        WHERE status IN ('pending', 'running') AND (
+        const cancelled = yield* transitionEffectInTx(
+          sql,
+          sql`status IN ('pending', 'running') AND (
           effect_type IN ${sql.in(types.processBound)}
           OR (effect_type = 'provider-runtime.continue' AND
             ${blockedRestartThread(sql, sql`effect.thread_id`)})
@@ -151,16 +155,24 @@ export const reconcileEffectsAfterProcessLoss = Effect.fn("NativeEffectRecovery.
               )
           ))
         )
-        RETURNING effect_id
-      `;
-        const requeued = yield* sql<{ effect_id: string }>`
-        UPDATE orchestration_v2_effect_outbox
-        SET status = 'pending', outcome_code = NULL, lease_owner = NULL, available_at = ${now},
-          updated_at = ${now},
-          last_error = 'Requeued after the previous server process ended.'
-        WHERE status = 'running' AND effect_type IN ${sql.in(types.replaySafe)}
-        RETURNING effect_id
-      `;
+          `,
+          {
+            status: "cancelled",
+            outcomeCode: "cancelled",
+            lastError: "Cancelled because the server process ended before the effect completed.",
+          },
+          { at: now },
+        );
+        const requeued = yield* transitionEffectInTx(
+          sql,
+          sql`status = 'running' AND effect_type IN ${sql.in(types.replaySafe)}`,
+          {
+            status: "pending",
+            availableAt: now,
+            lastError: "Requeued after the previous server process ended.",
+          },
+          { at: now },
+        );
         const native = yield* reconcileNativeEffectsInTx(sql, now);
         return {
           cancelled: cancelled.length + native.cancelled,
