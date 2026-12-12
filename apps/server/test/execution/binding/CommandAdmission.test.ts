@@ -142,9 +142,77 @@ it.effect(
         );
         assert.deepEqual(blocked.outcome, { kind: "error", error: { _tag: "target_invalidated" } });
         assert.deepEqual(
-          yield* admission.admit(rejected, Effect.die("cannot rerun a rejected command")),
+          yield* admission.admit(
+            rejected,
+            Effect.die("cannot rerun a rejected command"),
+            undefined,
+            () => Effect.die("replay must not stage files"),
+          ),
           receipt,
         );
+      }).pipe(Effect.provide(admissionLayer.pipe(Layer.provideMerge(databaseLayer(dbPath)))));
+    }),
+);
+
+it.effect("internal commands freeze encoded outcomes and reject replay with stale identity", () =>
+  Effect.gen(function* () {
+    const dbPath = yield* tempDb;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const admission = yield* CommandAdmission;
+      const request = {
+        requestId: RequestId.make("request:internal"),
+        command: "room.member.invite",
+        payload: { botId },
+        encodeValue: (version: number) => Effect.succeed({ version }),
+      };
+      const write = Effect.succeed({ value: 2, changes: [], effects: [] });
+      const forbidden = Effect.die("must not repeat or nest a write");
+      assert.deepEqual(
+        yield* sql.withTransaction(admission.admitInternal(request, forbidden)).pipe(Effect.flip),
+        { _tag: "internal_fault" },
+      );
+      const receipt = yield* admission.admitInternal(request, write);
+      assert.deepEqual(receipt.outcome, { kind: "success", value: { version: 2 } });
+      assert.deepEqual(yield* admission.admitInternal(request, forbidden), receipt);
+      const changed = { ...request, expectedVersion: 3 };
+      assert.deepEqual(yield* admission.admitInternal(changed, forbidden).pipe(Effect.flip), {
+        _tag: "request_conflict",
+        requestId: request.requestId,
+      });
+    }).pipe(Effect.provide(admissionLayer.pipe(Layer.provideMerge(databaseLayer(dbPath)))));
+  }),
+);
+
+it.effect(
+  "a receipt insert failure rolls back domain, projection and pending dispatch together",
+  () =>
+    Effect.gen(function* () {
+      const dbPath = yield* tempDb;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TRIGGER reject_receipt BEFORE INSERT ON exodus_command_receipts
+        BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END`;
+        assert.deepEqual(yield* admitFixture().pipe(Effect.flip), { _tag: "internal_fault" });
+        assert.deepEqual(yield* countBusinessWrites(), {
+          version: 0,
+          receipts: 0,
+          events: 0,
+          effects: 0,
+        });
+        yield* sql`DROP TRIGGER reject_receipt`;
+        const receipt = yield* admitFixture();
+        assert.deepEqual(
+          yield* sql`SELECT json_array_length(native_commands_json) AS commands
+          FROM exodus_command_receipts WHERE receipt_id = ${receipt.receiptId}`,
+          [{ commands: 2 }],
+        );
+        assert.deepEqual(yield* countBusinessWrites(), {
+          version: 1,
+          receipts: 1,
+          events: 1,
+          effects: 1,
+        });
       }).pipe(Effect.provide(admissionLayer.pipe(Layer.provideMerge(databaseLayer(dbPath)))));
     }),
 );
