@@ -502,6 +502,7 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
+  readonly mutateRemoteTask: Orchestrator.OrchestratorV2["Service"]["mutateRemoteTask"];
   readonly dispatchBindingControl: Orchestrator.OrchestratorV2["Service"]["dispatchBindingControl"];
   readonly dispatchRuntimeRequest: Orchestrator.OrchestratorV2["Service"]["dispatchRuntimeRequest"];
   readonly getRunCount: (
@@ -645,7 +646,7 @@ export interface ThreadManagementServiceShape {
     ThreadManagementBackgroundWaitError
   >;
   readonly stopDelegatedTasks: (input: {
-    readonly remoteDispatch?: Orchestrator.OrchestratorV2["Service"]["dispatch"];
+    readonly mutateRemoteTask?: Orchestrator.OrchestratorV2["Service"]["mutateRemoteTask"];
     readonly threadId: ThreadId;
     readonly commandId: CommandId;
     readonly reason?: string | undefined;

@@ -48,7 +48,10 @@ import {
   refuseNativeSubagentMessage,
   writeAppOwnedTask,
 } from "../delegation/delegationRequests.ts";
-import { makeRemoteDelegationCommands } from "../delegation/remoteDelegation.ts";
+import {
+  makeRemoteDelegationCommands,
+  type RemoteTaskMutationCommand,
+} from "../delegation/remoteDelegation.ts";
 import {
   makeSubagentFinalization,
   type SubagentFinalizationDeps,
@@ -688,15 +691,6 @@ export function makeCommandRouter({
       case "thread.merge_back":
         yield* dispatchThreadMergeBack(command, events);
         break;
-      case "delegated_task.remote.request":
-        yield* dispatchRemoteDelegatedTaskRequest(command, events);
-        break;
-      case "delegated_task.remote.complete":
-        yield* dispatchRemoteDelegatedTaskComplete(command, events);
-        break;
-      case "delegated_task.remote.stop":
-        yield* dispatchRemoteDelegatedTaskStop(command, events);
-        break;
       case "delegated_task.wake-policy":
         updateDelegatedCompletionOnlyRunId = yield* dispatchDelegatedTaskWakePolicy(
           command,
@@ -726,6 +720,25 @@ export function makeCommandRouter({
     });
   });
 
+  const planRemoteTaskMutation = Effect.fnUntraced(function* (
+    command: RemoteTaskMutationCommand,
+  ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
+    const context = yield* createCommandDispatchContext();
+    const { events } = context;
+    switch (command.type) {
+      case "delegated_task.remote.request":
+        yield* dispatchRemoteDelegatedTaskRequest(command, events);
+        break;
+      case "delegated_task.remote.complete":
+        yield* dispatchRemoteDelegatedTaskComplete(command, events);
+        break;
+      case "delegated_task.remote.stop":
+        yield* dispatchRemoteDelegatedTaskStop(command, events);
+        break;
+    }
+    return yield* finalizeCommandDispatchPlan(context);
+  });
+
   const planMessage = makeMessagePlanner(
     projectionStore,
     dispatchThreadCreate,
@@ -733,6 +746,7 @@ export function makeCommandRouter({
     recordSubagentFollowup,
   );
   return {
+    planRemoteTaskMutation,
     plan: (
       command: OrchestrationV2ServerCommand,
       opening: Parameters<typeof planMessage>[1],

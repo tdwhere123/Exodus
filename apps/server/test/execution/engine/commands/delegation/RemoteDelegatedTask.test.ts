@@ -211,8 +211,8 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         remoteChild,
         completionWake: "always" as const,
       };
-      yield* orchestrator.dispatch(request);
-      yield* orchestrator.dispatch(request);
+      yield* orchestrator.mutateRemoteTask(request);
+      yield* orchestrator.mutateRemoteTask(request);
       const projection = yield* orchestrator.getThreadProjection(parent.threadId);
       assert.equal(projection.subagents.length, 1);
       const [task] = projection.subagents;
@@ -243,7 +243,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const parent = yield* seedLiveParent("stop-generation");
-      yield* orchestrator.dispatch({
+      yield* orchestrator.mutateRemoteTask({
         type: "delegated_task.remote.request",
         commandId: CommandId.make("command:remote-delegate:stop-generation"),
         parentThreadId: parent.threadId,
@@ -265,13 +265,13 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         status: "completed" as const,
         result: "Original result.",
       };
-      yield* orchestrator.dispatch({
+      yield* orchestrator.mutateRemoteTask({
         ...complete,
         commandId: CommandId.make("command:result:stop-generation"),
         stoppedThere: "ran-out",
       });
       for (const count of [1, 2]) {
-        yield* orchestrator.dispatch({
+        yield* orchestrator.mutateRemoteTask({
           type: "delegated_task.remote.stop",
           parentThreadId: parent.threadId,
           taskId: task.id,
@@ -281,7 +281,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       // Reports from before generation tracking cannot clear a later numbered Stop either.
       for (const stopCount of [undefined, 1]) {
         const rejected = yield* orchestrator
-          .dispatch({
+          .mutateRemoteTask({
             ...complete,
             commandId: CommandId.make(`command:stale-stop:${stopCount}`),
             stoppedThere: "stopped",
@@ -291,7 +291,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         assert.equal(rejected._tag, "OrchestratorDispatchError");
         assert.deepEqual(yield* openFor, [{ parentThreadId: parent.threadId, taskId: task.id }]);
       }
-      yield* orchestrator.dispatch({
+      yield* orchestrator.mutateRemoteTask({
         ...complete,
         commandId: CommandId.make("command:current-stop:2"),
         stoppedThere: "stopped",
@@ -310,7 +310,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const parent = yield* seedLiveParent("stop-after-result");
-      yield* orchestrator.dispatch({
+      yield* orchestrator.mutateRemoteTask({
         type: "delegated_task.remote.request",
         commandId: CommandId.make("command:remote-delegate:stop-after-result"),
         parentThreadId: parent.threadId,
@@ -327,7 +327,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         parentThreadId: parent.threadId,
         taskId: task.id,
       };
-      yield* orchestrator.dispatch({
+      yield* orchestrator.mutateRemoteTask({
         ...complete,
         commandId: CommandId.make("command:result:stop-after-result"),
         status: "completed",
@@ -335,7 +335,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         stoppedThere: "ran-out",
       });
       // The parent's Stop read the task before its result landed.
-      yield* orchestrator.dispatch({
+      yield* orchestrator.mutateRemoteTask({
         ...complete,
         commandId: CommandId.make("command:parent-stop:stop-after-result"),
         status: "interrupted",
@@ -359,7 +359,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const parent = yield* seedLiveParent("completes");
-      const recorded = yield* orchestrator.dispatch({
+      const recorded = yield* orchestrator.mutateRemoteTask({
         type: "delegated_task.remote.request",
         commandId: CommandId.make("command:remote-delegate:completes"),
         parentThreadId: parent.threadId,
@@ -386,7 +386,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const offers = yield* Offers;
       yield* Ref.set(offers, []);
       const complete = (result: string) =>
-        orchestrator.dispatch({
+        orchestrator.mutateRemoteTask({
           type: "delegated_task.remote.complete",
           commandId: CommandId.make(`command:remote-complete:${result}`),
           parentThreadId: parent.threadId,
@@ -436,7 +436,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         });
 
         const rejectedInitial = yield* Effect.exit(
-          orchestrator.dispatch({
+          orchestrator.mutateRemoteTask({
             type: "delegated_task.remote.request",
             commandId: CommandId.make("command:remote-never-initial"),
             parentThreadId: parent.threadId,
@@ -503,7 +503,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
           threadId: parent.threadId,
         });
         const rejectedFollowUp = yield* Effect.exit(
-          orchestrator.dispatch({
+          orchestrator.mutateRemoteTask({
             type: "delegated_task.remote.request",
             commandId: CommandId.make("command:remote-never-followup"),
             parentThreadId: parent.threadId,

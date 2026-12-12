@@ -1882,7 +1882,7 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
   }
 
   const completeTask = (taskId: NodeId) =>
-    orchestrator.dispatch({
+    orchestrator.mutateRemoteTask({
       type: "delegated_task.remote.complete",
       commandId: CommandId.make(`command:remote-complete:${taskId}`),
       parentThreadId: threadId,

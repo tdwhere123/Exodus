@@ -36,7 +36,7 @@ import {
 import { OrdinaryMainReturn } from "../../../binding/DispatchEffect.ts";
 import {
   BindingSend,
-  makeBindingSend,
+  makeOwnedBindingSend,
   prepareBindingOpen,
   type OpenThread,
 } from "../dispatch/bindingSend.ts";
@@ -73,6 +73,7 @@ import {
   type ThreadLinkMutationCommand,
 } from "../thread/threadLinks.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
+import type { RemoteTaskMutationCommand } from "../delegation/remoteDelegation.ts";
 import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
 import {
   buildCommandCommitInput,
@@ -81,7 +82,6 @@ import {
   isReceiptOnlyDispatchPlan,
   type BindingControlCommand,
   type RuntimeRequestCommand,
-  mayStartSubagentFollowup,
   type OrchestratorV2DispatchResult,
   planPostCommitFollowUps,
   resolveCommandDispatchLockStrategy,
@@ -128,7 +128,7 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
     readonly taskId: NodeId;
     readonly command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>;
     readonly stopDescendants: (
-      dispatch: OrchestratorV2Shape["dispatch"],
+      mutateRemoteTask: OrchestratorV2Shape["mutateRemoteTask"],
     ) => Effect.Effect<void, E, R>;
   }) => Effect.Effect<void, E | OrchestratorV2Error, R>;
   readonly delegatedTaskResultPending: (
@@ -147,8 +147,11 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   readonly dispatch: (
     command: Exclude<
       OrchestrationV2ServerCommand,
-      { type: "delegated_task.request" } | ThreadLinkMutationCommand
+      { type: "delegated_task.request" } | ThreadLinkMutationCommand | RemoteTaskMutationCommand
     >,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  readonly mutateRemoteTask: (
+    command: RemoteTaskMutationCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly dispatchBindingControl: (
     command: BindingControlCommand,
@@ -648,6 +651,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     bindingOpen?: OpenThread | null,
   ) => commitWithReceipt(command, router.plan, sideChatIds, cancelledTask, bindingOpen);
 
+  const commitRemoteTaskMutation = (command: RemoteTaskMutationCommand) =>
+    commitWithReceipt(command, () => router.planRemoteTaskMutation(command));
+
+  const mutateRemoteTask: OrchestratorV2Shape["mutateRemoteTask"] = (command) =>
+    threadDispatch.withLock(command.parentThreadId, commitRemoteTaskMutation(command));
+
   const links = makeThreadLinkWrites({
     projectionStore,
     threadDispatch,
@@ -675,20 +684,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     router,
   });
 
-  // Binding deliveries never enter the generic command router or issue an
-  // independent create. Retain intake ordering and the same writer lock as Stop.
-  const send = makeBindingSend((message, opening) => {
-    const dispatch = threadDispatch.withLock(
-      message.threadId,
-      dispatchWithReceiptEffect(message, [], undefined, opening),
-    );
-    return messageIntake.withLock(
-      message.threadId,
-      opening === null && mayStartSubagentFollowup(message)
-        ? withSubagentParentLock(message.threadId, dispatch)
-        : dispatch,
-    );
-  });
+  const send = makeOwnedBindingSend(
+    threadDispatch,
+    messageIntake,
+    withSubagentParentLock,
+    (message, opening) => dispatchWithReceiptEffect(message, [], undefined, opening),
+  );
 
   const controls = OrchestratorV2.of({
     resumeQueuedRuns: resumeQueuedRuns(startNextQueuedRun),
@@ -697,10 +698,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadDispatch,
       dispatchWithReceiptEffect,
       dispatchWithReceipt,
+      remoteTasks: { commitRemoteTaskMutation, mutateRemoteTask },
       router,
     }),
     ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: dispatchWithReceipt,
+    mutateRemoteTask,
     // Delegation owns the parent lock; its child, origin task and Run commit together.
     requestDelegatedTask: Effect.fn("Execution.requestDelegatedTask")((command, snapshotId) =>
       threadDispatch

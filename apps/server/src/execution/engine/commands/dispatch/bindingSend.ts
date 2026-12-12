@@ -1,4 +1,6 @@
 import type { OrchestrationV2ServerCommand } from "@exodus/contracts/execution";
+import type { ThreadId } from "@exodus/contracts/protocol/identity";
+import type * as KeyedLock from "@exodus/shared/KeyedLock";
 import { resolveProjectProviderInstanceEnabled } from "@exodus/contracts/host";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -6,7 +8,9 @@ import type { ServerSettingsService } from "../../../../host/settings/serverSett
 import { nativeDispatchCommandId } from "../../../../protocol/command/DispatchEffect.ts";
 import { OrdinaryMainReturn, type BindingDelivery } from "../../../binding/DispatchEffect.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
+import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
+import { mayStartSubagentFollowup } from "../router/dispatchPlan.ts";
 import {
   mapDispatchError,
   OrchestratorDispatchError,
@@ -40,6 +44,29 @@ export const makeBindingSend = (
       Effect.provideService(OrdinaryMainReturn, request.ordinaryMainReturn === true),
     );
   });
+
+type BindingCommitEffect = Effect.Effect<unknown, OrchestratorV2Error>;
+
+// Binding deliveries preserve intake order before taking the parent and writer locks.
+export function makeOwnedBindingSend(
+  threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">,
+  messageIntake: KeyedLock.KeyedLock<ThreadId>,
+  withSubagentParentLock: (
+    threadId: ThreadId,
+    dispatch: BindingCommitEffect,
+  ) => BindingCommitEffect,
+  commit: Parameters<typeof makeBindingSend>[0],
+) {
+  return makeBindingSend((message, opening) => {
+    const dispatch = threadDispatch.withLock(message.threadId, commit(message, opening));
+    return messageIntake.withLock(
+      message.threadId,
+      opening === null && mayStartSubagentFollowup(message)
+        ? withSubagentParentLock(message.threadId, dispatch)
+        : dispatch,
+    );
+  });
+}
 
 // Run under the writer lock, after receipt replay and snapshot selection.
 export const prepareBindingOpen = Effect.fn("BindingSend.prepareOpen")(function* (

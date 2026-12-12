@@ -267,12 +267,12 @@ const stopDelegatedChild = Effect.fn("ThreadManagementService.stopDelegatedChild
         stopDelegatedTasks: false,
         reason: input.reason,
       },
-      stopDescendants: (remoteDispatch) =>
+      stopDescendants: (mutateRemoteTask) =>
         input.stopDelegatedTasks({
           threadId: childThreadId,
           commandId: input.commandId,
           reason: input.reason,
-          remoteDispatch,
+          mutateRemoteTask,
         }),
     })
     .pipe(Effect.mapError((cause) => delegatedTaskFailed(input.taskId, "stop", { cause })));

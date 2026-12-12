@@ -107,15 +107,21 @@ export class RemoteDelegationRuntimePort extends Context.Service<
     readonly listTasks: (
       parentThreadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<OrchestrationV2Subagent>, RemoteDelegationPortError>;
-    readonly dispatchRemoteCommand: (
-      command: Extract<
-        OrchestrationV2ServerCommand,
-        { readonly type: "delegated_task.remote.request" | "delegated_task.remote.complete" }
+    readonly recordRemoteTask: (
+      request: Omit<
+        Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.remote.request" }>,
+        "type"
       >,
     ) => Effect.Effect<
       { readonly storedEvents: ReadonlyArray<OrchestrationV2StoredEvent> },
       RemoteDelegationPortError
     >;
+    readonly settleRemoteTask: (
+      result: Omit<
+        Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.remote.complete" }>,
+        "type"
+      >,
+    ) => Effect.Effect<void, RemoteDelegationPortError>;
     readonly getThreadEventSequence: (
       threadId: ThreadId,
     ) => Effect.Effect<number, RemoteDelegationPortError>;

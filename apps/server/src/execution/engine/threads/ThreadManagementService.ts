@@ -133,6 +133,7 @@ const make = Effect.gen(function* () {
   });
   return ThreadManagementService.of({
     dispatch,
+    mutateRemoteTask: orchestrator.mutateRemoteTask,
     dispatchBindingControl: orchestrator.dispatchBindingControl,
     dispatchRuntimeRequest: orchestrator.dispatchRuntimeRequest,
     getRunCount,

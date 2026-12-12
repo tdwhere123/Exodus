@@ -413,8 +413,7 @@ const make = Effect.gen(function* () {
         ...(launched.runId === null ? {} : { runId: launched.runId }),
       };
       const recorded = yield* runtime
-        .dispatchRemoteCommand({
-          type: "delegated_task.remote.request",
+        .recordRemoteTask({
           commandId,
           parentThreadId: scope.thread.threadId,
           parentRunId: parentRun.id,
@@ -497,8 +496,7 @@ const make = Effect.gen(function* () {
         `command:remote-followup:${encodeURIComponent(parentThreadId)}:${encodeURIComponent(environmentId)}:${encodeURIComponent(sent.messageId)}`,
       );
       const recorded = yield* runtime
-        .dispatchRemoteCommand({
-          type: "delegated_task.remote.request",
+        .recordRemoteTask({
           commandId,
           parentThreadId,
           parentRunId: parentRun.id,
@@ -553,8 +551,7 @@ const make = Effect.gen(function* () {
   ) {
     const attempt = yield* random.uuidV4();
     yield* runtime
-      .dispatchRemoteCommand({
-        type: "delegated_task.remote.complete",
+      .settleRemoteTask({
         commandId: CommandId.make(`command:remote-task-complete:${taskId}:${attempt}`),
         parentThreadId,
         taskId,

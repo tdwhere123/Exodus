@@ -89,7 +89,7 @@ export const makeThreadBackgroundTasks = ({
         // One with its result keeps it, but its thread there may run follow-up work.
         if (task.remoteChild === undefined) continue;
         const commandId = CommandId.make(`${input.commandId}:stop:${task.id}`);
-        yield* (input.remoteDispatch ?? dispatch)(
+        yield* (input.mutateRemoteTask ?? orchestrator.mutateRemoteTask)(
           task.result === null
             ? {
                 type: "delegated_task.remote.complete",
