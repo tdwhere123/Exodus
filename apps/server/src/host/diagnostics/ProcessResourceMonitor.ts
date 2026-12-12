@@ -1,5 +1,4 @@
 import type {
-  ResourceTelemetryProcessCategory,
   ServerProcessResourceHistoryInput,
   ServerProcessResourceHistoryResult,
 } from "@exodus/contracts/host";
@@ -19,40 +18,29 @@ export class ProcessResourceMonitor extends Context.Service<
   }
 >()("@exodus/server/host/diagnostics/ProcessResourceMonitor") {}
 
-function isLegacyBackendCategory(category: ResourceTelemetryProcessCategory): boolean {
-  return (
-    category === "server" ||
-    category === "server-child" ||
-    category === "provider-root" ||
-    category === "terminal-root"
-  );
-}
-
 /** @public */
 export const make = Effect.fn("makeProcessResourceMonitor")(function* () {
   const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
   const readHistory: ProcessResourceMonitor["Service"]["readHistory"] = (input) =>
-    telemetry.readHistory(input).pipe(
+    telemetry.readHistory(input, "backend").pipe(
       Effect.map((history) => {
-        const topProcesses = history.topProcesses
-          .filter((entry) => isLegacyBackendCategory(entry.category))
-          .map((entry) => ({
-            processKey: `${entry.identity.pid}:${entry.identity.startTimeMs}`,
-            pid: entry.identity.pid,
-            ppid: entry.ppid,
-            command: entry.command || entry.name || "unknown",
-            depth: entry.depth,
-            isServerRoot: entry.category === "server",
-            firstSeenAt: entry.firstSeenAt,
-            lastSeenAt: entry.lastSeenAt,
-            currentCpuPercent: entry.currentCpuPercent,
-            avgCpuPercent: entry.avgCpuPercent,
-            maxCpuPercent: entry.maxCpuPercent,
-            cpuSecondsApprox: entry.cpuTimeMs / 1_000,
-            currentRssBytes: entry.currentRssBytes,
-            maxRssBytes: entry.peakRssBytes,
-            sampleCount: entry.sampleCount,
-          }));
+        const topProcesses = history.topProcesses.map((entry) => ({
+          processKey: `${entry.identity.pid}:${entry.identity.startTimeMs}`,
+          pid: entry.identity.pid,
+          ppid: entry.ppid,
+          command: entry.command || entry.name || "unknown",
+          depth: entry.depth,
+          isServerRoot: entry.category === "server",
+          firstSeenAt: entry.firstSeenAt,
+          lastSeenAt: entry.lastSeenAt,
+          currentCpuPercent: entry.currentCpuPercent,
+          avgCpuPercent: entry.avgCpuPercent,
+          maxCpuPercent: entry.maxCpuPercent,
+          cpuSecondsApprox: entry.cpuTimeMs / 1_000,
+          currentRssBytes: entry.currentRssBytes,
+          maxRssBytes: entry.peakRssBytes,
+          sampleCount: entry.sampleCount,
+        }));
         return {
           readAt: history.readAt,
           windowMs: history.windowMs,
@@ -63,7 +51,7 @@ export const make = Effect.fn("makeProcessResourceMonitor")(function* () {
             (total, entry) => total + entry.cpuSecondsApprox,
             0,
           ),
-          buckets: (history.legacyBackendBuckets ?? history.buckets).map((bucket) => ({
+          buckets: history.buckets.map((bucket) => ({
             ...(bucket.sampleCount === undefined ? {} : { sampleCount: bucket.sampleCount }),
             startedAt: bucket.startedAt,
             endedAt: bucket.endedAt,

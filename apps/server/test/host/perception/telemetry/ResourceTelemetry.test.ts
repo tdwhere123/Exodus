@@ -14,6 +14,7 @@ import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import * as ProcessResourceMonitor from "../../../../src/host/diagnostics/ProcessResourceMonitor.ts";
 import * as DesktopTelemetryReceiver from "../../../../src/host/perception/telemetry/DesktopTelemetryReceiver.ts";
 import * as NativeTelemetryClient from "../../../../src/host/perception/telemetry/NativeTelemetryClient.ts";
 import * as ResourceAttribution from "../../../../src/host/perception/telemetry/ResourceAttribution.ts";
@@ -148,6 +149,64 @@ function desktopSnapshot(sampledAtUnixMs: number): DesktopHostTelemetrySnapshot 
 }
 
 describe("ResourceTelemetry", () => {
+  it.effect("keeps backend history distinct from desktop history, including empty windows", () =>
+    Effect.gen(function* () {
+      const readAt = DateTime.toEpochMillis(yield* DateTime.now);
+      const sample = nativeSnapshot({
+        sequence: 1,
+        sampledAtUnixMs: readAt,
+        childCpuTimeMs: 100,
+        childWriteBytes: 1_000,
+        externalProcesses: [{ pid: ELECTRON_PID, startTimeMs: 300 }],
+      });
+      const samples = [
+        { ...sample, processes: sample.processes.filter((p) => p.pid !== MONITOR_PID) },
+      ];
+      const layer = ResourceTelemetry.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NativeTelemetryClient.layerTest({
+              readHistory: () => Effect.succeed(samples),
+              health: Effect.succeed({
+                status: "healthy",
+                hello: Option.none(),
+                lastSampleAt: Option.none(),
+                lastError: Option.none(),
+                restartCount: 0,
+                sampleIntervalMs: 1_000,
+              }),
+            }),
+            DesktopTelemetryReceiver.layerTest(),
+            ResourceAttribution.layer,
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const telemetry = yield* ResourceTelemetry.ResourceTelemetry;
+        const monitor = yield* ProcessResourceMonitor.make();
+        const input = { windowMs: 2_000, bucketMs: 1_000 };
+        const all = yield* telemetry.readHistory(input);
+        const backend = yield* monitor.readHistory(input);
+        expect(all.buckets.map((bucket) => bucket.maxProcessCount)).toEqual([0, 3]);
+        expect(backend.buckets.map((bucket) => bucket.maxProcessCount)).toEqual([0, 2]);
+        expect(backend.buckets.map((bucket) => bucket.maxRssBytes)).toEqual([0, 2_048]);
+        expect(backend.topProcesses.map((p) => p.pid)).not.toContain(ELECTRON_PID);
+        expect(backend.retainedSampleCount).toBe(all.retainedSampleCount);
+        expect(backend.error).toEqual(Option.none());
+
+        samples.length = 0;
+        for (const history of [
+          yield* telemetry.readHistory(input),
+          yield* monitor.readHistory(input),
+        ]) {
+          expect(history.buckets.map((bucket) => bucket.sampleCount)).toEqual([0, 0]);
+          expect(history.retainedSampleCount).toBe(0);
+          expect(history.topProcesses).toEqual([]);
+        }
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("replays churning history and retains baselines for returning processes", () =>
     Effect.gen(function* () {
       const readAtMs = DateTime.toEpochMillis(yield* DateTime.now);
