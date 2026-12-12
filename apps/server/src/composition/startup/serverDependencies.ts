@@ -347,7 +347,7 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
-).pipe(Layer.provide(layerBuiltInApps));
+).pipe(Layer.provide(layerBuiltInApps), Layer.provide(ProjectionStoreV2.layer));
 
 export const makeRuntimeDependencies = (input: {
   readonly layerProduction: typeof RuntimeLayer.layerProduction;
@@ -383,6 +383,7 @@ export const makeRuntimeDependencies = (input: {
   ).pipe(Layer.provide(layerOrchestrationV2Runtime));
 
   const layerOrchestrationApplication = CheckpointDiffQuery.layer.pipe(
+    Layer.provide(ProjectionStoreV2.layer),
     Layer.provideMerge(PeerThreadReadPort.layer),
     Layer.provideMerge(
       GitTurnCheckpointService.layer.pipe(Layer.provideMerge(layerGitTurnCheckpoints)),

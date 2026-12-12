@@ -112,6 +112,8 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const dependencies = Layer.mergeAll(
         Layer.mock(Orchestrator.OrchestratorV2)({
           streamDomainEvents: Stream.fromQueue(domainEvents),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getPullRequestSnapshot: () =>
             Effect.succeed({
               schemaVersion: 2,
@@ -211,6 +213,8 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const dependencies = Layer.mergeAll(
         Layer.mock(Orchestrator.OrchestratorV2)({
           streamDomainEvents: Stream.fromQueue(domainEvents),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getPullRequestSnapshot: () =>
             Effect.succeed({
               schemaVersion: 2,
@@ -313,6 +317,8 @@ describe("ThreadPullRequestServiceV2 reads", () => {
             ),
             Stream.concat(Stream.never),
           ),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getPullRequestSnapshot: ({ threadId }) =>
             Effect.succeed({
               schemaVersion: 2,
@@ -445,6 +451,8 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         const dependencies = Layer.mergeAll(
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.never,
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getPullRequestSnapshot: () =>
               Deferred.succeed(sweepStarted, undefined).pipe(
                 Effect.as({
@@ -552,6 +560,13 @@ describe("ThreadPullRequestServiceV2 reads", () => {
           const dependencies = Layer.mergeAll(
             Layer.mock(Orchestrator.OrchestratorV2)({
               streamDomainEvents: Stream.fromQueue(domainEvents),
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  dispatched.push(command as OrchestrationV2ServerCommand);
+                  return {} as never;
+                }),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getPullRequestSnapshot: () =>
                 Effect.sync(() => ({
                   schemaVersion: 2,
@@ -572,11 +587,6 @@ describe("ThreadPullRequestServiceV2 reads", () => {
                     repositoryPath: `/workspace/wrapper/${name}`,
                   })),
                 } as never),
-              dispatch: (command) =>
-                Effect.sync(() => {
-                  dispatched.push(command as OrchestrationV2ServerCommand);
-                  return {} as never;
-                }),
             }),
             Layer.mock(ProjectStore.ProjectStoreV2)({
               listShells: () => Effect.succeed([project]),
@@ -712,6 +722,8 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const dependencies = Layer.mergeAll(
         Layer.mock(Orchestrator.OrchestratorV2)({
           streamDomainEvents: Stream.fromQueue(domainEvents),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getPullRequestSnapshot: ({ threadId }) =>
             threadId !== undefined
               ? Effect.succeed({ snapshotSequence: 1, threads: [child] })
@@ -851,15 +863,17 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         const dependencies = Layer.mergeAll(
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.never,
-            getPullRequestSnapshot: () =>
-              Deferred.succeed(sweepStarted, undefined).pipe(
-                Effect.as({ snapshotSequence: 1, threads }),
-              ),
             dispatch: (command) =>
               Effect.sync(() => {
                 commands.push(command);
                 return { sequence: 2, storedEvents: [] };
               }),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getPullRequestSnapshot: () =>
+              Deferred.succeed(sweepStarted, undefined).pipe(
+                Effect.as({ snapshotSequence: 1, threads }),
+              ),
           }),
           Layer.mock(ProjectStore.ProjectStoreV2)({
             listShells: () => Effect.succeed([project]),
@@ -962,6 +976,13 @@ describe("ThreadPullRequestServiceV2 reads", () => {
         const dependencies = Layer.mergeAll(
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.never,
+            dispatch: (command) =>
+              Effect.sync(() => {
+                commands.push(command);
+                return { sequence: 2, storedEvents: [] };
+              }),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getPullRequestSnapshot: (options) =>
               Effect.gen(function* () {
                 const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -995,11 +1016,6 @@ describe("ThreadPullRequestServiceV2 reads", () => {
                 ),
                 Effect.orDie,
               ),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                commands.push(command);
-                return { sequence: 2, storedEvents: [] };
-              }),
           }),
           Layer.mock(ProjectStore.ProjectStoreV2)({
             listShells: () => Effect.succeed([project]),
@@ -1104,6 +1120,13 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const dependencies = Layer.mergeAll(
         Layer.mock(Orchestrator.OrchestratorV2)({
           streamDomainEvents: Stream.never,
+          dispatch: (command) =>
+            Effect.sync(() => {
+              commands.push(command);
+              return { sequence: 2, storedEvents: [] };
+            }),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getPullRequestSnapshot: () =>
             Queue.offer(sweeps, undefined).pipe(
               Effect.as({
@@ -1113,11 +1136,6 @@ describe("ThreadPullRequestServiceV2 reads", () => {
                 archivedThreads: [],
               }),
             ),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              commands.push(command);
-              return { sequence: 2, storedEvents: [] };
-            }),
         }),
         Layer.mock(ProjectStore.ProjectStoreV2)({
           listShells: () => Effect.succeed([project]),
@@ -1241,6 +1259,13 @@ describe("ThreadPullRequestServiceV2 reads", () => {
       const dependencies = Layer.mergeAll(
         Layer.mock(Orchestrator.OrchestratorV2)({
           streamDomainEvents: Stream.never,
+          dispatch: (command) =>
+            Effect.sync(() => {
+              commands.push(command);
+              return { sequence: 2, storedEvents: [] };
+            }),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getPullRequestSnapshot: () =>
             Queue.offer(sweeps, undefined).pipe(
               Effect.as({
@@ -1250,11 +1275,6 @@ describe("ThreadPullRequestServiceV2 reads", () => {
                 archivedThreads: [],
               }),
             ),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              commands.push(command);
-              return { sequence: 2, storedEvents: [] };
-            }),
         }),
         Layer.mock(ProjectStore.ProjectStoreV2)({
           listShells: () => Effect.succeed([project]),

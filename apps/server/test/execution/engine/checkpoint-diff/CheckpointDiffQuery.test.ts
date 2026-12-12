@@ -16,14 +16,18 @@ import { checkpointRefForScopeOrdinal } from "../../../../src/workspace/source-c
 import { GitCheckpointPort } from "../../../../src/workspace/source-control/git/GitCheckpointPort.ts";
 import * as GitTurnCheckpointService from "../../../../src/workspace/source-control/git/GitTurnCheckpointService.ts";
 import type * as VcsDriver from "../../../../src/workspace/source-control/git/driver/VcsDriver.ts";
-import { OrchestratorProjectionError } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import type { ProjectionCheckpointContext } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
+import {
+  type ProjectionCheckpointContext,
+  ProjectionStoreV2,
+  type ProjectionStoreV2Error,
+  ProjectionStoreThreadNotFoundError,
+} from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as VcsDriverRegistry from "../../../../src/workspace/source-control/git/driver/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../../src/workspace/source-control/git/driver/VcsProcess.ts";
 import * as CheckpointDiffQuery from "../../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
 import {
   CheckpointRefUnavailableError,
+  CheckpointThreadNotFoundError,
   CheckpointTurnRangeUnavailableError,
 } from "../../../../src/execution/engine/checkpoint-diff/Errors.ts";
 
@@ -58,14 +62,14 @@ function makeProjection(): ProjectionCheckpointContext {
 }
 
 function layerFor(input: {
-  readonly projection: Effect.Effect<ProjectionCheckpointContext, OrchestratorProjectionError>;
+  readonly projection: Effect.Effect<ProjectionCheckpointContext, ProjectionStoreV2Error>;
   readonly diffCheckpoints?: VcsDriver.VcsCheckpointOps["diffCheckpoints"];
   readonly authoredPaths?: ReadonlySet<string>;
 }) {
   return CheckpointDiffQuery.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagement.ThreadManagementService)({
+        Layer.mock(ProjectionStoreV2)({
           getCheckpointContext: () => input.projection,
         }),
         GitTurnCheckpointService.layer.pipe(
@@ -81,6 +85,25 @@ function layerFor(input: {
     Layer.provideMerge(Layer.merge(NodeCrypto.layer, NodeServices.layer)),
   );
 }
+
+it.effect(
+  "reports a missing projection as the requested checkpoint thread without invoking Git",
+  () => {
+    const layer = layerFor({
+      projection: Effect.fail(new ProjectionStoreThreadNotFoundError({ threadId })),
+      diffCheckpoints: () => Effect.die("unexpected Git diff for missing thread"),
+    });
+
+    return Effect.gen(function* () {
+      const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+      const error = yield* query
+        .getTurnDiff({ threadId, fromTurnCount: 0, toTurnCount: 1 })
+        .pipe(Effect.flip);
+      assert.instanceOf(error, CheckpointThreadNotFoundError);
+      assert.equal(error.threadId, threadId);
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("excludes ready checkpoints from rolled-back runs", () => {
   const projection = makeProjection();
@@ -269,7 +292,7 @@ it.effect("shares the turn and full-thread diff budget across real Git batches",
     const query = yield* CheckpointDiffQuery.make.pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.mock(ThreadManagement.ThreadManagementService)({
+          Layer.mock(ProjectionStoreV2)({
             getCheckpointContext: () =>
               Effect.succeed({
                 runs: [{ id: runId, ordinal: 1, status: "completed" }],

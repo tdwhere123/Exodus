@@ -37,6 +37,8 @@ import {
   threadPullRequestsOf,
 } from "../../../workspace/source-control/forge/threadPullRequests.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import type { PullRequestThread } from "../projection/codecs.ts";
+import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 
 class ThreadPullRequestServiceV2 extends Context.Service<
   ThreadPullRequestServiceV2,
@@ -112,10 +114,6 @@ export function projectWorkspaceMatchesSnapshot(
   );
 }
 
-type PullRequestSnapshotThread = Effect.Success<
-  ReturnType<Orchestrator.OrchestratorV2Shape["getPullRequestSnapshot"]>
->["threads"][number];
-
 const BACKFILL_ATTEMPTS = 5;
 const REPOSITORY_LOOKUP_CONCURRENCY = 4;
 
@@ -127,6 +125,7 @@ interface RefreshRequest {
 
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStoreV2;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const git = yield* GitManager.GitManager;
   const pullRequests = yield* PullRequestService.PullRequestService;
@@ -154,7 +153,7 @@ export const make = Effect.gen(function* () {
   };
 
   const readThreadSnapshot = ({ threadId, backfill }: RefreshRequest) =>
-    orchestrator.getPullRequestSnapshot(
+    projections.getPullRequestSnapshot(
       threadId === null ? { unsettledOnly: !(backfill || pendingBackfill.size > 0) } : { threadId },
     );
 
@@ -173,7 +172,7 @@ export const make = Effect.gen(function* () {
   ) {
     const tracked = project.trackedFolders ?? [];
     if (tracked.length === 0 || thread.archivedAt !== null) return;
-    const { checkpointScopes } = yield* orchestrator.getCheckpointContext(thread.id);
+    const { checkpointScopes } = yield* projections.getCheckpointContext(thread.id);
     const cwds = new Set(
       checkpointScopes.flatMap((scope) =>
         typeof scope.repositoryPath === "string" &&
@@ -232,7 +231,7 @@ export const make = Effect.gen(function* () {
 
   const planBranchThreadUpdate = Effect.fn("ThreadPullRequestServiceV2.planBranchThreadUpdate")(
     function* (
-      thread: PullRequestSnapshotThread,
+      thread: PullRequestThread,
       detected: GitManager.GitBranchPullRequest | null,
       detectedReference: ThreadLinkedPullRequest | null,
       dropsHistorical: boolean,
@@ -297,12 +296,12 @@ export const make = Effect.gen(function* () {
 
   const dispatchBranchGroupUpdates = Effect.fnUntraced(function* (input: {
     readonly project: OrchestrationProjectShell;
-    readonly first: PullRequestSnapshotThread;
+    readonly first: PullRequestThread;
     readonly cwd: string;
     readonly detected: GitManager.GitBranchPullRequest | null;
     readonly snapshotSequence: number;
     readonly updates: ReadonlyArray<{
-      readonly thread: PullRequestSnapshotThread;
+      readonly thread: PullRequestThread;
       readonly branchPullRequest: ThreadLinkedPullRequest | null;
       readonly replacement: ThreadLinkedPullRequest | undefined;
     }>;
@@ -373,7 +372,7 @@ export const make = Effect.gen(function* () {
 
   const synchronizeBranchGroup = Effect.fnUntraced(function* (input: {
     readonly key: string;
-    readonly group: ReadonlyArray<PullRequestSnapshotThread>;
+    readonly group: ReadonlyArray<PullRequestThread>;
     readonly projects: ReadonlyMap<OrchestrationProjectShell["id"], OrchestrationProjectShell>;
     readonly snapshotSequence: number;
     readonly nowMs: number;

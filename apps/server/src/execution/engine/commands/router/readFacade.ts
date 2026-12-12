@@ -26,7 +26,6 @@ import type {
   ActiveThreadListEntry,
   OlderSettledThreadsListing,
   OlderSettledThreadsQuery,
-  ProjectionCheckpointContext,
   ProjectionRecordField,
   ProjectionRecordFilter,
   ProjectionRecords,
@@ -88,9 +87,6 @@ export interface OrchestratorV2ReadShape {
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, OrchestratorV2Error>;
-  readonly getCheckpointContext: (
-    threadId: ThreadId,
-  ) => Effect.Effect<ProjectionCheckpointContext, OrchestratorV2Error>;
   readonly getThreadSnapshot: (threadId: ThreadId) => Effect.Effect<
     {
       readonly schemaVersion: number;
@@ -108,12 +104,6 @@ export interface OrchestratorV2ReadShape {
       readonly snapshotSequence: number;
       readonly projection: OrchestrationV2ThreadProjection;
     },
-    OrchestratorV2Error
-  >;
-  readonly getPullRequestSnapshot: (
-    options: Parameters<ProjectionStoreV2["Service"]["getPullRequestSnapshot"]>[0],
-  ) => Effect.Effect<
-    Effect.Success<ReturnType<ProjectionStoreV2["Service"]["getPullRequestSnapshot"]>>,
     OrchestratorV2Error
   >;
   readonly getAgentAwarenessSnapshot: (
@@ -268,11 +258,6 @@ export function makeOrchestratorReadFacade({
         .getThreadProjection(threadId)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
-    getCheckpointContext: Effect.fn("OrchestratorV2.getCheckpointContext")(function (threadId) {
-      return projectionStore
-        .getCheckpointContext(threadId)
-        .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-    }),
     getThreadSnapshot: Effect.fn("OrchestratorV2.getThreadSnapshot")(function (threadId) {
       return projectionStore
         .getThreadSnapshot(threadId)
@@ -285,11 +270,6 @@ export function makeOrchestratorReadFacade({
           .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
       },
     ),
-    getPullRequestSnapshot: Effect.fn("OrchestratorV2.getPullRequestSnapshot")(function (options) {
-      return projectionStore
-        .getPullRequestSnapshot(options)
-        .pipe(Effect.mapError(shellProjectionError));
-    }),
     getAgentAwarenessSnapshot: Effect.fn("OrchestratorV2.getAgentAwarenessSnapshot")(
       function (threadId) {
         return projectionStore

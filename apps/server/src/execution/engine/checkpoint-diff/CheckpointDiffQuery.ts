@@ -21,8 +21,10 @@ import {
   checkpointRefForScopeOrdinal,
   nestedScopePaths,
 } from "../../../workspace/source-control/git/gitCheckpointDiff.ts";
-import type { ProjectionCheckpointContext } from "../projection/ProjectionStore.ts";
-import * as ThreadManagement from "../threads/ThreadManagementService.ts";
+import {
+  type ProjectionCheckpointContext,
+  ProjectionStoreV2,
+} from "../projection/ProjectionStore.ts";
 import {
   CheckpointDiffResultInvalidError,
   CheckpointRefUnavailableError,
@@ -93,7 +95,7 @@ function repositoryDiffRange(
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const threads = yield* ThreadManagement.ThreadManagementService;
+  const projections = yield* ProjectionStoreV2;
   const checkpoints = yield* GitTurnCheckpointService.GitTurnCheckpointService;
   const digest = yield* Digest.Digest;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -205,7 +207,7 @@ export const make = Effect.gen(function* () {
         return emptyDiff;
       }
 
-      const projection = yield* threads.getCheckpointContext(input.threadId).pipe(
+      const projection = yield* projections.getCheckpointContext(input.threadId).pipe(
         Effect.mapError(
           () =>
             new CheckpointThreadNotFoundError({

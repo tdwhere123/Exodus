@@ -130,7 +130,6 @@ const make = Effect.gen(function* () {
     getTurnItem,
     getThreadRecords: orchestrator.getThreadRecords,
     getThreadProjection: orchestrator.getThreadProjection,
-    getCheckpointContext: orchestrator.getCheckpointContext,
     getThreadSnapshot: orchestrator.getThreadSnapshot,
     getThreadTranscript,
     getThreadSnapshotWindow: orchestrator.getThreadSnapshotWindow,
