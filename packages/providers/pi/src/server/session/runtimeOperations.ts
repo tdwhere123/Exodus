@@ -81,8 +81,24 @@ const dispatchTurnPrompt = Effect.fn("PiRuntime.dispatchTurnPrompt")(function* (
       : {}),
   };
   const compactCmd = parsePiCompactCommand(turnInput.prompt);
+  const record =
+    compactCmd !== null
+      ? compactRpcRecord(compactCmd, turnInput.contextAssembly)
+      : yield* resolvePromptRecord(files, ctx.fileSystem, {
+          text: turnInput.prompt,
+          attachments: turnInput.attachments,
+          contextAssembly: turnInput.contextAssembly,
+        }).pipe(
+          Effect.mapError((cause) =>
+            piSessionErr("startTurn", "Failed to encode prompt attachments", cause),
+          ),
+        );
+  // Stop can win while registering context or resolving attachments. Never enqueue
+  // a cancelled turn after its abort has already reached the runtime.
+  if (ctx.activeTurn !== turn || turn.abortRequested || turn.settled) {
+    return yield* piSessionErr("startTurn", "Turn cancelled before dispatch");
+  }
   if (compactCmd !== null) {
-    const record = compactRpcRecord(compactCmd, turnInput.contextAssembly);
     const pending = {
       turnId: turn.turnId,
       kind: "turn_start" as const,
@@ -102,15 +118,6 @@ const dispatchTurnPrompt = Effect.fn("PiRuntime.dispatchTurnPrompt")(function* (
     );
     return "started" as const;
   }
-  const record = yield* resolvePromptRecord(files, ctx.fileSystem, {
-    text: turnInput.prompt,
-    attachments: turnInput.attachments,
-    contextAssembly: turnInput.contextAssembly,
-  }).pipe(
-    Effect.mapError((cause) =>
-      piSessionErr("startTurn", "Failed to encode prompt attachments", cause),
-    ),
-  );
   if (
     ctx.compactionPrompts.hold({
       turnId: turn.turnId,
