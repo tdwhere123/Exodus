@@ -59,7 +59,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
         dispatchMode: { type: "start_immediately" },
       });
 
-      const starting = yield* orchestrator.getThreadProjection(threadId);
+      const starting = yield* threadManagement.getThreadProjection(threadId);
       const run = starting.runs[0];
       assert.isDefined(run);
       assert.equal(run.status, "starting");
@@ -73,7 +73,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
       });
       assert.equal(interrupt.type, "interrupt_requested");
 
-      const interrupted = yield* orchestrator.getThreadProjection(threadId);
+      const interrupted = yield* threadManagement.getThreadProjection(threadId);
       assert.equal(interrupted.runs[0]?.status, "interrupted");
       assert.equal(interrupted.attempts[0]?.status, "interrupted");
       assert.equal(
@@ -134,7 +134,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
           dispatchMode,
         });
       }
-      const [active, queued] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      const [active, queued] = (yield* threadManagement.getThreadProjection(threadId)).runs;
       assert.equal(queued?.status, "queued");
 
       const interrupt = yield* threadManagement.interruptThread({
@@ -145,7 +145,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("pending provider interruption", (
       });
       assert.equal(interrupt.type, "interrupt_requested");
 
-      const after = yield* orchestrator.getThreadProjection(threadId);
+      const after = yield* threadManagement.getThreadProjection(threadId);
       assert.deepEqual(
         after.runs.map((run) => run.status),
         [active!.status, "cancelled"],
@@ -203,7 +203,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
           dispatchMode: { type: "start_immediately" },
         });
       const runOf = Effect.fn(function* (key: string) {
-        const runs = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        const runs = (yield* threadManagement.getThreadProjection(threadId)).runs;
         return runs.find(
           (run) => run.userMessageId === MessageId.make(`runtime-layer-owed-output-${key}`),
         )!;
@@ -241,7 +241,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
 
       const accepted = yield* submit("asked");
       assert.equal(accepted.runId, asked.id);
-      const after = yield* orchestrator.getThreadProjection(threadId);
+      const after = yield* threadManagement.getThreadProjection(threadId);
       assert.deepEqual(after.runs.find((run) => run.id === asked.id)?.output?.value, {
         head: "abc",
       });
@@ -275,6 +275,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
       Effect.gen(function* () {
         const projects = yield* ProjectService.ProjectService;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService.ThreadManagementService;
         const projectId = ProjectId.make(`runtime-layer-command-output-project-${kind}`);
         const threadId = ThreadId.make(`runtime-layer-command-output-thread-${kind}`);
         yield* projects.create({
@@ -313,7 +314,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
           })
           .pipe(Effect.flip);
         assert.include(String(rejected.cause), "cannot be asked for a result");
-        assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).runs, []);
+        assert.deepEqual((yield* projectionReads.getThreadProjection(threadId)).runs, []);
 
         // Nor can a queued request for a result be edited into one.
         for (const [key, text, dispatchMode] of [
@@ -336,7 +337,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
             dispatchMode,
           });
         }
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const queued = before.runs.find((run) => run.status === "queued")!;
         const edit = (key: string, text: string) =>
           orchestrator.dispatch({
@@ -355,10 +356,10 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
             const refused = yield* edit(key, text).pipe(Effect.flip);
             assert.include(String(refused.cause), "unstarted plain-text message");
           }
-          assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), before);
+          assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), before);
         } else {
           yield* edit("prompt", "Return a verdict, briefly.");
-          const after = yield* orchestrator.getThreadProjection(threadId);
+          const after = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(after.runs.find((run) => run.id === queued.id)?.queueRevision, 1);
           assert.equal(
             after.messages.find((message) => message.id === queued.userMessageId)?.text,
@@ -409,7 +410,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         outputSchema: { type: "object" },
         dispatchMode: { type: "start_immediately" },
       });
-      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      const run = (yield* threadManagement.getThreadProjection(threadId)).runs[0]!;
       // The stop is asked for while the provider has not settled it, so the run is still active.
       const at = run.requestedAt;
       yield* eventSink.write({
@@ -450,7 +451,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
         })
         .pipe(Effect.flip);
       assert.include(String((rejected as { cause?: unknown }).cause), "was stopped");
-      const after = yield* orchestrator.getThreadProjection(threadId);
+      const after = yield* threadManagement.getThreadProjection(threadId);
       assert.isUndefined(after.runs[0]?.output);
     }),
   );

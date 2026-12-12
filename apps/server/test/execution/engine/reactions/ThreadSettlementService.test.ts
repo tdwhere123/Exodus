@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   SourceControlProviderKind,
   GitManagerError,
@@ -712,10 +713,12 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
           : Effect.die(new Error(`Unexpected thread read: ${threadId}`));
       },
     }),
-    Layer.mock(Orchestrator.OrchestratorV2)({
-      streamDomainEvents: Stream.fromPubSub(domainEvents).pipe(
+    layerLiveDomainEventFixture(
+      Stream.fromPubSub(domainEvents).pipe(
         Stream.tap((event) => Queue.offer(observedEvents, event.id)),
       ),
+    ),
+    Layer.mock(Orchestrator.OrchestratorV2)({
       dispatch,
     }),
     Layer.mock(TerminalManager.TerminalManager)({

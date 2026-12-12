@@ -29,7 +29,6 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import { ProjectService } from "../../src/workspace/project/store/ProjectService.ts";
-import { OrchestratorV2 } from "../../src/execution/engine/commands/router/Orchestrator.ts";
 import { runDaemonWithOptions } from "../../src/execution/engine/effects/EffectWorker.ts";
 import { makePiTestHarness, piTestServices } from "../testkit/pi/piTestHarness.ts";
 import { productionPiLayer } from "../testkit/execution/executionRuntime.testkit.ts";
@@ -66,6 +65,7 @@ import {
   seedProject,
   sha256Hex,
 } from "./journeyTestkit.ts";
+import { ProjectionStoreV2 } from "../../src/execution/engine/projection/ProjectionStore.ts";
 
 const rev1 = Revision.make(1);
 const decodeCreateResult = Schema.decodeUnknownSync(ForkCreateResult);
@@ -546,8 +546,8 @@ it.live(
       });
       assert(sent.result.kind === "accepted");
       const forkRun = yield* completedRun(fork.threadId, sent.result.messageId);
-      const orchestrator = yield* OrchestratorV2;
-      const projection = yield* orchestrator.getThreadProjection(fork.threadId);
+      const projectionReads = yield* ProjectionStoreV2;
+      const projection = yield* projectionReads.getThreadProjection(fork.threadId);
       const reply = projection.messages.find(
         (message) =>
           message.runId === forkRun.id && message.role === "assistant" && !message.streaming,
@@ -555,7 +555,7 @@ it.live(
       assert(reply !== undefined);
       expect(reply.text).toBe(conclusionText);
       const citedSourceId = SourceId.make(`main-reply:${reply.id}`);
-      const before = yield* orchestrator.getThreadProjection(first.result.threadId);
+      const before = yield* projectionReads.getThreadProjection(first.result.threadId);
       const bringBackReceipt = yield* dispatchAsHuman({
         requestId: RequestId.make("journey:bringback:commit"),
         command: ForkBringBackConclusionCommand,
@@ -606,7 +606,7 @@ it.live(
         { eventType: "turn-item.updated", itemType: "system_notice", runId: null },
       ]);
 
-      const after = yield* orchestrator.getThreadProjection(first.result.threadId);
+      const after = yield* projectionReads.getThreadProjection(first.result.threadId);
       expect(after.runs.map((run) => run.id)).toEqual(before.runs.map((run) => run.id));
 
       // A source withdrawn after delivery must prevent replay of the recorded handoff.

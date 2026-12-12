@@ -1,6 +1,5 @@
 import type { NodeId, ProjectId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type {
-  OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2ServerCommand,
   OrchestrationV2StoredEvent,
@@ -129,8 +128,8 @@ export class RemoteDelegationRuntimePort extends Context.Service<
       threadId: ThreadId,
       afterSequence: number,
     ) => Stream.Stream<OrchestrationV2StoredEvent, RemoteDelegationPortError>;
-    readonly streamDomainEvents: Stream.Stream<
-      OrchestrationV2DomainEvent,
+    readonly streamRemoteStopsOwed: Stream.Stream<
+      { readonly parentThreadId: ThreadId; readonly taskId: NodeId },
       RemoteDelegationPortError
     >;
     readonly getOpenRemoteDelegatedTasks: Effect.Effect<

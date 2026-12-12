@@ -41,6 +41,7 @@ import { layerWithRegistry } from "../../../testkit/provider/ProviderReplayHarne
 import { PiProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
 import * as Fixture from "../../../access/session/Authorization.testkit.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const instanceId = ProviderInstanceId.make("pi");
 const modelSelection = { instanceId, model: "fixture/model" };
@@ -105,6 +106,7 @@ const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* 
 ) {
   const sql = yield* SqlClient.SqlClient;
   const orchestrator = yield* OrchestratorV2;
+  const projectionReads = yield* ProjectionStoreV2;
   const scopeProjectId = options.projectId === undefined ? room.projectId : options.projectId;
   const shouldGrant = options.grant ?? scopeProjectId !== null;
   const scopeKey = scopeProjectId ?? "projectless";
@@ -160,7 +162,7 @@ const seedHeldQueue = Effect.fn("RoomQueueControlTest.seedHeldQueue")(function* 
       creationSource: "web",
     });
   }
-  const { runs } = yield* orchestrator.getThreadProjection(threadId);
+  const { runs } = yield* projectionReads.getThreadProjection(threadId);
   const active = runs.find((run) => run.userMessageId === activeId)!;
   const queued = runs.find((run) => run.userMessageId === queuedId)!;
   yield* orchestrator.dispatch({
@@ -192,11 +194,11 @@ it.effect.each([
   { command: RoomClearMemberQueueCommand, resultKey: "cancelledRunIds" },
 ] as const)("applies $command only to the specified Room member", ({ command, resultKey }) =>
   Effect.gen(function* () {
-    const orchestrator = yield* OrchestratorV2;
+    const projectionReads = yield* ProjectionStoreV2;
     const room = yield* seedRoom();
     const { queuedRunId, ...target } = yield* seedHeldQueue(room, Fixture.botId);
     const other = yield* seedHeldQueue(room, Fixture.otherBotId);
-    const untouched = yield* orchestrator.getThreadProjection(other.threadId);
+    const untouched = yield* projectionReads.getThreadProjection(other.threadId);
     const nonMember = yield* dispatchRoomDeliveryCommand(
       envelope(command, "non-member", room.roomId, BotId.make("bot:non-member"), 1),
     ).pipe(Effect.flip);
@@ -215,7 +217,7 @@ it.effect.each([
       value: { ...target, roomId: room.roomId, pauseVersion: 2, [resultKey]: [queuedRunId] },
     });
     expect(yield* dispatchRoomDeliveryCommand(request)).toEqual(accepted);
-    expect(yield* orchestrator.getThreadProjection(other.threadId)).toEqual(untouched);
+    expect(yield* projectionReads.getThreadProjection(other.threadId)).toEqual(untouched);
     const noHold = yield* dispatchRoomDeliveryCommand(commandForMember("no-hold", 2));
     expect(noHold.outcome).toEqual({ kind: "error", error: { _tag: "target_invalidated" } });
   }).pipe(Effect.provide(layer)),
@@ -268,7 +270,7 @@ it.effect.each([
 it.effect("never selects a binding from a different project scope via fallback", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const orchestrator = yield* OrchestratorV2;
+    const projectionReads = yield* ProjectionStoreV2;
     const mountedRoom = yield* seedRoom({ projectId: Fixture.projectA });
 
     // Ungranted mounted project resolves effective scope to null and must ignore a different project's binding.
@@ -276,7 +278,7 @@ it.effect("never selects a binding from a different project scope via fallback",
       projectId: Fixture.projectB,
       grant: true,
     });
-    const untouchedOtherProject = yield* orchestrator.getThreadProjection(
+    const untouchedOtherProject = yield* projectionReads.getThreadProjection(
       otherProjectTarget.threadId,
     );
     const ungrantedWrongScope = yield* dispatchRoomDeliveryCommand(
@@ -289,7 +291,7 @@ it.effect("never selects a binding from a different project scope via fallback",
       ),
     ).pipe(Effect.flip);
     expect(ungrantedWrongScope).toEqual({ _tag: "target_invalidated" });
-    expect(yield* orchestrator.getThreadProjection(otherProjectTarget.threadId)).toEqual(
+    expect(yield* projectionReads.getThreadProjection(otherProjectTarget.threadId)).toEqual(
       untouchedOtherProject,
     );
 

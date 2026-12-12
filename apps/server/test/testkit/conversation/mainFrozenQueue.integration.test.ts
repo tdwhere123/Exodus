@@ -45,6 +45,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -215,6 +216,7 @@ describe("main frozen snapshot and barriers integration", () => {
           const main = yield* MainService;
           const documents = yield* PersonaDocuments;
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const managedFolders = yield* ManagedProjectFolders;
 
           const { bot, mainConversation, personaSeedRevision } = yield* bots.createBot({
@@ -288,7 +290,7 @@ describe("main frozen snapshot and barriers integration", () => {
           // Wait until Turn 1 has reached the local model HTTP endpoint and paused in beforeReply.
           yield* Effect.promise(() => turn1Arrived.promise).pipe(Effect.timeout("15 seconds"));
           expect(pi.endpoint.requests.length).toBeGreaterThanOrEqual(1);
-          const firstProjection = yield* orchestrator.getThreadProjection(send1.result.threadId);
+          const firstProjection = yield* projectionReads.getThreadProjection(send1.result.threadId);
           expect(yield* managedFolders.isScratchProject(firstProjection.thread.projectId)).toBe(
             true,
           );

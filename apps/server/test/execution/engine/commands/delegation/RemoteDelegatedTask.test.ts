@@ -214,7 +214,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       };
       yield* orchestrator.mutateRemoteTask(request);
       yield* orchestrator.mutateRemoteTask(request);
-      const projection = yield* orchestrator.getThreadProjection(parent.threadId);
+      const projection = yield* projectionReads.getThreadProjection(parent.threadId);
       assert.equal(projection.subagents.length, 1);
       const [task] = projection.subagents;
       assert.equal(task?.childThreadId, null);
@@ -255,7 +255,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         modelSelection,
         remoteChild,
       });
-      const task = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+      const task = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
       const openFor = projections.getOpenRemoteDelegatedTasks.pipe(
         Effect.map((open) => open.filter((entry) => entry.parentThreadId === parent.threadId)),
       );
@@ -298,7 +298,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         stoppedThere: "stopped",
         stopCount: 2,
       });
-      const settled = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+      const settled = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
       assert.equal(settled.result, "Original result.");
       assert.equal(settled.status, "completed");
       assert.equal(settled.remoteChild?.stoppedThere, true);
@@ -322,7 +322,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         modelSelection,
         remoteChild,
       });
-      const task = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+      const task = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
       const complete = {
         type: "delegated_task.remote.complete" as const,
         parentThreadId: parent.threadId,
@@ -343,7 +343,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
         result: "Stopped with its parent.",
       });
 
-      const stopped = (yield* orchestrator.getThreadProjection(parent.threadId)).subagents[0]!;
+      const stopped = (yield* projections.getThreadProjection(parent.threadId)).subagents[0]!;
       assert.equal(stopped.status, "completed");
       assert.equal(stopped.result, "Done there.");
       assert.equal(stopped.remoteChild?.stoppedThere, false);
@@ -401,7 +401,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       const late = yield* complete("A late, different answer.").pipe(Effect.flip);
       assert.equal(late._tag, "OrchestratorDispatchError");
 
-      const projection = yield* orchestrator.getThreadProjection(parent.threadId);
+      const projection = yield* projections.getThreadProjection(parent.threadId);
       const task = projection.subagents.find((candidate) => candidate.id === taskId);
       assert.equal(task?.status, "completed");
       assert.equal(task?.result, "All 412 tests pass on the box.");
@@ -428,6 +428,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const sink = yield* EventSink.EventSinkV2;
         const parent = yield* seedLiveParent("remote-never-reject");
         const environmentId = EnvironmentId.make("env:remote-never");
@@ -455,7 +456,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
           yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: parent.threadId }),
           initialSequence,
         );
-        const afterInitial = yield* orchestrator.getThreadProjection(parent.threadId);
+        const afterInitial = yield* projectionReads.getThreadProjection(parent.threadId);
         assert.equal(afterInitial.subagents.length, 0);
 
         const now = yield* DateTime.now;
@@ -522,7 +523,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
           yield* (yield* EventSink.EventSinkV2).latestSequence({ threadId: parent.threadId }),
           beforeFollowUpSeq,
         );
-        const afterFollowUp = yield* orchestrator.getThreadProjection(parent.threadId);
+        const afterFollowUp = yield* projectionReads.getThreadProjection(parent.threadId);
         assert.equal(afterFollowUp.subagents.length, 1);
       }),
   );

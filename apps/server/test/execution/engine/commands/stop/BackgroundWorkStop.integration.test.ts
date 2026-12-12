@@ -1,3 +1,4 @@
+import { liveCommittedEvents } from "../../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -37,6 +38,7 @@ import type {
   ProviderAdapterV2TurnInput,
 } from "../../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import { ProjectionStoreV2 } from "../../../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const instanceId = ProviderInstanceId.make("codex");
@@ -162,6 +164,7 @@ const stopEarlierBackgroundWork = ({
     };
     yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const sink = yield* EventSink.EventSinkV2;
       const threadId = ThreadId.make("thread:background-work-stop");
@@ -173,7 +176,7 @@ const stopEarlierBackgroundWork = ({
         yield* Fiber.join(drained);
       });
       const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
+        liveCommittedEvents.pipe(
           Stream.filter(predicate),
           Stream.take(1),
           Stream.runDrain,
@@ -231,7 +234,7 @@ const stopEarlierBackgroundWork = ({
         // Stop is committed, so a provider wake cannot sneak past the user-stop pause.
         const wakeFailure = yield* Effect.flip(send("Background task completed.", true));
         assert.equal(wakeFailure._tag, "OrchestratorDispatchError");
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const [stopped, followUp] = before.runs;
         assert.equal(stopped?.status, "running");
         assert.equal(followUp?.status, "queued");
@@ -240,7 +243,7 @@ const stopEarlierBackgroundWork = ({
         yield* drainUnconfirmedStop;
         yield* orchestrator.resumeQueuedRuns;
         yield* worker.drain();
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         assert.deepEqual(
           after.runs.map((run) => run.status),
           ["interrupted", "queued"],
@@ -250,7 +253,7 @@ const stopEarlierBackgroundWork = ({
         return;
       }
       const first = started[0]!;
-      const codexTurn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
+      const codexTurn = (yield* projectionReads.getThreadProjection(threadId)).providerTurns[0]!;
       const devServerId = TurnItemId.make("turn-item:dev-server");
       const now = yield* DateTime.now;
       yield* sink.write({
@@ -283,7 +286,7 @@ const stopEarlierBackgroundWork = ({
         ],
       });
       if (stalledRun !== undefined) {
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const run = before.runs[0]!;
         const node = before.nodes.find((candidate) => candidate.id === run.rootNodeId)!;
         const attempt = before.attempts[0]!;
@@ -495,7 +498,7 @@ const stopEarlierBackgroundWork = ({
               },
         );
         yield* stalledRun === "returned-interrupt" ? drainUnconfirmedStop : worker.drain();
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         const interrupted = stalledRun !== "superseded-attempt";
         assert.equal(after.runs[0]?.status, interrupted ? "interrupted" : "running");
         assert.equal(after.attempts[0]?.status, interrupted ? "interrupted" : "running");
@@ -563,7 +566,7 @@ const stopEarlierBackgroundWork = ({
       yield* Fiber.join(settled);
       yield* worker.drain();
 
-      const codexProviderThread = (yield* orchestrator.getThreadProjection(threadId))
+      const codexProviderThread = (yield* projectionReads.getThreadProjection(threadId))
         .providerThreads[0]!;
       const backgroundTasks = [
         { taskId: "sleep", description: "Wait before the recheck", kind: "command" as const },
@@ -679,7 +682,7 @@ const stopEarlierBackgroundWork = ({
         ],
       });
       if (workflowMember) {
-        const memberRoot = (yield* orchestrator.getThreadProjection(tester.threadId)).nodes[0]!;
+        const memberRoot = (yield* projectionReads.getThreadProjection(tester.threadId)).nodes[0]!;
         yield* sink.write({
           events: [
             {
@@ -957,15 +960,15 @@ const stopEarlierBackgroundWork = ({
           ],
         });
         assert.isFalse(clear.committed);
-        const beforeStop = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
-          (thread) => thread.id === codexProviderThread.id,
-        )!;
+        const beforeStop = (yield* projectionReads.getThreadProjection(
+          threadId,
+        )).providerThreads.find((thread) => thread.id === codexProviderThread.id)!;
         assert.equal(beforeStop.lastRunOrdinal, 5);
         assert.deepEqual(beforeStop.pendingBackgroundTasks, backgroundTasks);
       }
 
       if (stopWithQueue !== undefined) {
-        const owner = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const owner = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.id === latestRun.runId,
         )!;
         yield* sink.write({
@@ -991,7 +994,7 @@ const stopEarlierBackgroundWork = ({
           createdBy: "user",
           creationSource: "web",
         });
-        const queued = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+        const queued = (yield* projectionReads.getThreadProjection(threadId)).runs.at(-1)!;
         assert.equal(queued.status, "queued");
         yield* sink.write({
           events: [
@@ -1016,7 +1019,7 @@ const stopEarlierBackgroundWork = ({
       }
 
       if (olderStart) {
-        const older = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const older = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.id === watcherRun.runId,
         )!;
         yield* sink.write({
@@ -1062,7 +1065,7 @@ const stopEarlierBackgroundWork = ({
             ? failedRun.providerTurnId
             : latestRun.providerTurnId;
         assert.isTrue(interrupts.every((interrupt) => interrupt.providerTurnId === targetTurnId));
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(after.turnItems.find((item) => item.id === reviewerId)?.status, "running");
         if (stop._tag === "Success") {
           assert.equal(after.thread.queuePause?.hold?.reason, "user_stop");
@@ -1080,7 +1083,7 @@ const stopEarlierBackgroundWork = ({
           [codexProviderThread.id, reviewerRun.providerTurnId],
         ],
       );
-      const after = yield* orchestrator.getThreadProjection(threadId);
+      const after = yield* projectionReads.getThreadProjection(threadId);
       if (olderStart) {
         assert.equal(after.runs.find((run) => run.id === watcherRun.runId)?.status, "interrupted");
       }
@@ -1096,7 +1099,7 @@ const stopEarlierBackgroundWork = ({
         olderStart ? ["interrupted", "interrupted"] : ["interrupted", "interrupted", "interrupted"],
       );
       assert.equal(after.subagents[0]?.status, "interrupted");
-      const reviewerThread = yield* orchestrator.getThreadProjection(reviewerThreadId);
+      const reviewerThread = yield* projectionReads.getThreadProjection(reviewerThreadId);
       assert.equal(reviewerThread.nodes[0]?.status, "interrupted");
       assert.equal(reviewerThread.subagents[0]?.status, "interrupted");
       if (workflowMember) {
@@ -1111,7 +1114,7 @@ const stopEarlierBackgroundWork = ({
           "interrupted",
         );
       }
-      const testerThread = yield* orchestrator.getThreadProjection(tester.threadId);
+      const testerThread = yield* projectionReads.getThreadProjection(tester.threadId);
       assert.equal(testerThread.nodes[0]?.status, "interrupted");
       if (failedStart) {
         assert.deepEqual(

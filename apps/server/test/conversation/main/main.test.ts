@@ -927,7 +927,7 @@ describe("main runtime unit and control contracts", () => {
             creationSource: "web",
           });
 
-          const initialProjection = yield* orchestrator.getThreadProjection(threadId);
+          const initialProjection = yield* projections.getThreadProjection(threadId);
           const activeRun = initialProjection.runs.find(
             (run) => run.userMessageId === MessageId.make("msg-active-run"),
           )!;
@@ -1061,7 +1061,7 @@ describe("main runtime unit and control contracts", () => {
           ).toBe(true);
 
           // Native mutations committed while the Main request reservations remain unresolved.
-          const afterCrashProjection = yield* orchestrator.getThreadProjection(threadId);
+          const afterCrashProjection = yield* projections.getThreadProjection(threadId);
           expect(
             afterCrashProjection.runs.find((run) => run.id === editRun.id)?.queueRevision,
           ).toBe(1);

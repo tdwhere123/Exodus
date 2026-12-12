@@ -87,6 +87,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -178,6 +179,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       const auth = yield* SourceAuthorization;
       const projects = yield* ProjectService;
       const orchestration = yield* OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const projectId = ProjectId.make("worker-target");
       const originProjectId = ProjectId.make("worker-origin");
       for (const [id, workspaceRoot] of [
@@ -373,7 +375,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       yield* Effect.promise(() => entered.promise).pipe(Effect.timeout("15 seconds"));
       const caller = yield* auth.readLiveCallerByThread(threadId);
       if (caller === undefined) return yield* Effect.die("Expected a bound Main");
-      const initial = yield* orchestration.getThreadProjection(threadId);
+      const initial = yield* projectionReads.getThreadProjection(threadId);
       const run = initial.runs[0]!;
       expect(caller.projectId).toBe(originProjectId);
       expect(JSON.stringify(pi.endpoint.requests[0]?.body)).toContain("origin-only");
@@ -545,7 +547,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(yield* dispatch(humanAnswer)).toEqual(answered);
       const terminal = yield* waitForWork(delegated.childThreadId);
       expect(terminal).toMatchObject({ terminalOutcome: "completed", parentRunId: run.id });
-      const targetThread = yield* orchestration.getThreadProjection(delegated.childThreadId);
+      const targetThread = yield* projectionReads.getThreadProjection(delegated.childThreadId);
       expect(targetThread.thread.projectId).toBe(projectId);
       const snapshot = yield* readExecutionSnapshot({ runId: terminal!.runId! });
       expect(snapshot?.workspaceIdentity.cwd).toBe(targetCwd);
@@ -652,7 +654,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       if (completion.event.type !== "message.updated")
         return yield* Effect.die("Expected a Worker wake.");
       const completionMessageId = completion.event.payload.id;
-      const pendingWake = (yield* orchestration.getThreadProjection(threadId)).runs.find(
+      const pendingWake = (yield* threadReads.getThreadProjection(threadId)).runs.find(
         ({ userMessageId }) => userMessageId === completionMessageId,
       );
       expect(pendingWake?.status).toBe("queued");
@@ -793,7 +795,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(yield* readWorkItemInTx(standalone.workItem.workItemId)).toMatchObject({
         status: "completed",
       });
-      expect((yield* orchestration.getThreadProjection(threadId)).runs).toMatchObject([
+      expect((yield* threadReads.getThreadProjection(threadId)).runs).toMatchObject([
         { id: run.id, status: "completed" },
         { userMessageId: completionMessageId, status: "completed" },
       ]);
@@ -855,7 +857,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       const recovered = yield* startIdle("worker-with-recoverable-question");
       expect(yield* worker.drain(1)).toBe(1);
       const childThreadId = recovered.childThreadId;
-      const projection = yield* orchestration.getThreadProjection(childThreadId);
+      const projection = yield* threadReads.getThreadProjection(childThreadId);
       const original = projection.runs[0]!;
       const originalSnapshot = yield* readExecutionSnapshot({ runId: original.id });
       expect(originalSnapshot?.snapshotId).toBe(recovered.attempt.executionSnapshotId);
@@ -971,7 +973,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       });
       const recovery = yield* ProviderRuntimeRecoveryService;
       yield* recovery.recover;
-      const afterRestart = yield* orchestration.getThreadProjection(childThreadId);
+      const afterRestart = yield* threadReads.getThreadProjection(childThreadId);
       expect(afterRestart.runs.find(({ id }) => id === original.id)?.status).toBe("cancelled");
       expect(afterRestart.runtimeRequests.find(({ id }) => id === requestId)).toMatchObject({
         status: "pending",
@@ -1021,7 +1023,7 @@ it.live("runs protected Workers in a granted target project from active and idle
         attemptId: recovered.attempt.attemptId,
         runId: original.id,
       });
-      const native = yield* orchestration.getThreadProjection(childThreadId);
+      const native = yield* threadReads.getThreadProjection(childThreadId);
       const successorRun = native.runs.find(({ id }) => id !== original.id)!;
       expect(successorRun.status).toBe("completed");
       const successor = yield* readExecutionSnapshot({ runId: successorRun.id });

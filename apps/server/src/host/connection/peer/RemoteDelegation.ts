@@ -1036,10 +1036,8 @@ const make = Effect.gen(function* () {
         // A finished task's follower has ended, so a Stop here that owes its
         // thread there a stop starts it again. Started before the scan below;
         // a Stop that slips between the two stays owed for the next start.
-        yield* Stream.runForEach(runtime.streamDomainEvents, (event) =>
-          event.type === "subagent.updated" && event.payload.remoteChild?.stoppedThere === false
-            ? followOne(event.threadId, event.payload.id).pipe(Effect.forkIn(followers))
-            : Effect.void,
+        yield* Stream.runForEach(runtime.streamRemoteStopsOwed, ({ parentThreadId, taskId }) =>
+          followOne(parentThreadId, taskId).pipe(Effect.forkIn(followers)),
         ).pipe(
           Effect.ignoreCause({ log: true }),
           Effect.forkIn(followers, { startImmediately: true }),

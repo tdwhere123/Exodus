@@ -43,6 +43,7 @@ import * as ProviderSessionManager from "../../../../src/execution/engine/sessio
 import type { ProviderAdapterV2SessionRuntime } from "../../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { ProjectionStoreReadError } from "../../../../src/execution/engine/projection/errors.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import {
   ThreadWorktreeRestore,
@@ -120,7 +121,20 @@ it.effect(
       const childThreadId = ThreadId.make("projection-reader-child");
       const projectId = ProjectId.make("projection-reader-project");
       const reads: Array<unknown> = [];
+      const unreadable = ThreadId.make("projection-reader-unknown-thread");
+      const fullProjection = {
+        thread: { id: threadId, projectId, deletedAt: null },
+        runs: [],
+      } as unknown as OrchestrationV2ThreadProjection;
       const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getThreadProjection: (id) =>
+          Effect.sync(() => reads.push(["full projection", id])).pipe(
+            Effect.andThen(
+              id === unreadable
+                ? Effect.fail(new ProjectionStoreReadError({ threadId: id }))
+                : Effect.succeed(fullProjection),
+            ),
+          ),
         getThreadRecords: (id, fields, filter) =>
           Effect.sync(() => {
             reads.push(["records", id, fields, filter]);
@@ -171,6 +185,12 @@ it.effect(
           ),
         ),
       );
+      expect(yield* threads.getThreadProjection(threadId)).toBe(fullProjection);
+      expect(yield* threads.getThreadProjection(unreadable).pipe(Effect.flip)).toMatchObject({
+        _tag: "OrchestratorProjectionError",
+        threadId: unreadable,
+        cause: { _tag: "ProjectionStoreReadError", threadId: unreadable },
+      });
       expect(yield* threads.getRunCount(threadId)).toBe(37);
       expect(yield* threads.listAppOwnedChildThreadIds(threadId)).toEqual([childThreadId]);
       expect(yield* threads.listProjectThreads({ projectId, includeSubagents: false })).toEqual([]);
@@ -192,6 +212,8 @@ it.effect(
       ).toBe(73);
       expect(yield* threads.listActiveShellIndex()).toEqual([]);
       expect(reads).toEqual([
+        ["full projection", threadId],
+        ["full projection", unreadable],
         ["run count", threadId],
         ["children", threadId],
         ["project list", projectId],

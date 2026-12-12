@@ -166,7 +166,9 @@ const make = Effect.gen(function* () {
     dispatchRuntimeRequest: orchestrator.dispatchRuntimeRequest,
     getRunCount,
     getThreadRecords,
-    getThreadProjection: orchestrator.getThreadProjection,
+    getThreadProjection: Effect.fn("ThreadManagementService.getThreadProjection")((threadId) =>
+      projections.getThreadProjection(threadId).pipe(mapProjectionError(threadId)),
+    ),
     getProjectThreadRecords,
     getShellSnapshot,
     listActiveShellIndex,
@@ -198,7 +200,6 @@ const make = Effect.gen(function* () {
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,
     cancelDelegatedTask: orchestrator.cancelDelegatedTask,
     delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,
-    streamDomainEvents: orchestrator.streamDomainEvents,
   });
 });
 

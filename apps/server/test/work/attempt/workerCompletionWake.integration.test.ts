@@ -51,6 +51,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../../testkit/pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -65,8 +66,8 @@ type PiHarness = Effect.Success<ReturnType<typeof makePiTestHarness>>;
 const waitForParent = Effect.fn("WorkerCompletionTest.waitForParent")(function* (
   until: (state: OrchestrationV2ThreadProjection) => boolean,
 ) {
-  const orchestration = yield* OrchestratorV2;
-  const read = orchestration.getThreadProjection(threadId);
+  const projectionReads = yield* ProjectionStoreV2;
+  const read = projectionReads.getThreadProjection(threadId);
   const current = yield* read;
   if (until(current)) return current;
   return yield* (yield* EventSinkV2).stream({ bounded: true, threadId, afterSequence: 0 }).pipe(
@@ -313,10 +314,11 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
   yield* runDaemonWithOptions({ concurrency: 8 }).pipe(Effect.forkScoped);
   yield* Effect.promise(() => parentEntered).pipe(Effect.timeout("15 seconds"));
   const orchestration = yield* OrchestratorV2;
+  const projectionReads = yield* ProjectionStoreV2;
   const auth = yield* SourceAuthorization;
   const work = yield* WorkService;
   const sql = yield* SqlClient.SqlClient;
-  const readParent = orchestration.getThreadProjection(threadId);
+  const readParent = projectionReads.getThreadProjection(threadId);
   const parent = (yield* readParent).runs[0]!;
   const caller = yield* auth.readLiveCallerByThread(threadId);
   if (caller?.conversationId == null) return yield* Effect.die("Expected an active Main binding");

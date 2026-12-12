@@ -1,3 +1,4 @@
+import { liveCommittedEvents } from "../execution/liveDomainEventFixture.ts";
 import { vi } from "vite-plus/test";
 import { historyResponseItems } from "@exodus/provider-core/server/handoffBudget";
 import { assert, describe, it } from "@effect/vitest";
@@ -64,6 +65,7 @@ import type {
   ProviderAdapterV2SessionRuntime,
 } from "../../../src/execution/engine/policy/runtime/providerRuntimeTypes.ts";
 import type { ProviderRuntimeEntry } from "../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -517,20 +519,20 @@ function makeTestAdapter(input: {
 const waitForIdle = Effect.fn("ProviderSwitchTest.waitForIdle")(function* (
   targetThreadId: ThreadId,
 ) {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projectionReads = yield* ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const isIdle = (projection: OrchestrationV2ThreadProjection) =>
     projection.runs.every(
       (run) => !["queued", "starting", "running", "waiting"].includes(run.status),
     );
   const afterSequence = yield* eventSink.latestSequence();
-  const current = yield* orchestrator.getThreadProjection(targetThreadId);
+  const current = yield* projectionReads.getThreadProjection(targetThreadId);
   if (isIdle(current)) {
     return current;
   }
   // Projections commit with their events, so each later event is the only time to re-read.
   const [idle] = yield* eventSink.stream({ afterSequence }).pipe(
-    Stream.mapEffect(() => orchestrator.getThreadProjection(targetThreadId)),
+    Stream.mapEffect(() => projectionReads.getThreadProjection(targetThreadId)),
     Stream.filter(isIdle),
     Stream.take(1),
     Stream.runCollect,
@@ -661,6 +663,7 @@ describe("orchestration v2 provider switching", () => {
       ]);
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const screenshot: ChatAttachment = {
@@ -782,12 +785,14 @@ describe("orchestration v2 provider switching", () => {
           yield* wait(2);
           if (exhaustedTarget) {
             assert.equal(
-              (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
+              (yield* projectionReads.getThreadProjection(threadId)).runs.at(-1)?.status,
               "completed",
             );
           }
           if (exhaustedTarget && !scenario.includes("target-estimate")) {
-            const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+            const target = (yield* projectionReads.getThreadProjection(
+              threadId,
+            )).providerThreads.find(
               (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
             )!;
             yield* eventSink.write({
@@ -803,7 +808,9 @@ describe("orchestration v2 provider switching", () => {
             });
           }
           if (modelScenario && !turnUsageScenario) {
-            const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+            const target = (yield* projectionReads.getThreadProjection(
+              threadId,
+            )).providerThreads.find(
               (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
             )!;
             yield* eventSink.write({
@@ -826,7 +833,7 @@ describe("orchestration v2 provider switching", () => {
             });
           }
           if (scenario.includes("legacy-replacement")) {
-            const existing = yield* orchestrator.getThreadProjection(threadId);
+            const existing = yield* projectionReads.getThreadProjection(threadId);
             yield* eventSink.write({
               events: existing.attempts.map(
                 ({ nativeThreadId: _nativeThreadId, ...legacy }, index) => ({
@@ -840,7 +847,9 @@ describe("orchestration v2 provider switching", () => {
             });
           }
           if (scenario.includes("telemetry")) {
-            const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+            const target = (yield* projectionReads.getThreadProjection(
+              threadId,
+            )).providerThreads.find(
               (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
             )!;
             yield* eventSink.write({
@@ -874,7 +883,7 @@ describe("orchestration v2 provider switching", () => {
         yield* dispatch(targetOrdinal, current, targetSelection);
         yield* wait(targetOrdinal);
         if (scenario.includes("retry")) {
-          const failed = yield* orchestrator.getThreadProjection(threadId);
+          const failed = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(failed.runs.at(-1)?.status, "failed");
           const failedUsage = failed.providerThreads.find(
             (thread) => thread.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
@@ -900,7 +909,7 @@ describe("orchestration v2 provider switching", () => {
           yield* wait(targetOrdinal + 1);
         }
         if (reasoningScenario && replaceNative) {
-          const replaced = yield* orchestrator.getThreadProjection(threadId);
+          const replaced = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(
             replaced.runs.at(-1)?.status,
             scenario.includes("small") ? "failed" : "completed",
@@ -915,7 +924,7 @@ describe("orchestration v2 provider switching", () => {
         }
         if (replaceNative) {
           if (scenario.includes("legacy-replacement")) {
-            const recovered = yield* orchestrator.getThreadProjection(threadId);
+            const recovered = yield* projectionReads.getThreadProjection(threadId);
             const handoff = recovered.contextHandoffs.at(-1)!;
             const { history: _history, ...legacyHandoff } = handoff;
             yield* eventSink.write({
@@ -952,7 +961,7 @@ describe("orchestration v2 provider switching", () => {
           yield* dispatch(targetOrdinal + 3, current, PI_WORK_MODEL_SELECTION);
           yield* wait(targetOrdinal + 3);
         }
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         if (
           scenario.includes("target-oversized") ||
           scenario.includes("target-tight") ||
@@ -1051,7 +1060,7 @@ describe("orchestration v2 provider switching", () => {
             "Original request with constraints",
           );
           assert.equal(
-            (yield* orchestrator.getThreadProjection(threadId)).contextHandoffs.at(-1)?.delivery
+            (yield* projectionReads.getThreadProjection(threadId)).contextHandoffs.at(-1)?.delivery
               ?.status,
             "inline",
           );
@@ -1132,6 +1141,7 @@ describe("orchestration v2 provider switching", () => {
         ]);
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const dispatch = (ordinal: number, text: string, selection: ModelSelection) =>
             orchestrator.dispatch({
@@ -1163,7 +1173,7 @@ describe("orchestration v2 provider switching", () => {
               Effect.andThen(
                 Effect.gen(function* () {
                   assert.equal(
-                    (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
+                    (yield* projectionReads.getThreadProjection(threadId)).runs.at(-1)?.status,
                     status,
                   );
                 }),
@@ -1191,7 +1201,7 @@ describe("orchestration v2 provider switching", () => {
             PI_WORK_MODEL_SELECTION,
           );
           yield* wait(2, "failed");
-          const failed = yield* orchestrator.getThreadProjection(threadId);
+          const failed = yield* projectionReads.getThreadProjection(threadId);
           const failedHandoff = failed.contextHandoffs.at(-1)!;
           assert.equal(
             failedHandoff.delivery?.status,
@@ -1218,7 +1228,7 @@ describe("orchestration v2 provider switching", () => {
             failure === "large-missed-request" ? "y".repeat(10_000) : "Retry target request";
           yield* dispatch(3, retryText, PI_WORK_MODEL_SELECTION);
           yield* wait(3, "completed");
-          const retried = yield* orchestrator.getThreadProjection(threadId);
+          const retried = yield* projectionReads.getThreadProjection(threadId);
           const lastTurn = (yield* Ref.get(capturedTurns)).at(-1)!;
           assert.equal(lastTurn.text, retryText);
           if (failure !== "injection" && failure !== "exhausted-target-retry") {
@@ -1257,7 +1267,7 @@ describe("orchestration v2 provider switching", () => {
           assert.equal((yield* Ref.get(capturedTurns)).at(-1)!.text, followup);
           assert.deepEqual(yield* Ref.get(injectedHistory), beforeFollowup);
           assert.equal(
-            (yield* orchestrator.getThreadProjection(threadId)).contextHandoffs.length,
+            (yield* projectionReads.getThreadProjection(threadId)).contextHandoffs.length,
             retried.contextHandoffs.length,
           );
         }).pipe(
@@ -1307,6 +1317,7 @@ describe("orchestration v2 provider switching", () => {
       ]);
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const dispatch = (ordinal: number, text: string, selection: ModelSelection) =>
           orchestrator.dispatch({
@@ -1357,7 +1368,7 @@ describe("orchestration v2 provider switching", () => {
         yield* dispatch(3, "Back to the first provider", PI_WORK_MODEL_SELECTION);
         yield* wait(3);
         assert.equal(
-          (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
+          (yield* projectionReads.getThreadProjection(threadId)).runs.at(-1)?.status,
           "completed",
         );
         // A second generation means T3 discarded the native session as full.
@@ -1402,6 +1413,7 @@ describe("orchestration v2 provider switching", () => {
         ]);
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const runToCompletion = Effect.fn("runToCompletion")(function* (ordinal: number) {
             yield* orchestrator.dispatch({
@@ -1427,7 +1439,7 @@ describe("orchestration v2 provider switching", () => {
             );
             yield* worker.drain();
             assert.equal(
-              (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
+              (yield* projectionReads.getThreadProjection(threadId)).runs.at(-1)?.status,
               "completed",
             );
           });
@@ -1446,7 +1458,7 @@ describe("orchestration v2 provider switching", () => {
             worktreePath: null,
           });
           yield* runToCompletion(1);
-          const providerThread = (yield* orchestrator.getThreadProjection(
+          const providerThread = (yield* projectionReads.getThreadProjection(
             threadId,
           )).providerThreads.at(0);
           if (providerThread === undefined || providerThread.providerSessionId === null) {
@@ -1460,7 +1472,7 @@ describe("orchestration v2 provider switching", () => {
           });
           yield* worker.drain();
           if (attempts === "legacy") {
-            const existing = yield* orchestrator.getThreadProjection(threadId);
+            const existing = yield* projectionReads.getThreadProjection(threadId);
             yield* (yield* EventSink.EventSinkV2).write({
               events: existing.attempts.map(
                 ({ nativeThreadId: _nativeThreadId, ...legacy }, index) => ({
@@ -1488,7 +1500,7 @@ describe("orchestration v2 provider switching", () => {
           assert.notInclude(turns[2]!.text, "Request 1");
           assert.notInclude(turns[2]!.text, "Request 2");
 
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* projectionReads.getThreadProjection(threadId);
           const run2 = projection.runs[1]!;
           const handoff = projection.contextHandoffs.find(
             (candidate) => candidate.targetRunId === run2.id,
@@ -1641,11 +1653,13 @@ describe("orchestration v2 provider switching", () => {
             getModelContextWindow: () => 32_000,
           }),
         ],
-        ({ orchestrator, dispatchRequest, awaitSettled }) =>
+        ({ dispatchRequest, awaitSettled }) =>
           Effect.gen(function* () {
+            const fullProjectionReads = yield* ProjectionStoreV2;
             yield* dispatchRequest(1, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(1);
-            const target = (yield* orchestrator.getThreadProjection(threadId)).providerThreads[0]!;
+            const target = (yield* fullProjectionReads.getThreadProjection(threadId))
+              .providerThreads[0]!;
             // The native session has no room left for the returning handoff.
             yield* (yield* EventSink.EventSinkV2).write({
               events: [
@@ -1663,7 +1677,7 @@ describe("orchestration v2 provider switching", () => {
             yield* dispatchRequest(3, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(3);
 
-            const projection = yield* orchestrator.getThreadProjection(threadId);
+            const projection = yield* fullProjectionReads.getThreadProjection(threadId);
             const run3 = projection.runs.at(-1)!;
             assert.equal(run3.status, "failed");
             assert.deepEqual(replacementRecordsFor(projection, run3.id), []);
@@ -1701,9 +1715,10 @@ describe("orchestration v2 provider switching", () => {
         ],
         ({ orchestrator, worker, dispatchRequest, awaitSettled }) =>
           Effect.gen(function* () {
+            const fullProjectionReads = yield* ProjectionStoreV2;
             yield* dispatchRequest(1, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(1);
-            const original = (yield* orchestrator.getThreadProjection(threadId))
+            const original = (yield* fullProjectionReads.getThreadProjection(threadId))
               .providerThreads[0]!;
             yield* orchestrator.dispatch({
               type: "provider-session.detach",
@@ -1717,7 +1732,7 @@ describe("orchestration v2 provider switching", () => {
             yield* dispatchRequest(2, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(2);
 
-            const projection = yield* orchestrator.getThreadProjection(threadId);
+            const projection = yield* fullProjectionReads.getThreadProjection(threadId);
             const run2 = projection.runs.at(-1)!;
             assert.equal(run2.status, "failed");
             assert.deepEqual(replacementRecordsFor(projection, run2.id), []);
@@ -1751,9 +1766,10 @@ describe("orchestration v2 provider switching", () => {
         ],
         ({ orchestrator, worker, dispatchRequest, awaitSettled }) =>
           Effect.gen(function* () {
+            const fullProjectionReads = yield* ProjectionStoreV2;
             yield* dispatchRequest(1, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(1);
-            const original = (yield* orchestrator.getThreadProjection(threadId))
+            const original = (yield* fullProjectionReads.getThreadProjection(threadId))
               .providerThreads[0]!;
             yield* orchestrator.dispatch({
               type: "provider-session.detach",
@@ -1769,7 +1785,7 @@ describe("orchestration v2 provider switching", () => {
             yield* dispatchRequest(3, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(3);
 
-            const projection = yield* orchestrator.getThreadProjection(threadId);
+            const projection = yield* fullProjectionReads.getThreadProjection(threadId);
             assert.deepEqual(
               projection.runs.map((run) => run.status),
               ["completed", "failed", "failed"],
@@ -1806,9 +1822,10 @@ describe("orchestration v2 provider switching", () => {
         ],
         ({ orchestrator, worker, dispatchRequest, awaitSettled }) =>
           Effect.gen(function* () {
+            const fullProjectionReads = yield* ProjectionStoreV2;
             yield* dispatchRequest(1, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(1);
-            const original = (yield* orchestrator.getThreadProjection(threadId))
+            const original = (yield* fullProjectionReads.getThreadProjection(threadId))
               .providerThreads[0]!;
             yield* orchestrator.dispatch({
               type: "provider-session.detach",
@@ -1820,7 +1837,7 @@ describe("orchestration v2 provider switching", () => {
             yield* Ref.set(failResumeOnce, true);
             yield* dispatchRequest(2, PI_WORK_MODEL_SELECTION);
             yield* Deferred.await(replacementRequested);
-            const run2 = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+            const run2 = (yield* fullProjectionReads.getThreadProjection(threadId)).runs.at(-1)!;
             assert.equal(run2.status, "starting");
             // run.interrupt would also cancel the start effect, so move the run on directly to
             // reach the window where the replacement session exists but is not yet recorded.
@@ -1843,7 +1860,7 @@ describe("orchestration v2 provider switching", () => {
             // The next turn resumes the original native session with no abandoned replacement.
             yield* dispatchRequest(3, PI_WORK_MODEL_SELECTION);
             yield* awaitSettled(3);
-            const final = yield* orchestrator.getThreadProjection(threadId);
+            const final = yield* fullProjectionReads.getThreadProjection(threadId);
             const run3 = final.runs.at(-1)!;
             assert.equal(final.runs[1]?.status, "interrupted");
             assert.deepEqual(replacementRecordsFor(final, run2.id), []);
@@ -1891,12 +1908,13 @@ describe("orchestration v2 provider switching", () => {
         ]);
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const runAfterDetach = Effect.fn("runAfterDetach")(function* (
             ordinal: number,
             text: string,
           ) {
-            const providerSessionId = (yield* orchestrator.getThreadProjection(threadId))
+            const providerSessionId = (yield* projectionReads.getThreadProjection(threadId))
               .providerThreads[0]?.providerSessionId;
             if (providerSessionId != null) {
               yield* orchestrator.dispatch({
@@ -1951,7 +1969,7 @@ describe("orchestration v2 provider switching", () => {
           const historyBeforeRun4 = (yield* Ref.get(injectedHistory)).length;
           yield* runAfterDetach(4, "Request 4");
 
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* projectionReads.getThreadProjection(threadId);
           assert.deepEqual(
             projection.runs.map((run) => run.status),
             ["completed", "failed", "completed", "completed"],
@@ -2088,6 +2106,7 @@ describe("orchestration v2 provider switching", () => {
           ]);
           yield* Effect.gen(function* () {
             const orchestrator = yield* Orchestrator.OrchestratorV2;
+            const projectionReads = yield* ProjectionStoreV2;
             const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
             const runToCompletion = Effect.fn("runToCompletion")(function* (
               ordinal: number,
@@ -2150,7 +2169,7 @@ describe("orchestration v2 provider switching", () => {
                 targetThreadId: threadId,
                 sourcePoint: {
                   type: "run",
-                  runId: (yield* orchestrator.getThreadProjection(sourceThreadId)).runs[0]!.id,
+                  runId: (yield* projectionReads.getThreadProjection(sourceThreadId)).runs[0]!.id,
                 },
                 createdBy: "user",
                 creationSource: "web",
@@ -2173,7 +2192,7 @@ describe("orchestration v2 provider switching", () => {
               first + 1,
               "My favourite animal is an otter. Reply with only the word: noted",
             );
-            const beforeRollback = yield* orchestrator.getThreadProjection(threadId);
+            const beforeRollback = yield* projectionReads.getThreadProjection(threadId);
             if (scenario.history === "legacy_all_turns") {
               yield* (yield* EventSink.EventSinkV2).write({
                 events: beforeRollback.attempts.map(
@@ -2216,13 +2235,13 @@ describe("orchestration v2 provider switching", () => {
             );
             yield* worker.drain();
             assert.deepEqual(
-              (yield* orchestrator.getThreadProjection(threadId)).runs.map((run) => run.status),
+              (yield* projectionReads.getThreadProjection(threadId)).runs.map((run) => run.status),
               scenario.history === "forked_to_baseline"
                 ? ["rolled_back", "rolled_back"]
                 : [...(first === 2 ? ["completed"] : []), "completed", "rolled_back"],
             );
             if (scenario.failResumeAfterRollback) {
-              const providerSessionId = (yield* orchestrator.getThreadProjection(threadId))
+              const providerSessionId = (yield* projectionReads.getThreadProjection(threadId))
                 .providerThreads[0]?.providerSessionId;
               if (providerSessionId == null) {
                 return yield* Effect.die("Expected a provider session after the rollback.");
@@ -2255,12 +2274,12 @@ describe("orchestration v2 provider switching", () => {
                   (handoff) => handoff.strategy === "full_thread_summary",
                 ).length;
               const recoveriesBeforeRun4 = recoveries(
-                yield* orchestrator.getThreadProjection(threadId),
+                yield* projectionReads.getThreadProjection(threadId),
               );
               const sessionsBeforeRun4 = yield* Ref.get(nativeThreadGeneration);
               yield* runToCompletion(4, "And what did I say second?");
               assert.strictEqual(
-                recoveries(yield* orchestrator.getThreadProjection(threadId)),
+                recoveries(yield* projectionReads.getThreadProjection(threadId)),
                 recoveriesBeforeRun4,
                 "the recovered session holds the kept turns, so the next turn replays nothing",
               );
@@ -2354,6 +2373,7 @@ describe("orchestration v2 provider switching", () => {
       );
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const waitForRun = (
           ordinal: number,
@@ -2415,7 +2435,7 @@ describe("orchestration v2 provider switching", () => {
         if (queued) {
           yield* dispatch("target", "Continue", targetSelection, true);
           assert.equal(
-            (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)?.status,
+            (yield* projectionReads.getThreadProjection(threadId)).runs.at(-1)?.status,
             "queued",
           );
         }
@@ -2425,7 +2445,7 @@ describe("orchestration v2 provider switching", () => {
           yield* dispatch("target", "Continue", targetSelection);
         }
         yield* waitForRun(sourceOrdinal + 1, "completed");
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         const targetRun = projection.runs.at(-1)!;
         const handoff = projection.contextHandoffs.find(
           (candidate) => candidate.id === targetRun.contextHandoffId,
@@ -2528,9 +2548,10 @@ describe("orchestration v2 provider switching", () => {
       ]);
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const awaitEvent = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-          orchestrator.streamDomainEvents.pipe(
+          liveCommittedEvents.pipe(
             Stream.filter(predicate),
             Stream.take(1),
             Stream.runDrain,
@@ -2610,7 +2631,7 @@ describe("orchestration v2 provider switching", () => {
         yield* worker.drain();
         yield* awaitRunStatus("completed");
 
-        const projection = yield* orchestrator.getThreadProjection(scenarioThreadId);
+        const projection = yield* projectionReads.getThreadProjection(scenarioThreadId);
         assert.equal(projection.runs.at(-1)?.status, "completed");
         const toolCall = projection.turnItems.find((item) => item.id === toolCallId);
         assert.equal(toolCall?.status, "interrupted");
@@ -2797,6 +2818,7 @@ describe("orchestration v2 provider switching", () => {
         ]);
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           yield* orchestrator.dispatch({
             type: "thread.create",
@@ -2846,7 +2868,7 @@ describe("orchestration v2 provider switching", () => {
             assert.instanceOf(error.cause, CommandPolicyCapabilityUnsupportedError);
             assert.equal(error.cause.capability, "queued_messages");
           }
-          const projection = yield* orchestrator.getThreadProjection(scenarioThreadId);
+          const projection = yield* projectionReads.getThreadProjection(scenarioThreadId);
           assert.deepEqual(
             projection.runs.map((run) => run.status),
             scenario.selectedSupportsQueue ? ["running", "queued"] : ["running"],
@@ -2956,9 +2978,9 @@ describe("orchestration v2 provider switching", () => {
       });
     });
     const markClaudeTurnRunning = Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      const [claudeRun] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+      const [claudeRun] = (yield* projectionReads.getThreadProjection(threadId)).runs;
       const now = yield* DateTime.now;
       yield* eventSink.write({
         events: [
@@ -3026,7 +3048,7 @@ describe("orchestration v2 provider switching", () => {
           sessionGate,
         );
         yield* Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const waitForRun = (ordinal: number) =>
             Stream.unwrap(
@@ -3050,13 +3072,13 @@ describe("orchestration v2 provider switching", () => {
             yield* worker.drain();
             yield* harness.markClaudeTurnRunning;
           } else {
-            const beforeSession = yield* orchestrator.getThreadProjection(harness.threadId);
+            const beforeSession = yield* projectionReads.getThreadProjection(harness.threadId);
             assert.include(["preparing", "starting"], beforeSession.runs[0]?.status);
             assert.lengthOf(beforeSession.providerSessions, 0);
           }
           // Claude cannot restart its turn for new input, so the switch waits for the turn.
           yield* harness.steerToCodex;
-          const queued = (yield* orchestrator.getThreadProjection(harness.threadId)).runs.at(-1);
+          const queued = (yield* projectionReads.getThreadProjection(harness.threadId)).runs.at(-1);
           assert.equal(queued?.status, "queued");
           assert.equal(queued?.providerInstanceId, PI_MODEL_SELECTION.instanceId);
           assert.isUndefined(queued?.steerWhenReadyRunId);
@@ -3066,7 +3088,7 @@ describe("orchestration v2 provider switching", () => {
           yield* Deferred.succeed(harness.release, undefined);
           yield* waitForRun(1);
           yield* waitForRun(2);
-          const projection = yield* orchestrator.getThreadProjection(harness.threadId);
+          const projection = yield* projectionReads.getThreadProjection(harness.threadId);
           assert.deepEqual(
             projection.runs.map((run) => [run.status, run.providerInstanceId]),
             [
@@ -3155,6 +3177,7 @@ describe("orchestration v2 provider switching", () => {
       const queuedThreadId = ThreadId.make("thread:queued-account-switch");
       const projection = yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         yield* orchestrator.dispatch({
@@ -3196,7 +3219,7 @@ describe("orchestration v2 provider switching", () => {
           modelSelection: alternateSelection,
           dispatchMode: { type: "queue_after_active" },
         });
-        const queued = yield* orchestrator.getThreadProjection(queuedThreadId);
+        const queued = yield* projectionReads.getThreadProjection(queuedThreadId);
         assert.deepEqual(
           queued.runs.map((run) => run.status),
           ["running", "queued"],
@@ -3231,7 +3254,7 @@ describe("orchestration v2 provider switching", () => {
           Stream.runHead,
         );
         yield* worker.drain();
-        const delivered = yield* orchestrator.getThreadProjection(queuedThreadId);
+        const delivered = yield* projectionReads.getThreadProjection(queuedThreadId);
         const targetNativeRef = delivered.providerThreads.find(
           (providerThread) => providerThread.id === delivered.runs[1]?.providerThreadId,
         )?.nativeThreadRef;
@@ -3304,6 +3327,7 @@ describe("orchestration v2 provider switching", () => {
       const layerOutboxProvided = EffectOutbox.layer.pipe(Layer.provide(layerDatabase));
       const projection = yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -3341,7 +3365,7 @@ describe("orchestration v2 provider switching", () => {
         yield* dispatch(2, PI_MODEL_SELECTION);
         yield* dispatch(3, PI_MODEL_SELECTION);
         yield* dispatch(4, PI_WORK_MODEL_SELECTION);
-        const queued = yield* orchestrator.getThreadProjection(queuedThreadId);
+        const queued = yield* projectionReads.getThreadProjection(queuedThreadId);
         assert.deepEqual(
           queued.runs.map((run) => run.status),
           ["running", "queued", "queued", "queued"],
@@ -3442,7 +3466,7 @@ describe("orchestration v2 provider switching", () => {
           ),
           [activeSession?.id],
         );
-        return yield* orchestrator.getThreadProjection(queuedThreadId);
+        return yield* projectionReads.getThreadProjection(queuedThreadId);
       }).pipe(
         Effect.provide(
           Layer.merge(
@@ -3588,6 +3612,7 @@ describe("orchestration v2 provider switching", () => {
       const handoffThreadId = ThreadId.make("thread:handoff-releases-session");
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const send = (ordinal: number, modelSelection: ModelSelection, attempt = "") =>
           orchestrator.dispatch({
@@ -3621,7 +3646,7 @@ describe("orchestration v2 provider switching", () => {
         if (queued) {
           yield* Deferred.await(firstStarted);
           yield* send(2, secondSelection);
-          const queuedRunId = (yield* orchestrator.getThreadProjection(handoffThreadId)).runs[1]
+          const queuedRunId = (yield* projectionReads.getThreadProjection(handoffThreadId)).runs[1]
             ?.id;
           assert.isDefined(queuedRunId);
           yield* Deferred.succeed(releaseFirst, undefined);
@@ -3635,7 +3660,7 @@ describe("orchestration v2 provider switching", () => {
             Stream.runHead,
           );
           yield* worker.drain();
-          const afterQueue = yield* orchestrator.getThreadProjection(handoffThreadId);
+          const afterQueue = yield* projectionReads.getThreadProjection(handoffThreadId);
           const firstSession = afterQueue.providerSessions.find(
             (session) => session.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
           );
@@ -3693,7 +3718,7 @@ describe("orchestration v2 provider switching", () => {
           assert.deepEqual(afterFirst.providerThreads[0]?.pendingBackgroundTasks ?? [], []);
           const refused = yield* send(2, secondSelection, ":refused").pipe(Effect.flip);
           assert.include(String(refused.cause), "still running background agents or commands");
-          const unchanged = yield* orchestrator.getThreadProjection(handoffThreadId);
+          const unchanged = yield* projectionReads.getThreadProjection(handoffThreadId);
           assert.lengthOf(unchanged.runs, 1);
           assert.deepEqual(yield* Ref.get(closedSessions), []);
           assert.equal(unchanged.thread.providerInstanceId, PI_WORK_MODEL_SELECTION.instanceId);
@@ -3708,7 +3733,7 @@ describe("orchestration v2 provider switching", () => {
         yield* worker.drain();
         const afterSecond = yield* waitForIdle(handoffThreadId);
         yield* worker.drain();
-        const projection = yield* orchestrator.getThreadProjection(handoffThreadId);
+        const projection = yield* projectionReads.getThreadProjection(handoffThreadId);
 
         assert.deepEqual(
           projection.runs.map((run) => [run.providerInstanceId, run.status]),
@@ -3765,6 +3790,7 @@ describe("orchestration v2 provider switching", () => {
       const threadId = ThreadId.make(`thread:settings-background-${change}`);
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         yield* orchestrator.dispatch({
           type: "thread.create",
@@ -3821,7 +3847,7 @@ describe("orchestration v2 provider switching", () => {
           .pipe(Effect.ignore);
         yield* worker.drain();
 
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         // Refusing or deferring are both fine; closing the busy process is not.
         assert.deepEqual(yield* Ref.get(closedSessions), []);
         assert.deepEqual(
@@ -3882,6 +3908,7 @@ describe("orchestration v2 provider switching", () => {
         const threadId = ThreadId.make("thread:retained-session-background");
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const send = (ordinal: number, modelSelection: ModelSelection) =>
             orchestrator.dispatch({
@@ -3939,7 +3966,7 @@ describe("orchestration v2 provider switching", () => {
           const refused = yield* selectGrok("busy").pipe(Effect.flip);
           assert.include(String(refused.cause), "still running background agents or commands");
           yield* worker.drain();
-          const unchanged = yield* orchestrator.getThreadProjection(threadId);
+          const unchanged = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(unchanged.thread.providerInstanceId, PI_WORK_MODEL_SELECTION.instanceId);
           assert.include(
             unchanged.providerSessions.map((session) => session.id),
@@ -3949,7 +3976,7 @@ describe("orchestration v2 provider switching", () => {
           yield* Ref.set(codexBackgroundWork, false);
           yield* selectGrok("idle");
           yield* worker.drain();
-          const switched = yield* orchestrator.getThreadProjection(threadId);
+          const switched = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(switched.thread.providerInstanceId, GROK_MODEL_SELECTION.instanceId);
           assert.notInclude(
             switched.providerSessions.map((session) => session.id),
@@ -4060,6 +4087,7 @@ describe("orchestration v2 provider switching", () => {
         const freshThreadId = ThreadId.make(`thread:fresh-context:${key}`);
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const send = (
             name: string,
@@ -4107,7 +4135,7 @@ describe("orchestration v2 provider switching", () => {
             yield* worker.drain();
             yield* waitForIdle(freshThreadId);
           }
-          const firstSession = (yield* orchestrator.getThreadProjection(
+          const firstSession = (yield* projectionReads.getThreadProjection(
             freshThreadId,
           )).providerSessions.find(
             (session) => session.providerInstanceId === PI_WORK_MODEL_SELECTION.instanceId,
@@ -4116,7 +4144,7 @@ describe("orchestration v2 provider switching", () => {
           if (queued) {
             // Queued before the fresh run started, so it is bound to the old conversation.
             yield* send("gamma", PI_WORK_MODEL_SELECTION);
-            const waiting = yield* orchestrator.getThreadProjection(freshThreadId);
+            const waiting = yield* projectionReads.getThreadProjection(freshThreadId);
             assert.deepEqual(
               waiting.runs.map((run) => run.status),
               ["completed", "running", "queued", "queued"],
@@ -4147,7 +4175,7 @@ describe("orchestration v2 provider switching", () => {
           let startsBeforeRecovery = 0;
           if (broken) {
             if (restarted) {
-              const brokenProjection = yield* orchestrator.getThreadProjection(freshThreadId);
+              const brokenProjection = yield* projectionReads.getThreadProjection(freshThreadId);
               const brokenThread = brokenProjection.providerThreads.find(
                 (thread) => thread.id === brokenProjection.thread.activeProviderThreadId,
               )!;
@@ -4164,7 +4192,7 @@ describe("orchestration v2 provider switching", () => {
           yield* worker.drain();
           yield* waitForIdle(freshThreadId);
           yield* worker.drain();
-          const projection = yield* orchestrator.getThreadProjection(freshThreadId);
+          const projection = yield* projectionReads.getThreadProjection(freshThreadId);
           const turns = yield* Ref.get(capturedTurns);
           const turnFor = (name: string) =>
             turns.find((turn) => turn.text.endsWith(`Prompt ${name}`))!;
@@ -4349,6 +4377,7 @@ describe("orchestration v2 provider switching", () => {
       const threadId = ThreadId.make("thread:scheduled-fresh-user-chat");
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const send = (name: string, scheduled: boolean) =>
           orchestrator.dispatch({
@@ -4395,7 +4424,7 @@ describe("orchestration v2 provider switching", () => {
         ] as const) {
           if (name === "compaction") {
             // The user's run compacts, so later dispatches no longer read the first scheduled run's message.
-            const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+            const run = (yield* projectionReads.getThreadProjection(threadId)).runs.at(-1)!;
             const compactedAt = yield* DateTime.now;
             yield* eventSink.write({
               events: [
@@ -4448,7 +4477,7 @@ describe("orchestration v2 provider switching", () => {
         assert.notEqual(recovered.nativeThreadId, turnFor("user-first")!.nativeThreadId);
         assert.include(recovered.text, "user-first");
         assert.include(recovered.text, "user-third");
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         const recoveredRun = projection.runs.find(
           (run) => run.userMessageId === "message:scheduled-fresh-user-chat:user-fourth",
         )!;
@@ -4505,6 +4534,7 @@ describe("orchestration v2 provider switching", () => {
         const threadId = ThreadId.make("thread:fresh-context-old-session-wake");
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const eventSink = yield* EventSink.EventSinkV2;
           const dispatch = (name: string, freshContext = false) =>
@@ -4564,7 +4594,7 @@ describe("orchestration v2 provider switching", () => {
             turnFor(yield* turns(), "after-clear").nativeThreadId,
           );
           // The old Claude session reports its background task settled, as on task_notification.
-          const oldProviderThread = (yield* orchestrator.getThreadProjection(
+          const oldProviderThread = (yield* projectionReads.getThreadProjection(
             threadId,
           )).providerThreads.find((providerThread) => providerThread.id === oldProviderThreadId)!;
           const settledAt = yield* DateTime.now;
@@ -4810,6 +4840,7 @@ describe("orchestration v2 provider switching", () => {
           : ProviderAdapterRegistry.layerFromAdapters(adapters);
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const dispatch = (text: string, modelSelection: ModelSelection) =>
             orchestrator.dispatch({
@@ -4856,7 +4887,7 @@ describe("orchestration v2 provider switching", () => {
               summary: "New PR comments",
             },
           });
-          const [active, wake] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+          const [active, wake] = (yield* projectionReads.getThreadProjection(threadId)).runs;
           assert.isDefined(active);
           assert.isDefined(wake);
           assert.equal(wake.status, "queued");
@@ -4885,7 +4916,7 @@ describe("orchestration v2 provider switching", () => {
               Stream.runHead,
             );
             yield* worker.drain();
-            const after = yield* orchestrator.getThreadProjection(threadId);
+            const after = yield* projectionReads.getThreadProjection(threadId);
             const turns = yield* Ref.get(capturedTurns);
             assert.lengthOf(turns, 2);
             assert.deepEqual(turns[1]?.modelSelection, selection);
@@ -4911,7 +4942,7 @@ describe("orchestration v2 provider switching", () => {
               String("cause" in refused ? refused.cause : refused),
               "Continue the limited thread before resuming its queue.",
             );
-            const after = yield* orchestrator.getThreadProjection(threadId);
+            const after = yield* projectionReads.getThreadProjection(threadId);
             const queuedWake = after.runs.find((run) => run.id === wake.id)!;
             assert.equal(queuedWake.status, "queued");
             assert.deepEqual(queuedWake.modelSelection, PI_MODEL_SELECTION);
@@ -4964,6 +4995,7 @@ describe("orchestration v2 provider switching", () => {
       ]);
       const projection = yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         yield* orchestrator.dispatch({
@@ -4993,7 +5025,7 @@ describe("orchestration v2 provider switching", () => {
           dispatchMode: { type: "start_immediately" },
         });
         yield* Deferred.await(started);
-        const active = yield* orchestrator.getThreadProjection(rejectedThreadId);
+        const active = yield* projectionReads.getThreadProjection(rejectedThreadId);
         const now = yield* DateTime.now;
         yield* eventSink.write({
           events: [
@@ -5055,7 +5087,7 @@ describe("orchestration v2 provider switching", () => {
           modelSelection: PI_MODEL_SELECTION,
           dispatchMode: { type: "queue_after_active" },
         });
-        const queued = yield* orchestrator.getThreadProjection(rejectedThreadId);
+        const queued = yield* projectionReads.getThreadProjection(rejectedThreadId);
         assert.deepEqual(
           queued.runs.map((run) => run.status),
           ["running", "queued", "queued"],
@@ -5130,7 +5162,7 @@ describe("orchestration v2 provider switching", () => {
             (event) => event.type === "run.updated" && event.payload.status === "failed",
           ),
         );
-        return yield* orchestrator.getThreadProjection(rejectedThreadId);
+        return yield* projectionReads.getThreadProjection(rejectedThreadId);
       }).pipe(
         Effect.provide(
           ProviderReplayHarness.layerWithRegistry(
@@ -5229,6 +5261,7 @@ describe("orchestration v2 provider switching", () => {
         const forkThreadId = ThreadId.make(`thread:fork-switch-history:${key}:fork`);
         yield* Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ProjectionStoreV2;
           const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
           const send = (threadId: ThreadId, name: string, modelSelection: ModelSelection) =>
             orchestrator.dispatch({
@@ -5286,7 +5319,9 @@ describe("orchestration v2 provider switching", () => {
             );
             if (cancelled) {
               // The cancelled run leaves its reserved Codex row behind without a native thread.
-              const pending = (yield* orchestrator.getThreadProjection(forkThreadId)).runs.at(-1)!;
+              const pending = (yield* projectionReads.getThreadProjection(forkThreadId)).runs.at(
+                -1,
+              )!;
               yield* orchestrator.dispatch({
                 type: "queued-run.cancel",
                 expectedRevision: 0,
@@ -5391,6 +5426,7 @@ describe("orchestration v2 provider switching", () => {
 
       yield* Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const testThreadId = ThreadId.make(`thread:dropped-handoff:${variant}`);
         yield* orchestrator.dispatch({
@@ -5426,7 +5462,7 @@ describe("orchestration v2 provider switching", () => {
             yield* worker.drain();
             yield* waitForIdle(testThreadId);
             yield* worker.drain();
-            return yield* orchestrator.getThreadProjection(testThreadId);
+            return yield* projectionReads.getThreadProjection(testThreadId);
           });
 
         // Run 1: establish native session on Codex.

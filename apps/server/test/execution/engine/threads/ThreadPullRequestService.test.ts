@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   ProjectId,
   ProviderInstanceId,
@@ -36,7 +37,6 @@ import * as ServerActivation from "../../../../src/platform/lifecycle/serverActi
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../../../src/platform/sqlite/Sqlite.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ThreadPullRequestService from "../../../../src/execution/engine/threads/ThreadPullRequestService.ts";
 
@@ -44,11 +44,11 @@ const mockDiscovery = ({
   streamDomainEvents,
   writeLink = () => Effect.die(new Error("Unexpected link write")),
 }: {
-  readonly streamDomainEvents: Orchestrator.OrchestratorV2Shape["streamDomainEvents"];
+  readonly streamDomainEvents: Parameters<typeof layerLiveDomainEventFixture>[0];
   readonly writeLink?: ThreadLinkWrites["Service"];
 }) =>
   Layer.merge(
-    Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents }),
+    layerLiveDomainEventFixture(streamDomainEvents),
     Layer.succeed(ThreadLinkWrites, writeLink),
   );
 

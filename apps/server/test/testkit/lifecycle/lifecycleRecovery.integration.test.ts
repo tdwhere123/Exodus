@@ -91,6 +91,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 const decodeWorkerStart = Schema.decodeUnknownEffect(StartWorkerResult);
@@ -287,7 +288,7 @@ it.live(
         const bots = yield* BotService;
         const main = yield* MainService;
         const auth = yield* SourceAuthorization;
-        const orchestrator = yield* OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -345,7 +346,7 @@ it.live(
             text: "Leave this Pi turn active.",
           })).result;
           yield* Effect.promise(() => entered.promise).pipe(Effect.timeout("15 seconds"));
-          const projection = yield* orchestrator.getThreadProjection(active.threadId);
+          const projection = yield* projectionReads.getThreadProjection(active.threadId);
           const turn = projection.runs.find((run) => run.userMessageId === active.messageId);
           expect(turn?.status).toBe("running");
           const caller = yield* auth.readLiveCallerByThread(active.threadId);
@@ -812,7 +813,7 @@ it.live(
         const main = yield* MainService;
         const dispatch = yield* makeCommandDispatch(operatorPrincipal);
         const bots = yield* BotService;
-        const orchestrator = yield* OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const caller = yield* provisionObservationMain(pi);
         const lostRequests = yield* seedRuntimeRequests(caller.threadId);
         const work = yield* seedInterruptedWork(caller, pi.instanceId);
@@ -957,7 +958,7 @@ it.live(
         expect([...new Set(defaultDeliveries.map(({ status }) => status))]).toEqual([
           "suppressed_offline",
         ]);
-        const recovered = yield* orchestrator.getThreadProjection(caller.threadId);
+        const recovered = yield* projectionReads.getThreadProjection(caller.threadId);
         expect(
           recovered.runtimeRequests.find(({ id }) => id === lostRequests.approvalId),
         ).toMatchObject({
@@ -1002,7 +1003,7 @@ it.live(
         expect(prompt).not.toContain("PRIVATE_EVENT_BODY_EXCLUDED");
         expect(prompt).not.toContain("Blocked ghost wake");
         expect(prompt).not.toContain("Do not resend unproven effects");
-        expect((yield* orchestrator.getThreadProjection(caller.threadId)).runs).toEqual(
+        expect((yield* projectionReads.getThreadProjection(caller.threadId)).runs).toEqual(
           recovered.runs,
         );
       }).pipe(

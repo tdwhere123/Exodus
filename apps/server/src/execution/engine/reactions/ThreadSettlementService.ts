@@ -61,6 +61,7 @@ import {
   QUIET_AFTER_MS,
 } from "./threadSettlementHelpers.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import * as ProjectionStore from "../projection/ProjectionStore.ts";
 
 export {
@@ -84,6 +85,7 @@ export class ThreadSettlementServiceV2 extends Context.Service<
 
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const settingsService = yield* ServerSettings.ServerSettingsService;
@@ -739,7 +741,7 @@ export const make = Effect.gen(function* () {
     });
     const settingsChanges = yield* settingsService.subscribeChanges;
     const mergedPullRequests = yield* pullRequests.subscribeMerges;
-    const events = orchestrator.streamDomainEvents;
+    const events = liveDomainEvents(eventSink);
     const initialSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
     let lastSettlementSettings = autoSettlementSettingsKey(initialSettings);
     yield* forkParked(

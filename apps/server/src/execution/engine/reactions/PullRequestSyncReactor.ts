@@ -50,7 +50,8 @@ import { awaitStartupRecovery } from "../../recovery/startupBarriers.ts";
 import { forkParked } from "../../../platform/lifecycle/serverActivation.ts";
 import * as VcsProcess from "../../../workspace/source-control/git/driver/VcsProcess.ts";
 import { ThreadLinkWrites } from "../commands/thread/threadLinks.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import type { OrchestratorV2Error } from "../commands/router/errors.ts";
+import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import { type DueSweepController, registerDueSweep } from "../policy/dueSchedule.ts";
 import {
   ACTIVE_SYNC_INTERVAL_MS,
@@ -119,7 +120,7 @@ export class PullRequestSyncReactor extends Context.Service<
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const engine = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSinkV2;
   const writeThreadLink = yield* ThreadLinkWrites;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const pullRequests = yield* PullRequestService.PullRequestService;
@@ -188,7 +189,7 @@ export const make = Effect.gen(function* () {
     pauseKey: string,
     nowMs: number,
     skips: Map<string, { count: number; readonly key: string }>,
-    cause: Cause.Cause<PullRequestService.PullRequestError | Orchestrator.OrchestratorV2Error>,
+    cause: Cause.Cause<PullRequestService.PullRequestError | OrchestratorV2Error>,
   ) {
     if (Cause.hasInterruptsOnly(cause)) return yield* Effect.failCause(cause);
     const retryAt = rateLimitRetryAt(cause);
@@ -647,7 +648,9 @@ export const make = Effect.gen(function* () {
   const start: PullRequestSyncReactor["Service"]["start"] = Effect.fn(
     "PullRequestSyncReactor.start",
   )(function* () {
-    const events = engine.streamDomainEvents.pipe(Stream.filterEffect(scopedThreads.isEventScoped));
+    const events = liveDomainEvents(eventSink).pipe(
+      Stream.filterEffect(scopedThreads.isEventScoped),
+    );
     const threadReactions = yield* KeyedLock.makeRunner<ThreadId>();
     const inThreadOrder = <E>(threadId: ThreadId, reaction: Effect.Effect<void, E>) =>
       threadReactions.run(

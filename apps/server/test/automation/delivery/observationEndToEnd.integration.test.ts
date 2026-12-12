@@ -83,6 +83,7 @@ import {
   recordScheduledObservationInTx,
   webhookCredentialScopeKey,
 } from "../../../src/automation/delivery/webhookObservation.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -925,7 +926,7 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
   withPi((pi) =>
     Effect.gen(function* () {
       const { threadId, projectId, caller } = yield* observationMain(pi);
-      const engine = yield* OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const observation = yield* PullRequestSharedObservation.PullRequestSharedObservation;
       const sql = yield* SqlClient.SqlClient;
       const now = yield* nowIso;
@@ -1074,7 +1075,7 @@ it.live("shares PR reads and publishes a project fact without starting Main", ()
       });
       expect(page.kind).toBe("page");
       expect(JSON.stringify(page)).toContain(sentinel);
-      const mainProjection = yield* engine.getThreadProjection(threadId);
+      const mainProjection = yield* projectionReads.getThreadProjection(threadId);
       expect(mainProjection.runs).toEqual([]);
       expect(yield* wakeStates(prSub.subscriptionId)).toEqual([]);
       expect(pi.endpoint.requestCount).toBe(0);

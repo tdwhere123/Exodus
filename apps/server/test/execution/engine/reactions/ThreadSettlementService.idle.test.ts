@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   type ServerSettings as ContractServerSettings,
@@ -146,8 +147,8 @@ const makeIdleHarness = Effect.fn("makeThreadSettlementIdleHarness")(function* (
       getThread: (threadId) =>
         Effect.die(new Error(`Unexpected projection getThread: ${threadId}`)),
     }),
+    layerLiveDomainEventFixture(Stream.fromPubSub(domainEvents)),
     Layer.mock(Orchestrator.OrchestratorV2)({
-      streamDomainEvents: Stream.fromPubSub(domainEvents),
       dispatch: (command) =>
         command.type === "thread.auto-settle"
           ? Ref.update(dispatchedSettles, (ids) => [...ids, command.threadId]).pipe(

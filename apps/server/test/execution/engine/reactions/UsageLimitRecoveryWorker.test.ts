@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2DomainEvent } from "@exodus/contracts/execution";
@@ -42,9 +43,8 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
               ),
           }),
           Layer.mock(ThreadManagement.ThreadManagementService)({}),
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            streamDomainEvents: Stream.fromQueue(events),
-          }),
+          layerLiveDomainEventFixture(Stream.fromQueue(events)),
+          Layer.mock(Orchestrator.OrchestratorV2)({}),
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
               autoResumeLimitedThreads: true,

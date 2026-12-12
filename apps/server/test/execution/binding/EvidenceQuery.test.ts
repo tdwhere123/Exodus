@@ -27,6 +27,7 @@ import { traceSqlRouting } from "../../testkit/sqlite/SqliteRouting.ts";
 import { admitFixture, botId, envelope, instanceId, threadId } from "./Admission.testkit.ts";
 import { recoveryLayer } from "./AdmissionRecovery.testkit.ts";
 import { makeEvidenceQuery } from "../../../src/protocol/command/EvidenceQuery.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 const testLayer = Layer.unwrap(
   Effect.gen(function* () {
@@ -47,7 +48,7 @@ it.effect(
       const worker = yield* OrchestrationEffectWorkerV2;
       const outbox = yield* EffectOutboxV2;
       const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
-      const orchestrator = yield* OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const query = yield* makeEvidenceQuery();
       const routing = traceSqlRouting();
       const attemptId = WorkAttemptId.make("attempt:evidence");
@@ -87,7 +88,7 @@ it.effect(
       assert.isTrue(yield* worker.runOnce());
       const accepted = yield* routing.trace(read);
       assert.isTrue(routing.queries.every(({ connection }) => connection === "reader"));
-      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      const { runs } = yield* projectionReads.getThreadProjection(threadId);
       assert.lengthOf(runs, 1);
       const runId = runs[0]!.id;
       const dispatch = {
@@ -160,6 +161,7 @@ it.effect(
 it.effect("links a user dispatch to its own run when sending releases the held queue", () =>
   Effect.gen(function* () {
     const orchestrator = yield* OrchestratorV2;
+    const projectionReads = yield* ProjectionStoreV2;
     const worker = yield* OrchestrationEffectWorkerV2;
     const sql = yield* SqlClient.SqlClient;
     const query = yield* makeEvidenceQuery();
@@ -183,7 +185,7 @@ it.effect("links a user dispatch to its own run when sending releases the held q
       commandId: CommandId.make("command:hold-queue"),
       threadId,
     });
-    const stopped = yield* orchestrator.getThreadProjection(threadId);
+    const stopped = yield* projectionReads.getThreadProjection(threadId);
     const held = stopped.runs.find((run) => run.userMessageId === queuedMessageId)!;
     assert.equal(held.status, "queued");
     assert.isDefined(stopped.thread.queuePause?.hold);
@@ -205,7 +207,7 @@ it.effect("links a user dispatch to its own run when sending releases the held q
     );
     assert.isTrue(yield* worker.runOnce());
 
-    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const projection = yield* projectionReads.getThreadProjection(threadId);
     const incoming = projection.runs.find((run) => run.userMessageId === incomingMessageId)!;
     const commandId = CommandId.make(`server:exodus:dispatch:${receipt.receiptId}:0`);
     assert.deepEqual(
@@ -274,6 +276,7 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       const worker = yield* OrchestrationEffectWorkerV2;
       const orchestrator = yield* OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       const receipt = yield* admitFixture();
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -291,7 +294,7 @@ it.effect(
       });
       assert.isTrue(yield* worker.runOnce());
       assert.deepEqual(yield* admitFixture(), receipt);
-      const { runs, messages } = yield* orchestrator.getThreadProjection(threadId);
+      const { runs, messages } = yield* projectionReads.getThreadProjection(threadId);
       assert.lengthOf(runs, 1);
       assert.lengthOf(messages, 1);
       assert.deepEqual(

@@ -1175,7 +1175,7 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
       // A retry with the same key launches nothing new and records nothing new.
       const retried = yield* delegateToBox(a);
       expect(retried.taskId).toBe(delegated.taskId);
-      expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
+      expect((yield* a.projections.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
 
       // Its provider there has not started the turn yet.
       yield* Ref.set(thread.status, "starting");
@@ -1228,7 +1228,7 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
       const task = yield* taskResult(a, delegated.taskId);
       expect(task).toMatchObject({ status: "completed", result: "All 412 tests pass on the box." });
       // The parent's live run claims the result, as for a child here.
-      const parentRun = (yield* a.orchestrator.getThreadProjection(parentThreadId)).runs.find(
+      const parentRun = (yield* a.projections.getThreadProjection(parentThreadId)).runs.find(
         (run) => run.id === parentRunId,
       );
       expect(parentRun?.delegatedCompletion?.delivery?.taskIds).toEqual([delegated.taskId]);
@@ -1419,7 +1419,7 @@ it.effect(
         expect(JSON.stringify(refused.content)).toContain(
           PeerForwarding.linkedEnvironmentsOff.message,
         );
-        expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(
+        expect((yield* a.projections.getThreadProjection(parentThreadId)).subagents).toHaveLength(
           1,
         );
 
@@ -1835,7 +1835,7 @@ it.effect("the same key from another provider session is another task", () =>
       };
       expect(second.taskId).not.toBe(first.taskId);
       expect(second.remoteChild.threadId).not.toBe(first.remoteChild.threadId);
-      expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(2);
+      expect((yield* a.projections.getThreadProjection(parentThreadId)).subagents).toHaveLength(2);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -2761,7 +2761,7 @@ it.effect("a follow-up sent after the parent's own run ended is still a task", (
 
       // The parent's turn ends, while a background agent of its own still holds its credential.
       const now = yield* DateTime.now;
-      const projection = yield* a.orchestrator.getThreadProjection(parentThreadId);
+      const projection = yield* a.projections.getThreadProjection(parentThreadId);
       const run = projection.runs.find((candidate) => candidate.id === parentRunId)!;
       yield* a.sink.write({
         commandId: CommandId.make("command:seed:laptop-parent-ended"),
@@ -2800,7 +2800,7 @@ it.effect("a follow-up sent after the parent's own run ended is still a task", (
       expect(sent.isError, JSON.stringify(sent.content)).toBe(false);
       const followUp = sent.structuredContent as { taskId?: NodeId };
       expect(followUp.taskId, JSON.stringify(followUp)).toBeDefined();
-      const tasks = (yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents;
+      const tasks = (yield* a.projections.getThreadProjection(parentThreadId)).subagents;
       expect(tasks.find((task) => task.id === followUp.taskId)).toMatchObject({
         runId: parentRunId,
         status: "running",

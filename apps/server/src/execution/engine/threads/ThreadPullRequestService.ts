@@ -37,7 +37,7 @@ import {
   threadPullRequestsOf,
 } from "../../../workspace/source-control/forge/threadPullRequests.ts";
 import { ThreadLinkWrites } from "../commands/thread/threadLinks.ts";
-import * as Orchestrator from "../commands/router/Orchestrator.ts";
+import { EventSinkV2, liveDomainEvents } from "../commit/EventSink.ts";
 import type { PullRequestThread } from "../projection/codecs.ts";
 import { ProjectionStoreV2 } from "../projection/ProjectionStore.ts";
 
@@ -125,7 +125,7 @@ interface RefreshRequest {
 }
 
 export const make = Effect.gen(function* () {
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSinkV2;
   const writeThreadLink = yield* ThreadLinkWrites;
   const projections = yield* ProjectionStoreV2;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -650,7 +650,7 @@ export const make = Effect.gen(function* () {
   const start: ThreadPullRequestServiceV2["Service"]["start"] = Effect.fn(
     "ThreadPullRequestServiceV2.start",
   )(function* () {
-    yield* forkParked(Stream.runForEach(orchestrator.streamDomainEvents, processEvent));
+    yield* forkParked(Stream.runForEach(liveDomainEvents(eventSink), processEvent));
     yield* forkParked(
       Queue.take(linkedThreadReorders).pipe(
         Effect.andThen(pullRequests.notifyLinkedThreadsChanged),

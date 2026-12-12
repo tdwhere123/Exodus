@@ -373,6 +373,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("shares one paused FIFO wake between two Worker parents and clears both cohorts", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("shared-worker-parent");
@@ -396,7 +397,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         parentRunStatus: "completed",
         now,
       });
-      const initial = yield* orchestrator.getThreadProjection(threadId);
+      const initial = yield* projectionReads.getThreadProjection(threadId);
       const first = initial.runs[0]!;
       const firstTask = initial.subagents[0]!;
       const second = {
@@ -434,7 +435,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         emitQueuedRunCancellation: () => Effect.void,
       });
       const plan = yield* cohort.planDelegatedCompletionDelivery({
-        parentProjection: yield* orchestrator.getThreadProjection(threadId),
+        parentProjection: yield* projectionStore.getThreadProjection(threadId),
         parentRun: second,
         task: secondTask,
         updatedTask: secondTask,
@@ -460,7 +461,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         commandId: CommandId.make("pause-shared-workers"),
         threadId,
       });
-      const pause = (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause!;
+      const pause = (yield* projectionStore.getThreadProjection(threadId)).thread.queuePause!;
       assert.isNotNull(pause.hold);
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -478,7 +479,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           taskIds: [firstTaskId],
         },
       });
-      const queued = yield* orchestrator.getThreadProjection(threadId);
+      const queued = yield* projectionStore.getThreadProjection(threadId);
       assert.deepEqual(queued.thread.queuePause, pause);
       const queuedWake = queued.messages.find((message) => message.id === delivery.messageId)!;
       assert.sameMembers([...queuedWake.delegatedCompletion!.taskIds], [firstTaskId, secondTaskId]);
@@ -490,7 +491,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         expectedPauseVersion: pause.version,
       });
       yield* orchestrator.resumeQueuedRuns;
-      const cleared = yield* orchestrator.getThreadProjection(threadId);
+      const cleared = yield* projectionStore.getThreadProjection(threadId);
       assert.equal(
         cleared.runs.find((run) => run.userMessageId === delivery.messageId)?.status,
         "cancelled",
@@ -513,6 +514,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("stop-wake-parent");
@@ -529,7 +531,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           completionWake: "always",
           now,
         });
-        const origin = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const origin = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         yield* sink.write({
           events: [
             {
@@ -557,7 +559,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           },
         });
         yield* orchestrator.resumeQueuedRuns;
-        const wake = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const wake = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === delivery.messageId,
         )!;
         yield* orchestrator.requestDelegatedTask({
@@ -574,7 +576,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           interactionMode: "default",
           completionWake: "always",
         });
-        const delegated = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+        const delegated = (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
           (task) => task.runId === wake.id,
         )!;
         yield* orchestrator.dispatch({
@@ -582,7 +584,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           commandId: CommandId.make("stop-wake-interrupt"),
           threadId,
         });
-        const stopped = yield* orchestrator.getThreadProjection(threadId);
+        const stopped = yield* projectionReads.getThreadProjection(threadId);
         for (const runId of [originRunId, wake.id]) {
           const run = stopped.runs.find((row) => row.id === runId)!;
           assert.equal(run.delegatedCompletion?.disposition, "stopped");
@@ -617,11 +619,11 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           },
         });
         yield* orchestrator.resumeQueuedRuns;
-        const newer = yield* orchestrator.getThreadProjection(threadId);
+        const newer = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(newer.runs.at(-1)?.status, "starting");
 
         const childThreadId = delegated.childThreadId!;
-        const childRun = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+        const childRun = (yield* projectionReads.getThreadProjection(childThreadId)).runs[0]!;
         const afterSequence = yield* sink.latestSequence();
         yield* sink.write({
           events: [
@@ -647,7 +649,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           Stream.take(1),
           Stream.runDrain,
         );
-        const finished = yield* orchestrator.getThreadProjection(threadId);
+        const finished = yield* projectionReads.getThreadProjection(threadId);
         const lateTask = finished.subagents.find((task) => task.id === delegated.id)!;
         assert.equal(lateTask.status, "completed");
         assert.isNotNull(lateTask.result);
@@ -660,6 +662,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("acceptance batches pending siblings without acknowledging their results", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("mailbox-batch");
@@ -677,7 +680,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         deliveryTaskIds: [taskId],
         now,
       });
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       const task = projection.subagents[0]!;
       const pendingIds = [NodeId.make("mailbox-second"), NodeId.make("mailbox-third")];
       yield* sink.write({
@@ -725,7 +728,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         threadId,
         messageId,
       });
-      const accepted = yield* orchestrator.getThreadProjection(threadId);
+      const accepted = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(
         accepted.subagents.find((row) => row.id === taskId)?.completionDelivery?.state,
         "delivered",
@@ -745,7 +748,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         threadId,
         messageId,
       });
-      const duplicate = yield* orchestrator.getThreadProjection(threadId);
+      const duplicate = yield* projectionReads.getThreadProjection(threadId);
       assert.deepEqual(duplicate.runs.find((row) => row.id === runId)?.delegatedCompletion, cohort);
     }),
   );
@@ -753,6 +756,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("acceptance batches a settled_only sibling once its spawning run ended", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("mailbox-mixed");
@@ -771,7 +775,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         deliveryTaskIds: [taskId],
         now,
       });
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       const task = projection.subagents[0]!;
       const spawningRun = projection.runs.find((row) => row.id === runId)!;
       yield* sink.write({
@@ -831,7 +835,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         threadId,
         messageId,
       });
-      const accepted = yield* orchestrator.getThreadProjection(threadId);
+      const accepted = yield* projectionReads.getThreadProjection(threadId);
       const cohort = accepted.runs.find((row) => row.id === runId)?.delegatedCompletion;
       assert.deepEqual(cohort?.delivery?.taskIds, [siblingId]);
       assert.equal(
@@ -844,6 +848,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("builds completion text and metadata from the same live cohort", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:delegated-delivery-live-cohort");
       const projectId = ProjectId.make("project:delegated-delivery-live-cohort");
@@ -882,7 +887,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         },
       });
 
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       const message = projection.messages.find((candidate) => candidate.id === messageId);
       assert.deepEqual(message?.delegatedCompletion?.taskIds, [firstTaskId, secondTaskId]);
       assert.include(message?.text ?? "", String(firstTaskId));
@@ -895,6 +900,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("counts already delivered siblings in the completion notice", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:delegated-delivery-notice-count");
       const runId = RunId.make("run:delegated-delivery-notice-count");
@@ -934,7 +940,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         delegatedCompletion: { parentRunId: runId, generation: 1, taskIds: [firstTaskId] },
       });
 
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       const notice = projection.turnItems.find((item) => item.type === "notification");
       assert.match(
         notice?.type === "notification" ? notice.summary : "",
@@ -950,6 +956,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   ] as const)("ignores a legacy idle compaction dispatch when $name", ({ delivery }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make(`thread:idle-compaction-delivery-${delivery}`);
       const runId = RunId.make(`run:idle-compaction-delivery-${delivery}`);
@@ -996,7 +1003,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         dispatchMode: { type: "start_immediately" },
       });
 
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       assert.isFalse(projection.messages.some((message) => message.id === compactionId));
       assert.isFalse(projection.runs.some((run) => run.userMessageId === compactionId));
     }),
@@ -1020,6 +1027,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   ])("uses task_status for $name beyond the inline budget", (testCase) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make(`thread:inline-budget:${testCase.name}`);
@@ -1038,7 +1046,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         deliveryTaskIds: [firstTaskId, secondTaskId],
         now,
       });
-      const parent = yield* orchestrator.getThreadProjection(threadId);
+      const parent = yield* projectionReads.getThreadProjection(threadId);
       const task = parent.subagents[0]!;
       yield* sink.write({
         events: [
@@ -1077,7 +1085,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           taskIds: [firstTaskId, secondTaskId],
         },
       });
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       const message = projection.messages.find((candidate) => candidate.id === messageId)!;
       assert.equal(message.text.includes(testCase.first), testCase.inlineFirst);
       assert.equal(message.text.includes(testCase.second), testCase.inlineSecond);
@@ -1098,6 +1106,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("does not re-offer when wake-policy upgrades after delivered ownership settled", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:delegated-delivery-a1");
       const projectId = ProjectId.make("project:delegated-delivery-a1");
@@ -1124,7 +1133,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         completionWake: "always",
       });
 
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       const task = projection.subagents.find((candidate) => candidate.id === taskId);
       const parentRun = projection.runs.find((candidate) => candidate.id === runId);
 
@@ -1163,6 +1172,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:delegated-delivery-a2");
         const projectId = ProjectId.make("project:delegated-delivery-a2");
@@ -1224,7 +1234,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         );
         assert.equal(secondAck.storedEvents.length, 1);
 
-        const afterAck = yield* orchestrator.getThreadProjection(threadId);
+        const afterAck = yield* projectionReads.getThreadProjection(threadId);
         assert.deepEqual(
           afterAck.subagents.find((candidate) => candidate.id === taskId)?.completionDelivery,
           {
@@ -1270,7 +1280,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         );
         assert.equal(secondDispose.storedEvents.length, 1);
 
-        const afterDispose = yield* orchestrator.getThreadProjection(threadId);
+        const afterDispose = yield* projectionReads.getThreadProjection(threadId);
         assert.deepEqual(
           afterDispose.subagents.find((candidate) => candidate.id === taskId)?.completionDelivery,
           {
@@ -1298,7 +1308,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         });
         assert.equal(acknowledgeAfterDispose.storedEvents.length, 1);
 
-        const afterStaleAcknowledge = yield* orchestrator.getThreadProjection(threadId);
+        const afterStaleAcknowledge = yield* projectionReads.getThreadProjection(threadId);
         assert.deepEqual(
           afterStaleAcknowledge.subagents.find((candidate) => candidate.id === taskId)
             ?.completionDelivery,
@@ -1315,6 +1325,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:reserved-wake-multi-task");
         const runId = RunId.make("run:reserved-wake-multi-task");
@@ -1345,7 +1356,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
             .pipe(Effect.provideService(DisposeSystemWake, messageId));
 
         const first = yield* disposeReserved("first");
-        const afterFirst = yield* orchestrator.getThreadProjection(threadId);
+        const afterFirst = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           afterFirst.subagents.find((task) => task.id === firstTaskId)?.completionDelivery?.state,
           "disposed",
@@ -1374,13 +1385,14 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           second.storedEvents.map((stored) => stored.event.type),
           ["thread.metadata-updated"],
         );
-        assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), afterFirst);
+        assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), afterFirst);
       }),
   );
 
   it.effect("acknowledging a queued wake's results rewrites it, then cancels it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("queued-wake-ack-parent");
       const runId = RunId.make("queued-wake-ack-origin");
@@ -1398,7 +1410,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         completionWake: "always",
         now,
       });
-      const delivery = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!
+      const delivery = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!
         .delegatedCompletion!.delivery!;
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -1427,7 +1439,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         });
 
       yield* acknowledge(taskId);
-      const rewritten = yield* orchestrator.getThreadProjection(threadId);
+      const rewritten = yield* projectionReads.getThreadProjection(threadId);
       const wake = rewritten.runs.find((run) => run.userMessageId === delivery.messageId)!;
       assert.equal(wake.status, "queued");
       const message = rewritten.messages.find((row) => row.id === delivery.messageId);
@@ -1435,7 +1447,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
       assert.equal(message?.text, `Delegated task ${siblingId} [completed]:\nchild finished`);
 
       yield* acknowledge(siblingId);
-      const cancelled = yield* orchestrator.getThreadProjection(threadId);
+      const cancelled = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(cancelled.runs.find((run) => run.id === wake.id)?.status, "cancelled");
       assert.equal(
         cancelled.nodes.find((node) => node.id === wake.rootNodeId)?.status,
@@ -1455,6 +1467,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
     ({ command, before, after, capture }) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const race = `${command}-settle-race-${after}`;
@@ -1479,7 +1492,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
             : { deliveryState: "claimed", deliveryTaskIds: [taskId] }),
           now,
         });
-        const parent = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const parent = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         yield* sink.write({
           events: [
             {
@@ -1585,7 +1598,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           (spy) => Effect.sync(() => spy.mockRestore()),
         );
         assert.isTrue(settled);
-        const finished = yield* orchestrator.getThreadProjection(threadId);
+        const finished = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           finished.subagents.find((row) => row.id === taskId)?.completionDelivery?.state,
           { acknowledge: "acknowledged", accept: "delivered", "wake-policy": "claimed" }[command],
@@ -1625,6 +1638,7 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
     ({ wake, workerFirst, outcome }) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
         const projects = yield* ProjectService.ProjectService;
         const now = yield* DateTime.now;
@@ -1665,7 +1679,7 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const parent = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const parent = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         const delegate = Effect.fn("test.delegate")(function* (
           policy: OrchestrationV2DelegatedCompletionWake,
         ) {
@@ -1830,13 +1844,14 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
         });
         const sibling = yield* delegate(wake);
         const worker = yield* delegate("never");
-        const workerThread = (yield* orchestrator.getThreadProjection(worker.childThreadId)).thread;
+        const workerThread = (yield* projectionReads.getThreadProjection(worker.childThreadId))
+          .thread;
         assert.include(workerThread, {
           projectId: targetProjectId,
           branch: null,
           worktreePath: null,
         });
-        const siblingThread = (yield* orchestrator.getThreadProjection(sibling.childThreadId))
+        const siblingThread = (yield* projectionReads.getThreadProjection(sibling.childThreadId))
           .thread;
         assert.include(siblingThread, {
           projectId,
@@ -1869,7 +1884,7 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
           task: typeof worker,
           status: typeof outcome,
         ) {
-          const run = (yield* orchestrator.getThreadProjection(task.childThreadId)).runs[0]!;
+          const run = (yield* projectionReads.getThreadProjection(task.childThreadId)).runs[0]!;
           const afterSequence = yield* sink.latestSequence();
           yield* finish(task.childThreadId, run, status);
           yield* sink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
@@ -1885,7 +1900,7 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
         });
         if (workerFirst) {
           yield* terminal(worker, outcome);
-          const first = yield* orchestrator.getThreadProjection(threadId);
+          const first = yield* projectionReads.getThreadProjection(threadId);
           assert.lengthOf(first.runs, 1);
           assert.isUndefined(first.runs[0]?.delegatedCompletion);
           assert.equal(
@@ -1906,14 +1921,14 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
           Stream.runDrain,
         );
         if (!workerFirst) {
-          const first = yield* orchestrator.getThreadProjection(threadId);
+          const first = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(
             first.subagents.find((task) => task.id === worker.taskId)?.status,
             "running",
           );
           yield* terminal(worker, outcome);
         }
-        const final = yield* orchestrator.getThreadProjection(threadId);
+        const final = yield* projectionReads.getThreadProjection(threadId);
         const workerTask = final.subagents.find((task) => task.id === worker.taskId);
         assert.equal(workerTask?.status, outcome);
         assert.equal(
@@ -2103,6 +2118,7 @@ it.layer(layerTest)("non-waking delegation controls", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:non-waking-controls");
@@ -2165,7 +2181,7 @@ it.layer(layerTest)("non-waking delegation controls", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const childProjection = yield* orchestrator.getThreadProjection(childThreadId);
+        const childProjection = yield* projectionReads.getThreadProjection(childThreadId);
         const followupRun = childProjection.runs.find((row) => row.delegatedTaskId !== undefined)!;
         assert.isDefined(followupRun);
         yield* sink.write({
@@ -2183,7 +2199,7 @@ it.layer(layerTest)("non-waking delegation controls", (it) => {
           ],
         });
         yield* orchestrator.recoverDelegatedTasks;
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         for (const id of [taskId, followupRun.delegatedTaskId]) {
           const task = projection.subagents.find((row) => row.id === id);
           assert.equal(task?.completionWake, "never");
@@ -2201,6 +2217,7 @@ it.layer(layerTest)("non-waking delegation controls", (it) => {
 const queueCompletionWakeBesideRunningSibling = (key: string) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projectionReads = yield* ThreadManagementService;
     const sink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
     const threadId = ThreadId.make(`${key}-parent`);
@@ -2261,7 +2278,7 @@ const queueCompletionWakeBesideRunningSibling = (key: string) =>
       interactionMode: "default",
       completionWake: "always",
     });
-    const seeded = yield* orchestrator.getThreadProjection(threadId);
+    const seeded = yield* projectionReads.getThreadProjection(threadId);
     const origin = seeded.runs.find((run) => run.id === originRunId)!;
     const sibling = seeded.subagents.find((task) => task.id !== incomingTaskId)!;
     // The coordinator finished its spawning turn but is busy with another run, so the wake queues.
@@ -2298,12 +2315,13 @@ const queueCompletionWakeBesideRunningSibling = (key: string) =>
         taskIds: delivery.taskIds,
       },
     });
-    const wake = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+    const wake = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
       (run) => run.userMessageId === delivery.messageId,
     )!;
     assert.equal(wake.status, "queued");
     const completeSibling = Effect.gen(function* () {
-      const childRun = (yield* orchestrator.getThreadProjection(sibling.childThreadId!)).runs[0]!;
+      const childRun = (yield* projectionReads.getThreadProjection(sibling.childThreadId!))
+        .runs[0]!;
       const afterSequence = yield* sink.latestSequence();
       yield* sink.write({
         events: [
@@ -2347,6 +2365,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
   ])("$name a completion wake's other siblings", ({ stopsThread, siblingFinishesFirst }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const key = stopsThread
@@ -2412,7 +2431,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         interactionMode: "default",
         completionWake: "always",
       });
-      const seeded = yield* orchestrator.getThreadProjection(threadId);
+      const seeded = yield* projectionReads.getThreadProjection(threadId);
       const origin = seeded.runs.find((run) => run.id === originRunId)!;
       const sibling = seeded.subagents.find((task) => task.id !== incomingTaskId)!;
       yield* sink.write({
@@ -2442,10 +2461,11 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         },
       });
       yield* orchestrator.resumeQueuedRuns;
-      const wake = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+      const wake = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
         (run) => run.userMessageId === delivery.messageId,
       )!;
-      const childRun = (yield* orchestrator.getThreadProjection(sibling.childThreadId!)).runs[0]!;
+      const childRun = (yield* projectionReads.getThreadProjection(sibling.childThreadId!))
+        .runs[0]!;
       const completeSibling = Effect.gen(function* () {
         const afterSequence = yield* sink.latestSequence();
         yield* sink.write({
@@ -2477,7 +2497,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
       if (siblingFinishesFirst) {
         yield* completeSibling;
         assert.equal(
-          (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+          (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
             (task) => task.id === sibling.id,
           )?.completionDelivery?.state,
           "pending",
@@ -2511,7 +2531,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         assert.isFalse(interruptDelivery.has(sibling.id));
         assert.equal(interruptCohort.length, 0);
         assert.equal(
-          (yield* orchestrator.getThreadProjection(threadId)).thread.queuePause?.hold?.runId,
+          (yield* projectionReads.getThreadProjection(threadId)).thread.queuePause?.hold?.runId,
           wake.id,
         );
       }
@@ -2520,6 +2540,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
 
   it.effect("cancelling a queued completion wake keeps its other siblings", () =>
     Effect.gen(function* () {
+      const fullProjectionReads = yield* ThreadManagementService;
       const {
         orchestrator,
         sink,
@@ -2551,7 +2572,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         "disposed",
         "cancelling the wake must not dispose a still-running sibling it did not carry",
       );
-      const afterCancel = yield* orchestrator.getThreadProjection(threadId);
+      const afterCancel = yield* fullProjectionReads.getThreadProjection(threadId);
       assert.equal(
         afterCancel.runs.find((run) => run.id === originRunId)?.delegatedCompletion?.disposition,
         "open",
@@ -2568,7 +2589,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         Stream.take(1),
         Stream.runDrain,
       );
-      const successor = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+      const successor = (yield* fullProjectionReads.getThreadProjection(threadId)).runs.find(
         (run) => run.id === originRunId,
       )?.delegatedCompletion?.delivery;
       assert.deepEqual(successor?.taskIds, [sibling.id]);
@@ -2578,9 +2599,10 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
 
   it.effect("settling with a queued completion wake disposes its running siblings", () =>
     Effect.gen(function* () {
+      const fullProjectionReads = yield* ThreadManagementService;
       const { orchestrator, sink, now, threadId, originRunId, sibling, wake, completeSibling } =
         yield* queueCompletionWakeBesideRunningSibling("sibling-settle");
-      const busy = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+      const busy = (yield* fullProjectionReads.getThreadProjection(threadId)).runs.find(
         (run) => run.status === "running",
       )!;
       yield* sink.write({
@@ -2615,7 +2637,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         ),
         ["cancelled"],
       );
-      const afterSettle = yield* orchestrator.getThreadProjection(threadId);
+      const afterSettle = yield* fullProjectionReads.getThreadProjection(threadId);
       assert.equal(
         afterSettle.subagents.find((task) => task.id === sibling.id)?.completionDelivery?.state,
         "disposed",
@@ -2632,7 +2654,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         Stream.take(1),
         Stream.runDrain,
       );
-      const afterLateResult = yield* orchestrator.getThreadProjection(threadId);
+      const afterLateResult = yield* fullProjectionReads.getThreadProjection(threadId);
       assert.equal(
         afterLateResult.subagents.find((task) => task.id === sibling.id)?.completionDelivery?.state,
         "disposed",
@@ -2659,6 +2681,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
       () =>
         Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ThreadManagementService;
           const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
           const now = yield* DateTime.now;
           const threadId = ThreadId.make("unmaterialized-worker-parent");
@@ -2691,7 +2714,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           });
           const continuation = yield* requests.take;
           const completion = continuation.delegatedCompletion!;
-          const before = yield* orchestrator.getThreadProjection(threadId);
+          const before = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(before.runs[0]!.delegatedCompletion?.disposition, "open");
           assert.equal(
             before.runs[0]!.delegatedCompletion?.delivery?.messageId,
@@ -2704,7 +2727,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             threadId,
             expectedPauseVersion: before.thread.queuePause!.version,
           });
-          const cleared = yield* orchestrator.getThreadProjection(threadId);
+          const cleared = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(cleared.runs[0]!.delegatedCompletion?.disposition, "disposed");
           assert.equal(cleared.subagents[0]!.completionDelivery?.state, "disposed");
           yield* orchestrator
@@ -2726,13 +2749,14 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             })
             .pipe(Effect.flip);
           yield* orchestrator.resumeQueuedRuns;
-          assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+          assert.lengthOf((yield* projectionReads.getThreadProjection(threadId)).runs, 1);
         }),
     );
 
     it.effect("a late unobserved read wakes a pending result without restarting", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
         const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
         const now = yield* DateTime.now;
@@ -2756,7 +2780,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             taskId,
             observedByRunId: null,
           });
-        const before = yield* orchestrator.getThreadProjection(threadId);
+        const before = yield* projectionReads.getThreadProjection(threadId);
         const liveRead = yield* acknowledge("live");
         assert.lengthOf(liveRead.storedEvents, 0);
         const parent = before.runs.find((run) => run.id === runId)!;
@@ -2776,7 +2800,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         const wake = yield* requests.take;
         assert.equal(wake.threadId, threadId);
         assert.equal(wake.delegatedCompletion?.parentRunId, runId);
-        const after = yield* orchestrator.getThreadProjection(threadId);
+        const after = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           after.subagents.find((task) => task.id === taskId)?.completionDelivery?.state,
           "claimed",
@@ -2787,7 +2811,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         );
         const repeated = yield* acknowledge("repeated");
         assert.lengthOf(repeated.storedEvents, 0);
-        assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), after);
+        assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), after);
         yield* orchestrator.dispatch({
           type: "delegated_task.completion-delivery.dispose",
           commandId: CommandId.make("command:late-read-live:dispose"),
@@ -2870,6 +2894,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("keeps a checkpoint completion committed between finalize's read and write", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
         const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
         const now = yield* DateTime.now;
@@ -2887,7 +2912,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           deliveryState: "acknowledged",
           now,
         });
-        const parent = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const parent = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         const waiting = { ...parent, status: "waiting" as const };
         yield* sink.write({
           events: [
@@ -2976,7 +3001,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         assert.deepEqual(committedParentRun?.delegatedCompletion?.delivery?.taskIds, [
           child.taskId,
         ]);
-        const finished = yield* orchestrator.getThreadProjection(threadId);
+        const finished = yield* projectionReads.getThreadProjection(threadId);
         const completed = finished.runs.find((run) => run.id === runId)!;
         assert.equal(completed.status, "completed");
         assert.deepEqual(completed.completedAt, now);
@@ -3001,7 +3026,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           },
           dispatchMode: { type: "queue_after_active" },
         });
-        const delivered = yield* orchestrator.getThreadProjection(threadId);
+        const delivered = yield* projectionReads.getThreadProjection(threadId);
         const deliveryRun = delivered.runs.find((run) => run.userMessageId === delivery.messageId);
         assert.isDefined(deliveryRun);
         assert.notEqual(deliveryRun?.status, "queued");
@@ -3053,7 +3078,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           });
         yield* send("active");
         yield* send("queued");
-        const before = yield* orchestrator.getThreadProjection(child.childThreadId);
+        const before = yield* projectionReads.getThreadProjection(child.childThreadId);
         const active = before.runs.find((run) => run.ordinal === 2)!;
         const queued = before.runs.find((run) => run.ordinal === 3)!;
         assert.equal(queued.status, "queued");
@@ -3075,7 +3100,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           commandId: CommandId.make("command:held-followup:stop"),
         });
         yield* waitForStatus(afterSequence, "idle");
-        const paused = yield* orchestrator.getThreadProjection(parentThreadId);
+        const paused = yield* projectionReads.getThreadProjection(parentThreadId);
         const task = paused.subagents.find((row) => row.id === queued.delegatedTaskId)!;
         assert.equal(task.status, "idle");
         assert.isNull(task.result);
@@ -3098,9 +3123,9 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             },
           ],
         });
-        const activeTask = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
-          (row) => row.id === active.delegatedTaskId,
-        )!;
+        const activeTask = (yield* projectionReads.getThreadProjection(
+          parentThreadId,
+        )).subagents.find((row) => row.id === active.delegatedTaskId)!;
         if (activeTask.result === null) {
           yield* eventSink
             .stream({ afterSequence: endedSequence, eventType: "subagent.updated" })
@@ -3120,7 +3145,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         )!;
         assert.isFalse((shell.pendingBackgroundTasks ?? []).some((row) => row.taskId === task.id));
         const resumeSequence = yield* eventSink.latestSequence();
-        const childPaused = yield* orchestrator.getThreadProjection(child.childThreadId);
+        const childPaused = yield* projectionReads.getThreadProjection(child.childThreadId);
         yield* orchestrator.dispatch({
           type: "queue.resume",
           threadId: child.childThreadId,
@@ -3128,11 +3153,11 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           expectedPauseVersion: childPaused.thread.queuePause!.version,
         });
         yield* waitForStatus(resumeSequence, "running");
-        const resumed = yield* orchestrator.getThreadProjection(parentThreadId);
+        const resumed = yield* projectionReads.getThreadProjection(parentThreadId);
         assert.equal(resumed.subagents.find((row) => row.id === task.id)?.status, "running");
         assert.isNull(resumed.subagents.find((row) => row.id === task.id)?.result);
 
-        const started = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.find(
+        const started = (yield* projectionReads.getThreadProjection(child.childThreadId)).runs.find(
           (run) => run.id === queued.id,
         )!;
         const waitingSequence = yield* eventSink.latestSequence();
@@ -3149,7 +3174,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           ],
         });
         yield* waitForStatus(waitingSequence, "waiting");
-        const waiting = yield* orchestrator.getThreadProjection(parentThreadId);
+        const waiting = yield* projectionReads.getThreadProjection(parentThreadId);
         assert.equal(waiting.subagents.find((row) => row.id === task.id)?.status, "waiting");
         assert.equal(waiting.nodes.find((row) => row.id === task.id)?.status, "waiting");
       }),
@@ -3158,6 +3183,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("checkpoint retry releases a pending sibling after its wake offer failed", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
         const outbox = yield* EffectOutbox.EffectOutboxV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -3178,7 +3204,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           parentRunStatus: "completed",
           now,
         });
-        const original = yield* orchestrator.getThreadProjection(threadId);
+        const original = yield* projectionReads.getThreadProjection(threadId);
         const first = original.subagents.find((task) => task.id === firstId)!;
         const delivery = original.runs.find((run) => run.id === originRunId)!.delegatedCompletion!
           .delivery!;
@@ -3198,7 +3224,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             taskIds: delivery.taskIds,
           },
         });
-        const started = yield* orchestrator.getThreadProjection(threadId);
+        const started = yield* projectionReads.getThreadProjection(threadId);
         const run = started.runs.find(
           (candidate) => candidate.userMessageId === delivery.messageId,
         )!;
@@ -3258,13 +3284,13 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           orchestrator.recoverDelegatedTask(threadId, { completedRunId: run.id }),
         );
         assert.isTrue(Exit.isFailure(firstAttempt));
-        const reserved = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        const reserved = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (candidate) => candidate.id === originRunId,
         )!.delegatedCompletion!.delivery!;
         assert.deepEqual(reserved.taskIds, [siblingId]);
         yield* worker.drain();
         assert.lengthOf(offer.mock.calls, 2);
-        const completed = yield* orchestrator.getThreadProjection(threadId);
+        const completed = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           completed.subagents.find((task) => task.id === firstId)?.completionDelivery?.state,
           "delivered",
@@ -3289,6 +3315,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
       (delivery) =>
         Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ThreadManagementService;
           const eventSink = yield* EventSink.EventSinkV2;
           const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
           const now = yield* DateTime.now;
@@ -3326,7 +3353,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             taskId: child.taskId,
             observedByRunId: parentRunId,
           });
-          const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.find(
+          const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs.find(
             (run) => run.id === parentRunId,
           )!;
           yield* eventSink.write({
@@ -3373,7 +3400,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             attachments: [],
             dispatchMode: { type: "queue_after_active" },
           });
-          const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
+          const childProjection = yield* projectionReads.getThreadProjection(child.childThreadId);
           const run = childProjection.runs.find((row) => row.userMessageId === wakeMessageId)!;
           const scopeId = childProjection.nodes.find(
             (node) => node.id === run.rootNodeId,
@@ -3456,7 +3483,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
                 orchestrator.recoverDelegatedTask(child.childThreadId),
               );
               assert.isTrue(Exit.isFailure(first));
-              const committed = (yield* orchestrator.getThreadProjection(
+              const committed = (yield* projectionReads.getThreadProjection(
                 parentThreadId,
               )).subagents.find((task) => task.id === run.delegatedTaskId)!;
               assert.equal(committed.result, "The background command finished cleanly.");
@@ -3477,7 +3504,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               Stream.runDrain,
             );
           }
-          const completed = yield* orchestrator.getThreadProjection(parentThreadId);
+          const completed = yield* projectionReads.getThreadProjection(parentThreadId);
           const followup = completed.subagents.find((task) => task.id === run.delegatedTaskId)!;
           assert.lengthOf(
             completed.contextTransfers.filter(
@@ -3505,6 +3532,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     const startSelfQueuedFollowup = (name: string) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
         const now = yield* DateTime.now;
@@ -3542,7 +3570,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           taskId: child.taskId,
           observedByRunId: parentRunId,
         });
-        const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.find(
+        const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs.find(
           (run) => run.id === parentRunId,
         )!;
         yield* eventSink.write({
@@ -3571,9 +3599,9 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           attachments: [],
           dispatchMode: { type: "start_immediately" },
         });
-        const queuedRun = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.find(
-          (row) => row.userMessageId === followupMessageId,
-        )!;
+        const queuedRun = (yield* projectionReads.getThreadProjection(
+          child.childThreadId,
+        )).runs.find((row) => row.userMessageId === followupMessageId)!;
         const followupTaskId = queuedRun.delegatedTaskId;
         assert.isDefined(followupTaskId);
         const followupRun = { ...queuedRun, status: "running" as const, startedAt: now };
@@ -3603,7 +3631,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           attachments: [],
           dispatchMode: { type: "queue_after_active" },
         });
-        const selfQueuedRun = (yield* orchestrator.getThreadProjection(
+        const selfQueuedRun = (yield* projectionReads.getThreadProjection(
           child.childThreadId,
         )).runs.find((row) => row.userMessageId === selfQueuedMessageId)!;
         assert.equal(selfQueuedRun.status, "queued");
@@ -3651,7 +3679,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         });
         const readFollowup = Effect.gen(function* () {
           yield* orchestrator.recoverDelegatedTasks;
-          return (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+          return (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
             (task) => task.id === followupTaskId,
           )!;
         });
@@ -3671,6 +3699,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("holds a follow-up open while the child's own subagent still runs", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:followup-grandchild-parent");
@@ -3699,7 +3728,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         });
         yield* orchestrator.recoverDelegatedTasks;
         assert.equal(
-          (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+          (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
             (task) => task.id === child.taskId,
           )?.status,
           "completed",
@@ -3718,7 +3747,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           attachments: [],
           dispatchMode: { type: "queue_after_active" },
         });
-        const followupRun = (yield* orchestrator.getThreadProjection(
+        const followupRun = (yield* projectionReads.getThreadProjection(
           child.childThreadId,
         )).runs.find((run) => run.userMessageId === followupMessageId)!;
         assert.isDefined(followupRun.delegatedTaskId);
@@ -3773,7 +3802,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         });
         yield* orchestrator.recoverDelegatedTasks;
 
-        const waiting = yield* orchestrator.getThreadProjection(parentThreadId);
+        const waiting = yield* projectionReads.getThreadProjection(parentThreadId);
         const heldFollowup = waiting.subagents.find((task) => task.id === followupTaskId);
         assert.isNull(
           heldFollowup?.result ?? null,
@@ -3805,7 +3834,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           });
           yield* orchestrator.recoverDelegatedTasks;
           assert.isNull(
-            (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+            (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
               (task) => task.id === followupTaskId,
             )?.result ?? null,
             `the follow-up closed while another child run was ${status}`,
@@ -3872,7 +3901,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           ],
         });
         yield* orchestrator.recoverDelegatedTasks;
-        const waking = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+        const waking = (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
           (task) => task.id === followupTaskId,
         );
         assert.isNull(waking?.result ?? null, "the follow-up closed before the child's wake ended");
@@ -3905,7 +3934,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           ],
         });
         yield* orchestrator.recoverDelegatedTasks;
-        const settled = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+        const settled = (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
           (task) => task.id === followupTaskId,
         );
         assert.equal(settled?.status, "completed");
@@ -3918,6 +3947,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
       (ending) =>
         Effect.gen(function* () {
           const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const projectionReads = yield* ThreadManagementService;
           const eventSink = yield* EventSink.EventSinkV2;
           const now = yield* DateTime.now;
           const parentThreadId = ThreadId.make(`thread:followup-command-parent-${ending}`);
@@ -3959,11 +3989,11 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             attachments: [],
             dispatchMode: { type: "queue_after_active" },
           });
-          const followupRun = (yield* orchestrator.getThreadProjection(
+          const followupRun = (yield* projectionReads.getThreadProjection(
             child.childThreadId,
           )).runs.find((run) => run.userMessageId === followupMessageId)!;
           const followupTaskId = followupRun.delegatedTaskId!;
-          const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+          const parent = yield* projectionReads.getThreadProjection(parentThreadId);
 
           // The child awaits a background command, replies with an interim note and ends its turn.
           yield* eventSink.write({
@@ -4019,7 +4049,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           });
           yield* orchestrator.recoverDelegatedTasks;
 
-          const held = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+          const held = (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
             (task) => task.id === followupTaskId,
           );
           assert.isNull(
@@ -4060,7 +4090,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               ],
             });
             yield* orchestrator.recoverDelegatedTasks;
-            const stopped = (yield* orchestrator.getThreadProjection(
+            const stopped = (yield* projectionReads.getThreadProjection(
               parentThreadId,
             )).subagents.find((task) => task.id === followupTaskId);
             assert.equal(stopped?.cancelledRunId, followupRun.id);
@@ -4086,9 +4116,9 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             attachments: [],
             dispatchMode: { type: "queue_after_active" },
           });
-          const wakeRun = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.find(
-            (run) => run.userMessageId === wakeMessageId,
-          )!;
+          const wakeRun = (yield* projectionReads.getThreadProjection(
+            child.childThreadId,
+          )).runs.find((run) => run.userMessageId === wakeMessageId)!;
           assert.equal(wakeRun.delegatedTaskId, followupTaskId);
           yield* eventSink.write({
             commandId: reconcileCommandId(`followup-command-wake-ended-${ending}`),
@@ -4140,7 +4170,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           });
           yield* orchestrator.recoverDelegatedTasks;
 
-          const finished = yield* orchestrator.getThreadProjection(parentThreadId);
+          const finished = yield* projectionReads.getThreadProjection(parentThreadId);
           const childTasks = finished.subagents.filter(
             (task) => task.childThreadId === child.childThreadId,
           );
@@ -4157,6 +4187,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("settles a follow-up whose own run started no background work", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:followup-earlier-work-parent");
@@ -4184,7 +4215,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           now,
         });
         yield* orchestrator.recoverDelegatedTasks;
-        const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+        const parent = yield* projectionReads.getThreadProjection(parentThreadId);
         const childProviderThread = {
           ...parent.providerThreads[0]!,
           id: ProviderThreadId.make("provider-thread:followup-earlier-work-child"),
@@ -4226,7 +4257,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           attachments: [],
           dispatchMode: { type: "queue_after_active" },
         });
-        const followupRun = (yield* orchestrator.getThreadProjection(
+        const followupRun = (yield* projectionReads.getThreadProjection(
           child.childThreadId,
         )).runs.find((run) => run.userMessageId === followupMessageId)!;
         const followupTaskId = followupRun.delegatedTaskId!;
@@ -4284,9 +4315,9 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         });
         yield* orchestrator.recoverDelegatedTasks;
 
-        const followup = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
-          (task) => task.id === followupTaskId,
-        );
+        const followup = (yield* projectionReads.getThreadProjection(
+          parentThreadId,
+        )).subagents.find((task) => task.id === followupTaskId);
         assert.equal(followup?.status, "completed");
         assert.equal(followup?.result, "PONG");
       }),
@@ -4295,6 +4326,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("tracks a user's follow-up but not the compaction sent ahead of it", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:followup-compact-parent");
         const projectId = ProjectId.make("project:followup-compact");
@@ -4321,7 +4353,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           now,
         });
         yield* orchestrator.recoverDelegatedTasks;
-        const tasksBefore = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents
+        const tasksBefore = (yield* projectionReads.getThreadProjection(parentThreadId)).subagents
           .length;
 
         const send = (name: string, text: string) =>
@@ -4339,14 +4371,14 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         yield* send("compact", "/compact");
         yield* send("ask", "Write the next packet.");
 
-        const runs = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs;
+        const runs = (yield* projectionReads.getThreadProjection(child.childThreadId)).runs;
         const runOf = (name: string) =>
           runs.find((run) => run.userMessageId === `message:followup-compact-${name}`);
         assert.isDefined(runOf("compact"));
         assert.isUndefined(runOf("compact")?.delegatedTaskId);
         assert.isDefined(runOf("ask")?.delegatedTaskId);
         assert.equal(
-          (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.length,
+          (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.length,
           tasksBefore + 1,
         );
       }),
@@ -4355,6 +4387,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     it.effect("settles a follow-up when its own work ends while another's still runs", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const parentThreadId = ThreadId.make("thread:followup-own-work-parent");
@@ -4382,7 +4415,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           now,
         });
         yield* orchestrator.recoverDelegatedTasks;
-        const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+        const parent = yield* projectionReads.getThreadProjection(parentThreadId);
         const childProviderThread = {
           ...parent.providerThreads[0]!,
           id: ProviderThreadId.make("provider-thread:followup-own-work-child"),
@@ -4429,7 +4462,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               attachments: [],
               dispatchMode: { type: "queue_after_active" },
             });
-            return (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.find(
+            return (yield* projectionReads.getThreadProjection(child.childThreadId)).runs.find(
               (run) => run.userMessageId === messageId,
             )!;
           });
@@ -4518,7 +4551,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         });
         yield* settledTask(barrier.taskId, beforeBarrier);
         assert.equal(
-          (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+          (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
             (task) => task.id === runA.delegatedTaskId,
           )?.status,
           "running",
@@ -4531,7 +4564,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           events: [roster("b", runB.id, ["b"])],
         });
         yield* settledTask(runA.delegatedTaskId!, beforeSettle);
-        const tasks = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents;
+        const tasks = (yield* projectionReads.getThreadProjection(parentThreadId)).subagents;
         assert.equal(tasks.find((task) => task.id === runA.delegatedTaskId)?.result, "A-DONE");
         assert.equal(tasks.find((task) => task.id === runB.delegatedTaskId)?.status, "running");
       }),
@@ -4666,7 +4699,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           });
           if (outcome === "after-cancel") {
             // A follow-up is its own task, even after task_cancel reached the original.
-            const settled = (yield* orchestrator.getThreadProjection(
+            const settled = (yield* projectionReads.getThreadProjection(
               parentThreadId,
             )).subagents.find((task) => task.id === child.taskId)!;
             // The follow-up starts in the same millisecond the cancel was recorded.
@@ -4684,10 +4717,10 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               ],
             });
           }
-          const original = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
-            (task) => task.id === child.taskId,
-          )!;
-          const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.find(
+          const original = (yield* projectionReads.getThreadProjection(
+            parentThreadId,
+          )).subagents.find((task) => task.id === child.taskId)!;
+          const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs.find(
             (run) => run.id === parentRunId,
           )!;
           yield* eventSink.write({
@@ -4717,7 +4750,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             attachments: [],
             dispatchMode: { type: "start_immediately" },
           });
-          const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
+          const childProjection = yield* projectionReads.getThreadProjection(child.childThreadId);
           let run = childProjection.runs.find((row) => row.userMessageId === messageId)!;
           assert.isDefined(run.delegatedTaskId);
           const workingParent = yield* projectionReads.getShellSnapshot();
@@ -4764,7 +4797,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             });
             yield* orchestrator.recoverDelegatedTasks;
             assert.isNull(
-              (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+              (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
                 (task) => task.id === run.delegatedTaskId,
               )!.result,
             );
@@ -4781,7 +4814,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               attachments: [],
               dispatchMode: { type: "start_immediately" },
             });
-            const continuation = (yield* orchestrator.getThreadProjection(
+            const continuation = (yield* projectionReads.getThreadProjection(
               child.childThreadId,
             )).runs.find((row) => row.userMessageId === continuationMessageId)!;
             assert.equal(continuation.delegatedTaskId, run.delegatedTaskId);
@@ -4870,9 +4903,11 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           // was cancelled.
           const ended =
             outcome === "stopped" || outcome === "interrupted" || outcome === "cancelled";
-          const { runtimeRequests } = yield* orchestrator.getThreadProjection(child.childThreadId);
+          const { runtimeRequests } = yield* projectionReads.getThreadProjection(
+            child.childThreadId,
+          );
           assert.equal(runtimeRequests[0]?.status, ended ? "resolved" : "pending");
-          const finished = yield* orchestrator.getThreadProjection(parentThreadId);
+          const finished = yield* projectionReads.getThreadProjection(parentThreadId);
           assert.deepEqual(
             finished.subagents.find((task) => task.id === child.taskId),
             original,
@@ -4924,7 +4959,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             2,
           );
           yield* orchestrator.recoverDelegatedTasks;
-          const recovered = yield* orchestrator.getThreadProjection(parentThreadId);
+          const recovered = yield* projectionReads.getThreadProjection(parentThreadId);
           assert.equal(recovered.contextTransfers.length, finished.contextTransfers.length);
           if (outcome === "completed") {
             const automaticMessageId = MessageId.make("message:followup-automatic-wake");
@@ -4944,7 +4979,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               },
               dispatchMode: { type: "queue_after_active" },
             });
-            const automatic = (yield* orchestrator.getThreadProjection(
+            const automatic = (yield* projectionReads.getThreadProjection(
               child.childThreadId,
             )).runs.find((run) => run.userMessageId === automaticMessageId)!;
             assert.isUndefined(automatic.delegatedTaskId);
@@ -4962,7 +4997,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               ],
             });
             yield* orchestrator.recoverDelegatedTasks;
-            const afterAutomatic = yield* orchestrator.getThreadProjection(parentThreadId);
+            const afterAutomatic = yield* projectionReads.getThreadProjection(parentThreadId);
             assert.deepEqual(afterAutomatic.subagents, recovered.subagents);
             assert.equal(afterAutomatic.contextTransfers.length, recovered.contextTransfers.length);
             const control = yield* seedRestartCancelledChild({
@@ -4977,7 +5012,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               now,
             });
             yield* orchestrator.recoverDelegatedTasks;
-            const afterControl = yield* orchestrator.getThreadProjection(parentThreadId);
+            const afterControl = yield* projectionReads.getThreadProjection(parentThreadId);
             assert.equal(
               afterControl.subagents.find((task) => task.id === control.taskId)?.completionDelivery
                 ?.state,
@@ -5025,7 +5060,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           runStatus: "completed",
           now,
         });
-        const childRun = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs[0]!;
+        const childRun = (yield* projectionReads.getThreadProjection(child.childThreadId)).runs[0]!;
         yield* eventSink.write({
           commandId: reconcileCommandId("limit-resume-child-limited"),
           events: [
@@ -5089,13 +5124,13 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         assert(resume?.type === "message.dispatch");
         yield* orchestrator.dispatch(resume);
 
-        const resumed = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.find(
+        const resumed = (yield* projectionReads.getThreadProjection(child.childThreadId)).runs.find(
           (run) => run.userMessageId === resume.messageId,
         );
         assert.isDefined(resumed?.delegatedTaskId);
-        const followup = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
-          (task) => task.id === resumed?.delegatedTaskId,
-        );
+        const followup = (yield* projectionReads.getThreadProjection(
+          parentThreadId,
+        )).subagents.find((task) => task.id === resumed?.delegatedTaskId);
         assert.equal(followup?.childThreadId, child.childThreadId);
         assert.isNull(followup?.result);
       }),
@@ -5133,11 +5168,11 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         // The cancelled result is published before anyone answers the question.
         yield* orchestrator.recoverDelegatedTasks;
         assert.isNotNull(
-          (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+          (yield* projectionReads.getThreadProjection(parentThreadId)).subagents.find(
             (task) => task.id === child.taskId,
           )?.result,
         );
-        const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.find(
+        const parentRun = (yield* projectionReads.getThreadProjection(parentThreadId)).runs.find(
           (run) => run.id === parentRunId,
         )!;
         yield* eventSink.write({
@@ -5237,7 +5272,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             })
             .pipe(Effect.forkScoped({ startImmediately: true }));
           yield* Effect.raceFirst(Deferred.await(answerWaiting), Fiber.join(answer));
-          const waiting = yield* orchestrator.getThreadProjection(child.childThreadId);
+          const waiting = yield* projectionReads.getThreadProjection(child.childThreadId);
           assert.equal(
             waiting.runtimeRequests.find((row) => row.id === requestId)?.status,
             "pending",
@@ -5248,13 +5283,13 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           yield* Fiber.join(answer);
         }).pipe(Effect.ensuring(Effect.sync(() => spy.mockRestore())));
 
-        const answerRun = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.find(
-          (run) => run.userMessageId === MessageId.make(`async-answer:${requestId}`),
-        );
+        const answerRun = (yield* projectionReads.getThreadProjection(
+          child.childThreadId,
+        )).runs.find((run) => run.userMessageId === MessageId.make(`async-answer:${requestId}`));
         assert.isDefined(answerRun?.delegatedTaskId);
-        const followup = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
-          (task) => task.id === answerRun?.delegatedTaskId,
-        );
+        const followup = (yield* projectionReads.getThreadProjection(
+          parentThreadId,
+        )).subagents.find((task) => task.id === answerRun?.delegatedTaskId);
         assert.equal(followup?.childThreadId, child.childThreadId);
         assert.isNull(followup?.result);
         assert.isTrue(
@@ -5281,6 +5316,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     ({ key, pendingBackgroundTasks, released }) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make(`thread:result-message${key}-parent`);
@@ -5307,8 +5343,8 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
           runStatus: "completed",
           now,
         });
-        const parent = yield* orchestrator.getThreadProjection(threadId);
-        const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
+        const parent = yield* projectionReads.getThreadProjection(threadId);
+        const childProjection = yield* projectionReads.getThreadProjection(child.childThreadId);
         const providerThreadId = ProviderThreadId.make(
           `provider-thread:result-message${key}-child`,
         );
@@ -5363,7 +5399,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         });
 
         yield* orchestrator.recoverDelegatedTasks;
-        const recovered = yield* orchestrator.getThreadProjection(threadId);
+        const recovered = yield* projectionReads.getThreadProjection(threadId);
         const task = recovered.subagents.find((candidate) => candidate.id === child.taskId)!;
         assert.equal(task.status, "completed");
         assert.isNotNull(task.result);
@@ -5372,7 +5408,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         // A one-process-per-thread child releases its process once its result is recorded,
         // unless background work it did not await would die with it.
         assert.equal(
-          (yield* orchestrator.getThreadProjection(child.childThreadId)).providerSessions.length,
+          (yield* projectionReads.getThreadProjection(child.childThreadId)).providerSessions.length,
           released ? 0 : 1,
         );
 
@@ -5395,7 +5431,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
             taskIds: [child.taskId],
           },
         });
-        const queued = yield* orchestrator.getThreadProjection(threadId);
+        const queued = yield* projectionReads.getThreadProjection(threadId);
         assert.include(
           queued.messages.find((message) => message.id === messageId)?.text ?? "",
           task.result!,
@@ -5406,6 +5442,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("holds a restart-cancelled child for its continuation's result", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:restart-parent");
@@ -5474,7 +5511,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
       yield* orchestrator.recoverDelegatedTasks;
 
-      const recovered = yield* orchestrator.getThreadProjection(threadId);
+      const recovered = yield* projectionReads.getThreadProjection(threadId);
       const task = (id: NodeId) => recovered.subagents.find((row) => row.id === id);
       assert.equal(task(stopped.taskId)?.status, "cancelled");
       assert.equal(task(stopped.taskId)?.completionDelivery?.state, "claimed");
@@ -5489,7 +5526,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
       yield* orchestrator.recoverDelegatedTask(recut.childThreadId, {
         sourceRunId: recut.childRunId,
       });
-      const replayed = yield* orchestrator.getThreadProjection(threadId);
+      const replayed = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(replayed.subagents.find((row) => row.id === recut.taskId)?.status, "running");
       yield* eventSink.write({
         commandId: CommandId.make("command:restart-stopped-child:resumed"),
@@ -5557,7 +5594,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
           Stream.runHead,
         );
       assert.isTrue(settled._tag === "Some");
-      const finished = yield* orchestrator.getThreadProjection(threadId);
+      const finished = yield* projectionReads.getThreadProjection(threadId);
       const finishedTask = finished.subagents.find((row) => row.id === resumed.taskId);
       assert.equal(finishedTask?.status, "completed");
       assert.equal(finishedTask?.result, "Finished after the restart.");
@@ -5567,6 +5604,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("settles a restart-cancelled child whose continuation declines to start", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:restart-declined-parent");
       const projectId = ProjectId.make("project:restart-declined-parent");
@@ -5592,7 +5630,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         now,
       });
       yield* orchestrator.recoverDelegatedTasks;
-      const held = yield* orchestrator.getThreadProjection(threadId);
+      const held = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(held.subagents.find((row) => row.id === child.taskId)?.status, "running");
 
       yield* continueRestartedRun({
@@ -5602,7 +5640,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         Effect.provide(ServerSettings.layerTest({ continueThreadsAfterServerUpdate: false })),
       );
 
-      const settled = yield* orchestrator.getThreadProjection(threadId);
+      const settled = yield* projectionReads.getThreadProjection(threadId);
       const task = settled.subagents.find((row) => row.id === child.taskId);
       assert.equal(task?.status, "cancelled");
       assert.equal(task?.completionDelivery?.state, "claimed");
@@ -5654,13 +5692,13 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         threadId: stoppedChild.childThreadId,
         sourceRunId: stoppedChild.childRunId,
       }).pipe(Effect.provide(ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true })));
-      const afterStop = yield* orchestrator.getThreadProjection(threadId);
+      const afterStop = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(
         afterStop.subagents.find((row) => row.id === stoppedChild.taskId)?.status,
         "cancelled",
       );
       assert.deepEqual(
-        (yield* orchestrator.getThreadProjection(stoppedChild.childThreadId)).runs.map(
+        (yield* projectionReads.getThreadProjection(stoppedChild.childThreadId)).runs.map(
           (run) => run.id,
         ),
         [stoppedChild.childRunId],
@@ -5671,6 +5709,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("reports a child whose monitor the restart cut as interrupted, not completed", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:restart-monitor-parent");
       const projectId = ProjectId.make("project:restart-monitor-parent");
@@ -5698,7 +5737,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         now,
       });
       yield* orchestrator.recoverDelegatedTasks;
-      const held = yield* orchestrator.getThreadProjection(threadId);
+      const held = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(held.subagents.find((row) => row.id === child.taskId)?.status, "running");
 
       yield* continueRestartedRun({
@@ -5708,7 +5747,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         Effect.provide(ServerSettings.layerTest({ continueThreadsAfterServerUpdate: false })),
       );
 
-      const settled = yield* orchestrator.getThreadProjection(threadId);
+      const settled = yield* projectionReads.getThreadProjection(threadId);
       const task = settled.subagents.find((row) => row.id === child.taskId);
       assert.equal(task?.status, "interrupted");
       assert.equal(task?.result, "Child task ended with status interrupted.");
@@ -5720,6 +5759,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("reports a child its parent's Stop reached as interrupted", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const stoppedAt = DateTime.add(now, { seconds: 10 });
@@ -5807,7 +5847,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
             ],
           });
           if (parentStopped) {
-            const task = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+            const task = (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
               (row) => row.id === child.taskId,
             )!;
             yield* eventSink.write({
@@ -5839,7 +5879,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
       yield* orchestrator.recoverDelegatedTasks;
 
-      const settled = yield* orchestrator.getThreadProjection(threadId);
+      const settled = yield* projectionReads.getThreadProjection(threadId);
       const statusOf = (taskId: NodeId) =>
         settled.subagents.find((row) => row.id === taskId)?.status;
       assert.equal(statusOf(cut.taskId), "interrupted");
@@ -5851,6 +5891,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("cancelling a task whose child already finished keeps its completed result", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:cancel-finished-parent");
@@ -5926,7 +5967,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         },
         stopDescendants: () => Effect.void,
       });
-      const task = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+      const task = (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
         (row) => row.id === child.taskId,
       );
       assert.equal(task?.status, "completed");
@@ -5994,7 +6035,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         },
         stopDescendants: () => Effect.void,
       });
-      const interruptedTask = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+      const interruptedTask = (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
         (row) => row.id === interrupted.taskId,
       );
       assert.equal(
@@ -6007,6 +6048,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("delivers the child's report when a run queued behind it ends without text", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:silent-queued-parent");
@@ -6067,7 +6109,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         ],
       });
       yield* orchestrator.recoverDelegatedTask(child.childThreadId);
-      const task = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+      const task = (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
         (row) => row.id === child.taskId,
       );
       assert.equal(task?.status, "completed");
@@ -6079,6 +6121,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("re-offers a cut delivery even when a continuation resumes its turn", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const seed = (name: string, continuationPending: boolean) =>
@@ -6153,7 +6196,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
       yield* orchestrator.recoverDelegatedTasks;
 
       for (const seeded of [cut, resumed]) {
-        const projection = yield* orchestrator.getThreadProjection(seeded.threadId);
+        const projection = yield* projectionReads.getThreadProjection(seeded.threadId);
         assert.deepEqual(
           projection.subagents.find((row) => row.id === seeded.taskId)?.completionDelivery?.state,
           "claimed",
@@ -6169,6 +6212,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("settles a cancelled child whose held wakes wait behind it", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:held-wake-parent");
@@ -6213,7 +6257,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
       yield* orchestrator.recoverDelegatedTasks;
 
-      const recovered = yield* orchestrator.getThreadProjection(threadId);
+      const recovered = yield* projectionReads.getThreadProjection(threadId);
       const task = recovered.subagents.find((row) => row.id === child.taskId);
       assert.equal(task?.status, "cancelled");
       assert.isNotNull(task?.result ?? null);
@@ -6224,7 +6268,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         ),
       );
       assert.isFalse(yield* orchestrator.delegatedTaskResultPending(child.childThreadId));
-      const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
+      const childProjection = yield* projectionReads.getThreadProjection(child.childThreadId);
       assert.deepEqual(
         childProjection.runs.map((run) => [run.status, run.queueHeld ?? false]),
         [
@@ -6238,6 +6282,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   it.effect("holding a follow-up during runtime recovery makes its parent task idle", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const sink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:held-followup-parent");
@@ -6264,7 +6309,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         now,
       });
       yield* orchestrator.recoverDelegatedTasks;
-      const parent = yield* orchestrator.getThreadProjection(threadId);
+      const parent = yield* projectionReads.getThreadProjection(threadId);
       const original = parent.subagents.find((task) => task.id === child.taskId)!;
       const taskId = NodeId.make("node:held-followup");
       const held = runEvent({
@@ -6319,9 +6364,9 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         Stream.runDrain,
       );
 
-      const recovered = yield* orchestrator.getThreadProjection(threadId);
+      const recovered = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(recovered.subagents.find((task) => task.id === taskId)?.status, "idle");
-      const queued = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.at(-1)!;
+      const queued = (yield* projectionReads.getThreadProjection(child.childThreadId)).runs.at(-1)!;
       assert.equal(queued.status, "queued");
       assert.isTrue(queued.queueHeld);
     }),
@@ -6329,7 +6374,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
 
   it.effect("settles a child whose provider failure holds its queued wakes", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectionReads = yield* ThreadManagementService;
       const eventSink = yield* EventSink.EventSinkV2;
       const now = yield* DateTime.now;
       const threadId = ThreadId.make("thread:failed-hold-parent");
@@ -6539,9 +6584,9 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
           Stream.runHead,
         );
       assert.isTrue(settled._tag === "Some");
-      const recovered = yield* orchestrator.getThreadProjection(threadId);
+      const recovered = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(recovered.subagents.find((row) => row.id === child.taskId)?.status, "failed");
-      const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
+      const childProjection = yield* projectionReads.getThreadProjection(child.childThreadId);
       assert.deepEqual(
         childProjection.runs.map((run) => [run.status, run.queueHeld ?? false]),
         [
@@ -6558,6 +6603,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread:unpublished-failure-parent");
@@ -6604,7 +6650,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
           taskId: child.taskId,
         });
         yield* orchestrator.recoverDelegatedTasks;
-        const recovered = yield* orchestrator.getThreadProjection(threadId);
+        const recovered = yield* projectionReads.getThreadProjection(threadId);
         const task = recovered.subagents.find((row) => row.id === child.taskId);
         assert.equal(task?.status, "failed");
         assert.equal(task?.result, "Child task ended with status failed.");
@@ -6615,7 +6661,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
           1,
         );
         yield* orchestrator.recoverDelegatedTasks;
-        assert.deepEqual(yield* orchestrator.getThreadProjection(threadId), recovered);
+        assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), recovered);
       }),
   );
 
@@ -6624,6 +6670,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     (runningContinuation) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const suffix = runningContinuation ? "running" : "idle";
@@ -6687,7 +6734,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         });
         yield* orchestrator.recoverDelegatedTasks;
 
-        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const projection = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(
           projection.subagents.find((row) => row.id === child.taskId)?.completionDelivery?.state,
           "claimed",
@@ -6703,7 +6750,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
     "finalizes a child whose run ended before %s settled",
     (blocker) =>
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         const key = blocker === "a background command" ? "command" : "nested";
@@ -6905,7 +6952,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         // run end was handled too, while its work still ran.
         yield* settled(barrier.task.id, beforeEnd);
         assert.equal(
-          (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+          (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
             (task) => task.id === blocked.task.id,
           )?.status,
           "running",
@@ -6914,7 +6961,7 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
         const beforeSettle = yield* sink.latestSequence();
         yield* sink.write({ events: [blockerEvent(false)] });
         yield* settled(blocked.task.id, beforeSettle);
-        const finished = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+        const finished = (yield* projectionReads.getThreadProjection(threadId)).subagents.find(
           (task) => task.id === blocked.task.id,
         );
         assert.equal(finished?.status, "completed");

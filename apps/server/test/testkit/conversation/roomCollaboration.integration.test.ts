@@ -58,6 +58,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -99,8 +100,8 @@ const waitForNativeRunStatus = Effect.fn("RoomE2E.waitForRunStatus")(function* (
   readonly userMessageId?: string;
   readonly statuses: ReadonlyArray<string>;
 }) {
-  const orchestrator = yield* OrchestratorV2;
-  const checkCurrent = orchestrator.getThreadProjection(input.threadId).pipe(
+  const projectionReads = yield* ProjectionStoreV2;
+  const checkCurrent = projectionReads.getThreadProjection(input.threadId).pipe(
     Effect.map((proj) =>
       proj.runs.find(
         (r) =>
@@ -109,7 +110,7 @@ const waitForNativeRunStatus = Effect.fn("RoomE2E.waitForRunStatus")(function* (
           input.statuses.includes(r.status),
       ),
     ),
-    Effect.catchTags({ OrchestratorProjectionError: () => Effect.undefined }),
+    Effect.orElseSucceed(() => undefined),
   );
   const current = yield* checkCurrent;
   if (current !== undefined) return current;
@@ -495,7 +496,7 @@ it.live(
         const projects = yield* ProjectService;
         const bots = yield* BotService;
         const registry = yield* McpSessionRegistry;
-        const orchestrator = yield* OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         const projId = ProjectId.make("room-mounted-project");
         yield* projects.create({
@@ -763,14 +764,14 @@ it.live(
           WHERE bot_id = ${cedar} AND conversation_id = ${room.conversationId} AND status = 'valid'
         `;
         expect(newBinding?.bindingId).not.toBe(streamingDelivery.bindingId);
-        const newRun = (yield* orchestrator.getThreadProjection(newBinding!.threadId)).runs[0]!;
+        const newRun = (yield* projectionReads.getThreadProjection(newBinding!.threadId)).runs[0]!;
         expect(newRun.status).toBe("running");
         expect(yield* removeMember).toEqual(removeReceipt);
         expect(
           yield* sql`SELECT status FROM exodus_execution_bindings WHERE binding_id = ${newBinding!.bindingId}`,
         ).toEqual([{ status: "valid" }]);
         expect(
-          (yield* orchestrator.getThreadProjection(newBinding!.threadId)).runs[0]?.status,
+          (yield* projectionReads.getThreadProjection(newBinding!.threadId)).runs[0]?.status,
         ).toBe("running");
         cedarRejoinRelease.resolve();
         yield* waitForNativeRunStatus({
@@ -802,7 +803,7 @@ it.live(
             );
           }),
         );
-        const stopTargetProj = yield* orchestrator.getThreadProjection(
+        const stopTargetProj = yield* projectionReads.getThreadProjection(
           stoppable.nativeSource!.threadId,
         );
         const stopTargetRun = stopTargetProj.runs.find(
@@ -827,7 +828,7 @@ it.live(
             Effect.map((delivery) => delivery?.nativeRunId ?? undefined),
           ),
         );
-        const heldRun = (yield* orchestrator.getThreadProjection(
+        const heldRun = (yield* projectionReads.getThreadProjection(
           stoppable.nativeSource!.threadId,
         )).runs.find((run) => run.id === heldRunId)!;
         expect(heldRun.status).toBe("queued");
@@ -870,7 +871,7 @@ it.live(
         expect(invalidSend._tag).toBe("target_invalidated");
         expect(pi.endpoint.requests).toHaveLength(requestsAtPause);
         expect(
-          (yield* orchestrator.getThreadProjection(stoppable.nativeSource!.threadId)).thread
+          (yield* projectionReads.getThreadProjection(stoppable.nativeSource!.threadId)).thread
             .queuePause?.hold,
         ).toBeTruthy();
 
@@ -912,7 +913,7 @@ it.live(
             ),
           ),
         );
-        const pausedBirch = yield* orchestrator.getThreadProjection(
+        const pausedBirch = yield* projectionReads.getThreadProjection(
           stoppable.nativeSource!.threadId,
         );
         expect(pausedBirch.thread.queuePause?.hold).toBeTruthy();
@@ -955,7 +956,7 @@ it.live(
           WHERE conversation_id = ${room.conversationId} AND bot_id = ${birch} AND status = 'valid'
           LIMIT 1
         `;
-        const birchProj = yield* orchestrator.getThreadProjection(birchBinding!.threadId);
+        const birchProj = yield* projectionReads.getThreadProjection(birchBinding!.threadId);
         const birchActiveRun = birchProj.runs.find((r) => r.status === "running")!;
         const { config } = yield* registry.issue({
           threadId: birchBinding!.threadId,
@@ -1082,7 +1083,7 @@ it.live(
         const dispatch = yield* makeCommandDispatch();
         const main = yield* MainService;
         const registry = yield* McpSessionRegistry;
-        const orchestrator = yield* OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         const { orchid, room } = yield* setupBotsAndRoom({ model, projectId: null });
 
@@ -1103,7 +1104,7 @@ it.live(
           WHERE conversation_id = ${room.conversationId} AND bot_id = ${orchid} AND status = 'valid'
           LIMIT 1
         `;
-        const roomRun = (yield* orchestrator.getThreadProjection(orchidRoomBinding!.threadId))
+        const roomRun = (yield* projectionReads.getThreadProjection(orchidRoomBinding!.threadId))
           .runs[0]!;
         const { config: roomMcp } = yield* registry.issue({
           threadId: orchidRoomBinding!.threadId,
@@ -1171,7 +1172,7 @@ it.live(
 
         // Both threads run simultaneously in localModelEndpoint; Main != Room threadId.
         expect(mainSend2.threadId).not.toBe(orchidRoomBinding!.threadId);
-        const mainProj = yield* orchestrator.getThreadProjection(mainSend2.threadId);
+        const mainProj = yield* projectionReads.getThreadProjection(mainSend2.threadId);
         const mainActiveRun = mainProj.runs.find((r) => r.userMessageId === mainSend2.messageId)!;
         expect(mainActiveRun.status).toBe("running");
 
@@ -1238,6 +1239,7 @@ it.live(
         yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
         const dispatch = yield* makeCommandDispatch(operatorPrincipal);
         const orchestrator = yield* OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         const { room, orchid, cedar, birch } = yield* setupBotsAndRoom({
           model: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
@@ -1336,7 +1338,7 @@ it.live(
             );
             const threadId = yield* deliveryThreadId(d);
             expect(
-              (yield* orchestrator.getThreadProjection(threadId)).runs.find((r) => r.id === id)
+              (yield* projectionReads.getThreadProjection(threadId)).runs.find((r) => r.id === id)
                 ?.status,
             ).toBe("queued");
             return { threadId, id };
@@ -1360,7 +1362,7 @@ it.live(
           if (i === 0) {
             const other = targets.find((t) => t.threadId !== req.threadId)!;
             expect(
-              (yield* orchestrator.getThreadProjection(other.threadId)).runs.find(
+              (yield* projectionReads.getThreadProjection(other.threadId)).runs.find(
                 (r) => r.id === other.id,
               )?.status,
             ).toBe("queued");

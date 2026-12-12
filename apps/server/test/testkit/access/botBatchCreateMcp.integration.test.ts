@@ -71,6 +71,7 @@ import {
   piTestServices,
   requirePinnedPiExecutable,
 } from "../pi/piTestHarness.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
 
@@ -239,6 +240,7 @@ it.live(
         const main = yield* MainService;
         const authorization = yield* SourceAuthorization;
         const orchestrator = yield* OrchestratorV2;
+        const projectionReads = yield* ProjectionStoreV2;
         const sql = yield* SqlClient.SqlClient;
         yield* runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
         const primary = yield* bots.createBot({
@@ -259,7 +261,7 @@ it.live(
             orElse: () => Effect.die("The Main run did not reach the local model endpoint"),
           }),
         );
-        const projection = yield* orchestrator.getThreadProjection(send.threadId);
+        const projection = yield* projectionReads.getThreadProjection(send.threadId);
         const active = projection.runs.find((run) => run.userMessageId === send.messageId);
         expect(active?.status).toBe("running");
         const sourceRef = SourceId.make(`main-message:${send.messageId}`);
@@ -734,7 +736,7 @@ it.live("runs independent Main threads concurrently and stops only the requested
     yield* Effect.gen(function* () {
       const bots = yield* BotService;
       const main = yield* MainService;
-      const orchestrator = yield* OrchestratorV2;
+      const projectionReads = yield* ProjectionStoreV2;
       yield* runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
       const botA = yield* bots.createBot({
         name: "Bot A",
@@ -757,8 +759,8 @@ it.live("runs independent Main threads concurrently and stops only the requested
       });
       yield* Effect.promise(() => enteredB.promise).pipe(Effect.timeout("15 seconds"));
       expect(JSON.stringify(pi.endpoint.requests[1]?.body)).toContain("Hold the second Main");
-      const runA = (yield* orchestrator.getThreadProjection(a.threadId)).runs.at(-1)!;
-      const runB = (yield* orchestrator.getThreadProjection(b.threadId)).runs.at(-1)!;
+      const runA = (yield* projectionReads.getThreadProjection(a.threadId)).runs.at(-1)!;
+      const runB = (yield* projectionReads.getThreadProjection(b.threadId)).runs.at(-1)!;
       expect(runA.status).toBe("running");
       expect(runB.status).toBe("running");
       expect((yield* readExecutionSnapshot({ runId: runB.id }))?.allowedToolIds).not.toContain(
@@ -770,7 +772,7 @@ it.live("runs independent Main threads concurrently and stops only the requested
         expectedVersion: runA.activeAttemptId!,
       });
       yield* awaitRun(a.threadId, a.messageId, "interrupted");
-      expect((yield* orchestrator.getThreadProjection(b.threadId)).runs.at(-1)?.status).toBe(
+      expect((yield* projectionReads.getThreadProjection(b.threadId)).runs.at(-1)?.status).toBe(
         "running",
       );
       releaseB.resolve();

@@ -109,7 +109,6 @@ import {
   type OrchestratorV2Error,
 } from "./errors.ts";
 import { startOrchestratorReactions } from "./reactions.ts";
-import { makeOrchestratorReadFacade, type OrchestratorV2ReadShape } from "./readFacade.ts";
 
 export { DispatchTargetProject } from "./context.ts";
 export { providerTurnForRun } from "../thread/contextTransferState.ts";
@@ -124,7 +123,7 @@ export {
   OrchestratorV2Error,
 } from "./errors.ts";
 
-export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
+export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
@@ -760,7 +759,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       );
     }),
-    ...makeOrchestratorReadFacade({ projectionStore, eventSink }),
   });
   return Context.make(OrchestratorV2, controls).pipe(
     Context.add(BindingSend, send),

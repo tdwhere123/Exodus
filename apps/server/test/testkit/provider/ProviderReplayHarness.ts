@@ -660,7 +660,8 @@ export function layerWithRegistry<Error>(
         dispatch: orchestrator.dispatch,
         getThreadRecords: (threadId, fields, filter) =>
           projections.getThreadRecords(threadId, fields, filter).pipe(mapProjectionError(threadId)),
-        getThreadProjection: orchestrator.getThreadProjection,
+        getThreadProjection: (threadId) =>
+          projections.getThreadProjection(threadId).pipe(mapProjectionError(threadId)),
         recoverDelegatedTask: orchestrator.recoverDelegatedTask,
         cancelDelegatedTask: orchestrator.cancelDelegatedTask,
         delegatedTaskResultPending: orchestrator.delegatedTaskResultPending,

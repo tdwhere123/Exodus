@@ -290,6 +290,8 @@ export function runOrchestratorV2Scenario(
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projectionReads = yield* ProjectionStoreV2;
+      const readThreadProjection = (threadId: ThreadId) =>
+        projectionReads.getThreadProjection(threadId).pipe(mapProjectionError(threadId));
       const storedEventGroups: Array<ReadonlyArray<OrchestrationV2StoredEvent>> = [];
       const observedStoredEvents = yield* Ref.make<Array<OrchestrationV2StoredEvent>>([]);
       let releaseWatch:
@@ -340,7 +342,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const request = findPendingRuntimeRequest(projection);
           if (request !== undefined) {
             return request;
@@ -366,7 +368,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           if (!hasActiveRun(projection)) {
             return;
           }
@@ -427,7 +429,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const run = projection.runs.find((candidate) => candidate.id === runId);
           const providerTurn = projection.providerTurns.find(
             (candidate) =>
@@ -460,7 +462,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const run = projection.runs.find((candidate) => candidate.id === runId);
           if (run?.status === status) {
             return;
@@ -495,7 +497,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const matches = (item: OrchestrationV2TurnItem) =>
             item.type === itemType && (itemStatus === undefined || item.status === itemStatus);
           if (!inSubagentThreads) {
@@ -503,7 +505,7 @@ export function runOrchestratorV2Scenario(
           } else {
             for (const subagent of projection.subagents) {
               if (subagent.runId !== runId || subagent.childThreadId === null) continue;
-              const child = yield* orchestrator.getThreadProjection(subagent.childThreadId);
+              const child = yield* readThreadProjection(subagent.childThreadId);
               if (child.turnItems.some(matches)) return;
             }
           }
@@ -536,7 +538,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const run = projection.runs.find((candidate) => candidate.id === runId);
           const providerThread = projection.providerThreads.find(
             (candidate) => candidate.id === run?.providerThreadId,
@@ -579,7 +581,7 @@ export function runOrchestratorV2Scenario(
         never
       > =>
         Effect.gen(function* () {
-          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const projection = yield* readThreadProjection(threadId);
           const providerThread = projection.providerThreads.find(
             (candidate) => candidate.id === providerThreadId,
           );
@@ -627,7 +629,7 @@ export function runOrchestratorV2Scenario(
             Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
           );
           if (Option.isNone(armed)) {
-            const projection = yield* orchestrator.getThreadProjection(step.threadId);
+            const projection = yield* readThreadProjection(step.threadId);
             const run = projection.runs.find((candidate) => candidate.id === step.runId);
             return yield* new OrchestratorV2ScenarioStepError({
               scenario: scenario.name,
@@ -798,7 +800,7 @@ export function runOrchestratorV2Scenario(
       }
       const projections = new Map<ThreadId, OrchestrationV2ThreadProjection>();
       for (const threadId of projectionThreadIds) {
-        projections.set(threadId, yield* orchestrator.getThreadProjection(threadId));
+        projections.set(threadId, yield* readThreadProjection(threadId));
       }
 
       yield* Effect.yieldNow;

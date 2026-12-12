@@ -29,6 +29,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
     (kind) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`snooze-queued:${kind}`);
         const snoozedUntil = "2099-07-25T09:00:00.000Z";
@@ -58,7 +59,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           createdBy: "user",
           creationSource: "web",
         });
-        const activeRun = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const activeRun = (yield* projectionReads.getThreadProjection(threadId)).runs[0]!;
         const now = yield* DateTime.now;
         if (kind === "delegated-completion") {
           yield* eventSink.write({
@@ -151,7 +152,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
             ],
           });
         }
-        const beforeRecovery = yield* orchestrator.getThreadProjection(threadId);
+        const beforeRecovery = yield* projectionReads.getThreadProjection(threadId);
         yield* eventSink.commitCommand({
           commandId: CommandId.make(`recovery:${threadId}`),
           threadId,
@@ -177,7 +178,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           })),
           effects: [],
         });
-        const beforeSnooze = yield* orchestrator.getThreadProjection(threadId);
+        const beforeSnooze = yield* projectionReads.getThreadProjection(threadId);
         assert.isTrue(
           beforeSnooze.runs.some(
             (run) => run.status === "queued" && (kind === "limited-user" || run.queueHeld),
@@ -193,10 +194,10 @@ it.layer(layerTest)("snooze queued runs", (it) => {
           const error = yield* snooze.pipe(Effect.flip);
           assert.equal(error._tag, "OrchestratorDispatchError");
           assert.equal(error.cause, `Thread ${threadId} has a queued run and cannot be snoozed.`);
-          assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.snoozedUntil);
+          assert.isNull((yield* projectionReads.getThreadProjection(threadId)).thread.snoozedUntil);
         } else {
           yield* snooze;
-          const snoozed = yield* orchestrator.getThreadProjection(threadId);
+          const snoozed = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(DateTime.formatIso(snoozed.thread.snoozedUntil!), snoozedUntil);
           assert.deepEqual(snoozed.runs, beforeSnooze.runs);
           yield* orchestrator.dispatch({
@@ -205,7 +206,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
             threadId,
             reason: "user",
           });
-          const awake = yield* orchestrator.getThreadProjection(threadId);
+          const awake = yield* projectionReads.getThreadProjection(threadId);
           assert.isNull(awake.thread.snoozedUntil);
           assert.deepEqual(awake.runs, beforeSnooze.runs);
         }
@@ -217,6 +218,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
     (kind) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectionReads = yield* ThreadManagementService;
         const threadId = ThreadId.make(`snooze-wake:${kind}`);
         const snoozedUntil = "2099-07-25T09:00:00.000Z";
         yield* orchestrator.dispatch({
@@ -260,7 +262,7 @@ it.layer(layerTest)("snooze queued runs", (it) => {
               }
             : {}),
         });
-        const thread = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        const thread = (yield* projectionReads.getThreadProjection(threadId)).thread;
         if (kind === "user") {
           assert.isNull(thread.snoozedUntil);
         } else {
@@ -307,7 +309,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         snoozedUntil,
       });
 
-      const firstProjection = yield* orchestrator.getThreadProjection(threadId);
+      const firstProjection = yield* projectionReads.getThreadProjection(threadId);
       const firstSnoozedAt = firstProjection.thread.snoozedAt;
       assert.isNotNull(firstSnoozedAt);
 
@@ -367,7 +369,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         dispatchMode: { type: "start_immediately" },
       });
 
-      const awakened = yield* orchestrator.getThreadProjection(threadId);
+      const awakened = yield* projections.getThreadProjection(threadId);
       assert.isNull(awakened.thread.snoozedUntil);
       assert.isNull(awakened.thread.snoozedAt);
       assert.isNull(awakened.thread.settledOverride);

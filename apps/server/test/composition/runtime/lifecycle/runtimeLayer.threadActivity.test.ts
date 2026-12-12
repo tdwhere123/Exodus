@@ -50,7 +50,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         branch: null,
         worktreePath: null,
       });
-      const created = yield* orchestrator.getThreadProjection(threadId);
+      const created = yield* projectionReads.getThreadProjection(threadId);
       assert.isNull(created.thread.lastVisitedAt);
       const createdUpdatedAt = created.thread.updatedAt;
 
@@ -66,7 +66,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
       const replay = yield* writeOrganization(visitCommand);
       assert.deepEqual(replay, { ...written, replayed: true });
       assert.lengthOf(written.storedEvents, 1);
-      const visited = yield* orchestrator.getThreadProjection(threadId);
+      const visited = yield* projectionReads.getThreadProjection(threadId);
       assert.isNotNull(visited.thread.lastVisitedAt);
       assert.equal(DateTime.formatIso(visited.thread.lastVisitedAt!), visitedAt);
       assert.deepEqual(visited.thread.updatedAt, createdUpdatedAt);
@@ -90,7 +90,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         threadId,
         visitedAt: "2026-07-24T00:30:00.000Z",
       });
-      const afterStaleVisit = yield* orchestrator.getThreadProjection(threadId);
+      const afterStaleVisit = yield* projectionReads.getThreadProjection(threadId);
       assert.equal(DateTime.formatIso(afterStaleVisit.thread.lastVisitedAt!), visitedAt);
       // A stale visit with no open changes nothing, so it stores nothing.
       assert.deepEqual(yield* visitPayloadKeys("runtime-layer-visited-thread-visit-stale"), []);
@@ -226,7 +226,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("visited projection", (it) => {
         commandId: CommandId.make(`${threadId}:mark-unread`),
         threadId,
       });
-      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const projection = yield* projectionReads.getThreadProjection(threadId);
       assert.deepEqual(
         projection.thread.lastVisitedAt,
         DateTime.subtract(turnCompletedAt, { milliseconds: 1 }),

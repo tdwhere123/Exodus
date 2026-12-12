@@ -382,7 +382,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - source control links",
       assert.equal(replay.sequence, committed.sequence);
       assert.deepEqual(replay.storedEvents, committed.storedEvents);
       assert.deepEqual((yield* projectionReads.getThreadShell(threadId))?.issues, []);
-      assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).thread.issues, []);
+      assert.deepEqual((yield* projectionReads.getThreadProjection(threadId)).thread.issues, []);
     }),
   );
 });

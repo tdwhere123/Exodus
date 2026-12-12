@@ -122,6 +122,7 @@ const send = Effect.fn("ForkControlTest.send")(function* (
   text: string,
   type: "start_immediately" | "queue_after_active",
 ) {
+  const fullProjectionReads = yield* ThreadManagement.ThreadManagementService;
   const messageId = MessageId.make(text);
   yield* orchestrator.dispatch({
     type: "message.dispatch",
@@ -135,7 +136,7 @@ const send = Effect.fn("ForkControlTest.send")(function* (
     createdBy: "user",
     creationSource: "web",
   });
-  const { runs } = yield* orchestrator.getThreadProjection(threadId);
+  const { runs } = yield* fullProjectionReads.getThreadProjection(threadId);
   const run = runs.find((candidate) => candidate.userMessageId === messageId);
   if (run === undefined || run.activeAttemptId === null) {
     return yield* Effect.die("Native dispatch did not create a run with an attempt");

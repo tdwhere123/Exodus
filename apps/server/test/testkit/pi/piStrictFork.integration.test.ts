@@ -193,7 +193,8 @@ it.live("forks only the closed native prefix and leaves the parent's held queue 
     yield* Effect.addFinalizer(() => second.release);
     const pi = yield* makePiTestHarness({ replies: [firstReply, second.reply, childReply] });
     yield* Effect.gen(function* () {
-      const { orchestrator, sendParent, completeParent, fork, sendChild } = yield* fixture(pi);
+      const { sendParent, completeParent, fork, sendChild } = yield* fixture(pi);
+      const projectionReads = yield* ProjectionStoreV2;
       const first = yield* completeParent(parentFirst);
       const secondMessage = yield* sendParent(parentSecond);
       yield* second.reached;
@@ -225,7 +226,7 @@ it.live("forks only the closed native prefix and leaves the parent's held queue 
       expect((yield* awaitRun(first.threadId, secondMessage.messageId, terminal)).status).toBe(
         "completed",
       );
-      const before = yield* orchestrator.getThreadProjection(first.threadId);
+      const before = yield* projectionReads.getThreadProjection(first.threadId);
       expect(before.runs.map(({ status }) => status)).toEqual(["completed", "completed", "queued"]);
       const childId = ThreadId.make("native-fork-child");
       const planned = yield* fork(first.threadId, first.id, childId);
@@ -233,7 +234,7 @@ it.live("forks only the closed native prefix and leaves the parent's held queue 
         "thread.created",
         "context-transfer.created",
       ]);
-      const pending = yield* orchestrator.getThreadProjection(childId);
+      const pending = yield* projectionReads.getThreadProjection(childId);
       expect(pending.contextTransfers).toMatchObject([
         { status: "pending", resolution: null, targetRunId: null },
       ]);
@@ -247,7 +248,7 @@ it.live("forks only the closed native prefix and leaves the parent's held queue 
       expect(pi.endpoint.requestCount).toBe(2);
 
       expect((yield* sendChild(childId, first.id)).status).toBe("completed");
-      const child = yield* orchestrator.getThreadProjection(childId);
+      const child = yield* projectionReads.getThreadProjection(childId);
       expect(child.runs.map(({ ordinal, status }) => ({ ordinal, status }))).toEqual([
         { ordinal: 1, status: "completed" },
       ]);
@@ -275,7 +276,7 @@ it.live("forks only the closed native prefix and leaves the parent's held queue 
       expect(requested).not.toContain(parentSecond);
       expect(requested).not.toContain("second-parent-answer-marker");
       expect(requested).not.toContain(parentQueued);
-      expect((yield* orchestrator.getThreadProjection(first.threadId)).runs.at(-1)?.status).toBe(
+      expect((yield* projectionReads.getThreadProjection(first.threadId)).runs.at(-1)?.status).toBe(
         "queued",
       );
     }).pipe(Effect.provide(productionPiLayer(pi, { provider: provider(pi) })));
@@ -317,12 +318,13 @@ it.live("fails the first native start after session corruption with zero model r
   Effect.gen(function* () {
     const pi = yield* makePiTestHarness({ replies: [firstReply, secondReply] });
     yield* Effect.gen(function* () {
-      const { orchestrator, completeParent, fork, sendChild } = yield* fixture(pi);
+      const { completeParent, fork, sendChild } = yield* fixture(pi);
+      const projectionReads = yield* ProjectionStoreV2;
       const first = yield* completeParent(parentFirst);
       yield* completeParent(parentSecond);
       const childId = ThreadId.make("broken-native-fork");
       yield* fork(first.threadId, first.id, childId);
-      const pending = yield* orchestrator.getThreadProjection(childId);
+      const pending = yield* projectionReads.getThreadProjection(childId);
       const sessionFile = pending.contextTransfers[0]?.basePoint?.providerThreadRef?.nativeId;
       expect(pending.contextTransfers).toMatchObject([{ status: "pending", resolution: null }]);
       expect(sessionFile).toEqual(expect.any(String));
@@ -331,7 +333,7 @@ it.live("fails the first native start after session corruption with zero model r
       const before = pi.endpoint.requestCount;
       expect(before).toBe(2);
       expect((yield* sendChild(childId, first.id)).status).toBe("failed");
-      const child = yield* orchestrator.getThreadProjection(childId);
+      const child = yield* projectionReads.getThreadProjection(childId);
       expect(child.contextTransfers).toMatchObject([
         {
           status: "failed",
@@ -350,8 +352,9 @@ it.live("keeps a legacy Side Chat from the latest Run working without a followin
     const pi = yield* makePiTestHarness({ replies: [firstReply, secondReply, childReply] });
     yield* Effect.gen(function* () {
       const { orchestrator, completeParent, fork, sendChild } = yield* fixture(pi);
+      const projectionReads = yield* ProjectionStoreV2;
       const mainRun = yield* completeParent("seed-legacy-project");
-      const { thread } = yield* orchestrator.getThreadProjection(mainRun.threadId);
+      const { thread } = yield* projectionReads.getThreadProjection(mainRun.threadId);
       const legacyId = ThreadId.make("legacy-fork-parent");
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -384,7 +387,7 @@ it.live("keeps a legacy Side Chat from the latest Run working without a followin
       const childId = ThreadId.make("legacy-side-chat");
       yield* fork(legacyId, source.id, childId, true);
       expect((yield* sendChild(childId)).status).toBe("completed");
-      const child = yield* orchestrator.getThreadProjection(childId);
+      const child = yield* projectionReads.getThreadProjection(childId);
       expect(child.thread.lineage.sideChat).toBe(true);
       expect(child.contextTransfers).toMatchObject([{ status: "consumed", basePoint: null }]);
       expect(pi.endpoint.requestCount).toBe(3);

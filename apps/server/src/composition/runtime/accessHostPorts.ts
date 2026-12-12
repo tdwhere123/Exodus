@@ -3,6 +3,7 @@ import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import { layerObservationSources } from "../connectors/observationCollectors.ts";
@@ -13,7 +14,7 @@ import { McpObservationRuleAuthorizer } from "../../access/session/McpAccess.ts"
 import { authorizeObservationRuleTarget } from "../../automation/delivery/observationClaim.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { readExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
-import { EventSinkV2 } from "../../execution/engine/commit/EventSink.ts";
+import { EventSinkV2, liveDomainEvents } from "../../execution/engine/commit/EventSink.ts";
 import {
   mapProjectionError,
   OrchestratorDomainEventStreamError,
@@ -274,7 +275,16 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
               operationError(new OrchestratorDomainEventStreamError({ cause })),
             ),
           ),
-      streamDomainEvents: threads.streamDomainEvents.pipe(Stream.mapError(operationError)),
+      streamRemoteStopsOwed: liveDomainEvents(events).pipe(
+        Stream.filterMap((event) =>
+          event.type === "subagent.updated" && event.payload.remoteChild?.stoppedThere === false
+            ? Result.succeed({ parentThreadId: event.threadId, taskId: event.payload.id })
+            : Result.failVoid,
+        ),
+        Stream.mapError((cause) =>
+          operationError(new OrchestratorDomainEventStreamError({ cause })),
+        ),
+      ),
       getOpenRemoteDelegatedTasks: projections.getOpenRemoteDelegatedTasks.pipe(
         Effect.mapError(operationError),
       ),

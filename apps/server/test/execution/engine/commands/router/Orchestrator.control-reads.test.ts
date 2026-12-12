@@ -2651,6 +2651,7 @@ it.effect("a user message dispatched first stays run 1 when its lineage read is 
   );
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
     yield* orchestrator.dispatch({
       type: "thread.create",
       commandId: CommandId.make("create-dispatch-order"),
@@ -2689,7 +2690,7 @@ it.effect("a user message dispatched first stays run 1 when its lineage read is 
     yield* Fiber.join(agent);
     yield* Fiber.join(user);
 
-    const { runs } = yield* orchestrator.getThreadProjection(threadId);
+    const { runs } = yield* projectionReads.getThreadProjection(threadId);
     assert.deepEqual(
       runs.toSorted((left, right) => left.ordinal - right.ordinal).map((run) => run.userMessageId),
       [MessageId.make("message:user-first"), MessageId.make("message:agent-second")],

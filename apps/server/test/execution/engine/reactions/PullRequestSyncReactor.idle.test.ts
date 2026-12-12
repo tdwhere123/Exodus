@@ -1,3 +1,4 @@
+import { layerLiveDomainEventFixture } from "../../../testkit/execution/liveDomainEventFixture.ts";
 import {
   SourceControlProviderKind,
   type PullRequestRef,
@@ -34,7 +35,6 @@ import {
   PullRequestSharedObservation,
   makePullRequestSharedObservation,
 } from "../../../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as PullRequestSyncReactor from "../../../../src/execution/engine/reactions/PullRequestSyncReactor.ts";
@@ -166,9 +166,7 @@ const makeIdleHarness = Effect.fn("makePullRequestSyncIdleHarness")(function* (i
           ),
         ),
     }),
-    Layer.mock(Orchestrator.OrchestratorV2)({
-      streamDomainEvents: Stream.fromQueue(domainEvents),
-    }),
+    layerLiveDomainEventFixture(Stream.fromQueue(domainEvents)),
     Layer.succeed(ThreadLinkWrites, (command) =>
       command.type === "thread.pull-request-link.sync"
         ? Ref.update(threadsRef, (threads) =>

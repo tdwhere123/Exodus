@@ -1249,6 +1249,7 @@ it.effect("cancel commits its proof with the receipt and replay leaves later wor
 
 it.effect("serializes a queued edit and cancel against the claim of the same item", () =>
   Effect.gen(function* () {
+    const fullProjectionReads = yield* ProjectionStore.ProjectionStoreV2;
     const { threadId, orchestrator, send, readRun, completeRun } = yield* makeQueueThread();
     yield* send("blocker", "start_immediately");
     yield* send("queued item", "queue_after_active");
@@ -1298,7 +1299,7 @@ it.effect("serializes a queued edit and cancel against the claim of the same ite
     const current = yield* readRun("queued item");
     assert.equal(current.status, "starting");
     assert.isAbove(current.queueRevision ?? 0, 1);
-    const projection = yield* orchestrator.getThreadProjection(threadId);
+    const projection = yield* fullProjectionReads.getThreadProjection(threadId);
     const text = projection.messages.find((message) => message.id === queued.userMessageId)?.text;
     assert.equal(text, racedEdit._tag === "Success" ? "Raced" : "Edited");
     const cancelClaimed = yield* orchestrator
