@@ -26,12 +26,14 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
+import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../../../src/execution/engine/sessions/ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../../testkit/provider/ProviderReplayHarness.ts";
@@ -1589,6 +1591,7 @@ const queuedMergeBackCapture = (
 ) => {
   const { driver, instanceId, modelSelection } = forkCases[0]!;
   const started = Deferred.makeUnsafe<ProviderAdapterV2TurnInput>();
+  const startedRunIds: RunId[] = [];
   const adapter: ProviderRuntimeEntry = {
     instanceId,
     driver,
@@ -1626,7 +1629,10 @@ const queuedMergeBackCapture = (
               updatedAt: now,
             }),
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
-          startTurn: (turn) => Deferred.succeed(started, turn).pipe(Effect.asVoid),
+          startTurn: Effect.fnUntraced(function* (turn: ProviderAdapterV2TurnInput) {
+            startedRunIds.push(turn.runId);
+            yield* Deferred.succeed(started, turn);
+          }),
           steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
@@ -1638,6 +1644,7 @@ const queuedMergeBackCapture = (
   };
   return {
     started,
+    startedRunIds,
     layer: ProviderReplayHarness.layerWithRegistry(
       { name },
       ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -1933,7 +1940,7 @@ const queueParentMergeBackMessage = (parentId: ThreadId, commandId: string) =>
   });
 
 it.effect("archiving releases queued merge-back before the restored thread can send", () => {
-  const { started, layer } = queuedMergeBackCapture("queued-merge-back-archive");
+  const { started, startedRunIds, layer } = queuedMergeBackCapture("queued-merge-back-archive");
   return Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
@@ -1946,13 +1953,29 @@ it.effect("archiving releases queued merge-back before the restored thread can s
     const transfer = queued.contextTransfers.find(({ type }) => type === "merge_back");
     assert.isNotNull(handoffId);
     assert.equal(transfer?.targetRunId, queuedRun.id);
+    // Queue archive on the real FIFO lock before completion wakes the queue reactor.
+    // The terminal write still commits before archive reads the parent.
+    const commands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const held = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const holder = yield* commands
+      .withLock(
+        parentId,
+        Deferred.succeed(held, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      )
+      .pipe(Effect.forkScoped());
+    yield* Deferred.await(held);
+    const archive = yield* orchestrator
+      .dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("queued-merge-back-archive"),
+        threadId: parentId,
+      })
+      .pipe(Effect.forkScoped({ startImmediately: true }));
     yield* completeBusyRun(parentId, parentBusyRunId);
-
-    yield* orchestrator.dispatch({
-      type: "thread.archive",
-      commandId: CommandId.make("queued-merge-back-archive"),
-      threadId: parentId,
-    });
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(holder);
+    yield* Fiber.join(archive);
     const archived = yield* orchestrator.getThreadProjection(parentId);
     assert.isNotNull(archived.thread.archivedAt);
     assert.equal(archived.runs.find(({ id }) => id === queuedRun.id)?.status, "cancelled");
@@ -1983,15 +2006,13 @@ it.effect("archiving releases queued merge-back before the restored thread can s
       createdBy: "user",
       creationSource: "web",
     });
-    for (let attempt = 0; attempt < 5; attempt++) {
-      yield* worker.drain();
-      yield* TestClock.adjust("1 second");
-    }
+    yield* worker.drain();
     const turn = yield* Deferred.await(started);
     const restored = yield* orchestrator.getThreadProjection(parentId);
     const newRun = restored.runs.find(({ userMessageId }) => userMessageId === messageId);
     assert.isNull(restored.thread.archivedAt);
     assert.isDefined(newRun);
+    assert.deepEqual(startedRunIds, [newRun.id]);
     assert.isNotNull(newRun.contextHandoffId);
     assert.notEqual(newRun.contextHandoffId, handoffId);
     assert.include(
@@ -2002,6 +2023,55 @@ it.effect("archiving releases queued merge-back before the restored thread can s
       },
     );
     assert.equal(restored.contextHandoffs.find(({ id }) => id === handoffId)?.status, "superseded");
+    assert.deepEqual(turn.message.text.match(/MERGE_BACK_QUEUED_MARKER/g), [
+      "MERGE_BACK_QUEUED_MARKER",
+    ]);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("archiving after the queue claim preserves the original merge-back on restore", () => {
+  const { started, startedRunIds, layer } = queuedMergeBackCapture("queued-merge-back-claimed");
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back-claimed");
+    const { queued, queuedRun } = yield* queueParentMergeBackMessage(
+      parentId,
+      "queued-merge-back-claimed-queue",
+    );
+    const transfer = queued.contextTransfers.find(({ type }) => type === "merge_back");
+    assert.isDefined(transfer);
+    assert.isNotNull(queuedRun.contextHandoffId);
+    yield* finishBusyRunAndWaitForQueueReaction(parentId, parentBusyRunId, queuedRun.id);
+    yield* orchestrator.dispatch({
+      type: "thread.archive",
+      commandId: CommandId.make("queued-merge-back-claimed-archive"),
+      threadId: parentId,
+    });
+    const archived = yield* orchestrator.getThreadProjection(parentId);
+    assert.isNotNull(archived.thread.archivedAt);
+    assert.equal(archived.runs.find(({ id }) => id === queuedRun.id)?.status, "starting");
+    assert.include(
+      archived.contextTransfers.find(({ id }) => id === transfer.id),
+      {
+        status: "consumed",
+        targetRunId: queuedRun.id,
+      },
+    );
+    yield* orchestrator.dispatch({
+      type: "thread.unarchive",
+      commandId: CommandId.make("queued-merge-back-claimed-restore"),
+      threadId: parentId,
+    });
+    yield* worker.drain();
+    const turn = yield* Deferred.await(started);
+    const restored = yield* orchestrator.getThreadProjection(parentId);
+    assert.isNull(restored.thread.archivedAt);
+    assert.deepEqual(startedRunIds, [queuedRun.id]);
+    assert.deepEqual(restored.contextTransfers.find(({ id }) => id === transfer.id)?.resolution, {
+      strategy: "fork_delta_context",
+      contextHandoffId: queuedRun.contextHandoffId,
+    });
     assert.deepEqual(turn.message.text.match(/MERGE_BACK_QUEUED_MARKER/g), [
       "MERGE_BACK_QUEUED_MARKER",
     ]);
