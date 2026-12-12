@@ -234,6 +234,15 @@ export class EventSinkV2 extends Context.Service<EventSinkV2, EventSinkV2Shape>(
   "@exodus/server/execution/engine/commit/EventSink/EventSinkV2",
 ) {}
 
+/** Subscribe at the current watermark on each run; internal tails recover overflow from the journal. */
+export const liveDomainEvents = (sink: Pick<EventSinkV2Shape, "latestSequence" | "stream">) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const afterSequence = yield* sink.latestSequence();
+      return sink.stream({ afterSequence });
+    }),
+  ).pipe(Stream.map(({ event }) => event));
+
 const layerBase: Layer.Layer<
   EventSinkV2,
   never,

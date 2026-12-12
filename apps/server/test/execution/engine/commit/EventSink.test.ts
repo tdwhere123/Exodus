@@ -85,6 +85,28 @@ function threadCreatedEvent(input: {
   };
 }
 
+it.effect("takes a fresh live watermark for every domain subscription without a wire buffer", () =>
+  Effect.gen(function* () {
+    const now = DateTime.makeUnsafe("2026-10-19T12:00:00.000Z");
+    const thread = makeThread(ThreadId.make("tail"), now);
+    const event = threadCreatedEvent({ id: "fresh", thread, now });
+    let watermark = 11;
+    const subscriptions: Array<Parameters<EventSink.EventSinkV2Shape["stream"]>[0]> = [];
+    const events = EventSink.liveDomainEvents({
+      latestSequence: () => Effect.succeed(watermark),
+      stream: (input) => {
+        subscriptions.push(input);
+        return Stream.make({ sequence: watermark + 1, commandId: null, event });
+      },
+    });
+    watermark = 20;
+    assert.deepEqual(yield* Stream.runCollect(events), [event]);
+    watermark = 40;
+    assert.deepEqual(yield* Stream.runCollect(events), [event]);
+    assert.deepEqual(subscriptions, [{ afterSequence: 20 }, { afterSequence: 40 }]);
+  }),
+);
+
 it.effect("rejects a planned fork whose source was deleted before it committed", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;

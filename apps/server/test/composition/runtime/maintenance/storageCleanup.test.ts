@@ -38,7 +38,7 @@ import * as Settings from "../../../../src/host/settings/serverSettings.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as TerminalManager from "../../../../src/workspace/terminal/Manager.ts";
 
@@ -483,9 +483,15 @@ const cleanupFixture = (
             return sessionLive;
           }).pipe(Effect.tap(() => Effect.suspend(() => onLiveCheck))),
       } as unknown as ProviderSessionManager.ProviderSessionManagerV2["Service"]),
-      Effect.provideService(Orchestrator.OrchestratorV2, {
-        streamDomainEvents: Stream.suspend(() => events),
-      } as unknown as Orchestrator.OrchestratorV2["Service"]),
+      Effect.provide(
+        Layer.mock(EventSink.EventSinkV2)({
+          latestSequence: () => Effect.succeed(0),
+          stream: () =>
+            Stream.suspend(() => events).pipe(
+              Stream.map((event) => ({ sequence: 1, commandId: null, event })),
+            ),
+        }),
+      ),
       Effect.provideService(
         SqlClient.SqlClient,
         sqlOverride ??

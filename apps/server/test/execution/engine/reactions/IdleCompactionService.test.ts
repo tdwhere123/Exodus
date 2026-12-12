@@ -13,7 +13,10 @@ import {
   RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadProjection,
+} from "@exodus/contracts/execution";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -26,7 +29,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as IdleCompactionService from "../../../../src/execution/engine/reactions/IdleCompactionService.ts";
-import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "../../../../src/execution/engine/sessions/ProviderSessionManager.ts";
@@ -41,6 +44,12 @@ const runId = RunId.make("run-1");
 const instanceId = ProviderInstanceId.make("pi");
 const providerThreadId = ProviderThreadId.make("provider-thread");
 const modelSelection = { instanceId, model: "pi-default" };
+
+const eventLayer = (events: Stream.Stream<OrchestrationV2DomainEvent>) =>
+  Layer.mock(EventSink.EventSinkV2)({
+    latestSequence: () => Effect.succeed(0),
+    stream: () => events.pipe(Stream.map((event) => ({ sequence: 1, commandId: null, event }))),
+  });
 
 const maintenanceSessions = (compact: (run: RunId) => void) =>
   Layer.merge(
@@ -250,8 +259,8 @@ describe("IdleCompactionService", () => {
         });
         const dependencies = Layer.mergeAll(
           maintenanceSessions(() => dispatches++),
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            streamDomainEvents: Stream.make({
+          eventLayer(
+            Stream.make({
               id: EventId.make("idle-completed"),
               type: "run.updated",
               threadId,
@@ -259,7 +268,7 @@ describe("IdleCompactionService", () => {
               occurredAt: at(),
               payload: data.runs[0]!,
             }),
-          }),
+          ),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getThread: () => Effect.succeed(data.thread),
             getThreadRecords: () =>
@@ -339,8 +348,8 @@ describe("IdleCompactionService", () => {
         });
         const dependencies = Layer.mergeAll(
           maintenanceSessions(() => dispatches++),
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            streamDomainEvents: Stream.make({
+          eventLayer(
+            Stream.make({
               id: EventId.make("idle-completed"),
               type: "run.updated",
               threadId,
@@ -348,7 +357,7 @@ describe("IdleCompactionService", () => {
               occurredAt: at(),
               payload: data.runs[0]!,
             }),
-          }),
+          ),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getThread: () => Effect.succeed(data.thread),
             getThreadRecords: () =>
@@ -426,14 +435,12 @@ describe("IdleCompactionService", () => {
       const streamDone = yield* Deferred.make<void>();
       const dependencies = Layer.mergeAll(
         maintenanceSessions((run) => dispatched.push(run)),
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          // A delegated completion on the earlier run lands after the later run completed.
-          streamDomainEvents: Stream.make(
-            completed(laterRun),
-            completed(laterRun),
-            completed(earlierRun),
-          ).pipe(Stream.ensuring(Deferred.succeed(streamDone, undefined))),
-        }),
+        // A delegated completion on the earlier run lands after the later run completed.
+        eventLayer(
+          Stream.make(completed(laterRun), completed(laterRun), completed(earlierRun)).pipe(
+            Stream.ensuring(Deferred.succeed(streamDone, undefined)),
+          ),
+        ),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThread: () => Effect.succeed(data.thread),
           getThreadRecords: (_threadId, _keys, options) =>
@@ -509,7 +516,7 @@ describe("IdleCompactionService", () => {
         Effect.provide(
           Layer.mergeAll(
             maintenanceSessions(compact),
-            Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.empty }),
+            eventLayer(Stream.empty),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThread: () => Effect.sync(() => box.current.thread),
               getThreadRecords: () => Effect.sync(() => box.current),

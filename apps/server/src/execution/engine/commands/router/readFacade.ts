@@ -9,7 +9,7 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
-import type { EventSinkV2 } from "../../commit/EventSink.ts";
+import { type EventSinkV2, liveDomainEvents } from "../../commit/EventSink.ts";
 import type {
   ActiveShellIndexEntry,
   ActiveThreadListEntry,
@@ -56,7 +56,6 @@ export interface OrchestratorV2ReadShape {
   readonly getThreadEventSequence: (
     threadId: ThreadId,
   ) => Effect.Effect<number, OrchestratorV2Error>;
-  readonly streamStoredEvents: Stream.Stream<OrchestrationV2StoredEvent, OrchestratorV2Error>;
   /** Events arrive projected for the wire and shared by every subscriber; never mutate them. */
   readonly streamStoredEventsFrom: (input?: {
     readonly threadId?: ThreadId;
@@ -124,14 +123,6 @@ export function makeOrchestratorReadFacade({
         .latestSequence({ threadId })
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
     }),
-    streamStoredEvents: eventSink.stream().pipe(
-      Stream.mapError(
-        (cause) =>
-          new OrchestratorDomainEventStreamError({
-            cause,
-          }),
-      ),
-    ),
     streamStoredEventsFrom: (input) =>
       eventSink.stream({ ...input, bounded: input?.bounded ?? true }).pipe(
         Stream.mapError(
@@ -141,13 +132,7 @@ export function makeOrchestratorReadFacade({
             }),
         ),
       ),
-    // Start at the latest sequence; awareness needs no historical replay.
-    streamDomainEvents: Stream.unwrap(
-      eventSink
-        .latestSequence()
-        .pipe(Effect.map((latest) => eventSink.stream({ afterSequence: latest }))),
-    ).pipe(
-      Stream.map((stored) => stored.event),
+    streamDomainEvents: liveDomainEvents(eventSink).pipe(
       Stream.mapError(
         (cause) =>
           new OrchestratorDomainEventStreamError({
