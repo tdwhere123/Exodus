@@ -361,7 +361,7 @@ function makePiReplaySpawner(
           kill: () => Effect.void,
           unref: Effect.succeed(Effect.void),
           stdin: Sink.drain,
-          stdout: Stream.succeed(new TextEncoder().encode("1.10.0\n")),
+          stdout: Stream.succeed(new TextEncoder().encode("1.9.0\n")),
           stderr: Stream.empty,
           all: Stream.empty,
           getInputFd: () => Sink.drain,
