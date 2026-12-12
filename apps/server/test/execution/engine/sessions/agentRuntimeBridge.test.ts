@@ -8,6 +8,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
+  ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
@@ -622,6 +623,36 @@ describe("AgentRuntimeBridge", () => {
             yield* runtime.respondToRuntimeRequest({ requestId: current.id, decision: "decline" });
             assert.strictEqual(responded.length, 1);
           }),
+      );
+      it.effect(
+        "starts strict and side-chat forks on their reserved child row, not a file-derived ID",
+        () =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              for (const strictNativeFork of [true, false]) {
+                const { runtime, startedTurns } = yield* openBridge();
+                const sourceProviderThread = yield* runtime.ensureThread(threadInput);
+                const childId = ThreadId.make("child");
+                const reservedId = ProviderThreadId.make("reserved-child-row");
+                const loaded = yield* runtime.forkThread({
+                  sourceProviderThread,
+                  targetThreadId: childId,
+                  targetProviderThreadId: reservedId,
+                  strictNativeFork,
+                });
+                // commitTurnStart preserves the ID reserved before the native session exists.
+                const child = { ...loaded, id: reservedId };
+                const input = {
+                  ...turnInput(child),
+                  appThread: { ...appThread, id: childId },
+                  threadId: childId,
+                };
+                yield* runtime.startTurn(input);
+                assert.strictEqual(loaded.id, reservedId);
+                assert.strictEqual(startedTurns.length, 1);
+              }
+            }),
+          ),
       );
       it.effect(
         "Stop can see a starting turn; its late ACK cannot reopen it or displace a successor",

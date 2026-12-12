@@ -147,7 +147,7 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
   Effect.fn("AgentRuntimeBridge.forkThread")(function* (
     forkInput: ProviderAdapterV2ForkThreadInput,
   ) {
-    const { driver, instanceId, openInput, idAllocator, emit, state, openUnderlying } = ctx;
+    const { driver, instanceId, openInput, emit, state, openUnderlying } = ctx;
     const sourceSessionId = forkInput.sourceProviderThread.nativeThreadRef?.nativeId ?? undefined;
     const target = forkInput.providerTurnId
       ? forkInput.sourceProviderTurns?.find((turn) => turn.id === forkInput.providerTurnId)
@@ -201,11 +201,8 @@ const makeForkThreadOp = (ctx: BridgeThreadOpsCtx) =>
     const resolvedNative = (yield* reopened.nativeSessionId) ?? forked.sessionId;
     const t = yield* DateTime.now;
     const forkedThread: OrchestrationV2ProviderThread = {
-      id: idAllocator.derive.providerThread({
-        driver,
-        providerInstanceId: instanceId,
-        nativeThreadId: resolvedNative,
-      }),
+      // The projection reserved this row before Pi minted the native fork file.
+      id: forkInput.targetProviderThreadId,
       driver,
       providerInstanceId: instanceId,
       providerSessionId: openInput.providerSessionId,

@@ -5,6 +5,7 @@ import {
   NodeId,
   ProjectId,
   ProviderSessionId,
+  ProviderThreadId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -361,6 +362,7 @@ describe("Pinned Pi RPC compatibility", () => {
       const forked = yield* resumed.runtime.forkThread({
         sourceProviderThread: resumed.thread,
         targetThreadId: ThreadId.make("local-pi-fork"),
+        targetProviderThreadId: ProviderThreadId.make("local-pi-fork-row"),
       });
       const forkFile = nativeSessionFile(forked);
       expect(forkFile).not.toBe(sourceFile);

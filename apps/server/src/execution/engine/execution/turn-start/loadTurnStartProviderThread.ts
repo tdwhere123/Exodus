@@ -104,6 +104,7 @@ const startStrictNativeFork = Effect.fnUntraced(function* (ctx: TurnStartLoadArg
     ctx.incomingFork === undefined
       ? null
       : yield* ThreadForkService.startStrictForkIfRequired({
+          targetProviderThreadId: ctx.providerThread.id,
           transfer: ctx.incomingFork,
           thread: ctx.projection.thread,
           run: ctx.run,
@@ -172,6 +173,7 @@ const attemptNativeFork = Effect.fnUntraced(function* (ctx: TurnStartLoadArgs) {
       sourceProviderThread,
       sourceProviderTurns: ThreadForkService.forkProviderTurns(sourceProjection),
       targetThreadId: ctx.projection.thread.id,
+      targetProviderThreadId: ctx.providerThread.id,
       modelSelection: ctx.run.modelSelection,
       runtimePolicy: ctx.resolvedRuntimePolicy,
       ...(sourceProviderTurn === undefined ? {} : { providerTurnId: sourceProviderTurn.id }),
