@@ -166,7 +166,7 @@ const queueStaleQuestionWake = Effect.fn("ReceiptRaceTest.queueStaleQuestionWake
   parent: OrchestrationV2Run,
 ) {
   assert.ok(parent.rootNodeId);
-  yield* orchestrator.dispatch({
+  yield* orchestrator.requestDelegatedTask({
     type: "delegated_task.request",
     commandId: CommandId.make("delegate:receipt-queue"),
     parentThreadId: threadId,

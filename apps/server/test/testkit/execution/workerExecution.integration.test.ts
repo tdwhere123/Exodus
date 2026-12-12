@@ -377,7 +377,7 @@ it.live("runs protected Workers in a granted target project from active and idle
       expect(caller.projectId).toBe(originProjectId);
       expect(JSON.stringify(pi.endpoint.requests[0]?.body)).toContain("origin-only");
       const bypass = yield* Effect.result(
-        orchestration.dispatch({
+        orchestration.requestDelegatedTask({
           type: "delegated_task.request",
           commandId: CommandId.make("direct-worker-bypass"),
           parentThreadId: threadId,

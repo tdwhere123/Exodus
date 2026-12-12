@@ -1281,7 +1281,6 @@
       "apps/server/src/execution/engine/commands/delegation/completionCohort.ts#makeCompletionCohort": 441,
       "apps/server/src/execution/engine/commands/delegation/delegationRecovery.ts#makeDelegationRecovery": 315,
       "apps/server/src/execution/engine/commands/delegation/delegationRequests.ts#makeDelegationRequestCommands": 444,
-      "apps/server/src/execution/engine/commands/delegation/delegationRequests.ts#orchestrationV2.dispatch.delegatedTaskRequest": 188,
       "apps/server/src/execution/engine/commands/delegation/delegationRequests.ts#recordSubagentFollowup": 149,
       "apps/server/src/execution/engine/commands/delegation/remoteDelegation.ts#makeRemoteDelegationCommands": 326,
       "apps/server/src/execution/engine/commands/delegation/remoteDelegation.ts#orchestrationV2.dispatch.remoteDelegatedTaskComplete": 148,

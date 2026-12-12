@@ -21,7 +21,6 @@ import {
 } from "../../../../src/execution/engine/threads/management/ThreadQueryService.ts";
 import {
   makeCancelAppOwnedDelegatedTask,
-  makeRequestDelegatedTask,
   withDelegatedTaskWakePolicy,
 } from "../../../../src/execution/engine/threads/management/threadDelegation.ts";
 import * as ThreadManagement from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
@@ -198,11 +197,6 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
           listActiveShellIndex: impl.listActiveShellIndex ?? (() => Effect.succeed([])),
           getShellSnapshot: impl.getShellSnapshot,
         });
-  const requestDelegatedTask =
-    impl.requestDelegatedTask ??
-    (impl.dispatch === undefined
-      ? undefined
-      : makeRequestDelegatedTask({ dispatch: impl.dispatch }));
   const loadDelegatedTaskView = impl.loadDelegatedTaskView ?? reads?.loadDelegatedTaskView;
   const cancelAppOwnedDelegatedTask =
     impl.cancelAppOwnedDelegatedTask ??
@@ -236,7 +230,6 @@ export const withThreadOwnerQueries = (impl: Partial<ThreadOwner>): Partial<Thre
     ...impl,
     ...listPage,
     ...reads,
-    ...(requestDelegatedTask === undefined ? {} : { requestDelegatedTask }),
     ...(cancelAppOwnedDelegatedTask === undefined ? {} : { cancelAppOwnedDelegatedTask }),
     ...(waitForDelegatedTask === undefined ? {} : { waitForDelegatedTask }),
   };

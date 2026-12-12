@@ -22,7 +22,7 @@ export function limitRecoveryCommand(
   autoResume: boolean,
   nowMs: number,
   snooze = false,
-): OrchestrationV2Command | null {
+): Extract<OrchestrationV2Command, { type: "message.dispatch" | "thread.metadata.update" }> | null {
   if (
     thread.status !== "failed" ||
     thread.lastErrorClass !== "usage_limit" ||

@@ -30,15 +30,7 @@ export class ThreadManagementDelegatedTaskError extends Schema.TaggedError<Threa
   "ThreadManagementDelegatedTaskError",
   {
     taskId: NodeId,
-    reason: Schema.Literals([
-      "missing_projection",
-      "not_found",
-      "not_cancellable",
-      "mode_escalation",
-      "create",
-      "stop",
-      "dispose",
-    ]),
+    reason: Schema.Literals(["not_found", "not_cancellable", "mode_escalation", "stop", "dispose"]),
     cause: Schema.optional(Schema.Defect()),
     threadId: Schema.optional(ThreadId),
     mode: Schema.optional(Schema.Literals(["runtime", "interaction"])),
@@ -48,8 +40,6 @@ export class ThreadManagementDelegatedTaskError extends Schema.TaggedError<Threa
 ) {
   override get message(): string {
     switch (this.reason) {
-      case "missing_projection":
-        return "Delegated task command did not produce a task projection.";
       case "not_found":
         return `Delegated task ${this.taskId} was not found.`;
       case "not_cancellable":
@@ -58,8 +48,6 @@ export class ThreadManagementDelegatedTaskError extends Schema.TaggedError<Threa
         return this.threadId === undefined || this.mode === undefined
           ? `Delegated task ${this.taskId} cannot be cancelled because a descendant is above this thread's modes.`
           : `Thread ${this.threadId} now runs in ${this.runtimeMode}/${this.interactionMode} mode, above this thread's; its user changed it while the task was being cancelled.`;
-      case "create":
-        return "Unable to create delegated task.";
       case "stop":
         return `Unable to stop delegated task ${this.taskId}.`;
       case "dispose":
@@ -89,43 +77,6 @@ const delegatedTaskFailed = (
           runtimeMode: extra.refusal.runtimeMode,
           interactionMode: extra.refusal.interactionMode,
         }),
-  });
-
-export const makeRequestDelegatedTask = ({
-  dispatch,
-}: Pick<
-  ReturnType<typeof makeThreadDispatch>,
-  "dispatch"
->): ThreadManagementServiceShape["requestDelegatedTask"] =>
-  Effect.fn("ThreadManagementService.requestDelegatedTask")(function* (input) {
-    const result = yield* dispatch(input.command).pipe(
-      Effect.mapError((cause) =>
-        cause._tag === "ThreadManagementProviderInstanceDisabledError"
-          ? cause
-          : delegatedTaskFailed(input.command.parentNodeId, "create", { cause }),
-      ),
-    );
-    const taskEvent = result.storedEvents.find(
-      (stored) =>
-        stored.event.type === "subagent.updated" && stored.event.payload.origin === "app_owned",
-    );
-    if (taskEvent?.event.type !== "subagent.updated") {
-      return yield* delegatedTaskFailed(input.command.parentNodeId, "missing_projection");
-    }
-    const childThreadId = taskEvent.event.payload.childThreadId;
-    const childRunEvent = result.storedEvents.find(
-      (stored) => stored.event.type === "run.created" && stored.event.threadId === childThreadId,
-    );
-    return {
-      taskId: taskEvent.event.payload.id,
-      childThreadId,
-      childRunId:
-        childRunEvent?.event.type === "run.created" ? childRunEvent.event.payload.id : undefined,
-      workspacePreparation:
-        childRunEvent?.event.type === "run.created"
-          ? childRunEvent.event.payload.workspacePreparation
-          : undefined,
-    };
   });
 
 const assertDescendantsWithinParentModes = (
@@ -470,7 +421,6 @@ export const makeThreadDelegation = (
     readonly waitForDelegatedTask: ThreadManagementServiceShape["waitForDelegatedTask"];
   },
 ) => ({
-  requestDelegatedTask: makeRequestDelegatedTask(deps),
   cancelAppOwnedDelegatedTask: makeCancelAppOwnedDelegatedTask(deps),
   waitForDelegatedTask: withDelegatedTaskWakePolicy(deps, deps.waitForDelegatedTask),
 });

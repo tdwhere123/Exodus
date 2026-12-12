@@ -8,6 +8,9 @@ import { ChatAttachmentId } from "@exodus/contracts/content";
 import {
   CommandId,
   EventId,
+  NodeId,
+  ProviderInstanceId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -102,6 +105,37 @@ const answeredRespondEvents = (input: {
     },
   },
 ];
+
+it.effect("manual delegation uses the parent admission port without a Worker snapshot", () =>
+  Effect.gen(function* () {
+    const command = {
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate:manual"),
+      parentThreadId: ThreadId.make("main"),
+      parentRunId: RunId.make("run:manual"),
+      parentNodeId: NodeId.make("node:manual"),
+      task: "Review this summary",
+      modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "test" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+    } as const;
+    const receipt = { sequence: 17, storedEvents: [] };
+    const result = yield* dispatchCommand(command).pipe(
+      Effect.provide(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          requestDelegatedTask: (request, snapshotId) => {
+            expect(request).toEqual(command);
+            expect(snapshotId).toBeUndefined();
+            return Effect.succeed(receipt);
+          },
+        }),
+      ),
+    );
+    expect(result).toEqual(receipt);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
 
 it.effect("claims question uploads and passes readable paths through the V2 request command", () =>
   Effect.gen(function* () {

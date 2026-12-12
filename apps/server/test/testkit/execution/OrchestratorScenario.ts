@@ -642,8 +642,12 @@ export function runOrchestratorV2Scenario(
       for (const step of scenarioSteps(scenario)) {
         switch (step.type) {
           case "dispatch": {
+            const dispatch =
+              step.command.type === "delegated_task.request"
+                ? orchestrator.requestDelegatedTask(step.command)
+                : orchestrator.dispatch(step.command);
             if (step.await ?? true) {
-              const result = yield* orchestrator.dispatch(step.command);
+              const result = yield* dispatch;
               storedEventGroups.push(result.storedEvents);
               break;
             }
@@ -652,7 +656,7 @@ export function runOrchestratorV2Scenario(
             const key = step.key ?? `dispatch:${anonymousBackgroundDispatchIndex}`;
             backgroundDispatches.set(
               key,
-              yield* orchestrator.dispatch(step.command).pipe(
+              yield* dispatch.pipe(
                 Effect.map((result) => result.storedEvents),
                 Effect.forkScoped,
               ),

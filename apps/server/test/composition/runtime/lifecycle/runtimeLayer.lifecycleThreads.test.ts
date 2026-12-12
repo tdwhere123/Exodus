@@ -1028,7 +1028,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         dispatchMode: { type: "start_immediately" },
       });
       const parentRun = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         createdBy: "agent",
         creationSource: "mcp",
@@ -1949,7 +1949,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           dispatchMode: { type: "start_immediately" },
         });
         const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
-        yield* orchestrator.dispatch({
+        yield* orchestrator.requestDelegatedTask({
           type: "delegated_task.request",
           commandId: CommandId.make(`${parentThreadId}:delegate`),
           parentThreadId,

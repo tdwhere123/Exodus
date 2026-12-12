@@ -6,7 +6,6 @@ import type {
   OrchestrationV2Actor,
   OrchestrationV2Command,
   OrchestrationV2ServerCommand,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestrationV2ConversationMessage,
   OrchestrationV2CreationSource,
   OrchestrationV2LinkedSender,
@@ -139,20 +138,6 @@ export interface ThreadManagementWaitResult {
   readonly resultRun?: OrchestrationV2Run;
   readonly wakesCaller?: boolean;
   readonly output?: Schema.Json;
-}
-
-export interface ThreadManagementRequestDelegatedTaskInput {
-  readonly command: Extract<
-    OrchestrationV2ServerCommand,
-    { readonly type: "delegated_task.request" }
-  >;
-}
-
-export interface ThreadManagementRequestDelegatedTaskResult {
-  readonly taskId: NodeId;
-  readonly childThreadId: ThreadId | null;
-  readonly childRunId: RunId | undefined;
-  readonly workspacePreparation: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
 }
 
 export interface ThreadManagementCancelAppOwnedDelegatedTaskInput {
@@ -509,8 +494,11 @@ export type ThreadManagementError = typeof ThreadManagementError.Type;
 export type ThreadManagementFailure = ThreadManagementError | Orchestrator.OrchestratorV2Error;
 
 export interface ThreadManagementServiceShape {
+  readonly requestDelegatedTask: (
+    ...args: Parameters<Orchestrator.OrchestratorV2Shape["requestDelegatedTask"]>
+  ) => ReturnType<ThreadManagementServiceShape["dispatch"]>;
   readonly dispatch: (
-    command: OrchestrationV2ServerCommand,
+    command: Exclude<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
   ) => Effect.Effect<
     Orchestrator.OrchestratorV2DispatchResult,
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
@@ -581,12 +569,6 @@ export interface ThreadManagementServiceShape {
   readonly waitForDelegatedTask: <E = never>(
     input: ThreadManagementWaitForDelegatedTaskInput<E>,
   ) => Effect.Effect<ThreadManagementDelegatedTaskWaitResult, ThreadManagementError | E>;
-  readonly requestDelegatedTask: (
-    input: ThreadManagementRequestDelegatedTaskInput,
-  ) => Effect.Effect<
-    ThreadManagementRequestDelegatedTaskResult,
-    ThreadManagementFailure | { readonly _tag: "ThreadManagementDelegatedTaskError" }
-  >;
   readonly cancelAppOwnedDelegatedTask: (
     input: ThreadManagementCancelAppOwnedDelegatedTaskInput,
   ) => Effect.Effect<

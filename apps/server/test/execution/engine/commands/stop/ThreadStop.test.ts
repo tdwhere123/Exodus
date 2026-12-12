@@ -139,7 +139,7 @@ const delegate = (parentThreadId: ThreadId, task: string) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs.at(-1)!;
-    yield* orchestrator.dispatch({
+    yield* orchestrator.requestDelegatedTask({
       type: "delegated_task.request",
       commandId: CommandId.make(`delegate:${task}`),
       parentThreadId,

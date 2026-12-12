@@ -560,7 +560,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         const wake = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === delivery.messageId,
         )!;
-        yield* orchestrator.dispatch({
+        yield* orchestrator.requestDelegatedTask({
           type: "delegated_task.request",
           createdBy: "agent",
           creationSource: "mcp",
@@ -1684,7 +1684,7 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
             creationSource: "server",
           } as const;
           if (policy !== "never") {
-            const result = yield* orchestrator.dispatch(command);
+            const result = yield* orchestrator.requestDelegatedTask(command);
             const task = result.storedEvents.find(({ event }) => event.type === "subagent.updated");
             if (task?.event.type !== "subagent.updated")
               return yield* Effect.die("Expected delegated task");
@@ -1693,7 +1693,7 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
               childThreadId: task.event.payload.childThreadId!,
             };
           }
-          const rejected = yield* orchestrator.dispatch(command).pipe(Effect.flip);
+          const rejected = yield* orchestrator.requestDelegatedTask(command).pipe(Effect.flip);
           assert.equal(rejected._tag, "OrchestratorDispatchError");
           if (rejected._tag === "OrchestratorDispatchError") {
             assert.include(String(rejected.cause), "admitted Worker snapshot");
@@ -1787,19 +1787,27 @@ it.layer(layerContinuationWorkerTest)("non-waking delegated work", (it) => {
               },
             });
           const threads = yield* ThreadManagementService;
-          const workerDispatch = threads
-            .dispatch({
-              ...command,
-              completionWake: "always",
-              projectId: targetProjectId,
-            })
-            .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId));
+          const workerRequest = {
+            ...command,
+            completionWake: "always" as const,
+            projectId: targetProjectId,
+          };
+          const workerDispatch = threads.requestDelegatedTask(workerRequest, snapshotId);
           yield* setTargetEnabled(false);
           const disabled = yield* workerDispatch.pipe(Effect.flip);
           assert.equal(disabled._tag, "ThreadManagementProviderInstanceDisabledError");
           assert.propertyVal(disabled, "projectId", targetProjectId);
           yield* setTargetEnabled(true);
+          // A caller cannot borrow a Worker's frozen target from ambient execution context.
+          const unadmitted = yield* threads
+            .requestDelegatedTask(workerRequest)
+            .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId), Effect.flip);
+          assert.equal(unadmitted._tag, "OrchestratorDispatchError");
           const result = yield* workerDispatch;
+          yield* setTargetEnabled(false);
+          const replay = yield* workerDispatch;
+          assert.equal(replay.replayed, true);
+          assert.equal(replay.sequence, result.sequence);
           yield* settings.updateSettings({
             projectSettingsOverrides: { [projectId]: null, [targetProjectId]: null },
           });
@@ -2239,7 +2247,7 @@ const queueCompletionWakeBesideRunningSibling = (key: string) =>
         },
       ],
     });
-    yield* orchestrator.dispatch({
+    yield* orchestrator.requestDelegatedTask({
       type: "delegated_task.request",
       createdBy: "agent",
       creationSource: "mcp",
@@ -2390,7 +2398,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
           },
         ],
       });
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         createdBy: "agent",
         creationSource: "mcp",

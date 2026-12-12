@@ -86,7 +86,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
       creationSource: "web",
     });
     const parentRun = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
-    yield* orchestrator.dispatch({
+    yield* orchestrator.requestDelegatedTask({
       type: "delegated_task.request",
       commandId: CommandId.make("delegate-milestone-task"),
       parentThreadId,

@@ -1586,7 +1586,7 @@ describe("OrchestratorMcpService thread stop", () => {
           Stream.runDrain,
           Effect.forkScoped,
         );
-        yield* orchestrator.dispatch({
+        yield* orchestrator.requestDelegatedTask({
           type: "delegated_task.request",
           commandId: CommandId.make("delegate"),
           parentThreadId: threadId,
@@ -1918,21 +1918,7 @@ describe("OrchestratorMcpService thread stop", () => {
             dispatch: (command) =>
               Effect.sync(() => {
                 dispatched.push(command);
-                return (
-                  command.type === "delegated_task.request"
-                    ? {
-                        sequence: dispatched.length,
-                        storedEvents: [
-                          {
-                            event: {
-                              type: "subagent.updated",
-                              payload: taskRecord,
-                            },
-                          },
-                        ],
-                      }
-                    : { sequence: dispatched.length }
-                ) as never;
+                return { sequence: dispatched.length, storedEvents: [] };
               }),
           }),
         );
@@ -2121,7 +2107,7 @@ describe("OrchestratorMcpService thread stop", () => {
           yield* worker.drain();
           const parentBefore = yield* orchestrator.getThreadProjection(realThreadId);
           const runningRun = parentBefore.runs[0]!;
-          yield* orchestrator.dispatch({
+          yield* orchestrator.requestDelegatedTask({
             type: "delegated_task.request",
             commandId: CommandId.make("never-real:delegate"),
             parentThreadId: realThreadId,

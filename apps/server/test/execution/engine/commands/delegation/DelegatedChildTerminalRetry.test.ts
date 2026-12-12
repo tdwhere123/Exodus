@@ -220,7 +220,7 @@ const runDelegation = (input: {
       yield* Fiber.join(parentRunning);
       const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate"),
         parentThreadId,
@@ -535,7 +535,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
       yield* Fiber.join(parentRunning);
       const parentRun = (yield* orchestrator.getThreadProjection(stopRaceParentId)).runs[0]!;
 
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate"),
         parentThreadId: stopRaceParentId,

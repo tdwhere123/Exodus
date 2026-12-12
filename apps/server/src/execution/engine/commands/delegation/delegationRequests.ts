@@ -34,8 +34,9 @@ import { isUndeliveredMailboxSteer } from "../../policy/NotificationMailbox.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderAdapterRegistryV2 } from "../../sessions/ProviderAdapterRegistry.ts";
 import {
+  createCommandDispatchContext,
   emitCommandEvent,
-  getProjectionWithPendingCommandEvents,
+  finalizeCommandDispatchPlan,
   nextTurnItemOrdinalForProjection,
 } from "../router/context.ts";
 import { contextSourcePointForRun, providerTurnForRun } from "../thread/contextTransferState.ts";
@@ -342,6 +343,24 @@ export interface DelegationRequestDeps {
   >["planDelegatedCompletionDelivery"];
 }
 
+// A native background subagent keeps delegating after the latest run settles.
+const backgroundSubagentOutlivesRun = Effect.fn("Orchestrator.backgroundSubagentOutlivesRun")(
+  function* (
+    projectionStore: Pick<ProjectionStoreV2["Service"], "getThreadShell">,
+    run: OrchestrationV2Run,
+  ) {
+    const shell = yield* projectionStore
+      .getThreadShell(run.threadId)
+      .pipe(mapProjectionError(run.threadId));
+    return (
+      shell?.archivedAt === null &&
+      shell.activeRunId === null &&
+      shell.latestRunId === run.id &&
+      hasPendingBackgroundSubagent(shell.pendingBackgroundTasks, run.providerInstanceId)
+    );
+  },
+);
+
 export function makeDelegationRequestCommands({
   projectionStore,
   idAllocator,
@@ -350,211 +369,207 @@ export function makeDelegationRequestCommands({
   dispatchMessage,
   planDelegatedCompletionDelivery,
 }: DelegationRequestDeps) {
-  // A native background subagent keeps delegating after the latest run settles.
-  const backgroundSubagentOutlivesRun = Effect.fn("Orchestrator.backgroundSubagentOutlivesRun")(
-    function* (run: OrchestrationV2Run) {
-      const shell = yield* projectionStore
-        .getThreadShell(run.threadId)
-        .pipe(mapProjectionError(run.threadId));
-      return (
-        shell?.archivedAt === null &&
-        shell.activeRunId === null &&
-        shell.latestRunId === run.id &&
-        hasPendingBackgroundSubagent(shell.pendingBackgroundTasks, run.providerInstanceId)
-      );
-    },
-  );
+  type Delegation = Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>;
 
-  const dispatchDelegatedTaskRequest = Effect.fn("orchestrationV2.dispatch.delegatedTaskRequest")(
-    function* (
-      command: Extract<OrchestrationV2ServerCommand, { readonly type: "delegated_task.request" }>,
-      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  const resolveDelegation = Effect.fn("Execution.resolveDelegation")(function* (
+    command: Delegation,
+  ) {
+    const parentProjection = yield* projectionStore
+      .getRunProviderRecords(command.parentThreadId, command.parentRunId, command.parentNodeId)
+      .pipe(mapProjectionError(command.parentThreadId));
+    const {
+      thread: parentThread,
+      runs: [parentRun],
+      nodes: [parentNode],
+    } = parentProjection;
+    const workerSnapshot = yield* DispatchExecutionSnapshot;
+    if (command.completionWake === "never" && workerSnapshot === undefined) {
+      return yield* reject(command, "Non-waking delegation requires an admitted Worker.");
+    }
+    if (
+      parentRun === undefined ||
+      !(
+        isActiveRun(parentRun) ||
+        (workerSnapshot !== undefined && parentRun.status === "completed") ||
+        (yield* backgroundSubagentOutlivesRun(projectionStore, parentRun))
+      )
     ) {
-      const parentProjection = yield* projectionStore
-        .getRunProviderRecords(command.parentThreadId, command.parentRunId, command.parentNodeId)
-        .pipe(mapProjectionError(command.parentThreadId));
-      const {
-        thread: parentThread,
-        runs: [parentRun],
-        nodes: [parentNode],
-      } = parentProjection;
-      const workerSnapshot = yield* DispatchExecutionSnapshot;
-      if (command.completionWake === "never" && workerSnapshot === undefined) {
-        return yield* reject(command, "Non-waking delegation requires an admitted Worker.");
-      }
-      if (
-        parentRun === undefined ||
-        !(
-          isActiveRun(parentRun) ||
-          (workerSnapshot !== undefined && parentRun.status === "completed") ||
-          (yield* backgroundSubagentOutlivesRun(parentRun))
-        )
-      ) {
-        return yield* reject(command, `Parent run ${command.parentRunId} is not active.`);
-      }
-      if (yield* stopReachedRun(command, command.parentThreadId, parentRun.id)) {
-        return yield* reject(command, `Parent run ${command.parentRunId} is stopping.`);
-      }
-      if (parentNode?.runId !== parentRun.id || parentRun.rootNodeId === null) {
-        return yield* reject(
-          command,
-          `Parent node ${command.parentNodeId} is not part of active run ${parentRun.id}.`,
-        );
-      }
-
-      const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
-        Effect.mapError(
-          (cause) =>
-            new OrchestratorProviderAdapterError({
-              commandId: command.commandId,
-              providerInstanceId: command.modelSelection.instanceId,
-              cause,
-            }),
-        ),
+      return yield* reject(command, `Parent run ${command.parentRunId} is not active.`);
+    }
+    if (yield* stopReachedRun(command, command.parentThreadId, parentRun.id)) {
+      return yield* reject(command, `Parent run ${command.parentRunId} is stopping.`);
+    }
+    if (parentNode?.runId !== parentRun.id || parentRun.rootNodeId === null) {
+      return yield* reject(
+        command,
+        `Parent node ${command.parentNodeId} is not part of active run ${parentRun.id}.`,
       );
+    }
 
-      const now = command.createdAt ?? (yield* DateTime.now);
-      const derive = idAllocator.derive;
-      const taskNodeId = derive.delegatedTaskNode({ commandId: command.commandId });
-      const childThreadId = derive.delegatedTaskThread({ commandId: command.commandId });
-      const childMessageId = derive.delegatedTaskMessage({ commandId: command.commandId });
-      const taskTurnItemId = derive.delegatedTaskTurnItem({ commandId: command.commandId });
-      const taskTitle = subagentThreadTitle({
-        parentTitle: parentThread.title,
-        prompt: command.task,
-        ...(command.title === undefined ? {} : { title: command.title }),
-        ordinal: (yield* subagentCount(projectionStore, command.parentThreadId)) + 1,
-      });
-      const childThread = makeSubagentChildThread({
-        parentThread,
-        targetScope: delegationTargetScope(parentThread, command, workerSnapshot !== undefined),
-        linkOrigin: parentThread.linkOrigin,
-        childThreadId,
-        parentNodeId: taskNodeId,
-        activeProviderThreadId: null,
-        title: taskTitle,
-        now,
+    const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new OrchestratorProviderAdapterError({
+            commandId: command.commandId,
+            providerInstanceId: command.modelSelection.instanceId,
+            cause,
+          }),
+      ),
+    );
+
+    const now = command.createdAt ?? (yield* DateTime.now);
+    const derive = idAllocator.derive;
+    const taskNodeId = derive.delegatedTaskNode({ commandId: command.commandId });
+    const childThreadId = derive.delegatedTaskThread({ commandId: command.commandId });
+    const taskTitle = subagentThreadTitle({
+      parentTitle: parentThread.title,
+      prompt: command.task,
+      ...(command.title === undefined ? {} : { title: command.title }),
+      ordinal: (yield* subagentCount(projectionStore, command.parentThreadId)) + 1,
+    });
+    const childThread = makeSubagentChildThread({
+      parentThread,
+      targetScope: delegationTargetScope(parentThread, command, workerSnapshot !== undefined),
+      linkOrigin: parentThread.linkOrigin,
+      childThreadId,
+      parentNodeId: taskNodeId,
+      activeProviderThreadId: null,
+      title: taskTitle,
+      now,
+      createdBy: command.createdBy,
+      creationSource: command.creationSource,
+    });
+    const task: OrchestrationV2Subagent = {
+      id: taskNodeId,
+      threadId: command.parentThreadId,
+      runId: parentRun.id,
+      parentNodeId: command.parentNodeId,
+      origin: "app_owned",
+      createdBy: command.createdBy,
+      driver: targetAdapter.driver,
+      providerInstanceId: command.modelSelection.instanceId,
+      providerThreadId: null,
+      childThreadId,
+      nativeTaskRef: null,
+      prompt: command.task,
+      title: command.title ?? null,
+      model: command.modelSelection.model,
+      modelSelection: command.modelSelection,
+      ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
+      status: "running",
+      result: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+    };
+    const { rootNodeId } = parentRun;
+    return { parentProjection, parentRun, rootNodeId, childThread, task, now };
+  });
+
+  const planDelegatedTaskRequest = Effect.fn("Execution.planDelegatedTaskRequest")(function* (
+    command: Delegation,
+  ) {
+    const { parentProjection, parentRun, rootNodeId, childThread, task, now } =
+      yield* resolveDelegation(command);
+    const childThreadId = childThread.id;
+    const childMessageId = idAllocator.derive.delegatedTaskMessage(command);
+    const taskTurnItemId = idAllocator.derive.delegatedTaskTurnItem(command);
+    const context = yield* createCommandDispatchContext();
+    const { events, effects } = context;
+    const emitEvent = emitCommandEvent(idAllocator, events, command);
+    yield* emitEvent({
+      type: "thread.created",
+      threadId: childThreadId,
+      driver: task.driver,
+      providerInstanceId: command.modelSelection.instanceId,
+      occurredAt: now,
+      payload: childThread,
+    });
+    yield* emitAppOwnedTaskCreation({
+      idAllocator,
+      command,
+      events,
+      turnItemId: taskTurnItemId,
+      runId: parentRun.id,
+      parentNodeId: command.parentNodeId,
+      rootNodeId,
+      nodeProviderThreadId: null,
+      itemProviderThreadId: parentRun.providerThreadId,
+      providerTurnId: providerTurnForRun(parentProjection, parentRun)?.id ?? null,
+      ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, parentProjection),
+      title: command.title ?? childThread.title,
+      prompt: command.task,
+      now,
+      task,
+      scopeDriver: true,
+    });
+
+    yield* dispatchMessage(
+      {
+        type: "message.dispatch",
         createdBy: command.createdBy,
         creationSource: command.creationSource,
-      });
-      const task: OrchestrationV2Subagent = {
-        id: taskNodeId,
-        threadId: command.parentThreadId,
-        runId: parentRun.id,
-        parentNodeId: command.parentNodeId,
-        origin: "app_owned",
-        createdBy: command.createdBy,
-        driver: targetAdapter.driver,
-        providerInstanceId: command.modelSelection.instanceId,
-        providerThreadId: null,
-        childThreadId,
-        nativeTaskRef: null,
-        prompt: command.task,
-        title: command.title ?? null,
-        model: command.modelSelection.model,
+        commandId: command.commandId,
+        threadId: childThreadId,
+        senderThreadId: command.parentThreadId,
+        messageId: childMessageId,
+        text: command.task,
+        attachments: [],
         modelSelection: command.modelSelection,
-        ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
-        status: "running",
-        result: null,
-        startedAt: now,
-        completedAt: null,
+        dispatchMode:
+          command.workspaceStrategy === undefined
+            ? { type: "start_immediately" }
+            : { type: "defer_start", workspaceStrategy: command.workspaceStrategy },
+      },
+      events,
+      effects,
+    );
+
+    // A fresh child must contribute its own first Run to the same pending commit.
+    const childRun = (yield* Ref.get(events)).find(
+      (event) =>
+        event.type === "run.created" &&
+        event.threadId === childThreadId &&
+        event.payload.userMessageId === childMessageId,
+    );
+    if (childRun?.type !== "run.created")
+      return yield* reject(command, `Delegated child ${childThreadId} did not create a run.`);
+    const spawn = {
+      type: "subagent_spawn" as const,
+      sourceThreadId: command.parentThreadId,
+      targetThreadId: childThreadId,
+    };
+    const spawnTransferId = yield* idAllocator.allocate
+      .contextTransfer(spawn)
+      .pipe(mapDispatchError(command));
+    yield* emitEvent({
+      type: "context-transfer.created",
+      threadId: childThreadId,
+      runId: childRun.payload.id,
+      providerInstanceId: command.modelSelection.instanceId,
+      occurredAt: now,
+      payload: {
+        id: spawnTransferId,
+        ...spawn,
+        sourcePoint: {
+          ...contextSourcePointForRun(parentProjection, parentRun),
+          turnItemId: taskTurnItemId,
+        },
+        basePoint: null,
+        sourceProviderInstanceId: parentRun.providerInstanceId,
+        targetProviderInstanceId: command.modelSelection.instanceId,
+        targetRunId: childRun.payload.id,
+        status: "consumed",
+        resolution: null,
+        createdBy: command.createdBy,
+        error: null,
+        createdAt: now,
         updatedAt: now,
-      };
-      const emitEvent = emitCommandEvent(idAllocator, events, command);
-      yield* emitEvent({
-        type: "thread.created",
-        threadId: childThreadId,
-        driver: targetAdapter.driver,
-        providerInstanceId: command.modelSelection.instanceId,
-        occurredAt: now,
-        payload: childThread,
-      });
-      yield* emitAppOwnedTaskCreation({
-        idAllocator,
-        command,
-        events,
-        turnItemId: taskTurnItemId,
-        runId: parentRun.id,
-        parentNodeId: command.parentNodeId,
-        rootNodeId: parentRun.rootNodeId,
-        nodeProviderThreadId: null,
-        itemProviderThreadId: parentRun.providerThreadId,
-        providerTurnId: providerTurnForRun(parentProjection, parentRun)?.id ?? null,
-        ordinal: yield* nextTurnItemOrdinalForProjection(projectionStore, parentProjection),
-        title: command.title ?? taskTitle,
-        prompt: command.task,
-        now,
-        task,
-        scopeDriver: true,
-      });
-
-      yield* dispatchMessage(
-        {
-          type: "message.dispatch",
-          createdBy: command.createdBy,
-          creationSource: command.creationSource,
-          commandId: command.commandId,
-          threadId: childThreadId,
-          senderThreadId: command.parentThreadId,
-          messageId: childMessageId,
-          text: command.task,
-          attachments: [],
-          modelSelection: command.modelSelection,
-          dispatchMode:
-            command.workspaceStrategy === undefined
-              ? { type: "start_immediately" }
-              : { type: "defer_start", workspaceStrategy: command.workspaceStrategy },
-        },
-        events,
-        effects,
-      );
-
-      const childProjection = yield* getProjectionWithPendingCommandEvents(
-        projectionStore,
-        childThreadId,
-        events,
-      );
-      const childRun = childProjection.runs[0];
-      if (childRun === undefined)
-        return yield* reject(command, `Delegated child ${childThreadId} did not create a run.`);
-      const spawnTransferId = yield* mapDispatchError(command)(
-        idAllocator.allocate.contextTransfer({
-          sourceThreadId: command.parentThreadId,
-          targetThreadId: childThreadId,
-          type: "subagent_spawn",
-        }),
-      );
-      yield* emitEvent({
-        type: "context-transfer.created",
-        threadId: childThreadId,
-        runId: childRun.id,
-        providerInstanceId: command.modelSelection.instanceId,
-        occurredAt: now,
-        payload: {
-          id: spawnTransferId,
-          type: "subagent_spawn",
-          sourceThreadId: command.parentThreadId,
-          targetThreadId: childThreadId,
-          sourcePoint: {
-            ...contextSourcePointForRun(parentProjection, parentRun),
-            turnItemId: taskTurnItemId,
-          },
-          basePoint: null,
-          sourceProviderInstanceId: parentRun.providerInstanceId,
-          targetProviderInstanceId: command.modelSelection.instanceId,
-          targetRunId: childRun.id,
-          status: "consumed",
-          resolution: null,
-          createdBy: command.createdBy,
-          error: null,
-          createdAt: now,
-          updatedAt: now,
-          consumedAt: now,
-        },
-      });
-    },
-  );
+        consumedAt: now,
+      },
+    });
+    return yield* finalizeCommandDispatchPlan(context);
+  });
 
   const recordSubagentFollowup = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
@@ -774,7 +789,7 @@ export function makeDelegationRequestCommands({
   });
 
   return {
-    dispatchDelegatedTaskRequest,
+    planDelegatedTaskRequest,
     recordSubagentFollowup,
     dispatchDelegatedTaskWakePolicy,
   };

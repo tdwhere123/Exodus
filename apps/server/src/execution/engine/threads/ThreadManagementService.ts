@@ -82,6 +82,7 @@ const make = Effect.gen(function* () {
     isProviderInstanceEnabledForProject,
     hasReceipt,
     dispatch,
+    requestDelegatedTask,
     createSiblingThread,
   } = makeThreadDispatch({ orchestrator, receipts, serverSettings });
   const { sendToThread, submitRunOutput } = makeThreadMessageCommands({
@@ -108,13 +109,12 @@ const make = Effect.gen(function* () {
     sessions,
   });
   const stopThread = makeStopThread({ dispatch, stopDelegatedTasks });
-  const { requestDelegatedTask, cancelAppOwnedDelegatedTask, waitForDelegatedTask } =
-    makeThreadDelegation({
-      dispatch,
-      orchestrator,
-      loadDelegatedTaskView,
-      waitForDelegatedTask: waitDelegatedQuery,
-    });
+  const { cancelAppOwnedDelegatedTask, waitForDelegatedTask } = makeThreadDelegation({
+    dispatch,
+    orchestrator,
+    loadDelegatedTaskView,
+    waitForDelegatedTask: waitDelegatedQuery,
+  });
   return ThreadManagementService.of({
     dispatch,
     dispatchBindingControl: orchestrator.dispatchBindingControl,

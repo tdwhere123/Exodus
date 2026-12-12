@@ -125,6 +125,8 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         ),
       );
   }
+  if (command.type === "delegated_task.request")
+    return yield* threads.requestDelegatedTask(command);
   if (command.type !== "message.dispatch") return yield* threads.dispatch(command);
   const claimed = yield* AttachmentClaims.claimPendingAttachments({
     threadId: command.threadId,

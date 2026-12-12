@@ -131,8 +131,6 @@ export function threadManagementFailure(error: unknown): OrchestratorMcpFailure 
         ? error.message
         : (userFacingDispatchErrorMessage(error.cause) ?? errorMessage(error.cause));
     switch (error.reason) {
-      case "missing_projection":
-        return failure("orchestration_error", error.message);
       case "not_found":
         return failure("task_not_found", error.message);
       case "not_cancellable":
@@ -144,8 +142,6 @@ export function threadManagementFailure(error: unknown): OrchestratorMcpFailure 
             : "runtime_mode_escalation_denied",
           error.message,
         );
-      case "create":
-        return failure("orchestration_error", `Unable to create delegated task: ${detail}`);
       case "stop":
         return failure(
           "task_not_cancellable",

@@ -455,7 +455,7 @@ export function makeCommandRouter({
     wakeWorkStartedAt,
     freshContextDetachReason: FRESH_CONTEXT_DETACH_REASON,
   });
-  const { dispatchDelegatedTaskRequest, recordSubagentFollowup, dispatchDelegatedTaskWakePolicy } =
+  const { planDelegatedTaskRequest, recordSubagentFollowup, dispatchDelegatedTaskWakePolicy } =
     makeDelegationRequestCommands({
       projectionStore,
       idAllocator,
@@ -564,7 +564,10 @@ export function makeCommandRouter({
     dispatchQueuedRunEdit,
   });
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
-    command: Exclude<OrchestrationV2ServerCommand, { type: "message.dispatch" }>,
+    command: Exclude<
+      OrchestrationV2ServerCommand,
+      { type: "message.dispatch" | "delegated_task.request" }
+    >,
     sideChatIds: ReadonlyArray<ThreadId>,
   ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
@@ -686,9 +689,6 @@ export function makeCommandRouter({
       case "thread.merge_back":
         yield* dispatchThreadMergeBack(command, events);
         break;
-      case "delegated_task.request":
-        yield* dispatchDelegatedTaskRequest(command, events, effects);
-        break;
       case "delegated_task.remote.request":
         yield* dispatchRemoteDelegatedTaskRequest(command, events);
         break;
@@ -741,9 +741,11 @@ export function makeCommandRouter({
     ) =>
       command.type === "message.dispatch"
         ? planMessage(command, opening)
-        : isRunControlCommand(command)
-          ? planRunControl(command)
-          : dispatchOnce(command, sideChatIds),
+        : command.type === "delegated_task.request"
+          ? planDelegatedTaskRequest(command)
+          : isRunControlCommand(command)
+            ? planRunControl(command)
+            : dispatchOnce(command, sideChatIds),
     findThread,
     liveSideChatIds,
     startNextQueuedRun,

@@ -55,7 +55,12 @@ export const alreadySettledForceStop = Effect.fnUntraced(function* (
 
 /** Settles only the run selected before killing the thread scope, never a queued successor. */
 export const settleForceStoppedRun = Effect.fnUntraced(function* <E>(
-  dispatch: (command: OrchestrationV2ServerCommand) => Effect.Effect<unknown, E>,
+  dispatch: (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { type: "thread.background-work.settle" | "run.interrupt" }
+    >,
+  ) => Effect.Effect<unknown, E>,
   threadId: ThreadId,
   run: OrchestrationV2Run | undefined,
   providerTurns: OrchestrationV2ThreadProjection["providerTurns"],

@@ -136,8 +136,12 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
   ) => Effect.Effect<boolean, OrchestratorProjectionError>;
   /** Declined continuations emit no thread event; this still wakes waiters. */
   readonly awaitRestartContinuation: (run: OrchestrationV2Run) => Effect.Effect<void>;
+  readonly requestDelegatedTask: (
+    command: Extract<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
+    snapshotId?: ExecutionSnapshotId,
+  ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly dispatch: (
-    command: OrchestrationV2ServerCommand,
+    command: Exclude<OrchestrationV2ServerCommand, { type: "delegated_task.request" }>,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly dispatchBindingControl: (
     command: BindingControlCommand,
@@ -652,6 +656,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
     ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: dispatchWithReceipt,
+    // Delegation owns the parent lock; its child, origin task and Run commit together.
+    requestDelegatedTask: Effect.fn("Execution.requestDelegatedTask")((command, snapshotId) =>
+      threadDispatch
+        .withLock(command.parentThreadId, dispatchWithReceiptEffect(command))
+        .pipe(Effect.provideService(DispatchExecutionSnapshot, snapshotId)),
+    ),
     dispatchBindingControl: Effect.fn("OrchestratorV2.dispatchBindingControl")((command) =>
       threadDispatch
         .withLock(command.threadId, dispatchWithReceiptEffect(command))

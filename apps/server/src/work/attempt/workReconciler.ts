@@ -29,7 +29,6 @@ import {
   StartupBarrierRegistry,
   awaitStartupRecovery,
 } from "../../execution/recovery/startupBarriers.ts";
-import { DispatchExecutionSnapshot } from "../../execution/binding/executionSnapshots.ts";
 import { workerContinuationSnapshotPrefix } from "../../execution/binding/executionDispatch.ts";
 import {
   hasWorkerGrant,
@@ -557,8 +556,8 @@ const make = Effect.gen(function* () {
               "The Worker parent Run is no longer available.",
             );
           }
-          yield* threads
-            .dispatch({
+          yield* threads.requestDelegatedTask(
+            {
               type: "delegated_task.request",
               commandId: workerDelegationCommandId(attempt.executionSnapshotId!),
               parentThreadId: origin.threadId,
@@ -573,8 +572,9 @@ const make = Effect.gen(function* () {
               createdBy: effect.request.message.createdBy,
               creationSource: effect.request.message.creationSource,
               completionWake,
-            })
-            .pipe(Effect.provideService(DispatchExecutionSnapshot, attempt.executionSnapshotId!));
+            },
+            attempt.executionSnapshotId!,
+          );
         }
         yield* settleConfirmed(attempt);
       });

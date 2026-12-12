@@ -1279,7 +1279,7 @@ it.effect("keeps delegated child pull-request links independent of the parent", 
       },
     });
     yield* orchestrator
-      .dispatch({
+      .requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate-parent-pr"),
         parentThreadId,
@@ -1360,7 +1360,7 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
       creationSource: "web",
     });
     const parentRun = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
-    yield* orchestrator.dispatch({
+    yield* orchestrator.requestDelegatedTask({
       type: "delegated_task.request",
       commandId: CommandId.make("delegate-question-task"),
       parentThreadId,
@@ -1696,7 +1696,7 @@ it.effect.each([false, true])(
         creationSource: "web",
       });
       const parentRun = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate-stale-question-task"),
         parentThreadId,
@@ -2057,7 +2057,7 @@ it.effect("starts, finishes and follows up a task without reading the parent's h
       },
     );
     yield* orchestrator
-      .dispatch({
+      .requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate-long-parent"),
         parentThreadId,
@@ -3135,7 +3135,7 @@ it.effect(
         creationSource: "web",
       });
       const parentRun = (yield* projections.getThreadRecords(parentThreadId, ["runs"])).runs[0]!;
-      yield* orchestrator.dispatch({
+      yield* orchestrator.requestDelegatedTask({
         type: "delegated_task.request",
         commandId: CommandId.make("delegate-busy-coordinator"),
         parentThreadId,

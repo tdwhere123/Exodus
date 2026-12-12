@@ -1077,7 +1077,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           dispatchMode: { type: "start_immediately" },
         });
         const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
-        yield* orchestrator.dispatch({
+        yield* orchestrator.requestDelegatedTask({
           type: "delegated_task.request",
           createdBy: "agent",
           creationSource: "mcp",

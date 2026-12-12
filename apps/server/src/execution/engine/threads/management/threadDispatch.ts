@@ -83,16 +83,6 @@ export const makeThreadDispatch = ({
             }),
           ),
         );
-      case "delegated_task.request":
-        return orchestrator.getThreadRecords(command.parentThreadId, []).pipe(
-          Effect.flatMap((parent) =>
-            assertProviderInstanceEnabled({
-              projectId: "projectId" in command ? command.projectId : parent.thread.projectId,
-              commandId: command.commandId,
-              instanceId: command.modelSelection.instanceId,
-            }),
-          ),
-        );
       case "prepared-run.release":
       case "prepared-run.retry":
         return orchestrator
@@ -114,6 +104,21 @@ export const makeThreadDispatch = ({
     }
   };
 
+  const requestDelegatedTask: ThreadManagementServiceShape["requestDelegatedTask"] = (
+    command,
+    snapshotId,
+  ) =>
+    orchestrator.getThreadRecords(command.parentThreadId, []).pipe(
+      Effect.flatMap((parent) =>
+        assertProviderInstanceEnabled({
+          projectId: "projectId" in command ? command.projectId : parent.thread.projectId,
+          commandId: command.commandId,
+          instanceId: command.modelSelection.instanceId,
+        }),
+      ),
+      Effect.andThen(orchestrator.requestDelegatedTask(command, snapshotId)),
+    );
+
   const dispatch: ThreadManagementServiceShape["dispatch"] = (command) =>
     assertDispatchTargetEnabled(command).pipe(Effect.andThen(orchestrator.dispatch(command)));
 
@@ -121,6 +126,7 @@ export const makeThreadDispatch = ({
     assertProviderInstanceEnabled,
     isProviderInstanceEnabledForProject,
     hasReceipt,
+    requestDelegatedTask,
     dispatch,
     createSiblingThread: makeCreateSiblingThread({
       dispatch,
