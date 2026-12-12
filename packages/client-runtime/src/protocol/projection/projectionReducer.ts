@@ -185,10 +185,6 @@ function applySnapshotPage(
     return requireSnapshot(state, "gap");
   }
   if (!page.last) return { ...state, pendingSnapshot: { page, previous } };
-  if (previous === null) {
-    return replaceWithSnapshot(page.snapshot) ?? requireSnapshot(state, "gap");
-  }
-
   const pages = [page.snapshot];
   for (
     let pending: PendingSnapshot | null = previous;
@@ -197,89 +193,141 @@ function applySnapshotPage(
   ) {
     pages.push(pending.page.snapshot);
   }
-  pages.reverse();
-  return (
-    replaceWithSnapshot({
-      cursor,
-      bots: pages.flatMap((snapshot) => snapshot.bots),
-      grants: pages.flatMap((snapshot) => snapshot.grants),
-      conversations: pages.flatMap((snapshot) => snapshot.conversations),
-      bindings: pages.flatMap((snapshot) => snapshot.bindings),
-      currentBindings: pages.flatMap((snapshot) => snapshot.currentBindings),
-      skillConfigs: pages.flatMap((snapshot) => snapshot.skillConfigs ?? []),
-      botReadiness: pages.flatMap((snapshot) => snapshot.botReadiness ?? []),
-      workItems: pages.flatMap((snapshot) => snapshot.workItems ?? []),
-      workAttempts: pages.flatMap((snapshot) => snapshot.workAttempts ?? []),
-      workDeliveries: pages.flatMap((snapshot) => snapshot.workDeliveries ?? []),
-      chapterAnchors: pages.flatMap((snapshot) => snapshot.chapterAnchors ?? []),
-      forks: pages.flatMap((snapshot) => snapshot.forks ?? []),
-      conversationReadStates: pages.flatMap((snapshot) => snapshot.conversationReadStates ?? []),
-      rooms: pages.flatMap((snapshot) => snapshot.rooms ?? []),
-      roomMembers: pages.flatMap((snapshot) => snapshot.roomMembers ?? []),
-      roomMessages: pages.flatMap((snapshot) => snapshot.roomMessages ?? []),
-      recipientDeliveries: pages.flatMap((snapshot) => snapshot.recipientDeliveries ?? []),
-      projectGrantRequests: pages.flatMap((snapshot) => snapshot.projectGrantRequests ?? []),
-      automationReports: pages.flatMap((snapshot) => snapshot.automationReports ?? []),
-    }) ?? requireSnapshot(state, "gap")
-  );
+  return replaceWithSnapshot(cursor, pages.reverse()) ?? requireSnapshot(state, "gap");
 }
 
-function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjectionState | null {
+function replaceWithSnapshot(
+  cursor: ProjectionCursor,
+  pages: readonly DomainProjectionSnapshot[],
+): DomainProjectionState | null {
+  const watermarks: Record<string, number> = {};
+  function indexBy<T>(
+    entity: keyof typeof projectionTables,
+    select: (page: DomainProjectionSnapshot) => readonly T[] | undefined,
+    keyOf: (item: T) => string,
+    versionOfItem: ((item: T) => number) | null,
+    merge?: (existing: T, incoming: T) => T,
+  ): Readonly<Record<string, T>> {
+    const result = new Map<string, T>();
+    for (const page of pages) {
+      const items = select(page);
+      if (!items) continue;
+      for (const item of items) {
+        const key = keyOf(item);
+        const existing = result.get(key);
+        if (existing !== undefined) {
+          if (merge) {
+            result.set(key, merge(existing, item));
+            continue;
+          }
+          if (versionOfItem && versionOfItem(item) < versionOfItem(existing)) continue;
+        }
+        result.set(key, item);
+      }
+    }
+    // Watermark the final winner, not a later stale duplicate from another page.
+    if (versionOfItem) {
+      for (const [key, record] of result) {
+        watermarks[watermarkKey(entity, key)] = versionOfItem(record);
+      }
+    }
+    return Object.fromEntries(result);
+  }
+
   let protocolError = false;
-  const bots = indexBy(snapshot.bots, (bot) => bot.botId, versionOf);
-  const botReadinessEntries = snapshot.botReadiness ?? [];
-  const botReadiness = Object.fromEntries(botReadinessEntries.map((entry) => [entry.botId, entry]));
+  const bots = indexBy(
+    "bot",
+    (page) => page.bots,
+    (bot) => bot.botId,
+    versionOf,
+  );
+  const botReadiness = indexBy(
+    "bot_readiness",
+    (page) => page.botReadiness,
+    (entry) => entry.botId,
+    null,
+  );
   const grants = indexBy(
-    snapshot.grants,
+    "grant",
+    (page) => page.grants,
     (grant) => grantKey(grant.botId, grant.projectId),
     revisionOf,
   );
   const conversations = indexBy(
-    snapshot.conversations,
+    "conversation",
+    (page) => page.conversations,
     (conversation) => conversation.conversationId,
     versionOf,
   );
-  const bindings = indexBy(snapshot.bindings, (binding) => binding.bindingId, versionOf);
+  const bindings = indexBy(
+    "binding",
+    (page) => page.bindings,
+    (binding) => binding.bindingId,
+    versionOf,
+  );
   const currentBindings = indexBy(
-    snapshot.currentBindings,
+    "current_binding",
+    (page) => page.currentBindings,
     (binding) => currentBindingKey(binding.scope),
     versionOf,
   );
   const skillConfigs = indexBy(
-    snapshot.skillConfigs ?? [],
+    "skill_config",
+    (page) => page.skillConfigs,
     (config) => skillConfigKey(config.botId, config.skillId),
     versionOf,
   );
-  const workItems = indexBy(snapshot.workItems ?? [], (item) => item.workItemId, versionOf);
+  const workItems = indexBy(
+    "work_item",
+    (page) => page.workItems,
+    (item) => item.workItemId,
+    versionOf,
+  );
   const workAttempts = indexBy(
-    snapshot.workAttempts ?? [],
+    "work_attempt",
+    (page) => page.workAttempts,
     (attempt) => attempt.attemptId,
     versionOf,
   );
   const workDeliveries = indexBy(
-    snapshot.workDeliveries ?? [],
+    "work_delivery",
+    (page) => page.workDeliveries,
     (delivery) => delivery.deliveryId,
     versionOf,
   );
   const chapterAnchors = indexBy(
-    snapshot.chapterAnchors ?? [],
+    "chapter_anchor",
+    (page) => page.chapterAnchors,
     (anchor) => anchor.anchorId,
     versionOf,
   );
-  const forks = indexBy(snapshot.forks ?? [], (fork) => fork.forkConversationId, versionOf);
+  const forks = indexBy(
+    "fork",
+    (page) => page.forks,
+    (fork) => fork.forkConversationId,
+    versionOf,
+  );
   const conversationReadStates = indexBy(
-    snapshot.conversationReadStates ?? [],
+    "conversation_read_state",
+    (page) => page.conversationReadStates,
     (readState) => readState.conversationId,
     versionOf,
   );
-  const rooms = indexBy(snapshot.rooms ?? [], (room) => room.roomId, revisionOf);
+  const rooms = indexBy(
+    "room",
+    (page) => page.rooms,
+    (room) => room.roomId,
+    revisionOf,
+  );
   const roomMembers = indexBy(
-    snapshot.roomMembers ?? [],
+    "room_member",
+    (page) => page.roomMembers,
     (member) => roomMemberKey(member.roomId, member.botId),
     revisionOf,
   );
   const roomMessages = indexBy(
-    snapshot.roomMessages ?? [],
+    "room_message",
+    (page) => page.roomMessages,
     (message) => message.messageId,
     revisionOf,
     (existing, incoming) => {
@@ -292,7 +340,8 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     },
   );
   const recipientDeliveries = indexBy(
-    snapshot.recipientDeliveries ?? [],
+    "recipient_delivery",
+    (page) => page.recipientDeliveries,
     (delivery) => delivery.deliveryId,
     deliveryVersionOf,
     (existing, incoming) => {
@@ -305,18 +354,20 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     },
   );
   const projectGrantRequests = indexBy(
-    snapshot.projectGrantRequests ?? [],
+    "project_grant_request",
+    (page) => page.projectGrantRequests,
     (request) => request.requestId,
     versionOf,
   );
   const automationReports = indexBy(
-    snapshot.automationReports ?? [],
+    "automation_report",
+    (page) => page.automationReports,
     (report) => report.reportId,
     versionOf,
   );
   if (protocolError) return null;
   return {
-    cursor: snapshot.cursor,
+    cursor,
     pendingSnapshot: null,
     resync: null,
     bots,
@@ -338,26 +389,7 @@ function replaceWithSnapshot(snapshot: DomainProjectionSnapshot): DomainProjecti
     recipientDeliveries,
     projectGrantRequests,
     automationReports,
-    watermarks: {
-      ...watermarkMap("bot", bots, versionOf),
-      ...watermarkMap("grant", grants, revisionOf),
-      ...watermarkMap("conversation", conversations, versionOf),
-      ...watermarkMap("binding", bindings, versionOf),
-      ...watermarkMap("current_binding", currentBindings, versionOf),
-      ...watermarkMap("skill_config", skillConfigs, versionOf),
-      ...watermarkMap("work_item", workItems, versionOf),
-      ...watermarkMap("work_attempt", workAttempts, versionOf),
-      ...watermarkMap("work_delivery", workDeliveries, versionOf),
-      ...watermarkMap("chapter_anchor", chapterAnchors, versionOf),
-      ...watermarkMap("fork", forks, versionOf),
-      ...watermarkMap("conversation_read_state", conversationReadStates, versionOf),
-      ...watermarkMap("room", rooms, revisionOf),
-      ...watermarkMap("room_member", roomMembers, revisionOf),
-      ...watermarkMap("room_message", roomMessages, revisionOf),
-      ...watermarkMap("recipient_delivery", recipientDeliveries, deliveryVersionOf),
-      ...watermarkMap("project_grant_request", projectGrantRequests, versionOf),
-      ...watermarkMap("automation_report", automationReports, versionOf),
-    },
+    watermarks,
   };
 }
 
@@ -714,39 +746,4 @@ function versionOf(entity: { readonly version: number }): number {
 
 function watermarkKey(entity: string, id: string): string {
   return `${entity}:${id}`;
-}
-
-function watermarkMap<T>(
-  entity: string,
-  records: Readonly<Record<string, T>>,
-  versionOfRecord: (record: T) => number,
-): Record<string, number> {
-  const watermarks: Record<string, number> = {};
-  for (const [id, record] of Object.entries(records)) {
-    watermarks[watermarkKey(entity, id)] = versionOfRecord(record);
-  }
-  return watermarks;
-}
-
-function indexBy<T>(
-  items: ReadonlyArray<T>,
-  keyOf: (item: T) => string,
-  versionOfItem: (item: T) => number,
-  merge?: (existing: T, incoming: T) => T,
-): Readonly<Record<string, T>> {
-  const result = new Map<string, T>();
-  for (const item of items) {
-    const key = keyOf(item);
-    const existing = result.get(key);
-    if (existing === undefined) {
-      result.set(key, item);
-      continue;
-    }
-    if (merge !== undefined) {
-      result.set(key, merge(existing, item));
-      continue;
-    }
-    if (versionOfItem(item) >= versionOfItem(existing)) result.set(key, item);
-  }
-  return Object.fromEntries(result);
 }
