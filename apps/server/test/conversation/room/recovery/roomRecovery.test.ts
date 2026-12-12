@@ -24,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { startEffectWorkerWithRelay } from "../../../../src/composition/startup/serverRuntimeStartup.ts";
 import { BindingSend } from "../../../../src/execution/engine/commands/dispatch/bindingSend.ts";
-import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
+import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { EffectOutboxV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { layerSourceAuthorizationFromContext } from "../../../access/session/Authorization.testkit.ts";
@@ -67,7 +67,7 @@ it.live("clears a held Room queue only with the matching explicit pause version"
     yield* Effect.gen(function* () {
       const roomId = yield* seedRoom();
       const sql = yield* SqlClient.SqlClient;
-      const native = yield* OrchestratorV2;
+      const projections = yield* ProjectionStoreV2;
       const sendBinding = yield* BindingSend;
       const send = Effect.fn("RoomRecoveryTest.sendToCedar")(function* (
         text: string,
@@ -104,7 +104,7 @@ it.live("clears a held Room queue only with the matching explicit pause version"
         })).outcome.kind,
         "success",
       );
-      const paused = yield* native.getThreadProjection(active.threadId);
+      const paused = yield* projections.getThreadProjection(active.threadId);
       const version = paused.thread.queuePause!.version;
       assert.equal(paused.runs.find((run) => run.id === queued.nativeRunId)?.status, "queued");
       const choice = {
@@ -121,7 +121,7 @@ it.live("clears a held Room queue only with the matching explicit pause version"
       ]);
       assert.equal(stale.status, "rejected");
       assert.deepEqual(
-        (yield* native.getThreadProjection(active.threadId)).thread.queuePause,
+        (yield* projections.getThreadProjection(active.threadId)).thread.queuePause,
         paused.thread.queuePause,
       );
       const cleared = yield* send("Clear and send to Room", [choice]);
@@ -130,7 +130,7 @@ it.live("clears a held Room queue only with the matching explicit pause version"
         observedPauseVersion: version,
         disposition: choice,
       });
-      const after = yield* native.getThreadProjection(active.threadId);
+      const after = yield* projections.getThreadProjection(active.threadId);
       assert.isNull(after.thread.queuePause?.hold);
       assert.equal(after.runs.find((run) => run.id === queued.nativeRunId)?.status, "cancelled");
     }).pipe(Effect.provide(recoveryLayer(directory)));
