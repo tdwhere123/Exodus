@@ -1,7 +1,10 @@
 import { EventId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 import type { OrchestrationV2Run } from "@exodus/contracts/execution";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
+import type {
+  ApplicationStoredEvent,
+  DomainProjectionChange,
+} from "@exodus/contracts/protocol/projection";
 import type { WorkAttempt, WorkDeliveryProjection, WorkItem } from "@exodus/contracts/work";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
@@ -165,6 +168,27 @@ export class WorkReconciler extends Context.Service<
   }
 >()("@exodus/server/work/attempt/workReconciler") {}
 
+// Only identifiers are needed to reconcile against the current durable projection.
+function workerSignal(stored: ApplicationStoredEvent) {
+  const { sequence } = stored;
+  const event = "event" in stored ? stored.event : null;
+  switch (event?.type) {
+    case "run.created":
+    case "run.updated":
+      return { sequence, threadId: event.threadId, confirmedOnly: false };
+    case "runtime-request.updated":
+      return { sequence, threadId: event.threadId, confirmedOnly: true };
+    case "subagent.updated":
+      if (
+        event.payload.origin === "app_owned" &&
+        (event.payload.completionWake === "always" || event.payload.completionWake === "never")
+      ) {
+        return { sequence, threadId: event.payload.childThreadId, confirmedOnly: true };
+      }
+  }
+  return { sequence, threadId: null, confirmedOnly: false };
+}
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const events = yield* OrchestrationEventStore;
@@ -212,7 +236,8 @@ const make = Effect.gen(function* () {
     const outcome = yield* commit(
       Effect.gen(function* () {
         const attempt = yield* readWorkAttemptByChildThreadInTx(threadId);
-        if (attempt?.executionSnapshotId == null || attempt.phase === "result_committed") {
+        if (attempt === undefined) return { value: null, changes: [] };
+        if (attempt.executionSnapshotId == null || attempt.phase === "result_committed") {
           return { value: undefined, changes: [] };
         }
         const prefix = workerContinuationSnapshotPrefix(attempt.executionSnapshotId);
@@ -308,13 +333,23 @@ const make = Effect.gen(function* () {
         return { value: undefined, changes: [...attached.changes, ...settled.changes] };
       }),
     );
+    if (outcome === null) return;
     // The attempt has already settled. Its durable origin notice has a separate
     // retry loop; failing it here would retry the same application event forever
     // and prevent a subsequent Worker (including a user retry) from settling.
     yield* flushOwedOriginConfirmation(threads.dispatch, threadId).pipe(
       Effect.catch((cause) => Effect.logWarning("Worker origin notice remains owed", cause)),
     );
-    if (outcome !== undefined) yield* threads.dispatch(workerStopCommand(outcome));
+    if (outcome !== undefined) {
+      // Cancellation is durable; the cancelled sweep owns retries until the run is terminal.
+      yield* threads
+        .dispatch(workerStopCommand(outcome))
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Cancelled worker stop remains pending", cause),
+          ),
+        );
+    }
   });
 
   const settleConfirmed = Effect.fn("WorkReconciler.settleConfirmed")(function* (
@@ -679,7 +714,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const afterSequence = yield* events.latestApplicationSequence.pipe(Effect.orDie);
+  let cursor = yield* events.latestApplicationSequence.pipe(Effect.orDie);
   yield* Effect.forkScoped(
     sweepUnresolvedAttempts(settle).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -738,34 +773,28 @@ const make = Effect.gen(function* () {
   yield* Effect.forever(PubSub.take(commits.commits).pipe(Effect.andThen(wakeIdleSweeps))).pipe(
     Effect.forkScoped,
   );
-  yield* events.streamApplicationEvents({ afterSequence }).pipe(
-    Stream.runForEach((stored) => {
-      if (!("event" in stored)) return Effect.void;
-      const event = stored.event;
-      const wakeRelevant = wakeCancelled.pipe(Effect.andThen(wakeOrigin));
-      const reconcile =
-        event.type === "run.updated" || event.type === "run.created"
-          ? settle(event.threadId).pipe(Effect.andThen(wakeRelevant))
-          : event.type === "runtime-request.updated" ||
-              (event.type === "subagent.updated" &&
-                event.payload.origin === "app_owned" &&
-                (event.payload.completionWake === "always" ||
-                  event.payload.completionWake === "never"))
-            ? Effect.gen(function* () {
-                const childThreadId =
-                  event.type === "runtime-request.updated"
-                    ? event.threadId
-                    : event.payload.childThreadId;
-                if (childThreadId === null) return;
-                const attempt = yield* readWorkAttemptByChildThreadInTx(childThreadId);
-                if (attempt !== undefined) yield* settleConfirmed(attempt);
-              }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.andThen(wakeRelevant))
-            : Effect.void;
-      return reconcile.pipe(
-        Effect.tapError((cause) => Effect.logWarning("Worker Run reconciliation failed", cause)),
-        Effect.retry(Schedule.spaced("1 second")),
-      );
-    }),
+  const wakeRelevant = wakeCancelled.pipe(Effect.andThen(wakeOrigin));
+  yield* Effect.suspend(() =>
+    Stream.runForEach(
+      events.streamProjectedApplicationEvents({ afterSequence: cursor, project: workerSignal }),
+      Effect.fn("WorkReconciler.consumeApplicationEvent")(function* (signal) {
+        if (signal.threadId !== null) {
+          if (signal.confirmedOnly) {
+            const attempt = yield* readWorkAttemptByChildThreadInTx(signal.threadId);
+            if (attempt !== undefined) yield* settleConfirmed(attempt);
+          } else {
+            yield* settle(signal.threadId);
+          }
+          yield* wakeRelevant;
+        }
+        // Reopen from the last handled sequence, never from the failed event or a new high water.
+        cursor = signal.sequence;
+      }),
+    ),
+  ).pipe(
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.tapError((cause) => Effect.logWarning("Worker event stream will resume", cause)),
+    Effect.retry(Schedule.spaced("1 second")),
     Effect.forkScoped,
   );
   const withSql = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>

@@ -1,12 +1,15 @@
 import { assert, it } from "@effect/vitest";
 import {
   ExecutionSnapshotId,
+  ModelSelection,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2ServerCommand,
 } from "@exodus/contracts/execution";
 import {
   BindingId,
   BotId,
   ConversationId,
+  EventId,
   MessageId,
   ProjectId,
   ProviderInstanceId,
@@ -16,9 +19,11 @@ import {
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
@@ -28,12 +33,14 @@ import {
   ThreadManagementService,
 } from "../../../src/execution/engine/threads/ThreadManagementService.ts";
 import * as StartupBarriers from "../../../src/execution/recovery/startupBarriers.ts";
+import { PersistenceSqlError } from "../../../src/platform/sqlite/Errors.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import {
   WorkReconciler,
   layer as workReconcilerLayer,
 } from "../../../src/work/attempt/workReconciler.ts";
 import {
+  cancelWorkItemInTx,
   createWorkItemWithInitialAttemptInTx,
   readWorkAttemptInTx,
 } from "../../../src/work/item/workStore.ts";
@@ -174,6 +181,56 @@ it.effect("executes zero polling wakeups when idle over 65 seconds with Schedule
   runIdleWindowCheck(true),
 );
 
+const seedRunningWorker = Effect.fn("seedRunningWorker")(function* (key: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const childBindingId = BindingId.make(`bind-child-${key}`);
+  const childThreadId = ThreadId.make(`thread-child-${key}`);
+  const snapshotId = ExecutionSnapshotId.make(`snap-child-${key}`);
+  const runId = RunId.make(`run-child-${key}`);
+
+  yield* sql`
+    INSERT INTO exodus_execution_bindings (
+      binding_id, conversation_id, bot_id, kind, generation, project_id,
+      cwd, thread_id, status, version, created_at, updated_at
+    ) VALUES (
+      ${childBindingId}, ${origin.conversationId}, ${botId}, 'ephemeral_worker', 1, NULL,
+      '/isolated', ${childThreadId}, 'valid', 1, ${t1}, ${t1}
+    )
+  `;
+  yield* sql`
+    INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json, run_id)
+    VALUES (${snapshotId}, ${JSON.stringify({ snapshotId, bindingId: childBindingId, bindingGeneration: 1, t3ThreadId: childThreadId })}, ${runId})
+  `;
+  const created = yield* createWorkItemWithInitialAttemptInTx({
+    workItemId: WorkItemId.make(`work-${key}`),
+    goal: "Check idle wakeup",
+    completionCondition: "Settle and confirm",
+    origin,
+    responsibleBotId: botId,
+    projectId: null,
+    attemptId: WorkAttemptId.make(`attempt-${key}`),
+    bindingId: childBindingId,
+    childThreadId,
+    launchMode: "idle_standalone",
+    parentRunId: null,
+    delegatedTaskId: null,
+    executionSnapshotId: snapshotId,
+    now: t1,
+  });
+  yield* recordConfirmedOriginObligationInTx(created.attempt.attemptId);
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_runs (
+      run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
+    ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'running', ${t1}, '{}', 'pi')
+  `;
+  return {
+    childThreadId,
+    runId,
+    attemptId: created.attempt.attemptId,
+    workItemId: created.workItem.workItemId,
+  };
+});
+
 it.effect(
   "wakes immediately on attempt submission/settlement, retries actionable owed confirmations, and returns to zero idle ticks",
   () =>
@@ -207,46 +264,7 @@ it.effect(
         yield* seedPlatform;
         const sql = yield* SqlClient.SqlClient;
         const events = yield* OrchestrationEventStore.OrchestrationEventStore;
-        const childBindingId = BindingId.make("bind-child-wake");
-        const childThreadId = ThreadId.make("thread-child-wake");
-        const snapshotId = ExecutionSnapshotId.make("snap-child-wake");
-        const runId = RunId.make("run-child-wake");
-
-        yield* sql`
-          INSERT INTO exodus_execution_bindings (
-            binding_id, conversation_id, bot_id, kind, generation, project_id,
-            cwd, thread_id, status, version, created_at, updated_at
-          ) VALUES (
-            ${childBindingId}, ${origin.conversationId}, ${botId}, 'ephemeral_worker', 1, NULL,
-            '/isolated', ${childThreadId}, 'valid', 1, ${t1}, ${t1}
-          )
-        `;
-        yield* sql`
-          INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json, run_id)
-          VALUES (${snapshotId}, ${JSON.stringify({ snapshotId, bindingId: childBindingId, bindingGeneration: 1, t3ThreadId: childThreadId })}, ${runId})
-        `;
-        const created = yield* createWorkItemWithInitialAttemptInTx({
-          workItemId: WorkItemId.make("work-wake"),
-          goal: "Check idle wakeup",
-          completionCondition: "Settle and confirm",
-          origin,
-          responsibleBotId: botId,
-          projectId: null,
-          attemptId: WorkAttemptId.make("attempt-wake"),
-          bindingId: childBindingId,
-          childThreadId,
-          launchMode: "idle_standalone",
-          parentRunId: null,
-          delegatedTaskId: null,
-          executionSnapshotId: snapshotId,
-          now: t1,
-        });
-        yield* recordConfirmedOriginObligationInTx(created.attempt.attemptId);
-        yield* sql`
-          INSERT INTO orchestration_v2_projection_runs (
-            run_id, thread_id, ordinal, provider, status, requested_at, payload_json, provider_instance_id
-          ) VALUES (${runId}, ${childThreadId}, 1, 'pi', 'running', ${t1}, '{}', 'pi')
-        `;
+        const { childThreadId, runId, attemptId } = yield* seedRunningWorker("wake");
 
         yield* Effect.gen(function* () {
           const barriers = yield* StartupBarriers.StartupBarrierRegistry;
@@ -275,10 +293,7 @@ it.effect(
           `;
           const reconciler = yield* WorkReconciler;
           yield* reconciler.settle(childThreadId);
-          assert.equal(
-            (yield* readWorkAttemptInTx(created.attempt.attemptId))?.phase,
-            "result_committed",
-          );
+          assert.equal((yield* readWorkAttemptInTx(attemptId))?.phase, "result_committed");
 
           yield* events.notifyExodusCommitted;
           yield* TestClock.adjust("1 second");
@@ -382,4 +397,121 @@ it.effect("reconciles unresolved attempts on startup recovery without lingering 
       }).pipe(Effect.provide(fullLayer));
     }).pipe(Effect.provide(dbLayer));
   }),
+);
+
+it.effect(
+  "resumes after a lost subscription and settles the next worker despite a pending stop",
+  () =>
+    Effect.gen(function* () {
+      yield* seedPlatform;
+      const sql = yield* SqlClient.SqlClient;
+      const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+      const stopping = yield* seedRunningWorker("stopping");
+      const finishing = yield* seedRunningWorker("finishing");
+      const initial = yield* events.latestApplicationSequence;
+      const cursors: number[] = [];
+      let closed = 0;
+      let stops = 0;
+      const delivered: string[] = [];
+      const threads = Layer.mock(ThreadManagementService)({
+        dispatch: asDispatch((command) => {
+          if (command.type === "thread.stop") {
+            stops++;
+            return Effect.fail(originDispatchUnavailable);
+          }
+          if (command.type === "message.dispatch") delivered.push(String(command.messageId));
+          return Effect.void;
+        }),
+      });
+      const interruptedStore: OrchestrationEventStore.OrchestrationEventStore["Service"] = {
+        ...events,
+        streamApplicationEvents(input) {
+          return interruptedStore.streamProjectedApplicationEvents({
+            ...input,
+            project: (stored) => stored,
+          });
+        },
+        streamProjectedApplicationEvents(input) {
+          cursors.push(input.afterSequence ?? 0);
+          const stream = events.streamProjectedApplicationEvents(input);
+          const source =
+            cursors.length === 1
+              ? stream.pipe(
+                  Stream.take(1),
+                  Stream.concat(Stream.fail(new PersistenceSqlError({ operation: "buffer" }))),
+                )
+              : stream;
+          return source.pipe(
+            Stream.ensuring(
+              Effect.sync(() => {
+                closed++;
+              }),
+            ),
+          );
+        },
+      };
+
+      yield* Effect.gen(function* () {
+        yield* advanceSeconds(2);
+        yield* cancelWorkItemInTx({ workItemId: stopping.workItemId, expectedVersion: null });
+        yield* sql`
+          UPDATE orchestration_v2_projection_runs SET status = 'completed'
+          WHERE run_id = ${finishing.runId}
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_messages (
+            message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json
+          ) VALUES (
+            'msg-result', ${finishing.childThreadId}, ${finishing.runId}, 'assistant',
+            0, ${t1}, ${t1}, ${JSON.stringify({ text: "done" })}
+          )
+        `;
+        const now = yield* DateTime.now;
+        const instanceId = ProviderInstanceId.make("pi");
+        const stored = yield* events.appendAgentEvents({
+          events: [stopping, finishing].map<OrchestrationV2DomainEvent>(
+            ({ runId, childThreadId }) => ({
+              id: EventId.make(`event:${runId}`),
+              type: "run.updated",
+              threadId: childThreadId,
+              occurredAt: now,
+              payload: {
+                id: runId,
+                threadId: childThreadId,
+                ordinal: 1,
+                providerInstanceId: instanceId,
+                modelSelection: ModelSelection.make({ instanceId, model: "test" }),
+                providerThreadId: null,
+                userMessageId: MessageId.make(`msg:${runId}`),
+                rootNodeId: null,
+                activeAttemptId: null,
+                status: runId === stopping.runId ? "running" : "completed",
+                requestedAt: now,
+                startedAt: now,
+                completedAt: runId === stopping.runId ? null : now,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            }),
+          ),
+        });
+        yield* events.publishCommitted(stored);
+        yield* advanceSeconds(5);
+        assert.isAtLeast(stops, 2);
+        assert.notEqual(
+          (yield* readWorkAttemptInTx(stopping.attemptId))?.phase,
+          "result_committed",
+        );
+        assert.equal((yield* readWorkAttemptInTx(finishing.attemptId))?.phase, "result_committed");
+        assert.deepEqual(cursors, [initial, stored[0]!.sequence]);
+        assert.lengthOf(delivered, 1);
+        assert.equal(closed, 1);
+      }).pipe(
+        Effect.provide(workReconcilerLayer.pipe(Layer.provide(threads))),
+        Effect.provideService(OrchestrationEventStore.OrchestrationEventStore, interruptedStore),
+      );
+      yield* advanceSeconds(2);
+      assert.equal(closed, 2);
+      assert.lengthOf(cursors, 2);
+    }).pipe(Effect.provide(makeCountingDatabaseLayer({ workPollQueries: 0 }))),
 );
