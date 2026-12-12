@@ -5,11 +5,7 @@ import {
   ThreadId,
   type BotId,
 } from "@exodus/contracts/protocol/identity";
-import {
-  CommandReceiptResultProofJson,
-  OrchestrationV2Command,
-  type OrchestrationV2Run,
-} from "@exodus/contracts/execution";
+import { OrchestrationV2Command, type OrchestrationV2Run } from "@exodus/contracts/execution";
 import { BotModelReadiness } from "@exodus/contracts/bot";
 import {
   CommandError,
@@ -43,6 +39,7 @@ import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { readNativeControlReceipt } from "../../execution/engine/journal/CommandReceiptStore.ts";
 import { isActiveRun } from "../../execution/engine/policy/CommandPolicy.ts";
 import * as ThreadManagement from "../../execution/engine/threads/ThreadManagementService.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
@@ -413,40 +410,6 @@ const validateNativeTarget = Effect.fn("ExodusMainControl.validateNativeTarget")
   }
 });
 
-const readNativeControlReceipt = Effect.fn("ExodusMainControl.readNativeReceipt")(function* (
-  sql: SqlClient.SqlClient,
-  command: NativeMainControl,
-) {
-  const [receipt] = yield* sql<{
-    readonly aggregateKind: string;
-    readonly aggregateId: string;
-    readonly commandType: string;
-    readonly status: string;
-    readonly error: string | null;
-    readonly proof: string | null;
-  }>`
-    SELECT aggregate_kind AS aggregateKind, aggregate_id AS aggregateId,
-      command_type AS commandType, status, error, result_proof_json AS proof
-    FROM orchestration_command_receipts WHERE command_id = ${command.commandId}
-  `;
-  if (receipt === undefined) return;
-  if (
-    receipt.aggregateKind !== "thread" ||
-    receipt.aggregateId !== command.threadId ||
-    receipt.commandType !== command.type ||
-    (receipt.status !== "accepted" && receipt.status !== "rejected")
-  ) {
-    return yield* Effect.fail({ _tag: "internal_fault" } as const);
-  }
-  const proof = yield* decodeNullableCommandReceiptResultProof(receipt.proof).pipe(
-    Effect.mapError(() => ({ _tag: "internal_fault" }) as const),
-  );
-  return { status: receipt.status, error: receipt.error, proof };
-});
-
-const decodeNullableCommandReceiptResultProof = Schema.decodeEffect(
-  Schema.NullOr(CommandReceiptResultProofJson),
-);
 const decodeResumeQueuePayload = Schema.decodeUnknownEffect(MainResumeQueuePayload);
 const decodeResumeQueueResult = Schema.decodeUnknownEffect(MainResumeQueueResult);
 const decodeClearQueuePayload = Schema.decodeUnknownEffect(MainClearQueuePayload);

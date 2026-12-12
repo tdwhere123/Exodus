@@ -7,7 +7,7 @@ import {
   type RunAttemptId,
   type RunId,
 } from "@exodus/contracts/protocol/identity";
-import { CommandReceiptResultProofJson, OrchestrationV2Command } from "@exodus/contracts/execution";
+import { OrchestrationV2Command } from "@exodus/contracts/execution";
 import type { CommandEnvelope, CommandResultFor } from "@exodus/contracts/protocol/command";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -15,6 +15,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { readNativeControlReceipt } from "../engine/journal/CommandReceiptStore.ts";
 import { isActiveRun } from "../engine/policy/CommandPolicy.ts";
 import { isProjectionStoreThreadNotFoundError } from "../engine/projection/errors.ts";
 import type { ThreadManagementService } from "../engine/threads/ThreadManagementService.ts";
@@ -40,39 +41,10 @@ type ControlTarget = typeof ControlTarget.Type;
 const ReservedControl = Schema.Struct({ command: OrchestrationV2Command, target: ControlTarget });
 const decodeReservedControl = Schema.decodeUnknownEffect(ReservedControl);
 const encodeReservedControl = Schema.encodeEffect(ReservedControl);
-const decodeReceiptProof = Schema.decodeEffect(Schema.NullOr(CommandReceiptResultProofJson));
 
 const invalidTarget = { _tag: "target_invalidated" } as const;
 const internalFault = { _tag: "internal_fault" } as const;
 const unavailable = { _tag: "configuration_unavailable" } as const;
-
-const readNativeControlReceipt = Effect.fn("NativeBindingControl.readReceipt")(function* (
-  sql: SqlClient.SqlClient,
-  command: NativeBindingControl,
-) {
-  const [receipt] = yield* sql<{
-    aggregateKind: string;
-    aggregateId: string;
-    commandType: string;
-    status: string;
-    proof: string | null;
-  }>`
-    SELECT aggregate_kind AS aggregateKind, aggregate_id AS aggregateId,
-      command_type AS commandType, status, result_proof_json AS proof
-    FROM orchestration_command_receipts WHERE command_id = ${command.commandId}
-  `;
-  if (receipt === undefined) return;
-  if (
-    receipt.aggregateKind !== "thread" ||
-    receipt.aggregateId !== command.threadId ||
-    receipt.commandType !== command.type ||
-    (receipt.status !== "accepted" && receipt.status !== "rejected")
-  ) {
-    return yield* Effect.fail(internalFault);
-  }
-  const proof = yield* decodeReceiptProof(receipt.proof).pipe(Effect.mapError(() => internalFault));
-  return { status: receipt.status, proof };
-});
 
 const validateNativeBindingControlTarget = Effect.fn("NativeBindingControl.validateTarget")(
   function* (threads: NativeControlThreads, command: NativeBindingControl) {

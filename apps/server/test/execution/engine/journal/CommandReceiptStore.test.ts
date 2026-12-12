@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import {
   CommandReceiptStoreV2,
+  readNativeControlReceipt,
   type CommandReceiptV2,
   layer,
 } from "../../../../src/execution/engine/journal/CommandReceiptStore.ts";
@@ -110,5 +111,58 @@ it.effect("persists and decodes structured result proofs while reading legacy nu
       yield* store.getByCommandId(CommandId.make("cmd-resume")),
     );
     assert.deepEqual(preserved?.resultProof, resumeProof);
+    yield* store.upsert({ ...receipt, resultProof: null });
+    assert.isNull(Option.getOrThrow(yield* store.getByCommandId(receipt.commandId)).resultProof);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("never treats a foreign native receipt as a missing control to dispatch again", () =>
+  Effect.gen(function* () {
+    const store = yield* CommandReceiptStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const commandId = CommandId.make("native-control");
+    const threadId = ThreadId.make("thread-1");
+    const command = { commandId, threadId, type: "run.interrupt" };
+    assert.isUndefined(yield* readNativeControlReceipt(sql, command));
+    const receipt = {
+      commandId,
+      threadId,
+      commandType: command.type,
+      acceptedAt,
+      resultSequence: 2,
+      status: "rejected",
+      error: "not running",
+    } as const;
+    yield* store.insertIfAbsent(receipt);
+    assert.deepEqual(yield* readNativeControlReceipt(sql, command), {
+      status: "rejected",
+      error: "not running",
+      proof: null,
+    });
+    for (const foreign of [
+      { ...command, type: "queue.clear" },
+      { ...command, threadId: ThreadId.make("thread-2") },
+    ]) {
+      assert.deepEqual(yield* readNativeControlReceipt(sql, foreign).pipe(Effect.flip), {
+        _tag: "internal_fault",
+      });
+    }
+    const projectCommandId = CommandId.make("project-command");
+    yield* store.insertIfAbsent({
+      commandId: projectCommandId,
+      commandType: command.type,
+      projectId: ProjectId.make(threadId),
+      acceptedAt,
+      resultSequence: 3,
+      status: "accepted",
+      error: null,
+    });
+    assert.isTrue(Option.isNone(yield* store.getByCommandId(projectCommandId)));
+    assert.deepEqual(
+      yield* readNativeControlReceipt(sql, { ...command, commandId: projectCommandId }).pipe(
+        Effect.flip,
+      ),
+      { _tag: "internal_fault" },
+    );
   }).pipe(Effect.provide(testLayer)),
 );

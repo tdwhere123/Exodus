@@ -860,6 +860,35 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("cancel commits its proof with the receipt and replay leaves later work queued", () =>
+  Effect.gen(function* () {
+    const { threadId, orchestrator, send, readRun } = yield* makeQueueThread();
+    const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+    yield* send("active", "start_immediately");
+    yield* send("cancelled", "queue_after_active");
+    const runId = (yield* readRun("cancelled")).id;
+    const command = {
+      type: "queued-run.cancel",
+      threadId,
+      runId,
+      expectedRevision: 0,
+      commandId: CommandId.make("cancel:once"),
+    } as const;
+    const accepted = yield* orchestrator.dispatch(command);
+    assert.equal((yield* readRun("cancelled")).status, "cancelled");
+    const stored = yield* receipts.getByCommandId(command.commandId);
+    assert.equal(stored._tag, "Some");
+    if (stored._tag === "None") return;
+    assert.equal(stored.value.resultSequence, accepted.sequence);
+    assert.equal(stored.value.resultProof?.commandType, command.type);
+    assert.deepEqual(stored.value.resultProof?.affectedRunIds, [runId]);
+    yield* send("later", "queue_after_active");
+    assert.deepEqual(yield* orchestrator.dispatch(command), { ...accepted, replayed: true });
+    assert.deepEqual(yield* receipts.getByCommandId(command.commandId), stored);
+    assert.equal((yield* readRun("later")).status, "queued");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("serializes a queued edit and cancel against the claim of the same item", () =>
   Effect.gen(function* () {
     const { threadId, orchestrator, send, readRun, completeRun } = yield* makeQueueThread();

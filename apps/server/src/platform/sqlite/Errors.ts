@@ -107,10 +107,6 @@ export function toPersistenceDecodeError(operation: string) {
 
 export type OrchestrationEventStoreError = PersistenceSqlError | PersistenceDecodeError;
 
-export type OrchestrationCommandReceiptRepositoryError =
-  | PersistenceSqlError
-  | PersistenceDecodeError;
-
 export type AuthPairingLinkRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 export type AuthSessionRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 export type PullRequestFilesViewedRepositoryError = PersistenceSqlError | PersistenceDecodeError;

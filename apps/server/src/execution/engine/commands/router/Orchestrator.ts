@@ -40,7 +40,6 @@ import {
 } from "../../sessions/IdleCompactionMaintenance.ts";
 import { DispatchExecutionSnapshot } from "../../../binding/executionSnapshots.ts";
 import { withCommandMetrics } from "../../../../platform/observability/Metrics.ts";
-import { AcceptedCommandSettlement } from "../../../../platform/sqlite/OrchestrationCommandReceipts.ts";
 import * as ServerSettings from "../../../../host/settings/serverSettings.ts";
 import * as TaskFolderStore from "../../../../workspace/files/fs/TaskFolderStore.ts";
 import { CommandPolicyV2 } from "../../policy/CommandPolicy.ts";
@@ -167,25 +166,6 @@ const provideDispatchContext =
       ? Effect.provideService(withSnapshot, SqlClient.SqlClient, sql.value)
       : withSnapshot;
   };
-
-const commitDispatchPlan = Effect.fn("orchestrationV2.dispatch.commitPlan")(function* (
-  eventSink: EventSinkV2["Service"],
-  input: Parameters<typeof buildCommandCommitInput>[0],
-) {
-  const { command, plan } = input;
-  const proof = queueResultProof(command, plan.events);
-  const committed = yield* eventSink
-    .commitCommand(buildCommandCommitInput({ ...input, plan }))
-    .pipe(
-      Effect.provideService(AcceptedCommandSettlement, {
-        commandId: command.commandId,
-        proof,
-      }),
-      mapDispatchError(command),
-    );
-
-  return { committed, proof };
-});
 
 const createSystemEventWriter = (
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
@@ -502,13 +482,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
     }
-    const { committed, proof } = yield* commitDispatchPlan(eventSink, {
-      command,
-      plan,
-      acceptedAt,
-      execution: executionAttachment,
-      cancelledTaskEvent,
-    });
+    const committed = yield* eventSink
+      .commitCommand({
+        ...buildCommandCommitInput({
+          command,
+          plan,
+          acceptedAt,
+          execution: executionAttachment,
+          cancelledTaskEvent,
+        }),
+        resultProof: queueResultProof(command, plan.events),
+      })
+      .pipe(mapDispatchError(command));
 
     const startsQueue =
       command.type === "queued-run.start" ||
@@ -519,11 +504,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     yield* validateThreadCommandReceipt(command, committed.receipt);
     if (startsQueue) {
-      yield* startAcceptedQueue(
-        command,
-        proof === undefined ? committed.receipt : { ...committed.receipt, resultProof: proof },
-        committed.storedEvents,
-      );
+      yield* startAcceptedQueue(command, committed.receipt, committed.storedEvents);
     }
     const followUps = planPostCommitFollowUps(command, committed.storedEvents);
     if (followUps.offerDelegatedDeliveriesThreadId !== undefined) {

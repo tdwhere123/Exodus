@@ -168,6 +168,7 @@ export interface EventSinkV2Shape {
     EventSinkV2Error
   >;
   readonly commitCommand: (input: {
+    readonly resultProof?: CommandReceiptStore.CommandReceiptV2["resultProof"];
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
     readonly commandType: string;
@@ -465,6 +466,7 @@ const layerBase: Layer.Layer<
             resultSequence: sequence,
             status: "accepted",
             error: null,
+            resultProof: input.resultProof ?? null,
           };
           yield* commandReceipts.upsert(receipt);
           const cancelledEffectIds =

@@ -4,19 +4,15 @@ import {
   ProjectId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
-import {
-  CommandReceiptResultProof,
-  CommandReceiptResultProofJson,
-} from "@exodus/contracts/execution";
+import { CommandReceiptResultProofJson } from "@exodus/contracts/execution";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as OrchestrationCommandReceipts from "../../../platform/sqlite/OrchestrationCommandReceipts.ts";
+import type { SqlError } from "effect/sql/SqlError";
 
 export class CommandReceiptStoreWriteError extends Schema.TaggedError<CommandReceiptStoreWriteError>()(
   "CommandReceiptStoreWriteError",
@@ -42,246 +38,163 @@ export class CommandReceiptStoreReadError extends Schema.TaggedError<CommandRece
   }
 }
 
-export const CommandReceiptStoreV2Error = Schema.Union([
-  CommandReceiptStoreWriteError,
-  CommandReceiptStoreReadError,
+const receiptFields = {
+  commandId: CommandId,
+  commandType: Schema.String,
+  acceptedAt: Schema.DateTimeUtcFromString,
+  resultSequence: NonNegativeInt,
+  status: Schema.Literals(["accepted", "rejected"]),
+  error: Schema.NullOr(Schema.String),
+  resultProof: Schema.optionalKey(Schema.NullOr(CommandReceiptResultProofJson)),
+};
+const StoredReceipt = Schema.Union([
+  Schema.Struct({
+    ...receiptFields,
+    aggregateKind: Schema.Literal("thread"),
+    aggregateId: ThreadId,
+  }),
+  Schema.Struct({
+    ...receiptFields,
+    aggregateKind: Schema.Literal("project"),
+    aggregateId: ProjectId,
+  }),
 ]);
-export type CommandReceiptStoreV2Error = typeof CommandReceiptStoreV2Error.Type;
+const encodeReceipt = Schema.encodeEffect(StoredReceipt);
+const decodeReceipt = Schema.decodeUnknownEffect(StoredReceipt);
 
-export const CommandReceiptV2Status = Schema.Literals(["accepted", "rejected"]);
-export type CommandReceiptV2Status = typeof CommandReceiptV2Status.Type;
-
-export const CommandReceiptV2 = Schema.Struct({
-  commandId: CommandId,
-  threadId: ThreadId,
-  commandType: Schema.String,
-  acceptedAt: Schema.DateTimeUtc,
-  resultSequence: NonNegativeInt,
-  status: CommandReceiptV2Status,
-  error: Schema.NullOr(Schema.String),
-  resultProof: Schema.optionalKey(Schema.NullOr(CommandReceiptResultProof)),
-});
-export type CommandReceiptV2 = typeof CommandReceiptV2.Type;
-
-export const ProjectCommandReceiptV2 = Schema.Struct({
-  commandId: CommandId,
-  projectId: ProjectId,
-  commandType: Schema.String,
-  acceptedAt: Schema.DateTimeUtc,
-  resultSequence: NonNegativeInt,
-  status: CommandReceiptV2Status,
-  error: Schema.NullOr(Schema.String),
-  resultProof: Schema.optionalKey(Schema.NullOr(CommandReceiptResultProof)),
-});
-export type ProjectCommandReceiptV2 = typeof ProjectCommandReceiptV2.Type;
-
+type ReceiptFields = Omit<typeof StoredReceipt.Type, "aggregateKind" | "aggregateId">;
+export type CommandReceiptV2 = ReceiptFields & { readonly threadId: ThreadId };
+export type ProjectCommandReceiptV2 = ReceiptFields & { readonly projectId: ProjectId };
 type AnyCommandReceiptV2 = CommandReceiptV2 | ProjectCommandReceiptV2;
-
-export interface CommandReceiptStoreV2Shape {
-  readonly insertIfAbsent: (
-    receipt: AnyCommandReceiptV2,
-  ) => Effect.Effect<boolean, CommandReceiptStoreV2Error>;
-  readonly upsert: (
-    receipt: AnyCommandReceiptV2,
-  ) => Effect.Effect<void, CommandReceiptStoreV2Error>;
-  /** None for project command ids. */
-  readonly getByCommandId: (
-    commandId: CommandId,
-  ) => Effect.Effect<Option.Option<CommandReceiptV2>, CommandReceiptStoreV2Error>;
-  /** None for thread command ids. */
-  readonly getProjectByCommandId: (
-    commandId: CommandId,
-  ) => Effect.Effect<Option.Option<ProjectCommandReceiptV2>, CommandReceiptStoreV2Error>;
-}
 
 export class CommandReceiptStoreV2 extends Context.Service<
   CommandReceiptStoreV2,
-  CommandReceiptStoreV2Shape
+  {
+    readonly insertIfAbsent: (
+      receipt: AnyCommandReceiptV2,
+    ) => Effect.Effect<boolean, CommandReceiptStoreWriteError>;
+    readonly upsert: (
+      receipt: AnyCommandReceiptV2,
+    ) => Effect.Effect<void, CommandReceiptStoreWriteError>;
+    readonly getByCommandId: (
+      commandId: CommandId,
+    ) => Effect.Effect<Option.Option<CommandReceiptV2>, CommandReceiptStoreReadError>;
+    readonly getProjectByCommandId: (
+      commandId: CommandId,
+    ) => Effect.Effect<Option.Option<ProjectCommandReceiptV2>, CommandReceiptStoreReadError>;
+  }
 >()("@exodus/server/execution/engine/journal/CommandReceiptStore/CommandReceiptStoreV2") {}
 
-const decodeReceipt = Schema.decodeUnknownEffect(
-  CommandReceiptV2.mapFields((fields) => ({
-    ...fields,
-    acceptedAt: Schema.DateTimeUtcFromString,
-  })),
-);
-const decodeProjectReceipt = Schema.decodeUnknownEffect(
-  ProjectCommandReceiptV2.mapFields((fields) => ({
-    ...fields,
-    acceptedAt: Schema.DateTimeUtcFromString,
-  })),
-);
-const encodeProofJson = Schema.encodeEffect(CommandReceiptResultProofJson);
-const decodeProofJson = Schema.decodeUnknownEffect(Schema.NullOr(CommandReceiptResultProofJson));
+// Read the proof and its owning receipt in the same snapshot, including during recovery.
+const readReceipt = Effect.fn("CommandReceiptStore.read")(function* (
+  sql: SqlClient.SqlClient,
+  commandId: CommandId,
+): Effect.fn.Return<AnyCommandReceiptV2 | undefined, SqlError | Schema.SchemaError> {
+  const [row] = yield* sql`
+    SELECT command_id AS "commandId", aggregate_kind AS "aggregateKind",
+      aggregate_id AS "aggregateId", command_type AS "commandType",
+      accepted_at AS "acceptedAt", result_sequence AS "resultSequence",
+      status, error, result_proof_json AS "resultProof"
+    FROM orchestration_command_receipts WHERE command_id = ${commandId}
+  `;
+  if (row === undefined) return;
+  const { aggregateKind, aggregateId, ...receipt } = yield* decodeReceipt(row);
+  return aggregateKind === "thread"
+    ? { ...receipt, threadId: aggregateId }
+    : { ...receipt, projectId: aggregateId };
+});
 
-function toApplicationReceipt(
-  receipt: AnyCommandReceiptV2,
-): OrchestrationCommandReceipts.OrchestrationCommandReceipt {
-  return {
-    commandId: receipt.commandId,
-    ...("projectId" in receipt
-      ? { aggregateKind: "project" as const, aggregateId: receipt.projectId }
-      : { aggregateKind: "thread" as const, aggregateId: receipt.threadId }),
-    commandType: receipt.commandType,
-    acceptedAt: DateTime.formatIso(receipt.acceptedAt),
-    resultSequence: receipt.resultSequence,
-    status: receipt.status,
-    error: receipt.error,
-  };
-}
-
-const layerBase: Layer.Layer<
-  CommandReceiptStoreV2,
-  never,
-  OrchestrationCommandReceipts.OrchestrationCommandReceiptRepository
-> = Layer.effect(
-  CommandReceiptStoreV2,
-  Effect.gen(function* () {
-    const receipts = yield* OrchestrationCommandReceipts.OrchestrationCommandReceiptRepository;
-    const sqlOption = yield* Effect.serviceOption(SqlClient.SqlClient);
-
-    const encodeOptionalProof = Effect.fn("CommandReceiptStore.encodeProof")(function* (
-      proof: CommandReceiptResultProof | null | undefined,
-    ) {
-      if (proof === undefined || proof === null) return null;
-      return yield* encodeProofJson(proof);
-    });
-
-    const readResultProof = Effect.fn("CommandReceiptStore.readResultProof")(function* (
-      commandId: CommandId,
-    ) {
-      if (Option.isNone(sqlOption)) return null;
-      const rows = yield* sqlOption.value<{ readonly result_proof_json: string | null }>`
-        SELECT result_proof_json
-        FROM orchestration_command_receipts
-        WHERE command_id = ${commandId}
-        LIMIT 1
-      `.pipe(NodeSqliteClient.readOnly);
-      const raw = rows[0]?.result_proof_json ?? null;
-      return yield* decodeProofJson(raw);
-    });
-
-    const writeResultProofInTx = Effect.fn("CommandReceiptStore.writeResultProof")(function* (
-      commandId: CommandId,
-      proofJson: string | null,
-    ) {
-      if (Option.isNone(sqlOption)) return;
-      yield* sqlOption.value`
-        UPDATE orchestration_command_receipts
-        SET result_proof_json = ${proofJson}
-        WHERE command_id = ${commandId}
-      `;
-    });
-
-    return CommandReceiptStoreV2.of({
-      insertIfAbsent: Effect.fn("CommandReceiptStore.insertIfAbsent")(function* (receipt) {
-        return yield* Effect.gen(function* () {
-          const proofJson = yield* encodeOptionalProof(receipt.resultProof);
-          const runInsert = Effect.gen(function* () {
-            const inserted = yield* receipts.insertIfAbsent(toApplicationReceipt(receipt));
-            if (inserted && proofJson !== null) {
-              yield* writeResultProofInTx(receipt.commandId, proofJson);
-            }
-            return inserted;
-          });
-          return Option.isSome(sqlOption)
-            ? yield* sqlOption.value.withTransaction(runInsert)
-            : yield* runInsert;
-        }).pipe(
-          Effect.mapError(
-            (cause) =>
-              new CommandReceiptStoreWriteError({
-                commandId: receipt.commandId,
-                cause,
-              }),
-          ),
-        );
-      }),
-      upsert: Effect.fn("CommandReceiptStore.upsert")(function* (receipt) {
-        return yield* Effect.gen(function* () {
-          const hasProofField = receipt.resultProof !== undefined;
-          const proofJson = hasProofField ? yield* encodeOptionalProof(receipt.resultProof) : null;
-          const runUpsert = Effect.gen(function* () {
-            yield* receipts.upsert(toApplicationReceipt(receipt));
-            if (hasProofField) {
-              yield* writeResultProofInTx(receipt.commandId, proofJson);
-            }
-          });
-          if (Option.isSome(sqlOption)) {
-            yield* sqlOption.value.withTransaction(runUpsert);
-          } else {
-            yield* runUpsert;
-          }
-        }).pipe(
-          Effect.mapError(
-            (cause) =>
-              new CommandReceiptStoreWriteError({
-                commandId: receipt.commandId,
-                cause,
-              }),
-          ),
-        );
-      }),
-      getByCommandId: Effect.fn("CommandReceiptStore.getByCommandId")(function* (commandId) {
-        return yield* receipts.getByCommandId({ commandId }).pipe(
-          Effect.flatMap(
-            Option.match({
-              onNone: () => Effect.succeedNone,
-              onSome: (receipt) =>
-                receipt.aggregateKind !== "thread"
-                  ? Effect.succeedNone
-                  : Effect.gen(function* () {
-                      const resultProof = yield* readResultProof(commandId);
-                      return yield* decodeReceipt({
-                        commandId: receipt.commandId,
-                        threadId: receipt.aggregateId,
-                        commandType: receipt.commandType,
-                        acceptedAt: receipt.acceptedAt,
-                        resultSequence: receipt.resultSequence,
-                        status: receipt.status,
-                        error: receipt.error,
-                        resultProof,
-                      });
-                    }).pipe(Effect.asSome),
-            }),
-          ),
-          Effect.mapError(
-            (cause) =>
-              new CommandReceiptStoreReadError({
-                commandId,
-                cause,
-              }),
-          ),
-        );
-      }),
-      getProjectByCommandId: Effect.fn("CommandReceiptStore.getProjectByCommandId")(
-        function* (commandId) {
-          return yield* receipts.getByCommandId({ commandId }).pipe(
-            Effect.flatMap((receipt) =>
-              Option.isNone(receipt) || receipt.value.aggregateKind !== "project"
-                ? Effect.succeedNone
-                : Effect.gen(function* () {
-                    const resultProof = yield* readResultProof(commandId);
-                    return yield* decodeProjectReceipt({
-                      commandId: receipt.value.commandId,
-                      projectId: receipt.value.aggregateId,
-                      commandType: receipt.value.commandType,
-                      acceptedAt: receipt.value.acceptedAt,
-                      resultSequence: receipt.value.resultSequence,
-                      status: receipt.value.status,
-                      error: receipt.value.error,
-                      resultProof,
-                    });
-                  }).pipe(Effect.asSome),
-            ),
-            Effect.mapError((cause) => new CommandReceiptStoreReadError({ commandId, cause })),
-          );
-        },
+// A foreign receipt is a conflict, never permission to retry the reserved control.
+export const readNativeControlReceipt = Effect.fn("CommandReceiptStore.readNativeControl")(
+  function* (
+    sql: SqlClient.SqlClient,
+    command: { readonly commandId: CommandId; readonly threadId: ThreadId; readonly type: string },
+  ) {
+    const receipt = yield* readReceipt(sql, command.commandId).pipe(
+      Effect.mapError((error) =>
+        error._tag === "SqlError" ? error : ({ _tag: "internal_fault" } as const),
       ),
-    } satisfies CommandReceiptStoreV2Shape);
-  }),
+    );
+    if (receipt === undefined) return;
+    if (
+      !("threadId" in receipt) ||
+      receipt.threadId !== command.threadId ||
+      receipt.commandType !== command.type
+    ) {
+      return yield* Effect.fail({ _tag: "internal_fault" } as const);
+    }
+    return { status: receipt.status, error: receipt.error, proof: receipt.resultProof };
+  },
 );
 
-export const layer = layerBase.pipe(Layer.provide(OrchestrationCommandReceipts.layer));
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
 
-export const layerFromApplicationReceipts = layerBase;
+  const write = Effect.fn("CommandReceiptStore.write")(
+    function* (receipt: AnyCommandReceiptV2, mode: "insert" | "upsert") {
+      const row = yield* encodeReceipt(
+        "projectId" in receipt
+          ? { ...receipt, aggregateKind: "project", aggregateId: receipt.projectId }
+          : { ...receipt, aggregateKind: "thread", aggregateId: receipt.threadId },
+      );
+      // Omission preserves a settled proof. Explicit null clears it.
+      const onConflict =
+        mode === "insert"
+          ? sql`DO NOTHING`
+          : sql`
+        DO UPDATE SET
+          aggregate_kind = excluded.aggregate_kind,
+          aggregate_id = excluded.aggregate_id,
+          command_type = excluded.command_type,
+          accepted_at = excluded.accepted_at,
+          result_sequence = excluded.result_sequence,
+          status = excluded.status,
+          error = excluded.error,
+          result_proof_json = ${row.resultProof === undefined ? sql`result_proof_json` : sql`excluded.result_proof_json`}
+      `;
+      const rows = yield* sql`
+        INSERT INTO orchestration_command_receipts (
+          command_id, aggregate_kind, aggregate_id, command_type, accepted_at,
+          result_sequence, status, error, result_proof_json
+        ) VALUES (
+          ${row.commandId}, ${row.aggregateKind}, ${row.aggregateId}, ${row.commandType},
+          ${row.acceptedAt}, ${row.resultSequence}, ${row.status}, ${row.error}, ${row.resultProof ?? null}
+        )
+        ON CONFLICT (command_id) ${onConflict}
+        RETURNING command_id
+      `;
+      return rows.length === 1;
+    },
+    (effect, receipt) =>
+      effect.pipe(
+        Effect.mapError(
+          (cause) => new CommandReceiptStoreWriteError({ commandId: receipt.commandId, cause }),
+        ),
+      ),
+  );
+
+  const find = (commandId: CommandId) =>
+    readReceipt(sql, commandId).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => new CommandReceiptStoreReadError({ commandId, cause })),
+    );
+
+  return CommandReceiptStoreV2.of({
+    insertIfAbsent: (receipt) => write(receipt, "insert"),
+    upsert: (receipt) => write(receipt, "upsert").pipe(Effect.asVoid),
+    getByCommandId: (commandId) =>
+      find(commandId).pipe(
+        Effect.map((receipt) =>
+          receipt !== undefined && "threadId" in receipt ? Option.some(receipt) : Option.none(),
+        ),
+      ),
+    getProjectByCommandId: (commandId) =>
+      find(commandId).pipe(
+        Effect.map((receipt) =>
+          receipt !== undefined && "projectId" in receipt ? Option.some(receipt) : Option.none(),
+        ),
+      ),
+  });
+});
+
+export const layer = Layer.effect(CommandReceiptStoreV2, make);
