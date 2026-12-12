@@ -3180,6 +3180,7 @@ describe("orchestration v2 provider switching", () => {
           (providerThread) => providerThread.id === queued.runs[0]?.providerThreadId,
         )?.nativeThreadRef;
         assert.isNotNull(sourceNativeRef);
+        const beforeTerminal = yield* eventSink.latestSequence({ threadId: queuedThreadId });
         const now = yield* DateTime.now;
         yield* eventSink.write({
           events: [
@@ -3194,16 +3195,22 @@ describe("orchestration v2 provider switching", () => {
             },
           ],
         });
-        yield* orchestrator.resumeQueuedRuns;
-        yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
-          Stream.filter(
-            (event) =>
-              event.event.type === "run.updated" &&
-              event.event.runId === queued.runs[1]?.id &&
-              event.event.payload.status === "completed",
-          ),
-          Stream.runHead,
-        );
+        yield* eventSink
+          .stream({
+            threadId: queuedThreadId,
+            afterSequence: beforeTerminal,
+            eventType: "run.updated",
+            bounded: false,
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.runId === queued.runs[1]?.id &&
+                event.payload.status === "completed",
+            ),
+            Stream.runHead,
+          );
         yield* worker.drain();
         const delivered = yield* projectionReads.getThreadProjection(queuedThreadId);
         const targetNativeRef = delivered.providerThreads.find(
@@ -3328,6 +3335,7 @@ describe("orchestration v2 provider switching", () => {
           (session) => session.providerInstanceId === PI_MODEL_SELECTION.instanceId,
         );
         assert.isDefined(activeSession);
+        const beforeTerminal = yield* eventSink.latestSequence({ threadId: queuedThreadId });
         const now = yield* DateTime.now;
         yield* eventSink.write({
           events: [
@@ -3383,16 +3391,22 @@ describe("orchestration v2 provider switching", () => {
             },
           ],
         });
-        yield* orchestrator.resumeQueuedRuns;
-        yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
-          Stream.filter(
-            (event) =>
-              event.event.type === "run.updated" &&
-              event.event.runId === queued.runs[3]?.id &&
-              event.event.payload.status === "completed",
-          ),
-          Stream.runHead,
-        );
+        yield* eventSink
+          .stream({
+            threadId: queuedThreadId,
+            afterSequence: beforeTerminal,
+            eventType: "run.updated",
+            bounded: false,
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.runId === queued.runs[3]?.id &&
+                event.payload.status === "completed",
+            ),
+            Stream.runHead,
+          );
         yield* worker.drain();
         const detachEvents = yield* eventSink.stream({ threadId: queuedThreadId }).pipe(
           Stream.filter((stored) => stored.event.type === "provider-session.detached"),
@@ -5066,16 +5080,22 @@ describe("orchestration v2 provider switching", () => {
             },
           ],
         });
-        yield* orchestrator.resumeQueuedRuns;
-        yield* (yield* EventSink.EventSinkV2).stream({ bounded: false }).pipe(
-          Stream.filter(
-            (event) =>
-              event.event.type === "run.updated" &&
-              event.event.runId === queued.runs[2]?.id &&
-              event.event.payload.status === "completed",
-          ),
-          Stream.runHead,
-        );
+        yield* eventSink
+          .stream({
+            threadId: rejectedThreadId,
+            afterSequence: queuedSequence,
+            eventType: "run.updated",
+            bounded: false,
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.runId === queued.runs[2]?.id &&
+                event.payload.status === "completed",
+            ),
+            Stream.runHead,
+          );
         yield* worker.drain();
         // Clients whose bounded snapshot omitted the hidden queued item must
         // receive it while the run is still queued, before it fails.

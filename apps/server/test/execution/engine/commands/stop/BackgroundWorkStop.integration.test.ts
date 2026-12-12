@@ -241,7 +241,6 @@ const stopEarlierBackgroundWork = ({
         assert.isNotNull(before.thread.queuePause?.hold);
 
         yield* drainUnconfirmedStop;
-        yield* orchestrator.resumeQueuedRuns;
         yield* worker.drain();
         const after = yield* projectionReads.getThreadProjection(threadId);
         assert.deepEqual(

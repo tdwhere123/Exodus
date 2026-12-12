@@ -70,6 +70,25 @@ const driver = ProviderDriverKind.make("pi");
 const instanceId = ProviderInstanceId.make("pi");
 const modelSelection = { instanceId, model: "test-model" };
 
+// Observe the exact durable queue claim before draining the provider effect worker.
+const awaitQueuedMessageStart = Effect.fn("SteeringCompletion.awaitQueuedMessageStart")(function* (
+  threadId: ThreadId,
+  messageId: MessageId,
+  afterSequence: number,
+) {
+  const sink = yield* EventSink.EventSinkV2;
+  yield* sink.stream({ threadId, afterSequence }).pipe(
+    Stream.filter(
+      ({ event }) =>
+        (event.type === "run.created" || event.type === "run.updated") &&
+        event.payload.userMessageId === messageId &&
+        event.payload.status === "starting",
+    ),
+    Stream.take(1),
+    Stream.runDrain,
+  );
+});
+
 it.effect.each(
   (
     [
@@ -377,6 +396,7 @@ it.effect.each(
       const delivery =
         timing === "during delivery" ? yield* worker.runOnce().pipe(Effect.forkScoped) : null;
       if (delivery !== null) yield* Deferred.await(steerEntered);
+      const queueWakeAfter = yield* (yield* EventSink.EventSinkV2).latestSequence();
       const completed = yield* watch(
         (event) =>
           event.type === "run.updated" &&
@@ -423,7 +443,8 @@ it.effect.each(
       }
       if (timing === "before dispatch") yield* dispatchSteer;
       yield* worker.drain();
-      yield* orchestrator.resumeQueuedRuns;
+      if (timing !== "after delivery")
+        yield* awaitQueuedMessageStart(threadId, messageId, queueWakeAfter);
       yield* worker.drain();
       if (timing === "after delivery") {
         assert.equal(steerCalls, 1);
@@ -1362,6 +1383,7 @@ it.effect.each(["complete", "stop-before-end"] as const)(
             runId: first.runId,
           });
         }
+        const queueWakeAfter = yield* (yield* EventSink.EventSinkV2).latestSequence();
         const settled = yield* liveCommittedEvents.pipe(
           Stream.filter(
             (event) =>
@@ -1405,7 +1427,11 @@ it.effect.each(["complete", "stop-before-end"] as const)(
           );
           return;
         }
-        yield* orchestrator.resumeQueuedRuns;
+        yield* awaitQueuedMessageStart(
+          threadId,
+          MessageId.make("message:queued-later"),
+          queueWakeAfter,
+        );
         yield* worker.drain();
 
         const projection = yield* projectionReads.getThreadProjection(threadId);
@@ -1587,13 +1613,12 @@ it.effect.each(declinedSteerTimings)(
         if (timing === "stop-after-decline") {
           yield* stop;
           yield* worker.drain();
-          yield* orchestrator.resumeQueuedRuns;
-          yield* worker.drain();
           const held = yield* projectionReads.getThreadProjection(threadId);
           assert.equal(held.thread.queuePause?.hold?.reason, "user_stop");
           assert.equal(started.length, 1);
           return;
         }
+        const queueWakeAfter = yield* (yield* EventSink.EventSinkV2).latestSequence();
         const settled = yield* liveCommittedEvents.pipe(
           Stream.filter(
             (event) =>
@@ -1623,7 +1648,7 @@ it.effect.each(declinedSteerTimings)(
         });
         yield* Fiber.join(settled);
         yield* worker.drain();
-        yield* orchestrator.resumeQueuedRuns;
+        yield* awaitQueuedMessageStart(threadId, messageId, queueWakeAfter);
         yield* worker.drain();
         assert.equal(started.length, 2);
         assert.equal(started[1]?.message.messageId, messageId);
@@ -1667,6 +1692,7 @@ it.effect("queues a steer until the turn ends when the provider cannot steer it"
       const queued = held.runs.find((run) => run.userMessageId === messageId);
       assert.equal(queued?.status, "queued");
 
+      const queueWakeAfter = yield* (yield* EventSink.EventSinkV2).latestSequence();
       const settled = yield* liveCommittedEvents.pipe(
         Stream.filter(
           (event) =>
@@ -1696,7 +1722,7 @@ it.effect("queues a steer until the turn ends when the provider cannot steer it"
       });
       yield* Fiber.join(settled);
       yield* worker.drain();
-      yield* orchestrator.resumeQueuedRuns;
+      yield* awaitQueuedMessageStart(threadId, messageId, queueWakeAfter);
       yield* worker.drain();
 
       assert.deepEqual(interrupted, []);
@@ -1732,11 +1758,12 @@ it.effect("delivers agent messages queued behind /compact before a later one ste
         threadId,
         Effect.void,
       );
-      const finishTurn = Effect.fn("finishTurn")(function* (index: number) {
+      const finishTurn = Effect.fn("finishTurn")(function* (index: number, next?: MessageId) {
         const turnInput = started[index]!;
         const turn = (yield* projectionReads.getThreadProjection(threadId)).providerTurns.find(
           (candidate) => candidate.runAttemptId === turnInput.attemptId,
         )!;
+        const queueWakeAfter = yield* (yield* EventSink.EventSinkV2).latestSequence();
         const settled = yield* liveCommittedEvents.pipe(
           Stream.filter(
             (event) =>
@@ -1765,8 +1792,10 @@ it.effect("delivers agent messages queued behind /compact before a later one ste
         });
         yield* Fiber.join(settled);
         yield* worker.drain();
-        yield* orchestrator.resumeQueuedRuns;
-        yield* worker.drain();
+        if (next !== undefined) {
+          yield* awaitQueuedMessageStart(threadId, next, queueWakeAfter);
+          yield* worker.drain();
+        }
       });
       yield* finishTurn(0);
       const compactRunning = yield* nextRunning();
@@ -1813,7 +1842,7 @@ it.effect("delivers agent messages queued behind /compact before a later one ste
       assert.deepEqual(steered, []);
 
       const alphaRunning = yield* nextRunning();
-      yield* finishTurn(1);
+      yield* finishTurn(1, MessageId.make("message:ALPHA"));
       yield* Fiber.join(alphaRunning);
       yield* lock;
       assert.deepEqual(
@@ -1971,6 +2000,7 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
       result: `${taskId} finished`,
       stoppedThere: "ran-out",
     });
+  const queueWakeAfter = yield* sink.latestSequence();
   yield* completeTask(firstTaskId);
   const firstDelivery = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
     (run) => run.id === origin.runId,
@@ -1996,7 +2026,7 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
   const wakeOrdinal = userRunBeforeWake ? 3 : 2;
   const wakeRunning = yield* watchTurnRunning(wakeOrdinal);
   if (userRunBeforeWake) yield* finishTurn(harness.started[1]!);
-  yield* orchestrator.resumeQueuedRuns;
+  yield* awaitQueuedMessageStart(threadId, firstDelivery.messageId, queueWakeAfter);
   yield* worker.drain();
   yield* Fiber.join(wakeRunning);
   const wake = harness.started[wakeOrdinal - 1]!;

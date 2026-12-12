@@ -1191,7 +1191,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         assert.deepEqual(item.completedAt, cancelledRun.completedAt);
         assert.deepEqual(item.updatedAt, cancelledRun.completedAt);
         assert.isEmpty((yield* projectionReads.getThreadShell(threadId))!.pendingBackgroundTasks);
-        assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
+        yield* TestClock.adjust("0 millis");
+        assert.isFalse(yield* (yield* ProjectionStoreV2).canStartQueuedRun(threadId));
       });
       assert.isNotNull((yield* projectionReads.getThreadProjection(threadId)).thread.archivedAt);
       yield* assertCancelled;
@@ -1833,7 +1834,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         yield* recovery.reconcile("startup");
         const maintenance = yield* ProjectionReplay.ProjectionReplay;
         assert.isTrue((yield* maintenance.rebuild).valid);
-        assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
+        yield* TestClock.adjust("0 millis");
+        assert.isFalse(yield* (yield* ProjectionStoreV2).canStartQueuedRun(threadId));
         const held = yield* projectionReads.getThreadProjection(threadId);
         assert.deepEqual(
           held.runs.map((run) => run.status),
@@ -1887,7 +1889,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
             text: "Edited second message",
           });
         }
-        assert.equal(yield* orchestrator.resumeQueuedRuns, 0);
+        yield* TestClock.adjust("0 millis");
+        assert.isFalse(yield* (yield* ProjectionStoreV2).canStartQueuedRun(threadId));
         const resume = {
           type: "queue.resume" as const,
           commandId: CommandId.make(`${threadId}:resume`),

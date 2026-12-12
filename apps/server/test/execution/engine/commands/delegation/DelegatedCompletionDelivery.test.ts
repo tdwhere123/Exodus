@@ -369,6 +369,24 @@ const seedParentWithTerminalTask = (input: {
     });
   });
 
+const awaitQueuedRunClaim = Effect.fn("DelegatedCompletionTest.awaitQueuedRunClaim")(function* (
+  sink: EventSink.EventSinkV2["Service"],
+  threadId: ThreadId,
+  messageId: MessageId,
+  afterSequence: number,
+) {
+  const claim = yield* sink.stream({ threadId, afterSequence, bounded: true }).pipe(
+    Stream.filter(
+      ({ event }) =>
+        (event.type === "run.created" || event.type === "run.updated") &&
+        event.payload.userMessageId === messageId &&
+        event.payload.status === "starting",
+    ),
+    Stream.runHead,
+  );
+  assert.equal(claim._tag, "Some");
+});
+
 it.layer(layerTest)("delegated completion delivery repairs", (it) => {
   it.effect("shares one paused FIFO wake between two Worker parents and clears both cohorts", () =>
     Effect.gen(function* () {
@@ -490,7 +508,6 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
         threadId,
         expectedPauseVersion: pause.version,
       });
-      yield* orchestrator.resumeQueuedRuns;
       const cleared = yield* projectionStore.getThreadProjection(threadId);
       assert.equal(
         cleared.runs.find((run) => run.userMessageId === delivery.messageId)?.status,
@@ -541,6 +558,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           ],
         });
         const delivery = origin.delegatedCompletion!.delivery!;
+        const wakeCursor = yield* sink.latestSequence();
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "agent",
@@ -558,7 +576,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
             taskIds: delivery.taskIds,
           },
         });
-        yield* orchestrator.resumeQueuedRuns;
+        yield* awaitQueuedRunClaim(sink, threadId, delivery.messageId, wakeCursor);
         const wake = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
           (run) => run.userMessageId === delivery.messageId,
         )!;
@@ -602,6 +620,7 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
           "child finished",
         );
 
+        const newerCursor = yield* sink.latestSequence();
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "user",
@@ -618,7 +637,12 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
             expectedPauseVersion: stopped.thread.queuePause!.version,
           },
         });
-        yield* orchestrator.resumeQueuedRuns;
+        yield* awaitQueuedRunClaim(
+          sink,
+          threadId,
+          MessageId.make("stop-wake-newer-work"),
+          newerCursor,
+        );
         const newer = yield* projectionReads.getThreadProjection(threadId);
         assert.equal(newer.runs.at(-1)?.status, "starting");
 
@@ -2443,6 +2467,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         ],
       });
       const delivery = origin.delegatedCompletion!.delivery!;
+      const wakeCursor = yield* sink.latestSequence();
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         createdBy: "agent",
@@ -2460,7 +2485,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
           taskIds: delivery.taskIds,
         },
       });
-      yield* orchestrator.resumeQueuedRuns;
+      yield* awaitQueuedRunClaim(sink, threadId, delivery.messageId, wakeCursor);
       const wake = (yield* projectionReads.getThreadProjection(threadId)).runs.find(
         (run) => run.userMessageId === delivery.messageId,
       )!;
@@ -2748,7 +2773,6 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               },
             })
             .pipe(Effect.flip);
-          yield* orchestrator.resumeQueuedRuns;
           assert.lengthOf((yield* projectionReads.getThreadProjection(threadId)).runs, 1);
         }),
     );

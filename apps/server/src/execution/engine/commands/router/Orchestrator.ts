@@ -112,7 +112,8 @@ import {
   OrchestratorProjectionError,
   type OrchestratorV2Error,
 } from "./errors.ts";
-import { startOrchestratorReactions } from "./reactions.ts";
+import { makeChildSettlement } from "../delegation/childSettlement.ts";
+import { startBindingQueueLifecycle } from "../queue/bindingQueueLifecycle.ts";
 
 export { DispatchTargetProject } from "./context.ts";
 export { providerTurnForRun } from "../thread/contextTransferState.ts";
@@ -128,7 +129,6 @@ export {
 } from "./errors.ts";
 
 export interface OrchestratorV2Shape {
-  readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -396,7 +396,7 @@ function makeReceiptReplay(
         mapDispatchError(command),
       ));
     yield* validateSteerClearReceipt(command, receipt, storedEvents);
-    yield* startAcceptedQueue(command, receipt, storedEvents, true);
+    yield* startAcceptedQueue(command, receipt, true);
     return {
       sequence: receipt.resultSequence,
       storedEvents,
@@ -463,16 +463,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     dispatchWithReceiptEffect: (command) => dispatchWithReceiptEffect(command),
     dispatchWithReceipt: (command) => dispatchWithReceipt(command),
   });
-  const {
-    findThread,
-    startNextQueuedRun,
-    requeueUnreadSteers,
-    resumeQueuedRuns,
-    offerDelegatedCompletionDeliveries,
-    stopReachedRun,
-  } = router;
+  const { findThread, queue, offerDelegatedCompletionDeliveries, stopReachedRun } = router;
 
-  const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, startNextQueuedRun });
+  const startAcceptedQueue = makeAcceptedQueueStart({ projectionStore, queue });
 
   const replayCommandReceipt = makeReceiptReplay(eventSink, startAcceptedQueue);
 
@@ -510,11 +503,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // A steer follow-up takes its place first and starts the queue after it commits. A send that
     // beats the run-end reaction places the ended run's unread steers before it starts anything.
     if (opening === null && shouldFlushQueueBeforeMessageDispatch(command)) {
-      yield* mapDispatchError(command)(
-        requeueUnreadSteers(command.threadId).pipe(
-          Effect.andThen(startNextQueuedRun(command.threadId, { latestRunEnded: true })),
-        ),
-      );
+      yield* mapDispatchError(command)(queue.catchUpBeforeSend(command.threadId));
     }
 
     const plan = yield* preparePlan(command, opening).pipe(
@@ -613,7 +602,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     yield* validateThreadCommandReceipt(command, committed.receipt);
     if (startsQueue) {
-      yield* startAcceptedQueue(command, committed.receipt, committed.storedEvents);
+      yield* startAcceptedQueue(command, committed.receipt);
     }
     const followUps = planPostCommitFollowUps(command, committed.storedEvents);
     if (followUps.offerDelegatedDeliveriesThreadId !== undefined) {
@@ -628,9 +617,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (followUps.advanceQueueAfterSteerFollowUpThreadId !== undefined) {
       yield* mapDispatchError(command)(
-        startNextQueuedRun(followUps.advanceQueueAfterSteerFollowUpThreadId, {
-          latestRunEnded: true,
-        }),
+        queue.advanceAfterSteer(followUps.advanceQueueAfterSteerFollowUpThreadId),
       );
     }
 
@@ -660,12 +647,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       dispatchWithReceiptEffect,
     });
 
-  yield* startOrchestratorReactions({
+  const childSettlement = yield* makeChildSettlement({
+    projectionStore,
+    threadDispatch,
+    finalizeAppOwnedSubagent: router.finalizeAppOwnedSubagent,
+    offerChildTaskDeliveries: router.offerChildTaskDeliveries,
+    finalizeDelegatedCompletionDelivery: router.finalizeDelegatedCompletionDelivery,
+  });
+  yield* startBindingQueueLifecycle({
     projectionStore,
     eventSink,
     threadDispatch,
+    queue,
+    retryContinuationStart: router.retryContinuationStart,
+    childSettlement,
     commitSteer: (command) => commitWithReceipt(command, () => router.planRunControl(command)),
-    router,
   });
 
   const send = makeOwnedBindingSend(
@@ -676,7 +672,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   const controls = OrchestratorV2.of({
-    resumeQueuedRuns: resumeQueuedRuns(startNextQueuedRun),
     ...makeDelegationRecovery({
       projectionStore,
       threadDispatch,

@@ -466,8 +466,9 @@ const runWakeScenario = Effect.fn("WorkerCompletionTest.runScenario")(function* 
       expectedPauseVersion: pause.version,
     });
     if (clears) {
-      yield* orchestration.resumeQueuedRuns;
-      const cleared = yield* readParent;
+      const cleared = yield* waitForParent((state) =>
+        state.runs.some((run) => run.userMessageId === wakeId && run.status === "cancelled"),
+      );
       expect(cleared.runs.find((run) => run.userMessageId === wakeId)?.status).toBe("cancelled");
       expect(cleared.subagents[0]?.completionDelivery?.state).toBe("disposed");
       expect(pi.endpoint.requests).toHaveLength(children.length + 1);

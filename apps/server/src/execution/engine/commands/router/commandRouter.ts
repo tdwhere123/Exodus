@@ -293,18 +293,10 @@ export function makeCommandRouter({
     recent?: ProjectionRecordFilter["sinceLastCompaction"],
   ) => getProjectionWithPendingCommandEvents(projectionStore, threadId, events, recent);
 
-  const {
-    claimQueuedRun,
-    retryContinuationStart,
-    releaseUnattendedHolds,
-    requeueUnreadSteers,
-    reconcileSteerClear,
-    resumeQueuedRuns,
-  } = makeQueuedRunRecovery({
+  const queueRecovery = makeQueuedRunRecovery({
     projectionStore,
     effectOutbox,
     idAllocator,
-    threadDispatch,
     prepareQueuedRunContext,
     wakeWorkStartedAt,
     notificationTasks,
@@ -312,21 +304,20 @@ export function makeCommandRouter({
     writeSystemEvents,
     dispatchQueuedSteer: dispatchWithReceiptEffect,
   });
-  const { emitQueuedRunCancellation, isStaleQuestionWake, startNextQueuedRun } = makeQueuedRunStart(
-    {
-      projectionStore,
-      idAllocator,
-      providerAdapters,
-      providerSwitchService,
-      serverSettings,
-      providerSessions,
-      nextRunOrdinal,
-      readCommandProjection: (threadId) => readCommandProjectionRecords(projectionStore, threadId),
-      nextTurnItemOrdinal,
-      writeSystemEvents,
-      claimQueuedRun,
-    },
-  );
+  const { retryContinuationStart, requeueUnreadSteers, reconcileSteerClear } = queueRecovery;
+  const { emitQueuedRunCancellation, isStaleQuestionWake, queue } = makeQueuedRunStart({
+    projectionStore,
+    idAllocator,
+    providerAdapters,
+    providerSwitchService,
+    serverSettings,
+    providerSessions,
+    nextRunOrdinal,
+    readCommandProjection: (threadId) => readCommandProjectionRecords(projectionStore, threadId),
+    nextTurnItemOrdinal,
+    writeSystemEvents,
+    recovery: queueRecovery,
+  });
   const {
     offerDelegatedCompletionDelivery,
     offerDelegatedCompletionDeliveries,
@@ -737,11 +728,9 @@ export function makeCommandRouter({
               ? planRuntimeRequest(command)
               : dispatchOnce(command),
     findThread,
-    startNextQueuedRun,
+    queue,
     requeueUnreadSteers,
-    resumeQueuedRuns,
     retryContinuationStart,
-    releaseUnattendedHolds,
     awaitsRestartContinuation,
     childAwaitsRestartContinuation,
     finalizeAppOwnedSubagent,

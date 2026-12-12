@@ -192,7 +192,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             yield* TestClock.adjust("1 minute");
             yield* orchestrator.dispatch(scheduledResume);
           }
-          yield* orchestrator.resumeQueuedRuns;
+          yield* TestClock.adjust("0 millis");
           assert.deepEqual(yield* projectionReads.getThreadProjection(threadId), paused);
           return;
         }

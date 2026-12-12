@@ -35,14 +35,12 @@ import { modelSwitchSince } from "../../policy/modelSwitch.ts";
 import type { ProjectionStoreV2 } from "../../projection/ProjectionStore.ts";
 import type { ProviderSwitchPlanV2 } from "../../sessions/ProviderSwitchService.ts";
 import { continuationStartRetryDelayMs } from "../../policy/messages/RestartBackgroundNote.ts";
-import type { ThreadCommandExecutor } from "../../commit/ThreadCommandExecutor.ts";
 import {
   forkTransferSupersededEvent,
   mergeBackClaimEvents,
 } from "../thread/contextTransferState.ts";
 import type { OrchestratorV2DispatchResult } from "../router/dispatchPlan.ts";
 import {
-  mapDispatchError,
   mapProjectionError,
   type OrchestratorProjectionError,
   type OrchestratorV2Error,
@@ -101,7 +99,6 @@ export function makeQueuedRunRecovery({
   projectionStore,
   effectOutbox,
   idAllocator,
-  threadDispatch,
   prepareQueuedRunContext,
   wakeWorkStartedAt,
   notificationTasks,
@@ -111,15 +108,10 @@ export function makeQueuedRunRecovery({
 }: {
   readonly projectionStore: Pick<
     ProjectionStoreV2["Service"],
-    | "getThreadRecords"
-    | "getHeldQueuedRuns"
-    | "hasRunInterruptRequest"
-    | "getRecoveryThreadIds"
-    | "canStartQueuedRun"
+    "getThreadRecords" | "getHeldQueuedRuns" | "hasRunInterruptRequest"
   >;
   readonly effectOutbox: Pick<EffectOutboxV2["Service"], "get">;
   readonly idAllocator: IdAllocatorV2["Service"];
-  readonly threadDispatch: Pick<ThreadCommandExecutor["Service"], "withLock">;
   readonly prepareQueuedRunContext: (input: QueuedRunClaim) => Effect.Effect<
     {
       readonly activeHandoff: OrchestrationV2ContextHandoff | null;
@@ -555,48 +547,11 @@ export function makeQueuedRunRecovery({
     }
   });
 
-  // Recovery is already covered by the host startup operation.
-  const resumeQueuedRuns = Effect.fnUntraced(
-    function* <E>(startNextQueuedRun: (threadId: ThreadId) => Effect.Effect<unknown, E>) {
-      const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
-      let resumed = 0;
-      for (const threadId of threadIds) {
-        const resumedThread = yield* threadDispatch
-          .withLock(
-            threadId,
-            Effect.gen(function* () {
-              yield* requeueUnreadSteers(threadId);
-              if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
-              yield* startNextQueuedRun(threadId);
-              return true;
-            }),
-          )
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("Failed to resume queued V2 run after recovery", {
-                threadId,
-                cause,
-              }).pipe(Effect.as(false)),
-            ),
-          );
-        if (resumedThread) {
-          resumed += 1;
-        }
-      }
-      return resumed;
-    },
-    mapDispatchError({
-      commandId: CommandId.make("command:system:resume-queued-runs"),
-      type: "message.dispatch",
-    }),
-  );
-
   return {
     claimQueuedRun,
     retryContinuationStart,
     releaseUnattendedHolds,
     requeueUnreadSteers,
     reconcileSteerClear: makeSteerClear({ projectionStore, writeSystemEvents, returnUnreadSteer }),
-    resumeQueuedRuns,
   };
 }

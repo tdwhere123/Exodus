@@ -32,6 +32,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as SqlitePersistence from "../../../../../src/platform/sqlite/Sqlite.ts";
 
 import * as Orchestrator from "../../../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -490,6 +492,111 @@ it.effect("a selected-run receipt only replays for the run selected at acceptanc
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect.each(["queued-run.start", "queue.resume"] as const)(
+  "replays proofless $commandType history without scheduling from its events",
+  (commandType) =>
+    Effect.gen(function* () {
+      const { threadId, orchestrator, projections, send, readRun, completeRun } =
+        yield* makeQueueThread();
+      const eventSink = yield* EventSink.EventSinkV2;
+      yield* send("before old receipt", "start_immediately");
+      yield* send("old receipt target", "queue_after_active");
+      yield* completeRun(yield* readRun("before old receipt"));
+      const queued = yield* readRun("old receipt target");
+      const commandId = CommandId.make("command:proofless-queue-receipt");
+      const acceptedAt = yield* DateTime.now;
+      // Commit the old receipt envelope atomically, including the former selected-run marker.
+      const historical = yield* eventSink.commitCommand({
+        commandId,
+        commandType,
+        threadId,
+        acceptedAt,
+        events: [
+          {
+            id: EventId.make("event:proofless-queue-receipt"),
+            type: "run.updated",
+            threadId,
+            runId: queued.id,
+            occurredAt: acceptedAt,
+            ...(commandType === "queued-run.start" ? { queuedRunStartTarget: true as const } : {}),
+            payload: { ...queued, queueHeld: false },
+          },
+        ],
+        effects: [],
+      });
+      assert.isTrue(historical.committed);
+      assert.isTrue(yield* projections.canStartQueuedRun(threadId));
+      const sequence = yield* eventSink.latestSequence({ threadId });
+      const response = yield* orchestrator.dispatch(
+        commandType === "queued-run.start"
+          ? { type: commandType, commandId, threadId, runId: queued.id }
+          : { type: commandType, commandId, threadId },
+      );
+      assert.deepEqual(response, {
+        sequence: historical.receipt.resultSequence,
+        storedEvents: historical.storedEvents,
+        replayed: true,
+      });
+      assert.equal((yield* readRun("old receipt target")).status, "queued");
+      assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("ignores a recovery terminal and advances a later committed terminal only once", () =>
+  Effect.gen(function* () {
+    const { threadId, send, readRun } = yield* makeQueueThread();
+    const eventSink = yield* EventSink.EventSinkV2;
+    const sql = yield* SqlClient.SqlClient;
+    yield* send("running before terminal", "start_immediately");
+    yield* send("next after terminal", "queue_after_active");
+    yield* send("later remains queued", "queue_after_active");
+    const run = yield* readRun("running before terminal");
+    const next = yield* readRun("next after terminal");
+    const now = yield* DateTime.now;
+    const terminal = {
+      type: "run.updated",
+      threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: { ...run, status: "completed", completedAt: now },
+    } as const;
+    yield* eventSink.write({
+      commandId: CommandId.make("command:runtime-reconcile:fixture"),
+      events: [{ ...terminal, id: EventId.make("event:terminal-recovery") }],
+    });
+    yield* TestClock.adjust("0 seconds");
+    assert.equal((yield* readRun("next after terminal")).status, "queued");
+
+    const afterSequence = yield* eventSink.latestSequence();
+    yield* eventSink.write({
+      events: [
+        { ...terminal, id: EventId.make("event:terminal-committed") },
+        { ...terminal, id: EventId.make("event:terminal-duplicate") },
+      ],
+    });
+    const started = yield* eventSink
+      .stream({ threadId, afterSequence, eventType: "run.updated" })
+      .pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "run.updated" &&
+            event.payload.id === next.id &&
+            event.payload.status === "starting",
+        ),
+        Stream.runHead,
+      );
+    assert.isTrue(Option.isSome(started));
+    yield* TestClock.adjust("0 seconds");
+    const rows = yield* sql<{ readonly count: number }>`
+      SELECT count(*) AS count FROM orchestration_v2_effect_outbox
+      WHERE thread_id = ${threadId} AND effect_type = 'provider-turn.start'
+        AND json_extract(payload_json, '$.runId') = ${next.id}
+    `;
+    assert.equal(rows[0]?.count, 1);
+    assert.equal((yield* readRun("later remains queued")).status, "queued");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("replaying a completed selected run leaves a later stale question wake queued", () =>
   Effect.gen(function* () {
     const fixture = yield* makeQueueThread();
@@ -576,12 +683,38 @@ it.effect.each([
       if (limited) {
         assert.deepEqual(yield* readRuns, before);
         assert.equal(yield* eventSink.latestSequence(), sequence);
-        assert.equal(yield* orchestrator.resumeQueuedRuns, 1);
+        yield* TestClock.adjust("0 seconds");
         assert.deepEqual(yield* readRuns, before);
         assert.equal(yield* eventSink.latestSequence(), sequence);
       } else {
-        yield* completeRun(yield* readRun("selected"));
-        assert.equal(yield* orchestrator.resumeQueuedRuns, 1);
+        const selected = yield* readRun("selected");
+        const staleWake = yield* readRun("later wake");
+        const afterSequence = yield* eventSink.latestSequence();
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("event:completed-selected-receipt-target"),
+              type: "run.updated",
+              threadId,
+              runId: selected.id,
+              occurredAt: now,
+              payload: { ...selected, status: "completed", completedAt: now },
+            },
+          ],
+        });
+        const cancelled = yield* eventSink
+          .stream({ threadId, afterSequence, eventType: "run.updated" })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "run.updated" &&
+                event.payload.id === staleWake.id &&
+                event.payload.status === "cancelled",
+            ),
+            Stream.runHead,
+          );
+        assert.isTrue(Option.isSome(cancelled));
         assert.equal((yield* readRun("later wake")).status, "cancelled");
       }
     }).pipe(Effect.provide(layerTest)),
@@ -1023,7 +1156,7 @@ it.effect.each(["clear_and_send", "resume_then_send"] as const)(
 );
 
 it.effect.each(["released", "later-hold", "later-release", "without-proof"] as const)(
-  "replays a versioned Resume through its original queue generation (%s)",
+  "only advances a versioned Resume with proof of its original release (%s)",
   (scenario) =>
     Effect.gen(function* () {
       const { orchestrator, threadId, projections, readRun, readRuns } =
@@ -1090,14 +1223,14 @@ it.effect.each(["released", "later-hold", "later-release", "without-proof"] as c
           query.trim().replace(/\s+/g, " ") ===
           "SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ?",
       ).length;
-      if (scenario === "released" || scenario === "without-proof") {
+      if (scenario === "released") {
         assert.equal((yield* readRun("retained")).status, "starting");
         assert.isAbove(yield* eventSink.latestSequence({ threadId }), sequence);
-        assert.equal(exactThreadReads, scenario === "released" ? 1 : 2);
+        assert.equal(exactThreadReads, 1);
       } else {
         assert.deepEqual(yield* readRuns, before);
         assert.equal(yield* eventSink.latestSequence({ threadId }), sequence);
-        assert.equal(exactThreadReads, 1);
+        assert.equal(exactThreadReads, scenario === "without-proof" ? 0 : 1);
       }
     }).pipe(Effect.provide(layerTest)),
 );
