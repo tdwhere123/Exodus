@@ -2292,7 +2292,7 @@ it.effect("records a secret and a link card without reading the thread's history
       reason: "Needed for the work",
     };
     yield* orchestrator
-      .dispatch({
+      .recordAccessRequest({
         ...card,
         type: "secret_request.record",
         commandId: CommandId.make("record-long-cards:secret"),
@@ -2302,7 +2302,7 @@ it.effect("records a secret and a link card without reading the thread's history
       })
       .pipe(recordStatements);
     yield* orchestrator
-      .dispatch({
+      .recordAccessRequest({
         ...card,
         type: "link_request.record",
         commandId: CommandId.make("record-long-cards:link"),

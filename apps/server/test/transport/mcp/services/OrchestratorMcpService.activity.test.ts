@@ -1193,7 +1193,8 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
                   ? (projection.thread as unknown as OrchestrationV2ThreadShell)
                   : null,
               ),
-            dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
+            recordAccessRequest: (command) =>
+              Effect.sync(() => void dispatched.push(command) as never),
           } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ),
         ServerSettings.layerTest(),
@@ -1306,7 +1307,8 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
               getThreadRecords: () => Effect.sync(projection),
               getThreadShell: () =>
                 Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
-              dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
+              recordAccessRequest: (command) =>
+                Effect.sync(() => void dispatched.push(command) as never),
             } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
           ),
           ServerSettings.layerTest(),
@@ -1396,7 +1398,7 @@ it("requestSecret cancels its card when a steering restart supersedes the reques
             getThreadRecords: () => Effect.sync(projection),
             getThreadShell: () =>
               Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
-            dispatch: (command) =>
+            recordAccessRequest: (command) =>
               Effect.sync(() => {
                 dispatched.push(command as (typeof dispatched)[number]);
                 // The user steers right after the card opens, replacing the run's root.
@@ -1487,7 +1489,8 @@ it("requestSecret delivers a fields card as one file per field", async () => {
             getThreadRecords: () => Effect.sync(projection),
             getThreadShell: () =>
               Effect.sync(() => projection().thread as unknown as OrchestrationV2ThreadShell),
-            dispatch: (command) => Effect.sync(() => void dispatched.push(command) as never),
+            recordAccessRequest: (command) =>
+              Effect.sync(() => void dispatched.push(command) as never),
           } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ),
         ServerSettings.layerTest(),

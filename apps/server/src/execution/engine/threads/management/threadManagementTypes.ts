@@ -506,6 +506,7 @@ export interface ThreadManagementServiceShape {
   >;
   readonly mutateRemoteTask: Orchestrator.OrchestratorV2["Service"]["mutateRemoteTask"];
   readonly writeThreadOrganization: ThreadOrganizationWrites["Service"];
+  readonly recordAccessRequest: Orchestrator.OrchestratorV2["Service"]["recordAccessRequest"];
   readonly dispatchBindingControl: Orchestrator.OrchestratorV2["Service"]["dispatchBindingControl"];
   readonly dispatchRuntimeRequest: Orchestrator.OrchestratorV2["Service"]["dispatchRuntimeRequest"];
   readonly getRunCount: (

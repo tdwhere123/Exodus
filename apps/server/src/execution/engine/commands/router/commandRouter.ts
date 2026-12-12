@@ -76,7 +76,7 @@ import { makeQueuedRunStart } from "../queue/queuedRunStart.ts";
 import { makeSteerDispatch } from "../dispatch/steerDispatch.ts";
 import { makePreparedRunCommands } from "../queue/preparedRuns.ts";
 import { makeQueueMutationCommands } from "../queue/queueMutations.ts";
-import { makeRecordCommands } from "../thread/recordCommands.ts";
+import { makeRecordCommands, makeAccessRequestPlanner } from "../thread/recordCommands.ts";
 import { makeRuntimeRequestCommands } from "../thread/runtimeRequests.ts";
 import { makeCheckpointRollbackCommands } from "../stop/checkpointRollback.ts";
 import { alreadySettledForceStop } from "../stop/runInterrupt.ts";
@@ -695,12 +695,6 @@ export function makeCommandRouter({
       case "thread.created.record":
         yield* dispatchCreatedThreadRecord(command, events);
         break;
-      case "secret_request.record":
-        yield* dispatchSecretRequestRecord(command, events);
-        break;
-      case "link_request.record":
-        yield* dispatchLinkRequestRecord(command, events, effects);
-        break;
       default:
         return yield* dispatchUnsupported(command);
     }
@@ -708,6 +702,11 @@ export function makeCommandRouter({
       cancelUnsettledEffects,
       updateDelegatedCompletionOnlyRunId,
     });
+  });
+
+  const planAccessRequestRecord = makeAccessRequestPlanner({
+    dispatchSecretRequestRecord,
+    dispatchLinkRequestRecord,
   });
 
   const planRemoteTaskMutation = Effect.fnUntraced(function* (
@@ -737,6 +736,7 @@ export function makeCommandRouter({
   );
   return {
     planRemoteTaskMutation,
+    planAccessRequestRecord,
     plan: (
       command: OrchestrationV2ServerCommand,
       opening: Parameters<typeof planMessage>[1],

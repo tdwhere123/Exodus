@@ -75,7 +75,7 @@ export const layerSecretRequestThreadPort = Layer.effect(
       ),
       recordSecretRequest: Effect.fn("accessHostPorts.recordSecretRequest")(function* (command) {
         yield* threads
-          .dispatch(command)
+          .recordAccessRequest(command)
           .pipe(
             Effect.mapError((cause) => new SecretRequests.SecretRequestThreadPortError({ cause })),
           );
@@ -188,7 +188,7 @@ export const layerPeerLinkThreadPort = Layer.effect(
       }),
       recordLinkRequest: Effect.fn("accessHostPorts.recordLinkRequest")(function* (command) {
         yield* threads
-          .dispatch(command)
+          .recordAccessRequest(command)
           .pipe(
             Effect.mapError((cause) => new PeerRuntimePorts.PeerLinkThreadPortError({ cause })),
           );

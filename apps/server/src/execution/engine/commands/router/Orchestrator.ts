@@ -74,7 +74,14 @@ import {
 } from "../thread/threadOrganization.ts";
 import { withThreadWrites } from "./threadWritePorts.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
-import type { RemoteTaskMutationCommand } from "../delegation/remoteDelegation.ts";
+import {
+  makeRemoteTaskWrites,
+  type RemoteTaskMutationCommand,
+} from "../delegation/remoteDelegation.ts";
+import {
+  makeAccessRequestWriter,
+  type AccessRequestRecordCommand,
+} from "../thread/recordCommands.ts";
 import { makeDelegationRecovery } from "../delegation/delegationRecovery.ts";
 import {
   buildCommandCommitInput,
@@ -152,11 +159,13 @@ export interface OrchestratorV2Shape extends OrchestratorV2ReadShape {
       | ThreadLinkMutationCommand
       | RemoteTaskMutationCommand
       | ThreadOrganizationWrite
+      | AccessRequestRecordCommand
     >,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly mutateRemoteTask: (
     command: RemoteTaskMutationCommand,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
+  readonly recordAccessRequest: ReturnType<typeof makeAccessRequestWriter>;
   readonly dispatchBindingControl: (
     command: BindingControlCommand,
   ) => Effect.Effect<void, OrchestratorV2Error>;
@@ -655,11 +664,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     bindingOpen?: OpenThread | null,
   ) => commitWithReceipt(command, router.plan, sideChatIds, cancelledTask, bindingOpen);
 
-  const commitRemoteTaskMutation = (command: RemoteTaskMutationCommand) =>
-    commitWithReceipt(command, () => router.planRemoteTaskMutation(command));
-
-  const mutateRemoteTask: OrchestratorV2Shape["mutateRemoteTask"] = (command) =>
-    threadDispatch.withLock(command.parentThreadId, commitRemoteTaskMutation(command));
+  const remoteTasks = makeRemoteTaskWrites(threadDispatch, (command) =>
+    commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
+  );
 
   const { dispatchWithReceipt, withSubagentParentLock, dispatchRuntimeRequest } =
     makeScopedCommandDispatch({
@@ -692,12 +699,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projectionStore,
       threadDispatch,
       dispatchWithReceiptEffect,
-      remoteTasks: { commitRemoteTaskMutation, mutateRemoteTask },
+      remoteTasks,
       router,
     }),
     ...makeRestartContinuationReader(router.awaitsRestartContinuation, effectOutbox),
     dispatch: dispatchWithReceipt,
-    mutateRemoteTask,
+    mutateRemoteTask: remoteTasks.mutateRemoteTask,
+    recordAccessRequest: makeAccessRequestWriter(threadDispatch, (command) =>
+      commitWithReceipt(command, () => router.planAccessRequestRecord(command)),
+    ),
     // Delegation owns the parent lock; its child, origin task and Run commit together.
     requestDelegatedTask: Effect.fn("Execution.requestDelegatedTask")((command, snapshotId) =>
       threadDispatch

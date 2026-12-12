@@ -406,7 +406,7 @@ const restartRun = (a: Laptop) =>
 
 /** What `request` records for a new card, as if it read the run before anything changed. */
 const recordPendingCard = (a: Laptop, key: string) =>
-  a.orchestrator.dispatch({
+  a.orchestrator.recordAccessRequest({
     type: "link_request.record",
     commandId: CommandId.make(`command:pending:${key}`),
     threadId,
@@ -500,7 +500,7 @@ it.live("the agent asks without waiting, and the user links the box after its tu
       });
 
       for (const secretStatus of ["pending", "saved"] as const) {
-        yield* a.orchestrator.dispatch({
+        yield* a.orchestrator.recordAccessRequest({
           type: "secret_request.record",
           commandId: CommandId.make("command:secret-" + secretStatus),
           threadId,
@@ -721,7 +721,7 @@ it.live("stopping the thread closes its open card, which then takes no answer", 
       expect(late.reason).toBe("already_answered");
       expect(Option.isNone(yield* a.links.get(box.environmentId))).toBe(true);
       // An answer already linking when Stop landed keeps the card closed and wakes nobody.
-      yield* a.orchestrator.dispatch({
+      yield* a.orchestrator.recordAccessRequest({
         type: "link_request.record",
         commandId: CommandId.make("command:late-answer:laptop"),
         threadId,
@@ -829,7 +829,7 @@ it.live("a slow machine holds up only its own card's answer", () =>
         yield* seedThread(a);
         // Recorded directly: asking would probe the slow machine before the answer does.
         const slowCard = { id: TurnItemId.make("turn-item:link-request:slow") };
-        yield* a.orchestrator.dispatch({
+        yield* a.orchestrator.recordAccessRequest({
           type: "link_request.record",
           commandId: CommandId.make("command:pending:slow"),
           threadId,
@@ -943,7 +943,7 @@ it.live("a card an older server left naming a machine beside its address links n
   withBoth((a, b) =>
     Effect.gen(function* () {
       yield* seedThread(a);
-      yield* a.orchestrator.dispatch({
+      yield* a.orchestrator.recordAccessRequest({
         type: "link_request.record",
         commandId: CommandId.make("command:pending:older"),
         threadId,
@@ -1198,7 +1198,7 @@ const recordCard = (
 ) =>
   Effect.gen(function* () {
     const id = TurnItemId.make(`turn-item:link-request:${key}`);
-    yield* a.orchestrator.dispatch({
+    yield* a.orchestrator.recordAccessRequest({
       type: "link_request.record",
       commandId: CommandId.make(`command:pending:${key}`),
       threadId,

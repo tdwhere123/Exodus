@@ -117,7 +117,7 @@ describe("requestSecret", () => {
                   turnItems,
                 })),
               ),
-            dispatch: (command) => {
+            recordAccessRequest: (command) => {
               if (command.type !== "secret_request.record") {
                 return Effect.die("unexpected command");
               }

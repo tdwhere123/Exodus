@@ -161,6 +161,7 @@ const make = Effect.gen(function* () {
     dispatch,
     mutateRemoteTask: orchestrator.mutateRemoteTask,
     writeThreadOrganization,
+    recordAccessRequest: orchestrator.recordAccessRequest,
     dispatchBindingControl: orchestrator.dispatchBindingControl,
     dispatchRuntimeRequest: orchestrator.dispatchRuntimeRequest,
     getRunCount,
