@@ -241,15 +241,19 @@ export const layerRemoteDelegationRuntimePort = Layer.effect(
           Effect.mapError(operationError),
         );
       }),
-      recordRemoteTask: (request) =>
-        threads.mutateRemoteTask({ ...request, type: "delegated_task.remote.request" }).pipe(
-          Effect.map(({ storedEvents }) => ({ storedEvents })),
-          Effect.mapError(operationError),
-        ),
-      settleRemoteTask: (result) =>
-        threads
+      recordRemoteTask: Effect.fn("accessHostPorts.recordRemoteTask")(function* (request) {
+        return yield* threads
+          .mutateRemoteTask({ ...request, type: "delegated_task.remote.request" })
+          .pipe(
+            Effect.map(({ storedEvents }) => ({ storedEvents })),
+            Effect.mapError(operationError),
+          );
+      }),
+      settleRemoteTask: Effect.fn("accessHostPorts.settleRemoteTask")(function* (result) {
+        yield* threads
           .mutateRemoteTask({ ...result, type: "delegated_task.remote.complete" })
-          .pipe(Effect.asVoid, Effect.mapError(operationError)),
+          .pipe(Effect.mapError(operationError));
+      }),
       getThreadEventSequence: Effect.fn("accessHostPorts.getThreadEventSequence")(
         function* (threadId) {
           return yield* events

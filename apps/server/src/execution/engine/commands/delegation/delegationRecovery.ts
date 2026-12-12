@@ -25,11 +25,7 @@ import {
 } from "../router/errors.ts";
 import { isLiveRun } from "../stop/threadStop.ts";
 import { appOwnedSubagentParentThreadId } from "./delegationRequests.ts";
-import {
-  delegatedTaskTerminalStatus,
-  progressAfterTurn,
-  type SubagentFinalizationDeps,
-} from "./subagentFinalization.ts";
+import { delegatedTaskTerminalStatus, progressAfterTurn } from "./subagentFinalization.ts";
 
 import type { RemoteTaskMutationCommand } from "./remoteDelegation.ts";
 
@@ -56,7 +52,6 @@ export function makeDelegationRecovery({
   projectionStore,
   threadDispatch,
   dispatchWithReceiptEffect,
-  dispatchWithReceipt,
   remoteTasks,
   router: {
     finalizeAppOwnedSubagent,
@@ -74,7 +69,6 @@ export function makeDelegationRecovery({
     sideChatIds?: ReadonlyArray<ThreadId>,
     cancelledTask?: OrchestrationV2Subagent,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
-  readonly dispatchWithReceipt: SubagentFinalizationDeps["dispatchWithReceipt"];
   readonly remoteTasks: RemoteTaskWrites;
   readonly router: Pick<
     ReturnType<typeof makeCommandRouter>,

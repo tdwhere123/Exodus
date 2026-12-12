@@ -697,7 +697,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projectionStore,
       threadDispatch,
       dispatchWithReceiptEffect,
-      dispatchWithReceipt,
       remoteTasks: { commitRemoteTaskMutation, mutateRemoteTask },
       router,
     }),
