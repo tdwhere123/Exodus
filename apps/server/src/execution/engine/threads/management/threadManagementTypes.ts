@@ -1,7 +1,5 @@
 import type {
   OrchestrationV2ForceStopThreadError,
-  OrchestrationV2SearchThreadInput,
-  OrchestrationV2SearchThreadResult,
   OrchestrationV2ForceStopThreadInput,
   OrchestrationV2ForceStopThreadResult,
   ModelSelection,
@@ -42,7 +40,6 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type * as Stream from "effect/Stream";
 import type * as Orchestrator from "../../commands/router/Orchestrator.ts";
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
@@ -512,12 +509,6 @@ export type ThreadManagementError = typeof ThreadManagementError.Type;
 export type ThreadManagementFailure = ThreadManagementError | Orchestrator.OrchestratorV2Error;
 
 export interface ThreadManagementServiceShape {
-  readonly searchThreadStream: (
-    input: OrchestrationV2SearchThreadInput,
-  ) => Stream.Stream<OrchestrationV2SearchThreadResult, Orchestrator.OrchestratorV2Error>;
-  readonly searchThread: (
-    input: OrchestrationV2SearchThreadInput,
-  ) => Effect.Effect<OrchestrationV2SearchThreadResult, Orchestrator.OrchestratorV2Error>;
   readonly dispatch: (
     command: OrchestrationV2ServerCommand,
   ) => Effect.Effect<
@@ -540,7 +531,6 @@ export interface ThreadManagementServiceShape {
     ProjectionRecords<K>,
     ThreadManagementProjectionLoadError | ThreadManagementThreadNotFoundError
   >;
-  readonly getAgentAwarenessSnapshot: Orchestrator.OrchestratorV2["Service"]["getAgentAwarenessSnapshot"];
   readonly getShellSnapshot: (
     options?: Pick<
       ShellSnapshotOptions,
@@ -552,21 +542,10 @@ export interface ThreadManagementServiceShape {
       | "includeInheritedItems"
     >,
   ) => Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>;
-  readonly listActiveSubagentThreadIds: Orchestrator.OrchestratorV2["Service"]["listActiveSubagentThreadIds"];
-  readonly countThreads: Orchestrator.OrchestratorV2["Service"]["countThreads"];
   readonly listActiveShellIndex: Orchestrator.OrchestratorV2["Service"]["listActiveShellIndex"];
-  readonly listOlderSettledThreads: Orchestrator.OrchestratorV2["Service"]["listOlderSettledThreads"];
-  readonly readShellSnapshot: (
-    options?: Pick<ShellSnapshotOptions, "location" | "familyOf" | "worktreePath" | "threadIds">,
-  ) => Effect.Effect<
-    Effect.Effect<OrchestrationV2ThreadShellSnapshot, Orchestrator.OrchestratorV2Error>,
-    Orchestrator.OrchestratorV2Error
-  >;
   readonly getThreadShell: Orchestrator.OrchestratorV2["Service"]["getThreadShell"];
   readonly findThreadLineage: Orchestrator.OrchestratorV2["Service"]["findThreadLineage"];
   readonly listAppOwnedChildThreadIds: Orchestrator.OrchestratorV2["Service"]["listAppOwnedChildThreadIds"];
-  readonly getThreadLinkMetadata: Orchestrator.OrchestratorV2["Service"]["getThreadLinkMetadata"];
-  readonly getThreadTitles: Orchestrator.OrchestratorV2["Service"]["getThreadTitles"];
   /** Omit `projectId` to list every project's threads. Side chats are never listed. */
   readonly listProjectThreads: (input: {
     readonly projectId?: ProjectId | undefined;

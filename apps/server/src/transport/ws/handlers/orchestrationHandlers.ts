@@ -119,7 +119,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
   const getOrchestrationV2ArchivedShellSnapshot = Effect.gen(function* () {
     const { threads, projects, snapshotSequence } = yield* loadShellSnapshotParts({
       sql,
-      readThreads: threadManagement.readShellSnapshot({ location: "archive" }),
+      readThreads: projections.readShellSnapshot({ location: "archive" }),
       listProjects: projectStore.listShells(),
       latestSequence: applicationEvents.latestApplicationSequence,
     });
@@ -151,7 +151,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
   ) {
     const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
       sql,
-      readThreads: threadManagement.readShellSnapshot({ location: "active", ...options }),
+      readThreads: projections.readShellSnapshot({ location: "active", ...options }),
       listProjects: Effect.succeed([]),
       latestSequence: applicationEvents.latestApplicationSequence,
     }).pipe(
@@ -241,11 +241,11 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
         ),
       ),
     [ORCHESTRATION_V2_WS_METHODS.searchThread]: (input) =>
-      threadManagement
+      projections
         .searchThread(input)
         .pipe(Effect.mapError((cause) => new OrchestrationV2SearchThreadError({ cause }))),
     [ORCHESTRATION_V2_WS_METHODS.searchThreadStream]: (input) =>
-      threadManagement
+      projections
         .searchThreadStream(input)
         .pipe(Stream.mapError((cause) => new OrchestrationV2SearchThreadError({ cause }))),
     [ORCHESTRATION_V2_WS_METHODS.searchThreads]: (input) =>
@@ -255,7 +255,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
         searchOlderSettled: threadSearch.searchOlderSettled,
         sql,
         readThreads: (threadIds) =>
-          threadManagement.readShellSnapshot({ location: "active", threadIds }),
+          projections.readShellSnapshot({ location: "active", threadIds }),
         latestSequence: applicationEvents.latestApplicationSequence,
       }).pipe(
         Effect.mapError(
@@ -271,7 +271,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
     [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input) =>
       readOmittableShellRows({ familyOf: input.threadId }, "Failed to load the thread family"),
     [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: (input) =>
-      threadManagement.getThreadLinkMetadata(input.threadIds).pipe(
+      projections.getThreadLinkMetadata(input.threadIds).pipe(
         Effect.mapError(
           (cause) =>
             new OrchestrationV2GetShellSnapshotError({
@@ -281,7 +281,7 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
         ),
       ),
     [ORCHESTRATION_V2_WS_METHODS.getThreadTitles]: (input) =>
-      threadManagement.getThreadTitles(input.threadIds).pipe(
+      projections.getThreadTitles(input.threadIds).pipe(
         Effect.mapError(
           (cause) =>
             new OrchestrationV2GetShellSnapshotError({
@@ -293,9 +293,9 @@ export const makeLegacyOrchestrationHandlers = Effect.fn("ws.handlers.orchestrat
     [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: (input) =>
       loadOlderSettledThreadsPage({
         sql,
-        listThreads: threadManagement.listOlderSettledThreads(input),
+        listThreads: projections.listOlderSettledThreads(input),
         readThreads: (threadIds) =>
-          threadManagement.readShellSnapshot({ location: "active", threadIds }),
+          projections.readShellSnapshot({ location: "active", threadIds }),
         latestSequence: applicationEvents.latestApplicationSequence,
       }).pipe(
         Effect.mapError(

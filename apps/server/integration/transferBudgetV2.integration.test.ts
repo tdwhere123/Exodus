@@ -166,16 +166,8 @@ const layerPersistence = EventSink.layer.pipe(
 );
 const layerManagement = Layer.unwrap(
   Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sink = yield* EventSink.EventSinkV2;
     return Layer.mock(ThreadManagementService.ThreadManagementService)({
-      getThreadShell: (id) => projections.getThreadShell(id).pipe(Effect.orDie),
-      getShellSnapshot: (options) => projections.getShellSnapshot(options).pipe(Effect.orDie),
-      listActiveShellIndex: () => projections.listActiveShellIndex().pipe(Effect.orDie),
-      listActiveSubagentThreadIds: () =>
-        projections.listActiveSubagentThreadIds().pipe(Effect.orDie),
-      readShellSnapshot: (options) =>
-        projections.readShellSnapshot(options).pipe(Effect.map(Effect.orDie), Effect.orDie),
       streamStoredEventsFrom: (input) =>
         sink.stream({ ...input, bounded: true }).pipe(Stream.orDie),
     });

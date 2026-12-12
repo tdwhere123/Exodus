@@ -460,7 +460,7 @@ it.effect(
 
       const services = Layer.mergeAll(
         layerBaseMocks,
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
+        Layer.mock(ProjectionStoreV2)({
           readShellSnapshot: () => Effect.fail(new Error("db unavailable") as never),
         }),
         Layer.mock(ProjectStore.ProjectStoreV2)({
