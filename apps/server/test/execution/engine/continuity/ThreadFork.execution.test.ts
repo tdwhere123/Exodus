@@ -1,5 +1,9 @@
-import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import { assert, it } from "@effect/vitest";
+import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
+import {
+  ProjectionStoreThreadNotFoundError,
+  ProjectionStoreV2,
+} from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { assert, it, vi } from "@effect/vitest";
 import {
   CheckpointId,
   CheckpointRef,
@@ -33,6 +37,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
+import { EffectOutboxV2 } from "../../../../src/execution/engine/journal/EffectOutbox.ts";
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
 import * as Orchestrator from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
@@ -1146,7 +1151,6 @@ it.effect("a side chat opens once a later run has worked in the project checkout
 
 it.effect("closing a side chat deletes it only while unused; a deleted parent takes no more", () =>
   Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projectionReads = yield* ProjectionStoreV2;
     const parentId = ThreadId.make("side-chat-close-parent");
     const unused = ThreadId.make("side-chat-close-unused");
@@ -1163,8 +1167,9 @@ it.effect("closing a side chat deletes it only while unused; a deleted parent ta
     yield* forkSideChat("side-chat-close-fork-unused", parentId, unused);
     yield* forkSideChat("side-chat-close-fork-used", parentId, used);
     yield* askSideChat(used, "side-chat-close-used-message");
+    const writeRetention = yield* ThreadRetentionWrites;
     const close = (threadId: ThreadId) =>
-      orchestrator.dispatch({
+      writeRetention({
         type: "thread.delete",
         commandId: CommandId.make(`side-chat-close:${threadId}`),
         threadId,
@@ -1172,11 +1177,13 @@ it.effect("closing a side chat deletes it only while unused; a deleted parent ta
       });
 
     yield* close(unused);
-    yield* close(used);
+    const usedClose = yield* close(used);
+    assert.isEmpty(usedClose.storedEvents);
+    assert.deepEqual(yield* close(used), { ...usedClose, replayed: true });
     assert.isNotNull((yield* projectionReads.getThreadProjection(unused)).thread.deletedAt);
     assert.isNull((yield* projectionReads.getThreadProjection(used)).thread.deletedAt);
 
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadRetentionWrites)({
       type: "thread.delete",
       commandId: CommandId.make("side-chat-close-delete-parent"),
       threadId: parentId,
@@ -1191,11 +1198,58 @@ it.effect("closing a side chat deletes it only while unused; a deleted parent ta
   }).pipe(Effect.provide(forkCases[0]!.layer)),
 );
 
+it.effect("a child deletion planning failure leaves no partial archive or cleanup", () =>
+  Effect.gen(function* () {
+    const projection = yield* ProjectionStoreV2;
+    const outbox = yield* EffectOutboxV2;
+    const writeRetention = yield* ThreadRetentionWrites;
+    const parentId = ThreadId.make("side-chat-delete-failure-parent");
+    const childId = ThreadId.make("side-chat-delete-failure-child");
+    yield* createParent(parentId);
+    yield* writeParentRun({
+      threadId: parentId,
+      runId: RunId.make("side-chat-delete-failure-parent-run"),
+      ordinal: 1,
+      status: "completed",
+      text: "Parent work",
+      stable: true,
+    });
+    yield* forkSideChat("side-chat-delete-failure-fork", parentId, childId);
+
+    const getAttachmentIds = projection.getThreadAttachmentIds;
+    const readAttachments = vi
+      .spyOn(projection, "getThreadAttachmentIds")
+      .mockImplementation((threadId) =>
+        threadId === childId
+          ? Effect.fail(new ProjectionStoreThreadNotFoundError({ threadId }))
+          : getAttachmentIds(threadId),
+      );
+    const commandId = CommandId.make("side-chat-delete/failure");
+    const command = { type: "thread.delete", commandId, threadId: parentId } as const;
+    const rejected = yield* writeRetention(command).pipe(
+      Effect.flip,
+      Effect.ensuring(
+        Effect.sync(() => {
+          readAttachments.mockRestore();
+        }),
+      ),
+    );
+    assert.equal(rejected._tag, "OrchestratorDispatchError");
+    for (const threadId of [parentId, childId]) {
+      assert.isNull((yield* projection.getThread(threadId)).deletedAt);
+    }
+    for (const id of [commandId, CommandId.make(`${commandId}:side-chat:${childId}`)]) {
+      assert.isEmpty(yield* outbox.listByCommandId(id));
+    }
+    const retry = yield* writeRetention(command).pipe(Effect.flip);
+    assert.equal(retry._tag, "OrchestratorCommandPreviouslyRejectedError");
+  }).pipe(Effect.provide(forkCases[0]!.layer)),
+);
+
 it.effect(
   "archiving a parent stops and archives its side chats; unarchiving brings them back",
   () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projectionReads = yield* ProjectionStoreV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const { driver, instanceId } = forkCases[0]!;
@@ -1298,8 +1352,9 @@ it.effect(
           },
         ],
       });
+      const writeRetention = yield* ThreadRetentionWrites;
       const archive = (commandId: string, threadId: ThreadId) =>
-        orchestrator.dispatch({
+        writeRetention({
           type: "thread.archive",
           commandId: CommandId.make(commandId),
           threadId,
@@ -1326,7 +1381,7 @@ it.effect(
       // Archive refuses a thread still waiting on delegated tasks, so the cascade leaves it active.
       assert.isNull(yield* archivedAt(delegating));
 
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.unarchive",
         commandId: CommandId.make("side-chat-archive-unarchive-parent"),
         threadId: parentId,
@@ -1479,7 +1534,7 @@ it.effect("a side chat opened during the parent's first turn starts from a diges
       "What is the main thread doing?",
     );
 
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadRetentionWrites)({
       type: "thread.delete",
       commandId: CommandId.make("side-chat-busy-delete-parent"),
       threadId: parentId,
@@ -1977,13 +2032,11 @@ it.effect("archiving releases queued merge-back before the restored thread can s
       )
       .pipe(Effect.forkScoped());
     yield* Deferred.await(held);
-    const archive = yield* orchestrator
-      .dispatch({
-        type: "thread.archive",
-        commandId: CommandId.make("queued-merge-back-archive"),
-        threadId: parentId,
-      })
-      .pipe(Effect.forkScoped({ startImmediately: true }));
+    const archive = yield* (yield* ThreadRetentionWrites)({
+      type: "thread.archive",
+      commandId: CommandId.make("queued-merge-back-archive"),
+      threadId: parentId,
+    }).pipe(Effect.forkScoped({ startImmediately: true }));
     yield* completeBusyRun(parentId, parentBusyRunId);
     yield* Deferred.succeed(release, undefined);
     yield* Fiber.join(holder);
@@ -2001,7 +2054,7 @@ it.effect("archiving releases queued merge-back before the restored thread can s
     );
     assert.equal(archived.contextHandoffs.find(({ id }) => id === handoffId)?.status, "superseded");
 
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadRetentionWrites)({
       type: "thread.unarchive",
       commandId: CommandId.make("queued-merge-back-archive-restore"),
       threadId: parentId,
@@ -2044,7 +2097,6 @@ it.effect("archiving releases queued merge-back before the restored thread can s
 it.effect("archiving after the queue claim preserves the original merge-back on restore", () => {
   const { started, startedRunIds, layer } = queuedMergeBackCapture("queued-merge-back-claimed");
   return Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projectionReads = yield* ProjectionStoreV2;
     const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
     const { parentId, parentBusyRunId } = yield* seedQueuedMergeBack("queued-merge-back-claimed");
@@ -2056,7 +2108,7 @@ it.effect("archiving after the queue claim preserves the original merge-back on 
     assert.isDefined(transfer);
     assert.isNotNull(queuedRun.contextHandoffId);
     yield* finishBusyRunAndWaitForQueueReaction(parentId, parentBusyRunId, queuedRun.id);
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadRetentionWrites)({
       type: "thread.archive",
       commandId: CommandId.make("queued-merge-back-claimed-archive"),
       threadId: parentId,
@@ -2071,7 +2123,7 @@ it.effect("archiving after the queue claim preserves the original merge-back on 
         targetRunId: queuedRun.id,
       },
     );
-    yield* orchestrator.dispatch({
+    yield* (yield* ThreadRetentionWrites)({
       type: "thread.unarchive",
       commandId: CommandId.make("queued-merge-back-claimed-restore"),
       threadId: parentId,

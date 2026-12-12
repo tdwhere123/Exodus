@@ -1,4 +1,11 @@
 import {
+  ThreadRetentionWrites,
+  makeThreadRetentionWrites,
+  type ThreadRetentionCommand,
+  type ThreadRetentionParticipants,
+  type ThreadRetentionWriteDeps,
+} from "../thread/retention/ThreadRetention.ts";
+import {
   ThreadTitleWrites,
   makeThreadTitleWrites,
   type CompleteThreadTitleCommand,
@@ -20,10 +27,17 @@ type ThreadLinkDeps = Parameters<typeof makeThreadLinkWrites>[0];
 
 export const withThreadWrites =
   (
-    deps: Omit<ThreadLinkDeps, "commit" | "projectionStore"> & {
-      readonly projectionStore: Pick<ProjectionStoreV2["Service"], "getThread" | "getThreadShell">;
+    deps: Omit<ThreadLinkDeps, "commit" | "projectionStore" | "threadDispatch"> & {
+      readonly projectionStore: ThreadRetentionWriteDeps["projectionStore"] &
+        Pick<ProjectionStoreV2["Service"], "getThreadShell">;
+      readonly threadDispatch: ThreadRetentionWriteDeps["threadDispatch"];
+      readonly retention: ThreadRetentionParticipants;
       readonly commit: (
-        command: ThreadLinkMutationCommand | ThreadOrganizationWrite | CompleteThreadTitleCommand,
+        command:
+          | ThreadLinkMutationCommand
+          | ThreadOrganizationWrite
+          | CompleteThreadTitleCommand
+          | ThreadRetentionCommand,
         plan: Parameters<ThreadLinkDeps["commit"]>[1],
       ) => ReturnType<ThreadLinkDeps["commit"]>;
     },
@@ -33,4 +47,5 @@ export const withThreadWrites =
       Context.add(ThreadLinkWrites, makeThreadLinkWrites(deps)),
       Context.add(ThreadOrganizationWrites, makeThreadOrganizationWrites(deps)),
       Context.add(ThreadTitleWrites, makeThreadTitleWrites(deps)),
+      Context.add(ThreadRetentionWrites, makeThreadRetentionWrites({ ...deps, ...deps.retention })),
     );

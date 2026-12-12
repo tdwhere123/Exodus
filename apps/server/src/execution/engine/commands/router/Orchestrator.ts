@@ -73,6 +73,10 @@ import {
   type ThreadOrganizationWrite,
 } from "../thread/threadOrganization.ts";
 import { ThreadTitleWrites } from "../title/threadTitle.ts";
+import {
+  ThreadRetentionWrites,
+  type ThreadRetentionCommand,
+} from "../thread/retention/ThreadRetention.ts";
 import { withThreadWrites } from "./threadWritePorts.ts";
 import { appOwnedSubagentParentThreadId } from "../delegation/delegationRequests.ts";
 import {
@@ -159,6 +163,7 @@ export interface OrchestratorV2Shape {
       | ThreadLinkMutationCommand
       | RemoteTaskMutationCommand
       | ThreadOrganizationWrite
+      | ThreadRetentionCommand
       | AccessRequestRecordCommand
     >,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
@@ -305,15 +310,13 @@ const makeScopedCommandDispatch = ({
   threadDispatch,
   messageIntake,
   findThread,
-  liveSideChatIds,
   dispatchWithReceiptEffect,
-}: Pick<ReturnType<typeof makeCommandRouter>, "findThread" | "liveSideChatIds"> & {
+}: Pick<ReturnType<typeof makeCommandRouter>, "findThread"> & {
   readonly projectionStore: ProjectionStoreV2["Service"];
   readonly threadDispatch: ThreadCommandExecutor.ThreadCommandExecutor["Service"];
   readonly messageIntake: KeyedLock.KeyedLock<ThreadId>;
   readonly dispatchWithReceiptEffect: (
     command: OrchestrationV2ServerCommand,
-    sideChatIds?: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
 }) => {
   // Follow-up intake and Stop serialize on the parent before taking the child lock.
@@ -347,22 +350,6 @@ const makeScopedCommandDispatch = ({
         return yield* skipsSourceLock
           ? dispatch
           : threadDispatch.withLock(lockStrategy.sourceThreadId, dispatch);
-      }
-      case "side_chat_cascade": {
-        const cascade = threadDispatch.withLock(
-          lockStrategy.threadId,
-          liveSideChatIds(lockStrategy.threadId).pipe(
-            Effect.flatMap((sideChatIds) =>
-              sideChatIds.reduce(
-                (locked, sideChatId) => threadDispatch.withLock(sideChatId, locked),
-                dispatchWithReceiptEffect(command, sideChatIds),
-              ),
-            ),
-          ),
-        );
-        return yield* lockStrategy.serializeDeletions
-          ? threadDispatch.withDeletionLock(cascade)
-          : cascade;
       }
       case "message_intake":
         // Taken before the lineage read, so a message whose read yields keeps its
@@ -478,7 +465,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
   const {
     findThread,
-    liveSideChatIds,
     startNextQueuedRun,
     requeueUnreadSteers,
     resumeQueuedRuns,
@@ -490,11 +476,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const replayCommandReceipt = makeReceiptReplay(eventSink, startAcceptedQueue);
 
-  /** `sideChatIds` are the live side chats a delete, archive, or unarchive cascades to, read under their locks. */
   const commitWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: OrchestrationV2ServerCommand,
     preparePlan: typeof router.plan,
-    sideChatIds: ReadonlyArray<ThreadId> = [],
     cancelledTask?: OrchestrationV2Subagent,
     bindingOpen?: OpenThread | null,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
@@ -533,7 +517,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    const plan = yield* preparePlan(command, opening, sideChatIds).pipe(
+    const plan = yield* preparePlan(command, opening).pipe(
       provideDispatchContext(command, executionSql, execution.snapshotId),
       Effect.flatMap((planned) =>
         validateDispatchPlan(command, planned, "protectedSteer" in execution ? execution : {}),
@@ -659,10 +643,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const dispatchWithReceiptEffect = (
     command: OrchestrationV2ServerCommand,
-    sideChatIds?: ReadonlyArray<ThreadId>,
     cancelledTask?: OrchestrationV2Subagent,
     bindingOpen?: OpenThread | null,
-  ) => commitWithReceipt(command, router.plan, sideChatIds, cancelledTask, bindingOpen);
+  ) => commitWithReceipt(command, router.plan, cancelledTask, bindingOpen);
 
   const remoteTasks = makeRemoteTaskWrites(threadDispatch, (command) =>
     commitWithReceipt(command, () => router.planRemoteTaskMutation(command)),
@@ -674,7 +657,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadDispatch,
       messageIntake,
       findThread,
-      liveSideChatIds,
       dispatchWithReceiptEffect,
     });
 
@@ -690,7 +672,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadDispatch,
     messageIntake,
     withSubagentParentLock,
-    (message, opening) => dispatchWithReceiptEffect(message, [], undefined, opening),
+    (message, opening) => dispatchWithReceiptEffect(message, undefined, opening),
   );
 
   const controls = OrchestratorV2.of({
@@ -768,13 +750,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projects,
       idAllocator,
       eventSink,
+      retention: router.retentionParticipants,
       commit: (command, plan) => commitWithReceipt(command, () => plan),
     }),
   );
 });
 
 export const layer: Layer.Layer<
-  OrchestratorV2 | BindingSend | ThreadLinkWrites | ThreadOrganizationWrites | ThreadTitleWrites,
+  | OrchestratorV2
+  | BindingSend
+  | ThreadLinkWrites
+  | ThreadOrganizationWrites
+  | ThreadTitleWrites
+  | ThreadRetentionWrites,
   never,
   | FileSystem.FileSystem
   | Path.Path

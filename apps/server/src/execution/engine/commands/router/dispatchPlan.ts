@@ -137,11 +137,6 @@ export type CommandDispatchLockStrategy =
       readonly targetThreadId: ThreadId;
     }
   | {
-      readonly kind: "side_chat_cascade";
-      readonly threadId: ThreadId;
-      readonly serializeDeletions: boolean;
-    }
-  | {
       readonly kind: "message_intake";
       readonly threadId: ThreadId;
       readonly checkParentLock: boolean;
@@ -353,17 +348,6 @@ export function resolveCommandDispatchLockStrategy(
       kind: "fork",
       sourceThreadId: command.sourceThreadId,
       targetThreadId: command.targetThreadId,
-    };
-  }
-  if (
-    command.type === "thread.delete" ||
-    command.type === "thread.archive" ||
-    command.type === "thread.unarchive"
-  ) {
-    return {
-      kind: "side_chat_cascade",
-      threadId: command.threadId,
-      serializeDeletions: command.type === "thread.delete",
     };
   }
   const message =

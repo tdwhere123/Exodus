@@ -26,6 +26,7 @@ import type {
   ProjectionRecords,
   ShellSnapshotOptions,
 } from "../../projection/ProjectionStore.ts";
+import type { ThreadRetentionWrites } from "../../commands/thread/retention/ThreadRetention.ts";
 import type { ThreadOrganizationWrites } from "../../commands/thread/threadOrganization.ts";
 import type { ChatAttachment } from "@exodus/contracts/content";
 import {
@@ -505,6 +506,7 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
   readonly mutateRemoteTask: Orchestrator.OrchestratorV2["Service"]["mutateRemoteTask"];
+  readonly writeThreadRetention: ThreadRetentionWrites["Service"];
   readonly writeThreadOrganization: ThreadOrganizationWrites["Service"];
   readonly recordAccessRequest: Orchestrator.OrchestratorV2["Service"]["recordAccessRequest"];
   readonly dispatchBindingControl: Orchestrator.OrchestratorV2["Service"]["dispatchBindingControl"];

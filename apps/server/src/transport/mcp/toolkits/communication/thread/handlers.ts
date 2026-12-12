@@ -43,6 +43,10 @@ import {
   isThreadOrganizationWrite,
   type ThreadOrganizationWrite,
 } from "../../../../../execution/engine/commands/thread/threadOrganization.ts";
+import {
+  isThreadRetentionCommand,
+  type ThreadRetentionCommand,
+} from "../../../../../execution/engine/commands/thread/retention/ThreadRetention.ts";
 import type * as ThreadManagement from "../../../../../execution/engine/threads/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../../../execution/engine/streams/ThreadSearch.ts";
 import { queuedRunsInDeliveryOrder } from "../../../../../execution/engine/policy/QueuedRunOrder.ts";
@@ -529,7 +533,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
       }
-      let command: ThreadCommand | ThreadOrganizationWrite;
+      let command: ThreadCommand | ThreadOrganizationWrite | ThreadRetentionCommand;
       switch (input.action) {
         case "snooze":
           if (input.snoozedUntil === undefined) {
@@ -561,7 +565,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const result = yield* (
         isThreadOrganizationWrite(command)
           ? threads.writeThreadOrganization(command)
-          : threads.dispatch(command)
+          : isThreadRetentionCommand(command)
+            ? threads.writeThreadRetention(command)
+            : threads.dispatch(command)
       ).pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
     }),

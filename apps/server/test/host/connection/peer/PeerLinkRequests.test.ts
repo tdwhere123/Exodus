@@ -1,3 +1,4 @@
+import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -197,6 +198,7 @@ const makeLaptopWith = (
       linksSql: Context.get(linking, SqlClient.SqlClient),
       requests: Context.get(here, PeerLinkRequests.PeerLinkRequests),
       orchestrator: Context.get(here, Orchestrator.OrchestratorV2),
+      writeThreadRetention: Context.get(here, ThreadRetentionWrites),
       sink: Context.get(here, EventSink.EventSinkV2),
       projections: Context.get(here, ProjectionStore.ProjectionStoreV2),
       sql: Context.get(database, SqlClient.SqlClient),
@@ -882,7 +884,7 @@ it.live("archiving the thread closes its open card", () =>
       yield* a.call({ url: b.url });
       yield* pendingCard(a);
       yield* endRun(a);
-      yield* a.orchestrator.dispatch({
+      yield* a.writeThreadRetention({
         type: "thread.archive",
         commandId: CommandId.make("command:archive:laptop"),
         threadId,

@@ -1,3 +1,4 @@
+import { ThreadRetentionWrites } from "../../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import * as NodeSqlite from "node:sqlite";
 import { CodexProviderCapabilitiesV2 } from "../../../../testkit/execution/testProviderCapabilities.ts";
@@ -917,12 +918,12 @@ it.effect(
       yield* sql`DELETE FROM orchestration_v2_projection_nodes WHERE node_id = 'obsolete-task'`;
       yield* sql`DELETE FROM orchestration_v2_projection_provider_threads
         WHERE provider_thread_id = 'obsolete-task-thread'`;
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.archive",
         commandId: CommandId.make("archive-with-old-history"),
         threadId,
       });
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.delete",
         commandId: CommandId.make("delete-with-old-history"),
         threadId,
@@ -1934,7 +1935,7 @@ it.effect.each([false, true])("rejects thread.create for an existing id (deleted
     // The id check expects a miss; a failed span there reads as an error in Tempo.
     assert.deepEqual(failedSpans, []);
     if (deleted) {
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.delete",
         commandId: CommandId.make(`delete:${threadId}`),
         threadId,

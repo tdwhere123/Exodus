@@ -66,7 +66,6 @@ export function makeDelegationRecovery({
   readonly threadDispatch: ThreadCommandExecutor["Service"];
   readonly dispatchWithReceiptEffect: (
     command: OrchestrationV2ServerCommand,
-    sideChatIds?: ReadonlyArray<ThreadId>,
     cancelledTask?: OrchestrationV2Subagent,
   ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorV2Error>;
   readonly remoteTasks: RemoteTaskWrites;
@@ -344,7 +343,7 @@ export function makeDelegationRecovery({
                 ? { ...task, cancelledRunId: cancelledRun.id, updatedAt: now }
                 : undefined;
             // The marker, Stop receipt and interrupt outbox commit together under both locks.
-            yield* dispatchWithReceiptEffect(command, [], cancelledTask);
+            yield* dispatchWithReceiptEffect(command, cancelledTask);
           }),
         );
         yield* finalizeAppOwnedSubagent(command.threadId).pipe(mapDispatchError(command));

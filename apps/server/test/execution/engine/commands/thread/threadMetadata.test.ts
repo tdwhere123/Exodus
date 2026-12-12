@@ -238,8 +238,6 @@ describe("commands/threadLifecycle, threadOrganization & threadMetadata", () => 
         idAllocator,
         dispatchThreadAvailabilityMutation,
         dispatchThreadMetadataMutation: metadata.dispatchThreadMetadataMutation,
-        closePendingLinkRequests: () => Effect.void,
-        disposeAllDelegatedCompletionCohorts: () => Effect.void,
       });
 
       const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);

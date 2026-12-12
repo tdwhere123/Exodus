@@ -1,3 +1,4 @@
+import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
 import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { assert, it } from "@effect/vitest";
@@ -325,7 +326,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.equal(pinnedProjection.thread.settledOverride, "active");
       assert.isNotNull(pinnedProjection.thread.unsettledAt);
 
-      const archive = yield* orchestrator.dispatch({
+      const archive = yield* (yield* ThreadRetentionWrites)({
         type: "thread.archive",
         commandId: CommandId.make("runtime-layer-lifecycle-archive"),
         threadId,
@@ -364,7 +365,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         },
       );
 
-      const remove = yield* orchestrator.dispatch({
+      const remove = yield* (yield* ThreadRetentionWrites)({
         type: "thread.delete",
         commandId: CommandId.make("runtime-layer-lifecycle-delete"),
         threadId,
@@ -405,15 +406,15 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
 
   it.effect("persists rejected command receipts across retries", () =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const writeRetention = yield* ThreadRetentionWrites;
       const command = {
         type: "thread.archive" as const,
         commandId: CommandId.make("runtime-layer-rejected-command"),
         threadId: ThreadId.make("runtime-layer-missing-thread"),
       };
 
-      const first = yield* orchestrator.dispatch(command).pipe(Effect.flip);
-      const retry = yield* orchestrator.dispatch(command).pipe(Effect.flip);
+      const first = yield* writeRetention(command).pipe(Effect.flip);
+      const retry = yield* writeRetention(command).pipe(Effect.flip);
 
       assert.equal(first._tag, "OrchestratorProjectionError");
       assert.equal(retry._tag, "OrchestratorCommandPreviouslyRejectedError");
@@ -1079,13 +1080,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       assert.isNotNull(task.childThreadId);
 
       // Archive must preserve the idle parent's path for receiving this child's result.
-      const error = yield* orchestrator
-        .dispatch({
-          type: "thread.archive",
-          commandId: CommandId.make("archive-delegated-blocked"),
-          threadId,
-        })
-        .pipe(Effect.flip);
+      const error = yield* (yield* ThreadRetentionWrites)({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-delegated-blocked"),
+        threadId,
+      }).pipe(Effect.flip);
       assert.instanceOf(error, Orchestrator.OrchestratorDispatchError);
       assert.equal(
         error.cause,
@@ -1115,7 +1114,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
           },
         ],
       });
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.archive",
         commandId: CommandId.make("archive-delegated-allowed"),
         threadId,
@@ -1170,8 +1169,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
         commandId: CommandId.make("archive-preparing-archive"),
         threadId,
       };
-      const archivedResult = yield* orchestrator.dispatch(archive);
-      assert.equal((yield* orchestrator.dispatch(archive)).sequence, archivedResult.sequence);
+      const archivedResult = yield* (yield* ThreadRetentionWrites)(archive);
+      assert.equal(
+        (yield* (yield* ThreadRetentionWrites)(archive)).sequence,
+        archivedResult.sequence,
+      );
 
       const assertCancelled = Effect.gen(function* () {
         const projection = yield* projectionReads.getThreadProjection(threadId);
@@ -1197,7 +1199,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle - thread commands and re
       yield* assertCancelled;
 
       // Late preparation callbacks must not revive archived runs, even after reopen.
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.unarchive",
         commandId: CommandId.make("archive-preparing-unarchive"),
         threadId,

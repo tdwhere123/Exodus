@@ -1,3 +1,4 @@
+import { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@exodus/shared/orchestrationV2Timeline";
 import { assert, it } from "@effect/vitest";
 import {
@@ -717,7 +718,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           limitRecovery: { runId: run.id, resetAt, autoResume: false },
         });
       if (scenario === "archive")
-        yield* orchestrator.dispatch({
+        yield* (yield* ThreadRetentionWrites)({
           type: "thread.archive",
           commandId: CommandId.make(`recovery:archive:${scenario}`),
           threadId,

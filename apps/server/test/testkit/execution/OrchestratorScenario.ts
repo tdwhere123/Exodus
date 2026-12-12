@@ -1,3 +1,7 @@
+import {
+  ThreadRetentionWrites,
+  isThreadRetentionCommand,
+} from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
 import {
   mapProjectionError,
@@ -283,6 +287,7 @@ export function runOrchestratorV2Scenario(
   | ThreadLinkWrites
   | ThreadOrganizationWrites
   | ThreadTitleWrites
+  | ThreadRetentionWrites
   | EventSinkV2
   | ProjectionStoreV2
 > {
@@ -676,7 +681,9 @@ export function runOrchestratorV2Scenario(
                     ? (yield* ThreadOrganizationWrites)(step.command)
                     : step.command.type === "thread.title.regeneration.complete"
                       ? (yield* ThreadTitleWrites)(step.command)
-                      : orchestrator.dispatch(step.command);
+                      : isThreadRetentionCommand(step.command)
+                        ? (yield* ThreadRetentionWrites)(step.command)
+                        : orchestrator.dispatch(step.command);
             if (step.await ?? true) {
               const result = yield* dispatch;
               storedEventGroups.push(result.storedEvents);

@@ -1,3 +1,4 @@
+import type { ThreadRetentionCommand } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import * as DocumentText from "../../../../src/content/attachment/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -157,6 +158,11 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
       linked.pipe(Effect.map((shell) => [{ ...shell, mayBeLive: true, hasRemoteTasks: false }])),
   };
   const stopQueries = {
+    writeThreadRetention: (command: ThreadRetentionCommand) =>
+      Ref.update(seen, (current) => ({
+        ...current,
+        stops: [...current.stops, `${command.type} ${command.threadId}`],
+      })).pipe(Effect.as({ sequence: 0, storedEvents: [] })),
     dispatch: (command) =>
       Ref.update(seen, (current) => ({
         ...current,
@@ -191,7 +197,7 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
       })),
   } satisfies Pick<
     ThreadManagement.ThreadManagementServiceShape,
-    "dispatch" | "stopDelegatedTasks"
+    "dispatch" | "stopDelegatedTasks" | "writeThreadRetention"
   >;
   return Layer.merge(
     Layer.mock(ProjectionStoreV2)({

@@ -1,3 +1,4 @@
+import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { expect, it } from "@effect/vitest";
 import {
@@ -109,7 +110,10 @@ const layerStorageTest = EventSink.layer.pipe(
   ),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.merge(
-    Layer.succeed(ThreadOrganizationWrites, () => Effect.die("Unexpected organization write")),
+    Layer.mergeAll(
+      Layer.succeed(ThreadOrganizationWrites, () => Effect.die("Unexpected organization write")),
+      Layer.succeed(ThreadRetentionWrites, () => Effect.die("Unexpected retention write")),
+    ),
   ),
 );
 

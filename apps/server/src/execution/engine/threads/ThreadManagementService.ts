@@ -6,6 +6,7 @@ import * as CommandReceiptStore from "../journal/CommandReceiptStore.ts";
 import * as Orchestrator from "../commands/router/Orchestrator.ts";
 import * as ProviderSessionManager from "../sessions/ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "../commit/ThreadCommandExecutor.ts";
+import { ThreadRetentionWrites } from "../commands/thread/retention/ThreadRetention.ts";
 import { ThreadOrganizationWrites } from "../commands/thread/threadOrganization.ts";
 import { EventSinkV2 } from "../commit/EventSink.ts";
 import * as ServerSettings from "../../../host/settings/serverSettings.ts";
@@ -79,6 +80,7 @@ const make = Effect.gen(function* () {
   const listActiveShellIndex: ThreadManagementServiceShape["listActiveShellIndex"] = () =>
     projections.listActiveShellIndex().pipe(Effect.mapError(shellProjectionError));
   const writeThreadOrganization = yield* ThreadOrganizationWrites;
+  const writeThreadRetention = yield* ThreadRetentionWrites;
   const getRunCount: ThreadManagementServiceShape["getRunCount"] = (threadId) =>
     projections.getRunCount(threadId).pipe(mapProjectionError(threadId));
   const listAppOwnedChildThreadIds: ThreadManagementServiceShape["listAppOwnedChildThreadIds"] = (
@@ -161,6 +163,7 @@ const make = Effect.gen(function* () {
     dispatch,
     mutateRemoteTask: orchestrator.mutateRemoteTask,
     writeThreadOrganization,
+    writeThreadRetention,
     recordAccessRequest: orchestrator.recordAccessRequest,
     dispatchBindingControl: orchestrator.dispatchBindingControl,
     dispatchRuntimeRequest: orchestrator.dispatchRuntimeRequest,
@@ -215,6 +218,7 @@ export const layerWithWorktreeRestore: Layer.Layer<
   | ThreadWorktreeRestore
   | Orchestrator.OrchestratorV2
   | ThreadOrganizationWrites
+  | ThreadRetentionWrites
   | ProviderSessionManager.ProviderSessionManagerV2
   | ProjectionStore.ProjectionStoreV2
   | EventSinkV2

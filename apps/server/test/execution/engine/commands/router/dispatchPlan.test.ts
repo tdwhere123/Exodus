@@ -115,19 +115,6 @@ describe("commands/dispatchPlan", () => {
       },
     );
 
-    assert.deepEqual(
-      resolveCommandDispatchLockStrategy({
-        type: "thread.delete",
-        commandId,
-        threadId,
-      }),
-      {
-        kind: "side_chat_cascade",
-        threadId,
-        serializeDeletions: true,
-      },
-    );
-
     assert.deepEqual(resolveCommandDispatchLockStrategy(baseMessageCommand), {
       kind: "message_intake",
       threadId,

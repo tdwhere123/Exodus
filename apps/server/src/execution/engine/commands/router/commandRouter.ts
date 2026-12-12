@@ -557,10 +557,7 @@ export function makeCommandRouter({
   });
   const {
     findThread,
-    liveSideChatIds,
     dispatchThreadAutoSettle,
-    dispatchThreadDelete,
-    dispatchThreadArchiveCascade,
     dispatchThreadCreate,
     dispatchThreadProjectAdoptFolder,
     dispatchThreadMutation,
@@ -570,8 +567,6 @@ export function makeCommandRouter({
     idAllocator,
     dispatchThreadAvailabilityMutation,
     dispatchThreadMetadataMutation,
-    closePendingLinkRequests,
-    disposeAllDelegatedCompletionCohorts,
   });
   const planRunControl = makeRunControlPlanner({
     projectionStore,
@@ -587,7 +582,6 @@ export function makeCommandRouter({
       OrchestrationV2ServerCommand,
       { type: "message.dispatch" | "delegated_task.request" }
     >,
-    sideChatIds: ReadonlyArray<ThreadId>,
   ): Effect.fn.Return<CommandDispatchPlan, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan(commandSpanAttributes(command));
 
@@ -606,12 +600,6 @@ export function makeCommandRouter({
       }
       case "thread.auto-settle":
         yield* dispatchThreadAutoSettle(command, events, effects);
-        break;
-      case "thread.delete":
-        return yield* dispatchThreadDelete(command, sideChatIds);
-      case "thread.archive":
-      case "thread.unarchive":
-        yield* dispatchThreadArchiveCascade(command, events, effects, sideChatIds);
         break;
       case "thread.settle":
       case "thread.unsettle":
@@ -735,13 +723,10 @@ export function makeCommandRouter({
   );
   return {
     planRemoteTaskMutation,
+    retentionParticipants: { closePendingLinkRequests, disposeAllDelegatedCompletionCohorts },
     planAccessRequestRecord,
     planRunControl,
-    plan: (
-      command: OrchestrationV2ServerCommand,
-      opening: Parameters<typeof planMessage>[1],
-      sideChatIds: ReadonlyArray<ThreadId>,
-    ) =>
+    plan: (command: OrchestrationV2ServerCommand, opening: Parameters<typeof planMessage>[1]) =>
       command.type === "message.dispatch"
         ? planMessage(command, opening)
         : command.type === "delegated_task.request"
@@ -750,9 +735,8 @@ export function makeCommandRouter({
             ? planRunControl(command)
             : isRuntimeRequestCommand(command)
               ? planRuntimeRequest(command)
-              : dispatchOnce(command, sideChatIds),
+              : dispatchOnce(command),
     findThread,
-    liveSideChatIds,
     startNextQueuedRun,
     requeueUnreadSteers,
     resumeQueuedRuns,

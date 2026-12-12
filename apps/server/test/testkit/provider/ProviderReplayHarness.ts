@@ -1,3 +1,4 @@
+import type { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import type { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
 import type { ThreadOrganizationWrites } from "../../../src/execution/engine/commands/thread/threadOrganization.ts";
 import { layer as layerExodusEvents } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -281,6 +282,7 @@ function layerProviderReplay<Transcript extends ProviderReplayTranscript, Error>
   | ThreadLinkWrites
   | ThreadOrganizationWrites
   | ThreadTitleWrites
+  | ThreadRetentionWrites
   | EffectWorker.OrchestrationEffectWorkerV2
   | EventSink.EventSinkV2
   | ProjectionStore.ProjectionStoreV2
@@ -332,6 +334,7 @@ export function layerWithRegistry<Error>(
   | ThreadLinkWrites
   | ThreadOrganizationWrites
   | ThreadTitleWrites
+  | ThreadRetentionWrites
   | BindingSend
   | EffectOutbox.EffectOutboxV2
   | EffectWorker.OrchestrationEffectWorkerV2

@@ -1,3 +1,4 @@
+import { ThreadRetentionWrites } from "../../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -230,7 +231,7 @@ it.layer(layerTest)("a delegated task in a linked environment", (it) => {
       assert.isTrue(index.find((entry) => entry.id === parent.threadId)?.hasRemoteTasks);
       assert.isFalse(index.find((entry) => entry.id === other.threadId)?.hasRemoteTasks);
       // Nothing here can cancel the task there, so it must not block archiving.
-      yield* orchestrator.dispatch({
+      yield* (yield* ThreadRetentionWrites)({
         type: "thread.archive",
         commandId: CommandId.make("command:archive:records"),
         threadId: parent.threadId,

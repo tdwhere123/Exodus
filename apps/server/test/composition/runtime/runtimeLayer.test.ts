@@ -1,3 +1,4 @@
+import { ThreadRetentionWrites } from "../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { liveCommittedEvents } from "../../testkit/execution/liveDomainEventFixture.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -541,7 +542,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             conversationOnly.storedEvents.map((stored) => stored.event.type),
             ["thread.metadata-updated", "checkpoint.rollback-requested"],
           );
-          yield* orchestrator.dispatch({
+          yield* (yield* ThreadRetentionWrites)({
             type: "thread.delete",
             commandId: CommandId.make("runtime-rollback-delete"),
             threadId,
