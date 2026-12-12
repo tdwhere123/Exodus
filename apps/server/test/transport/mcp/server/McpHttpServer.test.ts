@@ -337,6 +337,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     Layer.provide(
       Layer.mergeAll(
         McpToolAccessTestkit.liveThreadsLayer,
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
         Layer.mock(ProjectService.ProjectService)({}),
