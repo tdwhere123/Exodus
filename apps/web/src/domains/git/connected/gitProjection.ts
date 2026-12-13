@@ -97,15 +97,11 @@ export function resolveGitProjectScope(input: {
     return { status: "missing_project", reason: "no_project_id" };
   }
 
-  const preferredMatch =
-    input.environmentId !== null && input.environmentId !== undefined
-      ? input.projects.find(
-          (project) =>
-            project.id === input.projectId && project.environmentId === input.environmentId,
-        )
-      : undefined;
-  const project =
-    preferredMatch ?? input.projects.find((candidate) => candidate.id === input.projectId);
+  const project = input.projects.find(
+    (candidate) =>
+      candidate.id === input.projectId &&
+      (input.environmentId === undefined || candidate.environmentId === input.environmentId),
+  );
 
   if (!project) {
     return input.projectsReady
@@ -385,7 +381,7 @@ export function mapVcsRefsToBranches(
   const activeBranchName = status?.refName ?? null;
   return refs.map((ref) => {
     const kind = ref.isRemote ? "remote" : "local";
-    const isCurrent = kind === "local" && (ref.current || ref.name === activeBranchName);
+    const isCurrent = kind === "local" && (status ? ref.name === activeBranchName : ref.current);
     return {
       name: ref.name,
       kind,
@@ -403,17 +399,17 @@ export function mapBranchCommitsToSummaries(
   currentBranch: string | null | undefined,
 ): readonly GitCommitSummary[] {
   if (!result || result.commits.length === 0) return [];
-  return result.commits.map((commit, index): GitCommitSummary => {
-    const nextCommit = result.commits[index + 1];
+  return result.commits.map((commit): GitCommitSummary => {
     return {
       hash: commit.sha,
       shortHash: commit.sha.slice(0, 7),
       subject: commit.subject,
-      authorName: "",
+      authorName: commit.authorName,
       timestamp: commit.committedAt,
-      parents: nextCommit ? [nextCommit.sha] : [],
-      ...(index === 0 && currentBranch
-        ? { refs: [{ name: currentBranch, kind: "head" as const }], isHead: true }
+      parents: commit.parents,
+      isHead: commit.isHead,
+      ...(commit.isHead && currentBranch
+        ? { refs: [{ name: currentBranch, kind: "head" as const }] }
         : {}),
     };
   });

@@ -1,11 +1,15 @@
-export function measuredSparklinePaths(values: ReadonlyArray<number | null>): readonly string[] {
+import { useState } from "react";
+export function measuredSparklinePaths(
+  values: ReadonlyArray<number | null>,
+  fromZero = false,
+): readonly string[] {
   const finite = values.map((value) =>
     value !== null && Number.isFinite(value) && value >= 0 ? value : null,
   );
   const measured = finite.filter((value): value is number => value !== null);
   if (measured.length === 0) return [];
   const max = Math.max(...measured);
-  const min = Math.min(...measured);
+  const min = fromZero ? 0 : Math.min(...measured);
   const span = max - min || 1;
   const width = 100;
   const height = 32;
@@ -40,6 +44,95 @@ export function measuredSparklinePaths(values: ReadonlyArray<number | null>): re
   return paths;
 }
 
+export function UsageTrend({
+  values,
+  dates,
+  label,
+  format,
+}: {
+  values: readonly (number | null)[];
+  dates: readonly string[];
+  label: string;
+  format: (v: number | null) => string;
+}) {
+  const [index, setIndex] = useState<number>();
+  const paths = measuredSparklinePaths(values, true);
+  const max = Math.max(...values.map((v) => v ?? 0));
+  const hover = index !== undefined && index < dates.length ? index : undefined;
+  if (!paths.length) return null;
+  return (
+    <div data-slot="measured-sparkline" data-segments={paths.length}>
+      <div data-scale="">
+        <span>{format(max)}</span>
+        {max > 0 && (
+          <>
+            <span>{format(max / 2)}</span>
+            <span>{format(0)}</span>
+          </>
+        )}
+      </div>
+      <div
+        data-plot=""
+        onPointerLeave={() => setIndex(undefined)}
+        onPointerMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          setIndex(
+            Math.round(
+              Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) *
+                (values.length - 1),
+            ),
+          );
+        }}
+      >
+        <svg role="img" aria-label={label} viewBox="0 0 100 32" preserveAspectRatio="none">
+          {[2, 16, 30].map((y) => (
+            <line
+              key={y}
+              x1={0}
+              x2={100}
+              y1={y}
+              y2={y}
+              stroke="var(--ex-border)"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {paths.map((path) => {
+            const x1 = path.slice(1, path.indexOf(","));
+            const x2 = path.slice(path.lastIndexOf("L") + 1, path.lastIndexOf(","));
+            return (
+              <g key={path}>
+                <path
+                  d={path + " L" + x2 + ",30 L" + x1 + ",30 Z"}
+                  fill="var(--ex-accent)"
+                  fillOpacity=".1"
+                />
+                <path
+                  d={path}
+                  fill="none"
+                  stroke="var(--ex-accent)"
+                  strokeLinejoin="round"
+                  strokeWidth="1.8"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </g>
+            );
+          })}
+        </svg>
+        {hover !== undefined && (
+          <div data-marker="" style={{ left: (hover / Math.max(1, dates.length - 1)) * 100 + "%" }}>
+            <span style={hover >= dates.length / 2 ? { right: 3 } : { left: 3 }}>
+              {dates[hover]} · {format(values[hover] ?? null)}
+            </span>
+          </div>
+        )}
+        <div data-dates="">
+          <span>{dates[0]?.slice(-5)}</span>
+          {dates.length > 1 && <span>{dates.at(-1)?.slice(-5)}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
 export function MeasuredSparkline({
   values,
   label,

@@ -1,5 +1,5 @@
 import type { BotPresenceJumpTarget, BotPresenceSummary } from "@exodus/client-runtime/bot";
-import type { ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 
 export interface ContactOpticalCenter {
   readonly x: number;
@@ -71,6 +71,8 @@ export interface ContactsRailProps {
   readonly searchFocusRequest?: number;
   readonly onRevealSearch?: () => void;
   readonly onSelectBot: (id: string) => void;
+  readonly onBotPointerDown?: (id: string, event: PointerEvent<HTMLButtonElement>) => void;
+  readonly onRoomPointerDown?: ContactsRailProps["onBotPointerDown"];
   readonly onSelectRoom: (id: string) => void;
   readonly onCreateBot?: () => void;
   readonly onCreateRoom?: () => void;

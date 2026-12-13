@@ -1,5 +1,7 @@
 import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatCircle, File, GitBranch, TerminalWindow, UsersThree } from "~/ui/icons";
@@ -12,6 +14,7 @@ import {
   type SpaceLayout,
 } from "~/space/spaceLayout";
 import { decodePersistedSpaces } from "~/space/spaceLayoutCodec";
+import { createSpaceLayoutServerPort } from "~/space/persistence/spaceLayoutServerPort";
 import type { SpaceLayoutServerDocument, SpaceLayoutServerPort } from "~/space/spaceStore";
 import {
   createSpaceStore,
@@ -130,9 +133,9 @@ describe("spaceStore", () => {
     const b = resourceRefIdentityKey(beta);
     const c = resourceRefIdentityKey(gamma);
     store.addViewToResources(alpha);
-    store.openResourceTab(beta, a);
-    store.openResourceTab(gamma, b);
-    store.openResourceTab(alpha, c);
+    store.openViewInPane(beta, { container: "resources", alongsideIdentityKey: a });
+    store.openViewInPane(gamma, { container: "resources", alongsideIdentityKey: b });
+    store.openViewInPane(alpha, { container: "resources", alongsideIdentityKey: c });
     const [pane] = resourcePanes(store.getSnapshot().effectiveLayout.resources);
     expect(pane?.views.map((view) => view.identityKey)).toEqual([a, b, c]);
     expect(pane?.activeKey).toBe(a);
@@ -143,7 +146,12 @@ describe("spaceStore", () => {
     const beta = { ...FILE_REF, path: "beta.md" };
     const prior = store.getSnapshot().activeSpace.saved;
     expect(store.openResourceInTemporaryLayer(FILE_REF)).toBe(true);
-    expect(store.openResourceTab(beta, resourceRefIdentityKey(FILE_REF))).toBe(true);
+    expect(
+      store.openViewInPane(beta, {
+        container: "resources",
+        alongsideIdentityKey: resourceRefIdentityKey(FILE_REF),
+      }),
+    ).toBe(true);
     const snapshot = store.getSnapshot();
     expect(snapshot.temporaryStack).toHaveLength(1);
     expect(snapshot.activeSpace.saved).toBe(prior);
@@ -444,6 +452,29 @@ describe("spaceStore", () => {
     }
   });
 
+  it("saves the visible arrangement into a new space without copying focus or changing the source", () => {
+    const storage = createMemoryStorage();
+    using store = createDisposableStore({ storage });
+    const original = store.getSnapshot().activeSpace.saved;
+    store.openResourceInTemporaryLayer(FILE_REF);
+    store.openFocusMode();
+    const visible = store.getSnapshot().effectiveLayout;
+    expect(visible).not.toEqual(original);
+    const created = store.createSpace({ name: "Reading", mode: "current" });
+    expect(created.saved).toEqual(visible);
+    expect(store.getSnapshot().effectivePresentation).toBe("dock");
+    expect(store.getSnapshot().temporaryStack).toHaveLength(0);
+    store.flushPersistence();
+    using reopened = createDisposableStore({ storage });
+    expect(reopened.getSnapshot().activeSpace.id).toBe(created.id);
+    expect(reopened.getSnapshot().activeSpace.saved).toEqual(visible);
+    reopened.switchSpace(DEFAULT_SPACE_ID);
+    expect(reopened.getSnapshot().effectiveLayout).toEqual(original);
+    store.switchSpace(DEFAULT_SPACE_ID);
+    expect(store.getSnapshot().effectivePresentation).toBe("focus");
+    expect(store.getSnapshot().activeSpace.saved).toEqual(original);
+  });
+
   it("keeps temporary layer stack off disk and separate from saved layout until pinned", () => {
     const storage = createMemoryStorage();
     using store = createDisposableStore({ storage, persistDebounceMs: 0 });
@@ -567,6 +598,41 @@ describe("spaceStore", () => {
     expect(restored).toBe(saved);
     expect(restored).not.toContain("preview-session");
     expect(restored).not.toContain("fork-1");
+  });
+
+  it("keeps a failed layout read pending until a real empty snapshot allows upload", async () => {
+    using store = createDisposableStore({ storage: createMemoryStorage(), persistDebounceMs: 0 });
+    expect(store.getSnapshot().layoutSync).toBe("synced");
+    const observed = vi.fn(() => store.getSnapshot().layoutSync);
+    const unsubscribe = store.subscribe(observed);
+    expect(store.addViewToResources(FILE_REF)).toBe(true);
+    unsubscribe();
+    expect(observed).toHaveBeenCalledTimes(1);
+    expect(observed).toHaveReturnedWith("pending");
+    const offline = new Error("Layout unavailable");
+    const empty = { revision: 0, layout: {}, viewOverrides: {} };
+    const put = vi.fn(async () => AsyncResult.success({ ...empty, revision: 1 }));
+    let publish!: (document: SpaceLayoutServerDocument) => void;
+    const port = createSpaceLayoutServerPort({
+      read: async () => AsyncResult.failure(Cause.fail(offline)),
+      subscribe: (onDocument) => {
+        publish = onDocument;
+        return () => {};
+      },
+      put,
+    });
+    const read = port.read();
+    const detach = store.attachServer({ ...port, read: () => read });
+    try {
+      await expect(read).rejects.toBe(offline);
+      expect(put).not.toHaveBeenCalled();
+      expect(store.getSnapshot().layoutSync).toBe("pending");
+      publish(empty);
+      await vi.waitFor(() => expect(store.getSnapshot().layoutSync).toBe("synced"));
+      expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ expectedRevision: 0 }));
+    } finally {
+      detach();
+    }
   });
 
   it("uploads a local cache to an empty server document and adopts a conflicting revision", async () => {

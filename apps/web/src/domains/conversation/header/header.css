@@ -174,8 +174,9 @@ button[data-slot="conversation-header-project"]:hover,
 
 /* Keep the neighbor's identity ahead of the attached workspace in a narrow pane. */
 @container bot-conversation-header (max-width: 460px) {
-  button[data-slot="conversation-header-project"]:not([data-projectless]) {
-    max-inline-size: 36%;
+  :where([data-slot="conversation-header"]:not([data-companion-island]))
+    button[data-slot="conversation-header-project"]:not([data-projectless]) {
+    max-inline-size: 32%;
   }
 
   button[data-slot="conversation-header-project"]:not([data-projectless]) > svg {
@@ -220,6 +221,124 @@ button[data-slot="conversation-header-project"]:hover,
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+
+/* Equal side tracks keep the portrait on the reading axis even with a long project name. */
+[data-slot="conversation-header"][data-companion-island] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(50%, 17rem)) minmax(0, 1fr);
+  gap: 6px;
+  block-size: auto;
+  margin-inline-end: var(--ex-right-dock-reserve, 0px);
+  padding: 4px clamp(8px, 3%, 18px);
+
+  [data-slot="conversation-header-subject"] {
+    justify-self: center;
+    flex-direction: column;
+    gap: 2px;
+    box-sizing: border-box;
+    max-inline-size: 100%;
+    margin: 0;
+    border-radius: var(--ex-radius-floating);
+  }
+
+  button[data-slot="conversation-header-subject"][aria-pressed="true"] {
+    background: transparent;
+  }
+
+  [data-slot="conversation-header-actions"] {
+    display: contents;
+  }
+
+  [data-slot="conversation-header-menu"] {
+    justify-self: end;
+  }
+
+  [data-slot="conversation-header-error"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    box-sizing: border-box;
+  }
+
+  [data-slot="conversation-header-project"] {
+    max-inline-size: 100%;
+    background: transparent;
+    box-shadow: none;
+    opacity: 1;
+
+    > svg {
+      flex: none;
+    }
+
+    &:is(:hover, [aria-expanded="true"]) {
+      background: var(--ex-hover-fill);
+    }
+
+    &:focus-visible {
+      box-shadow: inset 0 0 0 2px var(--ex-focus-ring);
+    }
+  }
+}
+
+[data-slot="companion-island-caption"] {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  text-align: center;
+}
+
+[data-slot="companion-island-status"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  font-weight: var(--ex-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The welcome stage already shows the full portrait. Keep the card trigger in place. */
+:is([data-timeline-source-status="valid-empty"], [data-timeline-source-status="unbound"])
+  > [data-companion-island]
+  [data-slot="neighbor-avatar"] {
+  display: none;
+}
+
+@container bot-conversation-header (max-width: 480px) {
+  [data-slot="conversation-header"][data-companion-island]
+    [data-slot="conversation-header-subject"] {
+    flex-direction: row;
+    gap: 6px;
+
+    [data-slot="neighbor-avatar"] {
+      zoom: calc(36 / 52);
+    }
+
+    [data-slot="companion-island-caption"] {
+      text-align: start;
+    }
+
+    [data-slot="companion-island-status"] {
+      font-size: var(--ex-text-micro);
+    }
+  }
+}
+
+@container bot-conversation-header (max-width: 360px) {
+  [data-slot="conversation-header"][data-companion-island]
+    [data-slot="conversation-header-project"] {
+    gap: 0;
+    padding-inline: 5px;
+
+    [data-slot="conversation-header-project-name"] {
+      inline-size: 0;
+    }
+  }
 }
 
 [data-slot="restart-segment-dialog"] {
@@ -481,5 +600,55 @@ button[data-slot="conversation-header-project"]:hover,
 
   button[data-slot="conversation-header-subject"]:active {
     transform: none;
+  }
+}
+
+[data-slot="companion-island-caption"] {
+  position: relative;
+  &:has([data-replying], [data-presence-state="waiting"], [data-presence-state="failed"])::after {
+    content: "";
+    position: absolute;
+    bottom: -2px;
+    left: calc(50% - 12px);
+    width: 24px;
+    height: 1px;
+    background: var(--ex-accent);
+    border-radius: var(--ex-radius-pill);
+  }
+  &:has([data-presence-state="waiting"])::after {
+    background: var(--ex-warning);
+  }
+  &:has([data-presence-state="failed"])::after {
+    background: var(--ex-error);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-ex-desktop]:not([data-ex-reduced-motion="true"])
+    [data-companion-island]:has([data-replying])
+    [data-slot="neighbor-avatar"] {
+    animation: companion-read 3.2s ease-in-out infinite;
+  }
+}
+@keyframes companion-read {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  45% {
+    translate: 0 -1.5px;
+  }
+}
+
+[data-companion-island] [data-slot="neighbor-avatar"][data-catalog-id] {
+  [data-slot="neighbor-avatar-stage"],
+  [data-slot="portrait-stage"][data-shape="open"] {
+    background: transparent;
+    overflow: visible;
+    box-shadow: none;
+    padding: 0;
+  }
+  [data-slot="portrait-stage-image"] {
+    filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--ex-text) 12%, transparent));
   }
 }

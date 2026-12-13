@@ -1,3 +1,5 @@
+import type { ContactsViewProps } from "~/domains/relations/contacts/ContactsView";
+import type { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import type { ObservationProjectionState } from "@exodus/client-runtime/observation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
@@ -132,6 +134,14 @@ export const WorkspaceContactActions = createContext<{
   readonly onOpenBotConversation?: (environmentId: EnvironmentId, botId: BotId) => void;
   readonly onOpenRoomCompanion: (roomId: RoomId) => void;
   readonly onOpenRoomConfig: (roomId: RoomId) => void;
+  readonly inbox?: {
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => void;
+  };
+  readonly onConversationPointerDown?: ContactsViewProps["onConversationPointerDown"];
+  readonly island?:
+    | { readonly botId: BotId; readonly handle: ReturnType<typeof PopoverCreateHandle> }
+    | undefined;
   readonly companionOpen?: boolean;
   readonly onToggleCompanion?: () => void;
   readonly onOpenModelSettings?: () => void;

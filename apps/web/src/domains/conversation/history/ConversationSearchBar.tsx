@@ -202,7 +202,8 @@ function useSearchDisclosure({
   useEffect(() => {
     if (!enableKeyboardShortcut) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!isConversationSearchShortcut(event)) return;
+      if (event.defaultPrevented || event.isComposing || !isConversationSearchShortcut(event))
+        return;
       event.preventDefault();
       focusSearch();
     };

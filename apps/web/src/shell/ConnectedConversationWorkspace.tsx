@@ -1,19 +1,10 @@
-import { RichComponentId, RichViewId } from "@exodus/contracts/content";
 import { selectBotById } from "@exodus/client-runtime/bot";
-import {
-  findArtifactPreviewLocation,
-  hasVerifiedExcerptNode,
-  type RichAnyView,
-  type RichArtifactPreviewSelection,
-} from "@exodus/client-runtime/content";
 import { selectForkById } from "@exodus/client-runtime/conversation";
 import type {
   TimelineWindowAroundRequest,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import type { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
-import { FileResourceRef, type ResourceRef } from "@exodus/contracts/protocol/resource-ref";
-import * as Schema from "effect/Schema";
+import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { use, useRef, useState, type RefObject } from "react";
 
@@ -27,8 +18,10 @@ import {
   ConversationBranchHistory,
   useConversationChapterMarkState,
 } from "~/domains/conversation/history/ConversationBranchHistory";
-import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
-import { conversationSearchOpenAnchor } from "~/domains/conversation/history/ConversationSearchBar";
+import {
+  ConversationSearchBar,
+  conversationSearchOpenAnchor,
+} from "~/domains/conversation/history/ConversationSearchBar";
 import {
   renderTimelineRichContent,
   useConversationRichViews,
@@ -36,7 +29,6 @@ import {
 import { ConnectedRoomHeader } from "~/domains/conversation/room/connected/ConnectedRoomHeader";
 import {
   ConnectedConversationTimeline,
-  enqueuePendingHistoryJump,
   ConversationEmptyState,
   type TimelineSlotControls,
   type TimelineSlotProps,
@@ -44,27 +36,18 @@ import {
 import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusComposer";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ConnectedWorkerDelegation } from "~/domains/work/worker/connected/ConnectedWorkerDelegation";
-import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
-import {
-  exodusStreams,
-  useExodusDispatchCommand,
-  useExodusDomainProjection,
-} from "~/environments/exodus";
+import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
 
-import {
-  useOpenWorkspaceHistory,
-  usePendingWorkspaceHistoryJump,
-} from "./workspace/historyWorkspaceNavigation";
+import { usePendingWorkspaceHistoryJump } from "./workspace/historyWorkspaceNavigation";
 import {
   captureWorkspaceFocus,
   focusWorkspaceConversation,
   openWorkspaceForkLayer,
   popWorkspaceForkLayer,
 } from "./workspace/useExodusWorkspaceActions";
-import { useAtomCommand } from "~/rpc/atomHooks";
-import { toastManager } from "~/ui/layout/toast";
+import { useTimelineNavigation } from "./workspace/useTimelineNavigation";
 import { WorkspaceContactActions } from "./workspace/WorkspaceCreationDialogs";
 
 type DomainState = ReturnType<typeof useExodusDomainProjection>["state"];
@@ -77,7 +60,6 @@ interface WorkspaceProps {
 }
 
 const EMPTY_PORTRAIT_HEIGHT = 156;
-const isFileResourceRef = Schema.is(FileResourceRef);
 
 function openAnchorForRequest(
   controls: TimelineSlotControls,
@@ -101,30 +83,6 @@ function WorkspaceHistoryJump({
 }) {
   usePendingWorkspaceHistoryJump({ environmentId, conversationId, visible, controls });
   return null;
-}
-
-const openResource = (resource: ResourceRef | null) => {
-  if (resource !== null) defaultSpaceStore.addViewToResources(resource);
-};
-
-const diffResourceForProject = (projectId: ProjectId | null): ResourceRef | null =>
-  projectId === null ? null : { kind: "diff", projectId, scope: { kind: "working_tree" } };
-
-function fileResourceForProject(projectId: ProjectId | null, path: string): ResourceRef | null {
-  if (projectId === null) return null;
-  const resource = { kind: "file" as const, projectId, path };
-  return isFileResourceRef(resource) ? resource : null;
-}
-
-function resolveArtifactPreviewResource(
-  selection: RichArtifactPreviewSelection,
-  view: RichAnyView,
-): ResourceRef | null {
-  const location = findArtifactPreviewLocation(selection, view);
-  if (location === null) return null;
-  return location.previewMode === "diff"
-    ? diffResourceForProject(location.projectId)
-    : fileResourceForProject(location.projectId, location.relativePath);
 }
 
 const htmlFrameOptions = {
@@ -153,8 +111,7 @@ function useSharedTimelineSlotProps(input: {
       forkId,
       selectForkById(input.domainState, forkId)?.title ?? gt("Fork branch"),
     );
-  const openHistory = useOpenWorkspaceHistory();
-  const replayView = useAtomCommand(exodusStreams.richContentReplay, { reportFailure: false });
+  const { onJumpToSource, onOpenArtifactPreview, ...navigation } = useTimelineNavigation(input);
   const richViews = useConversationRichViews(input.environmentId, input.conversationId);
   const onForkFromHere = useForkFromTimelineItem({
     environmentId: input.environmentId,
@@ -166,17 +123,7 @@ function useSharedTimelineSlotProps(input: {
   });
 
   return {
-    onJumpToDiff: (target) => openResource(diffResourceForProject(target.item.projectId)),
-    onOpenFile: (target) =>
-      openResource(fileResourceForProject(target.item.projectId, target.path)),
-    onOpenHistoryLink: (target, openAnchor) =>
-      openHistory({
-        target,
-        intent: "source-link",
-        domainState: input.domainState,
-        environmentId: input.environmentId,
-        current: { conversationId: input.conversationId, openAnchor },
-      }),
+    ...navigation,
     onOpenForkLayer: openFork,
     onForkFromHere,
     renderWorkerDelegationSlot: ({ bindingId }) => (
@@ -200,78 +147,8 @@ function useSharedTimelineSlotProps(input: {
         onRequestViewReplay: richViews.requestReplay,
         onSaveView: richViews.saveView,
         htmlFrameOptions,
-        onJumpToSource: ({ viewId, componentId, sourceRef }) => {
-          const canFocus = captureWorkspaceFocus(input.environmentId);
-          const unavailable = () => {
-            if (canFocus())
-              toastManager.add({ type: "error", title: gt("Unable to open referenced history.") });
-          };
-          void replayView({
-            environmentId: input.environmentId,
-            input: {
-              viewId: RichViewId.make(viewId),
-              conversationId: input.conversationId,
-              excerptComponentId: RichComponentId.make(componentId),
-            },
-          })
-            .then((result) => {
-              if (!canFocus()) return;
-              if (
-                result._tag !== "Success" ||
-                result.value.kind !== "ready" ||
-                (result.value.view.conversationId !== input.conversationId &&
-                  !result.value.view.reusable) ||
-                result.value.excerptTarget === undefined ||
-                !hasVerifiedExcerptNode(result.value.view, componentId, sourceRef)
-              ) {
-                unavailable();
-                return;
-              }
-              openHistory({
-                target: result.value.excerptTarget,
-                domainState: input.domainState,
-                environmentId: input.environmentId,
-                intent: "source-link",
-                current: {
-                  conversationId: input.conversationId,
-                  openAnchor: (anchor) =>
-                    enqueuePendingHistoryJump({
-                      anchor,
-                      conversationId: input.conversationId,
-                      environmentId: input.environmentId,
-                      intent: "source-link",
-                    }),
-                },
-              });
-            })
-            .catch(unavailable);
-        },
-        onOpenArtifactPreview: (selection) => {
-          const canFocus = captureWorkspaceFocus(input.environmentId);
-          const unavailable = () => {
-            if (canFocus()) toastManager.add({ type: "error", title: gt("Preview unavailable") });
-          };
-          void replayView({
-            environmentId: input.environmentId,
-            input: { viewId: selection.viewId, conversationId: input.conversationId },
-          })
-            .then((result) => {
-              if (!canFocus()) return;
-              if (
-                result._tag !== "Success" ||
-                result.value.kind !== "ready" ||
-                (result.value.view.conversationId !== input.conversationId &&
-                  !result.value.view.reusable)
-              ) {
-                unavailable();
-                return;
-              }
-              const resource = resolveArtifactPreviewResource(selection, result.value.view);
-              if (resource === null) unavailable();
-              else openResource(resource);
-            })
-            .catch(unavailable);
-        },
+        onJumpToSource,
+        onOpenArtifactPreview,
       }),
   };
 }
@@ -341,7 +218,11 @@ function TimelineHeaderMount({
 }) {
   return (
     <>
-      <WorkspaceHeader environmentId={environmentId} conversation={conversation} />
+      <WorkspaceHeader
+        environmentId={environmentId}
+        conversation={conversation}
+        visible={visible}
+      />
       <ConversationFind
         conversationId={conversationId}
         controls={controls}
@@ -499,9 +380,11 @@ function ForkWorkspace({
 function WorkspaceHeader({
   environmentId,
   conversation,
+  visible,
 }: {
   readonly environmentId: EnvironmentId;
   readonly conversation: ConversationRecord | null;
+  readonly visible: boolean;
 }) {
   const contactActions = use(WorkspaceContactActions);
   if (conversation?.kind === "room") {
@@ -528,8 +411,19 @@ function WorkspaceHeader({
     <ConnectedConversationHeader
       environmentId={environmentId}
       botId={conversation.botId}
+      visible={visible}
+      companionHandle={
+        visible && contactActions?.island?.botId === conversation.botId
+          ? contactActions.island.handle
+          : undefined
+      }
+      companionOpen={
+        contactActions?.island
+          ? contactActions.island.botId === conversation.botId && contactActions.companionOpen
+          : contactActions?.companionOpen
+      }
       onOpenCompanion={
-        contactActions?.onToggleCompanion
+        !contactActions?.island && contactActions?.onToggleCompanion
           ? () => contactActions.onToggleCompanion?.()
           : contactActions
             ? () => contactActions.onOpenBotCompanion(conversation.botId)

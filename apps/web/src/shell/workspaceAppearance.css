@@ -1,0 +1,582 @@
+@import "../fonts/misans/misans.css";
+:root {
+  --desk-ui-family:
+    "MiSans VF", "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --desk-code-family: "JetBrains Mono Variable", "Noto Sans SC", ui-monospace, monospace;
+  --desk-ui-size: 12px;
+  --desk-code-size: var(--font-size-code, 12px);
+  --desk-regular: 330;
+  --desk-medium: 380;
+  --desk-semibold: 520;
+  --desk-reading-weight: var(--desk-regular);
+  --desk-spacing: 0;
+}
+/* Keep portals on the same scale without resizing the rem grid. */
+[data-ex-desktop][data-exodus-shell],
+:root[data-exodus-shell]:has([data-ex-desktop]),
+body[data-exodus-shell]:has([data-ex-desktop]) {
+  --ex-font-sans: var(--desk-ui-family);
+  --ex-font-mono: var(--desk-code-family);
+  --ex-weight-regular: var(--desk-regular);
+  --ex-weight-medium: var(--desk-medium);
+  --ex-weight-semibold: var(--desk-semibold);
+  --font-weight-normal: var(--ex-weight-regular);
+  --font-weight-medium: var(--ex-weight-medium);
+  --font-weight-semibold: var(--ex-weight-semibold);
+  --ex-text-ui: var(--desk-ui-size);
+  --ex-text-body: var(--ex-text-ui);
+  --ex-text-title: calc(var(--ex-text-ui) + 1px);
+  --ex-text-display: var(--ex-text-title);
+  --ex-text-caption: calc(var(--ex-text-ui) - 1px);
+  --ex-text-micro: var(--ex-text-caption);
+  --text-2xs: var(--ex-text-caption);
+  --text-xs: var(--ex-text-caption);
+  --text-sm: var(--ex-text-ui);
+  --text-base: var(--ex-text-ui);
+  --text-lg: var(--ex-text-title);
+}
+[data-ex-desktop][data-exodus-shell],
+body:has([data-ex-desktop]) {
+  font-family: var(--ex-font-sans);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-regular);
+}
+:is(
+    [data-ex-desktop],
+    :root:has([data-ex-desktop]),
+    body:has([data-ex-desktop])
+  )[data-exodus-shell]:not([data-exodus-theme="dark"]),
+[data-palette-swatch="light"][data-exodus-shell] {
+  --desk-pigment: var(--ex-accent);
+  --desk-tint: color-mix(in hsl, var(--ex-accent), var(--ex-info) 28%);
+  &[data-exodus-theme="ember"] {
+    --desk-tint: color-mix(in srgb, var(--ex-accent), var(--ex-warning) 30%);
+  }
+  --desk-composer: color-mix(in srgb, var(--desk-tint) 7%, var(--ex-document-paper));
+  --desk-rim: color-mix(in srgb, var(--ex-document-paper) 78%, transparent);
+  --ex-bubble-user: color-mix(in srgb, var(--desk-tint) 11%, var(--ex-document-paper));
+  --ex-canvas: color-mix(in srgb, var(--desk-tint) 1.5%, var(--ex-document-paper));
+  --ex-rail: color-mix(in srgb, var(--desk-tint) 13%, var(--ex-document-paper));
+  --ex-surface: var(--ex-document-paper);
+  --ex-surface-subtle: color-mix(in srgb, var(--desk-tint) 4%, var(--ex-surface));
+  --ex-action-bg: var(--ex-accent);
+  --ex-action-fg: var(--ex-surface);
+  --ex-code-bg: color-mix(in srgb, var(--desk-tint) 7%, var(--ex-surface));
+}
+:is(
+    [data-ex-desktop],
+    :root:has([data-ex-desktop]),
+    body:has([data-ex-desktop])
+  )[data-exodus-shell][data-exodus-theme="dark"],
+[data-palette-swatch="dark"][data-exodus-shell] {
+  --desk-pigment: var(--ex-info);
+  --desk-tint: color-mix(in srgb, var(--desk-pigment) 65%, var(--ex-document-paper));
+  --desk-composer: color-mix(in srgb, var(--desk-tint) 27%, var(--ex-shadow-ink));
+  --desk-rim: color-mix(in srgb, var(--ex-document-paper) 11%, transparent);
+  --ex-canvas: color-mix(in srgb, var(--desk-tint) 21%, var(--ex-shadow-ink));
+  --ex-rail: color-mix(in srgb, var(--desk-tint) 13%, var(--ex-shadow-ink));
+  --ex-surface: color-mix(in srgb, var(--desk-tint) 27%, var(--ex-shadow-ink));
+  --ex-surface-subtle: var(--ex-surface);
+  --ex-text: color-mix(in srgb, var(--desk-pigment) 16%, var(--ex-document-paper));
+  --ex-text-muted: color-mix(in srgb, var(--ex-text) 71%, var(--ex-canvas));
+  --ex-action-bg: var(--ex-accent);
+  --ex-action-fg: var(--ex-rail);
+  --ex-bubble-user: color-mix(in srgb, var(--desk-tint) 30%, var(--ex-shadow-ink));
+  --ex-code-bg: var(--ex-surface);
+  --ex-glass-base: var(--ex-surface);
+  --ex-segmented-track: var(--ex-rail);
+  --ex-segmented-thumb: color-mix(in srgb, var(--ex-surface) 89%, var(--ex-text));
+  --ex-segmented-thumb-border: var(--ex-border);
+  --ex-btn-primary-hover-bg: color-mix(in srgb, var(--ex-accent) 88%, var(--ex-document-paper));
+}
+:root[data-desk-palette="grove"][data-exodus-theme="dark"]:has([data-ex-desktop]),
+:root[data-desk-palette="grove"] :is(body, [data-ex-desktop])[data-exodus-theme="dark"],
+[data-variant="nightfall"][data-desk-palette="grove"] > [data-exodus-shell],
+[data-palette-swatch="dark"][data-pigment="grove"][data-exodus-shell],
+body[data-exodus-shell]:has(
+    [data-layout="single"] [data-variant="nightfall"][data-desk-palette="grove"]
+  ) {
+  --ex-accent: var(--ex-diff-add);
+  --desk-pigment: var(--ex-accent);
+}
+:root[data-desk-palette="ember"][data-exodus-theme="dark"]:has([data-ex-desktop]),
+:root[data-desk-palette="ember"] :is(body, [data-ex-desktop])[data-exodus-theme="dark"],
+[data-variant="nightfall"][data-desk-palette="ember"] > [data-exodus-shell],
+[data-palette-swatch="dark"][data-pigment="ember"][data-exodus-shell],
+body[data-exodus-shell]:has(
+    [data-layout="single"] [data-variant="nightfall"][data-desk-palette="ember"]
+  ) {
+  --desk-pigment: var(--ex-warning);
+  --ex-accent: color-mix(in srgb, var(--ex-warning) 68%, var(--ex-document-paper));
+}
+
+:root[data-desk-palette^="custom-"][data-exodus-theme="grove"]:has([data-ex-desktop]),
+:root[data-desk-palette^="custom-"] :is(body, [data-ex-desktop])[data-exodus-theme="grove"],
+[data-variant="celadon"][data-desk-palette^="custom-"] > [data-exodus-shell],
+[data-palette-swatch="light"][data-pigment^="custom-"][data-exodus-shell],
+body[data-exodus-shell]:has(
+    [data-layout="single"] [data-variant="celadon"][data-desk-palette^="custom-"]
+  ) {
+  --desk-tint: var(--desk-light-tint);
+  --ex-accent: var(--desk-light-accent);
+}
+:root[data-desk-palette^="custom-"][data-exodus-theme="dark"]:has([data-ex-desktop]),
+:root[data-desk-palette^="custom-"] :is(body, [data-ex-desktop])[data-exodus-theme="dark"],
+[data-variant="nightfall"][data-desk-palette^="custom-"] > [data-exodus-shell],
+[data-palette-swatch="dark"][data-pigment^="custom-"][data-exodus-shell],
+body[data-exodus-shell]:has(
+    [data-layout="single"] [data-variant="nightfall"][data-desk-palette^="custom-"]
+  ) {
+  --desk-pigment: var(--desk-dark-tint);
+  --ex-accent: var(--desk-dark-accent);
+}
+
+/* Blur the writing surface only. Keep controls and floating menus on their own layers. */
+@media (forced-colors: none) {
+  [data-ex-desktop][data-exodus-shell]
+    :is(
+      [data-slot="composer-surface"],
+      [data-slot="composer-host"][data-context-row="true"]
+    )::before {
+    background-color: var(--desk-composer);
+    background-image: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--desk-rim) 35%, transparent),
+      transparent 36%
+    );
+    box-shadow: var(
+      --desk-composer-shadow,
+      inset 0 1px var(--desk-rim),
+      0 1px 4px color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent),
+      0 10px 26px -9px color-mix(in srgb, var(--ex-shadow-ink) 17%, transparent)
+    );
+
+    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+      @media not (prefers-reduced-transparency: reduce) {
+        background-color: color-mix(in srgb, var(--desk-composer) 74%, transparent);
+        backdrop-filter: blur(24px) saturate(115%);
+        -webkit-backdrop-filter: blur(24px) saturate(115%);
+      }
+    }
+  }
+}
+
+[data-ex-desktop][data-exodus-shell] [data-ex-resources-panel] {
+  --ex-canvas: color-mix(in srgb, var(--ex-rail) 24%, var(--ex-surface));
+  [data-exodus-theme="dark"] & {
+    --ex-canvas: color-mix(in srgb, var(--desk-tint) 18%, var(--ex-shadow-ink));
+  }
+}
+
+/* Keep the measured separator centered in the gutter, including during a resize. */
+[data-ex-desktop][data-exodus-shell] [data-ex-workspace-stage]:has([data-ex-resources-panel]) {
+  background: var(--ex-rail);
+  border-color: transparent;
+
+  [data-ex-activity-column],
+  [data-ex-resources-panel] [data-connected="panel"][data-pane-id] {
+    border-radius: var(--ex-radius-floating);
+    outline: 1px solid color-mix(in srgb, var(--ex-border) 75%, transparent);
+    outline-offset: -1px;
+    border-top: 1px solid var(--desk-rim);
+    overflow: clip;
+  }
+
+  [data-ex-activity-column] {
+    width: calc(100% - 5px);
+  }
+
+  [data-ex-resources-column] {
+    width: calc(100% - 5px);
+    margin-inline-start: 5px;
+    background: transparent;
+  }
+
+  /* Keep the editor reachable even if a nested split is dragged past its usable width. */
+  [data-ex-split-group] [data-connected="panel"][data-pane-id] {
+    min-width: 240px;
+  }
+
+  :is([data-ex-panel-separator], [data-ex-split-separator]) {
+    background-color: transparent;
+  }
+
+  [data-ex-split-separator][data-orientation="vertical"] {
+    flex-basis: 9px;
+    height: 9px;
+  }
+
+  [data-ex-split-separator][data-orientation="horizontal"] {
+    flex-basis: 9px;
+    width: 9px;
+  }
+
+  [data-ex-split-separator][data-orientation="vertical"]::after {
+    top: 3px;
+  }
+
+  [data-ex-split-separator][data-orientation="horizontal"]::after {
+    left: 3px;
+  }
+}
+
+[data-ex-desktop] [data-ex-sheet-panel] {
+  overflow-y: auto;
+  [data-connected="panel"][data-pane-id] {
+    flex: 1 0 min(100%, 360px);
+  }
+}
+
+[data-ex-desktop] [data-ex-activity-tabs][data-connected="strip"] {
+  height: auto;
+  background: transparent;
+}
+
+[data-ex-desktop] [data-ex-activity-column][data-right-dock="open"] [data-ex-activity-tabs] {
+  margin-inline-end: var(--ex-right-dock-reserve);
+}
+
+[data-ex-desktop] [data-ex-activity-column] > [data-ex-empty-slot] {
+  position: absolute;
+  inset: 46px 0 0;
+  pointer-events: none;
+}
+
+[data-ex-desktop][data-exodus-shell] {
+  /* Shared rhythm for docked, floating and focused resource toolbars. */
+  :is(
+    [data-slot="git-workbench-header"],
+    [data-slot="file-explorer-toolbar"],
+    [data-slot="terminal-utility-bar"],
+    [data-slot="preview-toolbar"],
+    [data-slot="pr-toolbar"],
+    [data-slot="secondary-resource-header"]
+  ) {
+    min-block-size: 36px;
+    padding-inline: 10px;
+    border-block-end-color: color-mix(in srgb, var(--ex-border) 68%, transparent);
+    background: var(--ex-canvas);
+    font-size: var(--ex-text-ui);
+  }
+  :is([data-slot="pr-toolbar"], [data-slot="secondary-resource-header"]) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    overflow-wrap: anywhere;
+  }
+  [data-slot="git-workbench-header"] {
+    gap: 4px;
+    [data-slot="workspace-copy-selector"] {
+      flex: 0 1 auto;
+      max-width: min(46%, 27ch);
+    }
+  }
+  [data-slot="git-branch-filter-bar"] {
+    min-height: 36px;
+    border-color: color-mix(in srgb, var(--ex-border) 68%, transparent);
+  }
+  @media (forced-colors: active) {
+    [data-slot="git-branch-filter-bar"] {
+      border-color: CanvasText;
+    }
+  }
+
+  :is([data-connected="strip"], [data-connected="sheet-tabs"]) {
+    align-items: center;
+    padding: 0 10px;
+    background: transparent;
+    box-shadow: none;
+    border: 0;
+  }
+
+  [data-connected="actions"] {
+    padding: 0 0 0 2px;
+  }
+  [data-connected="tabbar-scroller"][data-variant] {
+    height: 46px;
+    padding-block: 7px;
+    margin: 0;
+  }
+
+  [data-connected="tab-trigger"],
+  [data-ex-floating-title-text] {
+    font-size: var(--ex-text-ui);
+    line-height: var(--ex-leading-ui);
+    font-weight: var(--ex-weight-regular);
+    letter-spacing: normal;
+  }
+
+  [data-ex-floating-title] {
+    height: 46px;
+    padding-inline: 20px 12px;
+  }
+
+  [data-connected="tab"][data-closable] [data-connected="tab-trigger"] {
+    padding-inline: 10px 20px;
+  }
+
+  [data-connected="tab-trigger"][aria-selected="true"],
+  [data-connected="tab-trigger"][aria-selected="true"] [data-connected="tab-label"],
+  [data-ex-floating-title-text] {
+    font-weight: var(--ex-weight-medium);
+  }
+
+  [data-connected="tab"]::before {
+    display: none;
+  }
+
+  [data-connected="tab-close"] {
+    inset-inline-end: 1px;
+    width: 18px;
+    height: 24px;
+    svg {
+      width: 10px;
+      height: 10px;
+    }
+  }
+
+  [data-connected="action"] {
+    width: 24px;
+    height: 26px;
+    color: var(--ex-text-muted);
+    svg {
+      width: 12px;
+      height: 12px;
+    }
+    &[data-pane-close] svg {
+      width: 11px;
+      height: 11px;
+    }
+    &:not(:hover, :focus-visible, [data-popup-open]) {
+      color: color-mix(in srgb, var(--ex-text-muted) 78%, transparent);
+    }
+  }
+
+  :is([data-connected="tab-close"], [data-pane-close]) {
+    color: color-mix(in srgb, var(--ex-text-muted) 68%, transparent);
+    background: transparent;
+    transition:
+      color var(--ex-duration-micro) var(--ex-ease-crisp),
+      opacity var(--ex-duration-micro) var(--ex-ease-crisp);
+    &:is(:hover, :focus-visible) {
+      background: transparent;
+      color: var(--ex-text);
+    }
+  }
+
+  /* Keep the close action in sight even when the pointer leaves a single-tab pane. */
+  @media (hover: hover) and (pointer: fine) {
+    [data-connected="tab"]:not([data-active], :hover, :has(:focus-visible))
+      [data-connected="tab-close"] {
+      pointer-events: none;
+    }
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    [data-connected="tab"] [data-connected="tab-close"] {
+      opacity: 1;
+    }
+  }
+}
+[data-ex-desktop] [data-slot="conversation-timeline-stage"] {
+  container: desk-conversation / inline-size;
+}
+
+[data-ex-desktop] [data-slot="conversation-timeline-return"] {
+  inset-block-end: calc(var(--ex-timeline-composer-block, 0px) + 8px);
+  width: 28px;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+}
+
+/* Use the gutter beside the composer when a split leaves only a few lines to read. */
+@container desk-conversation (width < 360px) {
+  [data-ex-desktop] [data-slot="conversation-timeline-return"] {
+    grid-column: 1 / -1;
+    inset-inline: auto 6px;
+    inset-block-end: 40px;
+  }
+}
+
+[data-ex-desktop] [data-connected="tab-trigger"] {
+  touch-action: none;
+  cursor: grab;
+}
+
+[data-ex-desktop] [data-ex-dock-dragging="true"] {
+  cursor: grabbing;
+}
+
+[data-ex-desktop] [data-dock="ghost"] {
+  border-radius: var(--ex-radius-floating);
+  backdrop-filter: none;
+  background: color-mix(in srgb, var(--ex-accent) 14%, transparent);
+}
+[data-ex-desktop] {
+  [data-slot="conversation-timeline-row"] {
+    padding-block: 7px;
+    /* Group a question with its reply, leaving a pause before the next turn. */
+    &:has(> [data-author="user"]) {
+      padding-block: 11px 3px;
+    }
+  }
+  [data-slot="conversation-timeline-message"] .chat-markdown {
+    text-autospace: normal;
+    font-size: var(--ex-text-body);
+    line-height: calc(1.68 + var(--desk-spacing));
+    font-weight: var(--desk-reading-weight);
+    text-wrap: pretty;
+    :is(pre, code) {
+      font-family: var(--ex-font-mono);
+      font-size: var(--desk-code-size);
+      font-weight: 400;
+    }
+    :not(pre) > code {
+      padding: 0.1em 0.32em;
+      border-radius: 4px;
+    }
+  }
+  /* Keep the reading hierarchy relative to the conversation size, including in splits. */
+  [data-slot="conversation-timeline-message"][data-author="assistant"] .chat-markdown {
+    :is(h1, h2, h3, h4, h5, h6) {
+      margin-block: 1.2em 0.4em;
+      font-size: 1em;
+      line-height: 1.45;
+      font-weight: var(--ex-weight-semibold);
+      text-wrap: balance;
+    }
+    :is(h1, h2) {
+      font-size: var(--ex-text-title);
+    }
+    > :is(p, ol, ul, .chat-markdown-table-container) {
+      margin-block: 0.65em;
+    }
+    :is(h1, h2, h3, h4, h5, h6) + * {
+      margin-block-start: 0;
+    }
+    li + li {
+      margin-block-start: 0.35em;
+    }
+    li::marker {
+      color: var(--ex-text-muted);
+    }
+    blockquote {
+      margin-block: 0.85em;
+      padding: 0;
+      padding-inline-start: 1.6em;
+      background: none;
+      font: inherit;
+      color: color-mix(in srgb, var(--ex-text) 62%, var(--ex-text-muted));
+      &::before {
+        inset-inline-start: 0;
+        inset-block-start: 0;
+        font-size: 1.9em;
+      }
+    }
+    :is(table, th) {
+      font-size: inherit;
+    }
+    table {
+      line-height: 1.5;
+      font-variant-numeric: tabular-nums;
+    }
+    :is(th, td) {
+      padding-block: 0.4em;
+      overflow-wrap: anywhere;
+    }
+    /* Keep the copy action inside the same measure as the table. */
+    .chat-markdown-table-container > :last-child {
+      margin-inline: 0;
+    }
+    .chat-markdown-codeblock {
+      margin-block: 0.8em;
+      background: color-mix(in srgb, var(--ex-code-bg) 65%, var(--ex-canvas));
+      .chat-markdown-codeblock-header {
+        padding: 5px 7px 3px 14px;
+      }
+      pre {
+        margin: 0;
+        padding: 0.35em 14px 1em;
+        line-height: 1.55;
+      }
+    }
+    > :first-child {
+      margin-block-start: 0;
+    }
+    > :last-child {
+      margin-block-end: 0;
+    }
+  }
+  [data-slot="conversation-timeline-message"][data-author="user"] {
+    border-radius: 15px;
+    padding: 0.35rem 0.75rem;
+    max-inline-size: min(86%, 36rem);
+    .chat-markdown {
+      line-height: calc(1.55 + var(--desk-spacing));
+    }
+  }
+  [data-slot="composer-shell"] {
+    padding-block-end: 0;
+    :is([data-slot="composer-input"], [data-slot="composer-mention-backdrop"]) {
+      min-block-size: 44px;
+    }
+  }
+  /* Cover the footer even when a growing draft shifts the editor upward. */
+  [data-slot="conversation-timeline-stage"] > [data-slot="composer-veil"] {
+    height: calc(var(--ex-timeline-composer-block, 0px) + 24px);
+    background: linear-gradient(transparent, var(--ex-canvas) 28px);
+  }
+  /* The return arrow sits above the editor only when it has room there. */
+  @container desk-conversation (width >= 360px) {
+    [data-slot="conversation-timeline-body"]:has(> [data-slot="conversation-timeline-return"])
+      + [data-slot="composer-veil"] {
+      height: calc(var(--ex-timeline-composer-block, 0px) + 60px);
+    }
+  }
+}
+
+/* Keep the full hit area inside the stage, including the outermost fork. */
+[data-ex-desktop] [data-slot="history-rail-body"] [data-branch-rail] {
+  margin-inline-end: 4px;
+
+  @media (forced-colors: none) {
+    --ex-rail-dot-base: 0.7;
+    --ex-branch-scale-max: 1.23;
+    --ex-branch-node: color-mix(in srgb, var(--ex-text-muted) 72%, var(--ex-branch-active));
+    --ex-branch-window: color-mix(in srgb, var(--ex-branch-active) 5%, transparent);
+    --ex-branch-halo: color-mix(in srgb, var(--ex-branch-active) 13%, transparent);
+
+    [data-branch-part="rail-paths"] {
+      opacity: 0.32;
+    }
+    [data-branch-part="rail-edges"] path {
+      stroke-width: 1;
+    }
+    /* Mask the connector behind hollow stops independently of dot opacity. */
+    [data-branch-node][data-role="user"]:not([data-current]) {
+      background: radial-gradient(circle, var(--ex-branch-rail-bg) 2px, transparent 2.5px);
+    }
+    [data-branch-node][data-lit] {
+      --ex-node-rest: 0.52;
+    }
+    [data-branch-node][data-current] {
+      --ex-node-rest: 1;
+      --ex-rail-dot-base: 1;
+      [data-branch-dot] {
+        background: var(--ex-node-color);
+      }
+    }
+
+    &:is(:hover, :focus-within) {
+      --ex-rail-dot-base: 0.86;
+      [data-branch-part="rail-paths"] {
+        opacity: 0.66;
+      }
+      [data-branch-node][data-lit]:not([data-current]) {
+        --ex-node-rest: 0.6;
+      }
+    }
+  }
+}

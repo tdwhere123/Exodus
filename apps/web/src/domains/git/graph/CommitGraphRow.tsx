@@ -1,14 +1,16 @@
 import type { CSSProperties } from "react";
 
-import { Tag } from "~/ui/icons";
+import { GitBranch, Globe, Tag } from "~/ui/icons";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { GitCommitSummary } from "../workbench/gitWorkbenchTypes";
 import { getGraphLaneColor, type CommitLaneRowLayout } from "./commitLanes";
 
 const ROW_HEIGHT = 28;
-const CENTER_Y = 14;
+const CENTER_Y = ROW_HEIGHT / 2;
 const LANE_PITCH = 14;
+const TURN_RADIUS = 10;
 const LANE_ORIGIN_X = 9;
-const STROKE_WIDTH = 2;
+const STROKE_WIDTH = 1.45;
 
 function laneX(lane: number): number {
   return LANE_ORIGIN_X + lane * LANE_PITCH;
@@ -17,25 +19,38 @@ function laneX(lane: number): number {
 interface LaneSegmentProps {
   readonly from: number;
   readonly to: number;
-  readonly top: number;
-  readonly bottom: number;
+  readonly next: CommitLaneRowLayout | undefined;
   readonly color: number;
+  readonly existingRail?: boolean;
 }
 
-function LaneSegment({ from, to, top, bottom, color }: LaneSegmentProps) {
+function lanePath({ from, to, next, existingRail }: LaneSegmentProps) {
+  const joins = next?.incomingFromTop.some((edge) => edge.lane === to);
   const x1 = laneX(from);
-  const x2 = laneX(to);
-  const mid = (top + bottom) / 2;
+  const x2 = laneX(next && joins ? next.laneIndex : to);
+  const bottom = next ? CENTER_Y + ROW_HEIGHT : ROW_HEIGHT;
+  const start = `M ${x1} ${CENTER_Y}`;
+  if (x1 === x2) return `${start} V ${bottom}`;
+
+  // Leave the side of a merge, but stay on the branch until the shared parent.
+  // Its lane may already have been released if the main parent appeared first.
+  const r = TURN_RADIUS;
+  const dx = Math.sign(x2 - x1) * r;
+  if (joins && (from === to || existingRail)) {
+    return `${start} V ${bottom - r} A ${r} ${r} 0 0 ${dx < 0 ? 1 : 0} ${x1 + dx} ${bottom} H ${x2}`;
+  }
+  const turn = `${start} H ${x2 - dx} A ${r} ${r} 0 0 ${dx > 0 ? 1 : 0} ${x2} ${CENTER_Y + r}`;
+  return existingRail ? turn : `${turn} V ${bottom}`;
+}
+
+function LaneSegment(props: LaneSegmentProps) {
   return (
     <path
-      d={
-        from === to
-          ? `M ${x1} ${top} V ${bottom}`
-          : `M ${x1} ${top} C ${x1} ${mid}, ${x2} ${mid}, ${x2} ${bottom}`
-      }
-      stroke={getGraphLaneColor(color)}
+      d={lanePath(props)}
+      stroke={getGraphLaneColor(props.color)}
       strokeWidth={STROKE_WIDTH}
-      strokeLinecap="butt"
+      strokeOpacity={0.78}
+      strokeLinecap="round"
       vectorEffect="non-scaling-stroke"
       fill="none"
     />
@@ -45,6 +60,7 @@ function LaneSegment({ from, to, top, bottom, color }: LaneSegmentProps) {
 export interface CommitGraphRowProps {
   readonly commit: GitCommitSummary;
   readonly layout: CommitLaneRowLayout;
+  readonly next: CommitLaneRowLayout | undefined;
   readonly columnLaneCount: number;
   readonly selected: boolean;
   readonly onSelect: (hash: string) => void;
@@ -53,6 +69,7 @@ export interface CommitGraphRowProps {
 export function CommitGraphRow({
   commit,
   layout,
+  next,
   columnLaneCount,
   selected,
   onSelect,
@@ -70,19 +87,31 @@ export function CommitGraphRow({
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect(commit.hash)}
     >
-      <CommitGraphLanes layout={layout} columnLaneCount={columnLaneCount} />
+      <CommitGraphLanes layout={layout} next={next} columnLaneCount={columnLaneCount} />
 
       <span data-slot="git-graph-row-content">
         {refs.map((ref) => (
-          <span
-            key={`${ref.kind}:${ref.name}`}
-            data-slot="git-ref-pill"
-            data-ref-kind={ref.kind}
-            style={{ "--commit-lane-color": nodeColor } as CSSProperties}
-          >
-            {ref.kind === "tag" ? <Tag size={10} aria-hidden="true" /> : null}
-            <span data-slot="git-ref-pill-label">{ref.name}</span>
-          </span>
+          <Tooltip key={`${ref.kind}:${ref.name}`}>
+            <TooltipTrigger
+              render={
+                <span
+                  data-slot="git-ref"
+                  data-ref-kind={ref.kind}
+                  style={{ "--commit-lane-color": nodeColor } as CSSProperties}
+                />
+              }
+            >
+              {ref.kind === "tag" ? (
+                <Tag size={11} aria-hidden="true" />
+              ) : ref.kind === "remote" ? (
+                <Globe size={11} aria-hidden="true" />
+              ) : (
+                <GitBranch size={11} aria-hidden="true" />
+              )}
+              <span data-slot="git-ref-label">{ref.name}</span>
+            </TooltipTrigger>
+            <TooltipPopup variant="glass">{ref.name}</TooltipPopup>
+          </Tooltip>
         ))}
         <span data-slot="git-graph-subject">{commit.subject}</span>
       </span>
@@ -92,8 +121,9 @@ export function CommitGraphRow({
 
 function CommitGraphLanes({
   layout,
+  next,
   columnLaneCount,
-}: Pick<CommitGraphRowProps, "layout" | "columnLaneCount">) {
+}: Pick<CommitGraphRowProps, "layout" | "next" | "columnLaneCount">) {
   const lanes = Math.max(columnLaneCount, layout.laneCount, 1);
   const svgWidth = LANE_ORIGIN_X + (lanes - 1) * LANE_PITCH + 9;
   return (
@@ -109,19 +139,8 @@ function CommitGraphLanes({
           key={`pass:${rail.fromLane}`}
           from={rail.fromLane}
           to={rail.toLane}
-          top={0}
-          bottom={ROW_HEIGHT}
+          next={next}
           color={rail.colorIndex}
-        />
-      ))}
-      {layout.incomingFromTop.map((edge) => (
-        <LaneSegment
-          key={`in:${edge.lane}`}
-          from={edge.lane}
-          to={layout.laneIndex}
-          top={0}
-          bottom={CENTER_Y}
-          color={edge.colorIndex}
         />
       ))}
       {layout.outgoingToBottom.map((edge) => (
@@ -129,8 +148,8 @@ function CommitGraphLanes({
           key={`out:${edge.lane}`}
           from={layout.laneIndex}
           to={edge.lane}
-          top={CENTER_Y}
-          bottom={ROW_HEIGHT}
+          existingRail={layout.passThrough.some((rail) => rail.toLane === edge.lane)}
+          next={next}
           color={edge.colorIndex}
         />
       ))}
@@ -152,27 +171,24 @@ function CommitNode({ layout }: Pick<CommitGraphRowProps, "layout">) {
         r={4.5}
         fill="var(--ex-surface)"
         stroke="var(--ex-accent)"
-        strokeWidth={1.75}
+        strokeWidth={1.35}
       />
       <circle cx={cx} cy={CENTER_Y} r={2} fill="var(--ex-accent)" />
     </>
   ) : layout.isMerge ? (
-    <>
-      <circle
-        cx={cx}
-        cy={CENTER_Y}
-        r={4}
-        fill="var(--ex-surface)"
-        stroke={nodeColor}
-        strokeWidth={1.6}
-      />
-      <circle cx={cx} cy={CENTER_Y} r={1.5} fill={nodeColor} />
-    </>
-  ) : (
     <circle
       cx={cx}
       cy={CENTER_Y}
       r={3.5}
+      fill="var(--ex-surface)"
+      stroke={nodeColor}
+      strokeWidth={1.45}
+    />
+  ) : (
+    <circle
+      cx={cx}
+      cy={CENTER_Y}
+      r={3.1}
       fill={nodeColor}
       stroke="var(--ex-surface)"
       strokeWidth={1.25}

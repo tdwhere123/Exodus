@@ -15,6 +15,7 @@ import { useAttentionController } from "../attention/useAttentionController";
 import { InboxAnchor } from "./InboxAnchor";
 export { bindActivityDock, useActivityRightDock } from "./activityRightDock";
 import { InboxCard, type InboxCardStatus } from "./InboxCard";
+import { NavigationInbox } from "./NavigationInbox";
 import { RightDockCardHost, type RightDockCardHostProps } from "./RightDockCardHost";
 import type { InboxTab, RightDockSlot } from "./inboxTypes";
 
@@ -28,6 +29,36 @@ type DockLayoutProps = Omit<
   | "animateBodySwap"
 >;
 type OpenInboxResource = (resource: ResourceRef) => boolean | void;
+
+export function ConnectedNavigationInbox({
+  environmentId,
+  open,
+  onOpenChange,
+  onOpenResource,
+}: {
+  readonly environmentId: EnvironmentId | null;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenResource: (resource: ResourceRef) => boolean;
+}) {
+  const { projection, status, dispatch } = useAttentionController(environmentId);
+  function navigate(target: ResourceRef | undefined) {
+    if (!target || !onOpenResource(target)) return false;
+    onOpenChange(false);
+    return true;
+  }
+  return (
+    <NavigationInbox
+      open={open}
+      onOpenChange={onOpenChange}
+      projection={projection}
+      status={status}
+      renderActions={(row) => <AttentionItemActions row={row} dispatch={dispatch} />}
+      onOpenSource={(row) => openAttentionSource(row, environmentId, navigate)}
+      onOpenResource={navigate}
+    />
+  );
+}
 
 export interface ConnectedInboxLayoutProps {
   readonly activeSlot: RightDockSlot;

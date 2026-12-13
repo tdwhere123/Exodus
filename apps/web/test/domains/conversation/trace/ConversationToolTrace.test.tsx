@@ -51,7 +51,7 @@ it("shows a live shimmer and streaming preview line for a collapsed running tool
   );
   expect(html).toContain('aria-expanded="false"');
   expect(html).toContain('aria-label="Running"');
-  expect(html).toContain('data-slot="thinking-dots"');
+  expect(html).toContain('data-slot="tool-trace-node" data-status="running"');
   expect(html).toContain('data-slot="activity-shimmer"');
   expect(html).toContain("Reading source");
   expect(html).toContain('data-slot="tool-trace-live-preview">Run check<');
@@ -79,7 +79,7 @@ it("streams the first thought line in the collapsed thinking bar and hides it on
       steps={thinkingSteps}
     />,
   );
-  expect(collapsed).toContain('data-slot="thinking-dots"');
+  expect(collapsed).toContain('data-slot="tool-trace-node" data-status="running"');
   expect(collapsed).toContain('data-slot="activity-shimmer"');
   expect(collapsed).toContain(
     'data-slot="tool-trace-live-preview">Checking export boundaries across packages…<',

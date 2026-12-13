@@ -1,8 +1,9 @@
 import type { CodeViewDiffItem } from "@pierre/diffs";
 import { T, useGT } from "gt-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 
 import { buildFileDiffContentVersion, resolveDiffThemeName } from "~/ui/code/diffRendering";
+import { CodeDisplayContext } from "~/ui/code/CodeDisplayContext";
 import { cn } from "~/ui/cn";
 import { File, GitDiff, SidebarSimple, WarningCircle } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
@@ -131,11 +132,15 @@ function DiffSurfaceState({
 }
 
 function useDiffPreferences(props: DiffSurfaceProps) {
-  const [mode, setMode] = useState<DiffSurfaceViewMode>(props.defaultViewMode ?? "unified");
-  const [wrap, setWrap] = useState(props.defaultWrapLines ?? false);
+  const [mode, setMode] = useState(props.defaultViewMode);
+  const { wordWrap, diffLayout, diffColorScheme } = useContext(CodeDisplayContext);
+  const [wrap, setWrap] = useState(props.defaultWrapLines);
+  const viewMode: DiffSurfaceViewMode =
+    props.viewMode ?? mode ?? (diffLayout === "split" ? "split" : "unified");
   return {
-    viewMode: props.viewMode ?? mode,
-    wrapLines: props.wrapLines ?? wrap,
+    viewMode,
+    wrapLines: props.wrapLines ?? wrap ?? wordWrap,
+    diffColorScheme,
     onViewModeChange(next: DiffSurfaceViewMode) {
       if (props.viewMode === undefined) setMode(next);
       props.onViewModeChange?.(next);
@@ -164,6 +169,7 @@ export function DiffSurface(props: DiffSurfaceProps) {
     <div
       ref={attachTheme}
       data-slot="diff-surface"
+      data-diff-colors={preferences.diffColorScheme}
       data-navigation={navigation}
       className={cn(props.className)}
       data-state={state}

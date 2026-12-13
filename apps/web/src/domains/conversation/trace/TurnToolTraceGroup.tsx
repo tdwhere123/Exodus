@@ -1,13 +1,23 @@
 import type { OrchestrationV2TurnItem } from "@exodus/contracts/execution";
+import type { ToolCallVisibility } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { useGT, useMessages } from "gt-react";
+import type { ReactNode } from "react";
 
 import { ConversationToolTrace } from "./ConversationToolTrace";
-import { projectTurnItemsToToolTrace, type TraceDiffTarget } from "./traceProjection";
+import {
+  projectTurnItemsToToolTrace,
+  type ProjectedToolTraceGroup,
+  type TraceDiffTarget,
+} from "./traceProjection";
+
+export type { ProjectedToolTraceGroup };
 
 export interface TurnToolTraceGroupProps {
+  readonly visibility?: ToolCallVisibility;
   readonly items: readonly OrchestrationV2TurnItem[];
+  readonly renderTrace?: (trace: ProjectedToolTraceGroup) => ReactNode;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly summary?: string | undefined;
@@ -21,6 +31,8 @@ export interface TurnToolTraceGroupProps {
 
 export function TurnToolTraceGroup({
   items,
+  visibility = "showAll",
+  renderTrace,
   environmentId,
   workspaceRoot,
   summary: summaryOverride,
@@ -43,6 +55,13 @@ export function TurnToolTraceGroup({
   });
 
   if (projection === null) return null;
+  // A failure may precede another still-running step in the same group.
+  if (
+    !projection.hasFailure &&
+    visibility !== "showAll" &&
+    !(visibility === "hideSuccessful" && projection.isStreaming)
+  )
+    return null;
 
   return (
     <section
@@ -50,15 +69,19 @@ export function TurnToolTraceGroup({
       data-status={projection.status}
       aria-label={gt("Tool activity")}
     >
-      <ConversationToolTrace
-        summary={summaryOverride ?? projection.summary}
-        {...(projection.durationLabel ? { durationLabel: projection.durationLabel } : {})}
-        status={projection.status}
-        steps={projection.steps}
-        environmentId={environmentId}
-        defaultExpanded={defaultExpanded}
-        separator={separator}
-      />
+      {renderTrace ? (
+        renderTrace(projection)
+      ) : (
+        <ConversationToolTrace
+          summary={summaryOverride ?? projection.summary}
+          {...(projection.durationLabel ? { durationLabel: projection.durationLabel } : {})}
+          status={projection.status}
+          steps={projection.steps}
+          environmentId={environmentId}
+          defaultExpanded={defaultExpanded}
+          separator={separator}
+        />
+      )}
     </section>
   );
 }

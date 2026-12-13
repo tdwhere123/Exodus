@@ -1,17 +1,11 @@
 import { selectIsOnboardingRequired, selectRestorableBots } from "@exodus/client-runtime/bot";
 import { selectMainConversationForBot, selectRoomById } from "@exodus/client-runtime/conversation";
-import { pendingAttentionItems } from "@exodus/client-runtime/work";
 import { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
-import {
-  type BotId,
-  type ConversationId,
-  type EnvironmentId,
-  type RoomId,
-} from "@exodus/contracts/protocol/identity";
+import { type BotId, type EnvironmentId, type RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { createForkAnchorL1Registration } from "~/domains/conversation/fork/connected/ConnectedForkAnchorCard";
 import { useForkCreation } from "~/domains/conversation/fork/connected/ForkLayerView";
@@ -30,10 +24,11 @@ import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConf
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
 import type { SettingsRowNavigation, SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
-import { bindActivityDock, useActivityRightDock } from "~/domains/work/inbox/ConnectedInboxHost";
+import { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
 import { useTheme } from "~/appearance/useTheme";
 import { registerExodusViewManifests } from "~/space/exodusViewManifests";
+import { ActivityColumnContext, createActivityColumn } from "~/space/layout/activityColumn";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { useProjects } from "~/environments/entities";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
@@ -66,6 +61,7 @@ import { resolveNextExodusTheme } from "./command-palette/commandPaletteEntries"
 import {
   captureWorkspaceFocus,
   focusWorkspaceConversation,
+  revealWorkspaceConversation,
   openWorkspaceForkLayer,
   openWorkspaceInboxTarget,
   useWorkspaceViewOptions,
@@ -152,20 +148,15 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     | { readonly environmentKey: string; readonly kind: "archives"; readonly revision: string }
     | null
   >(null);
-  const [botConfigModal, setBotConfigModal] = useState<{
-    botId: BotId;
-    initialSection: NonNullable<BotConfigModalProps["initialSection"]>;
-    skillForkId?: ConversationId;
-  } | null>(null);
-  const [roomManageDialog, setRoomManageDialog] = useState<{
-    readonly open: boolean;
-    readonly roomId: RoomId | null;
-  }>({ open: false, roomId: null });
+  const [botConfigModal, setBotConfigModal] =
+    useState<ComponentProps<typeof WorkspaceSecondaryModals>["botConfigModal"]>(null);
+  const [roomManageDialog, setRoomManageDialog] = useState<
+    ComponentProps<typeof WorkspaceSecondaryModals>["roomManageDialog"]
+  >({ open: false, roomId: null });
   const [creationDialog, setCreationDialog] = useState<WorkspaceCreationKind | null>(null);
-  const [automationModalState, setAutomationModalState] = useState<{
-    readonly open: boolean;
-    readonly botId: BotId | null;
-  }>({ open: false, botId: null });
+  const [automationModalState, setAutomationModalState] = useState<
+    ComponentProps<typeof WorkspaceSecondaryModals>["automationModal"]
+  >({ open: false, botId: null });
   const autoSelectedEnvKeyRef = useRef<string | null>(null);
 
   const currentEnvironmentKey = environmentId ?? "__none__";
@@ -196,14 +187,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   });
 
   const activeConversationId = activeTarget?.conversationId ?? null;
-  const activityTabs = effectiveLayout.activity.extras;
-  const activityResource = activityTabs.views.find(
-    (view) => view.identityKey === activityTabs.activeKey,
-  )?.resource;
-  const displayedConversationId =
-    activityResource?.kind === "conversation"
-      ? activityResource.conversationId
-      : activeConversationId;
+  const displayedConversationId = space.viewConversationId ?? activeConversationId;
   const domainState = domainProjection.state;
   const activeConversation =
     displayedConversationId === null ? null : domainState.conversations[displayedConversationId];
@@ -247,8 +231,10 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     });
     setRightDockSlot(null);
   };
-  const { viewPool, addableViews, optionalViews, extraCommands, onExecuteCustomCommand } =
+  const { viewPool, addableViews, optionalViews, freeformDocking, onConversationPointerDown } =
     useWorkspaceViewOptions({
+      activeConversationId,
+      domainState: domainProjection.status === "ready" ? domainState : null,
       environmentId,
       projectId,
       registeredProjects,
@@ -310,12 +296,14 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   });
 
   const observationState = observationProjection.state;
-  const pendingCount = pendingAttentionItems({ domainState, observationState }).length;
   const toggleCompanion = () =>
     setRightDockSlot((current) => (current === "companion" ? null : "companion"));
-  const dockOpen =
-    rightDockSlot !== null && (rightDockSlot !== "companion" || companionContent !== null);
-  const activityDock = useActivityRightDock(dockOpen);
+  const inboxInNavigation = effectiveLayout.navigation.view?.resource.kind === "contacts";
+  const [handle] = useState(() => PopoverCreateHandle());
+  const island =
+    inboxInNavigation && activeConversation?.kind === "main"
+      ? { botId: activeConversation.botId, handle }
+      : undefined;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- selects the first available Bot's Main conversation once per environment when ready with no active target
   useEffect(() => {
@@ -344,6 +332,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     <WorkspaceContactActions
       value={{
         onCreate: setCreationDialog,
+        onConversationPointerDown,
         canOpenBotConversation: canOpenBatchBot,
         onOpenBotConversation: (receiptEnvironmentId, botId) => {
           if (
@@ -361,6 +350,13 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
           setRoomManageDialog({ open: true, roomId });
           setRightDockSlot(null);
         },
+        ...(inboxInNavigation && {
+          inbox: {
+            open: rightDockSlot === "inbox",
+            onOpenChange: (open: boolean) => setRightDockSlot(open ? "inbox" : null),
+          },
+        }),
+        island,
         companionOpen: rightDockSlot === "companion",
         onToggleCompanion: toggleCompanion,
         onOpenModelSettings: () => {
@@ -373,19 +369,19 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
         theme={theme}
         windowControlsSlot={linuxDesktopWindow() ? <LinuxWindowControls /> : undefined}
         activeConversationId={activeConversationId}
-        pendingCount={pendingCount}
         onboardingMode={showOnboarding}
-        onOpenPending={() => setRightDockSlot((current) => (current === "inbox" ? null : "inbox"))}
         onSettingsOpenChange={(open) => setSettingsSection(open ? DEFAULT_SETTINGS_SECTION : null)}
         addableViews={addableViews}
+        freeformDocking={freeformDocking}
         topBarTrailingSlot={
           <WorkspaceRightDock
+            inboxInNavigation={inboxInNavigation}
             activeSlot={rightDockSlot}
             onActiveSlotChange={setRightDockSlot}
             companionContent={companionContent}
             environmentId={environmentId}
             onOpenResource={openWorkspaceInboxTarget}
-            dock={bindActivityDock(activityDock)}
+            islandHandle={island?.handle}
             showOnboarding={showOnboarding}
             toggleCompanion={toggleCompanion}
             conversationKind={activeConversation?.kind}
@@ -394,9 +390,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             onToggleWorkbench={() => toggleWorkspaceResources(defaultSpaceStore, viewPool)}
           />
         }
-        commandPaletteOpen={commandPaletteOpen && !showOnboarding}
-        onCommandPaletteOpenChange={setCommandPaletteOpen}
-        renderCommandPalette={() => (
+        commandPaletteSlot={
           <ConnectedExodusCommandPalette
             open={commandPaletteOpen && !showOnboarding}
             onOpenChange={setCommandPaletteOpen}
@@ -406,9 +400,8 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
             currentTheme={theme}
             shortcutEnabled={false}
             optionalViews={optionalViews}
-            extraCommands={extraCommands}
             onBeforeNavigate={() => setSettingsSection(null)}
-            onExecuteCustomCommand={onExecuteCustomCommand}
+            onSelectConversation={revealWorkspaceConversation}
             onCreateBot={() => setCreationDialog("bot")}
             onCreateRoom={() => setCreationDialog("room")}
             onOpenView={(resource) => openResource(resource)}
@@ -416,13 +409,13 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
               setSettingsSection(row ? { section, row } : section)
             }
             onSwitchTheme={(nextTheme) => setTheme(nextTheme ?? resolveNextExodusTheme(theme))}
-            onSelectConversation={() => defaultSpaceStore.activateView("activity", null)}
           />
-        )}
+        }
         settingsOpen={settingsSection !== null}
         renderSettingsOverlay={() => (
           <WorkspaceSettingsOverlay
             environmentId={environmentId}
+            onManageSkills={(botId) => setBotConfigModal({ botId, initialSection: "skills" })}
             activeSection={settingsSection ?? DEFAULT_SETTINGS_SECTION}
             route={settingsRoute}
             selectSection={setSettingsSection}
@@ -489,10 +482,15 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
 }
 
 export function ExodusAppWorkspace() {
+  const [column] = useState(createActivityColumn);
   const search = typeof window === "undefined" ? "" : window.location.search;
   const mode = readDesktopWindowMode(search);
   if (mode.kind === "popout" || mode.kind === "quick-composer") {
     return <DesktopWindowShell mode={mode} />;
   }
-  return <ExodusWorkspaceSession spaceId={mode.kind === "space" ? mode.spaceId : null} />;
+  return (
+    <ActivityColumnContext value={column}>
+      <ExodusWorkspaceSession spaceId={mode.kind === "space" ? mode.spaceId : null} />
+    </ActivityColumnContext>
+  );
 }

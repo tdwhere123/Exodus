@@ -18,7 +18,7 @@ import type { HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import type { LegendListRef } from "@legendapp/list/react";
 import * as DateTime from "effect/DateTime";
 import { T } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   use,
   useEffect,
@@ -35,7 +35,11 @@ import { observeResize } from "~/ui/dom/observeResize";
 import { useLegendListRef } from "~/ui/hooks/useLegendListRef";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { ArrowDown, WarningCircle } from "~/ui/icons";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 import { InlineButton } from "~/ui/primitives/button";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
@@ -68,6 +72,7 @@ import { TimelineViewport, type TimelineSourceStatus } from "./viewport/Timeline
 import { useTimelineScrollAnchor } from "./viewport/timelineScrollAnchor";
 import { createTimelineScrollHandoff } from "./viewport/timelineScrollHandoff";
 import {
+  observeTimelineEndOnResize,
   observeTimelineScrollbar,
   rowIsOnScreen,
   viewportAtEnd,
@@ -237,7 +242,7 @@ function MountedTimeline({
   onOpenAnchor,
   onOpenHistoryLink,
 }: ConversationTimelineContentProps) {
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const committed = readState?.cursor ?? null;
   const history = useTimelineWindow({
     conversationId,
@@ -251,10 +256,8 @@ function MountedTimeline({
   });
   const [roomScrollVersion, setRoomScrollVersion] = useState(0);
   const [followTailNonce, setFollowTailNonce] = useState(0);
-  const [roomJump, setRoomJump] = useState<{
-    readonly key: string;
-    readonly nonce: number;
-  } | null>(null);
+  const [roomJump, setRoomJump] = useState<{ readonly key: string } | null>(null);
+  const consumedRoomJump = useRef<typeof roomJump>(null);
   const highlightedRoomKey = roomJump?.key ?? null;
   const scrollVersion = source.kind === "room" ? roomScrollVersion : history.scrollVersion;
   const [position, setPosition] = useState({ version: 0, atEnd: true });
@@ -363,32 +366,32 @@ function MountedTimeline({
     roomJump === null
       ? -1
       : rows.findIndex((row) => row.kind === "room" && row.key === roomJump.key);
-  const scrollToRoomRow = useEffectEvent((targetKey: string, targetIndex: number) => {
-    const prefersReducedMotion =
-      (typeof window !== "undefined" &&
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true) ||
-      (typeof document !== "undefined" &&
-        document.documentElement.dataset.exReducedMotion === "true");
-    scrollHandoff.cancel();
-    listRef.current?.scrollToIndex?.({
-      index: targetIndex,
-      viewPosition: 0.25,
-      animated: !prefersReducedMotion,
-    });
-    const viewport = listRef.current?.getScrollableNode();
-    const targetElement = Array.from(
-      viewport?.querySelectorAll<HTMLElement>("[data-room-row-key]") ?? [],
-    ).find((element) => element.dataset.roomRowKey === targetKey);
-    targetElement?.scrollIntoView?.({
-      block: "center",
-      behavior: prefersReducedMotion ? "instant" : "smooth",
-    });
-  });
+  const scrollToRoomRow = useEffectEvent(
+    (jump: NonNullable<typeof roomJump>, targetIndex: number) => {
+      // Keep the highlight across parking and row reordering. Only a new click owns the scroll.
+      if (consumedRoomJump.current === jump) return;
+      consumedRoomJump.current = jump;
+      scrollHandoff.cancel();
+      listRef.current?.scrollToIndex?.({
+        index: targetIndex,
+        viewPosition: 0.25,
+        animated: !reducedMotion,
+      });
+      const viewport = listRef.current?.getScrollableNode();
+      const targetElement = Array.from(
+        viewport?.querySelectorAll<HTMLElement>("[data-room-row-key]") ?? [],
+      ).find((element) => element.dataset.roomRowKey === jump.key);
+      targetElement?.scrollIntoView?.({
+        block: "center",
+        behavior: reducedMotion ? "instant" : "smooth",
+      });
+    },
+  );
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- scrolls the virtualized Room list to the selected search jump target
   useEffect(() => {
     if (!visible || source.kind !== "room" || roomJump === null || roomJumpIndex < 0) return;
-    scrollToRoomRow(roomJump.key, roomJumpIndex);
+    scrollToRoomRow(roomJump, roomJumpIndex);
   }, [visible, source.kind, roomJump, roomJumpIndex]);
 
   function openAnchor(target: TimelineAnchorTarget, options?: { readonly revealLoaded?: true }) {
@@ -396,10 +399,7 @@ function MountedTimeline({
     if ("roomMessageKey" in target) {
       if (source.kind !== "room") return;
       scrollHandoff.cancel();
-      setRoomJump((previous) => ({
-        key: target.roomMessageKey,
-        nonce: (previous?.nonce ?? 0) + 1,
-      }));
+      setRoomJump({ key: target.roomMessageKey });
       onOpenAnchor?.(target);
       return;
     }
@@ -470,6 +470,11 @@ function MountedTimeline({
 
   const anchorToken =
     source.kind === "native" && anchoredKey !== null ? `${scrollVersion}:${anchoredKey}` : null;
+  const glide =
+    visible &&
+    !reducedMotion &&
+    timeline.mode === "live" &&
+    items.some(({ item }) => item.type === "assistant_message" && item.streaming);
   const {
     isAnchoring,
     awaitingViewportMount,
@@ -477,6 +482,7 @@ function MountedTimeline({
     alignAndSettleAnchor,
     clearAnchoredSettlement,
   } = useTimelineScrollAnchor({
+    glide,
     listRef,
     visible,
     timelineMode: timeline.mode,
@@ -496,7 +502,9 @@ function MountedTimeline({
     const viewport = listRef.current?.getScrollableNode();
     if (viewport && scrollHandoff.isClamped(viewport)) return false;
     if (!viewport || viewport.clientHeight === 0) return true;
-    const atEndNow = viewportAtEnd(viewport);
+    // A following list briefly trails its moving end. The read cursor still checks actual visibility.
+    const atEndNow =
+      viewportAtEnd(viewport) || (glide && listRef.current?.getState().isFollowingEnd === true);
     setPosition((previous) =>
       previous.version === scrollVersion && previous.atEnd === atEndNow
         ? previous
@@ -506,6 +514,12 @@ function MountedTimeline({
     alignAndSettleAnchor();
     return true;
   }
+  const recheckViewport = useEffectEvent(measureViewport);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- recheck the tail only while a visible reader is away from it
+  useLayoutEffect(() => {
+    if (!visible || atEnd) return;
+    return observeTimelineEndOnResize(listRef.current?.getScrollableNode(), recheckViewport);
+  }, [visible, atEnd, listRef]);
   function publishVisibleRange(next: DisplayOrderRange | null) {
     setVisibleDisplayOrderRange((previous) =>
       previous?.start === next?.start && previous?.end === next?.end ? previous : next,
@@ -702,6 +716,7 @@ function MountedTimeline({
             onAnchorRowMount={onAnchorRowMount}
             hasComposer={composerNode !== null}
             isLive={timeline.mode === "live"}
+            glide={glide}
             anchorIndex={anchorIndex}
             anchoredKey={anchoredKey}
             latestKey={latestKey}

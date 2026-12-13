@@ -54,6 +54,34 @@ it("toggles the active Space's desktop navigation from the titlebar", async () =
   }
 });
 
+it("offers the temporary attention view only when no dock controls occupy the top bar", async () => {
+  const store = createSpaceStore({ storage: null });
+  registerExodusViewManifests(store);
+  try {
+    await using screen = await render(
+      <ExodusShell store={store} pendingCount={3} topBarTrailingSlot={<SurfaceControls />}>
+        <main />
+      </ExodusShell>,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Inbox, 3 waiting for you" }))
+      .toBeVisible();
+    await expect.element(screen.getByTestId("shell-pending-indicator")).not.toBeInTheDocument();
+    await screen.rerender(
+      <ExodusShell store={store} pendingCount={3}>
+        <main />
+      </ExodusShell>,
+    );
+    await screen.getByTestId("shell-pending-indicator").click();
+    expect(store.getSnapshot().temporaryStack).toHaveLength(1);
+    expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views).toContainEqual(
+      expect.objectContaining({ resource: { kind: "attention" } }),
+    );
+  } finally {
+    store.dispose();
+  }
+});
+
 it("covers the full workspace body with Settings, hiding the navigation rail and workspace controls", async () => {
   const store = createSpaceStore({ storage: null });
   const onSettingsOpenChange = vi.fn();
@@ -135,6 +163,28 @@ it("toggles the projectless Workbench without silently creating an Activity tab"
     await expect.element(button).toHaveAttribute("aria-pressed", "false");
     await button.click();
     expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]?.views).toEqual([]);
+  } finally {
+    store.dispose();
+  }
+});
+
+it("saves the visible arrangement as a new independent space from the top bar", async () => {
+  const store = createSpaceStore({ storage: null });
+  try {
+    store.setResourcesCollapsed(false);
+    const { activeSpaceId, effectiveLayout } = store.getSnapshot();
+    await using screen = await render(
+      <ExodusShell store={store}>
+        <main />
+      </ExodusShell>,
+    );
+    await screen.getByTestId("space-switcher-trigger").click();
+    await page.getByTestId("space-create-new").click();
+    expect(store.getSnapshot().activeSpaceId).not.toBe(activeSpaceId);
+    expect(store.getSnapshot().activeSpace.saved).toEqual(effectiveLayout);
+    store.setResourcesCollapsed(true);
+    store.switchSpace(activeSpaceId);
+    expect(store.getSnapshot().effectiveLayout.resources.collapsed).toBe(false);
   } finally {
     store.dispose();
   }

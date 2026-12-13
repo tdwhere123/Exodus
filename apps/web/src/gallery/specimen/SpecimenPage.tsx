@@ -1,9 +1,10 @@
+import { useGalleryTheme } from "../useGalleryTheme";
 import "../gallery.css";
 import "./specimen.css";
 
 import { GTProvider } from "gt-react";
 import { MotionConfig, motion } from "motion/react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { resourcePanes } from "~/space/spaceLayout";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
@@ -18,17 +19,11 @@ import {
 import { TooltipProvider } from "~/ui/overlays/tooltip";
 
 import {
-  createCustomModelEntry,
   type EffortLevelId,
-  INITIAL_FAVORITE_SLUGS,
-  INITIAL_HIDDEN_SLUGS,
-  INITIAL_PROVIDER_CONNECTED,
-  INITIAL_SPECIMEN_MODELS,
   resolveEffectiveEffort,
-  type SpecimenModelEntry,
   type SpecimenModelStore,
-  type SubProviderId,
 } from "./composer/modelCatalog";
+import { useGalleryModelCatalog } from "./composer/useGalleryModelCatalog";
 import { GALLERY_ROUTE_PATH } from "../galleryGate";
 import { SceneOnboarding } from "./onboarding/SceneOnboarding";
 import { SceneEmptyOptionC } from "./SceneEmptyOptionC";
@@ -231,7 +226,9 @@ function SceneOutlet({ context }: { readonly context: SpecimenContext }) {
     case "precision-workbench":
       return <ScenePrecisionWorkbench context={context} />;
     case "settings":
-      return <SceneSettings context={context} />;
+      return (
+        <SceneSettings context={context} onClose={() => context.onSceneChange("study-chat")} />
+      );
     case "neighbor-bench":
       return <SceneNeighborBench context={context} />;
     default:
@@ -251,12 +248,8 @@ export function SpecimenPage() {
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>(
     readInitialSettingsSection,
   );
-  const [catalog, setCatalog] = useState<readonly SpecimenModelEntry[]>(INITIAL_SPECIMEN_MODELS);
-  const [favoriteSlugs, setFavoriteSlugs] = useState<readonly string[]>(INITIAL_FAVORITE_SLUGS);
-  const [hiddenSlugs, setHiddenSlugs] = useState<readonly string[]>(INITIAL_HIDDEN_SLUGS);
-  const [providerConnected, setProviderConnected] = useState<
-    Readonly<Record<SubProviderId, boolean>>
-  >(INITIAL_PROVIDER_CONNECTED);
+  const modelCatalog = useGalleryModelCatalog();
+  const { catalog } = modelCatalog;
   const directory = useSpecimenDirectory(state.locale);
   const activity = useConversationActivity();
   const appearance = state.theme === "dark" ? "dark" : "light";
@@ -267,8 +260,6 @@ export function SpecimenPage() {
   const branch = activity.branches[directory.activeId] ?? "main";
   const draftKey = directory.activeId + "/" + branch;
   const [effortId, setEffortId] = useState<EffortLevelId>("medium");
-  const [fastMode, setFastMode] = useState(false);
-  const [activeProjectId, setActiveProjectId] = useState<string | null>("exodus");
 
   const [spaceStore] = useState(() => {
     const store = createSpaceStore({ storage: null });
@@ -322,22 +313,10 @@ export function SpecimenPage() {
     writeQuery(next);
   };
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- mirrors the theme onto <html> so portaled menus, tooltips and popovers resolve the same tokens
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-exodus-shell", "");
-    root.setAttribute("data-exodus-theme", state.theme);
-    return () => {
-      root.removeAttribute("data-exodus-shell");
-      root.removeAttribute("data-exodus-theme");
-    };
-  }, [state.theme]);
+  useGalleryTheme(state.theme);
 
   const models: SpecimenModelStore = {
-    catalog,
-    favoriteSlugs,
-    hiddenSlugs,
-    providerConnected,
+    ...modelCatalog,
     activeSlug:
       branch === "copies"
         ? activity.forkModel
@@ -348,9 +327,7 @@ export function SpecimenPage() {
       branch === "main" && profile
         ? ((profile.effortId as EffortLevelId | null) ?? "medium")
         : effortId,
-    fastMode,
     effortDisplay: effortDisplay ?? (state.frame === "narrow" ? "dots" : "label"),
-    activeProjectId,
     onSelectModel: (slug) => {
       const chosen = catalog.find((entry) => entry.slug === slug);
       const currentEffortId =
@@ -370,36 +347,12 @@ export function SpecimenPage() {
         setRoomModels((prev) => ({ ...prev, [directory.activeId]: slug }));
         if (resolvedEffort) setEffortId(resolvedEffort.id);
       }
-      if (chosen && !chosen.supportsFastMode) setFastMode(false);
+      if (chosen && !chosen.supportsFastMode) modelCatalog.onFastModeChange(false);
     },
     onSelectEffort: (next) => {
       if (branch === "main" && profile) directory.patch(directory.activeId, { effortId: next });
       else setEffortId(next);
     },
-    onFastModeChange: (next) => setFastMode(next),
-    onToggleFavorite: (slug) =>
-      setFavoriteSlugs((prev) =>
-        prev.includes(slug) ? prev.filter((item) => item !== slug) : [...prev, slug],
-      ),
-    onToggleHidden: (slug, visible) =>
-      setHiddenSlugs((prev) =>
-        visible
-          ? prev.filter((item) => item !== slug)
-          : prev.includes(slug)
-            ? prev
-            : [...prev, slug],
-      ),
-    onAddCustomModel: (providerId, rawSlug) => {
-      const entry = createCustomModelEntry(providerId, rawSlug);
-      if (!entry) return;
-      setCatalog((prev) =>
-        prev.some((item) => item.slug === entry.slug) ? prev : [...prev, entry],
-      );
-      setHiddenSlugs((prev) => prev.filter((item) => item !== entry.slug));
-    },
-    onToggleProviderConnection: (providerId) =>
-      setProviderConnected((prev) => ({ ...prev, [providerId]: !prev[providerId] })),
-    onActiveProjectChange: (next) => setActiveProjectId(next),
   };
 
   const projectId =

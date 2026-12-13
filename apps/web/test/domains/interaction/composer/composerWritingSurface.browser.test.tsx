@@ -80,6 +80,41 @@ it.each(["ember", "dark"] as const)(
   },
 );
 
+const instanceId = ProviderInstanceId.make("pi");
+const modelSummary = {
+  selection: { instanceId, model: "deepseek/flash", effort: "high" },
+  modelLabel: "DeepSeek Flash",
+  options: [
+    { instanceId, model: "deepseek/flash", label: "DeepSeek Flash" },
+    { instanceId, model: "deepseek/pro", label: "DeepSeek Pro" },
+  ],
+  effortLevels: [
+    { id: "low", label: "Low" },
+    { id: "high", label: "High" },
+  ],
+} as const;
+
+it("keeps effort keys inside the slider when a different model is highlighted", async () => {
+  const selectModel = vi.fn();
+  await using screen = await render(
+    <ComposerModelPicker
+      target={MAIN_TARGET}
+      summary={modelSummary}
+      disabled={false}
+      onSelectModel={selectModel}
+    />,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Choose model and effort" }).click();
+  await screen.getByRole("searchbox", { name: "Search models" }).fill("Pro");
+  const effort = screen.getByRole("slider", { name: "Effort" });
+  await expect.element(effort).toBeVisible();
+  (effort.element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowDown}{Enter}");
+  await expect.element(effort).toHaveAttribute("aria-valuetext", "Low");
+  expect(selectModel).toHaveBeenCalledExactlyOnceWith({ ...modelSummary.selection, effort: "low" });
+});
+
 it.each(["ember", "dark"] as const)(
   "keeps the %s model picker opaque even above high-contrast text",
   async (theme) => {
@@ -98,8 +133,6 @@ it.each(["ember", "dark"] as const)(
         }
       },
     };
-    const instanceId = ProviderInstanceId.make("pi");
-    const selection = { instanceId, model: "deepseek/flash", effort: "high" } as const;
     const selectModel = vi.fn();
     await using screen = await render(
       <div style={{ position: "relative", height: 500, width: 420 }}>
@@ -111,18 +144,7 @@ it.each(["ember", "dark"] as const)(
         <div style={{ position: "absolute", insetInlineEnd: 0, bottom: 0 }}>
           <ComposerModelPicker
             target={MAIN_TARGET}
-            summary={{
-              selection,
-              modelLabel: "DeepSeek Flash",
-              options: [
-                { instanceId, model: "deepseek/flash", label: "DeepSeek Flash" },
-                { instanceId, model: "deepseek/pro", label: "DeepSeek Pro" },
-              ],
-              effortLevels: [
-                { id: "off", label: "Off" },
-                { id: "high", label: "High" },
-              ],
-            }}
+            summary={modelSummary}
             disabled={false}
             onSelectModel={selectModel}
           />

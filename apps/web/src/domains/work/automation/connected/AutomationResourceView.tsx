@@ -27,6 +27,7 @@ import {
 import type { AutomationKind } from "../automationTypes";
 import {
   BotAutomationGroupSection,
+  ObservationSubscriptions,
   UnassignedAutomationGroupSection,
   type AutomationSectionHandlers,
 } from "./AutomationGroupSections";
@@ -107,6 +108,7 @@ export function ConnectedGlobalAutomations({
 }: ConnectedGlobalAutomationsProps) {
   const t = useMessages();
   const embeddedInSettings = useContext(AutomationSettingsContext);
+  const monitoring = embeddedInSettings === "observation";
   const runtime = useConnectedAutomationRuntime({
     domainState: domainOverride,
     observationState: observationOverride,
@@ -394,34 +396,47 @@ export function ConnectedGlobalAutomations({
         onRetry={onRetry}
         onCreateRule={() => openCreateModal("rule")}
         onCreateSubscription={() => openCreateModal("subscription")}
-        toolbar={{
-          title: <T>Automations & subscriptions</T>,
-          actions: (
-            <>
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                onClick={() => openCreateModal("subscription")}
-              >
-                <Plus size={12} />
-                <T>New subscription</T>
-              </Button>
-              <Button
-                type="button"
-                variant="default"
-                size="xs"
-                onClick={() => openCreateModal("rule")}
-              >
-                <Plus size={12} />
-                <T>New automation</T>
-              </Button>
-            </>
-          ),
-        }}
+        toolbar={
+          monitoring
+            ? undefined
+            : {
+                title: <T>Automations & subscriptions</T>,
+                actions: (
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => openCreateModal("subscription")}
+                    >
+                      <Plus size={12} />
+                      <T>New subscription</T>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="xs"
+                      onClick={() => openCreateModal("rule")}
+                    >
+                      <Plus size={12} />
+                      <T>New automation</T>
+                    </Button>
+                  </>
+                ),
+              }
+        }
         banners={banners}
       >
-        {embeddedInSettings ? (
+        {monitoring ? (
+          <ObservationSubscriptions
+            subscriptions={[
+              ...grouped.unassignedGroup.standaloneSubscriptions,
+              ...grouped.botGroups.flatMap((group) => group.subscriptions),
+            ]}
+            handlers={handlers}
+            onCreate={() => openCreateModal("subscription")}
+          />
+        ) : embeddedInSettings ? (
           <div data-slot="settings-automation-overview">
             {hasAnyItems ? (
               <div data-slot="automation-groups">

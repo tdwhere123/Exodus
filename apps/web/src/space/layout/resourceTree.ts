@@ -96,15 +96,14 @@ export function resolveResourceSplitTarget(
 ): PaneNode | null {
   const panes = resourcePanes(layout.resources);
   const source = panes.find((pane) => pane.views.some((view) => view.identityKey === identityKey));
-  if (!source) return null;
-
+  // A drag from navigation can introduce a view without an existing source pane.
   const target =
     targetPaneId === undefined ? source : panes.find((pane) => pane.id === targetPaneId);
   if (!target || !target.views.some((view) => view.identityKey !== identityKey)) return null;
 
   // Moving the last tab out of a different pane collapses it, so this drop
   // replaces a pane rather than increasing the total.
-  const addedPaneCount = source.views.length > 1 ? 1 : 0;
+  const addedPaneCount = source?.views.length === 1 ? 0 : 1;
   return panes.length + addedPaneCount <= MAX_RESOURCE_PANES ? target : null;
 }
 
@@ -147,12 +146,17 @@ export function splitViewToEdge(
 export function floatViewInLayout(
   layout: SpaceLayout,
   view: ViewRef,
-  bounds: FloatingBounds = DEFAULT_FLOATING_BOUNDS,
+  bounds?: FloatingBounds,
 ): SpaceLayout | null {
   const existing = layout.floating.find((pane) =>
     pane.viewGroup.views.some((entry) => entry.identityKey === view.identityKey),
   );
-  if (existing) return focusFloatingPane(layout, existing.paneId);
+  if (existing) {
+    const focused = focusFloatingPane(layout, existing.paneId);
+    return bounds
+      ? updateFloatingPane(focused, existing.paneId, (pane) => ({ ...pane, bounds }))
+      : focused;
+  }
   if (layout.floating.length >= MAX_FLOATING_PANES) return null;
   const cleared = withoutView(layout, view.identityKey);
   const paneId = nextId(collectIds(cleared), "float");
@@ -163,7 +167,7 @@ export function floatViewInLayout(
       {
         paneId,
         viewGroup: { views: [view], activeKey: view.identityKey },
-        bounds,
+        bounds: bounds ?? DEFAULT_FLOATING_BOUNDS,
         zIndex: nextFloatingZ(cleared.floating),
         pinned: false,
         minimized: false,
@@ -325,7 +329,9 @@ export function updateFloatingPane(
 export function focusFloatingPane(layout: SpaceLayout, paneId: string): SpaceLayout {
   return updateFloatingPane(layout, paneId, (pane) => {
     const zIndex = nextFloatingZ(layout.floating);
-    return pane.zIndex === zIndex && !pane.minimized ? pane : { ...pane, zIndex, minimized: false };
+    return pane.zIndex === zIndex - 1 && !pane.minimized
+      ? pane
+      : { ...pane, zIndex, minimized: false };
   });
 }
 

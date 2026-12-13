@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
   ConversationId,
   EnvironmentId,
@@ -9,9 +10,11 @@ import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { nextTerminalId } from "@exodus/shared/terminalLabels";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef, type PointerEvent } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import type { DockDragController } from "~/space/dock/useDockDrag";
+import { createViewRef, findViewLocation, type ViewRef } from "~/space/spaceLayout";
 import { defaultSpaceStore, type SpaceStore, type SpaceStoreSnapshot } from "~/space/spaceStore";
 import { readPrimaryEnvironmentId } from "~/environments/environments";
 import { previewEnvironment } from "~/environments/workspace/collaboration";
@@ -19,6 +22,7 @@ import { primaryServerKeybindingsAtom } from "~/environments/server";
 import { useKnownTerminalSessions } from "~/environments/workspace/terminalSessions";
 import {
   buildWorkspaceAddableViews,
+  buildWorkspaceDocking,
   buildWorkspaceViewPool,
   workspaceTerminalToggleTarget,
   type WorkspaceRegisteredProjectOption,
@@ -41,6 +45,8 @@ function useWorkspacePreviewResources(
 }
 
 export function useWorkspaceViewOptions({
+  activeConversationId,
+  domainState,
   environmentId,
   threadId,
   projectId,
@@ -49,6 +55,8 @@ export function useWorkspaceViewOptions({
   onOpenResource,
   onRequireProject,
 }: {
+  readonly activeConversationId: ConversationId | null;
+  readonly domainState: DomainProjectionState | null;
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
   readonly projectId: ProjectId | null;
@@ -58,8 +66,10 @@ export function useWorkspaceViewOptions({
   readonly onRequireProject?: (() => void) | undefined;
 }) {
   const translate = useMessages();
+  const startDragRef = useRef<DockDragController["startTabDrag"]>(null);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const registry = defaultSpaceStore.registry;
+  const docking = buildWorkspaceDocking(domainState, registry, translate);
   const enabledPreviewThread = registry.isEnabled("preview") ? threadId : null;
   const previewResources = useWorkspacePreviewResources(environmentId, enabledPreviewThread);
   const terminalSessions = useKnownTerminalSessions({
@@ -101,9 +111,34 @@ export function useWorkspaceViewOptions({
   return {
     viewPool,
     addableViews,
+    freeformDocking: {
+      ...docking,
+      startDragRef,
+      projectTitles: new Map(registeredProjects.map(({ id, title }) => [id, title])),
+    },
+    onConversationPointerDown(id: ConversationId, event: PointerEvent<HTMLButtonElement>) {
+      if (event.pointerType === "touch") return;
+      const view = docking.views.find(
+        ({ ref }) => ref.resource.kind === "conversation" && ref.resource.conversationId === id,
+      );
+      if (!view) return;
+      const location = findViewLocation(space.effectiveLayout, view.ref.identityKey);
+      if (location?.container === "navigation") return;
+      startDragRef.current?.(
+        {
+          viewRef: view.ref,
+          title: view.label,
+          icon: view.icon,
+          source:
+            location ??
+            (id === activeConversationId
+              ? { container: "activity", anchor: true }
+              : { container: "new" }),
+        },
+        event,
+      );
+    },
     optionalViews: viewPool.map((view) => ({ ...view, enabled: true })),
-    extraCommands: undefined,
-    onExecuteCustomCommand: () => {},
   };
 }
 
@@ -118,7 +153,32 @@ export function captureWorkspaceFocus(environmentId: EnvironmentId | null) {
 
 export function focusWorkspaceConversation(conversationId: ConversationId) {
   defaultInteractionTargetStore.setExplicitTarget({ conversationId }, "user-select");
-  defaultSpaceStore.activateView("activity", null);
+  revealWorkspaceConversation(conversationId);
+}
+
+/** Explicit navigation reveals a moved timeline in place, even in a collapsed pane. */
+export function revealWorkspaceConversation(conversationId: ConversationId) {
+  const store = defaultSpaceStore;
+  while (store.getSnapshot().effectivePresentation === "focus") {
+    if (!store.popTemporaryLayer()) break;
+  }
+  revealConversationView(store, timelineView(conversationId));
+}
+
+function timelineView(conversationId: ConversationId) {
+  return createViewRef({ kind: "conversation", conversationId, presentation: "timeline" });
+}
+
+function revealConversationView(store: SpaceStore, view: ViewRef) {
+  const location = findViewLocation(store.getSnapshot().effectiveLayout, view.identityKey);
+  if (location?.container === "resources" || location?.container === "floating") {
+    store.openViewInPane(view.resource, {
+      container: "resources",
+      alongsideIdentityKey: view.identityKey,
+    });
+  } else {
+    store.activateView("activity", location?.container === "activity" ? view.identityKey : null);
+  }
 }
 
 // Keep the anchor conversation selected: the temporary activity view owns both the
@@ -128,23 +188,13 @@ export function openWorkspaceForkLayer(
   label: string,
   store: SpaceStore = defaultSpaceStore,
 ): boolean {
-  if (
-    activeExtraConversationId(store.getSnapshot().temporaryStack.at(-1)?.layout) === conversationId
-  ) {
+  const top = store.getSnapshot().temporaryStack.at(-1);
+  const view = timelineView(conversationId);
+  if (top?.openedTimelineKey === view.identityKey) {
+    revealConversationView(store, view);
     return true;
   }
-  return store.openResourceInTemporaryLayer(
-    { kind: "conversation", conversationId, presentation: "timeline" },
-    { container: "activity", label },
-  );
-}
-
-function activeExtraConversationId(layout: SpaceStoreSnapshot["effectiveLayout"] | undefined) {
-  const extras = layout?.activity.extras;
-  const resource = extras?.views.find(
-    ({ identityKey }) => identityKey === extras.activeKey,
-  )?.resource;
-  return resource?.kind === "conversation" ? resource.conversationId : null;
+  return store.openResourceInTemporaryLayer(view.resource, { container: "activity", label });
 }
 
 export function popWorkspaceForkLayer(
@@ -152,7 +202,9 @@ export function popWorkspaceForkLayer(
   store: SpaceStore = defaultSpaceStore,
 ): boolean {
   const top = store.getSnapshot().temporaryStack.at(-1);
-  return activeExtraConversationId(top?.layout) === conversationId && store.popTemporaryLayer();
+  return (
+    top?.openedTimelineKey === timelineView(conversationId).identityKey && store.popTemporaryLayer()
+  );
 }
 
 export function openWorkspaceInboxTarget(resource: ResourceRef): boolean {
@@ -164,10 +216,11 @@ export function openWorkspaceInboxTarget(resource: ResourceRef): boolean {
   return defaultSpaceStore.openResourceInTemporaryLayer(resource);
 }
 
-export function useWorkspaceSettingsShortcut(onOpenSettings: () => void) {
+export function useWorkspaceSettingsShortcut(onOpenSettings: () => void, enabled = true) {
   const openSettings = useEffectEvent(onOpenSettings);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- subscribes to global keyboard and native menu events while mounted
   useEffect(() => {
+    if (!enabled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -192,5 +245,5 @@ export function useWorkspaceSettingsShortcut(onOpenSettings: () => void) {
       window.removeEventListener("keydown", handleKeyDown);
       unsubscribe?.();
     };
-  }, []);
+  }, [enabled]);
 }

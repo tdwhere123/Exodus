@@ -1,3 +1,4 @@
+import { paletteControls } from "~/appearance/deskPalette";
 import type {
   ClientSettings,
   GoogleProfile,
@@ -12,6 +13,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CustomExodusTheme } from "~/appearance/themeEngine";
 import {
   applyCustomExodusTheme,
+  applyPalettePreferences,
   applyExodusPresetTheme,
   applyReducedMotionPreference,
   applyTypographyScalePreference,
@@ -129,11 +131,20 @@ const GEN_CLIENT = [
   "confirmQuit",
   "confirmTerminalClose",
 ] as const;
-const GEN_SERVER = ["promptSuggestionsEnabled", "keepAwakeWhileAgentsWork"] as const;
+const GEN_SERVER = [
+  "responseStreamingMode",
+  "promptSuggestionsEnabled",
+  "keepAwakeWhileAgentsWork",
+] as const;
 const APP_CLIENT = [
   "chatWidth",
   "timestampFormat",
   "mathRenderingEnabled",
+  "fontFamilySans",
+  "fontFamilyCode",
+  "readingWeight",
+  "readingSpacing",
+  "fontSizeInterface",
   "fontSizeCode",
   "fontSizeTerminal",
   "wordWrap",
@@ -419,6 +430,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         | "label",
       onEffortDisplayChange: (d: "dots" | "label") =>
         updateClientPref({ effortDisplay: d === "dots" ? "bars" : "label" }),
+      deskPalette: paletteControls(o.themeState.palettes, withSaved(applyPalettePreferences)),
       onChangeTheme: (id: ExodusThemeId) =>
         isExodusThemeId(id) && withSaved(applyExodusPresetTheme)(id),
       onSelectCustomTheme: (id: string | null) => {

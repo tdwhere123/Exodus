@@ -9,7 +9,11 @@ import {
   selectMainBindingForBot,
   selectRoomById,
 } from "@exodus/client-runtime/conversation";
-import { isReasoningControl, type EnvironmentThreadState } from "@exodus/client-runtime/execution";
+import {
+  isReasoningSelect,
+  selectActiveContextUsage,
+  type EnvironmentThreadState,
+} from "@exodus/client-runtime/execution";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import {
   currentBindingKey,
@@ -30,24 +34,12 @@ import type {
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
-import { useSyncExternalStore } from "react";
-
-import type { SpaceStore } from "~/space/spaceStore";
-import { defaultSpaceStore } from "~/space/spaceStore";
-import {
-  clampFloatingBounds,
-  DEFAULT_COMPOSER_FLOATING_BOUNDS,
-  withComposerSlot,
-  type ComposerSlotLayout,
-  type FloatingBounds,
-} from "~/space/spaceLayout";
 
 import type {
   ConversationQueueLoadState,
   ConversationQueueState,
   QueuedConversationItem,
 } from "../queue/queueTypes";
-import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
 import type { InteractionTarget } from "../target/interactionTargetTypes";
 import { createDefaultQueueState } from "./composerEnvelope";
 import {
@@ -194,7 +186,6 @@ export function deriveComposerTargetBinding(input: {
   readonly domainState: DomainProjectionState;
   readonly activeTarget: InteractionTarget | null;
   readonly projects: readonly ComposerProjectLike[];
-  readonly isInternalScratchProject?: ((projectId: ProjectId) => boolean) | undefined;
   readonly roomRecipientBotIds?: readonly BotId[] | undefined;
   readonly roomRecipientSelectionInvalid?: true | undefined;
   readonly mentionedBotIds?: readonly BotId[] | undefined;
@@ -207,8 +198,7 @@ export function deriveComposerTargetBinding(input: {
   const scratchIds = new Set<ProjectId>(
     input.projects.filter((project) => project.isScratch === true).map((project) => project.id),
   );
-  const isScratch = (projectId: ProjectId) =>
-    scratchIds.has(projectId) || input.isInternalScratchProject?.(projectId) === true;
+  const isScratch = (projectId: ProjectId) => scratchIds.has(projectId);
   const visibleProjects = input.projects.filter((project) => !isScratch(project.id));
 
   if (conversation.kind === "main") {
@@ -259,6 +249,16 @@ export function deriveComposerTargetBinding(input: {
   }
 
   return null;
+}
+
+export function deriveComposerContextUsage(
+  threadId: ThreadId | null,
+  state: EnvironmentThreadState,
+) {
+  if (state.status !== "live" || Option.isSome(state.error) || Option.isNone(state.data))
+    return null;
+  const projection = state.data.value;
+  return projection.thread.id === threadId ? selectActiveContextUsage(projection) : null;
 }
 
 function resolveThreadLoadState(input: {
@@ -342,7 +342,9 @@ export function deriveConversationQueueStateFromThread(input: {
       ? {
           runId: activeRunRecord.id,
           attemptVersion: activeRunRecord.activeAttemptId,
-          canSteer: activeRunRecord.status === "running",
+          canSteer:
+            activeRunRecord.status === "running" &&
+            (input.threadState === undefined || input.threadState.status === "live"),
         }
       : null;
 
@@ -395,21 +397,8 @@ export function deriveConversationQueueStateFromThread(input: {
 function extractEffortLevels(
   model: ServerProvider["models"][number],
 ): readonly ComposerModelEffortOption[] {
-  const descriptors = model.capabilities?.optionDescriptors ?? [];
-  for (const descriptor of descriptors) {
-    if (
-      descriptor.type === "select" &&
-      (isReasoningControl(descriptor) ||
-        descriptor.id === "reasoningEffort" ||
-        descriptor.id === "effort")
-    ) {
-      return descriptor.options.map((option) => ({
-        id: option.id,
-        label: option.label,
-      }));
-    }
-  }
-  return [];
+  const reasoning = model.capabilities?.optionDescriptors?.find(isReasoningSelect);
+  return reasoning?.options.map(({ id, label }) => ({ id, label })) ?? [];
 }
 
 function isProviderSelectableForComposer(provider: ServerProvider): boolean {
@@ -580,130 +569,4 @@ export function listComposerSwitchTargets(
       left.label.localeCompare(right.label) ||
       left.conversationId.localeCompare(right.conversationId),
   );
-}
-
-export type ComposerPlacement = "dock" | "float";
-export type ComposerSurfaceVisibility = "editor" | "restore" | "hidden";
-
-export function composerSurfaceVisibility(input: {
-  readonly placement: ComposerPlacement;
-  readonly mode: ComposerSlotLayout["mode"];
-  readonly followsExplicitTarget: boolean;
-}): ComposerSurfaceVisibility {
-  if (input.placement === "float") return input.mode === "floating" ? "editor" : "hidden";
-  if (input.mode === "floating" && input.followsExplicitTarget) return "restore";
-  return "editor";
-}
-
-const SERVER_COMPOSER: ComposerSlotLayout = { mode: "docked" };
-
-export function readSavedComposer(store: SpaceStore = defaultSpaceStore): ComposerSlotLayout {
-  return store.getSnapshot().activeSpace.saved.composer;
-}
-
-export function useSavedComposer(store: SpaceStore = defaultSpaceStore): ComposerSlotLayout {
-  return useSyncExternalStore(
-    store.subscribe,
-    () => readSavedComposer(store),
-    () => SERVER_COMPOSER,
-  );
-}
-
-export function useComposerMode(store: SpaceStore = defaultSpaceStore) {
-  return useSavedComposer(store).mode;
-}
-
-function commitComposerSlot(composer: ComposerSlotLayout, store: SpaceStore = defaultSpaceStore) {
-  store.updateSavedLayout((layout) => withComposerSlot(layout, composer));
-}
-
-/** The first floating editor belongs over the conversation, not over navigation. */
-export function initialComposerFloatingBounds(viewportWidth: number): FloatingBounds {
-  if (!Number.isFinite(viewportWidth) || viewportWidth <= 0) {
-    return DEFAULT_COMPOSER_FLOATING_BOUNDS;
-  }
-  const width = Math.min(DEFAULT_COMPOSER_FLOATING_BOUNDS.width, Math.max(1, viewportWidth - 16));
-  return {
-    ...DEFAULT_COMPOSER_FLOATING_BOUNDS,
-    width,
-    x: Math.max(8, Math.round((viewportWidth - width) / 2)),
-  };
-}
-
-export function setComposerMode(
-  mode: ComposerSlotLayout["mode"],
-  store: SpaceStore = defaultSpaceStore,
-) {
-  const current = readSavedComposer(store);
-  if (current.mode === mode) return;
-  const floatingBounds =
-    current.floatingBounds ??
-    (mode === "floating"
-      ? initialComposerFloatingBounds(typeof window === "undefined" ? 0 : window.innerWidth)
-      : undefined);
-  commitComposerSlot(
-    {
-      mode,
-      ...(floatingBounds ? { floatingBounds } : {}),
-    },
-    store,
-  );
-}
-
-export function moveComposer(
-  bounds: FloatingBounds,
-  viewport: { readonly width: number; readonly height: number },
-  store: SpaceStore = defaultSpaceStore,
-) {
-  commitComposerSlot(
-    {
-      mode: "floating",
-      floatingBounds: clampFloatingBounds(bounds, viewport),
-    },
-    store,
-  );
-}
-
-let pendingComposerFocus = false;
-
-export function composerWantsFocus() {
-  return pendingComposerFocus;
-}
-
-export function consumeComposerFocus() {
-  pendingComposerFocus = false;
-}
-
-function focusComposerInput(placement: ComposerPlacement) {
-  if (typeof document === "undefined") return false;
-  const input = document.querySelector<HTMLTextAreaElement>(
-    `[data-composer-placement="${placement}"] [data-slot="composer-input"]`,
-  );
-  input?.focus();
-  return input !== null && document.activeElement === input;
-}
-
-/** Focus the visible composer. Summon the floating one only when the docked editor is not mounted. */
-export function requestComposerFocus(
-  store: SpaceStore = defaultSpaceStore,
-  conversationId?: ConversationId,
-) {
-  if (conversationId !== undefined && typeof document !== "undefined") {
-    const composers = document.querySelectorAll<HTMLElement>("[data-composer-conversation]");
-    for (const composer of composers) {
-      if (composer.dataset.composerConversation !== conversationId) continue;
-      const input = composer.querySelector<HTMLElement>("[data-slot='composer-input']");
-      if (!input || input.getClientRects().length === 0) continue;
-      input.focus();
-      if (document.activeElement === input) return;
-    }
-    if (conversationId !== defaultInteractionTargetStore.getActiveTarget()?.conversationId) return;
-  }
-  pendingComposerFocus = true;
-  if (readSavedComposer(store).mode !== "floating" && focusComposerInput("dock")) {
-    pendingComposerFocus = false;
-    return;
-  }
-  if (readSavedComposer(store).mode !== "floating") setComposerMode("floating", store);
-  if (focusComposerInput("float")) pendingComposerFocus = false;
 }

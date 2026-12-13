@@ -1,4 +1,17 @@
 /* Cursor-minimalist unified DiffSurface: calm opaque reading surface, 28px headers, hairline borders. */
+[data-slot="diff-surface"][data-diff-colors="blue-orange"] {
+  --ex-diff-add: var(--ex-info);
+  --ex-diff-add-fg: var(--ex-info);
+  --ex-diff-del: var(--ex-warning-text);
+  --ex-diff-del-fg: var(--ex-warning-text);
+  --ex-diff-add-bg: color-mix(in srgb, var(--ex-info) 11%, transparent);
+  --ex-diff-add-emph: color-mix(in srgb, var(--ex-info) 24%, transparent);
+  --ex-diff-add-bar: var(--ex-info);
+  --ex-diff-del-bg: color-mix(in srgb, var(--ex-warning) 11%, transparent);
+  --ex-diff-del-emph: color-mix(in srgb, var(--ex-warning) 24%, transparent);
+  --ex-diff-del-bar: var(--ex-warning);
+}
+
 [data-slot="diff-surface"] {
   container: diff-surface / inline-size;
   display: flex;
@@ -74,7 +87,7 @@
   background-color: var(--ex-code-bg);
   color: var(--ex-text);
   font-family: var(--ex-font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-code, 12px);
   line-height: 1.55;
   white-space: pre;
 }
@@ -230,7 +243,7 @@
   flex: none;
   color: var(--ex-text-muted);
   font-family: var(--ex-font-mono);
-  font-size: 10px;
+  font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-medium);
   line-height: 1;
 }

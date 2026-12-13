@@ -3,7 +3,8 @@ import type { DraftProposal } from "@exodus/contracts/workspace";
 import type { EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
 import { T, useGT } from "gt-react";
-import type { ComponentProps, ReactNode } from "react";
+import { useContext, type ComponentProps, type ReactNode } from "react";
+import { CodeDisplayContext } from "~/ui/code/CodeDisplayContext";
 import { BrowserDocumentFrame } from "~/domains/conversation/html-frame/BrowserDocumentFrame";
 import ChatMarkdown from "~/domains/conversation/markdown/blocks/ChatMarkdown";
 import { ProjectFileEditor } from "~/domains/editing/ProjectFileEditor";
@@ -368,6 +369,7 @@ function buildResourcePreview(input: {
 
 export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
   const gt = useGT();
+  const { wordWrap } = useContext(CodeDisplayContext);
   const unavailable =
     props.fileStatus === "no_project" ||
     props.fileStatus === "revoked" ||
@@ -456,7 +458,7 @@ export function FileExplorerPreviewStage(props: FileExplorerPreviewStageProps) {
         props.previewContent?.cacheKey ??
         (revision ? JSON.stringify([props.cwd, props.selectedPath, revision]) : undefined),
       onPostRender: undefined,
-      wordWrap: true,
+      wordWrap,
       renderEditor: () => null,
     };
   };

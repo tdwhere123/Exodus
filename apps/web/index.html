@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#f9f7f2" />
+    <meta name="theme-color" content="#f6f8f5" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -20,7 +20,7 @@
           dark: { background: "#090909", foreground: "#eceae4", themeColor: "#090909" },
         };
         const applyBootTheme = (theme, bootBackground) => {
-          const palette = THEME_PALETTES[theme] ?? THEME_PALETTES.ember;
+          const palette = THEME_PALETTES[theme] ?? THEME_PALETTES.grove;
           const background = bootBackground || palette.background;
           const themeColor = bootBackground || palette.themeColor;
           const root = document.documentElement;
@@ -39,7 +39,7 @@
           let theme =
             stored && Object.prototype.hasOwnProperty.call(THEME_PALETTES, stored)
               ? stored
-              : "ember";
+              : "grove";
           let bootBackground = null;
           const activeCustomId = window.localStorage.getItem(
             "exodus:settings:active-custom-theme-id:v1",
@@ -79,7 +79,7 @@
               : "false";
           document.documentElement.setAttribute("data-ex-reduced-motion", reduced);
         } catch {
-          applyBootTheme("ember", null);
+          applyBootTheme("grove", null);
         }
       })();
     </script>

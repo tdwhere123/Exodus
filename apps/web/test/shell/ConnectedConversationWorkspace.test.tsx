@@ -1,5 +1,6 @@
-import type { RichAnyView, RichArtifactPreviewSelection } from "@exodus/client-runtime/content";
-import type { RichContentReplayResponse } from "@exodus/contracts/content";
+import { createDefaultSpaceLayout } from "~/space/spaceLayout";
+import type { RichAnyView } from "@exodus/client-runtime/content";
+import { RichComponentId, type RichContentReplayResponse } from "@exodus/contracts/content";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversation";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -9,6 +10,8 @@ import {
   PositiveInt,
   ReceiptId,
   RequestId,
+  Revision,
+  SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { ProjectRelativePath } from "@exodus/contracts/source";
 import { GTProvider, initializeGT } from "gt-react";
@@ -16,6 +19,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { RichContentHostProps } from "~/domains/conversation/rich-content/registry/RichContentHost";
 import type {
   TimelineSlotControls,
   TimelineSlotProps,
@@ -58,7 +62,7 @@ const mocked = vi.hoisted(() => ({
   branchRailProps: [] as unknown[],
   composerProps: [] as unknown[],
   forkLayerProps: [] as unknown[],
-  richHostProps: [] as unknown[],
+  richHostProps: [] as RichContentHostProps[],
   lastControls: null as TimelineSlotControls | null,
   setExplicitTarget: vi.fn(),
   activateView: vi.fn(),
@@ -125,7 +129,11 @@ vi.mock("~/space/spaceStore", () => ({
     addViewToResources: mocked.addViewToResources,
     activateView: mocked.activateView,
     openResourceInTemporaryLayer: mocked.openResourceInTemporaryLayer,
-    getSnapshot: () => ({ revision: mocked.spaceRevision, temporaryStack: [] }),
+    getSnapshot: () => ({
+      revision: mocked.spaceRevision,
+      effectiveLayout: createDefaultSpaceLayout(),
+      temporaryStack: [],
+    }),
   },
 }));
 vi.mock("~/domains/interaction/target/interactionTargetStore", async (importOriginal) => {
@@ -268,13 +276,9 @@ vi.mock("~/domains/conversation/history/ConversationBranchHistory", async (impor
   };
 });
 vi.mock("~/domains/conversation/rich-content/registry/RichContentHostView", () => ({
-  RichContentHost: (props: {
-    readonly blocks: readonly unknown[];
-    readonly onOpenArtifactPreview?: (selection: unknown) => void;
-    readonly htmlFrameOptions?: unknown;
-  }) => {
+  RichContentHost: (props: RichContentHostProps) => {
     mocked.richHostProps.push(props);
-    return <aside data-testid="rich-content" data-blocks={props.blocks.length} />;
+    return <aside data-testid="rich-content" data-blocks={props.blocks?.length} />;
   },
 }));
 vi.mock("~/domains/conversation/rich-content/registry/richContentRegistry", () => ({
@@ -379,6 +383,14 @@ function render(conversationId: ConversationId) {
 
 function lastTimelineProps() {
   return mocked.timelineProps.at(-1) as TimelineSlotProps;
+}
+
+function renderRichView(viewId: RichAnyView["viewId"]) {
+  render(mainId);
+  renderToStaticMarkup(
+    <>{lastTimelineProps().renderRichContentSlot?.(toolRow({ viewId }, "exodus_ui"))}</>,
+  );
+  return mocked.richHostProps.at(-1)!;
 }
 
 describe("ConnectedConversationWorkspace", () => {
@@ -771,6 +783,70 @@ describe("ConnectedConversationWorkspace", () => {
     expect(mocked.activateView).not.toHaveBeenCalled();
   });
 
+  it.each(["verified", "wrong revision", "foreign view", "lost focus"] as const)(
+    "reveals a cited passage only for a verified replay in the focused workspace (%s)",
+    async (scenario) => {
+      const componentId = RichComponentId.make("citation");
+      const sourceRef = { sourceId: SourceId.make("source"), revision: Revision.make(1) };
+      const { viewId } = l2View;
+      const replay = Promise.withResolvers<RichReplaySuccess>();
+      mocked.atomCommand.mockReturnValueOnce(replay.promise);
+      using toast = vi.spyOn(toastManager, "add").mockImplementation(() => "citation-toast");
+      renderRichView(viewId).onJumpToSource!({ viewId, componentId, sourceRef });
+      expect(mocked.atomCommand).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: { viewId, conversationId: mainId, excerptComponentId: componentId },
+      });
+      if (scenario === "lost focus") mocked.spaceRevision++;
+      const anchor = {
+        bindingId: BindingId.make("earlier"),
+        turnItemId: sampleForkReply.turnItemId,
+      };
+      replay.resolve({
+        _tag: "Success",
+        value: {
+          kind: "ready",
+          view: {
+            ...l2View,
+            conversationId: scenario === "foreign view" ? forkId : mainId,
+            nodes: [
+              [
+                "excerpt",
+                {
+                  id: componentId,
+                  author: { kind: "user" },
+                  snippet: "Citation",
+                  sourceRef:
+                    scenario === "wrong revision"
+                      ? { ...sourceRef, revision: Revision.make(2) }
+                      : sourceRef,
+                },
+              ],
+            ],
+          },
+          excerptTarget: { conversationId: mainId, messageId: "cited", ...anchor },
+        },
+      });
+      await replay.promise;
+      const jump = readPendingHistoryJump(environmentId, mainId);
+      if (scenario === "verified") {
+        expect(jump).toMatchObject({ anchor, intent: "source-link" });
+        expect(consumePendingHistoryJump(jump!)).toBe(true);
+      } else {
+        expect(jump).toBeNull();
+      }
+      if (scenario === "wrong revision" || scenario === "foreign view") {
+        expect(toast).toHaveBeenCalledExactlyOnceWith({
+          type: "error",
+          title: "Unable to open referenced history.",
+        });
+      } else {
+        expect(toast).not.toHaveBeenCalled();
+      }
+      expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["ready", "not_found"] as const)(
     "opens an artifact from fresh replay, not the displayed cache (%s)",
     async (kind) => {
@@ -810,17 +886,7 @@ describe("ConnectedConversationWorkspace", () => {
       mocked.atomCommand.mockReturnValueOnce(replay.promise);
       using toast = vi.spyOn(toastManager, "add").mockImplementation(() => "preview-toast");
 
-      render(mainId);
-      const timeline = lastTimelineProps();
-      renderToStaticMarkup(
-        <>
-          {timeline.renderRichContentSlot?.(toolRow({ viewId: artifactView.viewId }, "exodus_ui"))}
-        </>,
-      );
-      const host = mocked.richHostProps.at(-1) as {
-        readonly onOpenArtifactPreview: (selection: RichArtifactPreviewSelection) => void;
-      };
-      host.onOpenArtifactPreview({
+      renderRichView(artifactView.viewId).onOpenArtifactPreview!({
         viewId: artifactView.viewId,
         componentId: artifactProps.id,
         sourceRef: artifactProps.sourceRef,
@@ -857,6 +923,37 @@ describe("ConnectedConversationWorkspace", () => {
       }
     },
   );
+
+  it("reflects the shared companion slot in Main and toggles it without selecting the Bot again", () => {
+    const onOpenBotCompanion = vi.fn();
+    const onToggleCompanion = vi.fn();
+    renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <WorkspaceContactActions
+          value={{
+            onCreate: vi.fn(),
+            onOpenBotCompanion,
+            onOpenRoomCompanion: vi.fn(),
+            onOpenRoomConfig: vi.fn(),
+            companionOpen: true,
+            onToggleCompanion,
+          }}
+        >
+          <ConnectedConversationWorkspace
+            resource={{ kind: "conversation", conversationId: mainId }}
+            container="activity"
+            visible
+          />
+        </WorkspaceContactActions>
+      </GTProvider>,
+    );
+    const header = mocked.headerProps.at(-1) as { readonly onOpenCompanion: () => void };
+    expect(header).toMatchObject({ botId, companionOpen: true, visible: true });
+    header.onOpenCompanion();
+    expect(onToggleCompanion).toHaveBeenCalledOnce();
+    expect(onOpenBotCompanion).not.toHaveBeenCalled();
+    expect(mocked.dispatchCommand).not.toHaveBeenCalled();
+  });
 
   it("wires Fork model options, inline worker/fork/runtime-request slots, and companion toggles", async () => {
     const onOpenBotCompanion = vi.fn();

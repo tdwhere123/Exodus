@@ -48,6 +48,13 @@ export type ReviewDiffPreviewInput = typeof ReviewDiffPreviewInput.Type;
 export const ReviewBranchCommitsInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   baseRef: Schema.optional(TrimmedNonEmptyString),
+  /** Omitted for a branch review (merge base to HEAD). History never checks out a ref. */
+  history: Schema.optionalKey(
+    Schema.Struct({
+      scope: Schema.Literals(["local", "remote"]),
+      branch: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
+  ),
 });
 export type ReviewBranchCommitsInput = typeof ReviewBranchCommitsInput.Type;
 
@@ -55,6 +62,9 @@ export const ReviewBranchCommitsResult = Schema.Struct({
   commits: Schema.Array(
     Schema.Struct({
       sha: Schema.String,
+      parents: Schema.Array(Schema.String),
+      authorName: Schema.String,
+      isHead: Schema.Boolean,
       subject: Schema.String,
       committedAt: Schema.String,
     }),

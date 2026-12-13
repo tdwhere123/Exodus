@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { Activity, useState, type FormEvent, type ReactNode } from "react";
 import { T, useGT, Var } from "gt-react";
 
 import type { ViewProps } from "~/space/viewRegistry";
@@ -19,7 +19,8 @@ import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
 import { GitRepositoryActions } from "./GitRepositoryActions";
 import { GitWorkbench } from "../workbench/GitWorkbench";
 import type { GitChangeFile, GitWorkbenchProps } from "../workbench/gitWorkbenchTypes";
-import { useGitWorkbench, type UseGitWorkbenchOptions } from "./useGitWorkbench";
+import { useGitWorkbench } from "./useGitWorkbench";
+import { useGitWorkspace, type UseGitWorkbenchOptions } from "./useGitWorkspace";
 
 export type ConnectedGitWorkbenchProps = UseGitWorkbenchOptions;
 
@@ -224,14 +225,27 @@ function DiscardFileDialog({
 }
 
 export function ConnectedGitWorkbench(props: ConnectedGitWorkbenchProps) {
+  const workspace = useGitWorkspace(props);
+  return <GitCopyWorkbench key={workspace.copyKey} options={props} workspace={workspace} />;
+}
+
+function GitCopyWorkbench({
+  options,
+  workspace,
+}: {
+  readonly options: ConnectedGitWorkbenchProps;
+  readonly workspace: ReturnType<typeof useGitWorkspace>;
+}) {
   const { theme, attachTheme } = useSurfaceTheme();
-  const { projectScope, isRepo, workbenchProps, branchDialog, discardDialog } =
-    useGitWorkbench(props);
+  const { projectScope, isRepo, workbenchProps, branchDialog, discardDialog } = useGitWorkbench(
+    options,
+    workspace,
+  );
   const repositoryActions =
-    projectScope.status === "ready" ? (
+    projectScope.status === "ready" && workspace.activeCwd !== null ? (
       <GitRepositoryActions
         environmentId={projectScope.environmentId}
-        cwd={projectScope.cwd}
+        cwd={workspace.activeCwd}
         isRepo={isRepo === true}
       />
     ) : null;
@@ -269,5 +283,9 @@ export function ConnectedGitWorkbench(props: ConnectedGitWorkbenchProps) {
 
 /** Mounted resource view for `ResourceRef` kind `"git"`. Default export only. */
 export default function GitWorkbenchView(props: ViewProps<"git">) {
-  return <ConnectedGitWorkbench {...props} />;
+  return (
+    <Activity mode={props.visible ? "visible" : "hidden"}>
+      <ConnectedGitWorkbench {...props} />
+    </Activity>
+  );
 }

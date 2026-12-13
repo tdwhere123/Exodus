@@ -24,7 +24,7 @@ import {
 import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
 import type { ConversationDraft } from "../target/interactionTargetTypes";
 import { ComposerMentionPopover, ComposerTargetStrip, SendStatusPill } from "./ComposerControls";
-import { ComposerFooter } from "./ComposerFooter";
+import { ComposerFooter, ComposerContextMeter } from "./ComposerFooter";
 import {
   extractClipboardImageFiles,
   extractDroppedFiles,
@@ -39,6 +39,7 @@ import {
   getComposerScopeKey,
   getKnownComposerBots,
   handleComposerTextareaKeyDown,
+  resolveComposerSteerTarget,
   resolveComposerSubmitEligibility,
 } from "./composerSendState";
 import { applyComposerTriggerSelection, buildComposerTriggerCandidates } from "./composerTriggers";
@@ -73,7 +74,6 @@ export function ExodusComposer({
   onToggleModelFavorite,
   onManageModels,
   onCursorOffsetChange,
-  modelPickerSlot,
   topSlot,
   extraBanners = [],
   leftToolbarSlot,
@@ -92,6 +92,9 @@ export function ExodusComposer({
   disabled = false,
   readOnlyReason = null,
   placeholder,
+  sendShortcut,
+  followUpBehavior,
+  contextUsage,
   initialSendState,
   initialDispositionPrompt = null,
   onDispatchEnvelope,
@@ -286,6 +289,12 @@ export function ExodusComposer({
       environmentId,
       requestId,
       submittedDraft: liveDraft,
+      steerTargetRunId: resolveComposerSteerTarget(
+        target,
+        effectiveQueueState,
+        liveDraft,
+        followUpBehavior,
+      ),
       queueState: effectiveQueueState,
       roomRecipientQueues,
       roomRecipientChoices: roomChoices,
@@ -541,6 +550,7 @@ export function ExodusComposer({
               onCommandKeyDown={(event) => {
                 handleComposerTextareaKeyDown({
                   event,
+                  sendShortcut,
                   composing: event.isComposing || event.keyCode === 229,
                   mentionOpen,
                   mentionCount: triggerCandidates.length,
@@ -576,6 +586,7 @@ export function ExodusComposer({
               conversationId={conversationId}
               store={store}
               sendState={sendState}
+              sendShortcut={sendShortcut}
               isInputDisabled={isInputDisabled}
               canSubmit={eligibility.canSubmit}
               showDedicatedStop={eligibility.showDedicatedStop}
@@ -586,7 +597,6 @@ export function ExodusComposer({
               {...(modelFavorites === undefined ? {} : { modelFavorites })}
               {...(onToggleModelFavorite === undefined ? {} : { onToggleModelFavorite })}
               {...(onManageModels === undefined ? {} : { onManageModels })}
-              {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
               {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
               {...(voiceControl === undefined ? {} : { voiceControl })}
               {...(onAttachFiles === undefined ? {} : { onAttachFiles })}
@@ -604,6 +614,11 @@ export function ExodusComposer({
             />
           </ComposerSurface.Main>
         </ComposerSurface.Host>
+        {contextUsage !== undefined && (
+          <ComposerSurface.ContextStrip>
+            <ComposerContextMeter usage={contextUsage} />
+          </ComposerSurface.ContextStrip>
+        )}
       </div>
     </ComposerSurface.Shell>
   );

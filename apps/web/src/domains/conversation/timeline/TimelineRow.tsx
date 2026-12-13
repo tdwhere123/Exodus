@@ -25,6 +25,7 @@ import {
 import { ConnectedMessageReadAloud } from "~/domains/interaction/voice/playback/messageVoiceAction";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
 import { useAssistantMessageText } from "~/environments/entities";
+import { useClientSettings } from "~/environments/settings/clientSettings";
 import { InlineButton } from "~/ui/primitives/button";
 
 import { TimelineHandoffDivider } from "../handoff/TimelineHandoffDivider";
@@ -119,11 +120,13 @@ function ToolTraceRow({
   readonly onOpenHistoryLink: TimelineRowProps["onOpenHistoryLink"];
   readonly renderRichContentSlot: TimelineRowProps["renderRichContentSlot"];
 }) {
+  const visibility = useClientSettings((settings) => settings.toolCallVisibility);
   const sourceOf = (turnItemId: string) =>
     items.find((row) => row.item.id === turnItemId) ?? items[0]!;
   return (
     <>
       <TurnToolTraceGroup
+        visibility={visibility}
         items={items.map((row) => row.item)}
         environmentId={environmentId}
         separator

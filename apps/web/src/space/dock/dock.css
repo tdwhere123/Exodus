@@ -1,3 +1,19 @@
+[data-exodus-shell] [data-dock="fusion"] {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  pointer-events: none;
+  fill: var(--ex-accent);
+}
+
+[data-exodus-shell] [data-dock="drag-chip"][data-fusing],
+[data-exodus-shell]
+  [data-dock="fusion"]
+  ~ [data-ex-floating-layer]
+  [data-ex-floating-pane][data-moving] {
+  transition: transform var(--ex-duration-micro) var(--ex-ease-crisp);
+}
+
 [data-exodus-shell] [data-dock="ghost"] {
   position: fixed;
   top: 0;
@@ -118,14 +134,6 @@
   bottom: 0;
   width: 22%;
   min-width: 56px;
-}
-
-[data-exodus-shell] [data-dock="split-zone"][data-side="end"] {
-  top: 32px;
-  inset-inline-end: 0;
-  bottom: 0;
-  width: 28%;
-  min-width: 72px;
 }
 
 [data-exodus-shell] [data-dock="split-zone"][data-side="bottom"] {

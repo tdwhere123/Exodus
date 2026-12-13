@@ -8,7 +8,7 @@ import {
 } from "@exodus/contracts/access";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
 import { createBackupCommands } from "@exodus/client-runtime/host";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { makeWindow } from "@exodus/shared/usageFormat";
@@ -59,6 +59,7 @@ import type { BackupSettingsActions } from "../sections/BackupSettingsSection";
 import { HostResourcePanel } from "../sections/HostResourcePanel";
 import { IssueTrackerSettingsSection } from "../sections/IssueTrackerSettingsSection";
 import { SettingsSurface } from "../SettingsSurface";
+import { ConnectedBotSkillsSection } from "./ConnectedBotSkillsSection";
 import type {
   SettingsNavSectionId,
   SettingsRowNavigation,
@@ -178,6 +179,7 @@ const EMPTY_SERVER_SETTINGS_ATOM = Atom.make<ServerSettings | null>(null).pipe(
 );
 
 interface ConnectedSettingsOverlayProps {
+  readonly onManageSkills?: ((botId: BotId) => void) | undefined;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly spaceStore?: SpaceStore | undefined;
   readonly spacesController?: SpacesController | undefined;
@@ -368,6 +370,20 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onChange={actions.handleAvatarFileChange}
       />
       <SettingsSurface
+        extensionLibrary={
+          props.onManageSkills
+            ? {
+                title: gt("Skills"),
+                content: (
+                  <ConnectedBotSkillsSection
+                    state={domainProjection.status === "ready" ? domainProjection.state : null}
+                    providers={serverProviders}
+                    onManage={props.onManageSkills}
+                  />
+                ),
+              }
+            : undefined
+        }
         key={envId}
         {...prefs.surfaceHandlers}
         {...actions.surfaceHandlers}

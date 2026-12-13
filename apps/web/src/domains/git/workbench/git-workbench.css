@@ -29,6 +29,22 @@
 }
 
 [data-slot="workspace-copy-selector"] {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  cursor: pointer;
+  &:is(:hover, [data-popup-open]) {
+    color: var(--ex-text);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ex-focus-rim);
+  }
+  > svg {
+    flex: none;
+  }
   min-width: 0;
   max-width: 100%;
   min-height: 26px;

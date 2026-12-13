@@ -1,3 +1,4 @@
+import antigravityUrl from "./antigravity.png";
 import { useId } from "react";
 
 import { type CanonicalProviderMarkId, PROVIDER_MARK_SPECS } from "./providerMarkPaths";
@@ -30,6 +31,20 @@ export function ProviderMark({
 }) {
   const gradientPrefix = useId();
   const normalizedId = normalizeProviderMarkId(id);
+  if (normalizedId === "google") {
+    return (
+      <img
+        src={antigravityUrl}
+        data-slot="provider-mark"
+        data-provider-mark={normalizedId}
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        className={className}
+      />
+    );
+  }
   const spec = PROVIDER_MARK_SPECS[normalizedId];
 
   return (

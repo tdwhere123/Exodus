@@ -11,7 +11,7 @@ import {
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
-import type { ServerProvider } from "@exodus/contracts/host";
+import type { ClientSettings, ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
   ConversationId,
@@ -107,9 +107,15 @@ vi.mock("~/domains/interaction/target/useInteractionTarget", async (importOrigin
 
 vi.mock("~/environments/settings/clientSettings", () => ({
   useClientSettings: (
-    selector?: (settings: { readonly effortDisplay: "label" | "bars" }) => unknown,
+    selector?: (
+      settings: Pick<ClientSettings, "effortDisplay" | "sendShortcut" | "followUpBehavior">,
+    ) => unknown,
   ) => {
-    const settings = { effortDisplay: "label" as const };
+    const settings = {
+      effortDisplay: "label",
+      sendShortcut: "mod-enter",
+      followUpBehavior: "queue",
+    } as const;
     return selector ? selector(settings) : settings;
   },
   useEnvironmentModelPreferences: () => ({ favoriteModels: [] }),
@@ -212,7 +218,21 @@ describe("ConnectedExodusComposer projection wiring", () => {
     };
 
     const liveThreadProjection = {
-      thread: { id: threadId, queuePause: null },
+      thread: { id: threadId, queuePause: null, activeProviderThreadId: "current" },
+      providerThreads: [{ id: "current", contextUsage: { usedTokens: 20, maxTokens: 100 } }],
+      providerTurns: [
+        {
+          providerThreadId: "current",
+          tokenUsage: { usedTokens: 2500, maxTokens: 10000, updatedAt: now },
+        },
+        {
+          providerThreadId: "retired",
+          tokenUsage: { usedTokens: 90, maxTokens: 100, updatedAt: now },
+        },
+      ],
+      turnItems: [],
+      visibleTurnItems: [],
+      contextTransfers: [],
       messages: [],
       runs: [],
       runtimeRequests: [],
@@ -233,9 +253,12 @@ describe("ConnectedExodusComposer projection wiring", () => {
     );
     expect(activeHtml).not.toContain('data-slot="composer-target-strip"');
     expect(activeHtml).toContain('data-thread-status="ready"');
+    expect(activeHtml).toContain('data-slot="composer-context-strip"');
+    expect(activeHtml).toContain("Context usage 25 percent, 2,500 of 10,000 tokens");
     expect(activeHtml).toContain('aria-label="Attach files"');
     expect(activeHtml).toContain("claude-sonnet-4");
     expect(activeHtml).toContain('data-slot="composer-send-button"');
+    expect(activeHtml).toContain('aria-keyshortcuts="Control+Enter Meta+Enter"');
 
     // Scratch project backing a projectless Main Bot must never leak into chip or @file mentions.
     const scratchProjectId = ProjectId.make("project-scratch");
@@ -287,6 +310,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
     );
     expect(emptyHtml).toContain("No conversation selected");
     expect(emptyHtml).toContain('data-thread-status="unbound"');
+    expect(emptyHtml).not.toContain('data-slot="composer-context-strip"');
     expect(emptyHtml).not.toContain('data-slot="composer-project-chip"');
     expect(emptyHtml).not.toContain("claude-sonnet-4");
     expect(emptyHtml).toContain('data-slot="composer-send-button"');
@@ -374,6 +398,8 @@ describe("ConnectedExodusComposer projection wiring", () => {
     expect(htmlA).toContain("model-alpha");
     expect(htmlA).not.toContain("model-beta");
     expect(htmlA).toContain('data-thread-status="no_thread"');
+    expect(htmlA).toContain("Context usage unavailable");
+    expect(htmlA).toContain('data-known="false"');
   });
 
   it("surfaces explicit thread loading and error states instead of fabricating empty ready queues", () => {
@@ -556,6 +582,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
       </GTProvider>,
     );
     expect(selectedHtml).toContain('data-slot="connected-room-recipient-bar"');
+    expect(selectedHtml).not.toContain('data-slot="composer-context-strip"');
     expect(selectedHtml).toContain('aria-label="Remove Reviewer from recipients"');
 
     // With both selected, the second member must be observed even though the first
@@ -669,7 +696,11 @@ describe("ConnectedExodusComposer projection wiring", () => {
     expect(store.getDraft(roomConvId)?.text).toBe("Review these notes");
   });
 
-  it("filters unready providers from ComposerModelPicker options and renders read-only banner for archived Bots", () => {
+  it("retains an unavailable model label and exposes only ready models with their reasoning levels for archived Bots", () => {
+    const effortLevels = [
+      { id: "low", label: "Low" },
+      { id: "high", label: "High" },
+    ];
     const readyProvider = {
       instanceId: PROVIDER_MAIN,
       driver: "pi",
@@ -685,7 +716,23 @@ describe("ConnectedExodusComposer projection wiring", () => {
           slug: "claude-sonnet-4",
           name: "Claude Sonnet 4",
           isCustom: false,
-          capabilities: null,
+          capabilities: {
+            optionDescriptors: [
+              {
+                type: "select",
+                id: "mode",
+                label: "Mode",
+                options: [{ id: "plan", label: "Plan" }],
+              },
+              {
+                type: "select",
+                id: "custom_level",
+                role: "reasoning",
+                label: "Thinking",
+                options: effortLevels,
+              },
+            ],
+          },
         },
       ],
       slashCommands: [],
@@ -722,7 +769,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
           name: "Archived Helper",
           avatar: null,
           identityColor: "mint",
-          defaultModel: null,
+          defaultModel: { instanceId: PROVIDER_MAIN, model: "hidden-model", effort: null },
           lifecycle: "archived",
           isMain: false,
           version: EntityVersion.make(1),
@@ -751,8 +798,10 @@ describe("ConnectedExodusComposer projection wiring", () => {
       }),
       [readyProvider, unreadyProvider],
     );
-    expect(summary?.options?.some((option) => option.model === "hidden-model")).toBe(false);
-    expect(summary?.options?.some((option) => option.model === "claude-sonnet-4")).toBe(true);
+    expect(summary?.modelLabel).toBe("hidden-model");
+    expect(summary?.options).toEqual([
+      expect.objectContaining({ model: "claude-sonnet-4", effortLevels }),
+    ]);
 
     const archivedHtml = renderToStaticMarkup(
       <GTProvider locale="en" translations={{ en: {} }}>

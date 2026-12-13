@@ -2,7 +2,7 @@ import { GTProvider, initializeGT } from "gt-react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import { UsageSettingsSection } from "~/domains/settings/UsageSettingsSection";
-import { periodSetDraft } from "~/domains/settings/connected/usageProjection";
+import { periodSetDraft } from "~/domains/settings/settingsTypes";
 import type { UsageSettingsData } from "~/domains/settings/settingsTypes";
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 const base: UsageSettingsData = {
@@ -30,34 +30,33 @@ const markup = (usage: UsageSettingsData = base) =>
     </GTProvider>,
   );
 describe("Usage information hierarchy", () => {
-  it("keeps overview, missing budgets, pricing, trend and pending data outside five closed native disclosures", () => {
+  it("puts visible metrics above the closed budget and pricing disclosures", () => {
     const html = markup();
-    expect(html.match(/<details /g)).toHaveLength(5);
-    expect(html.match(/<summary>/g)).toHaveLength(5);
+    expect(html.match(/<details /g)).toHaveLength(2);
     expect(html).not.toMatch(/<details[^>]* open/);
     const first = html.indexOf("<details");
     for (const label of [
-      "Summary",
-      "Budget settings are not available",
-      "Pricing catalog",
+      "Usage summary",
       "Trend",
       "Usage details are loading",
       "Usage data is incomplete",
+      "By model",
+      "Export CSV",
+      "Export JSON",
     ]) {
       expect(html.indexOf(label)).toBeGreaterThan(-1);
       expect(html.indexOf(label)).toBeLessThan(first);
     }
+    expect(html.indexOf("Budget settings are not available")).toBeGreaterThan(first);
+    expect(html.indexOf("Pricing catalog")).toBeGreaterThan(first);
     expect(html).not.toContain("Bot, run, and attempt attribution is unavailable");
   });
-  it("keeps unavailable attribution explicit without treating absent rows as measured zero", () => {
+  it("does not convert missing model usage into measured zero", () => {
     const html = markup({ ...base, attributionStatus: "unavailable" });
-    expect(html).toContain("Missing records are not zero usage");
-    expect(html).toContain("Counts are records, not a measure of completeness");
     expect(html).toContain("No model usage recorded");
-    expect(html).toContain("Run attribution unavailable");
-    expect(html).toContain("Attempt attribution unavailable");
-    expect(html).toContain("Export CSV");
-    expect(html).toContain("Export JSON");
+    expect(html).not.toContain("$0.00");
+    expect(html).toContain("By run");
+    expect(html).toContain("By attempt");
   });
 });
 

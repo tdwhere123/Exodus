@@ -3,9 +3,16 @@ import type {
   PiModelSelection,
   ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import { T, Var, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRef, type ReactNode } from "react";
+import { ContextRing } from "~/domains/relations/companion/CompanionCard";
+import {
+  resolveContextUsageMetrics,
+  type BotContextUsage,
+} from "~/domains/relations/companion/companionTypes";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
+import "./composerContext.css";
 
 import { ComposerSend, Paperclip } from "~/ui/icons";
 import { Spinner } from "~/ui/layout/spinner";
@@ -25,6 +32,7 @@ import type {
   ComposerModelSummary,
   ComposerSendState,
   ComposerTargetBinding,
+  ExodusComposerProps,
 } from "./composerTypes";
 
 export interface ComposerFooterProps {
@@ -32,6 +40,7 @@ export interface ComposerFooterProps {
   readonly conversationId: ConversationId | null;
   readonly store: InteractionTargetStore;
   readonly sendState: ComposerSendState;
+  readonly sendShortcut?: ExodusComposerProps["sendShortcut"];
   readonly isInputDisabled: boolean;
   readonly canSubmit: boolean;
   readonly showDedicatedStop: boolean;
@@ -44,7 +53,6 @@ export interface ComposerFooterProps {
     | ((instanceId: ProviderInstanceId, model: string) => void)
     | undefined;
   readonly onManageModels?: (() => void) | undefined;
-  readonly modelPickerSlot?: ReactNode;
   readonly leftToolbarSlot?: ReactNode;
   readonly voiceControl?: Omit<VoiceDictationControlProps, "onInsertTranscript"> | undefined;
   readonly onAttachFiles?: (() => void) | undefined;
@@ -60,6 +68,7 @@ export function ComposerFooter({
   conversationId,
   store,
   sendState,
+  sendShortcut = "enter",
   isInputDisabled,
   canSubmit,
   showDedicatedStop,
@@ -70,7 +79,6 @@ export function ComposerFooter({
   modelFavorites,
   onToggleModelFavorite,
   onManageModels,
-  modelPickerSlot,
   leftToolbarSlot,
   voiceControl,
   onAttachFiles,
@@ -84,9 +92,6 @@ export function ComposerFooter({
   const reducedMotion = useReducedMotion() === true;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const showAttachControl = onAttachFiles !== undefined || conversationId !== null;
-  const showModelControl =
-    modelPickerSlot !== undefined ||
-    (target !== null && target.kind !== "room" && modelSummary !== undefined);
 
   const handleAttachButtonClick = () => {
     if (onAttachFiles) {
@@ -142,9 +147,7 @@ export function ComposerFooter({
       <div data-slot="composer-spacer" />
 
       <div data-slot="composer-footer-trail">
-        {modelPickerSlot ? (
-          modelPickerSlot
-        ) : showModelControl && target && modelSummary ? (
+        {target && target.kind !== "room" && modelSummary ? (
           <ComposerModelPicker
             target={target}
             summary={modelSummary}
@@ -196,6 +199,11 @@ export function ComposerFooter({
                 <button
                   type="button"
                   data-slot="composer-send-button"
+                  aria-keyshortcuts={
+                    sendShortcut === "enter"
+                      ? "Enter Control+Enter Meta+Enter"
+                      : "Control+Enter Meta+Enter"
+                  }
                   aria-label={sendState.phase === "sending" ? gt("Sending…") : gt("Send")}
                   disabled={!canSubmit}
                   onClick={onSend}
@@ -212,5 +220,37 @@ export function ComposerFooter({
         </div>
       </div>
     </div>
+  );
+}
+
+export function ComposerContextMeter({ usage }: { readonly usage: BotContextUsage | null }) {
+  const metrics = resolveContextUsageMetrics(usage);
+  const label = (
+    <>
+      <T>Context window</T>
+      <ContextRing usage={usage} size={12} />
+    </>
+  );
+  if (!metrics.known) return <span data-composer-context="">{label}</span>;
+
+  const used = metrics.usedTokens.toLocaleString("en-US");
+  const limit = metrics.limitTokens.toLocaleString("en-US");
+  return (
+    <Popover>
+      <PopoverTrigger data-composer-context="">{label}</PopoverTrigger>
+      <PopoverPopup side="top" align="start" width="sm" padding="compact" data-ex-glass="dropdown">
+        <PopoverTitle>
+          <T>Context window</T>
+        </PopoverTitle>
+        <div data-slot="composer-context-count" data-ex-tabular="">
+          <T>
+            <Var>{used}</Var> / <Var>{limit}</Var> tokens
+          </T>
+        </div>
+        <div data-slot="composer-context-bar" aria-hidden="true">
+          <span style={{ width: `${metrics.ratio * 100}%` }} />
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }

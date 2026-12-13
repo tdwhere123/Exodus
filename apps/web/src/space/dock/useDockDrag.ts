@@ -7,35 +7,48 @@ import {
 } from "react";
 
 import type { Icon } from "~/ui/icons";
-import type { SpaceLayout, ViewRef } from "../spaceLayout";
+import {
+  clampFloatingBounds,
+  DEFAULT_FLOATING_BOUNDS,
+  resourcePanes,
+  type DockEdge,
+  type FloatingBounds,
+  type SpaceLayout,
+  type ViewRef,
+} from "../spaceLayout";
 import type { ViewRegistry } from "../viewRegistry";
 import {
   canTargetDockZone,
   type DockCommand,
-  type DockSourceLocation,
+  type DockDragSource,
   resolveDockCommandFromHit,
 } from "./dockCommands";
 import {
   DOCK_DRAG_ACTIVATION_PX,
+  distanceToRect,
   type DockHitTarget,
   type DockPoint,
   type DockRect,
   type DockZoneKind,
   type DockZoneRegistration,
   hitTestDockZones,
-  isSameDockHitTarget,
   isTabStripZone,
+  paneEdgeFromZone,
+  resourcePaneTabsZone,
 } from "./dockZones";
 
 interface StartTabDragInput {
+  readonly floatingBounds?: FloatingBounds;
   readonly viewRef: ViewRef;
   readonly title: string;
   readonly icon: Icon;
-  readonly source: DockSourceLocation;
+  readonly source: DockDragSource;
   readonly includeFiles?: boolean;
 }
 
 interface ActiveDockDrag {
+  readonly fusionSource?: DockRect;
+  readonly moving?: { paneId: string; bounds: FloatingBounds };
   readonly title: string;
   readonly icon: Icon;
   readonly pointer: DockPoint;
@@ -49,6 +62,9 @@ interface SettlingDockGhost {
 }
 
 interface UseDockDragOptions {
+  readonly reducedMotion?: boolean;
+  readonly anchorKey?: string | undefined;
+  readonly freeformStage?: React.RefObject<HTMLElement | null> | undefined;
   readonly layout: SpaceLayout;
   readonly revision: number;
   readonly registry: ViewRegistry;
@@ -59,11 +75,17 @@ export interface DockDragController {
   readonly dragState: ActiveDockDrag | null;
   readonly isDragging: boolean;
   readonly settlingGhost: SettlingDockGhost | null;
-  readonly startTabDrag: (input: StartTabDragInput, event: ReactPointerEvent<HTMLElement>) => void;
+  readonly startTabDrag: (
+    input: StartTabDragInput,
+    event: ReactPointerEvent<HTMLElement>,
+    revision?: number,
+  ) => void;
   readonly registerZone: (kind: DockZoneKind, element: HTMLElement | null) => void;
 }
 
 interface DragSession extends StartTabDragInput {
+  readonly tabWidth: number;
+  readonly grab: DockPoint;
   readonly pointerId: number;
   readonly revision: number;
   readonly origin: DockPoint;
@@ -91,14 +113,77 @@ function readTabZone(element: HTMLElement) {
   };
 }
 
+function splitPreview(
+  panel: HTMLElement,
+  edge: DockEdge,
+  session: DragSession,
+  layout: SpaceLayout,
+  elements: ReadonlyMap<DockZoneKind, HTMLElement>,
+): DockRect {
+  // Removing a sibling's only tab gives the target its parent's space before the split.
+  const source = session.source;
+  const parent = panel.closest("[data-ex-split-group]");
+  const sibling =
+    source.container === "resources" &&
+    resourcePanes(layout.resources).find((pane, index) =>
+      source.paneId ? pane.id === source.paneId : index === source.paneIndex,
+    );
+  const expands =
+    parent &&
+    sibling &&
+    sibling.views.length === 1 &&
+    elements.get(resourcePaneTabsZone(sibling.id))?.closest("[data-ex-split-group]") === parent;
+  const area = (expands ? parent : panel).getBoundingClientRect();
+  const horizontal = edge === "left" || edge === "right";
+  const width = horizontal ? area.width / 2 : area.width;
+  const height = horizontal ? area.height : area.height / 2;
+  return {
+    width,
+    height,
+    left: area.left + (edge === "right" ? width : 0),
+    top: area.top + (edge === "bottom" ? height : 0),
+  };
+}
+
+// Pull only the painted surface toward the strip. Hit testing stays on the raw pointer.
+function fusionSurface(
+  session: DragSession,
+  pointer: DockPoint,
+  stage: DOMRect,
+  bounds: FloatingBounds,
+  target: DockHitTarget,
+): DockRect {
+  const floating = session.source.container === "floating";
+  // The drag chip includes an icon even when the source strip has only text.
+  const width = floating ? bounds.width : Math.max(100, session.tabWidth);
+  const height = floating ? bounds.height : 30;
+  const left = floating
+    ? stage.left + bounds.x
+    : Math.max(stage.left, Math.min(stage.right - width, pointer.x - session.grab.x));
+  let top = floating ? stage.top + bounds.y : Math.min(stage.bottom - height, pointer.y + 12);
+  if (isTabStripZone(target.kind)) {
+    const track = target.previewRect;
+    const gap = 18;
+    const below = track.top + track.height + gap;
+    const above = track.top - height - gap;
+    if (below + height <= stage.bottom) top = below;
+    else if (above >= stage.top) top = above;
+  }
+  return { left, top, width, height };
+}
+
 function measureDrag(
   session: DragSession,
   pointer: DockPoint,
   elements: ReadonlyMap<DockZoneKind, HTMLElement>,
-  { layout, registry }: UseDockDragOptions,
+  { layout, registry, freeformStage, reducedMotion }: UseDockDragOptions,
 ): ActiveDockDrag {
+  const stage = freeformStage?.current?.getBoundingClientRect();
   const zones: DockZoneRegistration[] = [];
   for (const [kind, element] of elements) {
+    // Direct edge splits from the main column belong to freeform workspaces.
+    if (!stage && session.source.container === "activity" && paneEdgeFromZone(kind)) continue;
+    if (stage && (kind === "workspace-float" || kind.startsWith("resources-pane-float:"))) continue;
     if (
       !element.isConnected ||
       !canTargetDockZone(session.viewRef, session.source, kind, layout, registry)
@@ -109,8 +194,39 @@ function measureDrag(
     if (rect.width <= 0 || rect.height <= 0) continue;
     zones.push({ kind, rect, ...(isTabStripZone(kind) ? readTabZone(element) : {}) });
   }
-  const target = hitTestDockZones(pointer, zones, session.target);
-  session.target = target;
+  let target = hitTestDockZones(pointer, zones, session.target);
+  if (stage && target) {
+    const edge = paneEdgeFromZone(target.kind)?.edge;
+    const panel = elements.get(target.kind)?.parentElement;
+    if (edge && panel)
+      target = { ...target, previewRect: splitPreview(panel, edge, session, layout, elements) };
+  }
+  const bounds =
+    stage &&
+    clampFloatingBounds(
+      {
+        ...(session.floatingBounds ?? DEFAULT_FLOATING_BOUNDS),
+        x: pointer.x - stage.left - session.grab.x,
+        y: pointer.y - stage.top - session.grab.y,
+      },
+      stage,
+    );
+  if (!target && stage && bounds && distanceToRect(pointer, stage) === 0) {
+    const rect = {
+      left: stage.left + bounds.x,
+      top: stage.top + bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+    };
+    target = {
+      kind: "workspace-float",
+      rect,
+      previewRect: rect,
+      floatingBounds: bounds,
+      distancePx: 0,
+      insertIndex: null,
+    };
+  }
   const command = target
     ? resolveDockCommandFromHit(
         session.viewRef,
@@ -121,19 +237,61 @@ function measureDrag(
         session.includeFiles,
       )
     : null;
-  return { title: session.title, icon: session.icon, pointer, target, command };
+  const fusionSource =
+    stage && bounds && target && command && !reducedMotion && command.kind !== "float-view"
+      ? fusionSurface(session, pointer, stage, bounds, target)
+      : null;
+  return {
+    title: session.title,
+    icon: session.icon,
+    pointer,
+    target,
+    command,
+    ...(fusionSource ? { fusionSource } : {}),
+    ...(session.source.container === "floating" && bounds && stage
+      ? {
+          moving: {
+            paneId: session.source.paneId,
+            bounds: fusionSource ? { ...bounds, y: fusionSource.top - stage.top } : bounds,
+          },
+        }
+      : {}),
+  };
 }
 
-function useDockDragEvents(
-  sessionRef: React.RefObject<DragSession | null>,
-  zones: React.RefObject<Map<DockZoneKind, HTMLElement>>,
-  options: React.RefObject<UseDockDragOptions>,
-  setDragState: React.Dispatch<React.SetStateAction<ActiveDockDrag | null>>,
-  setSettlingGhost: React.Dispatch<React.SetStateAction<SettlingDockGhost | null>>,
-) {
+export function useDockDrag(options: UseDockDragOptions): DockDragController {
+  const [dragState, setDragState] = useState<ActiveDockDrag | null>(null);
+  const [settlingGhost, setSettlingGhost] = useState<SettlingDockGhost | null>(null);
+  const zones = useRef(new Map<DockZoneKind, HTMLElement>());
+  const sessionRef = useRef<DragSession | null>(null);
+  const latest = useRef(options);
+  const settleSequence = useRef(0);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- supplies the committed frame and cancels gestures when their source revision changes
+  useLayoutEffect(() => {
+    latest.current = options;
+    const session = sessionRef.current;
+    if (
+      session &&
+      (session.revision !== options.revision ||
+        (session.source.container === "activity" &&
+          session.source.anchor &&
+          session.viewRef.identityKey !== options.anchorKey))
+    ) {
+      sessionRef.current = null;
+      setDragState(null);
+    }
+  });
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- expires only the visual drop feedback; command acceptance happens before it mounts
+  useEffect(() => {
+    if (!settlingGhost) return;
+    const timer = setTimeout(() => setSettlingGhost(null), 220);
+    return () => clearTimeout(timer);
+  }, [settlingGhost]);
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- owns the pointer gesture outside the originating tab, including after the pointer leaves its strip
   useEffect(() => {
-    let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let suppressClick = false;
 
     const clearSession = () => {
@@ -143,16 +301,10 @@ function useDockDragEvents(
     };
 
     const refresh = (session: DragSession, pointer: DockPoint) => {
-      const measured = measureDrag(session, pointer, zones.current, options.current);
-      setDragState((previous) =>
-        previous &&
-        previous.pointer.x === pointer.x &&
-        previous.pointer.y === pointer.y &&
-        isSameDockHitTarget(previous.target, measured.target) &&
-        Boolean(previous.command) === Boolean(measured.command)
-          ? previous
-          : measured,
-      );
+      const measured = measureDrag(session, pointer, zones.current, latest.current);
+      session.target = measured.target;
+      // Geometry changes can move the floating/fusion surface without changing the hit target.
+      setDragState(measured);
     };
 
     const pointerMove = (event: PointerEvent) => {
@@ -166,7 +318,6 @@ function useDockDragEvents(
         return;
       if (!session.pointer) {
         suppressClick = true;
-        clearTimeout(settleTimer);
         setSettlingGhost(null);
       }
       session.pointer = point;
@@ -179,7 +330,7 @@ function useDockDragEvents(
       clearSession();
       if (!session.pointer) return;
 
-      const current = options.current;
+      const current = latest.current;
       const { target, command } = measureDrag(
         session,
         { x: event.clientX, y: event.clientY },
@@ -187,11 +338,11 @@ function useDockDragEvents(
         current,
       );
       if (!target || !command || !current.onCommit(command, session.revision)) return;
-      setSettlingGhost((previous) => ({
-        id: (previous?.id ?? 0) + 1,
+      if (session.floatingBounds && command.kind === "float-view") return;
+      setSettlingGhost({
+        id: ++settleSequence.current,
         rect: target.previewRect,
-      }));
-      settleTimer = setTimeout(() => setSettlingGhost(null), 220);
+      });
     };
 
     const onGeometryChange = () => {
@@ -231,39 +382,22 @@ function useDockDragEvents(
     window.addEventListener("resize", onGeometryChange, { signal });
     return () => {
       listeners.abort();
-      clearTimeout(settleTimer);
     };
-  }, [options, sessionRef, setDragState, setSettlingGhost, zones]);
-}
-
-export function useDockDrag(options: UseDockDragOptions): DockDragController {
-  const [dragState, setDragState] = useState<ActiveDockDrag | null>(null);
-  const [settlingGhost, setSettlingGhost] = useState<SettlingDockGhost | null>(null);
-  const zones = useRef(new Map<DockZoneKind, HTMLElement>());
-  const session = useRef<DragSession | null>(null);
-  const latest = useRef(options);
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- supplies the committed frame and cancels gestures when their source revision changes
-  useLayoutEffect(() => {
-    latest.current = options;
-    if (session.current && session.current.revision !== options.revision) {
-      session.current = null;
-      setDragState(null);
-    }
-  });
-
-  useDockDragEvents(session, zones, latest, setDragState, setSettlingGhost);
+  }, []);
 
   return {
     dragState,
     isDragging: dragState !== null,
     settlingGhost,
-    startTabDrag: (input, event) => {
-      if (event.button !== 0 || !event.isPrimary || session.current) return;
-      session.current = {
+    startTabDrag: (input, event, revision = options.revision) => {
+      if (event.button !== 0 || !event.isPrimary || sessionRef.current) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      sessionRef.current = {
         ...input,
+        tabWidth: rect.width,
+        grab: { x: event.clientX - rect.left, y: event.clientY - rect.top },
         pointerId: event.pointerId,
-        revision: options.revision,
+        revision,
         origin: { x: event.clientX, y: event.clientY },
         pointer: null,
         target: null,

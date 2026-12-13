@@ -20,6 +20,7 @@ import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { createSpaceStore } from "~/space/spaceStore";
 import {
   mapDiagnosticsFromResources,
+  mapGeneralFromSettings,
   mapModelsFromProviders,
   mapProfileFromProjection,
   mapProjectsFromState,
@@ -59,6 +60,14 @@ function makeAttributedUsage(overrides: Partial<AttributedUsageSummary>): Attrib
 }
 
 describe("settingsProjection", () => {
+  it("preserves the host reply mode and defaults to paragraph delivery", () => {
+    expect(
+      mapGeneralFromSettings({ serverSettings: { responseStreamingMode: "turn" } })
+        .responseStreamingMode,
+    ).toBe("turn");
+    expect(mapGeneralFromSettings({}).responseStreamingMode).toBe("paragraph");
+  });
+
   it("resolves unknown, partial, or missing usage strictly to totalTokens: null (never 0)", () => {
     expect(resolveUsageTotalsAndCompleteness({})).toEqual({
       totalTokens: null,
@@ -254,6 +263,11 @@ describe("settingsProjection", () => {
     const mapped = mapProjectsFromState({
       projects: [scratchProject, realProject],
       domainProjection: withGrants,
+      serverSettings: { newWorktreesStartFromOrigin: false, worktreeSubmodules: "none" },
+    });
+    expect(mapped.worktreeDefaults).toMatchObject({
+      newWorktreesStartFromOrigin: false,
+      worktreeSubmodules: "none",
     });
     expect(mapped.folders).toHaveLength(1);
     expect(mapped.folders[0]?.id).toBe("proj-exodus");
@@ -263,6 +277,7 @@ describe("settingsProjection", () => {
 
     const revokedOnly = mapProjectsFromState({
       projects: [realProject],
+      serverSettings: { worktreeSubmodules: null },
       domainProjection: {
         ...projection,
         grants: {
@@ -270,6 +285,7 @@ describe("settingsProjection", () => {
         },
       },
     });
+    expect(revokedOnly.worktreeDefaults?.worktreeSubmodules).toBe("inherit");
     expect(revokedOnly.folders[0]?.activeGrantCount).toBe(0);
     expect(revokedOnly.folders[0]?.scopeLabel).toBe("No Bots granted");
   });

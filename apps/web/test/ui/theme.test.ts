@@ -34,7 +34,7 @@ function extractUnicodeRangeTokens(cssText: string): string[] {
 
 describe("theme", () => {
   it("validates theme identifiers and distinguishes dark polarity", () => {
-    expect(DEFAULT_EXODUS_THEME_ID).toBe("ember");
+    expect(DEFAULT_EXODUS_THEME_ID).toBe("grove");
     expect(EXODUS_THEME_IDS).toEqual(["ember", "grove", "ocean", "dark"]);
 
     for (const themeId of EXODUS_THEME_IDS) {
@@ -45,7 +45,7 @@ describe("theme", () => {
     expect(isExodusThemeId("midnight")).toBe(false);
     expect(resolveExodusThemeAttributes()).toEqual({
       "data-exodus-shell": "",
-      "data-exodus-theme": "ember",
+      "data-exodus-theme": "grove",
     });
     expect(resolveExodusThemeAttributes("dark")).toEqual({
       "data-exodus-shell": "",

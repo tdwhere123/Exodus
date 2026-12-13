@@ -1,3 +1,5 @@
+import { readDomReducedMotion } from "~/ui/motion/motionTokens";
+
 const MOUSE_WHEEL_SCROLL_MS = 150;
 const PRECISE_WHEEL_DELTA_RATIOS = [1, 3];
 
@@ -98,7 +100,7 @@ export function forwardWheelToTimeline(event: WheelEvent, timeline: HTMLElement)
         ? timeline.clientHeight
         : 1;
   const distance = event.deltaY * pixelsPerUnit;
-  if (isPreciseWheel(event) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (isPreciseWheel(event) || readDomReducedMotion()) {
     stopGlide(timeline);
     timeline.scrollBy({ top: distance });
     return;

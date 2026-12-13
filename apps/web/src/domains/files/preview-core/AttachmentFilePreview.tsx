@@ -35,7 +35,8 @@ import {
   Table as Table2Icon,
 } from "@phosphor-icons/react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
+import { CodeDisplayContext } from "~/ui/code/CodeDisplayContext";
 import { m, type MessageResolver } from "~/i18n/messages";
 
 import { maskMarkdownFrontmatter } from "@exodus/shared/markdownFrontmatter";
@@ -250,7 +251,8 @@ export function AttachmentFilePreview(props: {
       ? gt("The attachment is unavailable.")
       : (error ?? (needsText ? contentError : null));
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
-  const wordWrap = wordWrapOverride ?? props.defaultWordWrap ?? true;
+  const { wordWrap: defaultWrap } = useContext(CodeDisplayContext);
+  const wordWrap = wordWrapOverride ?? props.defaultWordWrap ?? defaultWrap;
   const showsRawText =
     failure === null &&
     needsText &&

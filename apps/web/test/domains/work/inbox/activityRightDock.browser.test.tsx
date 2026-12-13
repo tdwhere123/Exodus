@@ -5,10 +5,9 @@ import { userEvent } from "vite-plus/test/browser";
 import { useActivityRightDock } from "~/domains/work/inbox/activityRightDock";
 import { RightDockCardHost } from "~/domains/work/inbox/RightDockCardHost";
 import {
-  bindActivityCardHost,
-  bindActivityColumn,
-  readActivityDockReserve,
-  subscribeActivityColumn,
+  ActivityColumnContext,
+  createActivityColumn,
+  useActivityColumn,
 } from "~/space/layout/activityColumn";
 import { CENTER_ACTIVITY_MIN_WIDTH_PX } from "~/space/layout/layoutSizing";
 import "~/domains/conversation/timeline/timeline.css";
@@ -24,6 +23,7 @@ function ActivityColumn({
   readonly composerHeight: number;
   readonly showComposer: boolean;
 }) {
+  const { bindActivityColumn } = useActivityColumn();
   const { placement } = useActivityRightDock(true);
   return (
     <div
@@ -58,6 +58,7 @@ function GrowingComposer() {
 }
 
 function BareColumn() {
+  const { bindActivityColumn } = useActivityColumn();
   const { placement } = useActivityRightDock(true);
   return (
     <div
@@ -73,6 +74,8 @@ function BareColumn() {
 }
 
 function OpenColumn({ width }: { readonly width: number }) {
+  const { bindActivityColumn, subscribeActivityColumn, readActivityDockReserve } =
+    useActivityColumn();
   const { placement } = useActivityRightDock(true);
   const reserve = useSyncExternalStore(
     subscribeActivityColumn,
@@ -113,6 +116,7 @@ function OpenColumn({ width }: { readonly width: number }) {
 
 function NarrowConversation() {
   const [open, setOpen] = useState(false);
+  const { bindActivityColumn, bindActivityCardHost } = useActivityColumn();
   const dock = useActivityRightDock(open);
   return (
     <div data-exodus-shell="">
@@ -198,7 +202,11 @@ const timelineContentWidth = (container: ParentNode) => {
 
 describe("activity right dock placement", () => {
   it("keeps the narrow companion in flow above chat and leaves the composer usable", async () => {
-    await using screen = await render(<NarrowConversation />);
+    await using screen = await render(
+      <ActivityColumnContext value={createActivityColumn()}>
+        <NarrowConversation />
+      </ActivityColumnContext>,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Companion", exact: true }));
     const host = screen.getByTestId("companion-inline-host");
     await expect.element(host.getByRole("button", { name: "Companion action" })).toBeVisible();
@@ -220,7 +228,11 @@ describe("activity right dock placement", () => {
   });
 
   it("enters the open card on Tab, leaves conversation Escape alone and returns to its opener", async () => {
-    await using screen = await render(<NarrowConversation />);
+    await using screen = await render(
+      <ActivityColumnContext value={createActivityColumn()}>
+        <NarrowConversation />
+      </ActivityColumnContext>,
+    );
     const opener = screen.getByRole("button", { name: "Companion", exact: true });
     const input = screen.getByRole("textbox", { name: "Draft" });
     const action = screen.getByRole("button", { name: "Companion action" });
@@ -242,7 +254,11 @@ describe("activity right dock placement", () => {
   });
 
   it("shrinks the open card when the composer grows and the column does not", async () => {
-    await using screen = await render(<GrowingComposer />);
+    await using screen = await render(
+      <ActivityColumnContext value={createActivityColumn()}>
+        <GrowingComposer />
+      </ActivityColumnContext>,
+    );
     await vi.waitFor(() => {
       expect(dockHeight(screen.container)).not.toBe("closed");
     });
@@ -261,7 +277,11 @@ describe("activity right dock placement", () => {
   });
 
   it("rebinds when the composer mounts after the card is open", async () => {
-    await using screen = await render(<LateComposer />);
+    await using screen = await render(
+      <ActivityColumnContext value={createActivityColumn()}>
+        <LateComposer />
+      </ActivityColumnContext>,
+    );
     await vi.waitFor(() => {
       expect(dockHeight(screen.container)).not.toBe("closed");
     });
@@ -278,7 +298,11 @@ describe("activity right dock placement", () => {
   });
 
   it("measures a wide column when neither the header nor the composer is mounted", async () => {
-    await using screen = await render(<BareColumn />);
+    await using screen = await render(
+      <ActivityColumnContext value={createActivityColumn()}>
+        <BareColumn />
+      </ActivityColumnContext>,
+    );
     await vi.waitFor(() => {
       expect(dockHeight(screen.container)).not.toBe("closed");
     });
@@ -286,7 +310,11 @@ describe("activity right dock placement", () => {
   });
 
   it("keeps a usable timeline when the card is docked and does not reserve one when it cannot", async () => {
-    await using wide = await render(<OpenColumn width={1200} />);
+    await using wide = await render(
+      <ActivityColumnContext value={createActivityColumn()}>
+        <OpenColumn width={1200} />
+      </ActivityColumnContext>,
+    );
     await vi.waitFor(() => {
       expect(dockWidth(wide.container)).toBe("300");
     });
@@ -304,12 +332,18 @@ describe("activity right dock placement", () => {
     const reservedBandLeft = wideColumn.getBoundingClientRect().right - 328;
     expect(composer.getBoundingClientRect().right).toBeLessThanOrEqual(reservedBandLeft + 0.5);
 
-    await using narrow = await render(<OpenColumn width={360} />);
+    await using narrow = await render(
+      <ActivityColumnContext value={createActivityColumn()}>
+        <OpenColumn width={360} />
+      </ActivityColumnContext>,
+    );
     await vi.waitFor(() => {
       expect(dockWidth(narrow.container)).toBe("closed");
     });
     const column = columnBox(narrow.container);
-    expect(readActivityDockReserve()).toBeNull();
+    expect(column.hasAttribute("data-right-dock")).toBe(false);
+    expect(dockWidth(wide.container)).toBe("300");
+    expect(getComputedStyle(wideStage).paddingInlineEnd).toBe("328px");
     expect(timelineContentWidth(narrow.container)).toBe(column.clientWidth);
   });
 });

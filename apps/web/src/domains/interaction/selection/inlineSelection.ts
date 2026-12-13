@@ -1,4 +1,4 @@
-import { TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
+import { TrimmedNonEmptyString, type ConversationId } from "@exodus/contracts/protocol/identity";
 import { FileResourceRef, ConversationResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -6,12 +6,14 @@ import * as Schema from "effect/Schema";
 import {
   collectFloatingViews,
   collectResourcesViews,
+  getActivePaneView,
   resourcePanes,
   type SpaceLayout,
   type ViewGroup,
   type ViewRef,
 } from "~/space/spaceLayout";
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
+import type { SpaceStoreSnapshot } from "~/space/spaceStore";
 import type { SelectionReference } from "../target/interactionTargetTypes";
 
 const MAX_EXCERPT_CHARS = 8000;
@@ -114,7 +116,7 @@ function uniqueFileResource(views: readonly ViewRef[]) {
 }
 
 function resourceInGroup(group: ViewGroup, path: string) {
-  const active = group.views.find((view) => view.identityKey === group.activeKey);
+  const active = getActivePaneView(group);
   if (active?.resource.kind === "file" && active.resource.path === path) return active.resource;
   return uniqueFileResource(
     group.views.filter((view) => view.resource.kind === "file" && view.resource.path === path),
@@ -144,7 +146,7 @@ export function fileResourceForPath(layout: SpaceLayout, path: string) {
 export function openFileInPane(layout: SpaceLayout, paneId: string) {
   const group = paneGroup(layout, paneId);
   if (!group) return null;
-  const active = group.views.find((view) => view.identityKey === group.activeKey);
+  const active = getActivePaneView(group);
   return active?.resource.kind === "file" ? active.resource : null;
 }
 
@@ -193,17 +195,30 @@ export function selectionFromOffer(
   };
 }
 
-/**
- * Writes a selection chip onto the current explicit target.
- * Does not change that target, a project cwd, or send the draft.
- */
+type SelectionSpace = Pick<SpaceStoreSnapshot, "activeSpaceId" | "viewConversationId">;
+
+export function selectionTarget(
+  space: SelectionSpace,
+  store: Pick<InteractionTargetStore, "getActiveTarget">,
+) {
+  const conversationId = space.viewConversationId ?? store.getActiveTarget()?.conversationId;
+  return conversationId === undefined ? null : { spaceId: space.activeSpaceId, conversationId };
+}
+
+/** A quote belongs to the Space and conversation in which the user made it. */
 export function applyInlineSelection(
   store: Pick<InteractionTargetStore, "getActiveTarget" | "setDraftSelection">,
   selection: SelectionReference,
+  space: SelectionSpace,
+  captured: { spaceId: string; conversationId: ConversationId },
 ): boolean {
-  const target = store.getActiveTarget();
-  if (!target) return false;
-  const conversationId = target.conversationId;
-  store.setDraftSelection(conversationId, selection);
-  return store.getActiveTarget()?.conversationId === conversationId;
+  const current = selectionTarget(space, store);
+  if (
+    !current ||
+    captured.spaceId !== current.spaceId ||
+    captured.conversationId !== current.conversationId
+  )
+    return false;
+  store.setDraftSelection(captured.conversationId, selection);
+  return true;
 }

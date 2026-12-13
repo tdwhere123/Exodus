@@ -3,6 +3,8 @@ import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../render";
+import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { defaultSpaceStore } from "~/space/spaceStore";
 import AttentionResourceView, {
   AttentionWorkspace,
 } from "~/domains/work/attention/AttentionResourceView";
@@ -82,11 +84,25 @@ it("requests a visible jump to the original request, not just its conversation",
     environmentId,
   });
   enqueuePendingHistoryJump(null);
+  const previousTarget = defaultInteractionTargetStore.getActiveTarget();
+  using open = vi
+    .spyOn(defaultSpaceStore, "openResourceInTemporaryLayer")
+    .mockReturnValueOnce(false);
   try {
     await using screen = await render(
       <AttentionResourceView resource={{ kind: "attention" }} container="resources" visible />,
     );
-    await screen.getByRole("button", { name: "Go to source" }).click();
+    const goToSource = screen.getByRole("button", { name: "Go to source" });
+    await goToSource.click();
+    expect(open).toHaveBeenCalledExactlyOnceWith(projection.card.pendingItems[0]!.item.target, {
+      container: "activity",
+    });
+    expect(defaultInteractionTargetStore.getActiveTarget()).toBe(previousTarget);
+    expect(readPendingHistoryJump(environmentId, binding.conversationId!)).toBeNull();
+    await goToSource.click();
+    expect(defaultInteractionTargetStore.getActiveTarget()?.conversationId).toBe(
+      binding.conversationId,
+    );
     expect(readPendingHistoryJump(environmentId, binding.conversationId!)).toMatchObject({
       anchor: { bindingId: binding.bindingId, turnItemId },
       intent: "source-link",
@@ -94,5 +110,7 @@ it("requests a visible jump to the original request, not just its conversation",
     expect(dispatch).not.toHaveBeenCalled();
   } finally {
     enqueuePendingHistoryJump(null);
+    defaultInteractionTargetStore.setExplicitTarget(previousTarget, "user-select");
+    if (open.mock.results[1]?.value === true) defaultSpaceStore.popTemporaryLayer();
   }
 });

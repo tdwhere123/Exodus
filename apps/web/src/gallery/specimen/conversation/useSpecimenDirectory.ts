@@ -17,6 +17,24 @@ import { INITIAL_SPECIMEN_MODELS } from "../composer/modelCatalog";
 import type { SpecimenLocale } from "../i18n/localizedCopy";
 
 const originalBots = ["mira", "ren", "xi", "ellis"] as const;
+const habits = {
+  mira: {
+    zh: "读完一本书，我会把它和另一本书摊在一起，找两处遥相呼应的句子。",
+    en: "I leave two books open side by side, looking for lines that echo each other.",
+  },
+  ren: {
+    zh: "我喜欢在清晨读几页，合上书，再想想还记得什么。",
+    en: "I read a few pages at dawn, close the book and see what stays.",
+  },
+  xi: {
+    zh: "雨停了就去湖边走一圈。有些话，走着走着就想好了。",
+    en: "A walk by the lake after the rain helps me find the words.",
+  },
+  ellis: {
+    zh: "遇到一句好话，我总想翻到它最初出现的那一页。",
+    en: "When I find a good line, I like to trace it back to its original page.",
+  },
+};
 const idle = {
   blockingReason: null,
   unreadCount: null,
@@ -34,6 +52,7 @@ interface BotProfile {
   archived: boolean;
   grants: Record<string, boolean>;
   skills: Record<string, boolean>;
+  integrations: Record<string, boolean>;
   documents: Record<PersonaDocumentKind, Revision[]>;
 }
 interface RoomDefinition {
@@ -60,6 +79,7 @@ function profile(
     archived: false,
     grants: {},
     skills: { reading: true, review: true },
+    integrations: {},
     documents: {
       self_agreement: fresh
         ? []
@@ -89,11 +109,19 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
     Object.fromEntries(
       originalBots.map((id) => {
         const avatar = getNeighborAvatarById(id)!;
+        const neighbor = profile(
+          avatar.displayName,
+          id,
+          avatar.headshot.src,
+          avatar.headshot.opticalCenter,
+        );
+        neighbor.documents.self_habits.push({ id: "2", body: habits[id] });
         return [
           id,
           {
-            ...profile(avatar.displayName, id, avatar.headshot.src, avatar.headshot.opticalCenter),
+            ...neighbor,
             grants: { exodus: id === "mira" },
+            integrations: { clippings: id === "mira" },
           },
         ];
       }),
@@ -151,6 +179,9 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
   }
   function selectContact(id: string) {
     select(id);
+    markRead(id);
+  }
+  function markRead(id: string) {
     setRead((current) => (current.includes(id) ? current : [...current, id]));
   }
   function configure(id: string, section: BotConfigModalProps["initialSection"] = "general") {
@@ -269,6 +300,7 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
     profiles,
     patch,
     selectContact,
+    markRead,
     modal,
     setModal,
     configure,

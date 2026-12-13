@@ -308,24 +308,12 @@ function resolveComposerEffortDisplay(
   effortLevels: readonly ComposerModelEffortOption[],
   currentEffort: string | null,
   effortDisplay: ComposerEffortDisplayMode,
-  effortLabel: string,
 ) {
   if (!currentEffort) return null;
   const matchedLevel = effortLevels.find((level) => level.id === currentEffort);
   const label = matchedLevel?.label ?? currentEffort;
   if (effortDisplay === "dots" || effortDisplay === "bars") {
-    const glyph =
-      effortLevels.length >= 2
-        ? resolveEffortGlyph(
-            {
-              type: "select",
-              id: "effort",
-              label: effortLabel,
-              options: effortLevels.map((level) => ({ id: level.id, label: level.label })),
-            },
-            currentEffort,
-          )
-        : null;
+    const glyph = resolveEffortGlyph({ options: effortLevels }, currentEffort);
     if (glyph && !glyph.special) {
       return { kind: "glyph" as const, count: glyph.count, filled: glyph.filled, label };
     }
@@ -410,12 +398,7 @@ export function ComposerModelPicker({
   const effortLabelText = gt("Effort");
   const effortPresentation =
     summary.selection !== null
-      ? resolveComposerEffortDisplay(
-          effortLevels,
-          currentEffort,
-          effectiveEffortDisplay,
-          effortLabelText,
-        )
+      ? resolveComposerEffortDisplay(effortLevels, currentEffort, effectiveEffortDisplay)
       : null;
   const activeBrand = resolveProviderMarkId(
     [summary.selection?.model, summary.modelLabel, activeOption?.subProvider]
@@ -570,6 +553,8 @@ export function ComposerModelPicker({
         <div
           data-slot="composer-model-popover"
           onKeyDown={(event) => {
+            // Only the search field drives the highlighted result. Other controls own their keys.
+            if (event.key !== "Escape" && !(event.target instanceof HTMLInputElement)) return;
             if (event.key === "ArrowDown") {
               event.preventDefault();
               if (orderedVisibleOptions.length > 0) {

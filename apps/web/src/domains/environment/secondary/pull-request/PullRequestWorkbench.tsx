@@ -159,6 +159,7 @@ export function PullRequestWorkbench({
       aria-busy={mutation.pending}
     >
       <SegmentedControl<Tab>
+        variant="text"
         ariaLabel={gt("Pull request workbench")}
         value={tab}
         onValueChange={setTab}

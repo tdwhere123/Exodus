@@ -72,6 +72,7 @@ export interface BotCompanionViewProps {
   readonly personaSummary?: CompanionPersonaSummary | null;
   readonly contextUsage?: BotContextUsage | null;
   readonly defaultSkillsExpanded?: boolean;
+  readonly modelInComposer?: boolean | undefined;
   readonly defaultAutomationsExpanded?: boolean;
   readonly onManageBot?: (botId: BotId) => void;
   readonly onSelectModel?: (botId: BotId) => void;
@@ -98,6 +99,7 @@ export function BotCompanionView({
   interactionStore = defaultInteractionTargetStore,
   personaSummary,
   contextUsage,
+  modelInComposer,
   defaultSkillsExpanded,
   defaultAutomationsExpanded = false,
   onManageBot,
@@ -476,6 +478,7 @@ export function BotCompanionView({
         status={status}
         {...(errorMessage ? { errorMessage } : {})}
         automationsSlot={automationsSlot}
+        modelInComposer={modelInComposer}
         defaultSkillsExpanded={defaultSkillsExpanded}
         {...(botId && onManageBot ? { onManageBot: () => onManageBot(botId) } : {})}
         {...(botId && onSelectModel ? { onSelectModel: () => onSelectModel(botId) } : {})}

@@ -1,11 +1,6 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 
-import {
-  publishActivityDockReserve,
-  readActivityCardHost,
-  readActivityColumn,
-  subscribeActivityColumn,
-} from "~/space/layout/activityColumn";
+import { useActivityColumn } from "~/space/layout/activityColumn";
 import { CENTER_ACTIVITY_MIN_WIDTH_PX } from "~/space/layout/layoutSizing";
 import { observeResize } from "~/ui/dom/observeResize";
 import {
@@ -40,6 +35,12 @@ export function useActivityRightDock(open: boolean): {
   readonly portalContainer: HTMLElement | null;
   readonly flowContainer: HTMLElement | null;
 } {
+  const {
+    publishActivityDockReserve,
+    readActivityCardHost,
+    readActivityColumn,
+    subscribeActivityColumn,
+  } = useActivityColumn();
   const container = useSyncExternalStore(subscribeActivityColumn, readActivityColumn, () => null);
   const flowHost = useSyncExternalStore(subscribeActivityColumn, readActivityCardHost, () => null);
   const [measured, setMeasured] = useState<FloatingDetailsCardPlacement | null>(null);
@@ -126,7 +127,7 @@ export function useActivityRightDock(open: boolean): {
       publishActivityDockReserve(null);
       host?.style.removeProperty("--ex-activity-card-max-height");
     };
-  }, [container, open]);
+  }, [container, open, publishActivityDockReserve]);
 
   const placement = open && container ? measured : null;
   return {

@@ -1,9 +1,11 @@
+import { paletteControls, presetPreferences } from "~/appearance/deskPalette";
 import { describe, expect, it } from "vite-plus/test";
 
 import { EXODUS_BASE_PRESETS } from "~/appearance/themeEngine";
 import {
   ACTIVE_CUSTOM_THEME_STORAGE_KEY,
   applyCustomExodusTheme,
+  applyPalettePreferences,
   applyExodusPresetTheme,
   applyReducedMotionPreference,
   applyTypographyScalePreference,
@@ -159,8 +161,8 @@ describe("themeRuntime", () => {
       storage: trackedStorage,
     });
     expect(writes).toBe(0);
-    expect(initialState.presetThemeId).toBe("ember");
-    expect(target.attrs.get("data-exodus-theme")).toBe("ember");
+    expect(initialState.presetThemeId).toBe("grove");
+    expect(target.attrs.get("data-exodus-theme")).toBe("grove");
 
     persistCustomExodusTheme(
       {
@@ -185,4 +187,36 @@ describe("themeRuntime", () => {
     expect(afterReload.presetThemeId).toBe("ocean");
     expect(afterReload.activeCustomThemeId).toBeNull();
   });
+});
+
+it("remembers independent day and night palettes, including editing and removing a custom pair", () => {
+  const storage = createMemoryStorage();
+  const target = createTargetElement();
+  const options = { root: target.element, storage };
+  const change = (prefs: Parameters<typeof applyPalettePreferences>[0]) =>
+    applyPalettePreferences(prefs, options);
+  const read = () => loadPersistedExodusThemeState(storage).palettes;
+  const controls = () => paletteControls(read(), change);
+  expect(read()).toEqual(presetPreferences("grove"));
+  controls().onPick("light", "ember");
+  controls().onPick("dark", "grove");
+  expect(read().choices).toEqual({ light: "ember", dark: "grove" });
+  expect(target.attrs.get("data-exodus-theme")).toBe("dark");
+  expect(target.attrs.get("data-desk-palette")).toBe("grove");
+  const theme = {
+    id: "custom-ink" as const,
+    name: "Ink",
+    light: { tint: "#112233", accent: "#223344" },
+    dark: { tint: "#223355", accent: "#ddffee" },
+  };
+  controls().onSave(theme);
+  controls().onModeChange?.("light");
+  restorePersistedExodusAppearance(options);
+  expect(target.styleProps.get("--desk-light-tint")).toBe("#112233");
+  controls().onModeChange?.("system");
+  controls().onPick("dark", "ember");
+  expect(read().mode).toBe("system");
+  controls().onRemove(theme);
+  expect(read().choices).toEqual({ light: "grove", dark: "ember" });
+  expect(target.styleProps.has("--desk-light-tint")).toBe(false);
 });

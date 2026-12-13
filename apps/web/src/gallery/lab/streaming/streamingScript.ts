@@ -47,7 +47,7 @@ const ZH_REPLY = `好的。下面是一个四周的节奏，每周只花两个�
 
 Kindle 导出的 \`My Clippings.txt\` 用一行 \`==========\` 分隔每条标注。下面这段 Python 按书名分组，写成一个 Markdown 文件：
 
-${FENCE}python
+${FENCE}python title="highlights.py"
 from collections import defaultdict
 from pathlib import Path
 
@@ -97,7 +97,7 @@ Thoreau's line is a good opening for week one: the point of sorting is not to ar
 
 Kindle's \`My Clippings.txt\` separates highlights with a line of \`==========\`. This Python groups them by book title and writes one Markdown file:
 
-${FENCE}python
+${FENCE}python title="highlights.py"
 from collections import defaultdict
 from pathlib import Path
 

@@ -81,6 +81,11 @@ subdomain; never create `utils`, `helpers`, or `common`.
   touching the saved layout. Docked and floating panes share one window-level
   `KeepAliveViewHost` portal so terminals, previews, and editors move without
   remounting.
+- `SpaceStore.openViewInPane` resolves a destination in the current layer.
+  Choosing a pane moves the existing view. Opening alongside another tab
+  reveals an existing copy in place. The store applies the placement in one
+  update. Drag previews and release use the same source identity checks.
+  Only accepted drops start the settling animation.
 
 ## View lifecycle
 
@@ -102,6 +107,15 @@ history caches carry explicit LRU bounds.
   shows the target identity, execution host, and project. Only an explicit user
   action changes the target. The docked composer, in-window floating composer,
   and global quick composer share one draft and send-recovery authority.
+- `SpaceStoreSnapshot.viewConversationId` identifies the conversation for
+  view-scoped actions such as creating a Fork or quoting a selection. It
+  follows a focused, visible conversation pane, then the selected activity
+  conversation. A null value lets the caller use the explicit interaction
+  target. This focus is transient and never writes the target or a project.
+  Each timeline still supplies its own conversation ID to its editor.
+- Composer placement owns dock/float mode and saved bounds. Its frame keeps
+  live drag coordinates local and discards them on cancellation or Space
+  switch. Focus restoration checks the target and Space before moving the caret.
 - Send state follows the native receipt; before it, only "sending" is shown.
 - Selection actions in files, editors, and messages write a real excerpt into
   the current target's draft (D30).

@@ -31,12 +31,7 @@ import {
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
 import { type DockZoneKind } from "./dock/dockZones";
-import {
-  bindActivityCardHost,
-  bindActivityColumn,
-  readActivityDockReserve,
-  subscribeActivityColumn,
-} from "./layout/activityColumn";
+import { useActivityColumn } from "./layout/activityColumn";
 import { ResourceSplitTree, type PaneChrome } from "./ResourceSplitTree";
 import { useDesktopDockEdge } from "./layout/useDesktopDockEdge";
 import { useSeparatorResize } from "./layout/useSeparatorResize";
@@ -48,6 +43,7 @@ import {
   type LayoutEngine,
   type LayoutFrame,
   type LayoutOutletBinder,
+  minimumDockWidth,
   PANEL_SEPARATOR_WIDTH_PX,
   RESOURCES_MIN_WIDTH_PX,
   type SpaceLayout,
@@ -156,6 +152,12 @@ export function PanelsLayoutSurface({
   onCloseSheet,
 }: PanelsLayoutSurfaceProps) {
   const gt = useGT();
+  const {
+    bindActivityCardHost,
+    bindActivityColumn,
+    readActivityDockReserve,
+    subscribeActivityColumn,
+  } = useActivityColumn();
   const rightDockReserve = useSyncExternalStore(
     subscribeActivityColumn,
     readActivityDockReserve,
@@ -189,7 +191,7 @@ export function PanelsLayoutSurface({
       bindActivityColumn(null);
       bindActivityCardHost(null);
     };
-  }, []);
+  }, [bindActivityCardHost, bindActivityColumn]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds the surface so the engine can push frames after mount
   useEffect(() => {
@@ -209,7 +211,12 @@ export function PanelsLayoutSurface({
     };
   }, [engine]);
 
-  const clampedResourcesWidth = clampResourcesWidth(resources.preferredWidthPx, availableWidthPx);
+  // Reserve room for side-by-side panes without overwriting the user's single-column width.
+  const dockMinimum = clampResourcesWidth(minimumDockWidth(resources.root), availableWidthPx);
+  const clampedResourcesWidth = Math.max(
+    dockMinimum,
+    clampResourcesWidth(resources.preferredWidthPx, availableWidthPx),
+  );
   const {
     panelRef: dockPanelRef,
     columnRef: dockColumnRef,
@@ -225,7 +232,7 @@ export function PanelsLayoutSurface({
     engine,
     separatorRef,
     enabled: showDockedResources && !dockMoving,
-    restore: () => resourcesPanelRef.current?.resize(engine.read().resources.preferredWidthPx),
+    restore: () => resourcesPanelRef.current?.resize(clampedResourcesWidth),
   });
   const activityMinSize =
     availableWidthPx > 0 && availableWidthPx < CENTER_ACTIVITY_MIN_WIDTH_PX
@@ -241,11 +248,20 @@ export function PanelsLayoutSurface({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- applies a committed resource width after the panel group mounts
   useEffect(() => {
-    if (!showDockedResources || resizeRevisionRef.current !== null) return;
-    const panel = resourcesPanelRef.current;
-    if (!panel || groupRef.current?.getLayout().resources === undefined) return;
-    if (Math.abs(panel.getSize().inPixels - clampedResourcesWidth) > 1)
-      panel.resize(clampedResourcesWidth);
+    if (!showDockedResources) return;
+    // Resizing before the group refreshes minSize clamps a merged pane to its old split width.
+    const frame = requestAnimationFrame(() => {
+      const panel = resourcesPanelRef.current;
+      if (
+        !panel ||
+        resizeRevisionRef.current !== null ||
+        groupRef.current?.getLayout().resources === undefined
+      )
+        return;
+      if (Math.abs(panel.getSize().inPixels - clampedResourcesWidth) > 1)
+        panel.resize(clampedResourcesWidth);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [clampedResourcesWidth, groupRef, resizeRevisionRef, resourcesPanelRef, showDockedResources]);
 
   const handleLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
@@ -256,7 +272,7 @@ export function PanelsLayoutSurface({
       availableWidthPx > 0 ? Math.max(0, availableWidthPx - PANEL_SEPARATOR_WIDTH_PX) : 0;
     if (panelSpacePx <= 0) return;
     const nextWidthPx = clampResourcesWidth((pct / 100) * panelSpacePx, availableWidthPx);
-    if (nextWidthPx === resources.preferredWidthPx) return;
+    if (nextWidthPx === clampedResourcesWidth) return;
     engine.emitSurfaceChange({
       kind: "user-commit",
       revision: resizeRevisionRef.current ?? effectiveFrame.revision,
@@ -325,7 +341,7 @@ export function PanelsLayoutSurface({
             id="resources"
             panelRef={resourcesPanelRef as RefObject<PanelImperativeHandle | null>}
             defaultSize={clampedResourcesWidth}
-            minSize={RESOURCES_MIN_WIDTH_PX}
+            minSize={dockMinimum}
             maxSize={resourcesMaxSize}
             elementRef={dockPanelRef}
             inert={!showDockedResources}
@@ -392,30 +408,24 @@ export function PanelsLayoutSurface({
           </motion.div>
         ) : null}
       </AnimatePresence>
-      <AnimatePresence initial={false}>
-        {showFocusOverlay ? (
-          <motion.div
-            key="focus-stage"
-            data-ex-focus-stage=""
-            data-connected="panel"
-            role="region"
-            aria-label={gt("Focused resource view")}
-            initial={reducedMotion ? false : { opacity: 0, scale: 0.985 }}
-            animate={{
-              opacity: 1,
-              scale: 1,
-              transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
-            }}
-            exit={
-              reducedMotion
-                ? { opacity: 0, transition: INSTANT_TRANSITION }
-                : { opacity: 0, scale: 0.985, transition: CARD_EXIT_TRANSITION }
-            }
-          >
-            {tree}
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+      {/* The same pane outlets return to the dock immediately. An exiting copy would intercept input. */}
+      {showFocusOverlay ? (
+        <motion.div
+          key="focus-stage"
+          data-ex-focus-stage=""
+          data-connected="panel"
+          role="region"
+          aria-label={gt("Focused resource view")}
+          initial={reducedMotion ? false : { opacity: 0, scale: 0.985 }}
+          animate={{
+            opacity: 1,
+            scale: 1,
+            transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
+          }}
+        >
+          {tree}
+        </motion.div>
+      ) : null}
     </>
   );
 }

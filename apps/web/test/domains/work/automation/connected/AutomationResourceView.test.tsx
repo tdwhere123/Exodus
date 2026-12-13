@@ -407,7 +407,7 @@ describe("Settings automation hierarchy", () => {
   it("lets Settings own the title while preserving actions, warnings and the directory", () => {
     const { domainState, observationState } = makeFixtureState();
     const html = renderWithGT(
-      <AutomationSettingsContext value={true}>
+      <AutomationSettingsContext value="automations">
         <ConnectedGlobalAutomations
           domainState={domainState}
           observationState={observationState}
@@ -429,9 +429,29 @@ describe("Settings automation hierarchy", () => {
     expect(html).toContain("Alpha");
   });
 
+  it("exposes subscriptions without rule creation on the monitoring page", () => {
+    const { domainState, observationState } = makeFixtureState();
+    const html = renderWithGT(
+      <AutomationSettingsContext value="observation">
+        <ConnectedGlobalAutomations
+          domainState={domainState}
+          observationState={observationState}
+          projects={[]}
+          dispatchCommand={vi.fn()}
+        />
+      </AutomationSettingsContext>,
+    );
+    expect(html).toContain("Observation subscriptions");
+    expect(html).toContain('data-subscription-id="sub-env"');
+    expect(html).toContain('data-subscription-id="sub-bot"');
+    expect(html).toContain("Subscribe");
+    expect(html).not.toContain("New automation");
+    expect(html).not.toContain("Deterministic rules");
+  });
+
   it("shows one calm empty state instead of repeating creation actions for three empty categories", () => {
     const html = renderWithGT(
-      <AutomationSettingsContext value={true}>
+      <AutomationSettingsContext value="automations">
         <ConnectedGlobalAutomations
           domainState={emptyDomainProjectionState}
           observationState={emptyObservationProjectionState}

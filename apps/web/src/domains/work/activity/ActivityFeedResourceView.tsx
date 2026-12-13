@@ -10,7 +10,6 @@ import { useContext, useRef, useState, useSyncExternalStore } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -23,6 +22,7 @@ import { updateClientSettings, useClientSettings } from "~/environments/settings
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { X } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
+import { openWorkSource } from "../attention/attentionSourceNavigation";
 import { ActivityFeedWorkspace, type ActivityFeedWorkspaceStatus } from "./ActivityFeedWorkspace";
 import { defaultActivityAlertPreferencesStore, projectActivityFeed } from "./activityProjection";
 
@@ -132,34 +132,22 @@ export default function ActivityFeedResourceView({
     void runObservationSnapshot({ environmentId, input: { subscriptionId } });
   };
 
-  const openResolvedResource = (target: ResourceRef, context: InspectContext) => {
-    if (target.kind === "conversation") {
-      defaultInteractionTargetStore.setExplicitTarget(
-        { conversationId: target.conversationId },
-        "user-select",
-      );
-      defaultSpaceStore.openResourceInTemporaryLayer(target, { label: context.title });
-      return;
-    }
-    const opened = defaultSpaceStore.openResourceInTemporaryLayer(target, {
-      label: context.title,
-    });
-    if (!opened) {
-      setInspectNotice(
-        gt("Source reference ready ({source}): {title}", {
-          source: context.sourceLabel,
-          title: context.title,
-        }),
-      );
-    }
-  };
-
   const handleInspectTarget = async (target: ResourceRef, context: InspectContext) => {
     const attempt = ++inspectAttempt.current;
     setInspectNotice(null);
     setInspectFailure(null);
+    const openResolvedResource = (resource: ResourceRef) => {
+      if (!openWorkSource(target, resource, context.title)) {
+        setInspectNotice(
+          gt("Source reference ready ({source}): {title}", {
+            source: context.sourceLabel,
+            title: context.title,
+          }),
+        );
+      }
+    };
     if (!requiresServerResourceResolution(target)) {
-      openResolvedResource(target, context);
+      openResolvedResource(target);
       return;
     }
 
@@ -168,8 +156,11 @@ export default function ActivityFeedResourceView({
       fail();
       return;
     }
+    const activeTarget = defaultInteractionTargetStore.getActiveTarget();
     const isCurrent = () =>
-      attempt === inspectAttempt.current && readPrimaryEnvironmentId() === environmentId;
+      attempt === inspectAttempt.current &&
+      readPrimaryEnvironmentId() === environmentId &&
+      defaultInteractionTargetStore.getActiveTarget() === activeTarget;
     let result: Awaited<ReturnType<typeof runOpenDeepLink>>;
     try {
       result = await runOpenDeepLink({
@@ -191,25 +182,21 @@ export default function ActivityFeedResourceView({
       return;
     }
     const route = result.value.route;
-    if (defaultSpaceStore.openResourceInTemporaryLayer(route.resource, { label: context.title })) {
-      return;
-    }
+    if (openWorkSource(target, route.resource, context.title)) return;
     if (route.workItemId !== undefined) {
-      openResolvedResource(
-        { kind: "background-work", filter: { workItemId: route.workItemId } },
-        context,
-      );
+      openResolvedResource({ kind: "background-work", filter: { workItemId: route.workItemId } });
       return;
     }
     if (route.ruleId !== undefined) {
-      openResolvedResource({ kind: "automation", ruleId: route.ruleId }, context);
+      openResolvedResource({ kind: "automation", ruleId: route.ruleId });
       return;
     }
-    if (route.conversationId !== undefined) {
-      openResolvedResource(
-        { kind: "conversation", conversationId: route.conversationId, presentation: "timeline" },
-        context,
-      );
+    if (route.conversationId !== undefined && route.resource.kind !== "conversation") {
+      openResolvedResource({
+        kind: "conversation",
+        conversationId: route.conversationId,
+        presentation: "timeline",
+      });
       return;
     }
     setInspectNotice(

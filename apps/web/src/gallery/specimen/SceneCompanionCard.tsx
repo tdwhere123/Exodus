@@ -15,7 +15,7 @@ export function SpecimenAutomationEditor({
   botId,
   onClose,
 }: {
-  context: SpecimenContext;
+  context: Pick<SpecimenContext, "directory" | "fixtures">;
   kind: AutomationKind;
   botId?: string;
   onClose: () => void;

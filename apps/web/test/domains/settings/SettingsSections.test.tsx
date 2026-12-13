@@ -47,7 +47,7 @@ describe("Settings rich interactive sections", () => {
     },
   );
 
-  it("renders wireframe preset cards, custom themes, and the live theme editor drawer", () => {
+  it("renders palette swatches, custom themes, and the live theme editor drawer", () => {
     const customTheme = {
       id: "warm-study",
       name: "Warm Study",
@@ -64,7 +64,7 @@ describe("Settings rich interactive sections", () => {
         onChangeTheme={() => {}}
       />,
     );
-    expect(appearanceHtml).toContain('data-slot="theme-wireframe-card"');
+    expect(appearanceHtml).toContain('data-slot="theme-palette-card"');
     expect(appearanceHtml).toContain("Customize theme");
     expect(appearanceHtml).toContain("Warm Study");
     expect(appearanceHtml).toContain('aria-label="Edit Warm Study"');
@@ -159,7 +159,7 @@ describe("Settings rich interactive sections", () => {
     expect(html).not.toContain('data-variant="outline"');
   });
 
-  it("renders App Store view plugin cards with filter controls, badges, and status labels", () => {
+  it("groups workspace views by task with availability filters and optional version labels", () => {
     const html = renderEn(
       <ViewPluginCatalog
         capabilities={[
@@ -187,17 +187,17 @@ describe("Settings rich interactive sections", () => {
       />,
     );
 
-    expect(html).toContain('aria-label="Filter view plugins"');
-    expect(html).toContain('data-slot="view-store-grid"');
+    expect(html).toContain('aria-label="Filter workspace views"');
+    expect(html).toContain('data-slot="view-store-groups"');
     expect(html).toContain('data-slot="view-store-card"');
     expect(html).toContain("Git workbench");
     expect(html).toContain("Browser preview");
-    expect(html).toContain("Built-in");
+    expect(html).not.toContain("Built-in");
     expect(html).toContain("On-demand");
     expect(html).toContain("Enabled");
-    expect(html).toContain("Not loaded");
+    expect(html).toContain("Disabled");
     expect(html).toContain("v1.2");
-    expect(html).toContain("Disabling a view unloads its UI without changing Bot permissions.");
+    expect(html).toContain("Turning it off stops the view without changing Bot permissions.");
     expect(html).not.toContain('opacity="0.2"');
   });
 

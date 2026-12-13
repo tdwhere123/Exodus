@@ -6,7 +6,7 @@ import {
   RunId,
 } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
 import type { MainComposerTargetBinding } from "~/domains/interaction/composer/composerTypes";
@@ -114,6 +114,29 @@ it("removes a queued send receipt when the authoritative queue drains", async ()
   await expect.element(status).not.toBeInTheDocument();
 });
 
+it("shows measured context below the surface and removes details when the limit is unknown", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const view = (limitTokens: number | null) => (
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      contextUsage={{ usedTokens: 1200, limitTokens }}
+    />
+  );
+  await using screen = await render(view(4000), { router: false });
+  const meter = screen.getByRole("button", { name: /Context window/ });
+  expect(meter.element().closest('[data-slot="composer-surface"]')).toBeNull();
+  await meter.click();
+  const details = page.getByRole("dialog", { name: "Context window" });
+  await expect.element(details.getByText("1,200 / 4,000 tokens", { exact: true })).toBeVisible();
+  await screen.rerender(view(null));
+  await expect.element(meter).not.toBeInTheDocument();
+  await expect.element(details).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("img", { name: "Context usage unavailable" }))
+    .toBeVisible();
+});
+
 const STOP_ATTEMPT = RunAttemptId.make("stop-attempt");
 
 function running(target: MainComposerTargetBinding, attemptVersion = STOP_ATTEMPT) {
@@ -123,6 +146,71 @@ function running(target: MainComposerTargetBinding, attemptVersion = STOP_ATTEMP
     activeRun: { runId: RUN_ACTIVE, attemptVersion, canSteer: true },
   };
 }
+
+it("uses the configured shortcut and preserves the original steer target on retry", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  store.setDraftText(CONV_MAIN, "Follow up");
+  const dispatch = vi.fn(async (_envelope: CommandEnvelope) => ({
+    kind: "unknown" as const,
+    accepted: false as const,
+  }));
+  const view = (behavior: "steer" | "queue") => (
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      sendShortcut="mod-enter"
+      followUpBehavior={behavior}
+      queueState={running(MAIN_TARGET)}
+      onDispatchEnvelope={dispatch}
+    />
+  );
+  await using screen = await render(view("steer"), { router: false });
+  await screen.getByRole("textbox", { name: "Message composer" }).click();
+  await userEvent.keyboard("{End}{Enter}");
+  expect(dispatch).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
+    command: "main.send",
+    payload: { steerTargetRunId: RUN_ACTIVE },
+  });
+  await screen.rerender(view("queue"));
+  await screen.getByRole("button", { name: "Retry with same request ID" }).click();
+  expect(dispatch.mock.calls[1]?.[0]).toEqual(dispatch.mock.calls[0]?.[0]);
+  await screen.getByRole("button", { name: "I understand. Edit as new" }).click();
+  await screen.getByRole("button", { name: "Send", exact: true }).click();
+  expect(dispatch).toHaveBeenCalledTimes(3);
+  expect(dispatch.mock.calls[2]![0].payload).not.toHaveProperty("steerTargetRunId");
+});
+
+it("requires a held queue choice even with steering enabled and a still-running attempt", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  store.setDraftText(CONV_MAIN, "After the stop");
+  const dispatch = vi.fn(async (_envelope: CommandEnvelope) => ({
+    kind: "unknown" as const,
+    accepted: false as const,
+  }));
+  await using screen = await render(
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      followUpBehavior="steer"
+      queueState={{
+        ...running(MAIN_TARGET),
+        pausedQueue: { isPaused: true, pauseVersion: 3, heldCount: 1 },
+      }}
+      onDispatchEnvelope={dispatch}
+    />,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Send", exact: true }).click();
+  expect(dispatch).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Resume & send" }).click();
+  const envelope = dispatch.mock.calls[0]![0];
+  expect(envelope.payload).toMatchObject({
+    heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 3 },
+  });
+  expect(envelope.payload).not.toHaveProperty("steerTargetRunId");
+});
 
 it("shows pending and negative Stop receipts without claiming the run stopped", async () => {
   const store = createInteractionTargetStore({ storage: null });

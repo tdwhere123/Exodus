@@ -3,19 +3,36 @@ import "./lab.css";
 
 import { GTProvider } from "gt-react";
 import { MotionConfig } from "motion/react";
-import { useEffect, useState } from "react";
+import {
+  Activity,
+  Fragment,
+  Suspense,
+  useEffect,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 
+import { DesktopWindowControls } from "~/shell/DesktopWindowControls";
+import { NAV_COMPACT_WIDTH } from "~/shell/CompactNavigation";
+import { useMediaQuery } from "~/ui/hooks/useMediaQuery";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
-import { ArrowCounterClockwise, ExodusIconProvider, Pause, Play } from "~/ui/icons";
+import {
+  ArrowCounterClockwise,
+  CornersIn,
+  CornersOut,
+  ExodusIconProvider,
+  Pause,
+  Play,
+} from "~/ui/icons";
 import {
   DEFAULT_EXODUS_THEME_ID,
   EXODUS_THEME_IDS,
   type ExodusThemeId,
   isExodusThemeId,
-  resolveExodusAppearance,
   resolveExodusThemeAttributes,
 } from "~/ui/theme";
-import { TooltipProvider } from "~/ui/overlays/tooltip";
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
 import appZh from "~/i18n/translations/zh.json";
 
 import { GALLERY_ROUTE_PATH } from "../galleryGate";
@@ -23,12 +40,14 @@ import { type Bilingual, type SpecimenLocale, pick } from "../specimen/i18n/loca
 import { useFrameReport } from "./frameReport";
 import { LabClock, useLabClockValue } from "./labClock";
 import type { LabExperiment, LabRenderContext } from "./labExperiment";
-import { STREAMING_READING_EXPERIMENT } from "./streaming/StreamingReadingExperiment";
+import { LAB_EXPERIMENTS } from "./experiments";
+import { useGalleryTheme } from "../useGalleryTheme";
+import { useDeskTypography } from "./desk/useDeskTypography";
+import { paletteTheme, type Mode } from "~/appearance/deskPalette";
+import { useDeskPalettes } from "./desk/useDeskPalettes";
 
 const TRANSLATIONS = { en: {}, zh: appZh };
 
-/** Every live experiment. Remove an entry once its decision ships. */
-const LAB_EXPERIMENTS: readonly LabExperiment[] = [STREAMING_READING_EXPERIMENT];
 const SPEEDS = [0.5, 1, 2] as const;
 
 type LabLayout = "single" | "split";
@@ -38,6 +57,7 @@ export interface LabUrlState {
   readonly variant: string;
   readonly layout: LabLayout;
   readonly theme: ExodusThemeId;
+  readonly focus: boolean;
   readonly locale: SpecimenLocale;
   /** Paused playback position; `null` starts playing from zero. */
   readonly timeMs: number | null;
@@ -60,6 +80,8 @@ const COPY = {
   play: { zh: "播放", en: "Play" },
   pause: { zh: "暂停", en: "Pause" },
   restart: { zh: "重新开始", en: "Restart" },
+  focus: { zh: "只看画面（F）", en: "Hide lab controls (F)" },
+  restore: { zh: "显示实验控制栏（F）", en: "Show lab controls (F)" },
   speed: { zh: "速度", en: "Speed" },
   position: { zh: "播放位置", en: "Playback position" },
   frames: { zh: "帧", en: "frames" },
@@ -67,8 +89,8 @@ const COPY = {
   worst: { zh: "最长", en: "worst" },
   loaf: { zh: "长动画帧", en: "LoAF" },
   keys: {
-    zh: "数字键切换方案 · K 播放/暂停 · R 重来 · S 并排",
-    en: "Digits switch variants · K play/pause · R restart · S side by side",
+    zh: "F 隐藏控制栏 · 数字键切换方案 · K 播放/暂停 · R 重来 · S 并排",
+    en: "F hide controls · Digits switch variants · K play/pause · R restart · S side by side",
   },
 } satisfies Record<string, Bilingual>;
 
@@ -93,9 +115,13 @@ function readLabUrlState(search: string): LabUrlState {
   const time = Number.parseInt(query.get("t") ?? "", 10);
   return {
     experiment: experiment.id,
-    variant,
+    variant:
+      query.get("variant") === "system" && experiment.variants.some((v) => v.baseTheme)
+        ? "system"
+        : variant,
     layout: query.get("layout") === "split" ? "split" : "single",
     theme: isExodusThemeId(theme) ? theme : DEFAULT_EXODUS_THEME_ID,
+    focus: query.get("focus") !== "0",
     locale: query.get("locale") === "en" ? "en" : "zh",
     timeMs: Number.isFinite(time) && time >= 0 ? time : null,
   };
@@ -112,6 +138,7 @@ function writeLabUrlState(state: LabUrlState) {
     locale: state.locale,
   });
   if (state.timeMs !== null) query.set("t", String(state.timeMs));
+  if (!state.focus) query.set("focus", "0");
   window.history.replaceState(window.history.state, "", `?${query.toString()}`);
 }
 
@@ -220,12 +247,38 @@ function Transport({
   );
 }
 
+const modeVariant = { light: "celadon", dark: "nightfall", system: "system" } as const;
 export function LabPage({ initial }: { readonly initial?: Partial<LabUrlState> } = {}) {
   const [state, setState] = useState<LabUrlState>(() => ({
     ...readLabUrlState(window.location.search),
     ...initial,
   }));
+  return <LabSession key={state.experiment} state={state} setState={setState} />;
+}
+
+function LabSession({
+  state,
+  setState,
+}: {
+  readonly state: LabUrlState;
+  readonly setState: Dispatch<SetStateAction<LabUrlState>>;
+}) {
   const experiment = findExperiment(state.experiment);
+  const desk = experiment.id === "collage" || experiment.id === "work-log";
+  const { choices: palettes, pick: pickPalette, ...paletteActions } = useDeskPalettes(desk);
+  const prefersDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const selectedVariant =
+    state.variant === "system" ? modeVariant[prefersDark ? "dark" : "light"] : state.variant;
+  const activeVariant =
+    experiment.variants.find(({ id }) => id === selectedVariant) ?? experiment.variants[0]!;
+  const reference = experiment.variants.find(({ id }) => id === experiment.referenceId);
+  const themeFor = (variant: typeof activeVariant) =>
+    variant.baseTheme === "grove"
+      ? paletteTheme("light", palettes.light)
+      : (variant.baseTheme ?? state.theme);
+  const theme = themeFor(activeVariant);
+  useGalleryTheme(theme);
+  const Scope = experiment.Scope ?? Fragment;
   const [clock] = useState(
     () =>
       new LabClock({
@@ -248,20 +301,35 @@ export function LabPage({ initial }: { readonly initial?: Partial<LabUrlState> }
     if (durationMs !== clock.duration) clock.setDuration(durationMs);
   }, [clock, state.experiment, state.locale]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the clock owns a rAF loop that must stop with the page
-  useEffect(() => () => clock.dispose(), [clock]);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the clock's rAF loop runs only while the page is mounted, including StrictMode remounts
+  useEffect(() => {
+    clock.resume();
+    return () => clock.suspend();
+  }, [clock]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- binds lab keyboard shortcuts for the page lifetime
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      )
+        return;
+      if (
+        target?.closest("input, textarea, [contenteditable='true'], [role='dialog'], [role='menu']")
+      )
+        return;
       const variants = findExperiment(state.experiment).variants;
       const digit = Number.parseInt(event.key, 10);
       if (digit >= 1 && digit <= variants.length) {
         const variant = variants[digit - 1]!.id;
         setState((current) => ({ ...current, variant }));
+      } else if (event.key === "f" && !event.repeat) {
+        setState((current) => ({ ...current, focus: !current.focus }));
       } else if (event.key === "k") {
         clock.toggle();
       } else if (event.key === "r") {
@@ -275,17 +343,60 @@ export function LabPage({ initial }: { readonly initial?: Partial<LabUrlState> }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [clock, state.experiment]);
+  }, [clock, setState, state.experiment]);
 
   const { locale } = state;
-  const activeVariant =
-    experiment.variants.find(({ id }) => id === state.variant) ?? experiment.variants[0]!;
-  const renderContext: LabRenderContext = {
+  // Window actions affect the preview only. Keep its live drafts and layout for reopening.
+  const compact = useMediaQuery({ max: NAV_COMPACT_WIDTH });
+  const [parked, setParked] = useState<"minimized" | "closed" | null>(null);
+  const typography = useDeskTypography(desk);
+  const desktop = state.layout === "single" && desk;
+  const selectMode = (mode: Mode) => update({ variant: modeVariant[mode] });
+  const hidden = desktop && parked !== null;
+  const renderContext: Omit<LabRenderContext, "theme"> = {
     clock,
     locale,
-    appearance: resolveExodusAppearance(state.theme),
+    comparing: state.layout === "split",
+    typography,
+    deskPalette: desk
+      ? {
+          choices: palettes,
+          ...paletteActions,
+          mode:
+            state.variant === "system"
+              ? "system"
+              : activeVariant.baseTheme === "dark"
+                ? "dark"
+                : "light",
+          onModeChange: desktop ? selectMode : undefined,
+          onPick: (scheme, palette) => {
+            pickPalette(scheme, palette);
+            if (desktop && state.variant !== "system") selectMode(scheme);
+          },
+        }
+      : undefined,
+    windowControlsSlot: desktop && !compact && (
+      <DesktopWindowControls
+        maximized={state.focus}
+        onToggleMaximize={() => update({ focus: !state.focus })}
+        onMinimize={() => setParked("minimized")}
+        onClose={() => setParked("closed")}
+      />
+    ),
+    onThemeChange: (theme) => update({ theme, variant: reference?.id ?? activeVariant.id }),
+    onLocaleChange: (locale) => update({ locale }),
   };
-  const shownVariants = state.layout === "split" ? experiment.variants : [activeVariant];
+  const shownVariants =
+    state.layout === "single"
+      ? [activeVariant]
+      : reference
+        ? [
+            reference,
+            activeVariant === reference
+              ? experiment.variants.find((v) => v !== reference)!
+              : activeVariant,
+          ]
+        : experiment.variants;
 
   return (
     <GTProvider locale={locale} translations={TRANSLATIONS}>
@@ -294,11 +405,28 @@ export function LabPage({ initial }: { readonly initial?: Partial<LabUrlState> }
         <ExodusIconProvider>
           <TooltipProvider>
             <div
-              {...resolveExodusThemeAttributes(state.theme)}
+              {...resolveExodusThemeAttributes(theme)}
               data-lab-root=""
+              data-lab-focus={state.focus || undefined}
               data-testid="lab-root"
               lang={locale === "zh" ? "zh-CN" : "en"}
             >
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      data-lab-icon-button=""
+                      data-lab-focus-toggle=""
+                      aria-label={pick(state.focus ? COPY.restore : COPY.focus, locale)}
+                      onClick={() => update({ focus: !state.focus })}
+                    />
+                  }
+                >
+                  {state.focus ? <CornersIn size={16} /> : <CornersOut size={16} />}
+                </TooltipTrigger>
+                <TooltipPopup>{pick(state.focus ? COPY.restore : COPY.focus, locale)}</TooltipPopup>
+              </Tooltip>
               <header data-lab-bar="">
                 <nav data-lab-group="" aria-label={pick(COPY.lab, locale)}>
                   <strong data-lab-title="">{pick(COPY.lab, locale)}</strong>
@@ -318,7 +446,11 @@ export function LabPage({ initial }: { readonly initial?: Partial<LabUrlState> }
                     }))}
                     value={experiment.id}
                     onChange={(id) =>
-                      update({ experiment: id, variant: findExperiment(id).variants[0]!.id })
+                      update({
+                        experiment: id,
+                        variant: findExperiment(id).variants[0]!.id,
+                        timeMs: null,
+                      })
                     }
                   />
                 )}
@@ -340,15 +472,17 @@ export function LabPage({ initial }: { readonly initial?: Partial<LabUrlState> }
                   value={state.layout}
                   onChange={(layout) => update({ layout })}
                 />
-                <PillGroup
-                  label={pick(COPY.theme, locale)}
-                  options={EXODUS_THEME_IDS.map((id) => ({
-                    id,
-                    name: pick(THEME_NAMES[id], locale),
-                  }))}
-                  value={state.theme}
-                  onChange={(theme) => update({ theme })}
-                />
+                {!activeVariant.baseTheme && (
+                  <PillGroup
+                    label={pick(COPY.theme, locale)}
+                    options={EXODUS_THEME_IDS.map((id) => ({
+                      id,
+                      name: pick(THEME_NAMES[id], locale),
+                    }))}
+                    value={state.theme}
+                    onChange={(theme) => update({ theme })}
+                  />
+                )}
                 <PillGroup
                   label={pick(COPY.locale, locale)}
                   options={[
@@ -380,22 +514,54 @@ export function LabPage({ initial }: { readonly initial?: Partial<LabUrlState> }
                 </details>
               </section>
               <main data-lab-stage="" data-layout={state.layout}>
-                {shownVariants.map((variant) => (
-                  <section
-                    key={`${experiment.id}:${variant.id}:${locale}`}
-                    data-lab-frame=""
-                    data-variant={variant.id}
-                    data-testid={`lab-frame-${variant.id}`}
-                    aria-label={pick(variant.name, locale)}
-                  >
-                    {state.layout === "split" && (
-                      <span data-lab-frame-label="">{pick(variant.name, locale)}</span>
-                    )}
-                    {variant.render(renderContext)}
-                  </section>
-                ))}
+                <Scope>
+                  {shownVariants.map((variant) => (
+                    <section
+                      key={
+                        desk ? (variant === activeVariant ? "primary" : "comparison") : variant.id
+                      }
+                      data-lab-frame={experiment.id}
+                      data-lab-desk={desk ? "" : undefined}
+                      data-variant={variant.id}
+                      data-desk-palette={
+                        variant.baseTheme &&
+                        palettes[variant.baseTheme === "dark" ? "dark" : "light"]
+                      }
+                      data-testid={`lab-frame-${variant.id}`}
+                      aria-label={pick(variant.name, locale)}
+                    >
+                      {state.layout === "split" && (
+                        <span data-lab-frame-label="">{pick(variant.name, locale)}</span>
+                      )}
+                      {hidden && (
+                        <button
+                          type="button"
+                          data-lab-pill=""
+                          data-lab-restore-window=""
+                          onClick={() => setParked(null)}
+                        >
+                          {pick(
+                            parked === "closed"
+                              ? { zh: "重新打开预览", en: "Reopen preview" }
+                              : { zh: "还原预览", en: "Restore preview" },
+                            locale,
+                          )}
+                        </button>
+                      )}
+                      <Activity mode={hidden ? "hidden" : "visible"}>
+                        <Suspense fallback={null}>
+                          {variant.render({
+                            ...renderContext,
+                            isReference: variant.id === experiment.referenceId,
+                            theme: themeFor(variant),
+                          })}
+                        </Suspense>
+                      </Activity>
+                    </section>
+                  ))}
+                </Scope>
               </main>
-              <Transport clock={clock} locale={locale} />
+              {!state.focus && <Transport clock={clock} locale={locale} />}
             </div>
           </TooltipProvider>
         </ExodusIconProvider>

@@ -1,7 +1,7 @@
 import { randomUUID } from "~/host/identity/clientIds";
+import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE } from "@exodus/contracts/observation";
 
 export const GOOGLE_CALENDAR_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
-const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 export const GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
@@ -12,7 +12,7 @@ export const EXTERNAL_ACCOUNT_CONNECTORS = [
     scopeLabel: "calendar.readonly",
   },
   {
-    connectorKind: "google-gmail",
+    connectorKind: GMAIL_CONNECTOR_KIND,
     scope: GMAIL_READONLY_SCOPE,
     scopeLabel: "gmail.readonly",
   },

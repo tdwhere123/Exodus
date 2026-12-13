@@ -1,5 +1,6 @@
 import type { BotId, ConversationId, PiModelSelection } from "@exodus/contracts/protocol/identity";
 import {
+  isSlashCommand,
   replaceTextRange,
   serializeComposerFileLink,
   type ComposerTrigger,
@@ -11,6 +12,7 @@ import {
   type UnifiedMentionCandidate,
 } from "../controls/composerMentions";
 import { serializeBotMention } from "../controls/botMention";
+import { isQueueStateAuthoritative } from "../queue/queueController";
 import type { ConversationQueueState } from "../queue/queueTypes";
 import type { InteractionTargetStore } from "../target/interactionTargetStore";
 import type { ConversationDraft, SelectionReference } from "../target/interactionTargetTypes";
@@ -26,7 +28,13 @@ import {
   matchesRoomRecipientQueue,
   resolveEffectiveRoomRecipients,
 } from "./composerRoomRecipients";
-import type { ComposerSendState, ComposerTargetBinding, RoomRecipientQueue } from "./composerTypes";
+export { resolveEffectiveRoomRecipients, toggleRoomDraftRecipient } from "./composerRoomRecipients";
+import type {
+  ComposerSendState,
+  ComposerTargetBinding,
+  ExodusComposerProps,
+  RoomRecipientQueue,
+} from "./composerTypes";
 
 export {
   buildComposerModelUpdateEnvelope,
@@ -35,6 +43,29 @@ export {
   getComposerQueueScopeKey,
   getComposerScopeKey,
 };
+
+export function resolveComposerSteerTarget(
+  target: ComposerTargetBinding,
+  queue: ConversationQueueState,
+  draft: ConversationDraft | undefined,
+  behavior: ExodusComposerProps["followUpBehavior"],
+) {
+  // Only main.send can target a run. A held-queue choice and a steer are
+  // mutually exclusive, and slash commands run in their own turn.
+  if (behavior !== "steer" || target.kind !== "main" || queue.scope.kind !== "main") {
+    return undefined;
+  }
+  if (
+    queue.scope.botId !== target.botId ||
+    !isQueueStateAuthoritative(queue) ||
+    queue.pausedQueue.isPaused
+  ) {
+    return undefined;
+  }
+  return queue.activeRun?.canSteer && draft && !isSlashCommand(draft)
+    ? queue.activeRun.runId
+    : undefined;
+}
 
 export function canDispatchComposerSend(input: {
   readonly target: ComposerTargetBinding | null;
@@ -157,6 +188,7 @@ export function applyComposerMentionSelection(input: {
 }
 
 export interface ComposerTextareaKeyDownInput {
+  readonly sendShortcut?: ExodusComposerProps["sendShortcut"];
   readonly event: ImeKeyboardEventLike & {
     readonly shiftKey?: boolean;
     readonly metaKey?: boolean;
@@ -199,13 +231,13 @@ export function handleComposerTextareaKeyDown(input: ComposerTextareaKeyDownInpu
     }
   }
 
-  if (input.event.key === "Enter" && !input.event.shiftKey) {
-    input.event.preventDefault?.();
-    input.onSubmit();
-    return true;
-  }
+  const { event, sendShortcut = "enter" } = input;
+  if (event.key !== "Enter" || event.shiftKey) return false;
+  if (sendShortcut !== "enter" && !event.ctrlKey && !event.metaKey) return false;
 
-  return false;
+  event.preventDefault?.();
+  input.onSubmit();
+  return true;
 }
 
 export function formatSelectionChipLabel(selection: SelectionReference): string {

@@ -30,6 +30,25 @@ function createManualFrames() {
 }
 
 describe("StreamTextSmoother", () => {
+  it("cancels a pending frame and accepts the next target when the same row reattaches", () => {
+    const frames = createManualFrames();
+    const smoother = new StreamTextSmoother("", {
+      requestFrame: frames.requestFrame,
+      cancelFrame: frames.cancelFrame,
+      isReducedMotion: () => false,
+    });
+    smoother.setTarget("first words");
+    frames.stepAll(16);
+    const prefix = smoother.getSnapshot();
+    smoother.stop();
+    expect(frames.pendingCount()).toBe(0);
+    expect(smoother.getSnapshot()).toBe(prefix);
+    smoother.setTarget("first words and next words");
+    frames.stepAll(32);
+    expect(smoother.getSnapshot().length).toBeGreaterThan(prefix.length);
+    smoother.stop();
+  });
+
   it("reveals streaming appends progressively across frames without mutating preloaded text", () => {
     const frames = createManualFrames();
     const smoother = new StreamTextSmoother("Start ", {
@@ -64,7 +83,6 @@ describe("StreamTextSmoother", () => {
     }
 
     unsubscribe();
-    smoother.dispose();
   });
 
   it("never splits UTF-16 surrogate pairs on intermediate reveal frames", () => {
@@ -93,7 +111,6 @@ describe("StreamTextSmoother", () => {
     for (const chunk of seen) {
       expect(chunk).not.toMatch(/[\uD800-\uDBFF]$/);
     }
-    smoother.dispose();
   });
 
   it("snaps immediately on prefers-reduced-motion, flush(), and prefix replacement", () => {
@@ -123,7 +140,5 @@ describe("StreamTextSmoother", () => {
     smoother.setTarget("Recovered response expanded", true);
     expect(smoother.getSnapshot()).toBe("Recovered response expanded");
     expect(frames.pendingCount()).toBe(0);
-
-    smoother.dispose();
   });
 });

@@ -17,6 +17,7 @@ import { DockContextMenu } from "~/space/dock/DockContextMenu";
 import { DockGhost } from "~/space/dock/DockGhost";
 import { DragChip } from "~/space/dock/DragChip";
 import { getDockMoveActions, type DockMoveAction } from "~/space/dock/dockCommands";
+import { resourcePaneEdgeZone, resourcePaneTabsZone } from "~/space/dock/dockZones";
 import { useDockDrag } from "~/space/dock/useDockDrag";
 import { type ResourcesPaneLayout } from "~/space/spaceLayout";
 import {
@@ -175,7 +176,8 @@ function Workbench({ context }: { context: SpecimenContext }) {
     const activeFilePatch = activeFilePath
       ? files.find((f) => f.path === activeFilePath)?.patch
       : undefined;
-    const zone = index === 0 ? "resources-pane-0-tabs" : "resources-pane-1-tabs";
+    const zone = resourcePaneTabsZone(pane.id);
+    const source = { container: "resources" as const, paneIndex: index, paneId: pane.id };
     const label = (item: (typeof items)[number]) =>
       item.kind === "file-group" || item.viewRefs[0]?.resource.kind === "file"
         ? item.title
@@ -221,7 +223,7 @@ function Workbench({ context }: { context: SpecimenContext }) {
                   viewRef: view,
                   title: label(item),
                   icon: item.icon,
-                  source: { container: "resources", paneIndex: index },
+                  source,
                   includeFiles: item.kind === "file-group",
                 },
                 event,
@@ -237,13 +239,9 @@ function Workbench({ context }: { context: SpecimenContext }) {
               y: event.clientY,
               trigger: event.currentTarget,
               revision: snapshot.revision,
-              actions: getDockMoveActions(
-                view,
-                { container: "resources", paneIndex: index },
-                layout,
-                store.registry,
-                translate,
-              ).filter((a) => a.id !== "move-to-activity"),
+              actions: getDockMoveActions(view, source, layout, store.registry, translate).filter(
+                (a) => a.id !== "move-to-activity",
+              ),
             });
           }}
           addableViews={pool.map((p) => ({
@@ -320,20 +318,16 @@ function Workbench({ context }: { context: SpecimenContext }) {
             )}
           </div>
         </ConnectedRightPanel>
-        {!narrow && index === 0 && resourcePanes(resources).length === 1 && (
-          <>
+        {!narrow &&
+          resources.root.kind === "pane" &&
+          (["top", "right", "bottom", "left"] as const).map((edge) => (
             <span
+              key={edge}
               data-dock="split-zone"
-              data-side="end"
-              ref={(el) => drag.registerZone("resources-split-end", el)}
+              data-side={edge}
+              ref={(el) => drag.registerZone(resourcePaneEdgeZone(pane.id, edge), el)}
             />
-            <span
-              data-dock="split-zone"
-              data-side="bottom"
-              ref={(el) => drag.registerZone("resources-split-bottom", el)}
-            />
-          </>
-        )}
+          ))}
       </div>
     );
   }

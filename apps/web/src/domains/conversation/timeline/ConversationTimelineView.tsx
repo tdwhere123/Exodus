@@ -26,5 +26,5 @@ export {
   resolveHistoryJumpPlan,
   subscribePendingHistoryJump,
 } from "../history/historyNavigation";
-export { roomTimelineMessageKey } from "./timelineState";
+export { roomTimelineMessageKey, timelineItemKey } from "./timelineState";
 export { readTimelineSearch } from "./timelineQueries";

@@ -19,6 +19,7 @@ import "./git-graph.css";
 
 export interface GitGraphViewProps {
   readonly commits: ReadonlyArray<GitCommitSummary>;
+  readonly truncated?: boolean | undefined;
   readonly branches: ReadonlyArray<GitBranchItem>;
   readonly scope?: GitBranchScope | undefined;
   readonly onScopeChange?: ((scope: GitBranchScope) => void) | undefined;
@@ -52,6 +53,7 @@ export function GitGraphView({
   onSelectCommit,
   commitDetail,
   loading = false,
+  truncated,
   error = null,
   onRetry,
   ...detailProps
@@ -91,6 +93,7 @@ export function GitGraphView({
         <div data-slot="git-graph-master">
           <CommitHistory
             commits={commits}
+            truncated={truncated}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -116,13 +119,14 @@ export function GitGraphView({
 }
 
 function CommitHistory({
+  truncated,
   commits,
   loading,
   error,
   onRetry,
   selectedHash,
   onSelect,
-}: Pick<GitGraphViewProps, "commits" | "loading" | "error" | "onRetry"> & {
+}: Pick<GitGraphViewProps, "commits" | "loading" | "error" | "onRetry" | "truncated"> & {
   selectedHash: string | null;
   onSelect: (hash: string) => void;
 }) {
@@ -169,12 +173,18 @@ function CommitHistory({
           <CommitGraphRow
             commit={commit}
             layout={laneRows[index]!}
+            next={laneRows[index + 1]}
             columnLaneCount={maxLaneCount}
             selected={commit.hash === selectedHash}
             onSelect={onSelect}
           />
         </div>
       ))}
+      {truncated && (
+        <div role="listitem" className="px-3 py-2 text-xs text-(--ex-text-muted)">
+          <T>Results are truncated.</T>
+        </div>
+      )}
     </div>
   );
 }

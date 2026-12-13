@@ -1,3 +1,4 @@
+import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { Icon } from "~/ui/icons";
 
 export interface ConnectedPanelTab {
@@ -10,6 +11,8 @@ export interface ConnectedPanelTab {
 }
 
 export interface ConnectedAddableView {
+  readonly setupKind?: ResourceRef["kind"];
+  readonly resource?: ResourceRef | undefined;
   readonly id: string;
   readonly label: string;
   readonly icon: Icon;

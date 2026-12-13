@@ -13,7 +13,7 @@ import { type AutomationRuleSummary, partitionGlobalAutomations } from "./automa
 import "./automation.css";
 
 /** Settings owns the page heading; standalone resources retain their own chrome. */
-export const AutomationSettingsContext = createContext(false);
+export const AutomationSettingsContext = createContext<"automations" | "observation" | null>(null);
 
 export type GlobalAutomationsStatus = "ready" | "loading" | "error";
 
@@ -217,43 +217,50 @@ function GlobalAutomationGroups({
   Pick<GlobalAutomationsListProps, "pendingToggleIds" | "onCreateRule" | "onCreateSubscription"> & {
     readonly groups: ReturnType<typeof partitionGlobalAutomations>;
   }) {
+  const surface = useContext(AutomationSettingsContext);
   return (
     <>
-      <GlobalAutomationGroup
-        {...actions}
-        action={
-          onCreateRule ? (
-            <CreateAutomationAction onClick={onCreateRule}>
-              <T>New rule</T>
-            </CreateAutomationAction>
-          ) : undefined
-        }
-        empty={<T>No Bot automations configured.</T>}
-        group="bot-owned"
-        rules={groups.botOwned}
-        title={<T>Bot automations</T>}
-      />
-      <GlobalAutomationGroup
-        {...actions}
-        empty={<T>No deterministic rules configured.</T>}
-        group="deterministic"
-        rules={groups.deterministic}
-        title={<T>Deterministic rules</T>}
-      />
-      <GlobalAutomationGroup
-        {...actions}
-        action={
-          onCreateSubscription ? (
-            <CreateAutomationAction onClick={onCreateSubscription}>
-              <T>Subscribe</T>
-            </CreateAutomationAction>
-          ) : undefined
-        }
-        empty={<T>No active observation subscriptions.</T>}
-        group="subscriptions"
-        rules={groups.subscriptions}
-        title={<T>Observation subscriptions</T>}
-      />
+      {surface !== "observation" && (
+        <>
+          <GlobalAutomationGroup
+            {...actions}
+            action={
+              onCreateRule ? (
+                <CreateAutomationAction onClick={onCreateRule}>
+                  <T>New rule</T>
+                </CreateAutomationAction>
+              ) : undefined
+            }
+            empty={<T>No Bot automations configured.</T>}
+            group="bot-owned"
+            rules={groups.botOwned}
+            title={<T>Bot automations</T>}
+          />
+          <GlobalAutomationGroup
+            {...actions}
+            empty={<T>No deterministic rules configured.</T>}
+            group="deterministic"
+            rules={groups.deterministic}
+            title={<T>Deterministic rules</T>}
+          />
+        </>
+      )}
+      {surface !== "automations" && (
+        <GlobalAutomationGroup
+          {...actions}
+          action={
+            onCreateSubscription ? (
+              <CreateAutomationAction onClick={onCreateSubscription}>
+                <T>Subscribe</T>
+              </CreateAutomationAction>
+            ) : undefined
+          }
+          empty={<T>No active observation subscriptions.</T>}
+          group="subscriptions"
+          rules={groups.subscriptions}
+          title={<T>Observation subscriptions</T>}
+        />
+      )}
     </>
   );
 }

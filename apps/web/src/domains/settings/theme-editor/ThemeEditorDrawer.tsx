@@ -18,7 +18,7 @@ import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
 import type { ExodusThemeId } from "~/ui/theme";
-import { ThemeWireframePreview } from "./ThemeWireframeCard";
+import { ThemePalettePreview } from "./ThemePaletteCard";
 import "../settings.css";
 
 type OverrideKey = keyof CustomExodusThemeOverrides;
@@ -236,7 +236,7 @@ export function ThemeEditorDrawer({
           </div>
 
           <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto p-3.5">
-            <ThemeWireframePreview customTheme={draft} compact />
+            <ThemePalettePreview customTheme={draft} compact />
             <div className="flex min-w-0 flex-col gap-1.5">
               <label htmlFor={nameId} className={LBL}>
                 <T>Theme name</T>

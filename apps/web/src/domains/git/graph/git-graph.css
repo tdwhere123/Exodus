@@ -137,6 +137,7 @@
 }
 
 [data-slot="git-graph-svg"] {
+  pointer-events: none;
   display: block;
   flex: none;
   overflow: visible;
@@ -150,7 +151,7 @@
   min-width: 0;
 }
 
-[data-slot="git-ref-pill"] {
+[data-slot="git-ref"] {
   display: inline-flex;
   flex: 0 1 auto;
   min-width: 0;
@@ -158,10 +159,7 @@
   gap: 3px;
   max-width: min(35%, 120px);
   height: 19px;
-  padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--commit-lane-color, var(--ex-accent)) 22%, transparent);
-  border-radius: var(--ex-radius-inline);
-  background-color: color-mix(in srgb, var(--commit-lane-color, var(--ex-accent)) 11%, transparent);
+  margin-inline-end: 3px;
   color: var(--ex-text);
   font-family: var(--ex-font-mono);
   font-size: var(--ex-text-micro);
@@ -169,13 +167,38 @@
   line-height: 1.25;
 }
 
-[data-slot="git-ref-pill"][data-ref-kind="remote"] {
-  border-color: transparent;
-  background-color: var(--ex-well-bg);
+[data-slot="git-ref"] svg {
+  flex: none;
+  color: var(--commit-lane-color, var(--ex-accent));
+}
+
+[data-slot="git-ref"][data-ref-kind="head"],
+[data-slot="git-graph-row"][data-head] [data-slot="git-ref"][data-ref-kind="local"]:first-child,
+[data-slot="git-ref"][data-ref-kind="tag"] {
+  padding-inline: 7px;
+  border-radius: var(--ex-radius-pill);
+  background-color: color-mix(in srgb, var(--commit-lane-color) 10%, transparent);
+}
+
+@media (forced-colors: active) {
+  [data-slot="git-graph-svg"] path {
+    stroke: CanvasText;
+    stroke-opacity: 1;
+  }
+  [data-slot="git-graph-svg"] circle {
+    stroke: CanvasText;
+    fill: Canvas;
+  }
+  [data-slot="git-graph-row"][data-head] circle:last-child {
+    fill: Highlight;
+  }
+}
+
+[data-slot="git-ref"][data-ref-kind="remote"] {
   color: var(--ex-text-muted);
 }
 
-[data-slot="git-ref-pill-label"] {
+[data-slot="git-ref-label"] {
   overflow: hidden;
   padding-block: 1px;
   text-overflow: ellipsis;

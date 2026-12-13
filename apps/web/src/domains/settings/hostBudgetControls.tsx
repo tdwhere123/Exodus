@@ -28,7 +28,8 @@ import { serverEnvironment } from "~/environments/server";
 import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { FormRow } from "~/ui/form/FormRow";
-import { budgetStopReminders, periodSetDraft } from "./connected/usageProjection";
+import { budgetStopReminders } from "./connected/usageProjection";
+import { periodSetDraft } from "./settingsTypes";
 import type {
   AutomationCeilingDraft,
   AutomationCeilingSave,

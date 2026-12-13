@@ -49,7 +49,6 @@ export class LabClock {
       speed: initial.speed ?? 1,
       runId: 0,
     };
-    if (this.snapshot.playing) this.schedule();
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -118,9 +117,13 @@ export class LabClock {
     if (this.snapshot.playing) this.schedule();
   }
 
-  dispose(): void {
+  /** Stops the frame loop while the page is unmounted; playback state is kept for `resume`. */
+  suspend(): void {
     this.stopFrames();
-    this.listeners.clear();
+  }
+
+  resume(): void {
+    if (this.snapshot.playing) this.schedule();
   }
 
   private schedule(): void {

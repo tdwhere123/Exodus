@@ -45,9 +45,7 @@ export function WorkspaceCopySelector({
   );
   return (
     <Menu>
-      <MenuTrigger
-        render={<Button variant="ghost" size="xs" data-slot="workspace-copy-selector" />}
-      >
+      <MenuTrigger render={<button type="button" data-slot="workspace-copy-selector" />}>
         {activeCopy && <CopyIcon copy={activeCopy} />}
         <span className="truncate">
           {activeCopy ? (

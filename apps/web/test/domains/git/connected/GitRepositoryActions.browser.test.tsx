@@ -91,7 +91,8 @@ it("starts a project clone from the repository actions", async () => {
   await using screen = await render(
     localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
   );
-  await screen.getByRole("button", { name: "Clone repository" }).click();
+  await screen.getByRole("button", { name: "Repository" }).click();
+  await page.getByRole("menuitem", { name: "Clone repository", exact: true }).click();
   await page.getByRole("textbox", { name: "Project title" }).fill("Mirror");
   await page.getByRole("textbox", { name: "Destination path" }).fill("/tmp/mirror");
   await page.getByRole("button", { name: "Start clone" }).click();
@@ -115,7 +116,8 @@ it("keeps a rejected worktree creation error in its dialog and lets the user ret
   await using screen = await render(
     localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
   );
-  await screen.getByRole("button", { name: "Create worktree" }).click();
+  await screen.getByRole("button", { name: "Repository" }).click();
+  await page.getByRole("menuitem", { name: "Create worktree", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Create worktree" });
   const ref = dialog.getByRole("textbox", { name: "Ref name" });
   await ref.fill("feature");
@@ -125,7 +127,8 @@ it("keeps a rejected worktree creation error in its dialog and lets the user ret
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect.element(dialog).not.toBeInTheDocument();
 
-  await screen.getByRole("button", { name: "Create worktree" }).click();
+  await screen.getByRole("button", { name: "Repository" }).click();
+  await page.getByRole("menuitem", { name: "Create worktree", exact: true }).click();
   await expect.element(dialog.getByRole("alert")).not.toBeInTheDocument();
 });
 
@@ -135,7 +138,8 @@ it("keeps a clone request failure in its own dialog", async () => {
   await using screen = await render(
     localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
   );
-  await screen.getByRole("button", { name: "Clone repository" }).click();
+  await screen.getByRole("button", { name: "Repository" }).click();
+  await page.getByRole("menuitem", { name: "Clone repository", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Clone repository" });
   await dialog.getByRole("textbox", { name: "Project title" }).fill("Mirror");
   await dialog.getByRole("textbox", { name: "Destination path" }).fill("/tmp/fixture-mirror");
@@ -184,25 +188,26 @@ it("cancels the exact Forge the user chose and ignores a settled wait from an ol
   await using screen = await render(
     localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
   );
-  await screen.getByRole("button", { name: "Forge", exact: true }).click();
-  const signIn = screen.getByRole("button", { name: "Sign in", exact: true });
+  await screen.getByRole("button", { name: "Repository" }).click();
+  await page.getByRole("menuitem", { name: "Forge", exact: true }).click();
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
   await signIn.nth(1).click();
-  await expect.element(screen.getByText(/FIRST-CODE/)).toBeVisible();
+  await expect.element(page.getByText(/FIRST-CODE/)).toBeVisible();
   await expect.element(signIn.nth(0)).toBeDisabled();
   await expect.element(signIn.nth(1)).toBeDisabled();
-  await screen.getByRole("button", { name: "Cancel sign-in" }).click();
+  await page.getByRole("button", { name: "Cancel sign-in" }).click();
   expect(calls.cancelSignIn).toHaveBeenCalledWith({
     environmentId,
     input: { provider: "gitlab", host: "gitlab.fixture.invalid" },
   });
 
   await signIn.nth(0).click();
-  await expect.element(screen.getByText(/SECOND-CODE/)).toBeVisible();
+  await expect.element(page.getByText(/SECOND-CODE/)).toBeVisible();
   firstWait({ _tag: "Failure", cause: Cause.fail(new Error("Previously canceled attempt")) });
   await Promise.resolve();
-  await expect.element(screen.getByText(/SECOND-CODE/)).toBeVisible();
+  await expect.element(page.getByText(/SECOND-CODE/)).toBeVisible();
   secondWait({ _tag: "Success", value: { account: "Synthetic" } });
-  await expect.element(screen.getByText(/SECOND-CODE/)).not.toBeInTheDocument();
+  await expect.element(page.getByText(/SECOND-CODE/)).not.toBeInTheDocument();
 });
 
 it("leaves the active sign-in prompt and retry button visible if cancellation fails", async () => {
@@ -230,15 +235,16 @@ it("leaves the active sign-in prompt and retry button visible if cancellation fa
   await using screen = await render(
     localized(<GitRepositoryActions environmentId={environmentId} cwd="/repo/main" isRepo />),
   );
-  await screen.getByRole("button", { name: "Forge", exact: true }).click();
-  await screen.getByRole("button", { name: "Sign in", exact: true }).nth(1).click();
-  const cancel = screen.getByRole("button", { name: "Cancel sign-in" });
+  await screen.getByRole("button", { name: "Repository" }).click();
+  await page.getByRole("menuitem", { name: "Forge", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).nth(1).click();
+  const cancel = page.getByRole("button", { name: "Cancel sign-in" });
   await cancel.click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Fixture cancellation failed");
-  await expect.element(screen.getByText(/RETRY-CODE/)).toBeVisible();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("Fixture cancellation failed");
+  await expect.element(page.getByText(/RETRY-CODE/)).toBeVisible();
   await expect.element(cancel).toBeEnabled();
   await cancel.click();
-  await expect.element(screen.getByText(/RETRY-CODE/)).not.toBeInTheDocument();
+  await expect.element(page.getByText(/RETRY-CODE/)).not.toBeInTheDocument();
   finishWait({ _tag: "Failure", cause: Cause.fail(new Error("Previously canceled attempt")) });
 });
 

@@ -24,7 +24,7 @@ const REASONING_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([
 ]);
 
 /** The model's reasoning control: a known effort id, or a select its agent marked as reasoning. */
-export function isReasoningControl(descriptor: ProviderOptionDescriptor): boolean {
+function isReasoningControl(descriptor: ProviderOptionDescriptor): boolean {
   return (
     (descriptor.type === "select" && descriptor.role === "reasoning") ||
     REASONING_DESCRIPTOR_IDS.has(descriptor.id)
@@ -37,7 +37,7 @@ export function isReasoningSelect(
   return descriptor.type === "select" && isReasoningControl(descriptor);
 }
 
-export function replaceDescriptorCurrentValue(
+function replaceDescriptorCurrentValue(
   descriptors: ReadonlyArray<ProviderOptionDescriptor>,
   descriptorId: string,
   currentValue: string | boolean | undefined,

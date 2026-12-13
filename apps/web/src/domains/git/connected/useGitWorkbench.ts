@@ -1,30 +1,17 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { TaskFolder, VcsStatusResult } from "@exodus/contracts/workspace";
-import { Atom } from "effect/reactivity";
+import type { VcsStatusResult } from "@exodus/contracts/workspace";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
-import type { ViewProps } from "~/space/viewRegistry";
-import {
-  useAllEnvironmentProjectSnapshotsReady,
-  useProjects,
-  useQuietThreadShells,
-} from "~/environments/entities";
-import { usePrimaryEnvironmentId } from "~/environments/environments";
-import { useExodusDomainProjection } from "~/environments/exodus";
-import { filesystemEnvironment } from "~/environments/workspace/filesystem";
+import { defaultSpaceStore } from "~/space/spaceStore";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
-import { reviewEnvironment } from "~/environments/workspace/sourceControl";
-import { vcsEnvironment } from "~/environments/workspace/sourceControl";
+import { reviewEnvironment, vcsEnvironment } from "~/environments/workspace/sourceControl";
+import type { useGitWorkspace, UseGitWorkbenchOptions } from "./useGitWorkspace";
 
 import type {
   GitBranchScope,
   GitChangeFile,
   GitWorkbenchProps,
-  GitWorkbenchTab,
 } from "../workbench/gitWorkbenchTypes";
 import {
   partitionWorkingTreeChanges,
@@ -35,26 +22,11 @@ import {
   attachCommitReferenceToActiveTargetDraft,
   attachFileReferenceToActiveTargetDraft,
   buildGitCommitDetail,
-  deriveGitWorkspaceCopies,
   mapBranchCommitsToSummaries,
   mapVcsRefsToBranches,
   normalizeGitPath,
-  resolveGitProjectScope,
-  type DraftReferenceStore,
 } from "./gitProjection";
 import { formatGitErrorDetail, useGitWorkbenchActions } from "./useGitWorkbenchActions";
-
-export interface UseGitWorkbenchOptions extends ViewProps<"git"> {
-  readonly environmentId?: EnvironmentId | null | undefined;
-  readonly focusedWorktreePath?: string | null | undefined;
-  readonly interactionStore?: DraftReferenceStore | undefined;
-  readonly spaceStore?:
-    | Pick<SpaceStore, "openResourceInTemporaryLayer" | "getSnapshot" | "commitResourcesWidth">
-    | undefined;
-  readonly onOpenCopyWorker?: ((copyId: string) => void) | undefined;
-  readonly onOpenFile?: ((filePath: string) => void) | undefined;
-  readonly onRequestWiden?: ((minWidthPx: number) => void) | undefined;
-}
 
 function copyTextToClipboard(text: string): void {
   if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
@@ -79,159 +51,37 @@ function resolveBranchAheadBehind(
   };
 }
 
-const workerTaskFoldersAtom = Atom.family((key: string) =>
-  Atom.make((get) => {
-    const folders = new Map<string, TaskFolder | null>();
-    if (key.length === 0) return folders;
-    const parsed = JSON.parse(key) as {
-      readonly environmentId: EnvironmentId;
-      readonly paths: readonly string[];
-    };
-    for (const path of parsed.paths) {
-      const result = get(
-        filesystemEnvironment.taskFolder({
-          environmentId: parsed.environmentId,
-          input: { worktreePath: path },
-        }),
-      );
-      if (result._tag !== "Success") continue;
-      folders.set(path, result.value.taskFolder);
-      folders.set(normalizeGitPath(path), result.value.taskFolder);
-    }
-    return folders;
-  }).pipe(Atom.withLabel(`git-workbench:task-folders:${key}`)),
-);
-
-function useWorkerTaskFolders(
-  environmentId: EnvironmentId | null,
-  worktreePaths: ReadonlyArray<string>,
-): ReadonlyMap<string, TaskFolder | null> {
-  const key =
-    environmentId === null || worktreePaths.length === 0
-      ? ""
-      : JSON.stringify({ environmentId, paths: worktreePaths });
-  return useAtomValue(workerTaskFoldersAtom(key));
-}
-
-/** Connects GitWorkbench state and side-effectful commands to real client-runtime atoms. */
-export function useGitWorkbench(options: UseGitWorkbenchOptions) {
+/** Mounted with copyKey so dialogs and in-flight actions never follow a different worktree. */
+export function useGitWorkbench(
+  options: UseGitWorkbenchOptions,
+  workspace: ReturnType<typeof useGitWorkspace>,
+) {
   const gt = useGT();
   const resolveMessages = useMessages();
-  const projects = useProjects();
-  const projectsReady = useAllEnvironmentProjectSnapshotsReady();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const allThreadShells = useQuietThreadShells();
-
   const interactionStore = options.interactionStore ?? defaultInteractionTargetStore;
   const spaceStore = options.spaceStore ?? defaultSpaceStore;
-
-  const projectScope = resolveGitProjectScope({
-    projectId: options.resource.projectId,
-    projects,
-    projectsReady,
-    environmentId: options.environmentId ?? primaryEnvironmentId,
-  });
-
-  const readyEnvId = projectScope.status === "ready" ? projectScope.environmentId : null;
-  const mainCwd = projectScope.status === "ready" ? projectScope.cwd : null;
-  const projectId = projectScope.status === "ready" ? projectScope.project.id : null;
-
-  const domainProjection = useExodusDomainProjection(readyEnvId);
-  const projectThreads =
-    projectId === null ? [] : allThreadShells.filter((shell) => shell.projectId === projectId);
-
-  const [selectedCopyState, setSelectedCopyState] = useState<{
-    readonly requestedWorktreePath: string | null;
-    readonly copyId: string | null;
-  }>({
-    requestedWorktreePath: options.focusedWorktreePath ?? null,
-    copyId: null,
-  });
-  const [activeTab, setActiveTab] = useState<GitWorkbenchTab>("changes");
+  const {
+    projectScope,
+    readyEnvId,
+    projectId,
+    mainCwd,
+    activeCwd,
+    copyEntries,
+    activeCopyEntry,
+    mainStatusQuery,
+    mainRefsQuery,
+    activeTab,
+    setActiveTab,
+    selectCopy,
+    commitMessage,
+    setCommitMessage,
+  } = workspace;
   const [selectedChangeFileId, setSelectedChangeFileId] = useState<string | null>(null);
-  const [commitMessage, setCommitMessage] = useState("");
   const [amend, setAmend] = useState(false);
   const [branchScope, setBranchScope] = useState<GitBranchScope>("local");
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<string | null>(null);
   const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  const workerWorktrees: string[] = [];
-  if (mainCwd !== null) {
-    const normalizedMain = normalizeGitPath(mainCwd);
-    const seen = new Set<string>([normalizedMain]);
-    for (const shell of projectThreads) {
-      if (shell.worktreePath === null) continue;
-      const normalized = normalizeGitPath(shell.worktreePath);
-      if (seen.has(normalized)) continue;
-      seen.add(normalized);
-      workerWorktrees.push(shell.worktreePath);
-    }
-  }
-
-  const taskFoldersByPath = useWorkerTaskFolders(readyEnvId, workerWorktrees);
-
-  const mainStatusQuery = useEnvironmentQuery(
-    readyEnvId !== null && mainCwd !== null
-      ? vcsEnvironment.status({
-          environmentId: readyEnvId,
-          input: { cwd: mainCwd, includeRemote: true },
-        })
-      : null,
-    resolveMessages,
-  );
-
-  const mainRefsQuery = useEnvironmentQuery(
-    readyEnvId !== null && mainCwd !== null
-      ? vcsEnvironment.listRefs({
-          environmentId: readyEnvId,
-          input: { cwd: mainCwd, refKind: "all", includeMatchingRemoteRefs: true },
-        })
-      : null,
-    resolveMessages,
-  );
-
-  const mainStatus = mainStatusQuery.data;
-  const mainChangedFilesCount =
-    mainStatusQuery.isSuccess && mainStatus?.isRepo
-      ? mainStatus.workingTree.files.length
-      : undefined;
-
-  const copyEntries =
-    projectId !== null && mainCwd !== null
-      ? deriveGitWorkspaceCopies({
-          projectId,
-          mainCwd,
-          mainBranch: mainStatusQuery.data?.refName ?? null,
-          mainChangedFilesCount,
-          vcsRefs: mainRefsQuery.data?.refs ?? null,
-          domainState: domainProjection.state,
-          threadShells: projectThreads,
-          taskFoldersByPath,
-          resolve: resolveMessages,
-        })
-      : [];
-
-  const requestedFocusPath = options.focusedWorktreePath ?? null;
-  const userSelectedCopyId =
-    selectedCopyState.requestedWorktreePath === requestedFocusPath
-      ? selectedCopyState.copyId
-      : null;
-
-  const focusedCopyEntry =
-    requestedFocusPath !== null
-      ? (copyEntries.find(
-          (entry) => normalizeGitPath(entry.worktreePath) === normalizeGitPath(requestedFocusPath),
-        ) ?? null)
-      : null;
-
-  const activeCopyEntry =
-    (userSelectedCopyId !== null
-      ? copyEntries.find((entry) => entry.copy.id === userSelectedCopyId)
-      : focusedCopyEntry) ??
-    copyEntries[0] ??
-    null;
-  const activeCwd = activeCopyEntry?.worktreePath ?? mainCwd;
   const isMainCopySelected =
     activeCwd !== null &&
     mainCwd !== null &&
@@ -264,7 +114,7 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
   const isGitRepo = activeStatus?.isRepo ?? mainRefsQuery.data?.isRepo ?? true;
 
   const workingDiffQuery = useEnvironmentQuery(
-    readyEnvId !== null && activeCwd !== null && isGitRepo
+    readyEnvId !== null && activeCwd !== null && isGitRepo && activeTab === "changes"
       ? reviewEnvironment.diffPreview({
           environmentId: readyEnvId,
           input: { cwd: activeCwd, sourceKind: "working-tree" },
@@ -274,10 +124,16 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
   );
 
   const branchCommitsQuery = useEnvironmentQuery(
-    readyEnvId !== null && activeCwd !== null && isGitRepo && (activeTab === "graph" || amend)
+    readyEnvId !== null && activeCwd !== null && isGitRepo && activeTab === "graph"
       ? reviewEnvironment.branchCommits({
           environmentId: readyEnvId,
-          input: { cwd: activeCwd },
+          input: {
+            cwd: activeCwd,
+            history: {
+              scope: branchScope,
+              ...(selectedBranchFilter ? { branch: selectedBranchFilter } : {}),
+            },
+          },
         })
       : null,
     resolveMessages,
@@ -388,19 +244,14 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
       mainStatusQuery.refresh();
     }
     mainRefsQuery.refresh();
-    workingDiffQuery.refresh();
-    if (activeTab === "graph" || amend) {
+    if (activeTab === "changes") {
+      workingDiffQuery.refresh();
+    }
+    if (activeTab === "graph") {
       branchCommitsQuery.refresh();
       if (effectiveSelectedCommit) {
         commitDiffQuery.refresh();
       }
-    }
-  };
-
-  const handleAmendChange = (nextAmend: boolean) => {
-    setAmend(nextAmend);
-    if (nextAmend && commitMessage.trim().length === 0 && commits[0]?.subject) {
-      setCommitMessage(commits[0].subject);
     }
   };
 
@@ -418,12 +269,7 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
       setCommitMessage("");
       setAmend(false);
     },
-    onResetActiveCopy: () => {
-      setSelectedCopyState({
-        requestedWorktreePath: requestedFocusPath,
-        copyId: copyEntries[0]?.copy.id ?? null,
-      });
-    },
+    onResetActiveCopy: () => selectCopy(copyEntries[0]?.copy.id ?? null),
     refreshAllQueries,
     refreshMainQueries: () => {
       mainRefsQuery.refresh();
@@ -496,8 +342,11 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
         )
       : workingDiffQuery.error !== null && activeTab === "changes"
         ? formatGitErrorDetail(workingDiffQuery.error, gt("Unable to load working tree diff."))
-        : branchCommitsQuery.error !== null && activeTab === "graph"
-          ? formatGitErrorDetail(branchCommitsQuery.error, gt("Unable to load commit history."))
+        : mainRefsQuery.error !== null && isGitRepo
+          ? formatGitErrorDetail(
+              mainRefsQuery.error,
+              gt("Unable to refresh Git repository status."),
+            )
           : null;
 
   const inlineActionError = actionError ?? secondaryQueryError;
@@ -515,18 +364,14 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
         : entry.copy,
     ),
     ...(activeCopyEntry ? { activeWorkspaceCopyId: activeCopyEntry.copy.id } : {}),
-    onSelectWorkspaceCopy: (copyId) => {
-      setSelectedCopyState({ requestedWorktreePath: requestedFocusPath, copyId });
-      setSelectedChangeFileId(null);
-      setSelectedCommitHash(null);
-      setActionError(null);
-    },
+    onSelectWorkspaceCopy: selectCopy,
     onOpenCopyWorker: handleOpenCopyWorker,
     onMergeWorkspaceCopy: (copyId) => void gitActions.handleMergeWorkspaceCopy(copyId),
     ...(activeCopyEntry?.canCleanup
       ? { onCleanupWorkspaceCopy: (copyId: string) => void gitActions.handleCleanupCopy(copyId) }
       : {}),
-    onBringToConversation: handleBringToConversation,
+    // File resource references resolve relative to the registered project root only.
+    onBringToConversation: isMainCopySelected ? handleBringToConversation : undefined,
     onBringCommitToConversation: handleBringCommitToConversation,
     activeTab,
     onTabChange: setActiveTab,
@@ -551,7 +396,7 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     commitMessage,
     onCommitMessageChange: setCommitMessage,
     amend,
-    onAmendChange: handleAmendChange,
+    onAmendChange: setAmend,
     isCommitting: gitActions.isCommitting,
     onCommit: (payload) => void gitActions.handleCommit(payload),
     onStageFile: (file) => void gitActions.handleStageFile(file),
@@ -559,14 +404,27 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     onDiscardFile: gitActions.handleRequestDiscardFile,
     onStageAll: () => void gitActions.handleStageAll(),
     onUnstageAll: () => void gitActions.handleUnstageAll(),
-    onOpenFile: handleOpenFile,
+    onOpenFile: isMainCopySelected || options.onOpenFile ? handleOpenFile : undefined,
     onCopyPath: (file) => copyTextToClipboard(file.path),
     onRequestWiden: handleRequestWiden,
     commits,
+    historyLoading: branchCommitsQuery.isPending && branchCommitsQuery.data === null,
+    historyError:
+      branchCommitsQuery.error !== null
+        ? formatGitErrorDetail(branchCommitsQuery.error, gt("Unable to load commit history."))
+        : null,
+    historyTruncated: branchCommitsQuery.data?.truncated ?? false,
     branchScope,
-    onBranchScopeChange: setBranchScope,
+    onBranchScopeChange: (scope) => {
+      setBranchScope(scope);
+      setSelectedBranchFilter(null);
+      setSelectedCommitHash(null);
+    },
     selectedBranchFilter,
-    onSelectBranchFilter: setSelectedBranchFilter,
+    onSelectBranchFilter: (branch) => {
+      setSelectedBranchFilter(branch);
+      setSelectedCommitHash(null);
+    },
     selectedCommitHash: effectiveSelectedCommit?.hash ?? null,
     onSelectCommit: (hash: string | null) => setSelectedCommitHash(hash),
     commitDetail,
@@ -577,7 +435,7 @@ export function useGitWorkbench(options: UseGitWorkbenchOptions) {
     loading: isLoading,
     error: fatalError,
     actionError: inlineActionError,
-    onDismissActionError: () => setActionError(null),
+    ...(actionError ? { onDismissActionError: () => setActionError(null) } : {}),
     onRetry: () => {
       setActionError(null);
       refreshAllQueries();

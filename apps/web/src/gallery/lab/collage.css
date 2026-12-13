@@ -1,0 +1,495 @@
+[data-lab-desk]:not([data-variant="original"]) {
+  [data-reading-sheet] {
+    :is(textarea, p) {
+      font-weight: var(--desk-reading-weight);
+      line-height: calc(var(--ex-leading-body) + var(--desk-spacing));
+    }
+    h2 {
+      font-weight: var(--ex-weight-semibold);
+    }
+  }
+  :is([data-ex-resources-column], [data-ex-sheet-panel]) {
+    [data-reading-sheet] {
+      padding-block-start: 8px;
+      small {
+        font-size: var(--ex-text-micro);
+      }
+      h2 {
+        font-size: var(--ex-text-ui);
+        margin-block-end: 9px;
+      }
+      :is(label, p) {
+        min-height: 38px;
+        gap: 8px;
+      }
+      [data-slot="checkbox"] {
+        width: 14px;
+        height: 14px;
+      }
+    }
+  }
+}
+
+/* A solo conversation keeps the real tab's focus, keyboard and docking behavior. */
+[data-lab-desk]
+  :is([data-connected="strip"], [data-connected="sheet-tabs"]):has([role="tab"] [data-lab-island]) {
+  position: relative;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  container-type: inline-size;
+
+  [data-connected="tabbar-scroller"][data-variant] {
+    height: auto;
+    padding: 0;
+    margin: 0;
+  }
+  [data-connected="tabbar"] {
+    display: flex;
+    width: fit-content;
+    min-height: var(--island-height, 100px);
+    margin-inline: auto;
+    padding: 0;
+  }
+  [data-connected="tab"][data-closable] [data-connected="tab-trigger"] {
+    padding: 0;
+    border-radius: var(--ex-radius-card);
+    &:focus-visible {
+      box-shadow: none;
+      [data-island-caption] {
+        outline: 2px solid var(--ex-focus-ring);
+        outline-offset: 2px;
+      }
+    }
+  }
+  [data-connected="tabbar-controls"],
+  [data-connected="actions"],
+  > [data-connected="action"] {
+    position: absolute;
+    inset-block-start: 10px;
+    inset-inline-end: 10px;
+    padding: 0;
+  }
+  [data-connected="tabbar-controls"] {
+    inset-inline-end: 36px;
+  }
+  &:has([data-pane-close]) [data-connected="tabbar-controls"] {
+    inset-inline-end: 62px;
+  }
+}
+
+/* Keep document tabs scrollable to the left of the face. Narrow panes stack them. */
+[data-lab-desk]
+  :is([data-connected="strip"], [data-connected="sheet-tabs"]):has([data-island-opener]) {
+  position: relative;
+  container-type: inline-size;
+  align-items: flex-start;
+  height: auto;
+  min-height: 100px;
+  [data-connected="tabbar-shell"] {
+    align-items: center;
+    min-height: 46px;
+  }
+  [data-connected="tabbar-scroller"] {
+    max-width: calc(50cqi - 62px);
+  }
+  [data-connected="tabbar-controls"] {
+    margin-inline-start: auto;
+  }
+  [data-connected="actions"],
+  > [data-connected="action"] {
+    margin-block-start: 10px;
+  }
+  [data-island-opener] {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    translate: -50% 0;
+    height: 100px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    border-radius: var(--ex-radius-card);
+  }
+  @container (width < 570px) {
+    [data-connected="tabbar-scroller"] {
+      max-width: none;
+    }
+    [data-connected="tabbar-shell"] {
+      padding-bottom: 82px;
+    }
+    [data-island-opener] {
+      top: 46px;
+      height: 82px;
+    }
+  }
+}
+
+@media (forced-colors: none) {
+  [data-lab-desk]
+    :is([data-ex-activity-column], [data-connected="panel"]):has([data-lab-island])
+    [data-slot="conversation-timeline-list"] {
+    mask-image: linear-gradient(transparent, currentColor 14px);
+  }
+}
+
+[data-lab-desk]
+  [data-slot="contact-portrait"]
+  [data-slot="portrait-stage"][data-shape="open"]:not([data-fallback]) {
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  border-radius: 0;
+  padding: 0;
+}
+
+[data-lab-island] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  letter-spacing: normal;
+  [data-island-portrait] {
+    display: block;
+    width: auto;
+    height: 52px;
+    transform-origin: 55% 87%;
+    pointer-events: none;
+  }
+  [data-island-blink] {
+    opacity: 0;
+  }
+  [data-island-portrait][data-pose] {
+    transform-origin: 50% 52%;
+    overflow: visible;
+    rotate: var(--portrait-angle);
+    [data-island-gaze] {
+      transform: translate(var(--gaze-x), var(--gaze-y));
+    }
+  }
+  [data-pose="think"] {
+    --portrait-angle: -6deg;
+    --gaze-x: 1px;
+    --gaze-y: -3px;
+  }
+  [data-pose="read"] {
+    --portrait-angle: 14deg;
+    --gaze-x: -4px;
+    --gaze-y: 4px;
+  }
+  [data-pose="wait"] {
+    --portrait-angle: 2deg;
+    --gaze-x: -5px;
+    --gaze-y: 1px;
+  }
+  [data-island-caption],
+  [data-island-status] {
+    display: inline-flex;
+    align-items: center;
+  }
+  [data-island-caption] {
+    flex-direction: column;
+    gap: 0;
+    padding: 0 9px;
+    font-size: var(--ex-text-ui);
+    line-height: 19px;
+    font-weight: var(--ex-weight-semibold);
+  }
+  [data-island-status] {
+    line-height: 16px;
+    gap: 5px;
+    color: var(--ex-text-muted);
+    font-size: var(--ex-text-caption);
+    font-weight: var(--ex-weight-regular);
+  }
+  [data-island-activity] {
+    color: var(--ex-accent);
+  }
+  &:not([data-reduced]) [data-island-portrait] {
+    transition: rotate 320ms var(--ex-ease-smooth);
+  }
+  &[data-playing] [data-island-gaze] {
+    transition: transform 210ms var(--ex-ease-smooth);
+  }
+  &[data-playing] [data-island-portrait]:not([data-pose]) {
+    animation: lab-island-nod 5.6s ease-in-out infinite;
+  }
+  &[data-playing] [data-island-blink] {
+    animation: lab-island-blink 7.6s linear infinite;
+  }
+  &[data-playing] [data-island-activity] {
+    animation: lab-activity-pulse 1.8s ease-in-out infinite;
+  }
+}
+
+@media (hover: hover) {
+  button:hover > [data-lab-island]:not([data-reduced]) [data-island-portrait]:not([data-pose]) {
+    rotate: -5deg;
+  }
+}
+
+[data-island-tab] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  i {
+    position: absolute;
+    inset-inline-end: -10px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--ex-accent);
+  }
+  &[data-playing] i {
+    animation: lab-activity-pulse 1.25s ease-in-out infinite;
+  }
+}
+
+[data-connected="tab"]:is(:hover, :focus-within) [data-island-tab] i {
+  visibility: hidden;
+}
+
+[data-lab-desk] [data-exodus-shell] {
+  anchor-scope: --lab-conversation;
+  [data-connected="tab-trigger"]:has([data-lab-island]),
+  [data-island-opener] {
+    anchor-name: --lab-conversation;
+  }
+}
+
+/* The expanded face stays above the same tab, outside the scroll and docking layers. */
+[data-island-details] {
+  position: fixed;
+  position-anchor: --lab-conversation;
+  inset: auto;
+  top: clamp(6px, anchor(top, 45px), max(6px, 100dvh - 338px));
+  bottom: 6px;
+  left: clamp(8px, calc(anchor(center, 50%) - 168px), 100vw - 344px);
+  width: min(336px, 100vw - 16px);
+  height: auto;
+  max-height: max-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0 12px 14px;
+  border: none;
+  border-radius: 26px;
+  color: var(--ex-text);
+  background: var(--ex-surface);
+  @supports (backdrop-filter: blur(1px)) {
+    @media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+      background: linear-gradient(
+        165deg,
+        color-mix(in srgb, var(--ex-surface) 85%, transparent),
+        color-mix(in srgb, var(--desk-composer) 68%, transparent)
+      );
+      backdrop-filter: blur(25px) saturate(125%);
+    }
+  }
+  box-shadow:
+    inset 0 0 0 1px var(--ex-border),
+    inset 0 1px var(--desk-rim),
+    0 14px 40px -12px color-mix(in srgb, var(--ex-shadow-ink) 26%, transparent);
+  white-space: normal;
+  -webkit-app-region: no-drag;
+  > button {
+    display: grid;
+    place-items: center;
+    margin-inline: auto;
+    height: 100px;
+    cursor: pointer;
+  }
+  &:not([data-reduced]) {
+    --island-fold: inset(3px 34% calc(100% - 94px) 34% round 40px);
+    transition:
+      clip-path 260ms var(--ex-ease-smooth),
+      display 260ms allow-discrete,
+      overlay 260ms allow-discrete;
+    clip-path: var(--island-fold);
+    &:popover-open {
+      clip-path: inset(-50px round 26px);
+      @starting-style {
+        clip-path: var(--island-fold);
+      }
+    }
+  }
+}
+
+[data-island-info] {
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-ui);
+  > button,
+  > label,
+  > section > label {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    min-height: 40px;
+    border-radius: var(--ex-radius-row);
+    cursor: pointer;
+    text-align: start;
+    &:hover {
+      background: color-mix(in srgb, var(--ex-accent) 8%, transparent);
+    }
+  }
+  > button > span {
+    flex: 1;
+    text-align: end;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--ex-text-muted);
+    font-size: var(--ex-text-caption);
+  }
+  > label,
+  > section > label {
+    justify-content: space-between;
+    overflow-wrap: anywhere;
+  }
+  svg,
+  small {
+    color: var(--ex-text-muted);
+  }
+  small {
+    display: block;
+    font-size: var(--ex-text-caption);
+  }
+  [data-island-back] {
+    font-weight: var(--ex-weight-semibold);
+  }
+  [data-island-manage] {
+    font-size: var(--ex-text-caption);
+    color: var(--ex-accent);
+    justify-content: space-between;
+  }
+}
+
+@keyframes lab-activity-pulse {
+  0%,
+  55%,
+  100% {
+    opacity: 0.48;
+    transform: translateY(0);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes lab-island-nod {
+  0%,
+  45%,
+  100% {
+    transform: none;
+  }
+  24%,
+  80% {
+    transform: translateY(-1px) rotate(-3deg);
+  }
+  60% {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes lab-island-blink {
+  0%,
+  23%,
+  25.5%,
+  69%,
+  71.5%,
+  100% {
+    opacity: 0;
+  }
+  23.6%,
+  25%,
+  69.6%,
+  71% {
+    opacity: 1;
+  }
+}
+
+@container (width < 450px) {
+  [data-connected="tabbar"]:has([data-lab-island]) {
+    --island-height: 82px;
+  }
+  [data-lab-island] [data-island-portrait] {
+    height: 37px;
+  }
+}
+
+@container (width < 275px) {
+  [data-lab-island] [data-island-caption] {
+    padding: 0;
+    line-height: 16px;
+  }
+}
+
+[data-lab-stage][data-layout="split"]:has([data-lab-desk]) {
+  grid-auto-columns: minmax(680px, 1fr);
+  overflow-x: auto;
+}
+
+[data-reading-sheet] {
+  height: 100%;
+  overflow: auto;
+  padding: 14px 20px 20px;
+  font-size: var(--ex-text-ui);
+  line-height: var(--ex-leading-body);
+}
+
+[data-reading-sheet] small {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+}
+
+[data-reading-sheet] h2 {
+  margin-block: 4px 12px;
+  line-height: var(--ex-leading-title);
+  font-weight: var(--ex-weight-medium);
+  font-size: var(--ex-text-title);
+}
+
+[data-reading-sheet] textarea {
+  width: 100%;
+  min-height: 8lh;
+  padding: 0;
+  resize: none;
+  field-sizing: content;
+  font-size: var(--ex-text-body);
+  line-height: var(--ex-leading-body);
+}
+
+[data-reading-sheet] textarea:focus-visible {
+  outline: 1px solid var(--ex-focus-ring);
+  outline-offset: 6px;
+}
+
+[data-reading-sheet] label,
+[data-reading-sheet] p {
+  display: flex;
+  gap: 10px;
+  font-size: var(--ex-text-body);
+  align-items: center;
+  min-height: 44px;
+  border-top: 1px solid var(--ex-border);
+}
+
+[data-reading-sheet] label {
+  cursor: pointer;
+}
+
+[data-reading-sheet] label:has([data-checked]) > span {
+  color: var(--ex-text-muted);
+  text-decoration: line-through;
+}
+
+[data-reading-sheet] label small {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}

@@ -2,7 +2,7 @@ import { ComposerPlacementToggle } from "~/domains/interaction/composer/ExodusCo
 import {
   setComposerMode,
   useComposerMode,
-} from "~/domains/interaction/composer/composerProjection";
+} from "~/domains/interaction/composer/placement/composerPlacement";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

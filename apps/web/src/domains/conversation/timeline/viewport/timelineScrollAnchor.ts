@@ -18,6 +18,7 @@ export type ScrollAnchorPhase = "follow-tail" | "reading-history" | "anchoring" 
 const ANCHORED_ESCAPE_TIMEOUT_MS = 2000;
 
 export function useTimelineScrollAnchor({
+  glide,
   listRef,
   visible,
   timelineMode,
@@ -32,6 +33,7 @@ export function useTimelineScrollAnchor({
   cancelScrollHandoff,
   onAbandonUnpaintedJump,
 }: {
+  readonly glide: boolean;
   readonly listRef: RefObject<LegendListRef | null>;
   readonly visible: boolean;
   readonly timelineMode: "live" | "anchored";
@@ -66,7 +68,8 @@ export function useTimelineScrollAnchor({
     anchorToken === null && timelineMode === "live" ? `${scrollVersion}:${followTailNonce}` : null;
 
   function alignAndSettleAnchor() {
-    if (anchoredKey === null || anchorToken === null || settledAnchor === anchorToken) return;
+    if (!visible || anchoredKey === null || anchorToken === null || settledAnchor === anchorToken)
+      return;
     const viewport = listRef.current?.getScrollableNode();
     const measurable = Boolean(viewport && viewport.clientHeight > 0);
     setViewportMeasurable((previous) => (previous === measurable ? previous : measurable));
@@ -113,7 +116,7 @@ export function useTimelineScrollAnchor({
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Align jumped anchor in layout before paint and restore tail without remounting LegendList.
   useLayoutEffect(() => {
-    if (isAnchoring && anchorToken !== null) {
+    if (visible && isAnchoring && anchorToken !== null) {
       syncAnchorLayout();
       return;
     }
@@ -122,11 +125,11 @@ export function useTimelineScrollAnchor({
       lastTailScroll.current = { token: tailToken, nonce: followTailNonce };
       alignTailToEnd();
     }
-  }, [isAnchoring, anchorToken, tailToken, followTailNonce, cancelScrollHandoff]);
+  }, [visible, isAnchoring, anchorToken, tailToken, followTailNonce, cancelScrollHandoff]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Keep anchored position pinned across virtualized row resizes and escape unpaintable 0px viewports.
-  useEffect(() => {
-    if (!isAnchoring || anchorToken === null) return;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- A parked view cannot paint an anchor. Detach observers and its timeout as soon as it hides.
+  useLayoutEffect(() => {
+    if (!visible || !isAnchoring || anchorToken === null) return;
     const viewport = listRef.current?.getScrollableNode() ?? null;
     const cleanups: Array<() => void> = [];
     if (viewport) {
@@ -147,11 +150,18 @@ export function useTimelineScrollAnchor({
       window.clearTimeout(timeoutId);
       for (const cleanup of cleanups) cleanup();
     };
-  }, [isAnchoring, anchorToken, anchorRowElement, listRef]);
+  }, [visible, isAnchoring, anchorToken, anchorRowElement, listRef]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Pin tail alignment across content resizes after Return to latest without remounting LegendList.
   useEffect(() => {
-    if (!visible || anchorPhase !== "follow-tail" || tailToken === null || tailToken === "0:0") {
+    // LegendList owns animated following. An instant resize correction would cancel it.
+    if (
+      glide ||
+      !visible ||
+      anchorPhase !== "follow-tail" ||
+      tailToken === null ||
+      tailToken === "0:0"
+    ) {
       return;
     }
     const viewport = listRef.current?.getScrollableNode() ?? null;
@@ -178,7 +188,7 @@ export function useTimelineScrollAnchor({
       viewport.removeEventListener("wheel", stopTailPin);
       viewport.removeEventListener("pointerdown", stopTailPin);
     };
-  }, [visible, anchorPhase, tailToken, listRef]);
+  }, [glide, visible, anchorPhase, tailToken, listRef]);
 
   return {
     isAnchoring,

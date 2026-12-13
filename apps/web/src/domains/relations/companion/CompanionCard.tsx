@@ -43,6 +43,8 @@ import type {
 } from "./companionTypes";
 import "./companion.css";
 
+export { ContextRing };
+
 function BotPortrait({ bot }: { readonly bot: CompanionBotModel }) {
   if (bot.portrait) return bot.portrait;
   return (
@@ -123,13 +125,18 @@ function CompanionState({
 
 type CompanionMenuActions = Pick<
   CompanionCardProps,
-  "onOpenPersonaHistory" | "onCreateFork" | "onSetMainBot" | "onResetConversationView"
+  | "onSelectModel"
+  | "onOpenPersonaHistory"
+  | "onCreateFork"
+  | "onSetMainBot"
+  | "onResetConversationView"
 >;
 
 function CompanionDetails({
   bot,
   automationsSlot,
   defaultSkillsExpanded,
+  modelInComposer,
   onManageBot,
   onSelectModel,
   onSelectProject,
@@ -146,6 +153,7 @@ function CompanionDetails({
 }) {
   const gt = useGT();
   const hasMenu = Boolean(
+    (modelInComposer && onSelectModel) ||
     menuActions.onOpenPersonaHistory ||
     menuActions.onCreateFork ||
     menuActions.onSetMainBot ||
@@ -167,7 +175,13 @@ function CompanionDetails({
                 <T>Configure</T>
               </FloatingDetailsControl>
             )}
-            {hasMenu && <CompanionMenu {...menuActions} name={bot.displayName} />}
+            {hasMenu && (
+              <CompanionMenu
+                {...menuActions}
+                onSelectModel={modelInComposer ? onSelectModel : undefined}
+                name={bot.displayName}
+              />
+            )}
           </>
         }
         portrait={<BotPortrait bot={bot} />}
@@ -177,6 +191,7 @@ function CompanionDetails({
 
       <FloatingDetailsDivider />
       <CompanionModelAndProject
+        modelInComposer={modelInComposer}
         bot={bot}
         onBindProject={onBindProject}
         onChooseProject={onChooseProject}
@@ -212,13 +227,16 @@ function CompanionDetails({
 
 function CompanionMenu({
   name,
+  onSelectModel,
   onOpenPersonaHistory,
   onCreateFork,
   onSetMainBot,
   onResetConversationView,
 }: CompanionMenuActions & { readonly name: string }) {
   const gt = useGT();
-  const hasPrimaryActions = Boolean(onOpenPersonaHistory || onCreateFork || onSetMainBot);
+  const hasPrimaryActions = Boolean(
+    onSelectModel || onOpenPersonaHistory || onCreateFork || onSetMainBot,
+  );
   return (
     <Menu>
       <MenuTrigger
@@ -233,6 +251,11 @@ function CompanionMenu({
         <DotsThree aria-hidden="true" size={15} weight="regular" />
       </MenuTrigger>
       <MenuPopup align="end">
+        {onSelectModel ? (
+          <MenuItem onClick={onSelectModel}>
+            <MenuItemLabel>{gt("Change model in settings")}</MenuItemLabel>
+          </MenuItem>
+        ) : null}
         {onOpenPersonaHistory ? (
           <MenuItem onClick={onOpenPersonaHistory}>
             <Clock aria-hidden="true" size={15} weight="regular" />
@@ -273,6 +296,7 @@ function CompanionMenu({
 
 function CompanionModelAndProject({
   bot,
+  modelInComposer,
   onSelectModel,
   onSelectProject,
   onBindProject,
@@ -280,7 +304,12 @@ function CompanionModelAndProject({
   onChooseProject,
 }: Pick<
   CompanionCardProps,
-  "onSelectModel" | "onSelectProject" | "onBindProject" | "projectOptions" | "onChooseProject"
+  | "modelInComposer"
+  | "onSelectModel"
+  | "onSelectProject"
+  | "onBindProject"
+  | "projectOptions"
+  | "onChooseProject"
 > & {
   readonly bot: CompanionBotModel;
 }) {
@@ -290,31 +319,33 @@ function CompanionModelAndProject({
     Boolean(onChooseProject) && ((projectOptions?.length ?? 0) > 0 || bot.project !== null);
   return (
     <FloatingDetailsSection>
-      <FloatingDetailsControl
-        className={onSelectModel ? undefined : "cursor-default"}
-        data-slot="companion-model-row"
-        onClick={onSelectModel}
-        part="row"
-        render={onSelectModel ? undefined : <div />}
-        title={onSelectModel ? gt("Change model in settings") : undefined}
-      >
-        <ProviderMark id={resolveProviderMarkId(bot.modelId ?? bot.modelLabel)} size={15} />
-        <span data-slot="companion-row-label">
-          <span>{bot.modelLabel}</span>
-          {bot.effortLabel ? (
-            <span data-slot="companion-effort-label"> · {bot.effortLabel}</span>
+      {!modelInComposer && (
+        <FloatingDetailsControl
+          className={onSelectModel ? undefined : "cursor-default"}
+          data-slot="companion-model-row"
+          onClick={onSelectModel}
+          part="row"
+          render={onSelectModel ? undefined : <div />}
+          title={onSelectModel ? gt("Change model in settings") : undefined}
+        >
+          <ProviderMark id={resolveProviderMarkId(bot.modelId ?? bot.modelLabel)} size={15} />
+          <span data-slot="companion-row-label">
+            <span>{bot.modelLabel}</span>
+            {bot.effortLabel ? (
+              <span data-slot="companion-effort-label"> · {bot.effortLabel}</span>
+            ) : null}
+          </span>
+          <ContextRing usage={bot.contextUsage} />
+          {onSelectModel ? (
+            <CaretRight
+              aria-hidden="true"
+              data-slot="companion-trailing-icon"
+              size={14}
+              weight="regular"
+            />
           ) : null}
-        </span>
-        <ContextRing usage={bot.contextUsage} />
-        {onSelectModel ? (
-          <CaretRight
-            aria-hidden="true"
-            data-slot="companion-trailing-icon"
-            size={14}
-            weight="regular"
-          />
-        ) : null}
-      </FloatingDetailsControl>
+        </FloatingDetailsControl>
+      )}
       {hasProjectDropdown && onChooseProject ? (
         <Menu>
           <MenuTrigger

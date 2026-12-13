@@ -171,7 +171,11 @@ export function useRetainedKeepAliveKeys(
   const parkedSinceRef = useRef<Map<string, number> | null>(null);
 
   let current = state;
-  if (state.snapshot !== snapshot || state.anchor !== anchor || state.registry !== registry) {
+  if (
+    state.snapshot !== snapshot ||
+    state.anchor?.identityKey !== anchor?.identityKey ||
+    state.registry !== registry
+  ) {
     const nextExpired = new Set(state.expiredKeys);
     const computed = computeNextRetainedOrder(
       state.orderedKeys,

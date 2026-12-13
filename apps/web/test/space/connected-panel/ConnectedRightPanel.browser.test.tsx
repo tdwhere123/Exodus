@@ -189,6 +189,31 @@ describe("ConnectedRightPanel", () => {
       .not.toBeInTheDocument();
   });
 
+  it("keeps the last active tab and its close control in view when the pane narrows", async () => {
+    const onAdd = vi.fn();
+    await using screen = await render(<Harness onAdd={onAdd} />, { router: false });
+    await screen.getByRole("tab", { name: "merge.ts" }).click();
+    await screen.rerender(<Harness width={212} onAdd={onAdd} />);
+    await expect.element(screen.getByRole("button", { name: "All tabs" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("tab", { name: "merge.ts", selected: true }))
+      .toBeVisible();
+    const scroller = screen.container.querySelector<HTMLElement>(
+      '[data-connected="tabbar-scroller"]',
+    )!;
+    const tab = screen
+      .getByRole("tab", { name: "merge.ts" })
+      .element()
+      .closest('[data-connected="tab"]')!;
+    expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+    await expect
+      .poll(() => tab.getBoundingClientRect().right - scroller.getBoundingClientRect().right)
+      .toBeLessThanOrEqual(1);
+    expect(tab.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      scroller.getBoundingClientRect().left - 1,
+    );
+  });
+
   it("freezes the flare while the host drag-resizes and pins the active tab", async () => {
     await page.viewport(1200, 800);
     const onPinTab = vi.fn();

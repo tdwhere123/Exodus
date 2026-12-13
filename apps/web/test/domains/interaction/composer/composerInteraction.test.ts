@@ -7,6 +7,7 @@ import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import { MessageId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
 
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -26,6 +27,7 @@ import {
 import type { ConversationQueueState } from "~/domains/interaction/queue/queueTypes";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
+  deriveComposerContextUsage,
   deriveComposerModelSummary,
   deriveComposerTargetBinding,
   deriveConversationQueueStateFromThread,
@@ -36,6 +38,7 @@ import {
   applyComposerMentionSelection,
   buildComposerScopeModelSelection,
   buildComposerSendEnvelope,
+  type ComposerTextareaKeyDownInput,
   createDefaultQueueState,
   formatSelectionChipLabel,
   getComposerQueueScopeKey,
@@ -43,12 +46,14 @@ import {
   getKnownComposerBots,
   handleComposerTextareaKeyDown,
   insertComposerDraftTranscript,
+  resolveComposerSteerTarget,
   resolveComposerSubmitEligibility,
 } from "~/domains/interaction/composer/composerSendState";
 
 import {
   makeMemoryStorage,
   BOT_ALPHA,
+  BOT_BETA,
   CONV_MAIN,
   CONV_FORK,
   PROJECT_ONE,
@@ -61,6 +66,83 @@ import {
 } from "./composer.test-fixtures";
 
 describe("Composer text entry and projected queue state", () => {
+  it("only steers ordinary follow-ups to a matching, steerable Main run", () => {
+    const store = createInteractionTargetStore({ storage: null });
+    store.setDraftText(CONV_MAIN, "Follow up");
+    const draft = store.getDraft(CONV_MAIN);
+    const activeRun = {
+      runId: RUN_ACTIVE,
+      attemptVersion: RunAttemptId.make("turn"),
+      canSteer: true,
+    };
+    const queue = { ...createDefaultQueueState(MAIN_TARGET), activeRun };
+    expect(resolveComposerSteerTarget(MAIN_TARGET, queue, draft, "steer")).toBe(RUN_ACTIVE);
+    expect(resolveComposerSteerTarget(MAIN_TARGET, queue, draft, "queue")).toBeUndefined();
+    for (const target of [FORK_TARGET, ROOM_TARGET, { ...MAIN_TARGET, botId: BOT_BETA }]) {
+      expect(resolveComposerSteerTarget(target, queue, draft, "steer")).toBeUndefined();
+    }
+    for (const state of [
+      { ...queue, activeRun: null },
+      { ...queue, activeRun: { ...activeRun, canSteer: false } },
+      { ...queue, loadState: { status: "loading" as const } },
+    ]) {
+      expect(resolveComposerSteerTarget(MAIN_TARGET, state, draft, "steer")).toBeUndefined();
+    }
+    store.setDraftText(CONV_MAIN, "/compact");
+    expect(
+      resolveComposerSteerTarget(MAIN_TARGET, queue, store.getDraft(CONV_MAIN), "steer"),
+    ).toBeUndefined();
+  });
+
+  it("keeps context bound to the live thread and discards pre-compaction counts", () => {
+    const id = ThreadId.make("current-thread");
+    const state = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live" as const,
+      data: Option.some({
+        thread: { id, activeProviderThreadId: "active" },
+        providerThreads: [
+          {
+            id: "active",
+            updatedAt: DateTime.makeUnsafe("2026-12-01T12:00:00Z"),
+            contextUsage: { usedTokens: 0, maxTokens: 1000 },
+          },
+        ],
+        providerTurns: [],
+        visibleTurnItems: [],
+      } as unknown as OrchestrationV2ThreadProjection),
+    };
+    expect(deriveComposerContextUsage(id, state)).toEqual({ usedTokens: 0, limitTokens: 1000 });
+    expect(deriveComposerContextUsage(ThreadId.make("different"), state)).toBeNull();
+    expect(deriveComposerContextUsage(id, { ...state, error: Option.some("offline") })).toBeNull();
+    const compacted = (afterTokenCount?: number) =>
+      deriveComposerContextUsage(id, {
+        ...state,
+        data: Option.some({
+          ...Option.getOrThrow(state.data),
+          providerTurns: [
+            {
+              providerThreadId: "active",
+              tokenUsage: { usedTokens: 950, maxTokens: 1000, updatedAt: "2026-12-01T12:00:00Z" },
+            },
+          ],
+          visibleTurnItems: [
+            {
+              item: {
+                type: "compaction",
+                providerThreadId: "active",
+                status: "completed",
+                completedAt: DateTime.makeUnsafe("2026-12-01T12:01:00Z"),
+                afterTokenCount,
+              },
+            },
+          ],
+        } as unknown as OrchestrationV2ThreadProjection),
+      });
+    expect(compacted(125)).toEqual({ usedTokens: 125, limitTokens: 1000 });
+    expect(compacted()).toEqual({ usedTokens: null, limitTokens: 1000 });
+  });
+
   it.each<{
     readonly label: string;
     readonly event: ImeKeyboardEventLike;
@@ -91,54 +173,65 @@ describe("Composer text entry and projected queue state", () => {
     expect(preventDefault).not.toHaveBeenCalled();
   });
 
-  it("handles Enter submit, Shift+Enter newline, and mention selection", () => {
+  it.each<{
+    readonly shortcut: ComposerTextareaKeyDownInput["sendShortcut"];
+    readonly modifiers: ComposerTextareaKeyDownInput["event"];
+    readonly submits: boolean;
+  }>([
+    { shortcut: undefined, modifiers: {}, submits: true },
+    { shortcut: undefined, modifiers: { ctrlKey: true }, submits: true },
+    { shortcut: undefined, modifiers: { shiftKey: true }, submits: false },
+    { shortcut: "enter", modifiers: {}, submits: true },
+    { shortcut: "mod-enter", modifiers: {}, submits: false },
+    { shortcut: "mod-enter", modifiers: { ctrlKey: true }, submits: true },
+    { shortcut: "mod-enter", modifiers: { metaKey: true }, submits: true },
+    { shortcut: "mod-enter", modifiers: { ctrlKey: true, shiftKey: true }, submits: false },
+    { shortcut: "mod-enter", modifiers: { metaKey: true, isComposing: true }, submits: false },
+    { shortcut: "mod-enter-multiline", modifiers: {}, submits: false },
+    { shortcut: "mod-enter-multiline", modifiers: { metaKey: true }, submits: true },
+  ])("Enter with $shortcut and $modifiers submits=$submits", ({ shortcut, modifiers, submits }) => {
     const onSubmit = vi.fn();
-    const onSelectMention = vi.fn();
     const preventDefault = vi.fn();
-
-    expect(
-      handleComposerTextareaKeyDown({
-        event: { key: "Enter", shiftKey: false, preventDefault },
-        composing: false,
-        mentionOpen: false,
-        mentionCount: 0,
-        highlightedIndex: 0,
-        onMoveHighlight: vi.fn(),
-        onSelectMention,
-        onCloseMentions: vi.fn(),
-        onSubmit,
-      }),
-    ).toBe(true);
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-
-    expect(
-      handleComposerTextareaKeyDown({
-        event: { key: "Enter", shiftKey: true, preventDefault },
-        composing: false,
-        mentionOpen: false,
-        mentionCount: 0,
-        highlightedIndex: 0,
-        onMoveHighlight: vi.fn(),
-        onSelectMention,
-        onCloseMentions: vi.fn(),
-        onSubmit,
-      }),
-    ).toBe(false);
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-
-    handleComposerTextareaKeyDown({
-      event: { key: "Enter", preventDefault },
+    const handled = handleComposerTextareaKeyDown({
+      event: { key: "Enter", ...modifiers, preventDefault },
+      sendShortcut: shortcut,
       composing: false,
-      mentionOpen: true,
-      mentionCount: 2,
-      highlightedIndex: 1,
+      mentionOpen: false,
+      mentionCount: 0,
+      highlightedIndex: 0,
       onMoveHighlight: vi.fn(),
-      onSelectMention,
+      onSelectMention: vi.fn(),
       onCloseMentions: vi.fn(),
       onSubmit,
     });
-    expect(onSelectMention).toHaveBeenCalledWith(1);
+    expect(handled).toBe(submits);
+    expect(onSubmit).toHaveBeenCalledTimes(submits ? 1 : 0);
+    expect(preventDefault).toHaveBeenCalledTimes(submits ? 1 : 0);
   });
+
+  it.each([undefined, "mod-enter"] as const)(
+    "selects a mention before applying %s",
+    (sendShortcut) => {
+      const onSubmit = vi.fn();
+      const onSelectMention = vi.fn();
+      const preventDefault = vi.fn();
+      handleComposerTextareaKeyDown({
+        event: { key: "Enter", preventDefault },
+        sendShortcut,
+        composing: false,
+        mentionOpen: true,
+        mentionCount: 2,
+        highlightedIndex: 1,
+        onMoveHighlight: vi.fn(),
+        onSelectMention,
+        onCloseMentions: vi.fn(),
+        onSubmit,
+      });
+      expect(onSelectMention).toHaveBeenCalledWith(1);
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(onSubmit).not.toHaveBeenCalled();
+    },
+  );
 
   it("inserts voice transcript, mention tokens, selection chip labels, and derives projections", () => {
     const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
@@ -250,6 +343,17 @@ describe("Composer text entry and projected queue state", () => {
     });
     expect(derivedQueue.openQuestionCount).toBe(1);
     expect(derivedQueue.queueState.activeRun?.canSteer).toBe(true);
+    const cached = deriveConversationQueueStateFromThread({
+      target: MAIN_TARGET,
+      threadId: fakeThread.thread.id,
+      threadState: {
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        status: "cached",
+        data: Option.some(fakeThread),
+      },
+      resourceWait: null,
+    });
+    expect(cached.queueState.activeRun?.canSteer).toBe(false);
     expect(derivedQueue.queueState.pausedQueue).toEqual({
       isPaused: true,
       pauseVersion: 3,

@@ -46,6 +46,7 @@ function settingsSectionIcon(section: SettingsSectionId): CommandPaletteIconKind
       return "appearance";
     case "models":
       return "models";
+    case "observation":
     case "automations":
       return "automation";
     case "spaces":

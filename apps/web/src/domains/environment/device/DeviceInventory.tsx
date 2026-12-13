@@ -94,7 +94,7 @@ export function DeviceInventory({
       )}
       {!viewEnabled && (
         <p>
-          <T>Enable Mobile Devices in Spaces & Plugins to open device views.</T>
+          <T>Enable Mobile Devices in Spaces & Views to open device views.</T>
         </p>
       )}
       {!primary && (

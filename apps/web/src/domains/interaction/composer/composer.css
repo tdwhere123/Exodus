@@ -4,6 +4,7 @@
 }
 
 [data-slot="exodus-composer"] {
+  container: composer / inline-size;
   width: 100%;
   max-width: 740px;
   margin-inline: auto;
@@ -295,6 +296,37 @@
   gap: 6px;
 }
 
+[data-slot="composer-footer-lead"] {
+  flex-shrink: 0;
+}
+
+@container composer (width < 310px) {
+  [data-slot="composer-footer"] {
+    gap: 2px;
+    padding-inline: 6px;
+    flex-wrap: wrap;
+  }
+  [data-slot="composer-footer-trail"] {
+    margin-inline-start: auto;
+    min-width: min-content;
+    gap: 2px;
+  }
+  [data-slot="composer-footer"] [data-slot="composer-model-trigger"] {
+    padding-inline: 4px;
+    gap: 4px;
+  }
+  [data-slot="composer-footer"] [data-slot="composer-model-label"] {
+    max-width: 5em;
+  }
+}
+
+@container composer (width < 265px) {
+  [data-slot="composer-model-trigger"]:has([data-slot="provider-mark"])
+    [data-slot="composer-model-label"] {
+    display: none;
+  }
+}
+
 [data-slot="composer-spacer"] {
   flex: 1 1 auto;
 }
@@ -333,6 +365,7 @@
 }
 
 [data-slot="composer-model-trigger"] {
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 5.5px;

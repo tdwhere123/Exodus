@@ -153,6 +153,7 @@ function ContactRow({
   collapsed,
   selected,
   onSelect,
+  onPointerDown,
   onContextMenu,
   onJumpPresenceTarget,
 }: {
@@ -161,6 +162,7 @@ function ContactRow({
   readonly collapsed: boolean;
   readonly selected: boolean;
   readonly onSelect: (id: string) => void;
+  readonly onPointerDown?: ContactsRailProps["onBotPointerDown"];
   readonly onContextMenu?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   readonly onJumpPresenceTarget?:
     | ((botId: string, target: BotPresenceJumpTarget) => void)
@@ -205,6 +207,7 @@ function ContactRow({
           : undefined
       }
       data-attention={attention}
+      onPointerDown={onPointerDown && ((event) => onPointerDown(contact.id, event))}
       onClick={() => {
         if (presenceOpen) setPresenceOpen(false);
         onSelect(contact.id);
@@ -304,6 +307,8 @@ export function ContactsRail({
   searchFocusRequest,
   onRevealSearch,
   onSelectBot,
+  onBotPointerDown,
+  onRoomPointerDown,
   onSelectRoom,
   onCreateBot,
   onCreateRoom,
@@ -378,6 +383,7 @@ export function ContactsRail({
       pinned={bot.id === mainBotId}
       selected={selected?.kind === "bot" && selected.id === bot.id}
       onSelect={onSelectBot}
+      onPointerDown={onBotPointerDown}
       onJumpPresenceTarget={onJumpPresenceTarget}
       onContextMenu={
         resolveBotMenuActionIds(bot, botHandlers).length > 0
@@ -489,6 +495,7 @@ export function ContactsRail({
                     collapsed={collapsed}
                     selected={selected?.kind === "room" && selected.id === room.id}
                     onSelect={onSelectRoom}
+                    onPointerDown={onRoomPointerDown}
                     onContextMenu={
                       hasRoomMenu
                         ? (event) => {

@@ -311,7 +311,7 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
         files={resolvedFiles}
         navigation={navigation}
         appearance={theme.appearance}
-        defaultViewMode={props.defaultViewMode ?? "unified"}
+        defaultViewMode={props.defaultViewMode}
         defaultWrapLines={props.defaultWrapLines}
         loading={loading}
         error={error}

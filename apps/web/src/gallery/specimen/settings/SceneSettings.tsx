@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { SettingsSurface } from "~/domains/settings/SettingsSurface";
 import type {
+  SettingsSurfaceProps,
   ViewCapabilityCategory,
   ViewCapabilityIconId,
 } from "~/domains/settings/settingsTypes";
@@ -23,6 +24,7 @@ import { type SpecimenContext } from "../specimenData";
 import { type Bilingual, pick } from "../i18n/localizedCopy";
 
 import { STORAGE } from "./settingsData";
+import { usageFixture } from "./usageFixture";
 import { useSpecimenProviderAuth } from "./useSpecimenProviderAuth";
 
 interface SpecimenViewCapability {
@@ -124,8 +126,46 @@ const viewCapabilities: readonly SpecimenViewCapability[] = [
   },
 ];
 
-export function SceneSettings({ context }: { context: SpecimenContext }) {
-  const { fixtures, spaceStore, spaceSnapshot, models, locale } = context;
+type SettingsContext = Pick<
+  SpecimenContext,
+  | "fixtures"
+  | "directory"
+  | "spaceStore"
+  | "spaceSnapshot"
+  | "models"
+  | "locale"
+  | "toggleInbox"
+  | "initialSettingsSection"
+  | "onOpenSettingsSection"
+  | "onLocaleChange"
+  | "theme"
+  | "onThemeChange"
+  | "onEffortDisplayChange"
+>;
+
+export function SceneSettings({
+  context,
+  onClose,
+  appearanceSlot,
+  sectionExample,
+  extensionLibrary,
+}: {
+  context: SettingsContext;
+  onClose: () => void;
+  appearanceSlot?: ReactNode;
+  sectionExample?: ReactNode;
+  extensionLibrary?: SettingsSurfaceProps["extensionLibrary"];
+}) {
+  const { fixtures, spaceStore, spaceSnapshot, models, locale, directory } = context;
+  const { available, defaultModel } = fixtures.modelDefaults(models);
+  function setGrant(project: string, bot: string, granted: boolean) {
+    const profile = directory.profiles[bot];
+    if (profile) directory.patch(bot, { grants: { ...profile.grants, [project]: granted } });
+  }
+  function revoke(project: string) {
+    for (const bot of directory.bots)
+      if (directory.profiles[bot.id]?.grants[project]) setGrant(project, bot.id, false);
+  }
   const { providerDirectory, providerAuth, initialExpandedProviderId, onAddCustomModel } =
     useSpecimenProviderAuth(models, locale, fixtures.providerAuthState);
   const {
@@ -162,7 +202,7 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
       <SettingsSurface
         activeSection={context.initialSettingsSection}
         onSelectSection={context.onOpenSettingsSection}
-        onClose={() => context.onSceneChange("study-chat")}
+        onClose={onClose}
         profile={fixtures.profile}
         onUpdateProfile={(patch) => {
           fixtures.updateProfile(patch);
@@ -176,23 +216,29 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
         appearance={{ theme: context.theme, typographyScale: scale, reducedMotion: reduced }}
         onChangeTheme={context.onThemeChange}
         onChangeTypographyScale={setScale}
+        appearanceSlot={appearanceSlot}
+        sectionExample={sectionExample}
+        extensionLibrary={extensionLibrary}
+        general={fixtures.general}
+        onChangeGeneral={(patch) => fixtures.setGeneral((current) => ({ ...current, ...patch }))}
+        usage={context.initialSettingsSection === "usage" ? usageFixture(context) : undefined}
+        onChangeUsageWindow={fixtures.setWindowDays}
         onToggleReducedMotion={setReduced}
         locale={locale}
         onLocaleChange={context.onLocaleChange}
         effortDisplay={models.effortDisplay}
         onEffortDisplayChange={context.onEffortDisplayChange}
         models={{
+          idleCompaction: fixtures.idleCompaction,
           runtime: { version: "0.71.1", status: "healthy" },
           providers: [],
           providerDirectory,
-          availableModels: models.catalog
-            .filter(
-              (m) =>
-                m.slug === models.activeSlug ||
-                (models.providerConnected[m.subProvider] && !models.hiddenSlugs.includes(m.slug)),
-            )
-            .map((m) => ({ id: m.slug, label: m.name, providerName: m.subProvider })),
-          defaultModelId: models.activeSlug,
+          availableModels: available.map((m) => ({
+            id: m.slug,
+            label: m.name,
+            providerName: m.subProvider,
+          })),
+          defaultModelId: defaultModel?.slug ?? "",
           reasoningEffort:
             models.effortId === "max"
               ? "xhigh"
@@ -201,11 +247,14 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
                 : models.effortId,
         }}
         providerAuth={providerAuth}
+        onChangeIdleCompaction={fixtures.setIdleCompaction}
         initialExpandedProviderId={initialExpandedProviderId}
         onToggleModelVisibility={models.onToggleHidden}
         onToggleModelFavorite={models.onToggleFavorite}
         onAddCustomModel={onAddCustomModel}
-        onChangeDefaultModel={models.onSelectModel}
+        onChangeDefaultModel={(id) => {
+          if (available.some((m) => m.slug === id)) fixtures.setDefaultModelId(id);
+        }}
         onChangeReasoningEffort={(e) => models.onSelectEffort(e === "xhigh" ? "max" : e)}
         automationsSlot={automations}
         spaces={{
@@ -232,16 +281,37 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
         }}
         onRestoreDefaultSpaces={spaceStore.restoreDefaultSpace}
         onDeleteSpace={spaceStore.deleteSpace}
-        projects={{ folders: fixtures.projects }}
+        projects={{
+          folders: fixtures.projects.map((folder) => {
+            const botGrants = directory.bots.map((bot) => ({
+              botId: bot.id,
+              botName: bot.displayName,
+              granted: !!directory.profiles[bot.id]?.grants[folder.id],
+            }));
+            return {
+              ...folder,
+              botGrants,
+              activeGrantCount: botGrants.filter((grant) => grant.granted).length,
+            };
+          }),
+          worktreeDefaults: fixtures.worktreeDefaults,
+        }}
+        onToggleProjectBotGrant={setGrant}
+        onUpdateWorktreeDefaults={(patch) =>
+          fixtures.setWorktreeDefaults((current) => ({ ...current, ...patch }))
+        }
         onAddProjectFolder={() => {
           setValue("");
           setForm("project");
         }}
-        onRevokeProjectFolder={(id) => {
+        onRevokeProjectFolder={revoke}
+        onDeleteProjectFolder={(id) => {
+          revoke(id);
           fixtures.setProjects((current) => current.filter((p) => p.id !== id));
           if (models.activeProjectId === id) models.onActiveProjectChange(null);
         }}
         devices={{
+          ...fixtures.devicePreferences,
           hostName: pick({ zh: "阅读笔记本", en: "Field Notebook" }, locale),
           hostAddress: "127.0.0.1",
           hostStatus: "online",
@@ -258,8 +328,22 @@ export function SceneSettings({ context }: { context: SpecimenContext }) {
         }}
         onRevokeDevice={() => setPaired(false)}
         onToggleSpeech={setSpeech}
+        onChangeSpeechSettings={({ speechEnabled, speechLanguage, ...patch }) => {
+          if (speechEnabled !== undefined) setSpeech(speechEnabled);
+          fixtures.setDevicePreferences((current) => ({
+            ...current,
+            ...patch,
+            ...(speechLanguage === undefined ? {} : { speechLanguage }),
+          }));
+        }}
+        onToggleConnectDeviceApproval={(requireConnectDeviceApproval) =>
+          fixtures.setDevicePreferences((current) => ({ ...current, requireConnectDeviceApproval }))
+        }
+        onChangeBackgroundActivityProfile={(backgroundActivityProfile) =>
+          fixtures.setDevicePreferences((current) => ({ ...current, backgroundActivityProfile }))
+        }
         diagnostics={{
-          sqlitePath: "workspace/reader.sqlite",
+          sqlitePath: "workspace/statev2.sqlite",
           sqliteSizeLabel: `${STORAGE.databaseMB} MB`,
           cacheSizeLabel: cache,
           logsSizeLabel: `${STORAGE.logsMB} MB`,

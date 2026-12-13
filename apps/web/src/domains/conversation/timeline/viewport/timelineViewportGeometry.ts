@@ -20,6 +20,18 @@ export function viewportAtEnd(viewport: HTMLElement) {
   return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 2;
 }
 
+/** Virtual rows can shrink to fit a restored pane without a scroll event. */
+export function observeTimelineEndOnResize(
+  viewport: HTMLElement | null | undefined,
+  onEnd: () => void,
+) {
+  if (!viewport) return;
+  const content = viewport.firstElementChild;
+  return observeResize(content ? [viewport, content] : viewport, () => {
+    if (viewportAtEnd(viewport)) onEnd();
+  });
+}
+
 export function rowIsOnScreen(node: HTMLElement, viewport: HTMLElement) {
   const row = node.getBoundingClientRect();
   const clip = viewport.getBoundingClientRect();

@@ -319,6 +319,7 @@ export function IssueBrowserPanel({
     >
       <header data-slot="pr-toolbar">
         <SegmentedControl<"pr" | "issue">
+          variant="text"
           ariaLabel={gt("Source control views")}
           size="sm"
           items={suiteItems}
@@ -357,6 +358,7 @@ export function IssueBrowserPanel({
 
       <div data-slot="sc-browser-controls">
         <SegmentedControl<IssueListState>
+          variant="text"
           ariaLabel={gt("Issue state filter")}
           size="sm"
           items={stateItems}

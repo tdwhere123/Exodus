@@ -7,6 +7,7 @@ import type {
   ResourceRefOf,
 } from "@exodus/contracts/protocol/resource-ref";
 import { IssueTrackerKind } from "@exodus/contracts/workspace";
+import { terminalNumber } from "@exodus/shared/terminalLabels";
 import { msg } from "gt-react";
 import type { ComponentType } from "react";
 
@@ -371,14 +372,28 @@ export function describeResourceTitle(ref: ResourceRef, translate: MessageResolv
       return isProjectFilesRootPath(ref.path)
         ? translate(msg("Files"))
         : (ref.path.split("/").at(-1) ?? ref.path);
-    case "diff":
-      return translate(msg("Changes ({scope})", { scope: ref.scope.kind }));
+    case "diff": {
+      const { scope } = ref;
+      const diff = translate(msg("Diff"));
+      switch (scope.kind) {
+        case "working_tree":
+          return diff;
+        case "branch_range":
+          return `${diff} · ${scope.baseRef ?? translate(msg("Branch"))}`;
+        case "commit":
+          return `${diff} · ${scope.commitSha.slice(0, 7)}`;
+        case "turn_range":
+          return `${translate(msg("Conversation"))} · ${diff} ${scope.fromTurnCount}–${scope.toTurnCount}`;
+      }
+    }
     case "git":
       return translate(msg("Git workbench"));
     case "terminal":
-      return translate(msg("Terminal {id}", { id: ref.terminalId }));
+      return translate(
+        msg("Terminal {id}", { id: terminalNumber(ref.terminalId) ?? ref.terminalId }),
+      );
     case "preview":
-      return translate(msg("Browser preview"));
+      return translate(msg("Preview"));
     case "artifact":
       return translate(msg("Artifact {id}", { id: ref.artifactId }));
     case "pr":

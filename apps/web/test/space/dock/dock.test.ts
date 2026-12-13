@@ -29,6 +29,7 @@ import {
   type DockZoneRegistration,
   hitTestDockZones,
   resourcePaneEdgeZone,
+  resourcePaneTabsZone,
 } from "~/space/dock/dockZones";
 
 const PROJ = "proj-dock" as ProjectId;
@@ -143,7 +144,7 @@ describe("dockZones geometry and magnetic hysteresis", () => {
 
   it("enforces 28px enter and 44px release magnetic hysteresis without border flicker", () => {
     const zone: DockZoneRegistration = {
-      kind: "resources-pane-0-tabs",
+      kind: resourcePaneTabsZone(DEFAULT_RESOURCES_PANE_ID),
       rect: { left: 400, top: 40, width: 300, height: 32 },
       tabRects: [
         { left: 420, top: 40, width: 100, height: 32 },
@@ -159,12 +160,12 @@ describe("dockZones geometry and magnetic hysteresis", () => {
 
     // 24px away enters (<= 28px).
     const entered = hitTestDockZones({ x: 500, y: 96 }, [zone], null);
-    expect(entered?.kind).toBe("resources-pane-0-tabs");
+    expect(entered?.kind).toBe(zone.kind);
     expect(entered?.insertIndex).toBe(1);
 
     // Drifting out to 38px stays magnetically locked (<= 44px release threshold).
     const held = hitTestDockZones({ x: 590, y: 110 }, [zone], entered);
-    expect(held?.kind).toBe("resources-pane-0-tabs");
+    expect(held?.kind).toBe(zone.kind);
     expect(held?.insertIndex).toBe(2);
 
     // Past 44px releases cleanly.
@@ -195,7 +196,7 @@ describe("dockZones geometry and magnetic hysteresis", () => {
       { x: 85, y: 16 },
       [
         {
-          kind: "resources-pane-0-tabs",
+          kind: resourcePaneTabsZone(DEFAULT_RESOURCES_PANE_ID),
           rect,
           direction: "rtl",
           tabRects: [
@@ -212,6 +213,47 @@ describe("dockZones geometry and magnetic hysteresis", () => {
 });
 
 describe("dockCommands layout reducer and keyboard actions", () => {
+  it("uses pane identity for source validation even when an old index now points elsewhere", () => {
+    const layout = layoutWithResources([FILE_A, FILE_B], [FILE_C]);
+    const registry = createTestRegistry();
+    const rect = { left: 0, top: 0, width: 300, height: 32 };
+    const hit = {
+      kind: resourcePaneTabsZone(SECONDARY_RESOURCES_PANE_ID),
+      rect,
+      previewRect: rect,
+      insertIndex: 0,
+      distancePx: 0,
+    };
+    const staleSource = {
+      container: "resources",
+      paneIndex: 0,
+      paneId: "removed-pane",
+    } as const;
+    expect(canTargetDockZone(FILE_A, staleSource, hit.kind, layout, registry)).toBe(false);
+    expect(resolveDockCommandFromHit(FILE_A, staleSource, hit, layout, registry)).toBeNull();
+    expect(
+      applyDockCommandToLayout(layout, {
+        kind: "reorder-tab",
+        location: staleSource,
+        identityKey: FILE_A.identityKey,
+        targetIndex: 1,
+      }),
+    ).toBeNull();
+
+    const command = resolveDockCommandFromHit(
+      FILE_C,
+      { container: "resources", paneIndex: 0, paneId: SECONDARY_RESOURCES_PANE_ID },
+      { ...hit, kind: resourcePaneTabsZone(DEFAULT_RESOURCES_PANE_ID) },
+      layout,
+      registry,
+    );
+    expect(command).toMatchObject({ kind: "move-to-resources", paneId: DEFAULT_RESOURCES_PANE_ID });
+    const next = applyDockCommandToLayout(layout, command!, registry)!;
+    expect(resourcePanes(next.resources).map((pane) => pane.views)).toEqual([
+      [FILE_C, FILE_A, FILE_B],
+    ]);
+  });
+
   it("keeps the visual file group together when it moves past an unrelated tab", () => {
     const registry = createTestRegistry();
     const layout = layoutWithResources([FILE_A, GIT_VIEW, FILE_B]);
@@ -221,7 +263,7 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       FILE_B,
       source,
       {
-        kind: "resources-pane-0-tabs",
+        kind: resourcePaneTabsZone(DEFAULT_RESOURCES_PANE_ID),
         rect,
         previewRect: rect,
         insertIndex: 2,
@@ -241,6 +283,20 @@ describe("dockCommands layout reducer and keyboard actions", () => {
         (action) => action.id === "move-tab-later",
       )?.command,
     ).toEqual(command);
+  });
+
+  it("offers single-tab reordering in the menu when files have independent tabs", () => {
+    const layout = layoutWithResources([FILE_A, FILE_B, FILE_C]);
+    const registry = createTestRegistry();
+    const actions = getDockMoveActions(
+      FILE_B,
+      { container: "resources", paneIndex: 0, foldFiles: false },
+      layout,
+      registry,
+    );
+    const later = actions.find((action) => action.id === "move-tab-later")!;
+    const next = applyDockCommandToLayout(layout, later.command, registry)!;
+    expect(resourcePanes(next.resources)[0]?.views).toEqual([FILE_A, FILE_C, FILE_B]);
   });
 
   it("reorders scattered files as a stable group without changing the active tab", () => {
@@ -328,7 +384,7 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       FILE_A,
       { container: "resources", paneIndex: 0 },
       {
-        kind: "resources-pane-0-tabs",
+        kind: resourcePaneTabsZone(DEFAULT_RESOURCES_PANE_ID),
         rect: { left: 0, top: 0, width: 300, height: 32 },
         previewRect: { left: 0, top: 0, width: 300, height: 32 },
         insertIndex: 3,
@@ -447,6 +503,33 @@ describe("dockCommands layout reducer and keyboard actions", () => {
       FILE_A.identityKey,
     ]);
     expect(merged?.resources.collapsed).toBe(false);
+  });
+
+  it("opens a new view only on a permitted drop and rejects a repeat or a stale source", () => {
+    const layout = layoutWithResources([FILE_A]);
+    const registry = createTestRegistry();
+    const rect = { left: 100, top: 200, width: 100, height: 100 };
+    const hit = {
+      kind: resourcePaneEdgeZone(DEFAULT_RESOURCES_PANE_ID, "bottom"),
+      rect,
+      previewRect: rect,
+      insertIndex: null,
+      distancePx: 0,
+    };
+    const source = { container: "new" } as const;
+    expect(resolveDockCommandFromHit(CONV_VIEW, source, hit, layout, registry)).toBeNull();
+    expect(resolveDockCommandFromHit(FILE_A, source, hit, layout, registry)).toBeNull();
+    expect(
+      resolveDockCommandFromHit(FILE_B, { container: "activity" }, hit, layout, registry),
+    ).toBeNull();
+    const open = resolveDockCommandFromHit(FILE_B, source, hit, layout, registry)!;
+    expect(layout.resources.root.kind).toBe("pane");
+    const next = applyDockCommandToLayout(layout, open, registry)!;
+    expect(resourcePanes(next.resources).map((p) => p.views)).toEqual([[FILE_A], [FILE_B]]);
+    expect(applyDockCommandToLayout(next, open, registry)).toBeNull();
+    expect(
+      applyDockCommandToLayout(layout, { ...open, identityKey: FILE_C.identityKey }, registry),
+    ).toBeNull();
   });
 
   it("preserves the aimed-at pane for a cross-pane edge hit", () => {
@@ -620,6 +703,44 @@ describe("dockCommands layout reducer and keyboard actions", () => {
 
     const [secondKey, , fourthKey] = checkMenu(destinations);
     expect(checkMenu([destinations[2], destinations[0]])).toEqual([fourthKey, secondKey]);
+  });
+
+  it("keeps a floating view under the pointer and lets it split an occupied pane", () => {
+    const registry = createTestRegistry();
+    const layout = layoutWithResources([FILE_A, FILE_B]);
+    const identityKey = FILE_B.identityKey;
+    const bounds = { x: 210, y: 130, width: 340, height: 320 };
+    const floated = applyDockCommandToLayout(
+      layout,
+      { kind: "float-view", identityKey, bounds },
+      registry,
+    )!;
+    expect(floated.floating[0]?.bounds).toEqual(bounds);
+    const moved = applyDockCommandToLayout(
+      floated,
+      { kind: "float-view", identityKey, bounds: { ...bounds, x: 80 } },
+      registry,
+    )!;
+    expect(moved.floating).toMatchObject([
+      { paneId: floated.floating[0]!.paneId, bounds: { x: 80 } },
+    ]);
+    const split = {
+      kind: "split-resources",
+      identityKey,
+      edge: "bottom",
+      targetPaneId: DEFAULT_RESOURCES_PANE_ID,
+    } as const;
+    expect(
+      applyDockCommandToLayout(moved, { ...split, targetPaneId: "missing" }, registry),
+    ).toBeNull();
+    const docked = applyDockCommandToLayout(moved, split, registry)!;
+    expect(docked.floating).toEqual([]);
+    expect(docked.resources.root).toMatchObject({
+      kind: "split",
+      orientation: "vertical",
+      first: { views: [FILE_A] },
+      second: { views: [FILE_B] },
+    });
   });
 
   it("floats a view out of a pane and docks it back without duplicating it", () => {

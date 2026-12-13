@@ -62,6 +62,8 @@ export interface AppearanceFontPreferences {
   readonly sans: string;
   readonly code: string;
   readonly composer: string;
+  readonly readingWeight?: ClientSettings["readingWeight"];
+  readonly readingSpacing?: ClientSettings["readingSpacing"];
   readonly sizeInterface: number;
   readonly sizePrompt: number;
   readonly sizeCode: number;
@@ -69,7 +71,7 @@ export interface AppearanceFontPreferences {
   readonly separate: boolean;
 }
 
-/** Interface size sets the root; prompt and code use pixels to avoid double scaling. */
+/** Small type must not shrink hit targets or the rem-based reading measure. */
 export function applyAppearanceFontVariables(
   root: HTMLElement,
   preferences: AppearanceFontPreferences,
@@ -98,7 +100,39 @@ export function applyAppearanceFontVariables(
     root.style.setProperty("--list-marker-sans", `${(markerWidth / PROBE_FONT_SIZE).toFixed(3)}em`);
   }
 
-  root.style.fontSize = `${clampInterfaceFontSize(preferences.sizeInterface)}px`;
+  const size = clampInterfaceFontSize(preferences.sizeInterface);
+  root.style.fontSize = `${Math.max(16, size)}px`;
+  root.style.setProperty("--desk-ui-size", `${size}px`);
+  root.style.setProperty(
+    "--desk-reading-weight",
+    preferences.readingWeight === "medium" ? "var(--desk-medium)" : "var(--desk-regular)",
+  );
+  root.style.setProperty(
+    "--desk-spacing",
+    preferences.readingSpacing === "relaxed"
+      ? "0.22"
+      : preferences.readingSpacing === "compact"
+        ? "-0.2"
+        : "0",
+  );
+  if (preferences.sans.trim()) {
+    root.style.setProperty(
+      "--desk-ui-family",
+      appearanceFontStack(preferences.sans, DEFAULT_SANS_FONT_STACK),
+    );
+    root.style.setProperty("--desk-regular", "400");
+    root.style.setProperty("--desk-medium", "500");
+    root.style.setProperty("--desk-semibold", "600");
+  } else {
+    for (const key of ["ui-family", "regular", "medium", "semibold"])
+      root.style.removeProperty(`--desk-${key}`);
+  }
+  if (preferences.code.trim()) {
+    root.style.setProperty(
+      "--desk-code-family",
+      appearanceFontStack(preferences.code, DEFAULT_CODE_FONT_STACK),
+    );
+  } else root.style.removeProperty("--desk-code-family");
   root.style.setProperty(
     "--font-size-prompt",
     preferences.separate ? `${clampPromptFontSize(preferences.sizePrompt)}px` : "var(--text-sm)",
@@ -142,6 +176,8 @@ export function startAppearanceFontSync(input: AppearanceFontSyncInput): () => v
       previous?.fontFamilySans !== settings.fontFamilySans ||
       previous.fontFamilyCode !== settings.fontFamilyCode ||
       previous.fontFamilyComposer !== settings.fontFamilyComposer ||
+      previous.readingWeight !== settings.readingWeight ||
+      previous.readingSpacing !== settings.readingSpacing ||
       previous.fontSizeInterface !== settings.fontSizeInterface ||
       previous.fontSizePrompt !== settings.fontSizePrompt ||
       previous.fontSizeCode !== settings.fontSizeCode ||
@@ -153,6 +189,8 @@ export function startAppearanceFontSync(input: AppearanceFontSyncInput): () => v
         code: settings.fontFamilyCode,
         composer: settings.fontFamilyComposer,
         sizeInterface: settings.fontSizeInterface,
+        readingWeight: settings.readingWeight,
+        readingSpacing: settings.readingSpacing,
         sizePrompt: settings.fontSizePrompt,
         sizeCode: settings.fontSizeCode,
         smoothing: settings.fontSmoothing,

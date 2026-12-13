@@ -424,6 +424,9 @@ describe("traceProjection", () => {
     expect(collapsedHtml).not.toContain("8 passed");
     expect(collapsedHtml).not.toContain(" title=");
     expect(collapsedHtml).not.toContain("Completed");
+    expect(
+      renderWithLocale(createElement(TurnToolTraceGroup, { items, visibility: "hideSuccessful" })),
+    ).toBe("");
 
     const expandedHtml = renderWithLocale(
       createElement(TurnToolTraceGroup, {
@@ -442,6 +445,7 @@ describe("traceProjection", () => {
 
     const runningHtml = renderWithLocale(
       createElement(TurnToolTraceGroup, {
+        visibility: "hideSuccessful",
         items: [
           {
             ...baseFields("cmd-live", 0, {
@@ -462,6 +466,7 @@ describe("traceProjection", () => {
 
     const errorHtml = renderWithLocale(
       createElement(TurnToolTraceGroup, {
+        visibility: "hideAll",
         items: [
           {
             ...baseFields("cmd-err", 0, { status: "failed", completedAt: END_DT }),

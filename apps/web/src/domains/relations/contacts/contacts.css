@@ -1,3 +1,58 @@
+[data-relation="contacts-directory"] {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  [data-relation="contacts-content"]:not([hidden]) {
+    display: contents;
+  }
+  [data-relation="contacts-rail"] {
+    flex: 1;
+    min-height: 0;
+  }
+  &[data-collapsed="true"] [data-slot="navigation-inbox"] {
+    flex: none;
+    margin: 6px auto 0;
+  }
+  &[data-collapsed="false"] {
+    [data-slot="navigation-inbox"]:not([data-open]) {
+      position: absolute;
+      inset-block-start: 8px;
+      inset-inline-end: 14px;
+      z-index: 1;
+    }
+    &:has([data-slot="expandable-search"][data-expanded])
+      [data-slot="navigation-inbox"]:not([data-open]) {
+      display: none;
+    }
+    [data-relation="contacts-search"] {
+      padding-block-end: 4px;
+    }
+    [data-relation="contact-group-toggle"] {
+      font-size: var(--ex-text-micro);
+    }
+    [data-relation="contact-row"] {
+      min-height: 46px;
+      gap: 9px;
+    }
+    [data-slot="portrait-stage"] {
+      max-width: 32px;
+      max-height: 32px;
+    }
+    [data-relation="contact-name"] {
+      font-weight: var(--ex-weight-medium);
+    }
+    [data-relation="contact-preview"] {
+      font-size: var(--ex-text-micro);
+      line-height: var(--ex-leading-caption);
+    }
+    [data-relation="contact-row"][aria-current] {
+      background: color-mix(in srgb, var(--ex-surface) 70%, transparent);
+    }
+  }
+}
+
 [data-relation="contacts-rail"] {
   display: flex;
   flex-direction: column;
@@ -178,7 +233,8 @@
   z-index: 2;
 }
 [data-slot="room-portraits"][data-count="3"] [data-slot="contact-portrait"]:nth-child(2) {
-  top: 0;
+  bottom: auto;
+  top: -2px;
   inset-inline-start: 9px;
   z-index: 1;
 }

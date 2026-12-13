@@ -5,13 +5,14 @@ import {
   selectMainConversationForBot,
   selectRoomById,
   selectRoomCoordinator,
+  selectRooms,
 } from "@exodus/client-runtime/conversation";
 import {
   currentBindingKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
 import type { ResolvedKeybindingsConfig } from "@exodus/contracts/content";
-import type { ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
+import type { ConversationId, ProjectId, RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 import { DEFAULT_TERMINAL_ID } from "@exodus/contracts/workspace";
 import { msg } from "gt-react";
@@ -19,7 +20,8 @@ import { msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { resolveShortcutCommand, type ShortcutEventLike } from "~/shortcuts/keybindings";
 import type { ConnectedAddableView } from "~/space/connected-panel/connectedTabGeometry";
-import { resourcePanes } from "~/space/spaceLayout";
+import type { FreeformDocking } from "~/space/connected-panel/FreeformPaneActions";
+import { createViewRef, resourcePanes } from "~/space/spaceLayout";
 import type { SpaceStore, SpaceStoreSnapshot } from "~/space/spaceStore";
 import {
   describeResourceKind,
@@ -45,6 +47,43 @@ const FOLLOW_UP_VIEW_KINDS = [
 export interface WorkspaceRegisteredProjectOption {
   readonly id: ProjectId;
   readonly title: string;
+}
+
+export function buildWorkspaceDocking(
+  state: DomainProjectionState | null,
+  registry: ViewRegistry,
+  translate: MessageResolver,
+): FreeformDocking {
+  const views: FreeformDocking["views"][number][] = [];
+  const manifest = registry.get("conversation");
+  if (state && manifest && registry.isEnabled("conversation")) {
+    const add = (conversationId: ConversationId, label: string) => {
+      const ref = createViewRef({ kind: "conversation", conversationId, presentation: "timeline" });
+      views.push({ ref, label, icon: manifest.icon });
+    };
+    for (const bot of selectActiveBots(state)) {
+      if (bot.deletionBarrierAt !== null) continue;
+      const main = selectMainConversationForBot(state, bot.botId);
+      if (main) add(main.conversationId, bot.name);
+    }
+    for (const room of selectRooms(state)) {
+      const conversation = state.conversations[room.conversationId];
+      if (conversation?.kind === "room" && conversation.roomId === room.roomId) {
+        add(room.conversationId, room.name);
+      }
+    }
+  }
+  return {
+    textOnly: true,
+    views,
+    groupLabel: translate(msg("Conversations")),
+    moveLabel: translate(msg("Move here")),
+    mergeLabel: translate(msg("Merge into")),
+    focusLabel: translate(msg("Focus mode")),
+    exitFocusLabel: translate(msg("Exit focus mode")),
+    closeLabel: translate(msg("Close pane")),
+    emptyHint: translate(msg("Use + to add a view.")),
+  };
 }
 
 export function resolveDefaultBotConversationId(domainState: DomainProjectionState) {
@@ -101,6 +140,7 @@ function defaultResourceForKind(
   kind: ResourceRefKind,
   projectId: ProjectId | null,
   recent: readonly ResourceRef[],
+  live: readonly ResourceRef[],
 ): ResourceRef | undefined {
   switch (kind) {
     case "file":
@@ -117,14 +157,14 @@ function defaultResourceForKind(
       return projectId ? { kind, projectId, scope: { kind: "working_tree" } } : undefined;
     case "terminal":
       return (
-        recent.find((ref) => ref.kind === "terminal") ?? {
+        live.find((ref) => ref.kind === "terminal") ?? {
           kind,
           terminalId: DEFAULT_TERMINAL_ID,
         }
       );
     case "preview":
       return (
-        recent.find((ref) => ref.kind === "preview") ?? {
+        live.find((ref) => ref.kind === "preview") ?? {
           kind: "preview",
           sessionId: "new",
         }
@@ -179,7 +219,7 @@ export function buildWorkspaceViewPool(
   return registry.list().flatMap((manifest) => {
     const { kind } = manifest;
     if (!manifest.containers.includes("resources") || !registry.isEnabled(kind)) return [];
-    const resource = defaultResourceForKind(kind, projectId, recent);
+    const resource = defaultResourceForKind(kind, projectId, recent, liveResources);
     return resource
       ? [
           {
@@ -245,6 +285,7 @@ export function buildWorkspaceAddableViews({
 }): ConnectedAddableView[] {
   const baseViews: ConnectedAddableView[] = viewPool.map(({ kind, resource, icon, title }) => ({
     id: kind,
+    resource,
     label: title,
     icon,
     onSelect: () => onOpenResource(resource, true),
@@ -272,6 +313,7 @@ export function buildWorkspaceAddableViews({
     if (registeredProjects.length === 0) {
       return {
         id: manifest.kind,
+        setupKind: manifest.kind,
         label,
         icon: manifest.icon,
         detail: bindDetail,
@@ -279,9 +321,10 @@ export function buildWorkspaceAddableViews({
       };
     }
     if (soleProject) {
-      const resource = defaultResourceForKind(manifest.kind, soleProject.id, recent);
+      const resource = defaultResourceForKind(manifest.kind, soleProject.id, recent, liveResources);
       return {
         id: manifest.kind,
+        resource,
         label,
         icon: manifest.icon,
         onSelect: () => {
@@ -295,11 +338,12 @@ export function buildWorkspaceAddableViews({
       label,
       icon: manifest.icon,
       children: registeredProjects.flatMap((project) => {
-        const resource = defaultResourceForKind(manifest.kind, project.id, recent);
+        const resource = defaultResourceForKind(manifest.kind, project.id, recent, liveResources);
         if (!resource) return [];
         return [
           {
             id: `${manifest.kind}:${project.id}`,
+            resource,
             label: project.title,
             icon: FolderSimple,
             onSelect: () => onOpenResource(resource, true),

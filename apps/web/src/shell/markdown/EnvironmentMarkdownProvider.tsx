@@ -14,6 +14,7 @@ import { useGT, useMessages } from "gt-react";
 import { lazy, Suspense, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
+import { CodeDisplayContext } from "~/ui/code/CodeDisplayContext";
 import {
   HTML_RENDER_SHORTCUT_COMMANDS,
   HtmlRenderHostContext,
@@ -183,7 +184,11 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
   const openHistory = useOpenWorkspaceHistory();
   const { resolvedTheme } = useTheme();
   const mathEnabled = useClientSettings((settings) => settings.mathRenderingEnabled);
-  const defaultCodeWrap = useClientSettings((settings) => settings.wordWrap);
+  const codeDisplay = useClientSettings(({ wordWrap, diffLayout, diffColorScheme }) => ({
+    wordWrap,
+    diffLayout,
+    diffColorScheme,
+  }));
   const htmlTheme = useHtmlRenderTheme();
   const serverKeybindings = useAtomValue(primaryServerKeybindingsAtom);
   const mac = isMacPlatform(navigator.platform);
@@ -212,7 +217,7 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
     theme: resolvedTheme,
     diffThemeName: resolveDiffThemeName(resolvedTheme),
     mathEnabled,
-    defaultCodeWrap,
+    defaultCodeWrap: codeDisplay.wordWrap,
     onOpenHistoryLink: (target) => {
       const environmentId = readPrimaryEnvironmentId();
       const projection =
@@ -271,7 +276,9 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
   return (
     <TooltipProvider>
       <MarkdownHostContext value={markdownHost}>
-        <HtmlRenderHostContext value={htmlHost}>{children}</HtmlRenderHostContext>
+        <HtmlRenderHostContext value={htmlHost}>
+          <CodeDisplayContext value={codeDisplay}>{children}</CodeDisplayContext>
+        </HtmlRenderHostContext>
       </MarkdownHostContext>
     </TooltipProvider>
   );

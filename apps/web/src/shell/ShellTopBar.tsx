@@ -8,17 +8,18 @@ import { ExodusWordmark, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWor
 import { SidebarSimple } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
-import { SpaceSwitcher } from "./SpaceSwitcher";
+import { SpaceSwitcher, type LayoutMenu } from "./SpaceSwitcher";
 
-export interface ShellTopBarProps {
+interface ShellTopBarProps {
+  readonly layoutMenu?: LayoutMenu | undefined;
+  readonly floatingDockRef?: Ref<HTMLDivElement>;
   readonly store: SpaceStore;
   readonly snapshot: SpaceStoreSnapshot;
   readonly pendingCount: number;
-  readonly onOpenPending?: (() => void) | undefined;
   readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
   readonly overlayMode?: boolean | undefined;
   readonly trailingSlot?: ReactNode | undefined;
-  readonly trailingActionsRef?: Ref<HTMLDivElement> | undefined;
+  readonly navigationToggleSlot?: ReactNode;
   readonly windowControlsSlot?: ReactNode;
 }
 
@@ -52,14 +53,15 @@ export function WorkbenchToggle({
 }
 
 export function ShellTopBar({
+  layoutMenu,
+  floatingDockRef,
   store,
   snapshot,
   pendingCount,
-  onOpenPending,
   wordmarkVariant = "l2",
   overlayMode = false,
   trailingSlot,
-  trailingActionsRef,
+  navigationToggleSlot,
   windowControlsSlot,
 }: ShellTopBarProps) {
   const gt = useGT();
@@ -71,7 +73,9 @@ export function ShellTopBar({
       data-ex-pending-btn=""
       data-testid="shell-pending-indicator"
       aria-label={gt("{count} pending items", { count: pendingCount })}
-      onClick={onOpenPending}
+      onClick={() =>
+        store.openResourceInTemporaryLayer({ kind: "attention" }, { label: gt("Pending") })
+      }
     >
       <span data-ex-pending-dot="" aria-hidden="true" />
       <span data-ex-tabular="">{pendingCount}</span>
@@ -83,30 +87,32 @@ export function ShellTopBar({
   return (
     <header data-ex-shell-topbar="" data-overlay-mode={overlayMode ? "" : undefined}>
       <div data-ex-shell-topbar-left="">
-        {!overlayMode && (
-          <button
-            type="button"
-            data-ex-icon-btn=""
-            data-ex-navigation-toggle=""
-            aria-label={expanded ? gt("Collapse navigation") : gt("Expand navigation")}
-            aria-expanded={expanded}
-            onClick={compactNavigation?.toggle ?? (() => store.toggleNavigationExpanded())}
-          >
-            <SidebarSimple size={16} weight="regular" aria-hidden="true" />
-          </button>
-        )}
+        {!overlayMode &&
+          (navigationToggleSlot ?? (
+            <button
+              type="button"
+              data-ex-icon-btn=""
+              data-ex-navigation-toggle=""
+              aria-label={expanded ? gt("Collapse navigation") : gt("Expand navigation")}
+              aria-expanded={expanded}
+              onClick={compactNavigation?.toggle ?? (() => store.toggleNavigationExpanded())}
+            >
+              <SidebarSimple size={16} weight="regular" aria-hidden="true" />
+            </button>
+          ))}
         <span data-ex-wordmark="">
           <ExodusWordmark variant={wordmarkVariant} size="compact" />
         </span>
-        {!overlayMode && <SpaceSwitcher store={store} snapshot={snapshot} />}
+        {!overlayMode && (
+          <SpaceSwitcher store={store} snapshot={snapshot} layoutMenu={layoutMenu} />
+        )}
       </div>
 
       <div data-ex-shell-topbar-right="" data-testid="shell-topbar-right">
-        {actions != null && (
-          <div ref={trailingActionsRef} data-ex-shell-topbar-actions="">
-            {actions}
-          </div>
+        {floatingDockRef && snapshot.effectiveLayout.floating.some((pane) => pane.minimized) && (
+          <div ref={floatingDockRef} data-ex-restore-slot="" hidden={overlayMode} />
         )}
+        {actions != null && <div data-ex-shell-topbar-actions="">{actions}</div>}
         {windowControlsSlot && <div data-ex-window-controls-slot="">{windowControlsSlot}</div>}
       </div>
     </header>

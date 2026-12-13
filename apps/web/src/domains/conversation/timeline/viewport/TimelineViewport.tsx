@@ -28,6 +28,7 @@ interface TimelineViewportProps {
   readonly onAnchorRowMount?: Ref<HTMLDivElement>;
   readonly hasComposer: boolean;
   readonly isLive: boolean;
+  readonly glide: boolean;
   readonly anchorIndex: number;
   readonly anchoredKey: string | null;
   readonly latestKey: string | null;
@@ -57,6 +58,7 @@ export function TimelineViewport({
   onAnchorRowMount,
   hasComposer,
   isLive,
+  glide,
   anchorIndex,
   anchoredKey,
   latestKey,
@@ -130,7 +132,9 @@ export function TimelineViewport({
           {...(anchorIndex >= 0
             ? { initialScrollIndex: { index: anchorIndex, viewPosition: 0.25 } }
             : {})}
-          maintainScrollAtEnd={visible && isLive && highlightedRoomKey === null}
+          maintainScrollAtEnd={
+            visible && isLive && highlightedRoomKey === null && (glide ? { animated: true } : true)
+          }
           maintainScrollAtEndThreshold={0}
           maintainVisibleContentPosition
           viewabilityConfig={viewabilityConfig}

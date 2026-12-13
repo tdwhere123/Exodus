@@ -1,3 +1,4 @@
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
 
 import { msg } from "gt-react";
@@ -5,13 +6,18 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { applyDockCommandToLayout, type DockCommand } from "./dock/dockCommands";
 import {
+  activityConversationId,
   clampResourcesWidth,
   createBlankSpaceLayout,
   createDefaultSpaceLayout,
   createViewRef,
   DEFAULT_SPACE_ID,
   findViewLocation,
+  getActivePaneView,
   getActiveResourceView,
+  getSelectedGroupView,
+  resourcePanes,
+  visiblePaneConversationId,
   type FloatingBounds,
   type MergeableSpaceDocument,
   type ResourcePresentation,
@@ -29,6 +35,7 @@ import {
   updateFloatingPane,
 } from "./layout/resourceTree";
 import { createSpaceLayoutAdmission } from "./spaceLayoutCodec";
+import { openViewInPaneLayout, type PaneDestination } from "./layout/viewPlacement";
 import {
   createSpacePersistence,
   resolveBrowserSpaceStorage,
@@ -68,11 +75,9 @@ export const SPACES_STORAGE_KEY = "exodus:spaces:v1";
 export const DISABLED_VIEWS_STORAGE_KEY = "exodus:disabled-views:v1";
 
 export type StorageLike = SpaceStorageLike;
-export type CreateSpaceMode = "default" | "blank" | "duplicate";
-
 export interface CreateSpaceOptions {
   readonly name: string;
-  readonly mode: CreateSpaceMode;
+  readonly mode: "default" | "blank" | "duplicate" | "current";
   readonly sourceSpaceId?: string;
   readonly activate?: boolean;
 }
@@ -81,6 +86,9 @@ export interface TemporaryLayerEntry {
   readonly layout: SpaceLayout;
   readonly presentation: ResourcePresentation;
   readonly label?: string;
+  /** A temporary timeline can move out of activity without changing which layer owns Back. */
+  readonly openedTimelineKey?: string;
+  readonly returnFocusKey?: string;
 }
 
 export interface SpaceStoreSnapshot {
@@ -91,6 +99,8 @@ export interface SpaceStoreSnapshot {
   readonly temporaryStacksBySpaceId: ReadonlyMap<string, readonly TemporaryLayerEntry[]>;
   readonly effectiveLayout: SpaceLayout;
   readonly effectivePresentation: ResourcePresentation;
+  /** View-local command context. The explicit interaction target stays outside Space. */
+  readonly viewConversationId: ConversationId | null;
   readonly viewAvailabilityOverrides: Readonly<Partial<Record<ResourceRefKind, boolean>>>;
   readonly revision: number;
   readonly layoutConflict: SpaceLayoutConflict | null;
@@ -112,6 +122,7 @@ export interface SpaceStore {
   getSnapshot(): SpaceStoreSnapshot;
   subscribe(listener: () => void): () => void;
   switchSpace(spaceId: string): boolean;
+  focusConversationView(identityKey: string | null): void;
   createSpace(options: CreateSpaceOptions): SpaceRecord;
   renameSpace(spaceId: string, name: string): boolean;
   duplicateSpace(spaceId: string, name?: string): SpaceRecord | null;
@@ -120,7 +131,7 @@ export interface SpaceStore {
   updateSavedLayout(updater: (layout: SpaceLayout) => SpaceLayout): void;
   applyDockCommand(command: DockCommand, expectedRevision?: number): boolean;
   addViewToResources(resource: ResourceRef, paneIndex?: number): boolean;
-  openResourceTab(resource: ResourceRef, alongsideIdentityKey: string): boolean;
+  openViewInPane(resource: ResourceRef, target: PaneDestination): boolean;
   setSplitRatio(splitId: string, ratio: number, expectedRevision?: number): void;
   updateFloatingBounds(paneId: string, bounds: FloatingBounds): void;
   setFloatingMinimized(paneId: string, minimized: boolean): void;
@@ -196,6 +207,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
 
   let spaces: SpaceRecord[] = [defaultSpaceRecord()];
   let activeSpaceId = DEFAULT_SPACE_ID;
+  let focusedPaneKey: string | null = null;
   let temporaryStacksBySpaceId = new Map<string, readonly TemporaryLayerEntry[]>();
   let viewAvailabilityOverrides: Partial<Record<ResourceRefKind, boolean>> = {};
   const registry = createViewRegistry(
@@ -255,14 +267,22 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       spaces[0]!;
     const stack = temporaryStacksBySpaceId.get(activeSpace.id) ?? [];
     const top = stack.at(-1);
+    const effectiveLayout = top?.layout ?? activeSpace.saved;
+    const effectivePresentation = top?.presentation ?? "dock";
+    const focused =
+      focusedPaneKey === null
+        ? null
+        : visiblePaneConversationId(effectiveLayout, effectivePresentation, focusedPaneKey);
+    if (focused === null) focusedPaneKey = null;
     return {
       spaces,
       activeSpaceId: activeSpace.id,
       activeSpace,
       temporaryStack: stack,
       temporaryStacksBySpaceId,
-      effectiveLayout: top?.layout ?? activeSpace.saved,
-      effectivePresentation: top?.presentation ?? "dock",
+      effectiveLayout,
+      effectivePresentation,
+      viewConversationId: focused ?? activityConversationId(effectiveLayout),
       viewAvailabilityOverrides,
       revision,
       ...sync.getSnapshot(),
@@ -273,14 +293,13 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   sync.listenToRecoveryStorage();
 
   function notify(bumpRevision = true) {
+    if (snapshot.activeSpaceId !== activeSpaceId) focusedPaneKey = null;
     if (bumpRevision) revision += 1;
     snapshot = buildSnapshot();
     for (const listener of listeners) listener();
   }
 
   const commit = (persistSpaces: boolean) => {
-    revision += 1;
-    snapshot = buildSnapshot();
     if (persistSpaces) {
       persistence.scheduleSpacesSave(
         () => ({ version: 3 as const, activeSpaceId, spaces }),
@@ -288,7 +307,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       );
       sync.onLocalLayoutChange();
     }
-    for (const listener of listeners) listener();
+    notify();
   };
 
   const setTemporaryStack = (spaceId: string, stack: readonly TemporaryLayerEntry[]) => {
@@ -312,27 +331,61 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     layout: SpaceLayout,
     presentation: ResourcePresentation = "dock",
     label?: string,
+    openedTimelineKey?: string,
   ) => {
     const nextLayout = requireLayout(layout, presentation);
+    const returnFocusKey = focusedPaneKey;
+    if (activityConversationId(nextLayout) !== activityConversationId(snapshot.effectiveLayout))
+      focusedPaneKey = null;
     setTemporaryStack(snapshot.activeSpaceId, [
       ...snapshot.temporaryStack,
-      { layout: nextLayout, presentation, ...(label ? { label } : {}) },
+      {
+        layout: nextLayout,
+        presentation,
+        ...(label ? { label } : {}),
+        ...(openedTimelineKey && { openedTimelineKey }),
+        ...(returnFocusKey && { returnFocusKey }),
+      },
     ]);
     commit(false);
   };
 
   const popTemporaryLayer = () => {
     if (snapshot.temporaryStack.length === 0) return false;
+    focusedPaneKey = snapshot.temporaryStack.at(-1)?.returnFocusKey ?? null;
     setTemporaryStack(snapshot.activeSpaceId, snapshot.temporaryStack.slice(0, -1));
     commit(false);
     return true;
   };
 
-  const updateCurrentLayerLayout = (updater: (layout: SpaceLayout) => SpaceLayout) => {
+  function selectConversationView(layout: SpaceLayout, key: string | null) {
+    if (key === null || getSelectedGroupView(layout.activity.extras)?.identityKey === key) {
+      if (key !== null && activityConversationId(layout) === null) return false;
+      if (focusedPaneKey === null) return false;
+      focusedPaneKey = null;
+      return true;
+    }
+    if (
+      key === focusedPaneKey ||
+      !visiblePaneConversationId(layout, snapshot.effectivePresentation, key)
+    )
+      return false;
+    focusedPaneKey = key;
+    return true;
+  }
+
+  const updateCurrentLayerLayout = (
+    updater: (layout: SpaceLayout) => SpaceLayout,
+    focusKey?: string | null,
+  ) => {
     const active = snapshot.activeSpace;
     const stack = snapshot.temporaryStack;
     const nextLayout = updater(snapshot.effectiveLayout);
-    if (nextLayout === snapshot.effectiveLayout) return;
+    const changedFocus = focusKey !== undefined && selectConversationView(nextLayout, focusKey);
+    if (nextLayout === snapshot.effectiveLayout) {
+      if (changedFocus) notify();
+      return;
+    }
     const top = stack.at(-1);
     if (top) {
       setTemporaryStack(active.id, [...stack.slice(0, -1), { ...top, layout: nextLayout }]);
@@ -371,7 +424,16 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
             resolvePreferredResourcesWidth(view, registry, current.resources.preferredWidthPx),
           )
         : placeViewInActivityLayout(current, view);
-    pushTemporaryLayer(next, presentation, label ?? describeResourceTitle(resource, m));
+    pushTemporaryLayer(
+      next,
+      presentation,
+      label ?? describeResourceTitle(resource, m),
+      container === "activity" &&
+        resource.kind === "conversation" &&
+        resource.presentation !== "composer"
+        ? view.identityKey
+        : undefined,
+    );
     return true;
   };
 
@@ -389,7 +451,17 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       becameEmpty = result.becameEmpty;
     }
     if (next === snapshot.effectiveLayout) return false;
-    if (!becameEmpty || !popTemporaryLayer()) updateCurrentLayerLayout(() => next);
+    const owner = snapshot.temporaryStack.at(-1)?.openedTimelineKey;
+    if (owner) {
+      if (!findViewLocation(next, owner)) return popTemporaryLayer();
+    } else if (becameEmpty && popTemporaryLayer()) return true;
+    // Closing the focused tab selects its successor in the same surviving pane.
+    const focused = focusedPaneKey && findViewLocation(snapshot.effectiveLayout, focusedPaneKey);
+    const successor =
+      focused && focused.container === "resources"
+        ? resourcePanes(next.resources).find((pane) => pane.id === focused.paneId)?.activeKey
+        : undefined;
+    updateCurrentLayerLayout(() => next, successor);
     return true;
   };
 
@@ -418,6 +490,9 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         listeners.delete(listener);
       };
     },
+    focusConversationView: (key) => {
+      if (selectConversationView(snapshot.effectiveLayout, key)) notify();
+    },
     switchSpace: (spaceId) => {
       if (!spaces.some((space) => space.id === spaceId)) return false;
       if (activeSpaceId === spaceId) return true;
@@ -426,6 +501,9 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       return true;
     },
     createSpace: ({ name, mode, sourceSpaceId, activate = true }) => {
+      const title = name.trim() || m(msg("Space"));
+      // Capture the visible arrangement without pinning temporary layers in the source space.
+      if (mode === "current") return appendCustomSpace(title, snapshot.effectiveLayout, activate);
       const source =
         (sourceSpaceId ? spaces.find((space) => space.id === sourceSpaceId) : undefined) ??
         snapshot.activeSpace;
@@ -435,7 +513,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
           : mode === "duplicate"
             ? source.saved
             : createDefaultSpaceLayout();
-      return appendCustomSpace(name.trim() || m(msg("Space")), saved, activate);
+      return appendCustomSpace(title, saved, activate);
     },
     renameSpace: (spaceId, name) => {
       const trimmed = name.trim();
@@ -488,7 +566,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       const next = applyDockCommandToLayout(snapshot.effectiveLayout, command, registry);
       if (!next || next === snapshot.effectiveLayout) return false;
       // Temporary float, dock, and split stay on the current layer. Only pinTemporaryToSaved writes it.
-      updateCurrentLayerLayout(() => next);
+      updateCurrentLayerLayout(() => next, command.identityKey);
       return true;
     },
     addViewToResources: (resource, paneIndex = 0) => {
@@ -505,33 +583,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       );
       return true;
     },
-    openResourceTab: (resource, alongsideIdentityKey) => {
+    openViewInPane: (resource, target) => {
       const view = createViewRef(resource);
-      if (!allowsContainer(view, "resources")) return false;
-      updateCurrentLayerLayout((layout) => {
-        const existing = findViewLocation(layout, view.identityKey);
-        if (existing?.container === "floating") return focusFloatingPane(layout, existing.paneId);
-        if (existing?.container === "resources") {
-          const visible = layout.resources.collapsed
-            ? { ...layout, resources: { ...layout.resources, collapsed: false } }
-            : layout;
-          return activateViewInLayout(
-            visible,
-            "resources",
-            view.identityKey,
-            existing.paneIndex,
-            (_, width) => width,
-          );
-        }
-        const anchor = findViewLocation(layout, alongsideIdentityKey);
-        const paneIndex = anchor?.container === "resources" ? anchor.paneIndex : 0;
-        return placeViewInResourcesLayout(
-          layout,
-          view,
-          paneIndex,
-          layout.resources.preferredWidthPx,
-        );
-      });
+      if (!allowsContainer(view, target.container)) return false;
+      const next = openViewInPaneLayout(snapshot.effectiveLayout, view, target);
+      if (!next) return false;
+      updateCurrentLayerLayout(() => next, view.identityKey);
       return true;
     },
     setSplitRatio: (splitId, ratio, expectedRevision = revision) => {
@@ -561,8 +618,14 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
           pane.pinned === pinned ? pane : { ...pane, pinned },
         ),
       ),
-    focusFloating: (paneId) =>
-      updateCurrentLayerLayout((layout) => focusFloatingPane(layout, paneId)),
+    focusFloating: (paneId) => {
+      const pane = snapshot.effectiveLayout.floating.find((p) => p.paneId === paneId);
+      if (pane)
+        updateCurrentLayerLayout(
+          (layout) => focusFloatingPane(layout, paneId),
+          getActivePaneView(pane.viewGroup)?.identityKey,
+        );
+    },
     commitResourcesWidth: (expectedRevision, widthPx) => {
       if (expectedRevision !== revision || !Number.isFinite(widthPx) || widthPx <= 0) return false;
       const preferredWidthPx = clampResourcesWidth(widthPx, 0);
@@ -594,10 +657,12 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       return true;
     },
     activateView: (group, identityKey, paneIndex) =>
-      updateCurrentLayerLayout((layout) =>
-        activateViewInLayout(layout, group, identityKey, paneIndex, (view, width) =>
-          resolvePreferredResourcesWidth(view, registry, width),
-        ),
+      updateCurrentLayerLayout(
+        (layout) =>
+          activateViewInLayout(layout, group, identityKey, paneIndex, (view, width) =>
+            resolvePreferredResourcesWidth(view, registry, width),
+          ),
+        group === "activity" || identityKey !== null ? identityKey : undefined,
       ),
     closeView,
     toggleNavigationExpanded: () =>

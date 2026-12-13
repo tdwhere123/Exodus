@@ -33,6 +33,8 @@ describe("lab clock", () => {
   it("advances by frame time scaled by speed and pauses at the end of the run", () => {
     const frames = manualFrames();
     const clock = new LabClock({ durationMs: 1000, playing: true, speed: 2 }, frames.scheduler);
+    expect(frames.pendingCount()).toBe(0);
+    clock.resume();
     frames.step(0);
     frames.step(100);
     expect(clock.getSnapshot().timeMs).toBe(200);
@@ -42,6 +44,18 @@ describe("lab clock", () => {
     for (let timestamp = 500; timestamp <= 800; timestamp += 100) frames.step(timestamp);
     expect(clock.getSnapshot()).toMatchObject({ timeMs: 1000, playing: false });
     expect(frames.pendingCount()).toBe(0);
+  });
+
+  it("keeps playing after the page suspends and resumes the frame loop on remount", () => {
+    const frames = manualFrames();
+    const clock = new LabClock({ durationMs: 1000, playing: true }, frames.scheduler);
+    clock.resume();
+    clock.suspend();
+    expect(frames.pendingCount()).toBe(0);
+    clock.resume();
+    frames.step(0);
+    frames.step(100);
+    expect(clock.getSnapshot()).toMatchObject({ timeMs: 100, playing: true });
   });
 
   it("starts a new run when rewinding or restarting but not when seeking forward", () => {

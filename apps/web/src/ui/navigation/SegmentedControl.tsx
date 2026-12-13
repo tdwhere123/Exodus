@@ -26,6 +26,7 @@ export interface SegmentedControlProps<T extends string> {
   readonly value: T;
   readonly onValueChange: (value: T) => void;
   readonly size?: "sm" | "md";
+  readonly variant?: "track" | "text";
   readonly ariaLabel: string;
   readonly className?: string;
 }
@@ -37,12 +38,13 @@ interface ThumbBox {
 
 const OPTIMISTIC_ROLLBACK_MS = 2500;
 
-/** Second-tier switch: one per panel header, an inset track with a raised selected pill. */
+/** Use text for panel navigation, track for compact form choices. */
 export function SegmentedControl<T extends string>({
   items,
   value,
   onValueChange,
   size = "sm",
+  variant = "track",
   ariaLabel,
   className,
 }: SegmentedControlProps<T>) {
@@ -85,7 +87,7 @@ export function SegmentedControl<T extends string>({
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- measures active tab offsetLeft/offsetWidth before paint
   useLayoutEffect(() => {
     const track = trackRef.current;
-    if (!track) return;
+    if (!track || variant === "text") return;
 
     const syncThumb = (allowAnimate: boolean) => {
       const selectedButton = buttonRefs.current.get(effectiveValue);
@@ -114,7 +116,7 @@ export function SegmentedControl<T extends string>({
 
     syncThumb(true);
     return observeResize(track, () => syncThumb(false));
-  }, [effectiveValue, reducedMotion]);
+  }, [effectiveValue, reducedMotion, variant]);
 
   const enabled = items.filter((item) => !item.disabled);
   const focusTarget = enabled.some((item) => item.id === effectiveValue)
@@ -150,13 +152,14 @@ export function SegmentedControl<T extends string>({
       aria-label={ariaLabel}
       aria-orientation="horizontal"
       data-slot="segmented-control"
+      data-variant={variant}
       data-size={size}
       data-thumb-ready={thumb.box !== null ? "true" : undefined}
       data-thumb-animate={thumb.animate ? "true" : undefined}
       className={cn(className)}
       onKeyDown={handleKeyDown}
     >
-      {thumb.box !== null ? (
+      {variant === "track" && thumb.box !== null ? (
         <span
           aria-hidden="true"
           data-slot="segmented-control-thumb"

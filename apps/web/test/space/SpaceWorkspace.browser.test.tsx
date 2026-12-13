@@ -1,4 +1,4 @@
-import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { type ConversationId, type ProjectId, Revision } from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -6,13 +6,24 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../render";
+import {
+  botId,
+  mainId,
+  makeWorkspaceDomainState,
+  roomConversationId,
+  roomId,
+} from "../domains/conversation/conversationWorkspace.test-fixtures";
+import { m } from "~/i18n/messages";
 import { ExodusShell } from "~/shell/ExodusShell";
 import { WorkbenchToggle } from "~/shell/ShellTopBar";
 import {
+  buildWorkspaceDocking,
   openWorkspaceResource,
   toggleWorkspaceResources,
 } from "~/shell/workspace/workspaceViewPool";
 import { ChatCircle, File, TerminalWindow, UsersThree } from "~/ui/icons";
+import { DragChip } from "~/space/dock/DragChip";
+import { resourcePaneEdgeZone } from "~/space/dock/dockZones";
 import { createViewRef, resourcePanes } from "~/space/spaceLayout";
 import { createSpaceStore } from "~/space/spaceStore";
 import { defineViewManifest, type ViewProps } from "~/space/viewRegistry";
@@ -167,6 +178,122 @@ function captureBrowserErrors(): {
 }
 
 describe("SpaceWorkspace & ExodusShell browser verification", () => {
+  it("moves the runtime conversation once, splits and merges a Room, and restores the anchor draft on close", async () => {
+    await page.viewport(1600, 900);
+    using fixture = createDisposableSpaceStore(
+      testViewManifests().map((manifest) =>
+        manifest.kind === "conversation"
+          ? { ...manifest, containers: ["activity", "resources"] as const }
+          : manifest,
+      ),
+    );
+    const { store } = fixture;
+    const state = makeWorkspaceDomainState();
+    const now = state.bots[botId]!.createdAt;
+    const docking = buildWorkspaceDocking(
+      {
+        ...state,
+        rooms: {
+          [roomId]: {
+            roomId,
+            conversationId: roomConversationId,
+            name: "Study",
+            projectId: null,
+            coordinatorBotId: botId,
+            nextSeq: 1,
+            revision: Revision.make(1),
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      },
+      store.registry,
+      m,
+    );
+    expect(docking.views.map(({ label }) => label)).toEqual(["Mira", "Study"]);
+    await using screen = await render(
+      <ExodusShell store={store} activeConversationId={mainId} freeformDocking={docking} />,
+      { container: fullViewportContainer() },
+    );
+    const draft = screen.getByRole("textbox", { name: `Draft ${mainId}` });
+    await draft.fill("main draft");
+    const editor = draft.element();
+    await commands.dragDockTab("Mira", '[data-dock="collapsed-resources-zone"]');
+    await expect.poll(() => editor.closest('[data-ex-outlet="resources"]')).not.toBeNull();
+    expect(screen.getByRole("tab", { name: "Mira" }).elements()).toHaveLength(1);
+    expect(store.getSnapshot().viewConversationId).toBe(mainId);
+
+    await screen.getByTestId("connected-tab-add").first().click();
+    await page.getByRole("menuitem", { name: "Study", exact: true }).click();
+    const room = screen.getByRole("textbox", { name: `Draft ${roomConversationId}` });
+    await room.fill("room draft");
+    expect(store.getSnapshot().viewConversationId).toBe(roomConversationId);
+    await commands.dragDockTab("Study", '[data-dock="split-zone"][data-side="bottom"]');
+    await expect
+      .poll(() => resourcePanes(store.getSnapshot().effectiveLayout.resources))
+      .toHaveLength(2);
+    await draft.click();
+    expect(store.getSnapshot().viewConversationId).toBe(mainId);
+    await room.click();
+    expect(store.getSnapshot().viewConversationId).toBe(roomConversationId);
+    await commands.dragDockTab(
+      "Study",
+      '[data-pane-id="pane-0"] [data-connected="tabbar-scroller"]',
+    );
+    await expect
+      .poll(() => resourcePanes(store.getSnapshot().effectiveLayout.resources))
+      .toHaveLength(1);
+    await expect.element(room).toHaveValue("room draft");
+    await screen.getByRole("button", { name: "Close Study" }).click();
+    expect(store.getSnapshot().viewConversationId).toBe(mainId);
+    await screen.getByRole("button", { name: "More actions for Mira" }).click();
+    await page.getByRole("menuitem", { name: "Close Mira" }).click();
+    await expect.poll(() => editor.closest('[data-ex-outlet="activity"]')).not.toBeNull();
+    expect(draft.element()).toBe(editor);
+    await expect.element(draft).toHaveValue("main draft");
+    expect(store.getSnapshot().viewConversationId).toBeNull();
+    expect(store.getSnapshot().effectiveLayout.activity.extras.views).toHaveLength(0);
+  });
+
+  it("keeps the anchor and floating drafts separate while focus follows the visible editor", async () => {
+    await page.viewport(1280, 800);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    const conversationId = "fork" as ConversationId;
+    const view = createViewRef({ kind: "conversation", conversationId, presentation: "timeline" });
+    store.openResourceInTemporaryLayer(view.resource, { container: "activity" });
+    expect(store.applyDockCommand({ kind: "float-view", identityKey: view.identityKey })).toBe(
+      true,
+    );
+    const floating = store.getSnapshot().effectiveLayout.floating[0]!;
+    const saved = store.getSnapshot().activeSpace.saved;
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    const anchor = screen.getByRole("textbox", { name: "Draft main" });
+    const fork = screen.getByRole("textbox", { name: "Draft fork" });
+    await expect.element(fork).toBeVisible();
+    await userEvent.fill(fork, "local draft");
+    expect(store.getSnapshot().viewConversationId).toBe(conversationId);
+    anchor.element().focus();
+    expect(store.getSnapshot().viewConversationId).toBeNull();
+    await fork.click();
+    expect(store.getSnapshot().viewConversationId).toBe(conversationId);
+    store.setFloatingMinimized(floating.paneId, true);
+    expect(store.getSnapshot().viewConversationId).toBeNull();
+    store.focusConversationView(view.identityKey);
+    expect(store.getSnapshot().viewConversationId).toBeNull();
+    store.focusFloating(floating.paneId);
+    expect(store.getSnapshot().viewConversationId).toBe(conversationId);
+    const current = store.getSnapshot();
+    store.focusFloating(floating.paneId);
+    expect(store.getSnapshot()).toBe(current);
+    await expect.element(fork).toHaveValue("local draft");
+    expect(store.getSnapshot().activeSpace.saved).toBe(saved);
+    expect(store.popTemporaryLayer()).toBe(true);
+    expect(store.getSnapshot().viewConversationId).toBeNull();
+  });
+
   it.each([
     { width: 1400, presentation: "dock" },
     { width: 660, presentation: "sheet" },
@@ -664,6 +791,30 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       activeKey: terminal.identityKey,
     });
   });
+
+  it.each([
+    ["top", "vertical"],
+    ["bottom", "vertical"],
+    ["left", "horizontal"],
+    ["right", "horizontal"],
+  ] as const)(
+    "shows the split orientation when dragging to the %s edge",
+    async (edge, orientation) => {
+      await using screen = await render(
+        <DragChip
+          title="report.txt"
+          icon={File}
+          pointer={{ x: 100, y: 100 }}
+          targetKind={resourcePaneEdgeZone("pane:reports", edge)}
+        />,
+      );
+      expect(
+        screen.container
+          .querySelector('[data-dock="drag-chip-split"]')
+          ?.getAttribute("data-split-orientation"),
+      ).toBe(orientation);
+    },
+  );
 
   it("splits the pane the pointer reaches, rather than the tab's source pane", async () => {
     await page.viewport(1800, 920);

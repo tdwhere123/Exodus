@@ -303,7 +303,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
 
     const html = renderEn(<ExodusAppWorkspace />);
     expect(html).toContain('data-testid="exodus-shell"');
-    expect(html).toContain('data-exodus-theme="ember"');
+    expect(html).toContain('data-exodus-theme="grove"');
     expect(html).not.toContain('aria-label="Workbench"');
   });
 
@@ -607,7 +607,7 @@ describe("ExodusAppWorkspace default shell cutover", () => {
     { kind: "room", bound: true },
     { kind: "room", bound: false },
   ] as const)(
-    "shows separate Companion and Workbench controls for $kind (bound=$bound)",
+    "keeps Workbench without duplicating directory and conversation controls for $kind (bound=$bound)",
     ({ kind, bound }) => {
       const conversationId = ConversationId.make("selected-conversation");
       const botId = BotId.make("xi");
@@ -697,13 +697,9 @@ describe("ExodusAppWorkspace default shell cutover", () => {
       mocked.activeTarget = { conversationId };
 
       const html = renderEn(<ExodusAppWorkspace />);
-      expect(html).toContain('aria-label="Companion Card"');
-      const inboxPos = html.indexOf('data-slot="inbox-anchor"');
-      const companionPos = html.indexOf('aria-label="Companion Card"');
-      const workbenchPos = html.indexOf('aria-label="Workbench"');
-      expect(inboxPos).toBeGreaterThan(-1);
-      expect(companionPos).toBeGreaterThan(inboxPos);
-      expect(workbenchPos).toBeGreaterThan(companionPos);
+      expect(html).not.toContain('aria-label="Companion Card"');
+      expect(html).not.toContain('data-slot="inbox-anchor"');
+      expect(html).toContain('aria-label="Workbench"');
     },
   );
 

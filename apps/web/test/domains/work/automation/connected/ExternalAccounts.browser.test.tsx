@@ -93,9 +93,13 @@ describe("External accounts", () => {
         <ExternalAccountsSettingsGate />
       </GTProvider>,
     );
+    await expect
+      .element(page.getByText("Sign-in is unavailable", { exact: false }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Gmail", exact: true }).click();
     await expect.element(page.getByText("Sign-in is unavailable", { exact: false })).toBeVisible();
     await expect
-      .element(page.getByText("Calendar and mail collection is not registered", { exact: false }))
+      .element(page.getByText("Connect to a workspace host", { exact: false }))
       .toBeVisible();
   });
 
@@ -108,10 +112,15 @@ describe("External accounts", () => {
       </GTProvider>,
     );
 
-    await expect.element(page.getByText("Sign-in is unavailable", { exact: false })).toBeVisible();
     await expect
-      .element(page.getByText("Calendar and mail collection is not registered", { exact: false }))
-      .toBeVisible();
+      .element(page.getByText("Sign-in is unavailable", { exact: false }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Gmail", exact: true }).click();
+    await expect.element(page.getByText("Sign-in is unavailable", { exact: false })).toBeVisible();
+    await expect.element(page.getByText("gmail.readonly", { exact: true })).toBeVisible();
+    expect(
+      page.getByText("Calendar and mail collection is not registered", { exact: false }).query(),
+    ).toBeNull();
     expect(
       page.getByRole("button", { name: "Begin sign-in" }).element().hasAttribute("disabled"),
     ).toBe(true);

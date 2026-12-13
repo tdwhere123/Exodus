@@ -169,23 +169,23 @@ export function DirectoryDialogs({ context }: { context: SpecimenContext }) {
       }))}
       globalSkills={{
         state: "ready",
-        skills: [
-          {
-            id: "reading",
-            name: pick({ zh: "阅读批注", en: "Reading notes" }, locale),
-            enabled: !!profile.skills.reading,
-          },
-        ],
+        skills: fixtures.installedSkills
+          .filter((skill) => skill.id !== "review")
+          .map((skill) => ({
+            id: skill.id,
+            name: pick(skill.name, locale),
+            enabled: !!profile.skills[skill.id],
+          })),
       }}
       projectSkills={{
         state: "ready",
-        skills: [
-          {
-            id: "review",
-            name: pick({ zh: "变更审阅", en: "Change review" }, locale),
-            enabled: !!profile.skills.review,
-          },
-        ],
+        skills: fixtures.installedSkills
+          .filter((skill) => skill.id === "review")
+          .map((skill) => ({
+            id: skill.id,
+            name: pick(skill.name, locale),
+            enabled: !!profile.skills[skill.id],
+          })),
       }}
       persona={{ self_agreement: document("self_agreement"), self_habits: document("self_habits") }}
       onNameChange={(name) => patch({ name })}

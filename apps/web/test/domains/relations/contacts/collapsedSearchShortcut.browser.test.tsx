@@ -135,6 +135,7 @@ it("opens the collapsed rail from Ctrl+F, searches one character, and lands on t
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <CollapsedSearchPath />
+      <ConversationSearchBar conversationId={ConversationId.make("second-pane")} loadedItems={[]} />
     </GTProvider>,
     { router: false },
   );
@@ -151,7 +152,9 @@ it("opens the collapsed rail from Ctrl+F, searches one character, and lands on t
     viewport!.getBoundingClientRect().bottom,
   );
 
+  const requests = readConversationSearchFocusRequest();
   await userEvent.keyboard("{Control>}f{/Control}");
+  expect(readConversationSearchFocusRequest()).toBe(requests + 1);
   expect(rail?.getAttribute("data-collapsed")).toBe("false");
   await expect
     .poll(() => document.activeElement?.getAttribute("aria-label"))

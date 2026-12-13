@@ -4,6 +4,7 @@ import {
   BotId,
   ConversationId,
   EntityVersion,
+  EnvironmentId,
   ProjectGrantRequestId,
   ProjectId,
   ReceiptId,
@@ -20,6 +21,9 @@ import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
+
+const { useQuietThreadShells } = vi.hoisted(() => ({ useQuietThreadShells: vi.fn() }));
+vi.mock("~/environments/entities", () => ({ useQuietThreadShells, useProjects: () => [] }));
 
 // Render Dialog portal contents directly in Node SSR assertions.
 vi.mock("~/ui/overlays/dialog", () => ({
@@ -46,6 +50,7 @@ import {
   ConversationHeader,
 } from "~/domains/conversation/header/ConversationHeader";
 import { submitProjectGrantConfirm } from "~/domains/conversation/header/ProjectGrantConfirmDialog";
+import { MainConversationStatus } from "~/domains/conversation/header/MainConversationStatus";
 import {
   createRestartSummaryConfirmationL1Registration,
   RestartSegmentDialog,
@@ -168,6 +173,42 @@ function renderEn(node: ReactNode) {
 }
 
 describe("ConversationHeader", () => {
+  it("reports only the current Main binding in this environment and preserves unknown state", () => {
+    const environmentId = EnvironmentId.make("local");
+    const domainState = makeDomainState(PROJ_EXODUS);
+    const shell = {
+      environmentId,
+      id: ThreadId.make("thread-2"),
+      updatedAt: timestamp,
+      runtime: { status: "running", activeRunId: "run-1" },
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+    };
+    const renderStatus = () =>
+      renderEn(
+        <MainConversationStatus
+          environmentId={environmentId}
+          domainState={domainState}
+          botId={BOT_ID}
+        />,
+      );
+    useQuietThreadShells.mockReturnValue([
+      { ...shell, id: ThreadId.make("thread-1") },
+      { ...shell, environmentId: EnvironmentId.make("remote") },
+    ]);
+    expect(renderStatus()).toBe('<span data-presence-state="unknown">Unknown</span>');
+    useQuietThreadShells.mockReturnValue([shell]);
+    expect(renderStatus()).toBe(
+      '<span data-presence-state="active" data-replying="true">Replying</span>',
+    );
+    useQuietThreadShells.mockReturnValue([{ ...shell, hasPendingApprovals: true }]);
+    expect(renderStatus()).toBe('<span data-presence-state="waiting">Waiting</span>');
+    useQuietThreadShells.mockReturnValue([
+      { ...shell, runtime: { status: "failed", activeRunId: null } },
+    ]);
+    expect(renderStatus()).toBe('<span data-presence-state="failed">Last turn failed</span>');
+  });
+
   it("keeps the project and segment triggers separate without duplicating search in Main", () => {
     const html = renderEn(
       <ConversationHeader

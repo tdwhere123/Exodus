@@ -11,6 +11,8 @@ import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState, type FormEvent } from "react";
 
 import { randomUUID } from "~/host/identity/clientIds";
+import { DotsThree } from "~/ui/icons";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/ui/overlays/menu";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { useEnvironmentScope } from "~/environments/access";
 import { sourceControlEnvironment } from "~/environments/workspace/sourceControl";
@@ -107,7 +109,7 @@ function ScopedGitRepositoryActions({ environmentId, cwd, isRepo }: GitRepositor
     resolve,
   );
   const lookupQuery = useEnvironmentQuery(
-    lookupTarget
+    forgeOpen && lookupTarget
       ? sourceControlEnvironment.repository({ environmentId, input: { ...lookupTarget, cwd } })
       : null,
     resolve,
@@ -207,192 +209,218 @@ function ScopedGitRepositoryActions({ environmentId, cwd, isRepo }: GitRepositor
           <T>Initialize repository</T>
         </Button>
       ) : null}
-      <Button
-        type="button"
-        size="xs"
-        variant="ghost"
-        disabled={!canWrite || busy}
-        onClick={() => {
-          setError(null);
-          setCloneOpen(true);
-        }}
-      >
-        <T>Clone repository</T>
-      </Button>
       {isRepo ? (
-        <>
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={!canWrite || busy}
-            onClick={() => {
-              setError(null);
-              setWorktreeOpen(true);
-            }}
+        <Menu>
+          <MenuTrigger
+            aria-label={gt("Repository")}
+            render={<Button type="button" size="icon-xs" variant="ghost-muted" />}
           >
-            <T>Create worktree</T>
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={!canWrite || busy}
-            onClick={() => void run(() => refreshBranch({ environmentId, input: { cwd } }))}
-          >
-            <T>Refresh branch</T>
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            aria-pressed={forgeOpen}
-            onClick={() => setForgeOpen((open) => !open)}
-          >
-            <T>Forge</T>
-          </Button>
-        </>
-      ) : null}
-      {!cloneOpen && !worktreeOpen ? actionError : null}
-      {forgeOpen ? (
-        <div data-slot="git-forge-panel" className="basis-full flex flex-col gap-2 py-1">
-          {discovery.error ? <p role="alert">{discovery.error}</p> : null}
-          {(discovery.data?.sourceControlProviders ?? []).map((provider) => {
-            const host = providerHost(provider);
-            return (
-              <div key={provider.kind} className="flex flex-wrap items-center gap-2 text-xs">
-                <span>{provider.label}</span>
-                <span>{provider.auth.status}</span>
-                {provider.appSignIn && host.length > 0 ? (
+            <DotsThree size={15} weight="bold" aria-hidden="true" />
+          </MenuTrigger>
+          <MenuPopup align="end" sideOffset={4}>
+            <MenuItem
+              disabled={!canWrite || busy}
+              onClick={() => {
+                setError(null);
+                setWorktreeOpen(true);
+              }}
+            >
+              <T>Create worktree</T>
+            </MenuItem>
+            <MenuItem
+              disabled={!canWrite || busy}
+              onClick={() => void run(() => refreshBranch({ environmentId, input: { cwd } }))}
+            >
+              <T>Refresh branch</T>
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem
+              disabled={!canWrite || busy}
+              onClick={() => {
+                setError(null);
+                setCloneOpen(true);
+              }}
+            >
+              <T>Clone repository</T>
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                setError(null);
+                setForgeOpen(true);
+              }}
+            >
+              <T>Forge</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={!canWrite || busy}
+          onClick={() => {
+            setError(null);
+            setCloneOpen(true);
+          }}
+        >
+          <T>Clone repository</T>
+        </Button>
+      )}
+      {!cloneOpen && !worktreeOpen && !forgeOpen ? actionError : null}
+      <Dialog open={forgeOpen} onOpenChange={setForgeOpen}>
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>
+              <T>Forge</T>
+            </DialogTitle>
+          </DialogHeader>
+          <DialogPanel>
+            <div data-slot="git-forge-panel" className="flex flex-col gap-2 py-1">
+              {actionError}
+              {discovery.error ? <p role="alert">{discovery.error}</p> : null}
+              {(discovery.data?.sourceControlProviders ?? []).map((provider) => {
+                const host = providerHost(provider);
+                return (
+                  <div key={provider.kind} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span>{provider.label}</span>
+                    <span>{provider.auth.status}</span>
+                    {provider.appSignIn && host.length > 0 ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="secondary"
+                        disabled={!canWrite || busy || signInPending}
+                        onClick={() => void beginForgeSignIn({ provider: provider.kind, host })}
+                      >
+                        <T>Sign in</T>
+                      </Button>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {prompt ? (
+                <div role="status">
+                  <p>
+                    <T>Enter this code in your browser:</T> {prompt.userCode}
+                  </p>
+                  <a href={prompt.verificationUri}>{prompt.verificationUri}</a>
                   <Button
                     type="button"
                     size="xs"
-                    variant="secondary"
-                    disabled={!canWrite || busy || signInPending}
-                    onClick={() => void beginForgeSignIn({ provider: provider.kind, host })}
+                    variant="ghost"
+                    disabled={!canWrite || cancellingSignIn}
+                    onClick={() => void cancelForgeSignIn()}
                   >
-                    <T>Sign in</T>
+                    <T>Cancel sign-in</T>
                   </Button>
-                ) : null}
-              </div>
-            );
-          })}
-          {prompt ? (
-            <div role="status">
-              <p>
-                <T>Enter this code in your browser:</T> {prompt.userCode}
-              </p>
-              <a href={prompt.verificationUri}>{prompt.verificationUri}</a>
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                disabled={!canWrite || cancellingSignIn}
-                onClick={() => void cancelForgeSignIn()}
+                </div>
+              ) : null}
+              <form
+                className="flex flex-wrap gap-1"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const provider = discovery.data?.sourceControlProviders[0];
+                  const repository = lookupName.trim();
+                  if (!provider || repository.length === 0) return;
+                  const host = providerHost(provider);
+                  setLookupTarget({ provider: provider.kind, repository });
+                  void run(async () => {
+                    const found = { _tag: "Success" as const };
+                    if (host.length > 0) {
+                      const access = await checkAppAccess({
+                        environmentId,
+                        input: { provider: provider.kind, host, repository },
+                      });
+                      if (access._tag === "Success") setAppAccess(access.value.status);
+                      const starState = await checkStarred({
+                        environmentId,
+                        input: { provider: provider.kind, host, repository },
+                      });
+                      if (starState._tag === "Success") setStarred(starState.value);
+                    }
+                    return found;
+                  });
+                }}
               >
-                <T>Cancel sign-in</T>
-              </Button>
+                <Input
+                  size="compact"
+                  value={lookupName}
+                  onChange={(event) => setLookupName(event.currentTarget.value)}
+                  placeholder={gt("owner/name")}
+                  aria-label={gt("Repository")}
+                />
+                <Button type="submit" size="xs" variant="secondary" disabled={!canWrite || busy}>
+                  <T>Look up</T>
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={!canWrite || busy || lookupName.trim().length === 0}
+                  onClick={() => {
+                    const provider = discovery.data?.sourceControlProviders[0];
+                    const host = provider ? providerHost(provider) : "";
+                    if (!provider || host.length === 0) return;
+                    void run(() =>
+                      star({
+                        environmentId,
+                        input: { provider: provider.kind, host, repository: lookupName.trim() },
+                      }),
+                    ).then((ok) => {
+                      if (ok) setStarred(true);
+                    });
+                  }}
+                >
+                  <T>Star</T>
+                </Button>
+              </form>
+              {lookupQuery.data ? (
+                <p>{lookupQuery.data.url || lookupQuery.data.nameWithOwner}</p>
+              ) : null}
+              {lookupQuery.error ? <p role="alert">{lookupQuery.error}</p> : null}
+              {appAccess ? (
+                <p>
+                  <T>App access:</T> {appAccess}
+                </p>
+              ) : null}
+              {starred !== null ? <p>{starred ? <T>Starred</T> : <T>Not starred</T>}</p> : null}
+              {isRepo ? (
+                <form
+                  className="flex flex-wrap gap-1"
+                  onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                    event.preventDefault();
+                    const data = new FormData(event.currentTarget);
+                    const provider = discovery.data?.sourceControlProviders[0];
+                    const repository = String(data.get("repository") ?? "").trim();
+                    const visibility = data.get("visibility") === "public" ? "public" : "private";
+                    if (!provider || repository.length === 0) return;
+                    void run(() =>
+                      publish({
+                        environmentId,
+                        input: { cwd, provider: provider.kind, repository, visibility },
+                      }),
+                    );
+                  }}
+                >
+                  <Input
+                    name="repository"
+                    size="compact"
+                    aria-label={gt("Publish repository name")}
+                  />
+                  <select name="visibility" aria-label={gt("Visibility")} defaultValue="private">
+                    <option value="private">{gt("Private")}</option>
+                    <option value="public">{gt("Public")}</option>
+                  </select>
+                  <Button type="submit" size="xs" variant="secondary" disabled={!canWrite || busy}>
+                    <T>Publish</T>
+                  </Button>
+                </form>
+              ) : null}
             </div>
-          ) : null}
-          <form
-            className="flex flex-wrap gap-1"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const provider = discovery.data?.sourceControlProviders[0];
-              const repository = lookupName.trim();
-              if (!provider || repository.length === 0) return;
-              const host = providerHost(provider);
-              setLookupTarget({ provider: provider.kind, repository });
-              void run(async () => {
-                const found = { _tag: "Success" as const };
-                if (host.length > 0) {
-                  const access = await checkAppAccess({
-                    environmentId,
-                    input: { provider: provider.kind, host, repository },
-                  });
-                  if (access._tag === "Success") setAppAccess(access.value.status);
-                  const starState = await checkStarred({
-                    environmentId,
-                    input: { provider: provider.kind, host, repository },
-                  });
-                  if (starState._tag === "Success") setStarred(starState.value);
-                }
-                return found;
-              });
-            }}
-          >
-            <Input
-              size="compact"
-              value={lookupName}
-              onChange={(event) => setLookupName(event.currentTarget.value)}
-              placeholder={gt("owner/name")}
-              aria-label={gt("Repository")}
-            />
-            <Button type="submit" size="xs" variant="secondary" disabled={!canWrite || busy}>
-              <T>Look up</T>
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={!canWrite || busy || lookupName.trim().length === 0}
-              onClick={() => {
-                const provider = discovery.data?.sourceControlProviders[0];
-                const host = provider ? providerHost(provider) : "";
-                if (!provider || host.length === 0) return;
-                void run(() =>
-                  star({
-                    environmentId,
-                    input: { provider: provider.kind, host, repository: lookupName.trim() },
-                  }),
-                ).then((ok) => {
-                  if (ok) setStarred(true);
-                });
-              }}
-            >
-              <T>Star</T>
-            </Button>
-          </form>
-          {lookupQuery.data ? (
-            <p>{lookupQuery.data.url || lookupQuery.data.nameWithOwner}</p>
-          ) : null}
-          {lookupQuery.error ? <p role="alert">{lookupQuery.error}</p> : null}
-          {appAccess ? (
-            <p>
-              <T>App access:</T> {appAccess}
-            </p>
-          ) : null}
-          {starred !== null ? <p>{starred ? <T>Starred</T> : <T>Not starred</T>}</p> : null}
-          {isRepo ? (
-            <form
-              className="flex flex-wrap gap-1"
-              onSubmit={(event: FormEvent<HTMLFormElement>) => {
-                event.preventDefault();
-                const data = new FormData(event.currentTarget);
-                const provider = discovery.data?.sourceControlProviders[0];
-                const repository = String(data.get("repository") ?? "").trim();
-                const visibility = data.get("visibility") === "public" ? "public" : "private";
-                if (!provider || repository.length === 0) return;
-                void run(() =>
-                  publish({
-                    environmentId,
-                    input: { cwd, provider: provider.kind, repository, visibility },
-                  }),
-                );
-              }}
-            >
-              <Input name="repository" size="compact" aria-label={gt("Publish repository name")} />
-              <select name="visibility" aria-label={gt("Visibility")} defaultValue="private">
-                <option value="private">{gt("Private")}</option>
-                <option value="public">{gt("Public")}</option>
-              </select>
-              <Button type="submit" size="xs" variant="secondary" disabled={!canWrite || busy}>
-                <T>Publish</T>
-              </Button>
-            </form>
-          ) : null}
-        </div>
-      ) : null}
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
       <Dialog open={cloneOpen} onOpenChange={setCloneOpen}>
         <DialogPopup>
           <DialogHeader>

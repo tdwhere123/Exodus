@@ -2,8 +2,17 @@ import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 
-import { CaretRight } from "~/ui/icons";
-import { ActivityShimmer, ThinkingDots } from "~/ui/motion/ActivityShimmer";
+import {
+  Brain,
+  CaretRight,
+  FileText,
+  Hammer,
+  MagnifyingGlass,
+  PencilSimple,
+  TerminalWindow,
+  UsersThree,
+} from "~/ui/icons";
+import { ActivityShimmer } from "~/ui/motion/ActivityShimmer";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { InlineButton } from "~/ui/primitives/button";
 
@@ -19,6 +28,16 @@ import type { ToolTraceStatus, ToolTraceStep } from "./traceTypes";
 import "./trace.css";
 
 export type { ConversationToolTraceProps, ToolTraceStatus, ToolTraceStep };
+export { TraceStepDetail };
+
+const stepIcons = {
+  thinking: Brain,
+  read: FileText,
+  edit: PencilSimple,
+  search: MagnifyingGlass,
+  command: TerminalWindow,
+  delegate: UsersThree,
+};
 
 interface ConversationToolTraceProps {
   readonly summary: string;
@@ -59,13 +78,13 @@ function TraceStep({
   readonly step: ToolTraceStep;
   readonly environmentId: ConversationToolTraceProps["environmentId"];
 }) {
-  const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const request = environmentId ? step.historyDetailRequest : undefined;
   const hasSeparateDetails = Boolean(
     request || step.historyCitations !== undefined || step.monoOutput !== undefined,
   );
   const detail = step.detail;
+  const Icon = stepIcons[step.kind];
   const hasLongOrMultilineDetail =
     detail !== undefined &&
     detail.length > 0 &&
@@ -84,7 +103,7 @@ function TraceStep({
       <WorkLogRow
         icon={
           <span data-slot="tool-trace-step-node" data-kind={step.kind} data-status={step.status}>
-            {step.status === "running" ? <ThinkingDots label={gt("Running")} /> : null}
+            {step.status !== "error" && <Icon size={13} aria-hidden />}
           </span>
         }
         label={
@@ -166,6 +185,12 @@ export function ConversationToolTrace({
   const failedSteps =
     status === "error" ? steps.filter((step) => step.status === "error").length : 0;
   const showFailureCount = failedSteps > 0 && steps.length > 1;
+  const current = steps.findLast((step) => step.status === "running");
+  const Icon = current
+    ? stepIcons[current.kind]
+    : steps.every((step) => step.kind === "thinking")
+      ? Brain
+      : Hammer;
 
   return (
     <WorkLogBlock>
@@ -177,11 +202,15 @@ export function ConversationToolTrace({
           aria-controls={panelId}
           onClick={() => setOpen((current) => !current)}
           icon={
-            status === "running" ? (
-              <ThinkingDots label={gt("Running")} />
-            ) : (
-              <span data-slot="tool-trace-node" data-status={status ?? "done"} aria-hidden="true" />
-            )
+            <span
+              data-slot="tool-trace-node"
+              data-status={status ?? "done"}
+              role={status === "running" ? "img" : undefined}
+              aria-label={status === "running" ? gt("Running") : undefined}
+              aria-hidden={status !== "running" || undefined}
+            >
+              <Icon size={15} aria-hidden />
+            </span>
           }
           label={
             <span data-slot="tool-trace-header-label">

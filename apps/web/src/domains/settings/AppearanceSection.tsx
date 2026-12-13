@@ -1,3 +1,11 @@
+import { DeskPalettePicker } from "./theme-editor/DeskPalettePicker";
+import { DeskTypography } from "./theme-editor/DeskTypography";
+import { defaultTypography } from "~/appearance/deskTypography";
+import {
+  DEFAULT_CODE_FONT_SIZE,
+  MIN_INTERFACE_FONT_SIZE,
+  MAX_INTERFACE_FONT_SIZE,
+} from "@exodus/contracts/host";
 import { T, useGT } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
@@ -19,7 +27,7 @@ import {
 } from "./fields/SettingsFields";
 import type { CustomExodusTheme, SettingsSurfaceProps, TypographyScale } from "./settingsTypes";
 import { ThemeEditorDrawer } from "./theme-editor/ThemeEditorDrawer";
-import { ThemeWireframeCard } from "./theme-editor/ThemeWireframeCard";
+import { ThemePaletteCard } from "./theme-editor/ThemePaletteCard";
 import "./settings.css";
 
 export function AppearanceSection(
@@ -33,6 +41,9 @@ export function AppearanceSection(
     | "onSaveCustomTheme"
     | "onDeleteCustomTheme"
     | "onChangeTypographyScale"
+    | "appearanceSlot"
+    | "locale"
+    | "deskPalette"
     | "onToggleReducedMotion"
     | "onChangeAppearancePreference"
     | "effortDisplay"
@@ -55,9 +66,9 @@ export function AppearanceSection(
   const activeTheme = themes.find((t) => t.id === activeId) ?? null;
   const themeNames: Record<ExodusThemeId, string> = {
     ember: gt("Ember"),
-    grove: gt("Grove"),
+    grove: gt("Celadon"),
     ocean: gt("Ocean"),
-    dark: gt("Dark"),
+    dark: gt("Nightfall"),
   };
   const scaleOpts: ReadonlyArray<readonly [TypographyScale, ReactNode]> = [
     ["compact", <T key="compact">Compact</T>],
@@ -129,65 +140,129 @@ export function AppearanceSection(
 
   return (
     <>
-      <SettingsGroup
-        title={<T>Theme</T>}
-        action={
-          <Button size="xs" variant="secondary" onClick={() => openEditor(activeTheme)}>
-            <Palette size={13} weight="regular" aria-hidden="true" />
-            <T>Customize theme</T>
-          </Button>
-        }
-      >
-        <FormRow
-          label={<T>Color theme</T>}
-          layout="stacked"
-          control={
-            <div role="radiogroup" aria-label={gt("Color theme")} data-slot="settings-theme-grid">
-              {EXODUS_THEME_IDS.map((theme) => (
-                <ThemeWireframeCard
-                  key={theme}
-                  radioGroupName={groupName}
-                  label={themeNames[theme]}
-                  presetId={theme}
-                  selected={activeId === null && a.theme === theme}
-                  disabled={!p.onChangeTheme && themes.length === 0}
-                  onSelect={() => selectPreset(theme)}
-                />
-              ))}
-              {themes.map((ct) => (
-                <ThemeWireframeCard
-                  key={ct.id}
-                  radioGroupName={groupName}
-                  label={ct.name}
-                  customTheme={ct}
-                  selected={activeId === ct.id}
-                  onSelect={() => selectCustom(ct)}
-                  onEdit={() => openEditor(ct)}
-                  onDelete={() => deleteCustom(ct)}
-                />
-              ))}
-            </div>
+      {p.deskPalette && <DeskPalettePicker locale={p.locale ?? "en"} {...p.deskPalette} />}
+      {p.appearanceSlot ??
+        ((!p.deskPalette || themes.length > 0) && (
+          <SettingsGroup
+            title={<T>Theme</T>}
+            action={
+              <Button size="xs" variant="secondary" onClick={() => openEditor(activeTheme)}>
+                <Palette size={13} weight="regular" aria-hidden="true" />
+                <T>Customize theme</T>
+              </Button>
+            }
+          >
+            <FormRow
+              label={<T>Color theme</T>}
+              layout="stacked"
+              control={
+                <div
+                  role="radiogroup"
+                  aria-label={gt("Color theme")}
+                  data-slot="settings-theme-grid"
+                >
+                  {!p.deskPalette &&
+                    EXODUS_THEME_IDS.map((theme) => (
+                      <ThemePaletteCard
+                        key={theme}
+                        radioGroupName={groupName}
+                        label={themeNames[theme]}
+                        presetId={theme}
+                        selected={activeId === null && a.theme === theme}
+                        disabled={!p.onChangeTheme && themes.length === 0}
+                        onSelect={() => selectPreset(theme)}
+                      />
+                    ))}
+                  {themes.map((ct) => (
+                    <ThemePaletteCard
+                      key={ct.id}
+                      radioGroupName={groupName}
+                      label={ct.name}
+                      customTheme={ct}
+                      selected={activeId === ct.id}
+                      onSelect={() => selectCustom(ct)}
+                      onEdit={() => openEditor(ct)}
+                      onDelete={() => deleteCustom(ct)}
+                    />
+                  ))}
+                </div>
+              }
+            />
+          </SettingsGroup>
+        ))}
+      {p.deskPalette && (
+        <DeskTypography
+          locale={p.locale ?? "en"}
+          values={{
+            ui: {
+              family: fontOption(a.fontFamilySans, "misans"),
+              size: a.fontSizeInterface ?? defaultTypography.ui.size,
+            },
+            code: {
+              family: fontOption(a.fontFamilyCode, "jetbrains"),
+              size: a.fontSizeCode ?? defaultTypography.code.size,
+            },
+            weight: a.readingWeight ?? "regular",
+            spacing: a.readingSpacing ?? "standard",
+            wrap: a.wordWrap ?? true,
+          }}
+          update={({ ui, code, weight, spacing, wrap }) =>
+            p.onChangeAppearancePreference?.({
+              ...(ui
+                ? {
+                    fontFamilySans: fontPreference(ui.family, "system-ui"),
+                    fontSizeInterface: ui.size,
+                  }
+                : {}),
+              ...(code
+                ? {
+                    fontFamilyCode: fontPreference(code.family, "ui-monospace"),
+                    fontSizeCode: code.size,
+                  }
+                : {}),
+              readingWeight: weight,
+              readingSpacing: spacing,
+              wordWrap: wrap,
+            })
           }
         />
-      </SettingsGroup>
-
-      <SettingsGroup title={<T>Typography & layout</T>}>
-        {p.onChangeTypographyScale ? (
-          <SettingsSegmentedRow
-            label={<T>Text scale</T>}
-            ariaLabel={gt("Text scale")}
-            description={<T>Adjusts reading and control size across the workspace.</T>}
-            items={scaleOpts}
-            value={a.typographyScale}
-            onValueChange={p.onChangeTypographyScale}
-          />
-        ) : (
-          <FormRow
-            label={<T>Text scale</T>}
-            description={<T>Adjusts reading and control size across the workspace.</T>}
-            control={scaleOpts.find(([id]) => id === a.typographyScale)?.[1]}
-          />
-        )}
+      )}
+      <SettingsGroup
+        title={p.appearanceSlot || p.deskPalette ? gt("Interaction") : <T>Typography & layout</T>}
+      >
+        {!p.deskPalette &&
+          !p.appearanceSlot &&
+          (a.fontSizeInterface !== undefined ? (
+            <SettingsSliderRow
+              label={<T>Interface font size</T>}
+              ariaLabel={gt("Interface font size")}
+              decreaseLabel={gt("Decrease {label}", { label: gt("Interface font size") })}
+              increaseLabel={gt("Increase {label}", { label: gt("Interface font size") })}
+              value={a.fontSizeInterface}
+              min={MIN_INTERFACE_FONT_SIZE}
+              max={MAX_INTERFACE_FONT_SIZE}
+              unit="px"
+              disabled={prefOff}
+              onValueChange={(fontSizeInterface) =>
+                p.onChangeAppearancePreference?.({ fontSizeInterface })
+              }
+            />
+          ) : p.onChangeTypographyScale ? (
+            <SettingsSegmentedRow
+              label={<T>Text scale</T>}
+              ariaLabel={gt("Text scale")}
+              description={<T>Adjusts reading and control size across the workspace.</T>}
+              items={scaleOpts}
+              value={a.typographyScale}
+              onValueChange={p.onChangeTypographyScale}
+            />
+          ) : (
+            <FormRow
+              label={<T>Text scale</T>}
+              description={<T>Adjusts reading and control size across the workspace.</T>}
+              control={scaleOpts.find(([id]) => id === a.typographyScale)?.[1]}
+            />
+          ))}
         {showExt ? (
           <>
             <SettingsSegmentedRow
@@ -252,18 +327,20 @@ export function AppearanceSection(
 
       {showCode ? (
         <SettingsGroup title={<T>Code & diff display</T>}>
-          <SettingsSliderRow
-            label={<T>Code font size</T>}
-            ariaLabel={gt("Code font size")}
-            decreaseLabel={gt("Decrease {label}", { label: gt("Code font size") })}
-            increaseLabel={gt("Increase {label}", { label: gt("Code font size") })}
-            value={a.fontSizeCode ?? 13}
-            min={10}
-            max={18}
-            unit="px"
-            disabled={prefOff}
-            onValueChange={(fontSizeCode) => p.onChangeAppearancePreference?.({ fontSizeCode })}
-          />
+          {!p.deskPalette && (
+            <SettingsSliderRow
+              label={<T>Code font size</T>}
+              ariaLabel={gt("Code font size")}
+              decreaseLabel={gt("Decrease {label}", { label: gt("Code font size") })}
+              increaseLabel={gt("Increase {label}", { label: gt("Code font size") })}
+              value={a.fontSizeCode ?? DEFAULT_CODE_FONT_SIZE}
+              min={10}
+              max={18}
+              unit="px"
+              disabled={prefOff}
+              onValueChange={(fontSizeCode) => p.onChangeAppearancePreference?.({ fontSizeCode })}
+            />
+          )}
           <SettingsSliderRow
             label={<T>Terminal font size</T>}
             ariaLabel={gt("Terminal font size")}
@@ -278,13 +355,15 @@ export function AppearanceSection(
               p.onChangeAppearancePreference?.({ fontSizeTerminal })
             }
           />
-          <SettingsSwitchRow
-            label={<T>Word wrap</T>}
-            description={<T>Wrap long lines in code blocks and file previews.</T>}
-            disabled={prefOff}
-            checked={a.wordWrap ?? true}
-            onCheckedChange={(wordWrap) => p.onChangeAppearancePreference?.({ wordWrap })}
-          />
+          {!p.deskPalette && (
+            <SettingsSwitchRow
+              label={<T>Word wrap</T>}
+              description={<T>Wrap long lines in code blocks and file previews.</T>}
+              disabled={prefOff}
+              checked={a.wordWrap ?? true}
+              onCheckedChange={(wordWrap) => p.onChangeAppearancePreference?.({ wordWrap })}
+            />
+          )}
           <SettingsSegmentedRow
             label={<T>Diff layout</T>}
             ariaLabel={gt("Diff layout")}
@@ -336,4 +415,17 @@ export function AppearanceSection(
       ) : null}
     </>
   );
+}
+
+const interFamily = "Inter Variable";
+function fontOption(family: string | undefined, fallback: string) {
+  if (!family) return fallback;
+  if (family === interFamily) return "inter";
+  if (family === "system-ui" || family === "ui-monospace") return "system";
+  return "installed:" + family;
+}
+function fontPreference(option: string, system: string) {
+  if (option === "system") return system;
+  if (option === "inter") return interFamily;
+  return option.startsWith("installed:") ? option.slice(10) : "";
 }

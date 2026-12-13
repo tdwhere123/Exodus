@@ -13,65 +13,51 @@ Code lives in `apps/web/src/gallery/lab/`. Start the app with
 [test-exodus-app](../../test-exodus-app/SKILL.md) against isolated development
 state.
 
-## Using the lab
+## Reviewing a related set of interactions
 
-- The bar selects the experiment, variant, layout (single or side by side),
-  theme, and locale. The brief shows the question, the active variant's
-  hypothesis, and what to observe.
-- Keys: digits switch variants instantly in place (the best way to see a
-  difference), `K` plays or pauses, `R` restarts, `S` toggles side by side.
-- The transport drives a virtual clock shared by every variant: play, restart,
-  scrub, and 0.5×, 1×, or 2× speed. Pausing writes `t` into the URL, so
-  `/_gallery/lab?exp=streaming-reading&variant=anchor&t=6900` reproduces the
-  exact frame for screenshots and reviews.
-- The frame report counts frames, slow frames (over two 60 Hz budgets), the
-  worst gap, and Long Animation Frames with blocking time where supported. It
-  resets on restart. It flags a run worth tracing; a DevTools or Playwright trace
-  is the proof.
+Keep each pass focused on one part of the interface. Follow the path from
+its entry point through the active state and back, including focus, drafts
+and adjacent panes. Include actual browser screenshots of those states.
+State which parts use local data and which production actions remain untested.
 
-## Adding an experiment
+Open a link directly. Controls start hidden. Use the corner button or F to
+show them, or add `&focus=0`. Use 1/2 to switch variants, S to compare, K to
+play or pause and R to restart. Shortcuts leave typing and IME composition alone.
 
-1. Write the question as one sentence with a decision axis. If you cannot, the
-   experiment is not ready.
-2. Create `apps/web/src/gallery/lab/<topic>/` with a `LabExperiment`: `id`,
-   bilingual `title` and `question`, the `observe` list, `durationMs`, and two or
-   more `variants`, each with a bilingual `name`, a `hypothesis` it can confirm
-   or refute, and `render(context)`. Add it to `LAB_EXPERIMENTS` in `LabPage.tsx`.
-3. Hold content, timing, and viewport identical across variants. Derive scripted
-   state from the clock with `useLabClockValue(clock, select)`; return a
-   primitive from `select` so components re-render only when it changes. Key
-   per-run view state on `runId` so restarting and rewinding reset it.
-4. Include the current production behavior as a variant when one exists, built
-   from the real components (the streaming experiment reuses `ChatMarkdown` and
-   the production stream smoother).
-5. Use realistic bilingual fixtures. Fixture copy lives in `{ zh, en }` objects
-   read with `pick`; keep field names that are not user-facing copy so the
-   translation lint stays quiet without suppressions.
-6. Prototype freely inside the experiment: new layouts, components, materials,
-   and motion. Use tokens for color. Add no production dependency and do not
-   import lab code from production.
-7. Add a focused test when the experiment has logic worth keeping (see
-   `apps/web/test/gallery/lab/`).
+- `/_gallery/lab?exp=streaming-reading&variant=glide` plays the production
+  timeline and composer alone. Switch to `workspace` for the same interaction
+  in the production shell with a sample conversation. The preview uses the
+  production header, rail, dock, timeline, composer and settings surface.
+  It omits the command palette, floating composer and live account services.
+- `/_gallery/lab?exp=reading-desk&variant=page` compares the centered heading
+  with `corner`. Open the companion and notes to check pane sizing.
+- `/_gallery/lab?exp=composable-space&variant=rail` compares the pending entry
+  with `topbar`.
 
-## Evidence
+Use Settings in the lower left or press Cmd/Ctrl+, in a single workspace.
+The shortcut is disabled during side-by-side comparison. Settings use
+in-memory fixtures. The book-page header and pending entry positions remain
+experiments.
 
-- Screenshots at named `t` values for each variant, in the themes and widths
-  that matter.
-- A trace of the interaction at 4× CPU throttling for motion or scrolling
-  claims, plus the frame report.
-- A reduced-motion run (DevTools Rendering emulation).
-- What you could not observe, as `NOT_VERIFIED`.
+Pause or scrub to write the sample time in milliseconds to the URL. For example,
+`/_gallery/lab?exp=streaming-reading&variant=glide&t=6900` starts paused.
+The URL does not serialize drafts, submitted turns or layout changes.
+The real editor submits to an in-memory fixture that replays a scripted reply.
+Attachments contribute names only. No model, upload or server persistence is tested.
 
-## Retiring
+## Adding or retiring a comparison
 
-When the user chooses a direction, implement it in production, then delete the
-experiment, or keep it only while it still answers an open question. Record the
-outcome in DESIGN.md (§4 for a confirmed taste, §5 for the new current design,
-§6 removal for a settled hypothesis). The lab is not an archive.
-
-## Current experiments
-
-- `streaming-reading`: how the viewport relates to a reply that grows past one
-  screen while streaming. Variants: production pin-to-bottom, a critically
-  damped glide follow, and anchoring the prompt at the top while the reply grows
-  below.
+1. Register one question in `apps/web/src/gallery/lab/experiments.tsx`. Render
+   the smallest production component that can answer it. Add `LabWorkspace`
+   only when surrounding panes matter. Keep production free of Lab imports.
+2. Share inputs and time across variants. Use `Scope` for per-experiment
+   fixtures and `useLabClockValue(clock, select)` for scripted values. Select a
+   primitive and use `runId` to reset replay state on restart or rewind.
+3. Keep only the proposed difference in the experiment. Use semantic tokens
+   and bilingual copy. Add regression coverage under `apps/web/test/gallery/lab/`
+   for interactions that rely on the host.
+4. Check representative widths, themes and reduced motion. Use paused samples
+   for screenshots. For performance claims, capture a trace at 4× CPU throttling
+   alongside the frame report. Mark unobserved behavior as `NOT_VERIFIED`.
+5. Record confirmed decisions in DESIGN.md and remove superseded variants.
+   Keep a replay only while it serves a specific comparison or regression.

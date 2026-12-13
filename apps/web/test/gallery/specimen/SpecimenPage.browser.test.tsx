@@ -472,10 +472,13 @@ describe("Visual north star specimen", () => {
   });
 
   it.each(EXODUS_THEME_IDS)("renders every scene in the %s theme", async (theme) => {
+    const hostTheme = document.documentElement.dataset.exodusTheme;
     await using screen = await openSpecimen();
     await clickId(screen, `specimen-option-${theme}`);
     await expectAttr(screen.getByTestId("specimen-root"), "data-exodus-theme", theme);
-    const rootStyle = getComputedStyle(document.documentElement);
+    expect(document.documentElement.dataset.exodusTheme).toBe(hostTheme);
+    expect(document.body.dataset.exodusTheme).toBe(theme);
+    const rootStyle = getComputedStyle(document.body);
     const shellStyle = getComputedStyle(screen.getByTestId("specimen-root").element());
     expect(rootStyle.getPropertyValue("--ex-diff-add").trim()).toBe(
       shellStyle.getPropertyValue("--ex-diff-add").trim(),
@@ -500,7 +503,7 @@ describe("Visual north star specimen", () => {
     expect(q(screen, '[data-slot="diff-surface"][data-navigation="rail"]')).toBeTruthy();
     await clickTab(screen, "Git", true);
     await expectVisible(screen.getByText("主工作区 · main").first());
-    await clickTab(screen, "图谱");
+    await clickTab(screen, "提交图");
     const rows = qa(screen, '[data-slot="git-graph-row"]');
     expect(rows.length).toBeGreaterThanOrEqual(12);
     await userEvent.click(rows[2]!);
@@ -520,7 +523,7 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "模型与 Pi 运行时");
     await expectVisible(screen.getByRole("heading", { name: "模型与 Pi 运行时" }));
     await userEvent.click(screen.getByTestId("provider-row-anthropic").getByRole("button").first());
-    await expectVisible(screen.getByText("Claude Opus 5.5"));
+    await expectVisible(screen.getByTestId("provider-row-anthropic").getByText("Claude Opus 5.5"));
 
     await openScene(screen, "neighbor-bench");
     expect(qa(screen, '[data-testid^="specimen-bench-"]')).toHaveLength(12);
@@ -595,7 +598,7 @@ describe("Visual north star specimen", () => {
       "Keep both annotations",
     );
     await clickBtn(screen, "提交", true);
-    await clickTab(screen, "图谱");
+    await clickTab(screen, "提交图");
     await expectVisible(screen.getByText("Keep both annotations").first());
     const panel = screen.getByRole("region", { name: "资源区" });
     const rect = rectOf(panel);
@@ -611,7 +614,7 @@ describe("Visual north star specimen", () => {
     await clickId(screen, "space-switcher-trigger");
     await userEvent.click(page.getByTestId("space-create-new"));
     await expectText(screen.getByTestId("space-switcher-trigger"), "空间 2");
-    expect(qa(screen, '[data-slot="connected-right-panel"]')).toHaveLength(0);
+    expect(qa(screen, '[data-slot="connected-right-panel"]')).toHaveLength(2);
     await clickId(screen, "space-switcher-trigger");
     await userEvent.click(page.getByTestId("space-option-default"));
     expect(qa(screen, '[data-slot="connected-right-panel"]')).toHaveLength(2);
@@ -631,13 +634,12 @@ describe("Visual north star specimen", () => {
     await clickBtn(screen, "Customize theme");
     await expectVisible(page.getByRole("dialog", { name: "Customize theme" }));
     await userEvent.click(page.getByRole("button", { name: "Close theme editor" }));
-    await userEvent.click(
-      screen.getByRole("region", { name: "Settings" }).getByText("Ocean", { exact: true }),
-    );
-    await expect.element(screen.getByRole("radio", { name: "Ocean" })).toBeChecked();
+    const ocean = screen.getByRole("radio", { name: "Ocean" });
+    await userEvent.click(ocean);
+    await expect.element(ocean).toBeChecked();
     await expectAttr(screen.getByTestId("specimen-option-ocean"), "aria-pressed", "true");
     await clickId(screen, "specimen-option-dark");
-    await expect.element(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
+    await expect.element(screen.getByRole("radio", { name: "Nightfall" })).toBeChecked();
     await clickBtn(screen, "General", true);
     await clickTab(screen, "中文", true);
     await clickBtn(screen, "外观与编辑器", true);
@@ -648,7 +650,7 @@ describe("Visual north star specimen", () => {
     await expectAttr(opusSwitch, "aria-checked", "true");
     await userEvent.click(opusSwitch);
     await expectAttr(opusSwitch, "aria-checked", "false");
-    await clickBtn(screen, "空间与插件");
+    await clickBtn(screen, "空间与视图");
     expect(qa(screen, '[data-slot="view-store-card"]')).toHaveLength(6);
     const terminal = screen.getByRole("switch", { name: "终端" });
     await userEvent.click(terminal);

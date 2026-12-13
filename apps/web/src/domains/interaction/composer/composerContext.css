@@ -1,0 +1,42 @@
+[data-composer-context] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 24px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  border-radius: var(--ex-radius-inline);
+}
+
+button[data-composer-context] {
+  cursor: pointer;
+
+  &:is(:hover, :focus-visible, [data-popup-open]) {
+    color: var(--ex-text);
+  }
+
+  /* The whole control opens the details, including the ring's hit area. */
+  [data-slot="context-ring"] {
+    pointer-events: none;
+  }
+}
+
+[data-slot="composer-context-count"] {
+  margin-block: 6px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
+[data-slot="composer-context-bar"] {
+  overflow: hidden;
+  margin-block-end: 4px;
+  border-radius: var(--ex-radius-pill);
+  background: var(--ex-border);
+
+  > span {
+    display: block;
+    block-size: 5px;
+    border-radius: inherit;
+    background: var(--ex-accent);
+  }
+}

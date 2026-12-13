@@ -374,3 +374,11 @@ describe("Companion actions and Worker identity", () => {
     expect(html).toContain('aria-label="Member actions for Ada"');
   });
 });
+
+it("keeps project, worker and model settings access without repeating the Composer model and usage", () => {
+  const html = renderEn(<CompanionCard bot={sampleBot} modelInComposer onSelectModel={() => {}} />);
+  expect(html).not.toContain('data-slot="companion-model-row"');
+  expect(html).toContain('data-slot="companion-overflow-trigger"');
+  expect(html).toContain('data-slot="companion-project-row"');
+  expect(html).toContain("Audit token contrast");
+});

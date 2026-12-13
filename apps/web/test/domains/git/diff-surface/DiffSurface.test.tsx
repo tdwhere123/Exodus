@@ -15,6 +15,7 @@ vi.mock("~/domains/git/diff-surface/StyledDiffCodeView", () => ({
       readonly lineDiffType?: string;
       readonly hunkSeparators?: string;
       readonly diffStyle?: string;
+      readonly overflow?: string;
       readonly themeType?: string;
     };
     readonly unsafeCSSExtra?: string;
@@ -28,6 +29,7 @@ vi.mock("~/domains/git/diff-surface/StyledDiffCodeView", () => ({
       data-line-diff-type={props.options?.lineDiffType ?? ""}
       data-hunk-separators={props.options?.hunkSeparators ?? ""}
       data-diff-style={props.options?.diffStyle ?? ""}
+      data-overflow={props.options?.overflow}
       data-theme-type={props.options?.themeType ?? ""}
       data-has-cursor-css={String(Boolean(props.unsafeCSSExtra?.includes("--ex-diff-add-bg")))}
     />
@@ -35,6 +37,7 @@ vi.mock("~/domains/git/diff-surface/StyledDiffCodeView", () => ({
 }));
 
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/ui/code/diffRendering";
+import { CodeDisplayContext } from "~/ui/code/CodeDisplayContext";
 import { GitWorkbench } from "~/domains/git/workbench/GitWorkbench";
 import { CURSOR_MINIMAL_DIFF_UNSAFE_CSS } from "~/domains/git/diff-surface/diffSurfaceCss";
 import { DiffFileHeader } from "~/domains/git/diff-surface/DiffFileHeader";
@@ -325,6 +328,17 @@ describe("DiffSurface", () => {
     expect(railHtml).toContain('data-line-diff-type="word"');
     expect(railHtml).toContain('data-hunk-separators="line-info-basic"');
     expect(railHtml).toContain('data-diff-style="unified"');
+    expect(railHtml).toContain('data-overflow="wrap"');
+    const noWrap = renderEn(
+      <CodeDisplayContext
+        value={{ wordWrap: false, diffLayout: "split", diffColorScheme: "blue-orange" }}
+      >
+        <DiffSurface files={SAMPLE_FILES} navigation="rail" appearance="dark" />
+      </CodeDisplayContext>,
+    );
+    expect(noWrap).toContain('data-overflow="scroll"');
+    expect(noWrap).toContain('data-diff-style="split"');
+    expect(noWrap).toContain('data-diff-colors="blue-orange"');
     expect(railHtml).toContain('data-theme-type="dark"');
     expect(railHtml).toContain('data-has-cursor-css="true"');
 
@@ -354,7 +368,7 @@ describe("DiffSurface", () => {
     expect(binaryHtml).not.toContain('data-slot="diff-nav-rail"');
   });
 
-  it("draws adjoining merge segments at the row boundaries and preserves unknown file details", () => {
+  it("rounds the branch at both nodes in either parent order and preserves unknown details", () => {
     const commits = [
       { hash: "merge", parents: ["main", "side"] },
       { hash: "side", parents: ["base"] },
@@ -370,9 +384,17 @@ describe("DiffSurface", () => {
     const html = renderEn(
       <GitWorkbench activeTab="graph" commits={commits} selectedCommitHash="main" />,
     );
-    expect(html).toContain('d="M 9 14 C 9 21, 23 21, 23 28"');
-    expect(html).toContain('d="M 23 0 C 23 7, 9 7, 9 14"');
-    expect(html).toContain('d="M 9 0 V 28"');
+    const mainFirst = renderEn(
+      <GitWorkbench
+        activeTab="graph"
+        commits={[commits[0]!, commits[2]!, commits[1]!, commits[3]!]}
+      />,
+    );
+    for (const graph of [html, mainFirst]) {
+      expect(graph).toContain('d="M 9 14 H 13 A 10 10 0 0 1 23 24 V 42"');
+      expect(graph).toContain('d="M 23 14 V 32 A 10 10 0 0 1 13 42 H 9"');
+      expect(graph).toContain('d="M 9 14 V 42"');
+    }
     expect(html).toContain('vector-effect="non-scaling-stroke"');
     expect(html).toContain("File changes unavailable");
     expect(html).toContain(

@@ -1,0 +1,180 @@
+[data-palette-gallery] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-block: 4px;
+}
+[data-palette-pair] {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-inline-size: 0;
+  padding: 16px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-card);
+  background: color-mix(in srgb, var(--ex-surface) 45%, transparent);
+  [data-palette-name] {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    margin-inline-end: auto;
+    gap: 3px;
+  }
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: var(--ex-weight-medium);
+  }
+  > button {
+    position: relative;
+    width: 46px;
+    height: 46px;
+    flex: none;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    &:hover {
+      background: var(--ex-hover-fill);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--ex-focus-ring);
+      outline-offset: 3px;
+    }
+    &[aria-pressed="true"] {
+      box-shadow: inset 0 0 0 1.5px var(--ex-accent);
+    }
+    svg {
+      position: absolute;
+      right: -1px;
+      bottom: 0;
+      padding: 2px;
+      width: 14px;
+      height: 14px;
+      color: var(--ex-action-fg);
+      background: var(--ex-action-bg);
+      border-radius: 50%;
+      box-shadow: 0 0 0 2px var(--ex-canvas);
+    }
+  }
+}
+[data-palette-pair] [data-palette-swatch] {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 75% 18%, var(--desk-pigment, var(--ex-accent)), transparent 72%),
+    radial-gradient(
+      ellipse at 12% 75%,
+      color-mix(in srgb, var(--desk-tint) 22%, var(--ex-rail)),
+      transparent 75%
+    ),
+    var(--ex-surface);
+  box-shadow:
+    inset 0 0 0 1px var(--ex-border),
+    0 2px 5px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent);
+}
+[data-palette-summary] {
+  margin-inline-start: auto;
+  display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  justify-content: flex-end;
+  gap: 16px;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+}
+[data-palette-tools],
+[data-palette-fields],
+[data-palette-field] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-palette-spacer] {
+  flex: 1 1 auto;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+}
+[data-palette-editor] {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  background: var(--ex-surface);
+  border-radius: var(--ex-radius-card);
+  border: 1px solid var(--ex-border);
+  [role="alert"] {
+    color: var(--ex-text-muted);
+  }
+}
+[data-palette-fields] {
+  gap: 12px;
+  > :first-child {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+}
+[data-palette-variants] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px;
+}
+[data-palette-variant] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr));
+  gap: 12px 6px;
+  [data-palette-swatch] {
+    grid-column: 1/-1;
+    display: flex;
+    flex-direction: row;
+    font-size: var(--desk-ui-size);
+    font-family: var(--desk-ui-family);
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    border-radius: var(--ex-radius-row);
+    background: linear-gradient(110deg, var(--ex-rail), var(--ex-canvas));
+    color: var(--ex-text);
+    > span {
+      margin-inline-start: auto;
+      color: var(--ex-accent);
+    }
+  }
+}
+[data-palette-field] {
+  font-size: var(--ex-text-caption);
+  code {
+    color: var(--ex-text-muted);
+  }
+}
+@container form-section (width < 650px) {
+  [data-palette-pair] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: center;
+    padding: 10px 2px;
+    gap: 4px;
+    > button:first-of-type {
+      justify-self: end;
+    }
+    [data-palette-name] {
+      grid-column: 1/-1;
+      margin-inline: auto;
+      max-width: 100%;
+    }
+  }
+}
+@container form-section (width < 350px) {
+  [data-palette-gallery] {
+    grid-template-columns: 1fr;
+  }
+  [data-palette-pair] {
+    display: flex;
+    padding: 4px 12px;
+    [data-palette-name] {
+      margin-inline-start: 0;
+    }
+  }
+}

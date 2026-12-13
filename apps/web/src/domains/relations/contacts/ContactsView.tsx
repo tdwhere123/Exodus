@@ -9,7 +9,13 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useMessages } from "gt-react";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+  type PointerEvent,
+} from "react";
 
 import {
   enqueuePendingHistoryJump,
@@ -47,6 +53,9 @@ export interface ContactsViewProps extends ViewProps<"contacts"> {
   readonly collapsed?: boolean;
   readonly interactionStore?: InteractionTargetStore;
   readonly onSelectConversation?: (conversationId: ConversationId) => void;
+  readonly onConversationPointerDown?:
+    | ((id: ConversationId, event: PointerEvent<HTMLButtonElement>) => void)
+    | undefined;
   readonly onRenameBot?: (botId: BotId) => void;
   readonly onOpenConfig?: (botId: BotId) => void;
   readonly onOpenCompanion?: (botId: BotId) => void;
@@ -119,6 +128,7 @@ export default function ContactsView({
   collapsed = false,
   interactionStore = defaultInteractionTargetStore,
   onSelectConversation,
+  onConversationPointerDown,
   onRenameBot,
   onOpenConfig,
   onOpenCompanion,
@@ -259,8 +269,8 @@ export default function ContactsView({
           : undefined;
 
   const selectConversation = (conversationId: ConversationId) => {
-    interactionStore.setExplicitTarget({ conversationId }, "user-select");
-    onSelectConversation?.(conversationId);
+    if (onSelectConversation) onSelectConversation(conversationId);
+    else interactionStore.setExplicitTarget({ conversationId }, "user-select");
   };
 
   const titleByConversationId = new Map<ConversationId, string>();
@@ -333,6 +343,14 @@ export default function ContactsView({
       collapsed={collapsed}
       onSelectBot={handleSelectBot}
       onSelectRoom={handleSelectRoom}
+      onBotPointerDown={(id, event) => {
+        const target = projected.conversationIdByBotId.get(id as BotId);
+        if (target) onConversationPointerDown?.(target, event);
+      }}
+      onRoomPointerDown={(id, event) => {
+        const target = projected.conversationIdByRoomId.get(id as RoomId);
+        if (target) onConversationPointerDown?.(target, event);
+      }}
       {...(onCreateBot ? { onCreateBot } : {})}
       {...(onCreateRoom ? { onCreateRoom } : {})}
       {...(onRenameBot ? { onRenameBot: (id) => onRenameBot(id as BotId) } : {})}

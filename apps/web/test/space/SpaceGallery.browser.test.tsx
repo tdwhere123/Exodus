@@ -73,6 +73,9 @@ describe("Space gallery browser verification", () => {
     expect(fontRequests.filter((url) => url.origin !== location.origin)).toEqual([]);
     expect(new Set(fontRequests.map((url) => url.pathname.split("/").at(-1)))).toEqual(
       new Set([
+        "MiSansVF.16240990c6f7f7dd.0.woff2",
+        "MiSansVF.1fa3a293a561985c.1.woff2",
+        "MiSansVF.3ee7f36171786397.50.woff2",
         "inter-latin-wght-normal.woff2",
         "noto-sans-sc-0.woff2",
         "jetbrains-mono-latin-wght-normal.woff2",
@@ -124,7 +127,7 @@ describe("Space gallery browser verification", () => {
     await using screen = await render(<GalleryPage />, { container: fullViewportContainer() });
 
     const root = screen.container.querySelector("[data-exodus-shell]") as HTMLElement;
-    expect(root.getAttribute("data-exodus-theme")).toBe("ember");
+    expect(root.getAttribute("data-exodus-theme")).toBe("grove");
 
     for (const themeId of EXODUS_THEME_IDS) {
       await userEvent.click(screen.getByTestId(`gallery-theme-${themeId}`));

@@ -20,6 +20,7 @@ import {
   readGpuCapacity,
 } from "~/domains/environment/resources/hostCapacity";
 import { UsageSettingsSection } from "~/domains/settings/UsageSettingsSection";
+import { periodSetDraft } from "~/domains/settings/settingsTypes";
 import {
   budgetStopReminders,
   buildUsageExportCsv,
@@ -27,7 +28,6 @@ import {
   commitCostCeiling,
   commitUsagePeriodBudgets,
   mapUsageFromSummary,
-  periodSetDraft,
   type UsageAttributionState,
 } from "~/domains/settings/connected/usageProjection";
 import { resolveUsageTotalsAndCompleteness } from "~/domains/settings/connected/personaProfileAdapter";
@@ -202,6 +202,7 @@ describe("usage attribution projection", () => {
                 kind: "session",
                 label: "Session",
                 usedPercent: 0,
+                resetsAt: "2026-12-05T00:00:00.000Z",
               },
             ],
           },
@@ -220,7 +221,12 @@ describe("usage attribution projection", () => {
     });
     expect(zero.byBot[0]?.tokens).toBe(0);
     expect(zero.byBot[0]?.costUsd).toBeNull();
-    expect(zero.providerQuotas[0]).toMatchObject({ status: "measured", usedPercent: 0 });
+    expect(zero.providerQuotas[0]).toMatchObject({
+      status: "measured",
+      usedPercent: 0,
+      resetsAt: "2026-12-05T00:00:00.000Z",
+      checkedAt: "2026-12-04T00:00:00.000Z",
+    });
     expect(zero.providerQuotas[1]).toMatchObject({ status: "unavailable", usedPercent: null });
     const csv = buildUsageExportCsv(zero);
     expect(csv).toContain("bot,bot-ada,Ada,,0,unknown,1,complete");

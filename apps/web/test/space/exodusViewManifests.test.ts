@@ -39,7 +39,8 @@ describe("EXODUS_VIEW_MANIFESTS", () => {
 
     const conversation = registry.get("conversation");
     expect(conversation?.domain).toBe("conversation");
-    expect(conversation?.containers).toEqual(["activity"]);
+    expect(conversation?.containers).toEqual(["activity", "resources"]);
+    expect(registry.get("file")?.containers).toContain("activity");
     expect(conversation?.keepAlive).toBe(true);
     expect(conversation?.disableable).toBe(false);
     expect(conversation?.icon).toBe(ChatCircle);

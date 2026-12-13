@@ -77,19 +77,27 @@ function SpaceRow({
             data-slot="settings-inline-row-lead"
           >
             {space.isDefault ? <House size={15} weight="regular" aria-hidden="true" /> : null}
-            <span>{space.name}</span>
+            <span>{space.isDefault ? gt("Default") : space.name}</span>
+            {space.isActive ? (
+              <span className="text-(length:--ex-text-caption) text-(--ex-accent)">
+                {gt("Current")}
+              </span>
+            ) : null}
             {space.isDefault ? (
-              <Badge size="sm" variant="secondary">
+              <span className="sr-only">
                 <T>Protected</T>
-              </Badge>
+              </span>
             ) : null}
           </span>
         )
       }
       description={
-        <T>
-          <Var>{formatCountValue(space.viewCount)}</Var> views
-        </T>
+        <>
+          <T>
+            <Var>{formatCountValue(space.viewCount)}</Var> views
+          </T>
+          {space.viewNames?.length ? <span> · {space.viewNames.join(" / ")}</span> : null}
+        </>
       }
       control={
         !renaming && !space.isDefault && (onRenameSpace || onDeleteSpace) ? (
@@ -126,10 +134,14 @@ export function SpacesSettingsSection({
   SettingsSurfaceProps,
   "spaces" | "onRestoreDefaultSpaces" | "onRenameSpace" | "onDeleteSpace" | "onToggleViewCapability"
 >) {
+  const gt = useGT();
   return (
     <>
       <SettingsGroup
-        title={<T>Spaces</T>}
+        title={gt("Saved layouts")}
+        description={gt(
+          "Arrange your tabs, then choose New space at the top left to save that layout.",
+        )}
         action={
           onRestoreDefaultSpaces ? (
             <Button size="xs" variant="ghost-muted" onClick={onRestoreDefaultSpaces}>
@@ -370,6 +382,31 @@ export function ProjectsSettingsSection({
             ]}
             onValueChange={(defaultThreadEnvMode) =>
               onUpdateWorktreeDefaults?.({ defaultThreadEnvMode })
+            }
+          />
+          <SettingsSwitchRow
+            label={<T>Start new worktrees from origin</T>}
+            description={<T>Prefer the remote branch when it exists, for example origin/main.</T>}
+            disabled={!onUpdateWorktreeDefaults}
+            checked={worktreeDefaults.newWorktreesStartFromOrigin}
+            onCheckedChange={(newWorktreesStartFromOrigin) =>
+              onUpdateWorktreeDefaults?.({ newWorktreesStartFromOrigin })
+            }
+          />
+          <SettingsSegmentedRow<typeof worktreeDefaults.worktreeSubmodules>
+            label={<T>Git submodules</T>}
+            ariaLabel={gt("Git submodules")}
+            description={<T>Choose which nested repositories to initialize in a new worktree.</T>}
+            value={worktreeDefaults.worktreeSubmodules}
+            disabled={!onUpdateWorktreeDefaults}
+            items={[
+              ["inherit", <T key="inherit">Project default</T>],
+              ["recursive", <T key="recursive">All levels</T>],
+              ["top-level", <T key="top-level">First level</T>],
+              ["none", <T key="none">Skip</T>],
+            ]}
+            onValueChange={(worktreeSubmodules) =>
+              onUpdateWorktreeDefaults?.({ worktreeSubmodules })
             }
           />
           <SettingsSwitchRow

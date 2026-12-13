@@ -14,6 +14,8 @@ export function observeEarlierPageApproach(
   let gestureCursor: string | null = null;
   const arm = (towardHistory: boolean) => {
     gestureCursor = towardHistory ? currentCursor() : null;
+    // Prepending can restore scrollTop before the browser delivers its coalesced scroll event.
+    if (gestureCursor) previousTop = Math.max(0, viewport.scrollTop);
   };
   const onWheel = (event: WheelEvent) => {
     arm(event.deltaY < 0);

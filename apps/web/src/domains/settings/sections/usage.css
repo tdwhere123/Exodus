@@ -1,0 +1,206 @@
+[data-usage-view] {
+  container: usage / inline-size;
+  font-size: var(--ex-text-ui);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  color: var(--ex-text);
+  strong,
+  dd {
+    font-weight: var(--ex-weight-semibold);
+  }
+  p {
+    margin: 4px 0;
+    font-size: var(--ex-text-caption);
+    color: var(--ex-text-muted);
+  }
+  > header,
+  [data-usage-table] > header,
+  [data-usage-actions],
+  [data-quota-times] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  > header {
+    margin-bottom: 24px;
+  }
+  [data-usage-overview] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+    gap: 32px;
+    h2 {
+      font-size: calc(var(--ex-text-title) * 1.5);
+      line-height: 1.25;
+      font-weight: 600;
+      margin: 0;
+    }
+    p {
+      margin-bottom: 17px;
+    }
+  }
+  [data-usage-provider] {
+    display: grid;
+    grid-template-columns: 15px 1fr auto;
+    gap: 7px;
+    align-items: center;
+    overflow-wrap: anywhere;
+    padding: 5px 0;
+  }
+  [data-usage-totals] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(98px, 100%), 1fr));
+    gap: 14px 8px;
+    margin: 26px 0;
+    dt {
+      color: var(--ex-text-muted);
+      font-size: var(--ex-text-caption);
+    }
+    dd {
+      margin: 4px 0 0;
+      font-size: var(--ex-text-title);
+    }
+  }
+  [data-usage-table] {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    text-align: end;
+    border-collapse: collapse;
+    margin-top: 14px;
+    font-size: var(--ex-text-ui);
+  }
+  th,
+  td {
+    padding: 9px 5px;
+    text-align: end;
+    border-bottom: 1px solid var(--ex-border);
+    white-space: nowrap;
+  }
+  th,
+  small {
+    font-size: var(--ex-text-caption);
+    color: var(--ex-text-muted);
+    font-weight: 400;
+  }
+  :is(th, td):first-child {
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  td:first-child > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  td svg {
+    flex: none;
+  }
+  td small {
+    display: block;
+  }
+  tbody tr:hover {
+    background: var(--ex-well-bg);
+  }
+  [data-usage-actions] {
+    justify-content: end;
+    margin: 10px 0 18px;
+  }
+  [data-quota-status] {
+    margin-block: 22px 26px;
+  }
+  [data-quota-name] {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 500;
+    margin-bottom: 9px;
+  }
+  [data-quota-row] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 24px;
+    color: var(--ex-text-muted);
+  }
+  [data-quota-row] strong {
+    font-size: var(--ex-text-title);
+    color: var(--ex-text);
+  }
+  [data-quota-track] {
+    height: 24px;
+    border-radius: 5px;
+    overflow: hidden;
+    background: repeating-linear-gradient(
+      135deg,
+      var(--ex-well-bg) 0 5px,
+      var(--ex-border) 5px 6px
+    );
+    > div {
+      height: 100%;
+      background: color-mix(in srgb, var(--ex-accent) 48%, var(--ex-canvas));
+      border-radius: inherit;
+    }
+  }
+  [data-quota-times] {
+    margin-top: 6px;
+    font-size: var(--ex-text-caption);
+    color: var(--ex-text-muted);
+  }
+  [data-slot="measured-sparkline"] {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 12px;
+    color: var(--ex-text-muted);
+    font-size: var(--ex-text-caption);
+    [data-scale] {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: end;
+      height: 132px;
+    }
+    [data-plot] {
+      position: relative;
+    }
+    svg {
+      width: 100%;
+      height: 132px;
+      display: block;
+    }
+    [data-dates] {
+      display: flex;
+      justify-content: space-between;
+    }
+    [data-marker] {
+      position: absolute;
+      top: 0;
+      height: 132px;
+      border-inline-start: 1px solid var(--ex-text-muted);
+      pointer-events: none;
+    }
+    [data-marker] span {
+      position: absolute;
+      white-space: nowrap;
+      background: var(--ex-canvas);
+      color: var(--ex-text);
+      padding: 3px 6px;
+      border-radius: var(--ex-radius-row);
+    }
+  }
+  @container usage (width < 545px) {
+    [data-usage-overview] {
+      grid-template-columns: 100%;
+      gap: 18px;
+    }
+    [data-usage-totals] {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    [data-usage-table] > header {
+      display: grid;
+      overflow: auto;
+    }
+  }
+}

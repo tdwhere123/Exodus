@@ -7,9 +7,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { observeResize } from "~/ui/dom/observeResize";
-import { ArrowsInSimple, Minus, PushPin, X } from "~/ui/icons";
+import { ArrowSquareOut, ArrowsInSimple, CaretDown, Minus, PushPin, X } from "~/ui/icons";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
 import {
   clampFloatingBounds,
   floatingOutletSlot,
@@ -25,9 +27,12 @@ export interface FloatingPaneChrome {
   readonly paneId: string;
   readonly title: string;
   readonly header: ReactNode;
+  readonly onTitleDrag?: (event: ReactPointerEvent<HTMLElement>, bounds: FloatingBounds) => void;
+  readonly movingBounds?: FloatingBounds;
 }
 
 export function FloatingPaneHost({
+  dockHost,
   panes,
   chrome,
   bindOutlet,
@@ -38,6 +43,7 @@ export function FloatingPaneHost({
   onClose,
   onPin,
 }: {
+  readonly dockHost?: HTMLElement | null | undefined;
   readonly panes: readonly FloatingPane[];
   readonly chrome: ReadonlyMap<string, FloatingPaneChrome>;
   readonly bindOutlet: LayoutOutletBinder;
@@ -50,6 +56,15 @@ export function FloatingPaneHost({
 }) {
   const gt = useGT();
   const layerRef = useRef<HTMLDivElement | null>(null);
+  const gesture = useRef<{
+    target: HTMLElement;
+    pointerId: number;
+    paneId: string;
+    x: number;
+    y: number;
+    bounds: FloatingBounds;
+    handle?: Handle | undefined;
+  } | null>(null);
   const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
   const [draft, setDraft] = useState<{
     readonly paneId: string;
@@ -73,32 +88,85 @@ export function FloatingPaneHost({
   const ordered = [...panes].sort(
     (a, b) => Number(a.pinned) - Number(b.pinned) || a.zIndex - b.zIndex,
   );
-  const minimized = ordered.filter((pane) => pane.minimized);
   const open = ordered.filter((pane) => !pane.minimized);
+  if (draft && !open.some(({ paneId }) => paneId === draft.paneId)) setDraft(null);
+  const minimized = ordered
+    .filter((pane) => pane.minimized)
+    .map(({ paneId }) => ({
+      paneId,
+      title: chrome.get(paneId)?.title ?? gt("Floating view"),
+    }));
+  const restore = minimized.length > 0 && (
+    <RestoreFloatingView views={minimized} onRestore={onFocus} />
+  );
 
   const viewport = () => {
     const rect = layerRef.current?.getBoundingClientRect();
     return { width: rect?.width ?? 0, height: rect?.height ?? 0 };
   };
 
-  const commit = (paneId: string, bounds: FloatingBounds) => {
+  function start(
+    event: ReactPointerEvent<HTMLElement>,
+    paneId: string,
+    bounds: FloatingBounds,
+    handle?: Handle,
+  ) {
+    if (gesture.current?.target.isConnected) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    gesture.current = {
+      target: event.currentTarget,
+      pointerId: event.pointerId,
+      paneId,
+      x: event.clientX,
+      y: event.clientY,
+      bounds,
+      handle,
+    };
+  }
+
+  function track(event: ReactPointerEvent<HTMLElement>) {
+    const current = gesture.current;
+    if (!current || current.pointerId !== event.pointerId || event.target !== current.target)
+      return;
+    const { paneId, bounds, handle } = current;
+    const dx = event.clientX - current.x;
+    const dy = event.clientY - current.y;
+    const next = handle
+      ? resizeBounds(bounds, handle, dx, dy)
+      : { ...bounds, x: bounds.x + dx, y: bounds.y + dy };
+    if (event.type === "pointermove") {
+      setDraft({ paneId, bounds: next });
+      return;
+    }
+    gesture.current = null;
     setDraft(null);
-    onBounds(paneId, clampFloatingBounds(bounds, viewport()));
-  };
+    if (event.type === "pointerup" && (dx || dy))
+      onBounds(paneId, clampFloatingBounds(next, viewport()));
+  }
 
   return (
-    <div ref={layerRef} data-ex-floating-layer="">
+    <div
+      ref={layerRef}
+      data-ex-floating-layer=""
+      onPointerMove={track}
+      onPointerUp={track}
+      onPointerCancel={track}
+      onLostPointerCapture={track}
+    >
       {open.map((pane) => {
-        const stored = draft?.paneId === pane.paneId ? draft.bounds : pane.bounds;
+        const controls = chrome.get(pane.paneId);
+        const stored =
+          controls?.movingBounds ?? (draft?.paneId === pane.paneId ? draft.bounds : pane.bounds);
         const bounds =
           frame && frame.width > 0 && frame.height > 0
             ? clampFloatingBounds(stored, frame)
             : stored;
-        const title = chrome.get(pane.paneId)?.title ?? gt("Floating view");
+        const title = controls?.title ?? gt("Floating view");
         return (
           <section
             key={pane.paneId}
             data-ex-floating-pane=""
+            data-moving={controls?.movingBounds ? "" : undefined}
             data-pinned={pane.pinned ? "true" : "false"}
             style={{
               transform: `translate(${bounds.x}px, ${bounds.y}px)`,
@@ -111,16 +179,17 @@ export function FloatingPaneHost({
             <header
               data-ex-floating-title=""
               onPointerDown={(event) => {
-                if (event.button !== 0) return;
+                if (event.button !== 0 || !event.isPrimary) return;
                 const target = event.target;
                 if (target instanceof Element && target.closest("button")) return;
                 event.preventDefault();
+                event.stopPropagation();
                 onFocus(pane.paneId);
-                trackPointer(event, bounds, (next, done) => {
-                  const moved = { ...bounds, x: next.x, y: next.y };
-                  if (done) commit(pane.paneId, moved);
-                  else setDraft({ paneId: pane.paneId, bounds: moved });
-                });
+                if (controls?.onTitleDrag) {
+                  controls.onTitleDrag(event, bounds);
+                  return;
+                }
+                start(event, pane.paneId, bounds);
               }}
             >
               <span data-ex-floating-title-text="">{title}</span>
@@ -153,7 +222,7 @@ export function FloatingPaneHost({
               </span>
             </header>
             <div data-ex-floating-body="">
-              {chrome.get(pane.paneId)?.header}
+              {controls?.header}
               <FloatingOutlet paneId={pane.paneId} bindOutlet={bindOutlet} />
             </div>
             {HANDLES.map((handle) => (
@@ -161,65 +230,69 @@ export function FloatingPaneHost({
                 key={handle}
                 data-ex-floating-handle={handle}
                 onPointerDown={(event) => {
-                  if (event.button !== 0) return;
+                  if (event.button !== 0 || !event.isPrimary) return;
                   event.preventDefault();
                   event.stopPropagation();
                   onFocus(pane.paneId);
-                  trackPointer(event, bounds, (next, done) => {
-                    const resized = resizeBounds(
-                      bounds,
-                      handle,
-                      next.x - bounds.x,
-                      next.y - bounds.y,
-                    );
-                    if (done) commit(pane.paneId, resized);
-                    else setDraft({ paneId: pane.paneId, bounds: resized });
-                  });
+                  start(event, pane.paneId, bounds, handle);
                 }}
               />
             ))}
           </section>
         );
       })}
-      {minimized.length > 0 ? (
-        <div data-ex-floating-dock="">
-          {minimized.map((pane) => (
-            <button
-              key={pane.paneId}
-              type="button"
-              data-ex-floating-chip=""
-              onClick={() => onFocus(pane.paneId)}
-            >
-              {chrome.get(pane.paneId)?.title ?? gt("Floating view")}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      {restore &&
+        dockHost !== null &&
+        (dockHost ? (
+          createPortal(restore, dockHost)
+        ) : (
+          <div data-ex-floating-dock="">{restore}</div>
+        ))}
     </div>
   );
 }
 
-function trackPointer(
-  event: ReactPointerEvent<HTMLElement>,
-  origin: FloatingBounds,
-  update: (point: { readonly x: number; readonly y: number }, done: boolean) => void,
-) {
-  const startX = event.clientX;
-  const startY = event.clientY;
-  const target = event.currentTarget;
-  target.setPointerCapture(event.pointerId);
-  const move = (next: PointerEvent) => {
-    update({ x: origin.x + (next.clientX - startX), y: origin.y + (next.clientY - startY) }, false);
-  };
-  const finish = (next: PointerEvent) => {
-    target.removeEventListener("pointermove", move);
-    target.removeEventListener("pointerup", finish);
-    target.removeEventListener("pointercancel", finish);
-    update({ x: origin.x + (next.clientX - startX), y: origin.y + (next.clientY - startY) }, true);
-  };
-  target.addEventListener("pointermove", move);
-  target.addEventListener("pointerup", finish);
-  target.addEventListener("pointercancel", finish);
+function RestoreFloatingView({
+  views,
+  onRestore,
+}: {
+  readonly views: readonly { paneId: string; title: string }[];
+  readonly onRestore: (paneId: string) => void;
+}) {
+  const gt = useGT();
+  const label = gt("Restore window");
+  const first = views[0];
+  if (views.length === 1 && first) {
+    return (
+      <button
+        type="button"
+        data-ex-restore=""
+        aria-label={`${label} ${first.title}`}
+        onClick={() => onRestore(first.paneId)}
+      >
+        <ArrowSquareOut size={14} aria-hidden="true" />
+        <span>{first.title}</span>
+      </button>
+    );
+  }
+  return (
+    <Menu>
+      <MenuTrigger data-ex-restore="" aria-label={`${label} (${views.length})`}>
+        <ArrowSquareOut size={14} aria-hidden="true" />
+        <span>
+          {label} · {views.length}
+        </span>
+        <CaretDown size={12} aria-hidden="true" />
+      </MenuTrigger>
+      <MenuPopup align="end" aria-label={label} data-ex-glass="dropdown">
+        {views.map(({ paneId, title }) => (
+          <MenuItem key={paneId} onClick={() => onRestore(paneId)}>
+            {title}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
 }
 
 function FloatingOutlet({

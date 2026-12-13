@@ -36,3 +36,51 @@ it.each([420, 980])(
     expect(frame.scrollWidth).toBeLessThanOrEqual(frame.clientWidth + 1);
   },
 );
+
+it("shows reported remaining limits separately from zero caps, unsupported and unreported windows", async () => {
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <UsageSettingsSection
+        usage={{
+          windowDays: 7,
+          totalTokens: null,
+          totalRecords: null,
+          totalSessions: null,
+          estimatedCostUsd: null,
+          completeness: "unknown",
+          trend: [],
+          byModel: [],
+          byProvider: [],
+          byBot: [],
+          byRun: [],
+          byAttempt: [],
+          botAttributionAvailable: false,
+          attributionStatus: "unavailable",
+          pricing: { status: "unknown", source: null, knownModels: null, fetchedAt: null },
+          providerQuotas: [
+            { id: "empty", label: "Exhausted", usedPercent: 100, status: "measured" },
+            { id: "full", label: "Unused", usedPercent: 0, status: "measured" },
+            { id: "cap", label: "Blocked", usedPercent: null, status: "zero-cap" },
+            { id: "unknown", label: "Pending", usedPercent: null, status: "unknown" },
+            { id: "unsupported", label: "Unsupported", usedPercent: null, status: "unavailable" },
+          ],
+        }}
+      />
+    </GTProvider>,
+    { router: false },
+  );
+  await userEvent.click(screen.getByRole("tab", { name: "By Bot" }));
+  await expect
+    .element(screen.getByText("Missing records are not zero usage", { exact: false }))
+    .toBeVisible();
+  await userEvent.click(screen.getByRole("tab", { name: "Limits" }));
+  await expect
+    .element(screen.getByRole("meter", { name: "Exhausted" }))
+    .toHaveAttribute("aria-valuenow", "0");
+  await expect
+    .element(screen.getByRole("meter", { name: "Unused" }))
+    .toHaveAttribute("aria-valuenow", "100");
+  expect(screen.container.querySelectorAll('[role="meter"]')).toHaveLength(2);
+  for (const text of ["Spend cap is $0", "Not reported", "Unavailable"])
+    await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
+});

@@ -1,4 +1,10 @@
 import {
+  decodePalettePreferences,
+  presetPreferences,
+  paletteTheme,
+  type PalettePreferences,
+} from "./deskPalette";
+import {
   DEFAULT_EXODUS_THEME_ID,
   DEFAULT_TYPOGRAPHY_SCALE,
   isExodusThemeId,
@@ -17,6 +23,7 @@ import {
 } from "./themeEngine";
 
 export const PRESET_THEME_STORAGE_KEY = "exodus:settings:theme-id:v1";
+const PALETTES_KEY = "exodus:settings:palettes:v1";
 const CUSTOM_THEMES_STORAGE_KEY = "exodus:settings:custom-themes:v1";
 export const ACTIVE_CUSTOM_THEME_STORAGE_KEY = "exodus:settings:active-custom-theme-id:v1";
 export const TYPOGRAPHY_SCALE_STORAGE_KEY = "exodus:settings:typography-scale:v1";
@@ -24,6 +31,7 @@ export const REDUCED_MOTION_STORAGE_KEY = "exodus:settings:reduced-motion:v1";
 
 const APPEARANCE_STORAGE_KEYS = new Set<string>([
   PRESET_THEME_STORAGE_KEY,
+  PALETTES_KEY,
   CUSTOM_THEMES_STORAGE_KEY,
   ACTIVE_CUSTOM_THEME_STORAGE_KEY,
   TYPOGRAPHY_SCALE_STORAGE_KEY,
@@ -39,6 +47,7 @@ export interface ThemeSnapshot {
 }
 
 export interface PersistedExodusThemeState {
+  readonly palettes: PalettePreferences;
   readonly presetThemeId: ExodusThemeId;
   readonly customThemes: ReadonlyArray<CustomExodusTheme>;
   readonly activeCustomThemeId: string | null;
@@ -65,6 +74,7 @@ const DEFAULT_APPEARANCE_SNAPSHOT: AppearanceRuntimeSnapshot = {
   theme: DEFAULT_EXODUS_THEME_ID,
   resolvedTheme: resolveExodusAppearance(DEFAULT_EXODUS_THEME_ID),
   presetThemeId: DEFAULT_EXODUS_THEME_ID,
+  palettes: presetPreferences(DEFAULT_EXODUS_THEME_ID),
   customThemes: [],
   activeCustomThemeId: null,
   typographyScale: DEFAULT_TYPOGRAPHY_SCALE,
@@ -308,13 +318,65 @@ function loadPersistedReducedMotion(storage?: Storage): boolean {
   }
 }
 
+let lastPalette:
+  | { raw: string | null; preset: ExodusThemeId; value: PalettePreferences }
+  | undefined;
+function readPalettes(preset: ExodusThemeId, storage?: Storage) {
+  let raw = null;
+  try {
+    raw = getSafeStorage(storage)?.getItem(PALETTES_KEY) ?? null;
+    if (lastPalette?.raw === raw && lastPalette.preset === preset) return lastPalette.value;
+    const value = raw && decodePalettePreferences(raw);
+    if (value) {
+      lastPalette = { raw, preset, value };
+      return value;
+    }
+  } catch {
+    /* A corrupt or inaccessible local palette must not block startup. */
+  }
+  const value = presetPreferences(preset);
+  lastPalette = { raw, preset, value };
+  return value;
+}
+function paletteScheme(prefs: PalettePreferences) {
+  return prefs.mode === "system"
+    ? typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light"
+    : prefs.mode;
+}
+function resolvedPreset(prefs: PalettePreferences) {
+  const scheme = paletteScheme(prefs);
+  return paletteTheme(scheme, prefs.choices[scheme]);
+}
+
+function syncPalette(root: HTMLElement | null, prefs?: PalettePreferences) {
+  if (!root) return;
+  root.removeAttribute("data-desk-palette");
+  for (const scheme of ["light", "dark"])
+    for (const field of ["tint", "accent"])
+      root.style.removeProperty("--desk-" + scheme + "-" + field);
+  if (!prefs) return;
+  const scheme = paletteScheme(prefs);
+  const id = prefs.choices[scheme];
+  root.setAttribute("data-desk-palette", id);
+  const colors = prefs.custom.find((t) => t.id === id)?.[scheme];
+  if (colors) {
+    root.style.setProperty("--desk-" + scheme + "-tint", colors.tint);
+    root.style.setProperty("--desk-" + scheme + "-accent", colors.accent);
+  }
+}
+
 export function loadPersistedExodusThemeState(storage?: Storage): PersistedExodusThemeState {
   const customThemes = loadPersistedCustomThemes(storage);
   const rawActiveId = loadPersistedActiveCustomThemeId(storage);
   const activeCustomThemeId =
     rawActiveId && customThemes.some((theme) => theme.id === rawActiveId) ? rawActiveId : null;
+  const preset = loadPersistedPresetTheme(storage) ?? DEFAULT_EXODUS_THEME_ID;
+  const palettes = readPalettes(preset, storage);
   return {
-    presetThemeId: loadPersistedPresetTheme(storage) ?? DEFAULT_EXODUS_THEME_ID,
+    palettes,
+    presetThemeId: activeCustomThemeId ? preset : resolvedPreset(palettes),
     customThemes,
     activeCustomThemeId,
     typographyScale: loadPersistedTypographyScale(storage),
@@ -330,6 +392,7 @@ function syncPresetThemeDom(
   themeId: ExodusThemeId,
   options?: AppearanceTargetOptions,
   notify = true,
+  palettes?: PalettePreferences,
 ): void {
   const root = resolveRootElement(options?.root);
   const live = isLiveDocumentTarget(root, options);
@@ -338,6 +401,7 @@ function syncPresetThemeDom(
   }
   applyTokenPropsToRoot(root, null);
   applyThemeAttributes(root, themeId);
+  syncPalette(root, palettes);
   if (live) {
     syncDocumentAppearance(themeId);
     if (notify) emitChange();
@@ -353,6 +417,7 @@ function syncCustomThemeDom(
   const root = resolveRootElement(options?.root);
   const live = isLiveDocumentTarget(root, options);
   applyThemeAttributes(root, theme.basePreset);
+  syncPalette(root);
   if (live) {
     applyCustomThemeTokens(tokens, theme.customCss);
   }
@@ -413,23 +478,35 @@ export function previewCustomExodusThemeDom(
     syncCustomThemeDom(theme, undefined, notify);
     return;
   }
-  syncPresetThemeDom(fallbackPreset, undefined, notify);
+  syncPresetThemeDom(fallbackPreset, undefined, notify, readPalettes(fallbackPreset));
 }
 
 export function applyExodusPresetTheme(
   themeId: ExodusThemeId,
   options?: AppearanceTargetOptions,
 ): void {
+  applyPalettePreferences(
+    presetPreferences(themeId, readPalettes(themeId, options?.storage)),
+    options,
+  );
+}
+
+export function applyPalettePreferences(
+  palettes: PalettePreferences,
+  options?: AppearanceTargetOptions,
+): void {
+  const themeId = resolvedPreset(palettes);
   const store = getSafeStorage(options?.storage);
   if (store) {
     try {
+      store.setItem(PALETTES_KEY, JSON.stringify(palettes));
       store.setItem(PRESET_THEME_STORAGE_KEY, themeId);
       store.removeItem(ACTIVE_CUSTOM_THEME_STORAGE_KEY);
     } catch {
       // Ignore storage write failures when applying attributes in memory.
     }
   }
-  syncPresetThemeDom(themeId, options, true);
+  syncPresetThemeDom(themeId, options, true, palettes);
 }
 
 export function applyCustomExodusTheme(
@@ -439,6 +516,13 @@ export function applyCustomExodusTheme(
   const store = getSafeStorage(options?.storage);
   if (store) {
     try {
+      if (!loadPersistedCustomThemes(options?.storage).some((item) => item.id === theme.id))
+        store.setItem(
+          PALETTES_KEY,
+          JSON.stringify(
+            presetPreferences(theme.basePreset, readPalettes(theme.basePreset, options?.storage)),
+          ),
+        );
       store.setItem(PRESET_THEME_STORAGE_KEY, theme.basePreset);
       store.setItem(ACTIVE_CUSTOM_THEME_STORAGE_KEY, theme.id);
     } catch {
@@ -545,7 +629,7 @@ export function restorePersistedExodusAppearance(
   if (activeCustomTheme) {
     syncCustomThemeDom(activeCustomTheme, options, false);
   } else {
-    syncPresetThemeDom(state.presetThemeId, options, false);
+    syncPresetThemeDom(state.presetThemeId, options, false, state.palettes);
   }
   syncTypographyScaleDom(state.typographyScale, options, false);
   syncReducedMotionDom(state.reducedMotion, options, false);
@@ -558,6 +642,10 @@ export function restorePersistedExodusAppearance(
 export function setExodusTheme(next: ExodusThemeId): boolean {
   if (typeof window === "undefined" || !isExodusThemeId(next)) return false;
   try {
+    window.localStorage.setItem(
+      PALETTES_KEY,
+      JSON.stringify(presetPreferences(next, readPalettes(next))),
+    );
     window.localStorage.setItem(PRESET_THEME_STORAGE_KEY, next);
     window.localStorage.removeItem(ACTIVE_CUSTOM_THEME_STORAGE_KEY);
   } catch {
@@ -576,6 +664,13 @@ function ensureObservers(): void {
     restorePersistedExodusAppearance();
   };
   window.addEventListener("storage", handleStorage);
+  const system = window.matchMedia?.("(prefers-color-scheme: dark)");
+  const followSystem = () => {
+    const saved = loadPersistedExodusThemeState();
+    if (saved.palettes.mode === "system" && !saved.activeCustomThemeId)
+      syncPresetThemeDom(saved.presetThemeId, undefined, true, saved.palettes);
+  };
+  system?.addEventListener("change", followSystem);
 
   let observer: MutationObserver | null = null;
   if (typeof MutationObserver !== "undefined") {
@@ -601,6 +696,7 @@ function ensureObservers(): void {
 
   stopObservers = () => {
     window.removeEventListener("storage", handleStorage);
+    system?.removeEventListener("change", followSystem);
     observer?.disconnect();
   };
 }
@@ -649,6 +745,7 @@ export function getAppearanceRuntimeSnapshot(): AppearanceRuntimeSnapshot {
     cachedAppearanceSnapshot.activeCustomThemeId === persisted.activeCustomThemeId &&
     cachedAppearanceSnapshot.typographyScale === persisted.typographyScale &&
     cachedAppearanceSnapshot.reducedMotion === reducedMotion &&
+    cachedAppearanceSnapshot.palettes === persisted.palettes &&
     cachedAppearanceSnapshot.customThemes === persisted.customThemes
   ) {
     return cachedAppearanceSnapshot;

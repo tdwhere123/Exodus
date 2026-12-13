@@ -2,7 +2,7 @@ import { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { requestComposerFocus } from "~/domains/interaction/composer/composerProjection";
+import { requestComposerFocus } from "~/domains/interaction/composer/placement/composerFocus";
 import {
   attachmentInlineSelectionSource,
   fileInlineSelectionSource,
@@ -12,12 +12,10 @@ import { InlineSelectionHost } from "~/domains/interaction/selection/InlineSelec
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   createDefaultSpaceLayout,
-  createPaneNode,
   createViewRef,
   DEFAULT_RESOURCES_PANE_ID,
-  withComposerSlot,
 } from "~/space/spaceLayout";
-import type { SpaceStore } from "~/space/spaceStore";
+import { createSpaceStore } from "~/space/spaceStore";
 
 import { act, render } from "../../../render";
 
@@ -25,31 +23,18 @@ const conversationId = ConversationId.make("main-browser-selection");
 const projectId = ProjectId.make("research");
 
 function memorySpace() {
-  let composer = createDefaultSpaceLayout().composer;
-  const store = {
-    getSnapshot: () => ({
-      activeSpace: { saved: withComposerSlot(createDefaultSpaceLayout(), composer) },
-    }),
-    subscribe: () => () => {},
-    updateSavedLayout: (
-      updater: (
-        layout: ReturnType<typeof createDefaultSpaceLayout>,
-      ) => ReturnType<typeof createDefaultSpaceLayout>,
-    ) => {
-      composer = updater(withComposerSlot(createDefaultSpaceLayout(), composer)).composer;
-    },
-  };
-  return { store: store as unknown as SpaceStore, read: () => composer };
+  const space = createSpaceStore({ storage: null });
+  return Object.assign(space, { [Symbol.dispose]: () => space.dispose() });
 }
 
 it("puts a real excerpt on the current target and can focus the composer without sending", async () => {
+  using space = memorySpace();
   const interaction = createInteractionTargetStore({ storage: null });
   interaction.setExplicitTarget({ conversationId }, "user-select");
   interaction.setDraftText(conversationId, "unsent note");
-  const space = memorySpace();
   await using screen = await render(
     <>
-      <InlineSelectionHost layout={createDefaultSpaceLayout()} store={interaction} />
+      <InlineSelectionHost space={space} store={interaction} />
       <InlineSelectionRoot
         source={fileInlineSelectionSource({
           path: "src/app.ts",
@@ -104,32 +89,22 @@ it("puts a real excerpt on the current target and can focus the composer without
   });
   await screen.getByRole("button", { name: "Quick ask" }).click();
   expect(document.activeElement).toBe(screen.container.querySelector("textarea"));
-  expect(space.read().mode).toBe("docked");
+  expect(space.getSnapshot().activeSpace.saved.composer.mode).toBe("docked");
   expect(interaction.getActiveTarget()).toEqual({ conversationId });
   expect(interaction.getDraft(conversationId)?.text).toBe("unsent note");
-  requestComposerFocus(space.store);
-  expect(space.read().mode).toBe("docked");
+  requestComposerFocus(conversationId, space, interaction);
+  expect(space.getSnapshot().activeSpace.saved.composer.mode).toBe("docked");
 });
 
 it("does not cite an open workspace file when the selection is a same-named attachment", async () => {
+  using space = memorySpace();
   const interaction = createInteractionTargetStore({ storage: null });
   interaction.setExplicitTarget({ conversationId }, "user-select");
   interaction.setDraftText(conversationId, "unsent note");
-  const view = createViewRef({ kind: "file", projectId, path: "notes.md" });
-  const base = createDefaultSpaceLayout();
-  const layout = {
-    ...base,
-    resources: {
-      ...base.resources,
-      root: createPaneNode(DEFAULT_RESOURCES_PANE_ID, {
-        views: [view],
-        activeKey: view.identityKey,
-      }),
-    },
-  };
+  space.addViewToResources({ kind: "file", projectId, path: "notes.md" });
   await using screen = await render(
     <>
-      <InlineSelectionHost layout={layout} store={interaction} />
+      <InlineSelectionHost space={space} store={interaction} />
       <div data-pane-id={DEFAULT_RESOURCES_PANE_ID}>
         <InlineSelectionRoot
           source={attachmentInlineSelectionSource({
@@ -191,11 +166,12 @@ it("does not cite an open workspace file when the selection is a same-named atta
 });
 
 it("clears a dismissed selection so the same text can be selected again", async () => {
+  using space = memorySpace();
   const interaction = createInteractionTargetStore({ storage: null });
   interaction.setExplicitTarget({ conversationId }, "user-select");
   await using screen = await render(
     <>
-      <InlineSelectionHost layout={createDefaultSpaceLayout()} store={interaction} />
+      <InlineSelectionHost space={space} store={interaction} />
       <InlineSelectionRoot
         source={fileInlineSelectionSource({
           path: "src/app.ts",
@@ -234,12 +210,13 @@ it("clears a dismissed selection so the same text can be selected again", async 
 });
 
 it("does not offer to quote a CodeMirror search match from its search controls", async () => {
+  using space = memorySpace();
   const interaction = createInteractionTargetStore({ storage: null });
   interaction.setExplicitTarget({ conversationId }, "user-select");
   const source = "existing file selection";
   await using screen = await render(
     <>
-      <InlineSelectionHost layout={createDefaultSpaceLayout()} store={interaction} />
+      <InlineSelectionHost space={space} store={interaction} />
       <InlineSelectionRoot
         source={fileInlineSelectionSource({
           path: "src/search.ts",
@@ -271,12 +248,13 @@ it("does not offer to quote a CodeMirror search match from its search controls",
 });
 
 it("opens quote actions from a focused editor selection and returns focus on Escape", async () => {
+  using space = memorySpace();
   const interaction = createInteractionTargetStore({ storage: null });
   interaction.setExplicitTarget({ conversationId }, "user-select");
   const source = "first line\nsecond line";
   await using screen = await render(
     <>
-      <InlineSelectionHost layout={createDefaultSpaceLayout()} store={interaction} />
+      <InlineSelectionHost space={space} store={interaction} />
       <InlineSelectionRoot
         source={fileInlineSelectionSource({
           path: "src/app.ts",
@@ -322,7 +300,29 @@ it("opens quote actions from a focused editor selection and returns focus on Esc
   });
 });
 
+it("does not focus a different conversation when the requested editor is parked", async () => {
+  using space = memorySpace();
+  const store = createInteractionTargetStore({ storage: null });
+  store.setExplicitTarget({ conversationId }, "user-select");
+  await using screen = await render(
+    <>
+      <div data-composer-placement="dock" data-composer-conversation="another">
+        <textarea data-slot="composer-input" aria-label="Other" />
+      </div>
+      <div inert data-composer-placement="dock" data-composer-conversation={conversationId}>
+        <textarea data-slot="composer-input" />
+      </div>
+    </>,
+    { router: false },
+  );
+  requestComposerFocus(conversationId, space, store);
+  expect(space.getSnapshot().activeSpace.saved.composer.mode).toBe("floating");
+  await expect.element(screen.getByRole("textbox", { name: "Other" })).not.toHaveFocus();
+  store.setExplicitTarget(null, "command");
+});
+
 it("routes a keyboard file quote to the visible Fork, not the hidden origin draft", async () => {
+  using space = memorySpace();
   const interaction = createInteractionTargetStore({ storage: null });
   const forkId = ConversationId.make("fork-browser-selection");
   interaction.setExplicitTarget({ conversationId }, "user-select");
@@ -338,15 +338,11 @@ it("routes a keyboard file quote to the visible Fork, not the hidden origin draf
     ...base,
     activity: { ...base.activity, extras: { views: [view], activeKey: view.identityKey } },
   };
-  let currentLayout: ReturnType<typeof createDefaultSpaceLayout> = forkLayout;
+  space.pushTemporaryLayer(forkLayout);
   const source = "First line\nExact Fork quote";
   await using screen = await render(
     <>
-      <InlineSelectionHost
-        layout={forkLayout}
-        readLayout={() => currentLayout}
-        store={interaction}
-      />
+      <InlineSelectionHost space={space} store={interaction} />
       <InlineSelectionRoot
         source={fileInlineSelectionSource({
           projectId,
@@ -376,11 +372,15 @@ it("routes a keyboard file quote to the visible Fork, not the hidden origin draf
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
   };
   await invoke();
-  currentLayout = base;
+  await act(async () => {
+    space.popTemporaryLayer();
+  });
   await screen.getByRole("button", { name: "Bring into conversation" }).click();
   expect(interaction.getDraft(conversationId)?.selection).toBeFalsy();
   expect(interaction.getDraft(forkId)?.selection).toBeFalsy();
-  currentLayout = forkLayout;
+  await act(async () => {
+    space.pushTemporaryLayer(forkLayout);
+  });
   await invoke();
   await screen.getByRole("button", { name: "Quick ask" }).click();
   expect(interaction.getActiveTarget()).toEqual({ conversationId });

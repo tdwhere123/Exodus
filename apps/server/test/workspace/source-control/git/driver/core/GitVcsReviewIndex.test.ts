@@ -162,6 +162,41 @@ it.layer(layerTest)("branch change totals after a failed read", (it) => {
 });
 
 it.layer(layerTest)("GitVcsDriver review untracked index", (it) => {
+  it.effect(
+    "reads local and remote history without changing HEAD and rejects missing branches",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const history = (scope: "local" | "remote", branch?: string) =>
+          driver.getReviewBranchCommits({ cwd, history: { scope, ...(branch ? { branch } : {}) } });
+        const root = yield* git(cwd, ["rev-parse", "HEAD"]);
+        assert.deepStrictEqual((yield* history("remote")).commits, []);
+        yield* git(cwd, ["checkout", "-b", "feature/docs"]);
+        yield* git(cwd, ["commit", "--allow-empty", "-m", "docs"]);
+        const tip = yield* git(cwd, ["rev-parse", "HEAD"]);
+        yield* git(cwd, ["update-ref", "refs/remotes/origin/docs", tip]);
+        yield* git(cwd, ["checkout", initialBranch]);
+        const local = yield* history("local");
+        assert.deepStrictEqual(
+          local.commits.map((c) => [c.sha, c.parents, c.isHead]),
+          [
+            [tip, [root], false],
+            [root, [], true],
+          ],
+        );
+        assert.deepStrictEqual(
+          (yield* history("local", initialBranch)).commits.map((c) => c.sha),
+          [root],
+        );
+        assert.deepStrictEqual((yield* history("remote", "origin/docs")).commits, local.commits);
+        assert.deepStrictEqual((yield* history("remote")).commits, local.commits);
+        assert.isTrue(yield* Effect.isFailure(history("remote", "feature/docs")));
+        assert.strictEqual(yield* git(cwd, ["rev-parse", "HEAD"]), root);
+      }),
+  );
+
   it.effect("lists the branch's commits newest first, at most 100, and flags the rest", () =>
     Effect.gen(function* () {
       const cwd = yield* makeTmpDir();

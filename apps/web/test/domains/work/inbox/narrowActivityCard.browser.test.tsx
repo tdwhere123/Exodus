@@ -13,7 +13,7 @@ import {
   type LayoutFrame,
   type LayoutOutletSlot,
 } from "~/space/spaceLayout";
-import { readActivityDockReserve } from "~/space/layout/activityColumn";
+import { ActivityColumnContext, createActivityColumn } from "~/space/layout/activityColumn";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 // The dock is positioned by production utilities; without them a side card steals timeline height.
 import "~/index.css";
@@ -177,7 +177,12 @@ function draftAndStreamStay() {
 }
 
 it("opens Inbox and Companion below the dock threshold without covering the conversation", async () => {
-  await using screen = await render(<ShellCards />);
+  const columnState = createActivityColumn();
+  await using screen = await render(
+    <ActivityColumnContext value={columnState}>
+      <ShellCards />
+    </ActivityColumnContext>,
+  );
   await userEvent.click(screen.getByRole("button", { name: "Inbox" }));
   await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
   draftAndStreamStay();
@@ -186,13 +191,13 @@ it("opens Inbox and Companion below the dock threshold without covering the conv
       .querySelector("[data-ex-activity-card-host]")
       ?.contains(document.querySelector("[data-slot='floating-details-card']")),
   ).toBe(true);
-  expect(readActivityDockReserve()).toBeNull();
+  expect(columnState.readActivityDockReserve()).toBeNull();
 
   await userEvent.click(screen.getByRole("button", { name: "Wide" }));
   await expect
     .poll(() => document.querySelector("[data-ex-activity-column]")?.clientWidth ?? 0)
     .toBeGreaterThan(800);
-  await expect.poll(() => readActivityDockReserve()).not.toBeNull();
+  await expect.poll(columnState.readActivityDockReserve).not.toBeNull();
   await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
   draftAndStreamStay();
   expect(
@@ -202,7 +207,7 @@ it("opens Inbox and Companion below the dock threshold without covering the conv
   ).not.toBe(true);
 
   await userEvent.click(screen.getByRole("button", { name: "Narrow" }));
-  await expect.poll(() => readActivityDockReserve()).toBeNull();
+  await expect.poll(columnState.readActivityDockReserve).toBeNull();
   await expect.element(screen.getByText("Nothing waiting for you")).toBeVisible();
   draftAndStreamStay();
 
@@ -210,13 +215,18 @@ it("opens Inbox and Companion below the dock threshold without covering the conv
   await expect.element(screen.getByText("Companion body")).toBeVisible();
   draftAndStreamStay();
   await userEvent.click(screen.getByRole("button", { name: "Wide" }));
-  await expect.poll(() => readActivityDockReserve()).not.toBeNull();
+  await expect.poll(columnState.readActivityDockReserve).not.toBeNull();
   await expect.element(screen.getByText("Companion body")).toBeVisible();
   draftAndStreamStay();
 });
 
 it("keeps the selected Inbox tab and draft when the open panel moves between layouts", async () => {
-  await using screen = await render(<ShellCards />);
+  const columnState = createActivityColumn();
+  await using screen = await render(
+    <ActivityColumnContext value={columnState}>
+      <ShellCards />
+    </ActivityColumnContext>,
+  );
   const draft = screen.getByRole("textbox", { name: "Draft" });
   await draft.fill("Unsent draft");
   await userEvent.click(screen.getByRole("button", { name: "Inbox" }));
@@ -250,7 +260,12 @@ it("keeps the selected Inbox tab and draft when the open panel moves between lay
 it.each(["narrow", "wide"] as const)(
   "restores focus to the Inbox button after keyboard activation of Close inbox in %s layout",
   async (layout) => {
-    await using screen = await render(<ShellCards />);
+    const columnState = createActivityColumn();
+    await using screen = await render(
+      <ActivityColumnContext value={columnState}>
+        <ShellCards />
+      </ActivityColumnContext>,
+    );
     if (layout === "wide") await screen.getByRole("button", { name: "Wide" }).click();
     const draft = screen.getByRole("textbox", { name: "Draft" });
     await draft.fill("Unsent draft");
@@ -280,7 +295,12 @@ it.each(["narrow", "wide"] as const)(
 );
 
 it("keeps a readable strip above the composer when the inline Companion card is tall", async () => {
-  await using screen = await render(<ShellCards short />);
+  const columnState = createActivityColumn();
+  await using screen = await render(
+    <ActivityColumnContext value={columnState}>
+      <ShellCards short />
+    </ActivityColumnContext>,
+  );
   await userEvent.click(screen.getByRole("button", { name: "Companion Card" }));
   await expect.element(screen.getByText("Companion body")).toBeVisible();
   await expect
@@ -300,7 +320,12 @@ it("keeps a readable strip above the composer when the inline Companion card is 
 });
 
 it("keeps the greeting above the composer with an inline Companion card and retains the wide portrait", async () => {
-  await using screen = await render(<ShellCards empty />);
+  const columnState = createActivityColumn();
+  await using screen = await render(
+    <ActivityColumnContext value={columnState}>
+      <ShellCards empty />
+    </ActivityColumnContext>,
+  );
   await userEvent.click(screen.getByRole("button", { name: "Companion Card" }));
   await expect.element(screen.getByText("Companion body")).toBeVisible();
   const find = (slot: string) =>
@@ -321,7 +346,7 @@ it("keeps the greeting above the composer with an inline Companion card and reta
   const draft = screen.getByRole("textbox", { name: "Draft" });
   await draft.fill("Still here");
   await userEvent.click(screen.getByRole("button", { name: "Wide" }));
-  await expect.poll(() => readActivityDockReserve()).not.toBeNull();
+  await expect.poll(columnState.readActivityDockReserve).not.toBeNull();
   await expect
     .poll(() => getComputedStyle(find("floating-details-dock")).position)
     .toBe("absolute");

@@ -178,7 +178,7 @@ function InboxHeader({
   );
 }
 
-function InboxPanel({
+export function InboxPanel({
   status,
   tab,
   errorMessage,

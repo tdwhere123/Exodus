@@ -55,7 +55,12 @@ export function profileFixture(locale: SpecimenLocale): UserProfileData {
       daysTogether: activityDays.length,
       currentStreakDays: activityDays.length - 1 - activityDays.findLastIndex((day) => !day.count),
       conversationCount: activityDays.reduce((n, day) => n + day.count, 0),
-      totalTokens: activityDays.reduce((n, day) => n + (day.tokens ?? 0), 0),
+      totalTokens: activityDays
+        .slice(-90)
+        .reduce<number | null>(
+          (n, day) => (n === null || day.tokens == null ? null : n + day.tokens),
+          0,
+        ),
     },
     preferences: {
       language: pick({ zh: "中文", en: "English" }, locale),

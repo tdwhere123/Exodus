@@ -1,3 +1,5 @@
+import { BotId } from "@exodus/contracts/protocol/identity";
+import { SkillId } from "@exodus/contracts/execution";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -8,6 +10,7 @@ import "~/ui/tokens.css";
 import { OpenSourceLicensesDialog } from "~/domains/settings/OpenSourceLicensesDialog";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
+import { BotSkillsSection } from "~/domains/settings/sections/BotSkillsSection";
 import {
   DiagnosticsSettingsSection,
   DevicesSettingsSection,
@@ -25,6 +28,54 @@ function localized(ui: ReactNode) {
 }
 
 describe("Settings overhaul interactive browser flows", () => {
+  it("opens the chosen neighbor's skills using its stable identity", async () => {
+    const onManage = vi.fn();
+    const bots = [
+      { botId: BotId.make("a"), name: "Mira", avatar: "mira", status: "valid_empty", skills: [] },
+      { botId: BotId.make("b"), name: "Ren", avatar: "ren", status: "no-model", skills: [] },
+    ] as const;
+    await using screen = await render(
+      localized(<BotSkillsSection bots={bots} onManage={onManage} />),
+    );
+    await screen.getByRole("button", { name: /Ren/ }).click();
+    expect(onManage).toHaveBeenCalledExactlyOnceWith(bots[1]!.botId);
+  });
+
+  it("searches current catalogs, distinguishes provider blocks and keeps stale entries out of counts", async () => {
+    const onManage = vi.fn();
+    const skill = {
+      skillId: SkillId.make("guide"),
+      name: "Reading guide",
+      description: "Summarize books",
+      enabled: true,
+      providerEnabled: true,
+      effective: true,
+    };
+    const bots = [
+      { botId: BotId.make("a"), name: "Mira", avatar: "mira", status: "fresh", skills: [skill] },
+      {
+        botId: BotId.make("b"),
+        name: "Ren",
+        avatar: "ren",
+        status: "fresh",
+        skills: [{ ...skill, providerEnabled: false, effective: false }],
+      },
+      { botId: BotId.make("c"), name: "Xi", avatar: "xi", status: "stale", skills: [skill] },
+    ] as const;
+    await using screen = await render(
+      localized(<BotSkillsSection bots={bots} onManage={onManage} />),
+    );
+    const search = screen.getByRole("searchbox", { name: "Search skills" });
+    await search.fill("missing");
+    await expect.element(screen.getByText("No matching skills")).toBeVisible();
+    await search.fill("BOOKS");
+    await screen.getByText("Reading guide").click();
+    await expect.element(screen.getByText("Available to 1")).toBeVisible();
+    await expect.element(screen.getByText("Catalog out of date")).toBeVisible();
+    await screen.getByRole("button", { name: /Ren.*Disabled by provider/ }).click();
+    expect(onManage).toHaveBeenCalledExactlyOnceWith(bots[1].botId);
+  });
+
   it("loads, searches, and expands entries inside OpenSourceLicensesDialog", async () => {
     const loadLicenses = vi.fn(async () => [
       {
@@ -164,6 +215,23 @@ describe("Settings overhaul interactive browser flows", () => {
     expect(onDeleteCustomModel).toHaveBeenCalledWith("pi", "anthropic/custom-1");
   });
 
+  it("opens groups independently and reveals disabled views across groups", async () => {
+    const capabilities = ["file", "diff", "git", "pr", "issue", "workflow", "terminal"].map(
+      (id) => ({ id, name: id, enabled: id !== "workflow" }),
+    );
+    await using screen = await render(
+      localized(<ViewPluginCatalog capabilities={capabilities} onToggleViewCapability={vi.fn()} />),
+    );
+    await expect.element(screen.getByRole("switch", { name: "file" })).toBeVisible();
+    await expect.element(screen.getByRole("switch", { name: "git" })).not.toBeInTheDocument();
+    await screen.getByText("Review and submit changes", { exact: true }).click();
+    await expect.element(screen.getByRole("switch", { name: "git" })).toBeVisible();
+    await expect.element(screen.getByRole("switch", { name: "file" })).toBeVisible();
+    await screen.getByRole("tab", { name: /Disabled/ }).click();
+    await expect.element(screen.getByRole("switch", { name: "workflow" })).toBeVisible();
+    await expect.element(screen.getByRole("switch", { name: "git" })).not.toBeInTheDocument();
+  });
+
   it("keeps toggled plugin cards in place under filtered tabs and shows Coming soon items", async () => {
     const onToggle = vi.fn();
     await using screen = await render(
@@ -201,7 +269,7 @@ describe("Settings overhaul interactive browser flows", () => {
     await screen.getByRole("switch", { name: "Git Workbench" }).click();
     expect(onToggle).toHaveBeenCalledWith("git", false);
     // Card remains visible in place rather than abruptly unmounting mid-toggle.
-    await expect.element(screen.getByText("Git Workbench")).toBeVisible();
+    await expect.element(screen.getByRole("switch", { name: "Git Workbench" })).toBeVisible();
     await expect.element(screen.getByText("Coming soon")).toBeVisible();
     await expect.element(screen.getByText("Workflows")).toBeVisible();
     await expect.element(screen.getByText("Mobile Devices")).toBeVisible();

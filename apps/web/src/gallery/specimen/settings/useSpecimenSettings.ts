@@ -1,5 +1,12 @@
 import { useState } from "react";
+import { DEFAULT_GENERAL } from "~/domains/settings/settingsTypes";
+import { extensionCatalog, initialInstallations } from "./extensionCatalog";
+import type { UsagePeriodBudgetSettings } from "@exodus/contracts/execution";
 import type {
+  ModelsSettingsData,
+  ProjectsSettingsData,
+  DevicesSettingsData,
+  UsageWindowDays,
   UserProfilePatch,
   UserProfileData,
   TypographyScale,
@@ -10,6 +17,7 @@ import type {
 } from "~/domains/work/automation/automationTypes";
 import { automationFixtures, pendingFixtures, profileFixture, PROJECTS } from "./settingsData";
 import { useSpecimenProviderAuthState } from "./useSpecimenProviderAuth";
+import type { SpecimenModelStore } from "../composer/modelCatalog";
 import type { SpecimenLocale } from "../i18n/localizedCopy";
 
 export function useSpecimenSettings(
@@ -24,6 +32,31 @@ export function useSpecimenSettings(
   }[],
 ) {
   const [profilePatch, setProfilePatch] = useState<UserProfilePatch>({});
+  const [installations, setInstallations] = useState(initialInstallations);
+  const [general, setGeneral] = useState(DEFAULT_GENERAL);
+  const [windowDays, setWindowDays] = useState<UsageWindowDays>(7);
+  const [budgets, setBudgets] = useState<UsagePeriodBudgetSettings>();
+  const [defaultModelId, setDefaultModelId] = useState<string | null>(null);
+  const [idleCompaction, setIdleCompaction] =
+    useState<NonNullable<ModelsSettingsData["idleCompaction"]>>("onReturn");
+  const [worktreeDefaults, setWorktreeDefaults] = useState<
+    NonNullable<ProjectsSettingsData["worktreeDefaults"]>
+  >({
+    worktreesDirectory: "",
+    worktreeCleanupEnabled: false,
+    worktreeCleanupAfterDays: 14,
+    defaultAutoPull: false,
+    newWorktreesStartFromOrigin: true,
+    worktreeSubmodules: "inherit",
+    defaultThreadEnvMode: "local",
+  });
+  const [devicePreferences, setDevicePreferences] = useState<Partial<DevicesSettingsData>>({
+    requireConnectDeviceApproval: true,
+    backgroundActivityProfile: "balanced",
+    voiceShortcutMode: "auto",
+    speechLanguage: "auto",
+    speechRemoveFillerWords: false,
+  });
   const [scale, setScale] = useState<TypographyScale>("default");
   const [reduced, setReduced] = useState(false);
   const [speech, setSpeech] = useState(false);
@@ -62,6 +95,15 @@ export function useSpecimenSettings(
       elapsedLabel: "0:01",
     });
   }
+  function modelDefaults(models: SpecimenModelStore) {
+    const available = models.catalog.filter(
+      (m) => models.providerConnected[m.subProvider] && !models.hiddenSlugs.includes(m.slug),
+    );
+    return {
+      available,
+      defaultModel: available.find((m) => m.slug === defaultModelId) ?? available[0],
+    };
+  }
   function updateProfile(patch: UserProfilePatch) {
     setProfilePatch((current) => ({
       ...current,
@@ -82,6 +124,25 @@ export function useSpecimenSettings(
     ]);
   }
   return {
+    modelDefaults,
+    setDefaultModelId,
+    installations,
+    setInstallations,
+    installedSkills: extensionCatalog.filter(
+      (item) => item.kind === "skill" && Object.hasOwn(installations, item.id),
+    ),
+    general,
+    setGeneral,
+    windowDays,
+    setWindowDays,
+    budgets,
+    setBudgets,
+    idleCompaction,
+    setIdleCompaction,
+    worktreeDefaults,
+    setWorktreeDefaults,
+    devicePreferences,
+    setDevicePreferences,
     scale,
     setScale,
     reduced,

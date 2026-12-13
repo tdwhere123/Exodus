@@ -1,12 +1,10 @@
 import { T } from "gt-react";
 
-import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { AttentionItemActions, type OpenAttentionSource } from "./AttentionItemActions";
 import type { AttentionRow, DispatchAttentionCommand } from "./attentionController";
-import { openAttentionSource } from "./attentionSourceNavigation";
+import { openAttentionSource, openWorkSource } from "./attentionSourceNavigation";
 import { useAttentionController } from "./useAttentionController";
 import "./attention.css";
 
@@ -73,18 +71,7 @@ export default function AttentionResourceView(props: ViewProps<"attention">) {
       pendingItems={projection.card.pendingItems}
       dispatch={dispatch}
       onOpenSource={(row) => {
-        openAttentionSource(row, environmentId, (resource) => {
-          if (resource.kind !== "conversation") {
-            return defaultSpaceStore.openResourceInTemporaryLayer(resource);
-          }
-          defaultInteractionTargetStore.setExplicitTarget(
-            { conversationId: resource.conversationId },
-            "user-select",
-          );
-          return defaultSpaceStore.openResourceInTemporaryLayer(resource, {
-            container: "activity",
-          });
-        });
+        openAttentionSource(row, environmentId, openWorkSource);
       }}
     />
   );

@@ -14,13 +14,14 @@ type SettingsOverlayProps = ComponentProps<typeof ConnectedSettingsOverlay>;
 
 export function WorkspaceSettingsOverlay({
   environmentId,
+  onManageSkills,
   activeSection,
   route,
   selectSection,
   domainState,
   observationState,
   workspaceLoading,
-}: Pick<SettingsOverlayProps, "environmentId" | "activeSection"> &
+}: Pick<SettingsOverlayProps, "environmentId" | "activeSection" | "onManageSkills"> &
   Pick<AutomationProps, "domainState" | "observationState"> & {
     readonly route: SettingsSectionId | SettingsRowNavigation | null;
     readonly selectSection: (section: SettingsSectionId | null) => void;
@@ -29,6 +30,14 @@ export function WorkspaceSettingsOverlay({
   return (
     <ConnectedSettingsOverlay
       environmentId={environmentId}
+      onManageSkills={
+        onManageSkills
+          ? (botId) => {
+              selectSection(null);
+              onManageSkills(botId);
+            }
+          : undefined
+      }
       spaceStore={defaultSpaceStore}
       activeSection={activeSection}
       rowNavigation={typeof route === "object" ? (route ?? undefined) : undefined}

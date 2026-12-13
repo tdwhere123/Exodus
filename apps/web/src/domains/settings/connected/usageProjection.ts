@@ -206,6 +206,8 @@ function mapQuotas(
       id: `${p.instanceId}:${w.id}`,
       label: `${label} · ${w.label}`,
       usedPercent: w.usedPercent,
+      checkedAt: lim.checkedAt,
+      ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}),
       status: "measured",
     }));
   });
@@ -242,7 +244,12 @@ export function mapUsageFromSummary(input: {
     totalRecords = 0,
     totalSessions = 0;
 
+  const parts = { input: 0, cached: 0, cacheWrite: 0, output: 0 };
   for (const b of s?.buckets ?? []) {
+    parts.input += b.totals.uncachedInputTokens;
+    parts.cached += b.totals.cachedInputTokens;
+    parts.cacheWrite += b.totals.cacheCreationTokens;
+    parts.output += b.totals.outputTokens;
     const tokens = sumUsageBucketTokens(b);
     const inc = !complete || (b.incompleteRecords ?? 0) > 0;
     const unp = b.unpricedRecords > 0 || b.costSource === "unpriced";
@@ -272,6 +279,12 @@ export function mapUsageFromSummary(input: {
     windowDays: input.windowDays,
     completeness,
     totalTokens: s ? res.totalTokens : null,
+    ...(s &&
+    complete &&
+    res.totalTokens === parts.input + parts.cached + parts.cacheWrite + parts.output &&
+    !s.buckets.some((b) => b.incompleteRecords)
+      ? { tokenParts: parts }
+      : {}),
     estimatedCostUsd: s && complete && !hasUnpriced ? totalCostUsd : null,
     totalRecords: s && complete ? totalRecords : null,
     totalSessions: s && complete ? totalSessions : null,
@@ -390,21 +403,6 @@ export function resolveEnvironmentUsageSelection(input: {
     }),
   };
 }
-
-const EMPTY_WIN: UsagePeriodDraft = { maxCostUnits: "", maxTokens: "", enforcement: "soft" };
-const winDraft = (w: UsageWindowBudget | null | undefined): UsagePeriodDraft =>
-  w
-    ? {
-        maxCostUnits: w.maxCostUnits === null ? "" : String(w.maxCostUnits),
-        maxTokens: w.maxTokens === null ? "" : String(w.maxTokens),
-        enforcement: w.enforcement,
-      }
-    : EMPTY_WIN;
-export const periodSetDraft = (set: UsagePeriodSet | null | undefined): UsagePeriodSetDraft => ({
-  day: winDraft(set?.day),
-  week: winDraft(set?.week),
-  month: winDraft(set?.month),
-});
 
 function parseCeiling(text: string, pattern: RegExp, whole: boolean) {
   const trimmed = text.trim();

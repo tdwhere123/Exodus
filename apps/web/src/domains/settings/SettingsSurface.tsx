@@ -1,5 +1,5 @@
 import { T, useGT, useMessages } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { AutomationSettingsContext } from "~/domains/work/automation/GlobalAutomationsList";
@@ -10,6 +10,7 @@ import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import {
   Archive,
   ArrowBendUpLeft,
+  Bell,
   Clock,
   Cpu,
   DeviceMobile,
@@ -17,12 +18,13 @@ import {
   Layout,
   Palette,
   SlidersHorizontal,
+  TreeStructure,
   TrendUp,
   UserCircle,
   Wrench,
 } from "~/ui/icons";
 import { Skeleton } from "~/ui/layout/skeleton";
-import { EXODUS_EASE_CRISP } from "~/ui/motion/motionTokens";
+import { EXODUS_EASE_CRISP, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import {
   computeHorizontalOverflowState,
   isSameOverflowState,
@@ -51,19 +53,28 @@ import {
 } from "./settingsTypes";
 import "./settings.css";
 
+export { DeskTypography } from "./theme-editor/DeskTypography";
+export { DeskPalettePicker } from "./theme-editor/DeskPalettePicker";
+export { SettingsFocusBoundary } from "./focus/SettingsFocusBoundary";
+export { SettingsSelect } from "./fields/SettingsFields";
+
+// The optional library belongs to this surface only. Unconnected hosts expose no route for it.
+type Pane = SettingsNavSectionId | "extensions";
 const SECTION_ICONS = {
+  extensions: TreeStructure,
   general: SlidersHorizontal,
   profile: UserCircle,
   appearance: Palette,
   models: Cpu,
   projects: FolderSimple,
   automations: Clock,
+  observation: Bell,
   spaces: Layout,
   usage: TrendUp,
   devices: DeviceMobile,
   diagnostics: Wrench,
   backup: Archive,
-} satisfies Record<SettingsNavSectionId, typeof Cpu>;
+} satisfies Record<Pane, typeof Cpu>;
 
 const STATE_CARD_CLS =
   "flex flex-col items-start gap-2.5 rounded-(--ex-radius-card) border-0 bg-(--ex-well-bg) p-5";
@@ -89,12 +100,14 @@ function revealSettingsNavItem(nav: HTMLElement, item: HTMLElement) {
 }
 
 function SettingsNavigation({
+  libraryTitle,
   currentSection,
   onSelect,
   onClose,
 }: {
-  readonly currentSection: SettingsNavSectionId;
-  readonly onSelect: (section: SettingsNavSectionId) => void;
+  readonly libraryTitle: string | undefined;
+  readonly currentSection: Pane;
+  readonly onSelect: (section: Pane) => void;
   readonly onClose?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -188,7 +201,11 @@ function SettingsNavigation({
               {translate(group.title)}
             </h3>
             <div className="flex min-w-0 flex-col gap-0.5" data-slot="settings-nav-group-items">
-              {group.sections.map(({ id: sectionId, title }) => {
+              {(libraryTitle && group.id === "connections-automation"
+                ? [{ id: "extensions" as const, title: libraryTitle }, ...group.sections]
+                : group.sections
+              ).map((item) => {
+                const sectionId = item.id;
                 const active = sectionId === currentSection;
                 const Icon = SECTION_ICONS[sectionId];
                 return (
@@ -209,7 +226,7 @@ function SettingsNavigation({
                       <Icon size={15} weight="regular" aria-hidden="true" />
                     </span>
                     <span className="truncate" data-slot="settings-nav-label">
-                      {translate(title)}
+                      {item.id === "extensions" ? item.title : translate(item.title)}
                     </span>
                   </button>
                 );
@@ -298,7 +315,12 @@ function SettingsPane({
     );
   if (section === "diagnostics") return <DiagnosticsSettingsSection {...settings} />;
   return (
-    <AutomationSettingsContext value={true}>
+    <AutomationSettingsContext value={section}>
+      {section === "observation" && (
+        <div data-slot="settings-accounts-section">
+          <ExternalAccountsSettingsGate />
+        </div>
+      )}
       {settings.automationsError ? (
         <div
           role="alert"
@@ -320,19 +342,14 @@ function SettingsPane({
           </div>
         </div>
       ) : null}
-      {settings.automationsSlot ?? (
-        <div className={STATE_CARD_CLS} data-slot="settings-state-surface">
-          <h2 className={STATE_TITLE_CLS} data-slot="settings-state-title">
-            <T>No automations configured</T>
-          </h2>
-        </div>
-      )}
-      <div
-        className="mt-8 border-t border-(--ex-border) pt-6"
-        data-slot="settings-accounts-section"
-      >
-        <ExternalAccountsSettingsGate />
-      </div>
+      {settings.automationsSlot ??
+        (section === "automations" && (
+          <div className={STATE_CARD_CLS} data-slot="settings-state-surface">
+            <h2 className={STATE_TITLE_CLS} data-slot="settings-state-title">
+              <T>No automations configured</T>
+            </h2>
+          </div>
+        ))}
     </AutomationSettingsContext>
   );
 }
@@ -340,7 +357,7 @@ function SettingsPane({
 export function SettingsSurface(settings: SettingsSurfaceProps) {
   const gt = useGT();
   const translate = useMessages();
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useExodusReducedMotion();
   const {
     activeSection,
     defaultSection = "profile",
@@ -352,7 +369,9 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
     status = "ready",
   } = settings;
 
-  const [selection, setSelection] = useState<SettingsNavSectionId>(activeSection ?? defaultSection);
+  const [selection, setSelection] = useState<Pane>(
+    settings.extensionLibrary?.initiallySelected ? "extensions" : (activeSection ?? defaultSection),
+  );
   const [lastExternalSection, setLastExternalSection] = useState<SettingsNavSectionId | undefined>(
     activeSection,
   );
@@ -362,11 +381,15 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
     if (activeSection !== undefined) setSelection(activeSection);
   }
 
-  const section = selection;
+  const section =
+    selection === "extensions" && !settings.extensionLibrary
+      ? (activeSection ?? defaultSection)
+      : selection;
   const sectionTitle = SETTINGS_SECTIONS.find(({ id }) => id === section)?.title;
-  const select = (next: SettingsNavSectionId) => {
+  const select = (next: Pane) => {
     if (section === next) return;
     setSelection(next);
+    if (next === "extensions") return;
     onSelectNavSection?.(next);
     onSelectSection?.(next);
   };
@@ -400,7 +423,12 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
         className={cn("block size-full min-h-0 min-w-0 flex-1", settings.className)}
       >
         <div className="flex h-full min-h-0 min-w-0 flex-row" data-slot="settings-layout">
-          <SettingsNavigation currentSection={section} onSelect={select} onClose={onClose} />
+          <SettingsNavigation
+            libraryTitle={settings.extensionLibrary?.title}
+            currentSection={section}
+            onSelect={select}
+            onClose={onClose}
+          />
           <div
             className="mr-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-(--ex-radius-floating) bg-(--ex-canvas)"
             data-slot="settings-main"
@@ -429,7 +457,9 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                             className="m-0 text-(length:--ex-text-display) leading-(--ex-leading-display) font-medium tracking-(--ex-tracking-display) text-(--ex-text)"
                             data-slot="settings-page-title"
                           >
-                            {sectionTitle && translate(sectionTitle)}
+                            {section === "extensions"
+                              ? settings.extensionLibrary?.title
+                              : sectionTitle && translate(sectionTitle)}
                           </h1>
                           <div
                             className="inline-flex min-w-0 items-center gap-2"
@@ -456,7 +486,14 @@ export function SettingsSurface(settings: SettingsSurfaceProps) {
                             : undefined
                         }
                       >
-                        <SettingsPane section={section} settings={settings} />
+                        {section === "extensions" ? (
+                          settings.extensionLibrary?.content
+                        ) : (
+                          <>
+                            {settings.sectionExample}
+                            <SettingsPane section={section} settings={settings} />
+                          </>
+                        )}
                       </SettingsJumpContext>
                     </motion.div>
                   </AnimatePresence>

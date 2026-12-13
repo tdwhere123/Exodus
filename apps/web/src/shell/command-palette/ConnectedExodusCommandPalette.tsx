@@ -16,7 +16,7 @@ import { useSyncExternalStore } from "react";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import type { MessageResolver } from "~/i18n/messages";
-import { resourcePanes, type SpaceLayout } from "~/space/spaceLayout";
+import { getActivePaneView, resourcePanes, type SpaceLayout } from "~/space/spaceLayout";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { describeResourceTitle, type ViewRegistry } from "~/space/viewRegistry";
 import { useProjects } from "~/environments/entities";
@@ -104,7 +104,7 @@ function collectOpenResourcesFromLayout(
         ...(subtitle ? { subtitle } : {}),
         container: "resources",
         paneIndex,
-        isActive: pane.activeKey === view.identityKey,
+        isActive: getActivePaneView(pane) === view,
       });
     }
   });
@@ -246,12 +246,7 @@ export function ConnectedExodusCommandPalette({
     ),
   ];
 
-  const activeResource = snapshot.effectiveLayout.activity.extras;
-  const displayed = activeResource.views.find(
-    (view) => view.identityKey === activeResource.activeKey,
-  )?.resource;
-  const targetId =
-    displayed?.kind === "conversation" ? displayed.conversationId : activeConversationId;
+  const targetId = snapshot.viewConversationId ?? activeConversationId;
   const projectId = resolveWorkspaceProjectId(
     domain.state,
     targetId === null ? null : domain.state.conversations[targetId],
@@ -298,6 +293,7 @@ export function ConnectedExodusCommandPalette({
       className={className}
       onSelectConversation={nav((conversationId, context) => {
         interactionStore.setExplicitTarget({ conversationId }, "command");
+        spaceStore.activateView("activity", null);
         handlers.onSelectConversation?.(conversationId, context);
       })}
       onSwitchSpace={nav((spaceId) => {
@@ -309,7 +305,7 @@ export function ConnectedExodusCommandPalette({
           ? handlers.onCreateSpace()
           : spaceStore.createSpace({
               name: gt("Space {count}", { count: snapshot.spaces.length + 1 }),
-              mode: "default",
+              mode: "current",
             }),
       )}
       onCreateBot={handlers.onCreateBot ? nav(handlers.onCreateBot) : undefined}

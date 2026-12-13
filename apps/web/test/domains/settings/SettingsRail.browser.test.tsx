@@ -1,3 +1,5 @@
+import { paletteControls, presetPreferences } from "~/appearance/deskPalette";
+import { useState } from "react";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -227,4 +229,41 @@ it.each(pageWidths)("keeps Settings $id readable at $width px", async ({ width, 
       animations: "disabled",
     });
   }
+});
+
+it("selects a palette per mode and keeps typography controls in one place", async () => {
+  const edits: unknown[] = [];
+  function Appearance() {
+    const [preferences, setPreferences] = useState(() => presetPreferences("grove"));
+    return (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div
+          data-exodus-shell=""
+          data-ex-desktop=""
+          data-exodus-theme="grove"
+          style={{ width: 1080, height: 760 }}
+        >
+          <SettingsSurface
+            {...settings}
+            deskPalette={paletteControls(preferences, setPreferences)}
+            activeSection="appearance"
+            onChangeAppearancePreference={(patch) => edits.push(patch)}
+            onClose={() => {}}
+          />
+        </div>
+      </GTProvider>
+    );
+  }
+  await page.viewport(1120, 800);
+  await using screen = await render(<Appearance />, { router: false });
+  const choice = (name: string) => screen.getByRole("button", { name, exact: true });
+  await expect.element(choice("Light · Celadon")).toHaveAttribute("aria-pressed", "true");
+  await expect.element(choice("Dark · Nightfall")).toHaveAttribute("aria-pressed", "true");
+  await choice("Dark · Ember").click();
+  await expect.element(choice("Light · Celadon")).toHaveAttribute("aria-pressed", "true");
+  await expect.element(choice("Dark · Ember")).toHaveAttribute("aria-pressed", "true");
+  await expect.element(screen.getByText("Interface font", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Monospace font", { exact: true })).toBeVisible();
+  await screen.getByRole("switch", { name: "Wrap code" }).click();
+  expect(edits).toContainEqual(expect.objectContaining({ wordWrap: false }));
 });

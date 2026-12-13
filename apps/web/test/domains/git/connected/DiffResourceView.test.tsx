@@ -393,7 +393,8 @@ describe("DiffResourceView & ConnectedDiffView", () => {
     expect(turnHtml).toContain("Panel.tsx");
     expect(capturedDiffSurfaceProps?.navigation).toBe("headers");
     expect(capturedDiffSurfaceProps?.appearance).toBe("dark");
-    expect(capturedDiffSurfaceProps?.defaultViewMode).toBe("unified");
+    // The surface follows the global layout until the user overrides it locally.
+    expect(capturedDiffSurfaceProps?.defaultViewMode).toBeUndefined();
 
     capturedDiffSurfaceProps?.onBringToConversation?.("src/ui/Panel.tsx");
     expect(store.getDraft(CONV_ID)?.selection).toEqual({

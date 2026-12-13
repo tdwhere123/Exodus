@@ -51,8 +51,17 @@ function sortCuratedModels(
   ];
 }
 
-function buildSpecimenModelSummary(
-  models: SpecimenModelStore,
+export function buildSpecimenModelSummary(
+  models: Pick<
+    SpecimenModelStore,
+    | "catalog"
+    | "activeSlug"
+    | "favoriteSlugs"
+    | "hiddenSlugs"
+    | "providerConnected"
+    | "effortId"
+    | "effortDisplay"
+  >,
   locale: SpecimenLocale,
 ): ComposerModelSummary {
   const favoriteSet = new Set(models.favoriteSlugs);

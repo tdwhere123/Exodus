@@ -369,6 +369,8 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
             worktreeCleanupEnabled: true,
             worktreeCleanupAfterDays: 14,
             defaultAutoPull: true,
+            newWorktreesStartFromOrigin: false,
+            worktreeSubmodules: "top-level",
             defaultThreadEnvMode: "worktree",
           },
         }}
@@ -383,6 +385,8 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
     expect(html).toContain("Worktrees directory");
     expect(html).toContain("Default session workspace");
     expect(html).toContain("Auto-pull default branch");
+    expect(html).toContain("Start new worktrees from origin");
+    expect(html).toContain("Git submodules");
     expect(html).toContain("Automatic worktree cleanup");
   });
 

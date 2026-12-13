@@ -1,0 +1,120 @@
+[data-profile-pin] {
+  display: flex;
+  align-items: center;
+  padding: 10px 48px 2px 16px;
+  color: var(--ex-text-muted);
+}
+
+[data-neighbor-profile] {
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  container-type: inline-size;
+  color: var(--ex-text);
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+  font-size: var(--ex-text-ui);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  > header,
+  > section,
+  > [data-island-info] {
+    margin-inline: auto;
+    width: min(calc(100% - 36px), 480px);
+  }
+  > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-inline: 12px;
+    padding-block-start: 8px;
+    > div {
+      padding-block: 10px;
+    }
+    background: linear-gradient(
+      transparent 25%,
+      color-mix(in srgb, var(--ex-accent) 6%, transparent)
+    );
+    border-radius: 0 0 16px 16px;
+    overflow: hidden;
+    h2 {
+      font-size: var(--ex-text-title);
+      font-weight: var(--ex-weight-semibold);
+      margin-bottom: 5px;
+    }
+    p {
+      color: var(--ex-text-muted);
+    }
+    img {
+      height: clamp(82px, 32cqi, 134px);
+      max-width: 38%;
+      object-fit: contain;
+      object-position: bottom;
+      align-self: end;
+    }
+  }
+  > section,
+  [data-island-info] > section {
+    padding: 16px 10px 0;
+  }
+  h3 {
+    font-weight: var(--ex-weight-semibold);
+    margin-bottom: 6px;
+    font-size: var(--ex-text-ui);
+  }
+  p {
+    margin: 4px 0;
+  }
+  ul {
+    display: grid;
+    gap: 8px;
+  }
+  li {
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid color-mix(in srgb, var(--ex-accent) 24%, transparent);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  details {
+    font-size: var(--ex-text-caption);
+    color: var(--ex-text-muted);
+  }
+  summary {
+    cursor: pointer;
+    padding-block: 4px;
+  }
+  summary:hover {
+    color: var(--ex-text);
+  }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  > [data-island-info] {
+    margin-block: 14px;
+    padding-block: 7px;
+    border-top: 1px solid var(--ex-border);
+    > button,
+    > label {
+      padding-inline: 10px;
+    }
+    > section > label {
+      padding-inline: 0;
+    }
+    > button > span {
+      min-width: 0;
+    }
+  }
+  > [data-island-info]:first-child {
+    border: 0;
+    margin-top: 0;
+  }
+}

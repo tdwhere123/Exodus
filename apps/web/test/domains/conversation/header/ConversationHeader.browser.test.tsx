@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { PopoverCreateHandle } from "~/ui/overlays/popover";
+import { RightDockCardHost } from "~/domains/work/inbox/RightDockCardHost";
 import {
   CompactionId,
   RestartSummaryConfirmationCardL1,
@@ -388,6 +391,61 @@ describe("ConversationHeader interactive flows", () => {
     );
   });
 
+  it("centers one companion trigger and keeps project and segment actions clear as its pane shrinks", async () => {
+    const container = document.createElement("div");
+    container.style.width = "720px";
+    const onOpenCompanion = vi.fn();
+    const botName = "小林 · Field Research and Writing";
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div {...resolveExodusThemeAttributes("ember")} data-timeline-source-status="ready">
+          <ConversationHeader
+            botId={BOT_ID}
+            domainState={makeDomainState(PROJ_EXODUS, botName)}
+            projects={[{ id: PROJ_EXODUS, title: "Research and Writing Workspace" }]}
+            companionOpen
+            companionStatus="Replying"
+            onOpenCompanion={onOpenCompanion}
+          />
+        </div>
+      </GTProvider>,
+      { container, router: false },
+    );
+    await document.fonts.ready;
+    const header = screen.getByRole("banner").element();
+    const subject = screen.getByRole("button", { name: botName, exact: true }).element();
+    const portrait = subject.querySelector('[data-slot="neighbor-avatar"]')!;
+    const caption = subject.querySelector('[data-slot="companion-island-caption"]')!;
+    const status = subject.querySelector('[data-slot="companion-island-status"]')!;
+    const project = screen.getByRole("button", { name: /Project context/ }).element();
+    const menu = screen.getByRole("button", { name: "Actions" }).element();
+    expect(subject.getAttribute("aria-pressed")).toBe("true");
+    expect(subject.getAttribute("aria-describedby")).toBe(status.id);
+    expect(status.textContent).toBe("Replying");
+    expect(header.querySelector('[data-slot="conversation-header-companion"]')).toBeNull();
+    expect(caption.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      portrait.getBoundingClientRect().bottom,
+    );
+    for (const width of [720, 320]) {
+      container.style.width = width + "px";
+      const bounds = header.getBoundingClientRect();
+      const trigger = subject.getBoundingClientRect();
+      expect(Math.abs(trigger.left + trigger.right - bounds.left - bounds.right)).toBeLessThan(1);
+      expect(project.getBoundingClientRect().right).toBeLessThanOrEqual(trigger.left);
+      expect(menu.getBoundingClientRect().left).toBeGreaterThanOrEqual(trigger.right);
+      expect(status.clientWidth).toBeGreaterThan(0);
+    }
+    expect(caption.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      portrait.getBoundingClientRect().right,
+    );
+    subject.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onOpenCompanion).toHaveBeenCalledOnce();
+    header.parentElement!.dataset.timelineSourceStatus = "valid-empty";
+    expect(portrait.getBoundingClientRect().width).toBe(0);
+    expect(subject.getBoundingClientRect().width).toBeGreaterThan(0);
+  });
+
   it("keeps Bot identity readable before project context in a narrow conversation pane", async () => {
     const botName = "小林 · Field Research";
     const projectName = "Wholepage Visual QA Workspace";
@@ -693,4 +751,57 @@ it.each([
   await expect.element(receipt).toHaveTextContent(labels.continued);
   expect(receipt.element().textContent).not.toContain(labels.omission);
   expect(receipt.element().textContent).not.toMatch(/[0-9]/);
+});
+
+it("opens the companion below the Main identity and restores keyboard focus on Escape", async () => {
+  const handle = PopoverCreateHandle();
+  const domain = makeDomainState(null);
+  function Main() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <ConversationHeader
+          botId={BOT_ID}
+          projects={[]}
+          domainState={domain}
+          companionHandle={handle}
+          companionStatus="Idle"
+          companionOpen={open}
+        />
+        <RightDockCardHost
+          handle={handle}
+          align="center"
+          alignOffset={0}
+          popoverSideOffset={6}
+          mode="popover"
+          activeSlot={open ? "companion" : null}
+          onOpenChange={setOpen}
+          companionContent={<button type="button">Configure</button>}
+          inboxContent={null}
+        />
+      </>
+    );
+  }
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <Main />
+    </GTProvider>,
+  );
+  const trigger = screen.getByRole("button", { name: "Lin", exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog).toBeVisible();
+  await expect
+    .poll(() => {
+      const t = trigger.element().getBoundingClientRect();
+      const d = dialog
+        .element()
+        .querySelector('[data-slot="floating-details-card"]')!
+        .getBoundingClientRect();
+      return d.top >= t.bottom && Math.abs(t.left + t.right - d.left - d.right) < 3;
+    })
+    .toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(trigger).toHaveFocus();
+  await expect.element(trigger).toHaveAttribute("aria-pressed", "false");
 });

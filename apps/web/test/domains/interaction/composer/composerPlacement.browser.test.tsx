@@ -1,19 +1,69 @@
 import { ConversationId } from "@exodus/contracts/protocol/identity";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { ComposerPlacementToggle } from "~/domains/interaction/composer/ExodusComposer";
+import { FloatingComposerFrame } from "~/domains/interaction/composer/placement/FloatingComposerFrame";
 import {
   setComposerMode,
   useComposerMode,
-} from "~/domains/interaction/composer/composerProjection";
+} from "~/domains/interaction/composer/placement/composerPlacement";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { useConversationDraft } from "~/domains/interaction/target/useInteractionTarget";
 
-import { render } from "../../../render";
+import { act, render } from "../../../render";
 
 const conversationId = ConversationId.make("composer-placement-browser-test");
 const draftText = "Do not lose this draft";
+
+it("commits only the owning pointer and cancels an in-flight drag across spaces without replacing the editor", async () => {
+  const commit = vi.fn();
+  const frame = (spaceId: string) => (
+    <FloatingComposerFrame
+      spaceId={spaceId}
+      saved={{ x: 10, y: 20, width: 300, height: 180 }}
+      onCommit={commit}
+      header="Move"
+    >
+      <textarea aria-label="Draft" defaultValue={draftText} />
+    </FloatingComposerFrame>
+  );
+  await using screen = await render(frame("notes"), { router: false });
+  const header = screen.getByText("Move").element() as HTMLElement;
+  const editor = screen.getByRole("textbox", { name: "Draft" }).element();
+  const capture = vi.spyOn(header, "setPointerCapture").mockImplementation(() => {});
+  const pointer = (type: string, x: number, pointerId = 1) =>
+    act(async () => {
+      header.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId,
+          isPrimary: true,
+          clientX: x,
+          clientY: 20,
+        }),
+      );
+    });
+  await pointer("pointerdown", 10);
+  await pointer("pointermove", 55);
+  await pointer("pointerup", 58, 2);
+  expect(header.parentElement?.style.transform).toBe("translate(55px, 20px)");
+  await pointer("pointercancel", 0);
+  expect(header.parentElement?.style.transform).toBe("translate(10px, 20px)");
+  await pointer("pointerdown", 10);
+  await pointer("pointermove", 55);
+  await screen.rerender(frame("reading"));
+  await pointer("pointerup", 65);
+  expect(commit).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Draft" }).element()).toBe(editor);
+  await pointer("pointerdown", 10);
+  await pointer("pointerup", 65);
+  expect(commit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ x: 65, y: 20 }),
+    expect.anything(),
+  );
+  capture.mockRestore();
+});
 
 function DraftProbe() {
   const mode = useComposerMode();

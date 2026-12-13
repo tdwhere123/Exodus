@@ -47,7 +47,25 @@
   transition: color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-[data-slot="segmented-control"]:not([data-thumb-ready])
+[data-slot="segmented-control"][data-variant="text"] {
+  background: transparent;
+  border-radius: 0;
+  padding-inline: 0;
+  [data-slot="segmented-control-item"] {
+    flex: none;
+    padding-inline: 7px;
+    border-radius: var(--ex-radius-inline);
+    font-weight: var(--ex-weight-regular);
+    &[data-selected] {
+      font-weight: var(--ex-weight-semibold);
+    }
+    &:focus-visible {
+      box-shadow: inset 0 0 0 1px var(--ex-focus-rim);
+    }
+  }
+}
+
+[data-slot="segmented-control"][data-variant="track"]:not([data-thumb-ready])
   [data-slot="segmented-control-item"][data-selected] {
   background: var(--ex-segmented-thumb, var(--ex-surface));
   box-shadow: var(--ex-pill-lift-shadow, var(--ex-shadow-subtle));

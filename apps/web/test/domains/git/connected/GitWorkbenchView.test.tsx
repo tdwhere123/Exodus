@@ -73,7 +73,10 @@ function makeQuery<T>(data: T | null, overrides?: Partial<MockQueryState<T>>): M
 let mockProjects: EnvironmentProject[] = [];
 let mockProjectsReady = true;
 let mockThreads: Array<
-  Pick<EnvironmentThreadShell, "id" | "projectId" | "title" | "branch" | "worktreePath" | "runtime">
+  Pick<
+    EnvironmentThreadShell,
+    "environmentId" | "id" | "projectId" | "title" | "branch" | "worktreePath" | "runtime"
+  >
 > = [];
 let mockDomainState: DomainProjectionState = emptyDomainProjectionState;
 let mockQueries = new Map<string, MockQueryState<unknown>>();
@@ -365,7 +368,16 @@ const SAMPLE_DIFF_PREVIEW: ReviewDiffPreviewResult = {
 };
 
 const SAMPLE_COMMITS: ReviewBranchCommitsResult = {
-  commits: [{ sha: "deadbeef123456", subject: "Wire git workbench", committedAt: ISO_TS }],
+  commits: [
+    {
+      sha: "deadbeef123456",
+      subject: "Wire git workbench",
+      committedAt: ISO_TS,
+      parents: [],
+      isHead: true,
+      authorName: "Lin",
+    },
+  ],
   truncated: false,
 };
 
@@ -387,6 +399,7 @@ beforeEach(() => {
   ];
   mockThreads = [
     {
+      environmentId: ENV_ID,
       id: THREAD_ID,
       projectId: PROJECT_ID,
       title: "Worker session",
@@ -890,6 +903,8 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
       visible: true,
     });
     expect(capturedWorkbenchProps?.activeWorkspaceCopyId).toBe("isolated:/wt/worker-1");
+    expect(capturedWorkbenchProps?.onOpenFile).toBeUndefined();
+    expect(capturedWorkbenchProps?.onBringToConversation).toBeUndefined();
   });
 
   it("counts changes only for Git copies with matching observed status", () => {
@@ -951,6 +966,7 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
       const attemptId = WorkAttemptId.make(`attempt-wt-${index}`);
       const rawPath = `/task/${index}`;
       mockThreads.push({
+        environmentId: ENV_ID,
         id: threadId,
         projectId: PROJECT_ID,
         title: `Worker ${index}`,

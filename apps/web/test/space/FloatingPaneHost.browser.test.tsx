@@ -15,6 +15,47 @@ const pane: FloatingPane = {
 };
 
 describe("FloatingPaneHost", () => {
+  it("discards a cancelled resize and commits only the captured pointer on release", async () => {
+    const onBounds = vi.fn();
+    const container = document.createElement("div");
+    container.setAttribute("data-exodus-shell", "");
+    container.style.cssText = "position:relative;width:800px;height:600px";
+    const bounds = { x: 50, y: 50, width: 320, height: 240 };
+    await using screen = await render(
+      <FloatingPaneHost
+        panes={[{ ...pane, bounds }]}
+        chrome={new Map()}
+        bindOutlet={() => {}}
+        onFocus={() => {}}
+        onBounds={onBounds}
+        onMinimize={() => {}}
+        onDock={() => {}}
+        onClose={() => {}}
+        onPin={() => {}}
+      />,
+      { container, router: false },
+    );
+    const handle = screen.container.querySelector<HTMLElement>('[data-ex-floating-handle="e"]')!;
+    const width = () => handle.closest<HTMLElement>("[data-ex-floating-pane]")!.style.width;
+    handle.setPointerCapture = vi.fn();
+    const pointer = (type: string, clientX: number, pointerId = 5) =>
+      handle.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId, clientX }),
+      );
+    for (const cancel of ["pointercancel", "lostpointercapture"]) {
+      pointer("pointerdown", 370);
+      pointer("pointermove", 405);
+      await expect.poll(width).toBe("355px");
+      pointer("pointerup", 480, 6);
+      pointer(cancel, 420);
+      await expect.poll(width).toBe("320px");
+      expect(onBounds).not.toHaveBeenCalled();
+    }
+    pointer("pointerdown", 370);
+    pointer("pointerup", 420);
+    expect(onBounds).toHaveBeenCalledExactlyOnceWith(pane.paneId, { ...bounds, width: 370 });
+  });
+
   it("clamps a restored lower-right pane to the window without saving the layout", async () => {
     const onBounds = vi.fn();
     const container = document.createElement("div");

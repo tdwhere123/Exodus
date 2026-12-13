@@ -19,6 +19,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSourceControlWriteScope,
@@ -2573,7 +2574,7 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 
-it.live("Ws.layer routes PR RPCs and cancels a stream while keeping its socket usable", () =>
+it.live("Ws.layer routes PR and Git history RPCs after cancellation", () =>
   Effect.gen(function* () {
     const events: Array<unknown> = [];
     const refreshesClosed = yield* Deferred.make<void>();
@@ -2593,7 +2594,11 @@ it.live("Ws.layer routes PR RPCs and cancels a stream while keeping its socket u
             sessionId: AuthSessionId.make("pr-ws-session"),
             subject: "pr-ws-session",
             method: "browser-session-cookie",
-            scopes: [AuthOrchestrationReadScope, AuthSourceControlWriteScope],
+            scopes: [
+              AuthOrchestrationReadScope,
+              AuthSourceControlWriteScope,
+              AuthFilesystemReadScope,
+            ],
           }),
       }),
       Layer.mock(SessionStore.SessionStore)({
@@ -2624,6 +2629,25 @@ it.live("Ws.layer routes PR RPCs and cancels a stream while keeping its socket u
       }),
       Layer.mock(ProjectService.ProjectService)({
         getShell: () => Effect.succeedNone,
+      }),
+      Layer.mock(ReviewService.ReviewService)({
+        getBranchCommits: (input) =>
+          Effect.sync(() => {
+            events.push(["history", input]);
+            return {
+              commits: [
+                {
+                  sha: "tip",
+                  parents: ["main", "docs"],
+                  authorName: "Lin",
+                  isHead: false,
+                  subject: "Merge docs",
+                  committedAt: now,
+                },
+              ],
+              truncated: false,
+            };
+          }),
       }),
       Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({
         requestSync: (syncKey) => Effect.sync(() => void events.push(["sync", syncKey])),
@@ -2726,6 +2750,14 @@ it.live("Ws.layer routes PR RPCs and cancels a stream while keeping its socket u
     assert.equal(linked.threads.length, 1);
     assert.equal(linked.threads[0]?.id, threadId);
     yield* client[WS_METHODS.pullRequestsInvalidate]({ reference: ref });
+    const historyRequest = {
+      cwd: "/repo",
+      history: { scope: "remote", branch: "origin/docs" },
+    } as const;
+    const history = yield* client[WS_METHODS.reviewGetBranchCommits](historyRequest);
+    assert.deepStrictEqual(history.commits[0]?.parents, ["main", "docs"]);
+    assert.strictEqual(history.commits[0]?.isHead, false);
+    assert.deepStrictEqual(events.pop(), ["history", historyRequest]);
 
     assert.deepEqual(events, [
       ["viewer", 42, false],

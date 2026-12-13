@@ -1,3 +1,4 @@
+import type { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { WorkItemId, type BotId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
@@ -9,9 +10,12 @@ import { ComposerPlacementToggle } from "~/domains/interaction/composer/ExodusCo
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
 import {
   ConnectedInboxHost,
+  bindActivityDock,
+  useActivityRightDock,
   type ConnectedInboxHostProps,
 } from "~/domains/work/inbox/ConnectedInboxHost";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
+import { RightDockCardHost } from "~/domains/work/inbox/RightDockCardHost";
 import { countResourceViews, type ResourcesSlotLayout } from "~/space/spaceLayout";
 import { IdentificationCard } from "~/ui/icons";
 import { WorkbenchToggle } from "../ShellTopBar";
@@ -74,6 +78,7 @@ export function renderWorkspaceCompanion({
     return (
       <Suspense fallback={workspaceLoading}>
         <WorkspaceBotCompanion
+          modelInComposer={activeConversation.kind === "main"}
           key={JSON.stringify([environmentId, activeConversation.botId])}
           botId={activeConversation.botId}
           environmentId={environmentId}
@@ -117,12 +122,13 @@ export function renderWorkspaceCompanion({
 }
 
 export function WorkspaceRightDock({
+  inboxInNavigation,
   activeSlot: rightDockSlot,
   onActiveSlotChange: setRightDockSlot,
   companionContent,
   environmentId,
   onOpenResource,
-  dock,
+  islandHandle,
   showOnboarding,
   conversationKind,
   hasProject,
@@ -130,7 +136,8 @@ export function WorkspaceRightDock({
   toggleCompanion,
   onToggleWorkbench,
 }: Pick<ConnectedInboxHostProps, "activeSlot" | "onActiveSlotChange" | "companionContent"> & {
-  readonly dock: NonNullable<ConnectedInboxHostProps["dock"]>;
+  readonly inboxInNavigation: boolean;
+  readonly islandHandle: ReturnType<typeof PopoverCreateHandle> | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly onOpenResource: NonNullable<ConnectedInboxHostProps["onOpenResource"]>;
   readonly showOnboarding: boolean;
@@ -141,37 +148,62 @@ export function WorkspaceRightDock({
   readonly onToggleWorkbench: () => void;
 }) {
   const gt = useGT();
+  const open =
+    rightDockSlot === "inbox"
+      ? !inboxInNavigation
+      : rightDockSlot === "companion" && companionContent != null;
+  const dock = bindActivityDock(useActivityRightDock(open && !islandHandle));
   const hasOpenResources = countResourceViews(resources) > 0;
   const showWorkbenchToggle =
     conversationKind === "main" || conversationKind === "room" || hasProject || hasOpenResources;
   return (
-    <ConnectedInboxHost
-      activeSlot={companionContent === null && rightDockSlot === "companion" ? null : rightDockSlot}
-      onActiveSlotChange={setRightDockSlot}
-      companionContent={companionContent}
-      environmentId={environmentId}
-      onOpenResource={onOpenResource}
-      dock={dock}
-      renderAnchor={(inboxAnchor) => (
-        <>
-          {showOnboarding ? null : <ComposerPlacementToggle />}
-          {inboxAnchor}
-          {companionContent !== null ? (
-            <button
-              type="button"
-              data-ex-topbar-btn=""
-              aria-label={gt("Companion Card")}
-              aria-expanded={rightDockSlot === "companion"}
-              onClick={toggleCompanion}
-            >
-              <IdentificationCard size={16} aria-hidden="true" />
-            </button>
-          ) : null}
-          {showWorkbenchToggle ? (
-            <WorkbenchToggle open={!resources.collapsed} onToggle={onToggleWorkbench} />
-          ) : null}
-        </>
+    <>
+      {showOnboarding ? null : <ComposerPlacementToggle />}
+      {inboxInNavigation ? (
+        <RightDockCardHost
+          {...(islandHandle
+            ? {
+                mode: "popover" as const,
+                handle: islandHandle,
+                align: "center" as const,
+                alignOffset: 0,
+                popoverSideOffset: 6,
+                onOpenChange: (next: boolean) => setRightDockSlot(next ? "companion" : null),
+              }
+            : dock)}
+          activeSlot={
+            companionContent !== null && rightDockSlot === "companion" ? "companion" : null
+          }
+          onDismissDock={() => setRightDockSlot(null)}
+          companionContent={companionContent}
+          inboxContent={null}
+        />
+      ) : (
+        <ConnectedInboxHost
+          activeSlot={
+            companionContent === null && rightDockSlot === "companion" ? null : rightDockSlot
+          }
+          onActiveSlotChange={setRightDockSlot}
+          companionContent={companionContent}
+          environmentId={environmentId}
+          onOpenResource={onOpenResource}
+          dock={dock}
+        />
       )}
-    />
+      {!inboxInNavigation && companionContent !== null ? (
+        <button
+          type="button"
+          data-ex-topbar-btn=""
+          aria-label={gt("Companion Card")}
+          aria-expanded={rightDockSlot === "companion"}
+          onClick={toggleCompanion}
+        >
+          <IdentificationCard size={16} aria-hidden="true" />
+        </button>
+      ) : null}
+      {showWorkbenchToggle ? (
+        <WorkbenchToggle open={!resources.collapsed} onToggle={onToggleWorkbench} />
+      ) : null}
+    </>
   );
 }

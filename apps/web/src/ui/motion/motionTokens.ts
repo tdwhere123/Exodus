@@ -57,7 +57,7 @@ export const INSTANT_TRANSITION = {
 const reducedMotionListeners = new Set<() => void>();
 let stopReducedMotionObservers: (() => void) | null = null;
 
-function readDomReducedMotion(): boolean {
+export function readDomReducedMotion(): boolean {
   if (typeof document !== "undefined") {
     if (document.documentElement.getAttribute("data-ex-reduced-motion") === "true") {
       return true;

@@ -2,6 +2,7 @@ import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import type { OrchestrationMessageContext } from "@exodus/contracts/content";
 import type { MainHeldQueueDisposition, RoomMessage } from "@exodus/contracts/conversation";
+import type { ClientSettings } from "@exodus/contracts/host";
 import type { CommandEnvelope, CommandReceipt } from "@exodus/contracts/protocol/command";
 import type {
   BindingId,
@@ -19,6 +20,7 @@ import type {
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import type { ReactNode } from "react";
 
+import type { BotContextUsage } from "~/domains/relations/companion/companionTypes";
 import type { ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
 import type {
@@ -242,7 +244,6 @@ export interface ExodusComposerProps {
     | undefined;
   readonly onManageModels?: (() => void) | undefined;
   readonly onCursorOffsetChange?: ((offset: number) => void) | undefined;
-  readonly modelPickerSlot?: ReactNode;
   readonly topSlot?: ReactNode;
   readonly extraBanners?: readonly ComposerBannerStackItem[] | undefined;
   readonly leftToolbarSlot?: ReactNode;
@@ -263,6 +264,9 @@ export interface ExodusComposerProps {
   readonly disabled?: boolean | undefined;
   readonly readOnlyReason?: string | null | undefined;
   readonly placeholder?: string | undefined;
+  readonly sendShortcut?: ClientSettings["sendShortcut"] | undefined;
+  readonly followUpBehavior?: ClientSettings["followUpBehavior"] | undefined;
+  readonly contextUsage?: BotContextUsage | null | undefined;
   readonly initialSendState?: ComposerSendState | undefined;
   readonly initialDispositionPrompt?: ComposerSendDispositionPromptState | null | undefined;
   readonly onDispatchEnvelope?: ComposerDispatchHandler | undefined;
@@ -290,7 +294,6 @@ export interface ConnectedExodusComposerProps {
   readonly topSlot?: ReactNode;
   readonly extraBanners?: readonly ComposerBannerStackItem[] | undefined;
   readonly leftToolbarSlot?: ReactNode;
-  readonly modelPickerSlot?: ReactNode;
   readonly mentionPaths?: readonly FileMentionSource[] | undefined;
   readonly slashCommands?: readonly ComposerSlashCommandSource[] | undefined;
   readonly skills?: readonly ComposerSkillSource[] | undefined;

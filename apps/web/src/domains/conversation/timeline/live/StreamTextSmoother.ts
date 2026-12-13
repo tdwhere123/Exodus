@@ -1,19 +1,10 @@
-import { useReducedMotion } from "motion/react";
+import { readDomReducedMotion, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 export interface StreamTextSmootherOptions {
   readonly requestFrame?: (callback: FrameRequestCallback) => number;
   readonly cancelFrame?: (id: number) => void;
   readonly isReducedMotion?: () => boolean;
-}
-
-function isReducedMotionPreferred(): boolean {
-  return (
-    (typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches) ||
-    (typeof document !== "undefined" && document.documentElement.dataset.exReducedMotion === "true")
-  );
 }
 
 function clampSurrogateBoundary(text: string, index: number): number {
@@ -35,7 +26,6 @@ export class StreamTextSmoother {
   private streaming = false;
   private frameId: number | null = null;
   private lastFrameTime: number | null = null;
-  private disposed = false;
   private readonly listeners = new Set<() => void>();
   private readonly requestFrame: ((callback: FrameRequestCallback) => number) | null;
   private readonly cancelFrame: ((id: number) => void) | null;
@@ -52,7 +42,7 @@ export class StreamTextSmoother {
     this.cancelFrame =
       options.cancelFrame ??
       (typeof cancelAnimationFrame === "function" ? (id) => cancelAnimationFrame(id) : null);
-    this.reducedMotionCheck = options.isReducedMotion ?? isReducedMotionPreferred;
+    this.reducedMotionCheck = options.isReducedMotion ?? readDomReducedMotion;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -65,7 +55,6 @@ export class StreamTextSmoother {
   readonly getSnapshot = (): string => this.displayed;
 
   setTarget(nextText: string, streaming = true): void {
-    if (this.disposed) return;
     this.target = nextText;
     this.streaming = streaming;
     if (!streaming || this.reducedMotionCheck() || this.requestFrame === null) {
@@ -89,23 +78,21 @@ export class StreamTextSmoother {
 
   flush(nextText: string = this.target): void {
     this.target = nextText;
-    this.streaming = false;
-    this.cancelPendingFrame();
-    this.lastFrameTime = null;
+    this.stop();
     if (this.displayed !== nextText) {
       this.displayed = nextText;
       this.emit();
     }
   }
 
-  dispose(): void {
-    this.disposed = true;
+  stop(): void {
     this.cancelPendingFrame();
-    this.listeners.clear();
+    this.lastFrameTime = null;
+    this.streaming = false;
   }
 
   private scheduleFrame(): void {
-    if (this.disposed || this.frameId !== null || this.requestFrame === null) return;
+    if (this.frameId !== null || this.requestFrame === null) return;
     this.frameId = this.requestFrame(this.handleFrame);
   }
 
@@ -118,8 +105,8 @@ export class StreamTextSmoother {
 
   private readonly handleFrame = (timestamp: number): void => {
     this.frameId = null;
-    if (this.disposed) return;
-    if (!this.streaming || this.reducedMotionCheck()) {
+    if (!this.streaming) return;
+    if (this.reducedMotionCheck()) {
       this.flush(this.target);
       return;
     }
@@ -156,21 +143,22 @@ export class StreamTextSmoother {
 }
 
 export function useSmoothedStreamText(text: string, streaming: boolean): string {
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
   const [smoother] = useState(() => new StreamTextSmoother(text));
   const displayed = useSyncExternalStore(smoother.subscribe, smoother.getSnapshot, () => text);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- drives the external rAF text smoother and flushes synchronously on terminal settlement
   useEffect(() => {
-    if (!streaming || reducedMotion || isReducedMotionPreferred()) {
+    if (!streaming || reducedMotion) {
       smoother.flush(text);
       return;
     }
     smoother.setTarget(text, true);
   }, [smoother, text, streaming, reducedMotion]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancels any scheduled animation frame when the row unmounts
-  useEffect(() => () => smoother.dispose(), [smoother]);
+  // React can reattach this row with the same smoother. useSyncExternalStore owns its subscription.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancel the pending frame while the row is detached
+  useEffect(() => () => smoother.stop(), [smoother]);
 
   return !streaming || reducedMotion ? text : displayed;
 }

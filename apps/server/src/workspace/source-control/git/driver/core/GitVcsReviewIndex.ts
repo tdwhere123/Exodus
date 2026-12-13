@@ -595,17 +595,41 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
       ["rev-parse", "--verify", "--quiet", "HEAD"],
       { allowNonZeroExit: true },
     );
-    if (head.exitCode !== 0) {
-      if (head.exitCode === 1 && head.stderr.trim() === "") {
-        return { commits: [], truncated: false };
-      }
+    const unborn = head.exitCode === 1 && head.stderr.trim() === "";
+    if (head.exitCode !== 0 && !unborn) {
       return yield* reviewCommitError(cwd, "Could not resolve the current branch commit.");
     }
-    const { mergeBase } = yield* resolveReviewMergeBase(
-      cwd,
-      repository.currentBranch,
-      input.baseRef,
-    );
+    const headSha = head.stdout.trim();
+    const revisions: string[] = [];
+    if (input.history) {
+      const { scope, branch } = input.history;
+      if (branch) {
+        const ref = `refs/${scope === "remote" ? "remotes" : "heads"}/${branch}`;
+        const selected = yield* executeGit(
+          "GitVcsDriver.getReviewBranchCommits.ref",
+          cwd,
+          ["show-ref", "--verify", "--hash", ref],
+          { allowNonZeroExit: true },
+        );
+        if (selected.exitCode !== 0) {
+          return yield* reviewCommitError(cwd, "Selected branch is no longer available.");
+        }
+        revisions.push(selected.stdout.trim());
+      } else if (scope === "remote") {
+        revisions.push("--remotes");
+      } else {
+        revisions.push("--branches");
+        if (!unborn) revisions.push(headSha);
+      }
+    } else {
+      if (unborn) return { commits: [], truncated: false };
+      const { mergeBase } = yield* resolveReviewMergeBase(
+        cwd,
+        repository.currentBranch,
+        input.baseRef,
+      );
+      revisions.push(`${mergeBase}..${headSha}`);
+    }
     const result = yield* executeGit(
       "GitVcsDriver.getReviewBranchCommits",
       cwd,
@@ -614,9 +638,11 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
         "-z",
         "--no-notes",
         "--no-show-signature",
-        "--format=%H%x00%s%x00%cI",
+        "--topo-order",
+        "--format=%H%x00%s%x00%cI%x00%P%x00%an",
         `--max-count=${REVIEW_BRANCH_COMMIT_LIMIT + 1}`,
-        `${mergeBase}..HEAD`,
+        ...revisions,
+        "--",
       ],
       {
         maxOutputBytes: REVIEW_BRANCH_COMMIT_MAX_OUTPUT_BYTES,
@@ -628,24 +654,35 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
     }
     const fields = result.stdout.split("\0");
     const completeFieldCount = fields.length - 1;
-    const commits: Array<{ sha: string; subject: string; committedAt: string }> = [];
+    const commits = [];
     for (
       let index = 0;
-      index + 2 < completeFieldCount && commits.length <= REVIEW_BRANCH_COMMIT_LIMIT;
-      index += 3
+      index + 4 < completeFieldCount && commits.length <= REVIEW_BRANCH_COMMIT_LIMIT;
+      index += 5
     ) {
       const sha = fields[index];
       const subject = fields[index + 1];
       const committedAt = fields[index + 2];
+      const parents = fields[index + 3];
+      const authorName = fields[index + 4];
       if (
         !sha ||
         subject === undefined ||
         !committedAt ||
+        parents === undefined ||
+        authorName === undefined ||
         !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(sha)
       ) {
         return yield* reviewCommitError(cwd, "Could not read branch commit metadata.");
       }
-      commits.push({ sha, subject: subject.slice(0, REVIEW_BRANCH_SUBJECT_LIMIT), committedAt });
+      commits.push({
+        sha,
+        subject: subject.slice(0, REVIEW_BRANCH_SUBJECT_LIMIT),
+        committedAt,
+        parents: parents ? parents.split(" ") : [],
+        authorName,
+        isHead: sha === headSha,
+      });
     }
     if (result.stdoutTruncated && commits.length === 0) {
       return yield* reviewCommitError(cwd, "Branch commit metadata exceeds the response limit.");

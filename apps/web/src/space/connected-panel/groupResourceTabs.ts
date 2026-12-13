@@ -4,6 +4,10 @@ import { m, type MessageResolver } from "~/i18n/messages";
 import { Files, type Icon } from "~/ui/icons";
 import type { ViewRef } from "../spaceLayout";
 import { describeResourceKind, describeResourceTitle, type ViewRegistry } from "../viewRegistry";
+type ConversationTitles = {
+  readonly projectTitles?: ReadonlyMap<string, string>;
+  readonly views: readonly { readonly ref: ViewRef; readonly label: string }[];
+};
 
 export const FILE_GROUP_TAB_ID = "group:files";
 
@@ -17,18 +21,37 @@ export interface ResourceTabItem {
   readonly activeViewKey: string;
 }
 
-function resolveViewTitle(
+export function resolveViewTitle(
   viewRef: ViewRef,
   registry: Pick<ViewRegistry, "get">,
   translate: MessageResolver,
+  docking?: ConversationTitles,
 ): string {
+  if (viewRef.resource.kind === "conversation") {
+    const entry = docking?.views.find(({ ref }) => ref.identityKey === viewRef.identityKey);
+    if (entry) return entry.label;
+  }
   const manifest = registry.get(viewRef.resource.kind);
-  return manifest
+  const title = manifest
     ? manifest.title(viewRef.resource as never, translate)
     : describeResourceTitle(viewRef.resource, translate);
+  const resource = viewRef.resource;
+  if (
+    docking?.projectTitles &&
+    docking.projectTitles.size > 1 &&
+    (resource.kind === "file" ||
+      resource.kind === "git" ||
+      resource.kind === "diff" ||
+      resource.kind === "pr" ||
+      resource.kind === "issue")
+  ) {
+    const project = docking.projectTitles.get(resource.projectId);
+    if (project) return `${title} · ${project}`;
+  }
+  return title;
 }
 
-function resolveViewIcon(viewRef: ViewRef, registry: Pick<ViewRegistry, "get">): Icon {
+export function resolveViewIcon(viewRef: ViewRef, registry: Pick<ViewRegistry, "get">): Icon {
   return (
     registry.get(viewRef.resource.kind)?.icon ?? describeResourceKind(viewRef.resource.kind).icon
   );
@@ -43,8 +66,10 @@ export function groupResourceTabs(
   activeKey: string | null,
   registry: Pick<ViewRegistry, "get">,
   translate: MessageResolver = m,
+  foldFiles = true,
+  docking?: ConversationTitles,
 ): readonly ResourceTabItem[] {
-  const fileViews = views.filter((view) => view.resource.kind === "file");
+  const fileViews = foldFiles ? views.filter((view) => view.resource.kind === "file") : [];
   const shouldFoldFiles = fileViews.length >= 2;
   const activeFileKey =
     (activeKey && fileViews.some((view) => view.identityKey === activeKey)
@@ -73,7 +98,7 @@ export function groupResourceTabs(
     items.push({
       id: view.identityKey,
       kind: "single",
-      title: resolveViewTitle(view, registry, translate),
+      title: resolveViewTitle(view, registry, translate, docking),
       icon: resolveViewIcon(view, registry),
       closable: true,
       viewRefs: [view],

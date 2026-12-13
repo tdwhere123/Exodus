@@ -94,6 +94,7 @@ function WorkflowWorkbench({
   return (
     <div data-slot="secondary-resource-body">
       <SegmentedControl<WorkbenchTab>
+        variant="text"
         ariaLabel={gt("Workflow workbench")}
         items={[
           { id: "runs", label: <T>Runs</T> },

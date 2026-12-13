@@ -1,15 +1,16 @@
 import { useGT } from "gt-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
-  useEffect,
+  type ReactNode,
   useLayoutEffect,
   useState,
 } from "react";
 
 import { observeResize } from "~/ui/dom/observeResize";
+import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { X } from "~/ui/icons";
 import {
   computeHorizontalOverflowState,
@@ -124,7 +125,7 @@ function preventMiddleClickAutoscroll(event: MouseEvent<HTMLDivElement>) {
   if (event.button === 1) event.preventDefault();
 }
 
-function useHorizontalTabOverflow(scroller: HTMLDivElement | null) {
+function useHorizontalTabOverflow(scroller: HTMLDivElement | null, selectedId: string) {
   const [overflow, setOverflow] = useState(NO_HORIZONTAL_OVERFLOW);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- mirrors scroller geometry into overflow button and edge-fade state before paint
@@ -150,20 +151,54 @@ function useHorizontalTabOverflow(scroller: HTMLDivElement | null) {
         : computeHorizontalOverflowState(scroller);
       setOverflow((current) => (isSameOverflowState(current, next) ? current : next));
     };
-    measure();
-    scroller.addEventListener("scroll", measure, { passive: true });
     const track = scroller.firstElementChild;
-    const stopObserving = observeResize(track ? [scroller, track] : scroller, measure);
+    // Reveal the whole tab, including close, on resize or selection. Manual scrolling stays free.
+    const revealAndMeasure = () => {
+      const trigger = document.getElementById(selectedId);
+      if (trigger && scroller.contains(trigger)) {
+        const tab = (trigger.closest('[data-connected="tab"]') ?? trigger).getBoundingClientRect();
+        const visible = scroller.getBoundingClientRect();
+        const offset =
+          tab.left < visible.left || tab.width > visible.width
+            ? tab.left - visible.left
+            : Math.max(0, tab.right - visible.right);
+        if (offset) scroller.scrollBy({ left: offset });
+      }
+      measure();
+    };
+    revealAndMeasure();
+    scroller.addEventListener("scroll", measure, { passive: true });
+    // The overflow menu changes the observed width. Commit outside the observer delivery.
+    let frame: number | undefined;
+    const stopObserving = observeResize(track ? [scroller, track] : scroller, () => {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        revealAndMeasure();
+      });
+    });
     return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
       scroller.removeEventListener("scroll", measure);
       stopObserving();
     };
-  }, [scroller]);
+  }, [scroller, selectedId]);
 
   return overflow;
 }
 
 export interface ConnectedTabBarProps {
+  readonly textOnly?: boolean | undefined;
+  readonly showSingleTabClose?: boolean;
+  readonly featuredTabs?:
+    | readonly {
+        readonly id: string;
+        readonly soloContent: ReactNode;
+        readonly compactContent: ReactNode;
+        readonly activeAccessory: ReactNode;
+        readonly popoverId: string;
+      }[]
+    | undefined;
   readonly tabs: readonly ConnectedPanelTab[];
   readonly activeTabId: string;
   readonly onActiveTabChange: (tabId: string) => void;
@@ -189,7 +224,10 @@ export function connectedTabId(idBase: string, tabId: string) {
 }
 
 export function ConnectedTabBar({
+  textOnly = false,
+  showSingleTabClose = true,
   tabs,
+  featuredTabs,
   activeTabId,
   onActiveTabChange,
   onCloseTab,
@@ -206,26 +244,10 @@ export function ConnectedTabBar({
   dockZoneRef,
 }: ConnectedTabBarProps) {
   const gt = useGT();
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useExodusReducedMotion();
   const animated = !suppressLayoutAnimation && !reducedMotion;
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const overflow = useHorizontalTabOverflow(scroller);
-
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- scrolls newly selected tab into view inside the horizontal scroller
-  useEffect(() => {
-    if (!scroller || !activeTabId) return;
-    const activeEl = document.getElementById(connectedTabId(idBase, activeTabId));
-    if (!activeEl || !scroller.contains(activeEl)) return;
-    const tab = activeEl.getBoundingClientRect();
-    const visible = scroller.getBoundingClientRect();
-    const offset =
-      tab.left < visible.left
-        ? tab.left - visible.left
-        : tab.right > visible.right
-          ? tab.right - visible.right
-          : 0;
-    if (offset !== 0) scroller.scrollBy({ left: offset });
-  }, [activeTabId, idBase, scroller]);
+  const overflow = useHorizontalTabOverflow(scroller, connectedTabId(idBase, activeTabId));
 
   const focusTab = (tabId: string) => {
     onActiveTabChange(tabId);
@@ -303,6 +325,9 @@ export function ConnectedTabBar({
         >
           {tabs.map((tab, index) => {
             const active = tab.id === activeTabId;
+            const featured = featuredTabs?.find((entry) => entry.id === tab.id);
+            const solo = featured && tabs.length === 1;
+            const popoverTarget = active ? featured?.popoverId : undefined;
             const TabIcon = tab.icon;
             return (
               <div
@@ -336,7 +361,7 @@ export function ConnectedTabBar({
                 {dropInsertIndex === index ? (
                   <span aria-hidden="true" data-connected="drop-indicator" data-position="before" />
                 ) : null}
-                {active ? (
+                {active && !solo && !textOnly ? (
                   <ActiveFlare
                     variant={variant}
                     layoutId={`${idBase}-active-${variant}`}
@@ -350,17 +375,42 @@ export function ConnectedTabBar({
                   role="tab"
                   id={connectedTabId(idBase, tab.id)}
                   aria-selected={active}
+                  popoverTarget={popoverTarget}
                   aria-controls={active ? panelId : undefined}
-                  aria-haspopup={tab.dockable !== false && onTabContextMenu ? "menu" : undefined}
+                  aria-haspopup={
+                    popoverTarget
+                      ? "dialog"
+                      : tab.dockable !== false && onTabContextMenu
+                        ? "menu"
+                        : undefined
+                  }
                   tabIndex={active ? 0 : -1}
                   data-connected="tab-trigger"
-                  onClick={() => onActiveTabChange(tab.id)}
+                  onClick={
+                    popoverTarget
+                      ? undefined
+                      : (event) => {
+                          // Activating the tab can attach its popover target before the native click completes.
+                          if (featured) event.preventDefault();
+                          onActiveTabChange(tab.id);
+                        }
+                  }
                   onKeyDown={(event) => onKeyDown(event, index)}
                 >
-                  <TabIcon aria-hidden size={14} weight="regular" />
-                  <span data-connected="tab-label">{tab.title}</span>
+                  {featured ? (
+                    solo ? (
+                      featured.soloContent
+                    ) : (
+                      featured.compactContent
+                    )
+                  ) : (
+                    <>
+                      {!textOnly && <TabIcon aria-hidden size={14} weight="regular" />}
+                      <span data-connected="tab-label">{tab.title}</span>
+                    </>
+                  )}
                 </button>
-                {tab.closable && onCloseTab ? (
+                {tab.closable && onCloseTab && (showSingleTabClose || tabs.length > 1) ? (
                   <button
                     type="button"
                     tabIndex={-1}
@@ -380,6 +430,7 @@ export function ConnectedTabBar({
         </div>
       </div>
 
+      {tabs.length > 1 && featuredTabs?.find((entry) => entry.id === activeTabId)?.activeAccessory}
       <ConnectedTabControls
         overflowTabs={overflow.hasOverflow ? tabs : undefined}
         activeTabId={activeTabId}

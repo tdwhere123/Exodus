@@ -49,6 +49,7 @@ function PopoverPopup({
   padding = "default",
   variant = "default",
   width = "auto",
+  panelWidth,
   side = "bottom",
   align = "center",
   sideOffset = 4,
@@ -71,6 +72,7 @@ function PopoverPopup({
   keepMounted?: PopoverPrimitive.Portal.Props["keepMounted"];
   anchor?: PopoverPrimitive.Positioner.Props["anchor"];
   width?: keyof typeof popoverPopupWidthClassName;
+  panelWidth?: number | undefined;
   touchBackdrop?: boolean;
 }) {
   const Viewport = keepMounted ? "div" : PopoverPrimitive.Viewport;
@@ -98,6 +100,7 @@ function PopoverPopup({
                 "transition-transform duration-(--ex-duration-micro) ease-(--ex-ease-crisp) data-instant:transition-none motion-reduce:transition-none",
         )}
         data-slot="popover-positioner"
+        style={variant === "panel" && panelWidth !== undefined ? { width: panelWidth } : undefined}
         render={renderClosingPositioner}
         side={side}
         sideOffset={sideOffset}
@@ -120,7 +123,7 @@ function PopoverPopup({
               tooltipStyle && padding === "default"
                 ? "px-2 py-1"
                 : popoverViewportPaddingClassName[padding],
-              !tooltipStyle && "not-data-transitioning:overflow-y-auto",
+              !tooltipStyle && variant !== "panel" && "not-data-transitioning:overflow-y-auto",
               variant === "panel" && "overflow-visible p-0",
             )}
             data-slot="popover-viewport"

@@ -1,0 +1,158 @@
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import { expect, it, vi } from "vite-plus/test";
+import { m } from "~/i18n/messages";
+import {
+  buildWorkspaceAddableViews,
+  buildWorkspaceDocking,
+  buildWorkspaceViewPool,
+} from "~/shell/workspace/workspaceViewPool";
+import { buildPaneMenu } from "~/space/connected-panel/FreeformPaneActions";
+import { resolveViewTitle } from "~/space/connected-panel/groupResourceTabs";
+import { getDockMoveActions } from "~/space/dock/dockCommands";
+import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
+import { createViewRef, resourcePanes } from "~/space/spaceLayout";
+import { createSpaceStore } from "~/space/spaceStore";
+import {
+  botId,
+  makeWorkspaceDomainState,
+} from "../domains/conversation/conversationWorkspace.test-fixtures";
+
+it("uses current sessions, keeps setup reachable and labels diffs without protocol keys", () => {
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  try {
+    const { registry } = store;
+    store.addViewToResources({ kind: "preview", sessionId: "previous-thread" });
+    store.addViewToResources({ kind: "terminal", terminalId: "term-9" });
+    const snapshot = store.getSnapshot();
+    const viewPool = buildWorkspaceViewPool(registry, snapshot, null, m);
+    expect(viewPool.find((entry) => entry.kind === "preview")?.resource).toEqual({
+      kind: "preview",
+      sessionId: "new",
+    });
+    expect(viewPool.find((entry) => entry.kind === "terminal")?.resource).toEqual({
+      kind: "terminal",
+      terminalId: "term-1",
+    });
+    const setup = vi.fn();
+    const entries = buildWorkspaceAddableViews({
+      registry,
+      snapshot,
+      projectId: null,
+      registeredProjects: [],
+      translate: m,
+      viewPool,
+      onOpenResource: vi.fn(),
+      onRequireProject: setup,
+    });
+    const menu = buildPaneMenu(
+      buildWorkspaceDocking(null, registry, m),
+      snapshot.effectiveLayout,
+      store,
+      null,
+      entries,
+    );
+    menu.find(({ id }) => id === "file")!.onSelect();
+    expect(setup).toHaveBeenCalledOnce();
+    expect(menu.some(({ id }) => id === "git")).toBe(false);
+    const projectId = ProjectId.make("docs");
+    expect(
+      resolveViewTitle(
+        createViewRef({ kind: "diff", projectId, scope: { kind: "working_tree" } }),
+        registry,
+        m,
+      ),
+    ).toBe("Diff");
+    expect(
+      resolveViewTitle(createViewRef({ kind: "terminal", terminalId: "term-2" }), registry, m),
+    ).toBe("Terminal 2");
+  } finally {
+    store.dispose();
+  }
+});
+
+it("offers live conversations once and binds project submenus to the addressed split", () => {
+  const store = createSpaceStore({ storage: null, viewManifests: EXODUS_VIEW_MANIFESTS });
+  try {
+    const { registry } = store;
+    const state = makeWorkspaceDomainState();
+    const config = buildWorkspaceDocking(state, registry, m);
+    const anchor = config.views[0]!.ref;
+    expect(config.views.map(({ label }) => label)).toEqual(["Mira"]);
+    const bot = state.bots[botId]!;
+    expect(
+      buildWorkspaceDocking(
+        {
+          ...state,
+          bots: {
+            [botId]: {
+              ...bot,
+              lifecycle: "deleting",
+              isMain: false,
+              deletionBarrierAt: bot.createdAt,
+            },
+          },
+        },
+        registry,
+        m,
+      ).views,
+    ).toEqual([]);
+    const first = { id: ProjectId.make("docs"), title: "Docs" };
+    const second = { id: ProjectId.make("app"), title: "App" };
+    store.addViewToResources({ kind: "git", projectId: first.id });
+    const actions = getDockMoveActions(
+      anchor,
+      { container: "activity", anchor: true },
+      store.getSnapshot().effectiveLayout,
+      registry,
+      m,
+    );
+    expect(actions.some((action) => action.id === "close")).toBe(false);
+    const split = actions.find((action) => action.id === "split-resources")!.command;
+    expect(store.applyDockCommand(split)).toBe(true);
+    expect(store.applyDockCommand(split)).toBe(false);
+    store.setViewKindEnabled("preview", false);
+    const snapshot = store.getSnapshot();
+    const layout = snapshot.effectiveLayout;
+    const pane = resourcePanes(layout.resources)[1]!;
+    const setup = vi.fn();
+    const menu = (registeredProjects: readonly (typeof first)[]) => {
+      const entries = buildWorkspaceAddableViews({
+        registry,
+        snapshot,
+        projectId: null,
+        registeredProjects,
+        translate: m,
+        viewPool: buildWorkspaceViewPool(registry, snapshot, null, m),
+        onOpenResource: vi.fn(),
+        onRequireProject: setup,
+      });
+      return buildPaneMenu(config, layout, store, null, entries, pane.id);
+    };
+    menu([])
+      .find(({ id }) => id === "git")!
+      .onSelect();
+    expect(setup).toHaveBeenCalledOnce();
+    const options = menu([first, second]);
+    expect(options.find(({ id }) => id === "git")?.children?.[0]?.detail).toBe(config.moveLabel);
+    expect(options.map(({ id }) => id)).not.toContain("preview");
+    expect(options.map(({ id }) => id)).not.toContain(anchor.identityKey);
+    options.find(({ id }) => id === "git")!.children![1]!.onSelect();
+    const panes = resourcePanes(store.getSnapshot().effectiveLayout.resources);
+    expect(panes[0]!.views[0]!.resource).toEqual({ kind: "git", projectId: first.id });
+    const titles = {
+      ...config,
+      projectTitles: new Map([
+        [first.id, first.title],
+        [second.id, second.title],
+      ]),
+    };
+    expect(resolveViewTitle(panes[0]!.views[0]!, registry, m, titles)).toBe("Git · Docs");
+    expect(resolveViewTitle(panes[1]!.views[1]!, registry, m, titles)).toBe("Git · App");
+    expect(panes[1]!.views.map(({ resource }) => resource)).toEqual([
+      anchor.resource,
+      { kind: "git", projectId: second.id },
+    ]);
+  } finally {
+    store.dispose();
+  }
+});

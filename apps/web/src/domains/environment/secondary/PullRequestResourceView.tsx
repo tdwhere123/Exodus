@@ -238,6 +238,7 @@ function PullRequestBrowserPanel({
     >
       <header data-slot="pr-toolbar">
         <SegmentedControl<"pr" | "issue">
+          variant="text"
           ariaLabel={gt("Source control views")}
           size="sm"
           items={suiteItems}
@@ -263,6 +264,7 @@ function PullRequestBrowserPanel({
 
       <div data-slot="sc-browser-controls">
         <SegmentedControl<PullRequestListState>
+          variant="text"
           ariaLabel={gt("Pull request state filter")}
           size="sm"
           items={stateItems}

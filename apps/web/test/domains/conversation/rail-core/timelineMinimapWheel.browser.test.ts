@@ -19,6 +19,20 @@ function wheel(deltaY: number, wheelDeltaY: number): WheelEvent {
 }
 
 describe("forwardWheelToTimeline", () => {
+  it("honors the in-app reduced motion preference for wheel notches", () => {
+    using timeline = mountTimeline();
+    const { dataset } = document.documentElement;
+    const previous = dataset.exReducedMotion;
+    try {
+      dataset.exReducedMotion = "true";
+      forwardWheelToTimeline(wheel(100, -120), timeline);
+      expect(timeline.scrollTop).toBe(100);
+    } finally {
+      if (previous === undefined) delete dataset.exReducedMotion;
+      else dataset.exReducedMotion = previous;
+    }
+  });
+
   it.each([
     ["macOS", -360],
     ["Linux and Windows", -120],

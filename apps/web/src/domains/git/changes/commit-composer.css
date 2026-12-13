@@ -1,30 +1,19 @@
-/* CommitComposer: auto-growing 2-5 line textarea + split primary button. */
+/* One writing surface for the message and its actions. */
 [data-slot="git-commit-composer"] {
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--ex-border);
+  &:focus-within {
+    background-color: var(--ex-field-focus-bg);
+    border-color: var(--ex-focus-rim);
+  }
 }
 
 [data-slot="git-commit-input-wrap"] {
   display: grid;
-  border: 1px solid transparent;
-  border-radius: var(--ex-field-radius-sm);
-  background-color: var(--ex-field-bg);
-  transition:
-    background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    box-shadow var(--ex-duration-micro) var(--ex-ease-crisp);
-}
-
-[data-slot="git-commit-input-wrap"]:hover {
-  background-color: var(--ex-field-hover-bg);
-}
-
-[data-slot="git-commit-input-wrap"]:focus-within {
-  background-color: var(--ex-field-focus-bg);
-  box-shadow: var(--ex-field-focus-shadow);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 [data-slot="git-commit-input-wrap"]::after {
@@ -41,7 +30,7 @@
   width: 100%;
   min-height: 44px;
   max-height: 104px;
-  padding: 6px 8px;
+  padding: 6px 4px;
   border: 0;
   background: transparent;
   color: var(--ex-text);
@@ -65,31 +54,22 @@
   align-items: stretch;
   height: 28px;
   box-sizing: border-box;
-  border: 0;
-  border-radius: var(--ex-btn-radius-sm);
-  overflow: hidden;
-  background-color: var(--ex-btn-primary-bg);
-  color: var(--ex-action-fg);
-  transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
-}
-
-[data-slot="git-commit-actions"]:has([data-slot="git-commit-primary"]:disabled) {
-  background-color: var(--ex-well-bg);
-  color: var(--ex-text-muted);
+  justify-content: flex-end;
 }
 
 [data-slot="git-commit-primary"],
 [data-slot="git-commit-split-trigger"] {
   display: inline-flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-width: 0;
-  padding: 0 12px;
+  padding: 0 7px;
   border: 0;
+  border-radius: var(--ex-radius-inline);
   background: transparent;
-  color: inherit;
+  color: var(--ex-accent);
   font-family: var(--ex-font-sans);
   font-size: var(--ex-text-caption);
   font-weight: var(--ex-weight-medium);
@@ -104,29 +84,18 @@
   flex: none;
   width: 28px;
   padding: 0;
-  border-inline-start: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  color: var(--ex-text-muted);
 }
 
-[data-slot="git-commit-actions"]:has([data-slot="git-commit-primary"]:disabled)
-  [data-slot="git-commit-split-trigger"]:enabled {
-  background-color: var(--ex-btn-surface-bg);
+:is([data-slot="git-commit-primary"], [data-slot="git-commit-split-trigger"]):enabled:hover {
+  background-color: var(--ex-hover-fill);
   color: var(--ex-text);
-}
-
-[data-slot="git-commit-actions"]:not(:has([data-slot="git-commit-primary"]:disabled))
-  :is([data-slot="git-commit-primary"], [data-slot="git-commit-split-trigger"]):not(
-    :disabled
-  ):hover {
-  background-color: var(--ex-btn-primary-hover-bg);
-}
-
-[data-slot="git-commit-actions"]:has([data-slot="git-commit-primary"]:disabled)
-  [data-slot="git-commit-split-trigger"]:enabled:hover {
-  background-color: var(--ex-btn-surface-hover-bg);
 }
 
 [data-slot="git-commit-primary"]:disabled,
 [data-slot="git-commit-split-trigger"]:disabled {
+  color: var(--ex-text-muted);
+  opacity: 0.65;
   cursor: not-allowed;
 }
 

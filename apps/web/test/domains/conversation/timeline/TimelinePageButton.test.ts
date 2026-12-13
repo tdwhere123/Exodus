@@ -43,6 +43,23 @@ it("prefetches only when moving toward the top and at most once per cursor", () 
   expect(load).toHaveBeenCalledTimes(2);
 });
 
+it("uses the restored offset when Home precedes the scroll event for a prepended page", () => {
+  const viewport = viewportAt(900);
+  let cursor = "first";
+  const load = vi.fn();
+  const dispose = observeEarlierPageApproach(viewport, () => cursor, load);
+  viewport.browse();
+  viewport.scroll(90);
+  expect(load).toHaveBeenCalledTimes(1);
+  viewport.scroll(46);
+  cursor = "second";
+  viewport.scrollTop = 1486;
+  viewport.dispatchEvent(Object.assign(new Event("keydown"), { key: "Home" }));
+  viewport.scroll(70);
+  expect(load).toHaveBeenCalledTimes(2);
+  dispose();
+});
+
 it("never loads from a parked, non-scrollable, busy, or failed window", () => {
   const viewport = viewportAt(120, 0);
   let cursor: string | null = "one";

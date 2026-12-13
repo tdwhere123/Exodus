@@ -9,19 +9,11 @@ import {
   SettingsSelectRow,
   SettingsSwitchRow,
 } from "./fields/SettingsFields";
-import type { GeneralSettingsData, SettingsSurfaceProps } from "./settingsTypes";
-
-const DEFAULT_GENERAL: GeneralSettingsData = {
-  sendShortcut: "enter",
-  followUpBehavior: "steer",
-  toolCallVisibility: "showAll",
-  promptSuggestionsEnabled: false,
-  notificationMode: "off",
-  inAppNotificationsEnabled: false,
-  confirmQuit: "hold",
-  confirmTerminalClose: true,
-  keepAwakeWhileAgentsWork: true,
-};
+import {
+  DEFAULT_GENERAL,
+  type GeneralSettingsData,
+  type SettingsSurfaceProps,
+} from "./settingsTypes";
 
 const modKey = () =>
   typeof navigator !== "undefined" &&
@@ -105,6 +97,18 @@ export function GeneralSettingsSection({
       </SettingsGroup>
 
       <SettingsGroup title={<T>Conversation display</T>}>
+        <SettingsSegmentedRow<GeneralSettingsData["responseStreamingMode"]>
+          label={<T>Reply display</T>}
+          ariaLabel={gt("Reply display")}
+          description={<T>Read long replies as paragraphs arrive or wait for the full reply.</T>}
+          value={g.responseStreamingMode}
+          disabled={off}
+          items={[
+            ["paragraph", <T key="paragraph">By paragraph</T>],
+            ["turn", <T key="turn">Full reply</T>],
+          ]}
+          onValueChange={(responseStreamingMode) => onChangeGeneral?.({ responseStreamingMode })}
+        />
         <SettingsSelectRow<GeneralSettingsData["toolCallVisibility"]>
           label={<T>Tool call visibility</T>}
           ariaLabel={gt("Tool call visibility")}

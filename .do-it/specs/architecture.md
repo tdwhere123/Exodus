@@ -1,6 +1,6 @@
 # Exodus 架构、数据与运行时合同
 
-产品决定见 [product.md](product.md)，会话行为见 [conversations.md](conversations.md)，富内容见 [rich-content.md](rich-content.md)。现行不变量以本文件为准；目标重构总计划、双基线与依赖审计见 [计划总入口](../plans/README.md)，已验证结果见 [验收记录](../plans/acceptance.md)。
+产品决定见 [product.md](product.md)，会话行为见 [conversations.md](conversations.md)，富内容见 [rich-content.md](rich-content.md)。现行不变量以本文件为准。当前任务见 [计划总入口](../plans/README.md)，已验证结果见 [验收记录](../plans/acceptance.md)。
 
 ## 1. 运行结构、目标 Agent OS 分层与目录
 

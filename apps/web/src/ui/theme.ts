@@ -4,7 +4,7 @@ export type ExodusThemeId = (typeof EXODUS_THEME_IDS)[number];
 
 export type ResolvedAppearance = "light" | "dark";
 
-export const DEFAULT_EXODUS_THEME_ID: ExodusThemeId = "ember";
+export const DEFAULT_EXODUS_THEME_ID: ExodusThemeId = "grove";
 
 const EXODUS_TYPOGRAPHY_SCALES = ["compact", "default", "comfortable"] as const;
 

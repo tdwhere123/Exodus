@@ -94,6 +94,7 @@ function inputFixture(minimized = false) {
     temporaryStacksBySpaceId: new Map(),
     effectiveLayout: layout,
     effectivePresentation: "focus",
+    viewConversationId: null,
     viewAvailabilityOverrides: {},
     revision: 1,
     layoutConflict: null,

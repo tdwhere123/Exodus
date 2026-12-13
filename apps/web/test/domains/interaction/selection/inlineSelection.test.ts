@@ -23,6 +23,8 @@ import {
 
 const conversationId = ConversationId.make("main-alex");
 const projectId = ProjectId.make("research");
+const space = { activeSpaceId: "reading", viewConversationId: null };
+const captured = { spaceId: space.activeSpaceId, conversationId };
 
 describe("inline selection", () => {
   it("counts source lines for a real excerpt", () => {
@@ -89,7 +91,12 @@ describe("inline selection", () => {
     store.setExplicitTarget({ conversationId }, "user-select");
     store.setDraftText(conversationId, "unsent note");
     const setTarget = vi.spyOn(store, "setExplicitTarget");
-    expect(selection && applyInlineSelection(store, selection)).toBe(true);
+    expect(
+      selection &&
+        applyInlineSelection(store, selection, { ...space, activeSpaceId: "other" }, captured),
+    ).toBe(false);
+    expect(store.getDraft(conversationId)?.selection ?? null).toBeNull();
+    expect(selection && applyInlineSelection(store, selection, space, captured)).toBe(true);
     expect(setTarget).not.toHaveBeenCalled();
     expect(store.getActiveTarget()).toEqual({ conversationId });
     expect(store.getDraft(conversationId)?.text).toBe("unsent note");
@@ -159,7 +166,7 @@ describe("inline selection", () => {
 
     const store = createInteractionTargetStore({ storage: null });
     store.setExplicitTarget({ conversationId }, "user-select");
-    expect(selection && applyInlineSelection(store, selection)).toBe(true);
+    expect(selection && applyInlineSelection(store, selection, space, captured)).toBe(true);
     expect(store.getActiveTarget()).toEqual({ conversationId });
     expect(store.getDraft(conversationId)?.selection).toMatchObject({
       excerpt: "beta excerpt",
@@ -183,7 +190,7 @@ describe("inline selection", () => {
     expect(selection?.resource).toEqual({ kind: "conversation", conversationId });
     expect(selection?.messageAnchor).toBe("turn-9");
     const store = createInteractionTargetStore({ storage: null });
-    expect(selection && applyInlineSelection(store, selection)).toBe(false);
+    expect(selection && applyInlineSelection(store, selection, space, captured)).toBe(false);
     expect(store.getDraft(conversationId)).toBeUndefined();
   });
 

@@ -5,7 +5,11 @@ import {
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import * as Schema from "effect/Schema";
 
-import { RESOURCES_DEFAULT_WIDTH_PX } from "./layout/layoutSizing";
+import {
+  PANEL_SEPARATOR_WIDTH_PX,
+  RESOURCES_DEFAULT_WIDTH_PX,
+  RESOURCES_MIN_WIDTH_PX,
+} from "./layout/layoutSizing";
 
 export {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
@@ -81,6 +85,15 @@ export interface SplitNode {
 }
 
 export type LayoutNode = SplitNode | PaneNode;
+
+export function minimumDockWidth(node: LayoutNode): number {
+  if (node.kind === "pane") return RESOURCES_MIN_WIDTH_PX;
+  const first = minimumDockWidth(node.first);
+  const second = minimumDockWidth(node.second);
+  return node.orientation === "horizontal"
+    ? first + second + PANEL_SEPARATOR_WIDTH_PX
+    : Math.max(first, second);
+}
 export type ResourcesPaneLayout = PaneNode;
 
 export interface FloatingBounds {
@@ -358,6 +371,36 @@ export function getSelectedGroupView(group: ViewGroup): ViewRef | null {
 /** A resource or floating pane with tabs always has a visible tab. */
 export function getActivePaneView(group: ViewGroup): ViewRef | null {
   return getSelectedGroupView(group) ?? group.views[0] ?? null;
+}
+
+export function activityConversationId(layout: SpaceLayout) {
+  const resource = getSelectedGroupView(layout.activity.extras)?.resource;
+  return resource?.kind === "conversation" ? resource.conversationId : null;
+}
+
+/** Only a rendered conversation can override the activity context. Parked tabs cannot. */
+export function visiblePaneConversationId(
+  layout: SpaceLayout,
+  presentation: ResourcePresentation,
+  key: string,
+) {
+  const match = (group: ViewGroup) => {
+    const view = getActivePaneView(group);
+    return view?.identityKey === key && view.resource.kind === "conversation"
+      ? view.resource.conversationId
+      : null;
+  };
+  for (const pane of layout.floating) {
+    const id = !pane.minimized && match(pane.viewGroup);
+    if (id) return id;
+  }
+  if (presentation !== "focus" && layout.resources.collapsed) return null;
+  for (const pane of resourcePanes(layout.resources)) {
+    if (!pane.views.length) continue;
+    const id = match(pane);
+    if (id || presentation === "focus") return id;
+  }
+  return null;
 }
 
 export function getActiveResourceView(

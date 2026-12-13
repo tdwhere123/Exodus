@@ -1,15 +1,11 @@
+import type { DockEdge, FloatingBounds } from "../spaceLayout";
+
 export const DOCK_ENTER_THRESHOLD_PX = 28;
 export const DOCK_RELEASE_THRESHOLD_PX = 44;
 export const DOCK_DRAG_ACTIVATION_PX = 4;
 
-export type DockEdge = "top" | "right" | "bottom" | "left";
-
 export type DockZoneKind =
   | "activity-tabs"
-  | "resources-pane-0-tabs"
-  | "resources-pane-1-tabs"
-  | "resources-split-end"
-  | "resources-split-bottom"
   | "resources-drop"
   | "activity-drop"
   | "workspace-float"
@@ -70,6 +66,7 @@ export interface DockZoneRegistration {
 }
 
 export interface DockHitTarget {
+  readonly floatingBounds?: FloatingBounds;
   readonly kind: DockZoneKind;
   readonly rect: DockRect;
   readonly previewRect: DockRect;
@@ -86,21 +83,14 @@ interface DockHitTestOptions {
 export function isTabStripZone(kind: DockZoneKind): boolean {
   return (
     kind === "activity-tabs" ||
-    kind === "resources-pane-0-tabs" ||
-    kind === "resources-pane-1-tabs" ||
-    kind.startsWith("resources-pane-tabs:") ||
+    paneIdFromTabsZone(kind) !== null ||
     kind.startsWith("floating-tabs:")
   );
 }
 
 function zonePriority(kind: DockZoneKind): number {
   if (isTabStripZone(kind)) return 3;
-  if (
-    kind === "resources-split-end" ||
-    kind === "resources-split-bottom" ||
-    kind === "resources-drop" ||
-    kind.startsWith("resources-pane-edge:")
-  ) {
+  if (kind === "resources-drop" || paneEdgeFromZone(kind)) {
     return 2;
   }
   if (kind === "activity-drop" || kind.startsWith("resources-pane-float:")) return 1;
@@ -212,18 +202,4 @@ export function hitTestDockZones(
   const best = candidates[0];
   if (!best) return null;
   return buildHitTarget(best.zone, point, best.distance);
-}
-
-export function isSameDockHitTarget(a: DockHitTarget | null, b: DockHitTarget | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return (
-    a.kind === b.kind &&
-    a.insertIndex === b.insertIndex &&
-    a.insertBeforeKey === b.insertBeforeKey &&
-    a.previewRect.left === b.previewRect.left &&
-    a.previewRect.top === b.previewRect.top &&
-    a.previewRect.width === b.previewRect.width &&
-    a.previewRect.height === b.previewRect.height
-  );
 }

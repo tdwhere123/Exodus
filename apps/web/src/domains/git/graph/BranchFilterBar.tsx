@@ -27,6 +27,7 @@ export function BranchFilterBar({
   return (
     <div data-slot="git-branch-filter-bar">
       <SegmentedControl<GitBranchScope>
+        variant="text"
         ariaLabel={gt("Branch scope")}
         size="sm"
         items={[

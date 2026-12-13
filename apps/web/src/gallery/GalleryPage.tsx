@@ -1,3 +1,4 @@
+import { useGalleryTheme } from "./useGalleryTheme";
 import "../space/space.css";
 import "../shell/shell.css";
 import "./gallery.css";
@@ -245,6 +246,7 @@ export function GalleryPage({
 
   const exhibits = activeRegistry.list();
   const themeAttributes = resolveExodusThemeAttributes(theme);
+  useGalleryTheme(theme);
 
   return (
     <GTProvider locale={locale} translations={GALLERY_TRANSLATIONS}>

@@ -105,6 +105,7 @@ export interface FloatingDetailsCardProps {
   readonly handle?: ReturnType<typeof PopoverCreateHandle>;
   readonly topInset?: number;
   readonly popoverSideOffset?: number | undefined;
+  readonly align?: "center" | "end";
   readonly alignOffset?: number;
   readonly contentKey?: string;
   readonly maxHeightPx?: number;
@@ -127,6 +128,7 @@ export function FloatingDetailsCard({
   handle,
   topInset = 0,
   popoverSideOffset,
+  align = "end",
   alignOffset = DEFAULT_FLOATING_DETAILS_ALIGN_OFFSET,
   contentKey = "default",
   maxHeightPx,
@@ -195,7 +197,11 @@ export function FloatingDetailsCard({
       )}
       style={{
         width: cardWidth,
-        maxHeight: mode === "docked" && placement ? placement.height : maxHeightPx,
+        maxHeight:
+          mode === "popover"
+            ? `min(var(--available-height, 100dvh), ${availableHeight}px)`
+            : (placement?.height ?? maxHeightPx),
+        maxWidth: mode === "popover" ? "var(--available-width, 100vw)" : undefined,
       }}
       onContextMenu={onContextMenu}
       data-density={density}
@@ -237,12 +243,13 @@ export function FloatingDetailsCard({
       {docked}
       <PopoverPopup
         anchor={anchor}
-        align="end"
+        align={align}
         alignOffset={alignOffset}
         collisionAvoidance={{ side: "shift", align: "shift", fallbackAxisSide: "none" }}
         side="bottom"
         sideOffset={popoverSideOffset ?? Math.max(12, topInset)}
         variant="panel"
+        panelWidth={cardWidth}
         padding="none"
         role="dialog"
         aria-label={ariaLabel}

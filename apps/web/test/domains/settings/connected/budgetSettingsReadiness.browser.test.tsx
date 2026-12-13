@@ -168,6 +168,7 @@ async function openUsage(environmentId: EnvironmentId) {
     else screen = stack.use(await render(tree, { router: false }));
   };
   await show(environmentId);
+  await userEvent.click(screen!.getByText("Budgets and spending limits", { exact: true }));
   return {
     registry,
     screen: screen!,

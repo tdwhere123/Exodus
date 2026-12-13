@@ -34,6 +34,7 @@ export interface RightDockCardHostProps {
   readonly width?: number;
   readonly topInset?: number;
   readonly popoverSideOffset?: number | undefined;
+  readonly align?: "center" | "end";
   readonly alignOffset?: number;
   readonly maxHeightPx?: number;
   readonly companionAriaLabel?: string;

@@ -501,9 +501,7 @@ describe("SettingsSurface sections and states", () => {
     expect(spacesHtml).toContain("Reading Room");
     expect(spacesHtml).toContain("Git workbench");
     expect(spacesHtml).toContain('data-slot="view-store-card"');
-    expect(spacesHtml).toContain(
-      "Disabling a view unloads its UI without changing Bot permissions.",
-    );
+    expect(spacesHtml).toContain("Turning it off stops the view without changing Bot permissions.");
 
     const projectsHtml = renderEn(<SettingsSurface {...fixture} activeSection="projects" />);
     expect(projectsHtml).toContain("Add folder");

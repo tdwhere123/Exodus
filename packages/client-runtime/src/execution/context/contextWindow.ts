@@ -119,6 +119,25 @@ function compactionSnapshot(
   };
 }
 
+/** Resolve usage once for the active provider, including native forks and compaction. */
+export function selectActiveContextUsage(
+  projection: Pick<
+    ThreadStructure,
+    "thread" | "contextTransfers" | "providerThreads" | "providerTurns" | "visibleTurnItems"
+  >,
+) {
+  const active = projection.thread.activeProviderThreadId;
+  if (active == null) return null;
+  const provider = projection.providerThreads.find((entry) => entry.id === active);
+  if (!provider) return null;
+  const latest = latestProviderTurnTokenUsage(projection.providerTurns, projection, provider);
+  const snapshot = deriveLatestContextWindowSnapshot(projection.visibleTurnItems, latest, provider);
+  if (snapshot) return { usedTokens: snapshot.usedTokens, limitTokens: snapshot.maxTokens ?? null };
+  // A completed compaction may invalidate only the numerator.
+  const limitTokens = latest?.maxTokens ?? provider.contextUsage?.maxTokens;
+  return limitTokens == null ? null : { usedTokens: null, limitTokens };
+}
+
 function deriveLatestContextWindowSnapshot(
   entries: ReadonlyArray<{
     readonly item: ThreadStructureTurnItem;

@@ -223,6 +223,19 @@ const SAMPLE_MULTI_DIFF = [
 describe("resolveGitProjectScope", () => {
   it("handles null, loading, missing, scratch, and ready projects cleanly", () => {
     const project = makeProject();
+    for (const environmentId of [null, EnvironmentId.make("other-host")]) {
+      expect(
+        resolveGitProjectScope({
+          projectId: PROJECT_ID,
+          environmentId,
+          projects: [project],
+          projectsReady: true,
+        }),
+      ).toEqual({
+        status: "missing_project",
+        reason: "not_found",
+      });
+    }
     const scratch = makeProject({ id: SCRATCH_ID, title: "Scratch", isScratch: true });
 
     expect(
@@ -449,8 +462,22 @@ describe("VCS, diff, commit, and branch mapping", () => {
 
     const commitsResult: ReviewBranchCommitsResult = {
       commits: [
-        { sha: "abcdef1234567890", subject: "Add UI", committedAt: ISO_TS },
-        { sha: "1234567890abcdef", subject: "Init", committedAt: ISO_TS },
+        {
+          sha: "abcdef1234567890",
+          subject: "Add UI",
+          committedAt: ISO_TS,
+          parents: ["1234567890abcdef"],
+          isHead: true,
+          authorName: "Lin",
+        },
+        {
+          sha: "1234567890abcdef",
+          subject: "Init",
+          committedAt: ISO_TS,
+          parents: [],
+          isHead: false,
+          authorName: "Lin",
+        },
       ],
       truncated: false,
     };

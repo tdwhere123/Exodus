@@ -553,7 +553,15 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
         patch.worktreeCleanupEnabled !== undefined || patch.worktreeCleanupAfterDays !== undefined;
       saveEnv(
         {
-          ...pickDefined(patch, ["worktreesDirectory", "defaultAutoPull"]),
+          ...pickDefined(patch, [
+            "worktreesDirectory",
+            "defaultAutoPull",
+            "newWorktreesStartFromOrigin",
+          ]),
+          ...(patch.worktreeSubmodules !== undefined && {
+            worktreeSubmodules:
+              patch.worktreeSubmodules === "inherit" ? null : patch.worktreeSubmodules,
+          }),
           ...(patch.defaultThreadEnvMode !== undefined && {
             defaultThreadEnvMode:
               patch.defaultThreadEnvMode === "inherit" ? null : patch.defaultThreadEnvMode,

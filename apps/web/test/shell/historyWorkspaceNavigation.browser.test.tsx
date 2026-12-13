@@ -1253,71 +1253,87 @@ it("does not render cached text while grants are unconfirmed", async () => {
   expect(screen.container.textContent).not.toContain("Known card");
 });
 
-it("shows loading until a jump queued before the first window lands", async () => {
-  using _history = isolatedHistory();
-  using _focus = focusMainForTest();
-  const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
-  const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
-  const latest = vi.fn(() => new Promise<ReturnType<typeof timelineWindow>>(() => {}));
-  let releaseJump: (() => void) | undefined;
-  const windowAround = vi.fn(
-    () =>
-      new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
-        releaseJump = () => resolve(timelineWindow([hit], { conversationId: mainId }));
-      }),
-  );
-  enqueuePendingHistoryJump({
-    environmentId,
-    conversationId: mainId,
-    anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
-  });
+it.each([false, true])(
+  "keeps a queued jump through initial loading (parked: %s)",
+  async (parked) => {
+    using _history = isolatedHistory();
+    using _focus = focusMainForTest();
+    const tail = { ...timelineItem("Live reply", 2, firstBinding), conversationId: mainId };
+    const hit = { ...timelineItem("Search hit", 1, secondBinding), conversationId: mainId };
+    const latest = vi.fn(() => new Promise<ReturnType<typeof timelineWindow>>(() => {}));
+    let releaseJump: (() => void) | undefined;
+    const windowAround = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof timelineWindow>>((resolve) => {
+          releaseJump = () => resolve(timelineWindow([hit], { conversationId: mainId }));
+        }),
+    );
+    enqueuePendingHistoryJump({
+      environmentId,
+      conversationId: mainId,
+      anchor: { bindingId: hit.bindingId, turnItemId: hit.turnItemId },
+    });
 
-  await using screen = await render(
-    <GTProvider locale="en" translations={{ en: {} }}>
-      <div style={{ height: 400, width: 600 }}>
-        <ConversationTimelineContent
-          conversationId={mainId}
-          environmentId={environmentId}
-          visible
-          source={{
-            kind: "native",
-            hasActiveBinding: true,
-            queries: { latest, windowAround },
-          }}
-          readState={null}
-          dispatch={vi.fn()}
-          requestId={() => "request"}
-          renderHeader={(controls) => (
-            <Destination conversationId={mainId} visible controls={controls} />
-          )}
-        />
-      </div>
-    </GTProvider>,
-  );
+    const timeline = (visible: boolean) => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div style={{ height: visible ? 400 : 0, width: 600, overflow: "hidden" }}>
+          <ConversationTimelineContent
+            conversationId={mainId}
+            environmentId={environmentId}
+            visible={visible}
+            source={{
+              kind: "native",
+              hasActiveBinding: true,
+              queries: { latest, windowAround },
+            }}
+            readState={null}
+            dispatch={vi.fn()}
+            requestId={() => "request"}
+            renderHeader={(controls) => (
+              <Destination conversationId={mainId} visible={visible} controls={controls} />
+            )}
+          />
+        </div>
+      </GTProvider>
+    );
+    await using screen = await render(timeline(true));
 
-  const timelineState = () =>
-    screen.container.querySelector("[data-timeline-state]")?.getAttribute("data-timeline-state");
+    const timelineState = () =>
+      screen.container.querySelector("[data-timeline-state]")?.getAttribute("data-timeline-state");
 
-  await expect.element(screen.getByText("Loading conversation…", { exact: true })).toBeVisible();
-  expect(
-    screen.container
-      .querySelector("[data-timeline-source-status]")
-      ?.getAttribute("data-timeline-source-status"),
-  ).toBe("loading");
-  expect(timelineState()).toBe("loading");
-  expect(screen.container.textContent).not.toContain("Live reply");
-  expect(screen.container.textContent).not.toContain("Return to latest");
-  await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
-  expect(screen.container.textContent).not.toContain(tail.textPreview);
-  expect(timelineState()).not.toBe("history-anchored");
+    await expect.element(screen.getByText("Loading conversation…", { exact: true })).toBeVisible();
+    expect(
+      screen.container
+        .querySelector("[data-timeline-source-status]")
+        ?.getAttribute("data-timeline-source-status"),
+    ).toBe("loading");
+    expect(timelineState()).toBe("loading");
+    expect(screen.container.textContent).not.toContain("Live reply");
+    expect(screen.container.textContent).not.toContain("Return to latest");
+    await vi.waitFor(() => expect(windowAround).toHaveBeenCalledOnce());
+    expect(screen.container.textContent).not.toContain(tail.textPreview);
+    expect(timelineState()).not.toBe("history-anchored");
 
-  await act(() => {
-    releaseJump?.();
-  });
-  await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
-  expect(screen.container.textContent).toContain("Search hit");
-  expect(timelineState()).not.toBe("loading");
-});
+    if (parked) {
+      await screen.rerender(timeline(false));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldClearNativeTimers: true });
+      try {
+        await act(() => releaseJump?.());
+        await act(() => vi.advanceTimersByTimeAsync(2_100));
+        expect(latest).not.toHaveBeenCalled();
+        expect(screen.container.textContent).not.toContain("Could not locate that message.");
+      } finally {
+        vi.useRealTimers();
+      }
+      await screen.rerender(timeline(true));
+    } else {
+      await act(() => releaseJump?.());
+    }
+    await expect.element(screen.getByText("Search hit", { exact: true })).toBeVisible();
+    expect(windowAround).toHaveBeenCalledOnce();
+    expect(timelineState()).toBe("history-anchored");
+  },
+);
 
 it("does not abort an in-flight first load when a jump arrives", async () => {
   using _history = isolatedHistory();

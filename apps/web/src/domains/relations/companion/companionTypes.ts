@@ -126,6 +126,7 @@ export interface CompanionCardProps {
   readonly errorMessage?: string;
   readonly automationsSlot?: ReactNode;
   readonly defaultSkillsExpanded?: boolean | undefined;
+  readonly modelInComposer?: boolean | undefined;
   readonly onSelectModel?: (() => void) | undefined;
   readonly onSelectProject?: (() => void) | undefined;
   readonly onBindProject?: (() => void) | undefined;

@@ -41,8 +41,9 @@ import {
 } from "../voice/session/voiceRunStop";
 import { ExodusComposer } from "./ExodusComposerView";
 import { useComposerLookupTrigger } from "./useComposerLookupTrigger";
+import { composerSurfaceVisibility, useComposerMode } from "./placement/composerPlacement";
 import {
-  composerSurfaceVisibility,
+  deriveComposerContextUsage,
   deriveComposerModelSummary,
   deriveComposerSkills,
   deriveComposerTargetBinding,
@@ -50,7 +51,6 @@ import {
   deriveMentionBotsFromProjection,
   resolveComposerSkillTargets,
   resolveComposerThreadId,
-  useComposerMode,
 } from "./composerProjection";
 import {
   projectRoomRecipientMembership,
@@ -132,7 +132,6 @@ function ConnectedExodusComposerLive({
   topSlot,
   extraBanners = [],
   leftToolbarSlot,
-  modelPickerSlot,
   mentionPaths,
   slashCommands,
   skills,
@@ -158,7 +157,11 @@ function ConnectedExodusComposerLive({
   const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
   });
-  const effortDisplay = useClientSettings((settings) => settings.effortDisplay);
+  const { effortDisplay, sendShortcut, followUpBehavior } = useClientSettings((settings) => ({
+    effortDisplay: settings.effortDisplay,
+    sendShortcut: settings.sendShortcut,
+    followUpBehavior: settings.followUpBehavior,
+  }));
   const modelPreferences = useEnvironmentModelPreferences(resolvedEnvironmentId);
   const toggleModelFavorite = useToggleEnvironmentModelFavorite(resolvedEnvironmentId);
   const activeTarget = useActiveInteractionTarget(store);
@@ -170,22 +173,8 @@ function ConnectedExodusComposerLive({
         : { conversationId }
       : activeTarget;
 
-  const envProjects =
-    resolvedEnvironmentId === null
-      ? []
-      : allProjects.filter(
-          (project) =>
-            project.environmentId === resolvedEnvironmentId && project.isScratch !== true,
-        );
-  const scratchIds = new Set(
-    resolvedEnvironmentId === null
-      ? []
-      : allProjects
-          .filter(
-            (project) =>
-              project.environmentId === resolvedEnvironmentId && project.isScratch === true,
-          )
-          .map((project) => project.id),
+  const envProjects = allProjects.filter(
+    (project) => project.environmentId === resolvedEnvironmentId,
   );
 
   const draftConversationId =
@@ -228,7 +217,6 @@ function ConnectedExodusComposerLive({
           domainState,
           activeTarget: resolvedActiveTarget,
           projects: envProjects,
-          isInternalScratchProject: (projectId) => scratchIds.has(projectId),
           mentionedBotIds: roomDraftRouting.mentionedBotIds,
           roomRecipientSelectionInvalid: roomDraftRouting.roomRecipientSelectionInvalid,
           ...(resolvedRoomRecipientBotIds === undefined
@@ -288,7 +276,8 @@ function ConnectedExodusComposerLive({
   const targetConversationId = target?.conversationId ?? null;
   const boundProject =
     target?.projectId != null
-      ? (envProjects.find((project) => project.id === target.projectId) ?? null)
+      ? (envProjects.find((project) => project.id === target.projectId && !project.isScratch) ??
+        null)
       : null;
   const pathSearch = useComposerPathSearch({
     environmentId:
@@ -568,6 +557,13 @@ function ConnectedExodusComposerLive({
         }
         store={store}
         queueState={queueState}
+        sendShortcut={sendShortcut}
+        followUpBehavior={followUpBehavior}
+        contextUsage={
+          target?.kind === "main" || target?.kind === "fork"
+            ? deriveComposerContextUsage(threadId, threadState)
+            : undefined
+        }
         roomRecipientQueues={roomRecipientQueues}
         resourceWait={resourceWaitSummary}
         readOnlyReason={readOnlyReason}
@@ -583,7 +579,6 @@ function ConnectedExodusComposerLive({
         }
         {...(onManageModels === undefined ? {} : { onManageModels })}
         onCursorOffsetChange={onCursorOffsetChange}
-        {...(modelPickerSlot === undefined ? {} : { modelPickerSlot })}
         {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
         {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
         extraBanners={threadBanners}

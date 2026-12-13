@@ -1,4 +1,9 @@
-import type { UsagePeriodBudgetSettings } from "@exodus/contracts/execution";
+import type { DeskPalette } from "~/appearance/deskPalette";
+import type {
+  UsagePeriodBudgetSettings,
+  UsagePeriodSet,
+  UsageWindowBudget,
+} from "@exodus/contracts/execution";
 import type { EnvironmentId, Revision } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 
@@ -47,6 +52,18 @@ export type ReasoningEffortLevel = "low" | "medium" | "high" | "xhigh";
 export type ReplyStylePreference = "concise" | "balanced" | "detailed";
 export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
 export type ActivityHeatmapMode = "daily" | "weekly";
+export const DEFAULT_GENERAL: GeneralSettingsData = {
+  sendShortcut: "enter",
+  followUpBehavior: "steer",
+  toolCallVisibility: "showAll",
+  promptSuggestionsEnabled: false,
+  responseStreamingMode: "paragraph",
+  notificationMode: "off",
+  inAppNotificationsEnabled: false,
+  confirmQuit: "hold",
+  confirmTerminalClose: true,
+  keepAwakeWhileAgentsWork: true,
+};
 export type RuntimeHealthStatus = "healthy" | "degraded" | "offline";
 export type HostConnectionStatus = "online" | "starting" | "offline";
 export type BackgroundActivityProfilePreference = "balanced" | "performance" | "battery-saver";
@@ -59,6 +76,7 @@ export interface GeneralSettingsData {
   readonly followUpBehavior: "steer" | "queue";
   readonly toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen";
   readonly promptSuggestionsEnabled: boolean;
+  readonly responseStreamingMode: "paragraph" | "turn";
   readonly notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   readonly inAppNotificationsEnabled: boolean;
   readonly confirmQuit: "direct" | "hold" | "double-click";
@@ -130,6 +148,11 @@ export interface AppearanceSettingsData {
   readonly chatWidth?: "comfortable" | "wide" | "full" | undefined;
   readonly timestampFormat?: "locale" | "12-hour" | "24-hour" | undefined;
   readonly mathRenderingEnabled?: boolean | undefined;
+  readonly fontFamilySans?: string | undefined;
+  readonly fontFamilyCode?: string | undefined;
+  readonly readingWeight?: "regular" | "medium" | undefined;
+  readonly readingSpacing?: "standard" | "compact" | "relaxed" | undefined;
+  readonly fontSizeInterface?: number | undefined;
   readonly fontSizeCode?: number | undefined;
   readonly fontSizeTerminal?: number | undefined;
   readonly wordWrap?: boolean | undefined;
@@ -209,6 +232,8 @@ export interface SpacesSettingsData {
     readonly id: string;
     readonly name: string;
     readonly isDefault: boolean;
+    readonly isActive?: boolean;
+    readonly viewNames?: readonly string[];
     readonly viewCount: number;
   }>;
   readonly viewCapabilities: ReadonlyArray<ViewCapabilityToggle>;
@@ -237,6 +262,8 @@ export interface ProjectsSettingsData {
         readonly worktreeCleanupEnabled: boolean;
         readonly worktreeCleanupAfterDays: number;
         readonly defaultAutoPull: boolean;
+        readonly newWorktreesStartFromOrigin: boolean;
+        readonly worktreeSubmodules: "inherit" | "recursive" | "top-level" | "none";
         readonly defaultThreadEnvMode: "local" | "worktree" | "inherit";
       }
     | undefined;
@@ -257,6 +284,8 @@ export interface UsageProviderQuota {
   readonly id: string;
   readonly label: string;
   readonly usedPercent: number | null;
+  readonly resetsAt?: string;
+  readonly checkedAt?: string;
   readonly status: "measured" | "unknown" | "unavailable" | "zero-cap";
   readonly detail?: string | undefined;
 }
@@ -268,6 +297,20 @@ export interface UsagePeriodDraft {
 }
 
 export type UsagePeriodSetDraft = Readonly<Record<"day" | "week" | "month", UsagePeriodDraft>>;
+const EMPTY_WIN: UsagePeriodDraft = { maxCostUnits: "", maxTokens: "", enforcement: "soft" };
+const winDraft = (w: UsageWindowBudget | null | undefined): UsagePeriodDraft =>
+  w
+    ? {
+        maxCostUnits: w.maxCostUnits === null ? "" : String(w.maxCostUnits),
+        maxTokens: w.maxTokens === null ? "" : String(w.maxTokens),
+        enforcement: w.enforcement,
+      }
+    : EMPTY_WIN;
+export const periodSetDraft = (set: UsagePeriodSet | null | undefined): UsagePeriodSetDraft => ({
+  day: winDraft(set?.day),
+  week: winDraft(set?.week),
+  month: winDraft(set?.month),
+});
 
 export interface UsageBotBudgetDraft {
   readonly botId: string;
@@ -324,6 +367,12 @@ export interface UsageSettingsData {
   readonly estimatedCostUsd: number | null;
   readonly totalRecords: number | null;
   readonly totalSessions: number | null;
+  readonly tokenParts?: {
+    readonly input: number;
+    readonly cached: number;
+    readonly cacheWrite: number;
+    readonly output: number;
+  };
   readonly byModel: ReadonlyArray<UsageBreakdownRow>;
   readonly byProvider: ReadonlyArray<UsageBreakdownRow>;
   readonly byBot: ReadonlyArray<UsageBreakdownRow>;
@@ -425,6 +474,10 @@ export interface DiagnosticsSettingsData {
 type KeybindingTarget = { readonly key: string; readonly command: string; readonly when?: string };
 
 export interface SettingsSurfaceProps {
+  readonly extensionLibrary?:
+    | { title: string; content: ReactNode; initiallySelected?: boolean }
+    | undefined;
+  readonly sectionExample?: ReactNode;
   readonly locale?: "zh" | "en" | undefined;
   readonly onLocaleChange?: ((locale: "zh" | "en") => void) | undefined;
   readonly general?: GeneralSettingsData | undefined;
@@ -437,6 +490,8 @@ export interface SettingsSurfaceProps {
   readonly onSaveCustomTheme?: ((theme: CustomExodusTheme) => void) | undefined;
   readonly onDeleteCustomTheme?: ((themeId: string) => void) | undefined;
   readonly onChangeTypographyScale?: ((scale: TypographyScale) => void) | undefined;
+  readonly deskPalette?: DeskPalette | undefined;
+  readonly appearanceSlot?: ReactNode;
   readonly onToggleReducedMotion?: ((reducedMotion: boolean) => void) | undefined;
   readonly onChangeAppearancePreference?:
     | ((patch: Partial<AppearanceSettingsData>) => void)

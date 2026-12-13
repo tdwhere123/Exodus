@@ -42,7 +42,9 @@ import {
   type ExternalConnectorKind,
 } from "./externalAccountModel";
 import { catalogCollectsCalendarOrMail } from "./subscriptionSourceConfig";
-import { EditorSelectRow } from "./automationEditorControls";
+import { IntegrationGrid, IntegrationItem } from "~/ui/form/IntegrationGrid";
+import { ServiceMark } from "~/ui/brand/ServiceMark";
+import { Envelope } from "~/ui/icons";
 import { ImapAccountForm } from "./ImapAccountForm";
 
 const nullConfig = Atom.make(null);
@@ -64,6 +66,9 @@ function commandFailure(result: {
   }
   return null;
 }
+
+export { SubscriptionSourceFields } from "./SubscriptionSourceFields";
+export { emptySubscriptionSourceDraft } from "./subscriptionSourceConfig";
 
 export function ExternalAccountsSettingsGate() {
   const registry = useContext(RegistryContext);
@@ -118,21 +123,23 @@ function ExternalAccountsForHost({
   const [actionNote, setActionNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [imapOpen, setImapOpen] = useState(false);
+
   const [clientId, setClientId] = useState("");
   const [redirectUri, setRedirectUri] = useState("");
-  const [connectorKind, setConnectorKind] = useState<ExternalConnectorKind>("google-calendar");
+  const [connectorKind, setConnectorKind] = useState<
+    ExternalConnectorKind | typeof IMAP_CONNECTOR_KIND | null
+  >(null);
   const [subject, setSubject] = useState("");
-  const [authorizationUrl, setAuthorizationUrl] = useState<string | null>(null);
-  const [authorizationState, setAuthorizationState] = useState<string | null>(null);
-  const [pendingAccountId, setPendingAccountId] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ url: string; state: string; accountId: string } | null>(
+    null,
+  );
   const [code, setCode] = useState("");
 
   const signIn = externalSignInState({ clientId, redirectUri });
   const connector =
     EXTERNAL_ACCOUNT_CONNECTORS.find((item) => item.connectorKind === connectorKind) ??
     EXTERNAL_ACCOUNT_CONNECTORS[0];
-  const calendarRegistered = catalogCollectsCalendarOrMail(catalog.sources);
+  const accountsRegistered = catalogCollectsCalendarOrMail(catalog.sources);
   const mailRegistered =
     catalog.sources?.some((entry) => entry.kind === GMAIL_OBSERVATION_SOURCE_KIND) === true;
 
@@ -215,9 +222,7 @@ function ExternalAccountsForHost({
           await refreshAccounts();
           return;
         }
-        setPendingAccountId(accountId);
-        setAuthorizationUrl(started.value.authorizationUrl);
-        setAuthorizationState(started.value.state);
+        setPending({ accountId, url: started.value.authorizationUrl, state: started.value.state });
         setCode("");
         await refreshAccounts();
       },
@@ -228,7 +233,7 @@ function ExternalAccountsForHost({
   }
 
   async function finishSignIn() {
-    if (environmentId === null || pendingAccountId === null || authorizationState === null) return;
+    if (environmentId === null || !pending) return;
     if (code.trim().length === 0) return;
     setBusy(true);
     setActionError(null);
@@ -236,16 +241,14 @@ function ExternalAccountsForHost({
       async () => {
         const completed = await completeAuthorization({
           environmentId,
-          input: { accountId: pendingAccountId, code: code.trim(), state: authorizationState },
+          input: { accountId: pending.accountId, code: code.trim(), state: pending.state },
         });
         const failed = commandFailure(completed);
         if (failed !== null || completed._tag === "Failure") {
           setActionError(failed ?? t(msg("Sign-in could not be completed.")));
           return;
         }
-        setAuthorizationUrl(null);
-        setAuthorizationState(null);
-        setPendingAccountId(null);
+        setPending(null);
         setCode("");
         setActionNote(t(msg("The external account is connected. Tokens stay on this host.")));
         await refreshAccounts();
@@ -272,7 +275,7 @@ function ExternalAccountsForHost({
           );
           return false;
         }
-        setImapOpen(false);
+        setConnectorKind(null);
         setActionNote(
           t(msg("IMAP is registered. Connection is checked on the first mailbox poll.")),
         );
@@ -338,179 +341,236 @@ function ExternalAccountsForHost({
   }
 
   const subscriptions = Object.values(observation.state.subscriptions);
+  function toggle(kind: NonNullable<typeof connectorKind>) {
+    setConnectorKind(kind === connectorKind ? null : kind);
+    setAdvancedOpen(false);
+    setActionError(null);
+    setActionNote(null);
+    setSubject("");
+  }
 
   return (
     <FormSection
       title={<T>External accounts</T>}
-      description={
-        <T>
-          Calendar and mail accounts are separate from the Google profile in Personal Center.
-          Calendar and mailbox collection is read-only.
-        </T>
+      action={
+        environmentId !== null ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busy || environmentId === null || accountList.status === "loading"}
+            onClick={() => void refreshAccounts()}
+          >
+            {accountList.status === "error" ? <T>Retry</T> : <T>Refresh</T>}
+          </Button>
+        ) : undefined
       }
     >
-      <p role="status" data-slot="external-account-signin">
-        {signIn === "unavailable" ? (
-          <T>Sign-in is unavailable. No supported OAuth client is configured.</T>
-        ) : signIn === "needs-redirect" ? (
-          <T>Add a redirect URI in advanced settings before sign-in.</T>
-        ) : (
-          <T>A client ID from advanced settings will be used for this sign-in.</T>
-        )}
-      </p>
-      <p role="status">
-        {calendarRegistered ? (
-          <T>
-            A calendar or mail connector is registered. Create its subscription from the source
-            list. This panel does not store mailbox passwords.
-          </T>
-        ) : (
-          <T>
-            Calendar and mail collection is not registered, so no calendar or mailbox is collected.
-          </T>
-        )}
-      </p>
+      <IntegrationGrid>
+        {EXTERNAL_ACCOUNT_CONNECTORS.map((item) => {
+          const gmail = item.connectorKind === "google-gmail";
+          const name = gmail ? t(msg("Gmail")) : t(msg("Google Calendar"));
+          return (
+            <IntegrationItem
+              key={item.connectorKind}
+              icon={<ServiceMark service={gmail ? "gmail" : "calendar"} />}
+              title={name}
+              label={name}
+              description={
+                gmail
+                  ? t(msg("Follow mail by sender or label"))
+                  : t(msg("Follow upcoming events and changes"))
+              }
+              open={connectorKind === item.connectorKind}
+              installed={accounts.some(
+                (account) =>
+                  account.connectorKind === item.connectorKind && account.status === "active",
+              )}
+              disabled={busy || pending !== null}
+              onToggle={() => toggle(item.connectorKind)}
+            >
+              <FormRow label={<T>Read-only scope</T>} description={connector.scopeLabel} />
+              <p>
+                <T>
+                  Calendar and mail accounts are separate from the Google profile in Personal
+                  Center. Calendar and mailbox collection is read-only.
+                </T>
+              </p>
+              <p role="status" data-slot="external-account-signin">
+                {signIn === "unavailable" ? (
+                  <T>Sign-in is unavailable. No supported OAuth client is configured.</T>
+                ) : signIn === "needs-redirect" ? (
+                  <T>Add a redirect URI in advanced settings before sign-in.</T>
+                ) : (
+                  <T>A client ID from advanced settings will be used for this sign-in.</T>
+                )}
+              </p>
+              {environmentId !== null && (
+                <p role="status">
+                  {catalog.status === "loading" ? (
+                    <T>Loading…</T>
+                  ) : catalog.status !== "ready" ? (
+                    <T>
+                      The source catalog is unavailable. Connect to the host to check available
+                      sources.
+                    </T>
+                  ) : accountsRegistered ? (
+                    <T>
+                      A calendar or mail connector is registered. Create its subscription from the
+                      source list. This panel does not store mailbox passwords.
+                    </T>
+                  ) : (
+                    <T>
+                      Calendar and mail collection is not registered, so no calendar or mailbox is
+                      collected.
+                    </T>
+                  )}
+                </p>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={
+                    busy || pending !== null || signIn !== "ready" || environmentId === null
+                  }
+                  onClick={() => void beginSignIn()}
+                >
+                  <T>Begin sign-in</T>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((open) => !open)}
+                >
+                  <T>Advanced settings</T>
+                </Button>
+              </div>
+              <RevealDisclosure open={advancedOpen}>
+                <FormRow
+                  label={<T>Client ID</T>}
+                  htmlFor="external-account-client-id"
+                  description={
+                    <T>Bring your own OAuth client ID. It is not a hosted Exodus client.</T>
+                  }
+                  control={
+                    <Input
+                      id="external-account-client-id"
+                      size="sm"
+                      value={clientId}
+                      onValueChange={setClientId}
+                      autoComplete="off"
+                    />
+                  }
+                />
+                <FormRow
+                  label={<T>Redirect URI</T>}
+                  htmlFor="external-account-redirect"
+                  control={
+                    <Input
+                      id="external-account-redirect"
+                      size="sm"
+                      value={redirectUri}
+                      onValueChange={setRedirectUri}
+                      autoComplete="off"
+                    />
+                  }
+                />
+                <FormRow
+                  label={<T>Account label</T>}
+                  htmlFor="external-account-subject"
+                  control={
+                    <Input
+                      id="external-account-subject"
+                      size="sm"
+                      value={subject}
+                      onValueChange={setSubject}
+                    />
+                  }
+                />
+              </RevealDisclosure>
+
+              {pending ? (
+                <div data-slot="external-account-authorization">
+                  <p className="wrap-anywhere">
+                    <T>
+                      Open this sign-in URL, then paste the returned code. The token is not shown
+                      here.
+                    </T>
+                  </p>
+                  <p className="wrap-anywhere">{pending.url}</p>
+                  <FormRow
+                    label={<T>Authorization code</T>}
+                    htmlFor="external-account-code"
+                    control={
+                      <Input
+                        id="external-account-code"
+                        size="sm"
+                        value={code}
+                        onValueChange={setCode}
+                        autoComplete="off"
+                      />
+                    }
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy || code.trim().length === 0}
+                    onClick={() => void finishSignIn()}
+                  >
+                    <T>Complete sign-in</T>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setPending(null);
+                      setCode("");
+                      setActionError(null);
+                    }}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                </div>
+              ) : null}
+            </IntegrationItem>
+          );
+        })}
+        {mailRegistered && environmentId !== null ? (
+          <IntegrationItem
+            title={t(msg("IMAP"))}
+            label={t(msg("Add IMAP account"))}
+            icon={<Envelope size={22} aria-hidden />}
+            description={t(msg("Connect another mailbox"))}
+            open={connectorKind === IMAP_CONNECTOR_KIND}
+            installed={accounts.some(
+              (account) =>
+                account.connectorKind === IMAP_CONNECTOR_KIND && account.status === "active",
+            )}
+            disabled={busy || pending !== null}
+            onToggle={() => toggle(IMAP_CONNECTOR_KIND)}
+          >
+            <ImapAccountForm
+              key={environmentId}
+              sources={secretSources}
+              disabled={busy}
+              onRegister={registerImap}
+            />
+          </IntegrationItem>
+        ) : null}
+      </IntegrationGrid>
       {actionError ? (
         <Alert variant="error">
           <AlertDescription>{actionError}</AlertDescription>
         </Alert>
       ) : null}
       {actionNote ? <p role="status">{actionNote}</p> : null}
-      <div className="flex gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={busy || environmentId === null || accountList.status === "loading"}
-          onClick={() => void refreshAccounts()}
-        >
-          {accountList.status === "error" ? <T>Retry</T> : <T>Refresh</T>}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={busy || signIn !== "ready" || environmentId === null}
-          onClick={() => void beginSignIn()}
-        >
-          <T>Begin sign-in</T>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => setAdvancedOpen((open) => !open)}
-        >
-          <T>Advanced settings</T>
-        </Button>
-      </div>
-      <RevealDisclosure open={advancedOpen}>
-        <FormRow
-          label={<T>Client ID</T>}
-          htmlFor="external-account-client-id"
-          description={<T>Bring your own OAuth client ID. It is not a hosted Exodus client.</T>}
-          control={
-            <Input
-              id="external-account-client-id"
-              size="sm"
-              value={clientId}
-              onValueChange={setClientId}
-              autoComplete="off"
-            />
-          }
-        />
-        <FormRow
-          label={<T>Redirect URI</T>}
-          htmlFor="external-account-redirect"
-          control={
-            <Input
-              id="external-account-redirect"
-              size="sm"
-              value={redirectUri}
-              onValueChange={setRedirectUri}
-              autoComplete="off"
-            />
-          }
-        />
-        <FormRow
-          label={<T>Account label</T>}
-          htmlFor="external-account-subject"
-          control={
-            <Input
-              id="external-account-subject"
-              size="sm"
-              value={subject}
-              onValueChange={setSubject}
-            />
-          }
-        />
-        <EditorSelectRow
-          label={<T>Read-only scope</T>}
-          ariaLabel={t(msg("External account scope"))}
-          value={connectorKind}
-          onValueChange={(next) => setConnectorKind(next as ExternalConnectorKind)}
-          items={EXTERNAL_ACCOUNT_CONNECTORS.map((item) => ({
-            value: item.connectorKind,
-            label: item.scopeLabel,
-          }))}
-          disabled={busy}
-        />
-      </RevealDisclosure>
-      {mailRegistered && environmentId !== null ? (
-        <div className="flex flex-col gap-2">
-          <div>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              aria-expanded={imapOpen}
-              disabled={busy}
-              onClick={() => setImapOpen((open) => !open)}
-            >
-              <T>Add IMAP account</T>
-            </Button>
-          </div>
-          <RevealDisclosure open={imapOpen}>
-            {imapOpen ? (
-              <ImapAccountForm
-                key={environmentId}
-                sources={secretSources}
-                disabled={busy}
-                onRegister={registerImap}
-              />
-            ) : null}
-          </RevealDisclosure>
-        </div>
-      ) : null}
-      {authorizationUrl ? (
-        <div data-slot="external-account-authorization">
-          <p className="wrap-anywhere">
-            <T>Open this sign-in URL, then paste the returned code. The token is not shown here.</T>
-          </p>
-          <p className="wrap-anywhere">{authorizationUrl}</p>
-          <FormRow
-            label={<T>Authorization code</T>}
-            htmlFor="external-account-code"
-            control={
-              <Input
-                id="external-account-code"
-                size="sm"
-                value={code}
-                onValueChange={setCode}
-                autoComplete="off"
-              />
-            }
-          />
-          <Button
-            type="button"
-            size="sm"
-            disabled={busy || code.trim().length === 0}
-            onClick={() => void finishSignIn()}
-          >
-            <T>Complete sign-in</T>
-          </Button>
-        </div>
-      ) : null}
+
       {environmentId === null ? (
         <p role="status">
           <T>Connect to a workspace host to manage external accounts.</T>

@@ -405,9 +405,14 @@ export default function FilesResourceView({ resource, container: _container }: V
               };
               const anchorKey = resourceRefIdentityKey(anchor);
               const layout = defaultSpaceStore.getSnapshot().effectiveLayout;
-              defaultSpaceStore.openResourceTab(
+              defaultSpaceStore.openViewInPane(
                 { ...anchor, path: normalized },
-                findViewLocation(layout, anchorKey) ? anchorKey : resourceRefIdentityKey(resource),
+                {
+                  container: "resources",
+                  alongsideIdentityKey: findViewLocation(layout, anchorKey)
+                    ? anchorKey
+                    : resourceRefIdentityKey(resource),
+                },
               );
             },
           }

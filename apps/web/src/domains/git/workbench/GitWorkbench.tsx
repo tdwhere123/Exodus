@@ -2,7 +2,7 @@ import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { cn } from "~/ui/cn";
-import { GitBranch, GitDiff, WarningCircle, X } from "~/ui/icons";
+import { WarningCircle, X } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
@@ -122,19 +122,18 @@ function WorkbenchHeader({
     {
       id: "changes",
       label: <T>Changes</T>,
-      icon: <GitDiff size={13} aria-hidden="true" />,
       ...(totalChanges > 0 ? { count: totalChanges } : {}),
     },
     {
       id: "graph",
       label: <T>Graph</T>,
-      icon: <GitBranch size={13} aria-hidden="true" />,
     },
   ];
 
   return (
     <header data-slot="git-workbench-header">
       <SegmentedControl<GitWorkbenchTab>
+        variant="text"
         ariaLabel={gt("Git workbench views")}
         size="sm"
         items={tabItems}
@@ -242,6 +241,10 @@ function WorkbenchView({
   ) : (
     <GitGraphView
       commits={props.commits ?? EMPTY}
+      loading={props.historyLoading}
+      error={props.historyError}
+      truncated={props.historyTruncated}
+      onRetry={props.onRetry}
       branches={props.branches ?? EMPTY}
       scope={props.branchScope}
       onScopeChange={props.onBranchScopeChange}

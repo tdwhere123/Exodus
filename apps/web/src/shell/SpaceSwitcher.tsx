@@ -4,6 +4,7 @@ import { T, useGT } from "gt-react";
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  ArrowBendUpLeft,
   ArrowCounterClockwise,
   CaretDown,
   Check,
@@ -11,6 +12,7 @@ import {
   House,
   PencilSimple,
   Plus,
+  PushPin,
   Trash,
 } from "~/ui/icons";
 import {
@@ -26,9 +28,16 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
 
+export interface LayoutMenu {
+  readonly create: string;
+  readonly pin: string;
+  readonly back: string;
+}
+
 interface SpaceSwitcherProps {
   readonly store: SpaceStore;
   readonly snapshot: SpaceStoreSnapshot;
+  readonly layoutMenu?: LayoutMenu | undefined;
 }
 
 function SpaceRenameField({
@@ -86,7 +95,7 @@ function formatRecoveryTime(savedAt: number): string {
   return `${clock}.${String(date.getMilliseconds()).padStart(3, "0")}`;
 }
 
-export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
+export function SpaceSwitcher({ store, snapshot, layoutMenu }: SpaceSwitcherProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const switcherId = useId();
@@ -337,29 +346,47 @@ export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
               onClick={() => {
                 store.createSpace({
                   name: gt("Space {count}", { count: spaces.length + 1 }),
-                  mode: "default",
+                  mode: "current",
                 });
                 closeMenu();
               }}
             >
               <Plus size={14} weight="regular" aria-hidden="true" />
-              <T>New space</T>
+              {layoutMenu?.create ?? <T>New space</T>}
             </button>
 
-            <button
-              type="button"
-              role="menuitem"
-              data-ex-space-menu-item=""
-              data-testid="space-duplicate-current"
-              onClick={() => {
-                store.duplicateSpace(activeSpace.id, gt("{name} copy", { name: activeSpaceName }));
-                closeMenu();
-              }}
-            >
-              <Copy size={14} weight="regular" aria-hidden="true" />
-              <T>Duplicate current</T>
-            </button>
+            {layoutMenu && snapshot.temporaryStack.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-ex-space-menu-item=""
+                  data-testid="temp-layer-pin"
+                  onClick={() => {
+                    store.pinTemporaryToSaved();
+                    closeMenu();
+                  }}
+                >
+                  <PushPin size={14} aria-hidden />
+                  {layoutMenu.pin}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-ex-space-menu-item=""
+                  data-testid="temp-layer-back"
+                  onClick={() => {
+                    store.popTemporaryLayer();
+                    closeMenu();
+                  }}
+                >
+                  <ArrowBendUpLeft size={14} aria-hidden />
+                  {layoutMenu.back}
+                </button>
+              </>
+            )}
 
+            {layoutMenu && <div data-ex-space-menu-divider="" />}
             <button
               type="button"
               role="menuitem"

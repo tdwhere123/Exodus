@@ -1,0 +1,102 @@
+[data-mail-example] {
+  margin-block-start: 10px;
+  padding: 4px 16px 14px;
+  background: var(--ex-code-bg);
+  border-radius: var(--ex-radius-card);
+  color: var(--ex-text);
+}
+[data-mail-example] [data-slot] > p {
+  margin-inline: 0;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+}
+[data-settings-example] {
+  margin-block: -10px 24px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-ui);
+  line-height: 1.7;
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    width: fit-content;
+    list-style: none;
+  }
+  summary:hover,
+  &[open] summary {
+    color: var(--ex-text);
+  }
+  &[open] > summary > svg {
+    transform: rotate(90deg);
+  }
+  p {
+    margin: 6px 0 0 18px;
+    max-inline-size: 62ch;
+  }
+}
+[data-active-section="profile"] [data-settings-example] {
+  margin-top: 0;
+}
+[data-extension-library] {
+  container: library / inline-size;
+  p,
+  small {
+    color: var(--ex-text-muted);
+    line-height: 1.65;
+    font-size: var(--ex-text-caption);
+  }
+  > p {
+    margin: 10px 0 24px;
+  }
+  > p:last-child {
+    margin-block-start: 22px;
+  }
+}
+[data-library-tools],
+[data-library-setting],
+[data-library-bots],
+[data-library-actions] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+[data-library-tools],
+[data-library-setting] {
+  justify-content: space-between;
+}
+[data-library-tools] > :last-child {
+  width: min(100%, 210px);
+}
+[data-library-form] {
+  display: grid;
+  gap: 16px;
+}
+[data-library-form] > p {
+  font-size: var(--ex-text-ui);
+  color: var(--ex-text);
+}
+[data-library-setting] > :last-child {
+  max-width: min(100%, 320px);
+}
+[data-library-bots] label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+[data-library-bots] > span {
+  margin-inline-end: auto;
+}
+[data-library-actions] {
+  justify-content: end;
+  gap: 6px;
+}
+[data-library-actions] > :first-child:not(:nth-last-child(2)) {
+  margin-inline-end: auto;
+}
+@container library (width < 420px) {
+  [data-library-bots] > span {
+    flex-basis: 100%;
+  }
+}

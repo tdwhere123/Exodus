@@ -5,7 +5,7 @@ import { useState } from "react";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
-import { Lock, LockOpen, PencilSimple, Trash, Warning } from "~/ui/icons";
+import { Lock, LockOpen, PencilSimple, Plus, Trash, Warning } from "~/ui/icons";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import {
@@ -30,12 +30,53 @@ import "../automation.css";
 
 export type { AutomationSectionHandlers } from "./AutomationRuleRowConnected";
 
+export function ObservationSubscriptions({
+  subscriptions,
+  handlers,
+  onCreate,
+}: {
+  readonly subscriptions: readonly ProjectedObservationSubscription[];
+  readonly handlers: AutomationSectionHandlers;
+  readonly onCreate: () => void;
+}) {
+  return (
+    <FormSection
+      title={<T>Observation subscriptions</T>}
+      action={
+        <Button size="xs" variant="ghost-muted" onClick={onCreate}>
+          <Plus size={12} />
+          <T>Subscribe</T>
+        </Button>
+      }
+    >
+      {subscriptions.length ? (
+        <InsetGroup>
+          {subscriptions.map((sub) => (
+            <SubscriptionDetailsRow
+              key={sub.subscriptionId}
+              sub={sub}
+              handlers={handlers}
+              showOwner
+            />
+          ))}
+        </InsetGroup>
+      ) : (
+        <p data-slot="settings-automation-empty">
+          <T>No active observation subscriptions.</T>
+        </p>
+      )}
+    </FormSection>
+  );
+}
+
 function SubscriptionDetailsRow({
   sub,
   handlers,
+  showOwner = false,
 }: {
   readonly sub: ProjectedObservationSubscription;
   readonly handlers: AutomationSectionHandlers;
+  readonly showOwner?: boolean;
 }) {
   const t = useMessages();
   const [selectedBotId, setSelectedBotId] = useState<string>(
@@ -57,7 +98,7 @@ function SubscriptionDetailsRow({
     >
       <AutomationRow
         rule={sub.summary}
-        showOwner={false}
+        showOwner={showOwner}
         togglePending={isBusy}
         onToggleEnabled={(_, enabled) => handlers.onToggleSubscription(sub, enabled)}
         onInspectRule={() => handlers.onEditSubscription(sub)}

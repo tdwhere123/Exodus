@@ -8,6 +8,7 @@ import type {
   ResolvedKeybindingsConfig,
 } from "@exodus/contracts/content";
 import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/contracts/host";
+import { DEFAULT_CODE_FONT_SIZE } from "@exodus/contracts/host";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   DEFAULT_KEYBINDINGS,
@@ -17,12 +18,13 @@ import {
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import { countSpaceViews } from "~/space/spaceLayout";
+import { collectFloatingViews, collectResourcesViews, countSpaceViews } from "~/space/spaceLayout";
 import type { SpaceStoreSnapshot } from "~/space/spaceStore";
 import { describeResourceKind, type ViewRegistry } from "~/space/viewRegistry";
 import { VIEW_CATALOG_SPECS } from "../navigation/settingsNavigation";
 import { mapServerModelToEntry } from "../providers/providerAuthModel";
 import {
+  DEFAULT_GENERAL,
   UNKNOWN_METRIC,
   type AppearanceSettingsData,
   type AuthorizedProjectItem,
@@ -99,15 +101,16 @@ export const mapGeneralFromSettings = ({
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
   readonly isDesktop?: boolean | undefined;
 }): GeneralSettingsData => ({
-  sendShortcut: c?.sendShortcut ?? "enter",
-  followUpBehavior: c?.followUpBehavior ?? "steer",
-  toolCallVisibility: c?.toolCallVisibility ?? "showAll",
+  sendShortcut: c?.sendShortcut ?? DEFAULT_GENERAL.sendShortcut,
+  followUpBehavior: c?.followUpBehavior ?? DEFAULT_GENERAL.followUpBehavior,
+  toolCallVisibility: c?.toolCallVisibility ?? DEFAULT_GENERAL.toolCallVisibility,
   promptSuggestionsEnabled: Boolean(s?.promptSuggestionsEnabled),
-  notificationMode: c?.notificationMode ?? "off",
+  responseStreamingMode: s?.responseStreamingMode ?? DEFAULT_GENERAL.responseStreamingMode,
+  notificationMode: c?.notificationMode ?? DEFAULT_GENERAL.notificationMode,
   inAppNotificationsEnabled: Boolean(c?.inAppNotificationsEnabled),
-  confirmQuit: c?.confirmQuit ?? "hold",
-  confirmTerminalClose: c?.confirmTerminalClose ?? true,
-  keepAwakeWhileAgentsWork: s?.keepAwakeWhileAgentsWork ?? true,
+  confirmQuit: c?.confirmQuit ?? DEFAULT_GENERAL.confirmQuit,
+  confirmTerminalClose: c?.confirmTerminalClose ?? DEFAULT_GENERAL.confirmTerminalClose,
+  keepAwakeWhileAgentsWork: s?.keepAwakeWhileAgentsWork ?? DEFAULT_GENERAL.keepAwakeWhileAgentsWork,
   isDesktop,
 });
 
@@ -122,7 +125,12 @@ export const mapAppearanceFromSettings = ({
   chatWidth: c?.chatWidth ?? "comfortable",
   timestampFormat: c?.timestampFormat ?? "locale",
   mathRenderingEnabled: Boolean(c?.mathRenderingEnabled),
-  fontSizeCode: c?.fontSizeCode ?? 13,
+  fontFamilySans: c?.fontFamilySans,
+  fontFamilyCode: c?.fontFamilyCode,
+  readingWeight: c?.readingWeight,
+  readingSpacing: c?.readingSpacing,
+  fontSizeInterface: c?.fontSizeInterface,
+  fontSizeCode: c?.fontSizeCode ?? DEFAULT_CODE_FONT_SIZE,
   fontSizeTerminal: c?.fontSizeTerminal ?? 12,
   wordWrap: c?.wordWrap ?? true,
   diffLayout: c?.diffLayout ?? "stacked",
@@ -212,6 +220,17 @@ export function mapSpacesFromStore(
     id: s.id,
     name: s.name,
     isDefault: s.isDefault,
+    isActive: s.id === snapshot.activeSpaceId,
+    viewNames: [
+      ...new Set(
+        [
+          ...(s.saved.navigation.view ? [s.saved.navigation.view] : []),
+          ...s.saved.activity.extras.views,
+          ...collectResourcesViews(s.saved.resources),
+          ...collectFloatingViews(s.saved),
+        ].map(({ resource }) => translate(describeResourceKind(resource.kind).label)),
+      ),
+    ],
     viewCount: countSpaceViews(s.saved),
   }));
   const metadataByKind: Record<
@@ -247,7 +266,7 @@ export function mapSpacesFromStore(
     const spec = VIEW_CATALOG_SPECS[manifest.kind];
     viewCapabilities.push({
       id: manifest.kind,
-      name: spec ? translate(spec[0]) : describeResourceKind(manifest.kind).label,
+      name: translate(spec?.[0] ?? describeResourceKind(manifest.kind).label),
       description: spec
         ? translate(spec[1])
         : translate(msg("Optional panel that loads on demand in your spaces.")),
@@ -313,6 +332,8 @@ export function mapProjectsFromState(input: {
             worktreeCleanupAfterDays:
               (cleanup?.mode === "custom" ? cleanup.rules.worktreeAfterDays : null) ?? 14,
             defaultAutoPull: Boolean(server.defaultAutoPull),
+            newWorktreesStartFromOrigin: server.newWorktreesStartFromOrigin ?? true,
+            worktreeSubmodules: server.worktreeSubmodules ?? "inherit",
             defaultThreadEnvMode:
               server.defaultThreadEnvMode === "local" || server.defaultThreadEnvMode === "worktree"
                 ? server.defaultThreadEnvMode

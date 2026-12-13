@@ -1,0 +1,52 @@
+[data-desk-grip] {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 40px;
+  height: 20px;
+  flex: none;
+  border-radius: var(--ex-radius-pill);
+  color: var(--ex-text-muted);
+  cursor: grab;
+  touch-action: none;
+  svg {
+    transform: rotate(90deg);
+    opacity: 0.62;
+  }
+  &:hover,
+  &:focus-visible {
+    background: var(--ex-hover-fill);
+  }
+  &:active {
+    cursor: grabbing;
+  }
+}
+[data-ex-nav-rail]:has([data-desk-grip][data-hidden]) {
+  display: none;
+}
+[data-ex-space-workspace]:has([data-desk-grip="right"]) {
+  > [data-ex-nav-rail] {
+    order: 1;
+  }
+  > [data-ex-workspace-stage] {
+    margin-inline: 8px 0;
+  }
+}
+[data-ex-space-workspace]:has([data-desk-grip][data-preview])::after {
+  content: "";
+  position: absolute;
+  z-index: 52;
+  inset-block: 4px 10px;
+  inset-inline-start: 4px;
+  width: 52px;
+  background: color-mix(in srgb, var(--ex-accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ex-accent) 35%, transparent);
+  border-radius: var(--ex-radius-floating);
+  pointer-events: none;
+}
+[data-ex-space-workspace]:has([data-desk-grip][data-preview="right"])::after {
+  inset-inline: auto 4px;
+}
+[data-ex-nav-rail]:has([data-desk-grip]) [data-relation="contact-row"] img {
+  -webkit-user-drag: none;
+}

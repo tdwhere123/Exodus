@@ -43,7 +43,11 @@ it("opens a Fork over the original draft and returns through nested Forks withou
             Open continuation
           </button>
         ) : null}
-        <button onClick={() => popWorkspaceForkLayer(conversationId, store)} type="button">
+        <button
+          data-testid={`return-${conversationId}`}
+          onClick={() => popWorkspaceForkLayer(conversationId, store)}
+          type="button"
+        >
           Return to previous conversation
         </button>
       </div>
@@ -58,7 +62,7 @@ it("opens a Fork over the original draft and returns through nested Forks withou
         domain: "conversation",
         title: (resource) => resource.conversationId,
         icon: ChatCircle,
-        containers: ["activity"],
+        containers: ["activity", "resources"],
         identityKey: resourceRefIdentityKey,
         persistenceKey: resourceRefIdentityKey,
         keepAlive: true,
@@ -92,7 +96,20 @@ it("opens a Fork over the original draft and returns through nested Forks withou
   await expect.element(screen.getByText("Child fork transcript", { exact: true })).toBeVisible();
   expect(store.getSnapshot().temporaryStack).toHaveLength(2);
   expect(popWorkspaceForkLayer(forkId, store)).toBe(false);
-  await screen.getByRole("button", { name: "Return to previous conversation" }).click();
+  expect(
+    store.applyDockCommand({
+      kind: "move-to-resources",
+      identityKey: resourceRefIdentityKey({ kind: "conversation", conversationId: childId }),
+      paneIndex: 0,
+    }),
+  ).toBe(true);
+  expect(store.getSnapshot().viewConversationId).toBe(childId);
+  expect(popWorkspaceForkLayer(forkId, store)).toBe(false);
+  expect(openWorkspaceForkLayer(childId, "Child fork", store)).toBe(true);
+  expect(store.getSnapshot().temporaryStack).toHaveLength(2);
+  const child = screen.getByText("Child fork transcript", { exact: true });
+  await expect.poll(() => child.element().closest('[data-ex-outlet="resources"]')).not.toBeNull();
+  await screen.getByTestId(`return-${childId}`).click();
   await expect.element(tempBar.getByText("First fork", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("First fork transcript", { exact: true })).toBeVisible();
 

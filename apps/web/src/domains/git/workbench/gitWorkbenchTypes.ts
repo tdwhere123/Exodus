@@ -119,6 +119,9 @@ export interface GitWorkbenchProps {
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onRequestWiden?: ((minWidthPx: number) => void) | undefined;
   readonly commits?: ReadonlyArray<GitCommitSummary> | undefined;
+  readonly historyLoading?: boolean;
+  readonly historyError?: string | null;
+  readonly historyTruncated?: boolean;
   readonly branchScope?: GitBranchScope | undefined;
   readonly onBranchScopeChange?: ((scope: GitBranchScope) => void) | undefined;
   readonly selectedBranchFilter?: string | null | undefined;

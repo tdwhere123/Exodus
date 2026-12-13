@@ -1,3 +1,4 @@
+import type { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
@@ -5,8 +6,6 @@ import type { BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode, type Ref } from "react";
 
-import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
-import { RoomAvatarStack, type RoomAvatarMember } from "~/domains/relations/avatar/RoomAvatarStack";
 import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -19,7 +18,6 @@ import {
   CaretDown,
   DotsThree,
   FolderSimple,
-  GitFork,
   IdentificationCard,
   MagnifyingGlass,
   WarningCircle,
@@ -49,7 +47,9 @@ import type {
   SegmentDispatchInput,
   SegmentPlanResult,
 } from "./headerTypes";
+import { ConversationSubject, type ConversationHeaderSubject } from "./ConversationSubject";
 import { HeaderProjectMenuItems, HeaderSegmentMenuItems } from "./HeaderSegmentMenus";
+import { MainConversationStatus } from "./MainConversationStatus";
 import { ProjectGrantConfirmDialog } from "./ProjectGrantConfirmDialog";
 import { RestartSegmentDialog } from "./RestartSegmentDialog";
 import "./header.css";
@@ -57,24 +57,7 @@ import "./header.css";
 export type { ProjectGrantConfirmDialogProps } from "./ProjectGrantConfirmDialog";
 export type { ProjectGrantRequiredOutcome } from "./headerTypes";
 
-export type ConversationHeaderSubject =
-  | {
-      readonly kind: "bot";
-      readonly name: string;
-      readonly avatar?: string | null | undefined;
-    }
-  | {
-      readonly kind: "room";
-      readonly name: string;
-      readonly members: readonly RoomAvatarMember[];
-      readonly coordinatorId?: string | null | undefined;
-    }
-  | {
-      readonly kind: "fork";
-      readonly name: string;
-      readonly sourceName?: string | undefined;
-      readonly avatar?: string | null | undefined;
-    };
+export type { ConversationHeaderSubject } from "./ConversationSubject";
 
 export interface ConversationHeaderBackCrumb {
   readonly label: string;
@@ -89,7 +72,9 @@ export interface ConversationHeaderProps {
   readonly projectName?: string | null | undefined;
   readonly backCrumb?: ConversationHeaderBackCrumb | undefined;
   readonly contextSlot?: ReactNode;
+  readonly companionStatus?: ReactNode;
   readonly companionOpen?: boolean | undefined;
+  readonly companionHandle?: ReturnType<typeof PopoverCreateHandle> | undefined;
   readonly companionAnchorRef?: Ref<HTMLButtonElement> | undefined;
   readonly onOpenCompanion?: (() => void) | undefined;
   readonly onToggleCompanion?: (() => void) | undefined;
@@ -106,9 +91,10 @@ export interface ConversationHeaderProps {
 
 export interface ConnectedConversationHeaderProps extends Omit<
   ConversationHeaderProps,
-  "domainState" | "projects" | "onDispatchEnvelope" | "createRequestId"
+  "domainState" | "projects" | "onDispatchEnvelope" | "createRequestId" | "companionStatus"
 > {
   readonly environmentId?: ReturnType<typeof usePrimaryEnvironmentId> | undefined;
+  readonly visible?: boolean;
 }
 
 function resolveSubjectFromProps(
@@ -124,34 +110,6 @@ function resolveSubjectFromProps(
   };
 }
 
-function SubjectAvatar({ subject }: { readonly subject: ConversationHeaderSubject }) {
-  switch (subject.kind) {
-    case "bot":
-      return (
-        <NeighborAvatar
-          variant="headshot"
-          size={24}
-          avatar={subject.avatar ?? null}
-          name={subject.name}
-          decorative
-        />
-      );
-    case "room":
-      return (
-        <RoomAvatarStack
-          members={subject.members}
-          coordinatorId={subject.coordinatorId ?? null}
-          size={22}
-          maxVisible={3}
-          surface="canvas"
-          decorative
-        />
-      );
-    case "fork":
-      return <GitFork size={14} weight="regular" aria-hidden="true" />;
-  }
-}
-
 export function ConversationHeader({
   botId = null,
   domainState,
@@ -160,7 +118,9 @@ export function ConversationHeader({
   projectName: projectNameProp,
   backCrumb,
   contextSlot,
+  companionStatus,
   companionOpen = false,
+  companionHandle,
   companionAnchorRef,
   onOpenCompanion,
   onToggleCompanion,
@@ -258,11 +218,25 @@ export function ConversationHeader({
 
   const resolvedShortcut = searchShortcut ?? getHeaderSearchShortcut();
   const companionLabel = subject.kind === "room" ? gt("Room info card") : gt("Companion card");
-  const handleSubjectClick = onOpenCompanion ?? onToggleCompanion;
+  const island = isMainSubject && companionStatus != null;
+  const subjectControl = (
+    <ConversationSubject
+      subject={subject}
+      status={island ? companionStatus : null}
+      open={companionOpen}
+      handle={island ? companionHandle : undefined}
+      anchorRef={island ? companionAnchorRef : undefined}
+      onClick={onOpenCompanion ?? onToggleCompanion}
+    />
+  );
 
   return (
     <>
-      <header data-slot="conversation-header" data-subject-kind={subject.kind}>
+      <header
+        data-slot="conversation-header"
+        data-subject-kind={subject.kind}
+        data-companion-island={island || undefined}
+      >
         <div data-slot="conversation-header-lead">
           {backCrumb ? (
             <>
@@ -280,22 +254,7 @@ export function ConversationHeader({
             </>
           ) : null}
 
-          {handleSubjectClick ? (
-            <button
-              type="button"
-              data-slot="conversation-header-subject"
-              aria-pressed={companionOpen}
-              onClick={handleSubjectClick}
-            >
-              <SubjectAvatar subject={subject} />
-              <span data-slot="conversation-header-title">{subject.name}</span>
-            </button>
-          ) : (
-            <div data-slot="conversation-header-subject">
-              <SubjectAvatar subject={subject} />
-              <span data-slot="conversation-header-title">{subject.name}</span>
-            </div>
-          )}
+          {!island && subjectControl}
 
           {projection !== null && (currentProjectTitle !== null || isMainSubject) ? (
             <Menu>
@@ -338,6 +297,7 @@ export function ConversationHeader({
           {contextSlot ? <div data-slot="conversation-header-context">{contextSlot}</div> : null}
         </div>
 
+        {island && subjectControl}
         <div data-slot="conversation-header-actions">
           {actionError !== null ? (
             <div data-slot="conversation-header-error" role="alert">
@@ -406,7 +366,7 @@ export function ConversationHeader({
             </Menu>
           ) : null}
 
-          {onToggleCompanion ? (
+          {onToggleCompanion && !island ? (
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -452,6 +412,7 @@ export function ConnectedConversationHeader({
   environmentId: environmentIdProp,
   botId,
   onGrantRequired,
+  visible = true,
   ...props
 }: ConnectedConversationHeaderProps) {
   const gt = useGT();
@@ -485,6 +446,19 @@ export function ConnectedConversationHeader({
         botId={botId}
         domainState={domain.state}
         projects={envProjects}
+        companionStatus={
+          visible && botId != null && targetEnvironmentId !== null && domain.state.bots[botId] ? (
+            domain.status === "ready" ? (
+              <MainConversationStatus
+                environmentId={targetEnvironmentId}
+                domainState={domain.state}
+                botId={botId}
+              />
+            ) : (
+              gt("Unknown")
+            )
+          ) : null
+        }
         onGrantRequired={onGrantRequired ?? setGrantBlocker}
         onDispatchEnvelope={dispatchEnvelope}
         createRequestId={() => newExodusRequestId()}

@@ -6,7 +6,7 @@ import {
   initialComposerFloatingBounds,
   moveComposer,
   setComposerMode,
-} from "~/domains/interaction/composer/composerProjection";
+} from "~/domains/interaction/composer/placement/composerPlacement";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   createDefaultSpaceLayout,

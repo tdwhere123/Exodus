@@ -125,6 +125,7 @@ function fixture() {
       "conversationId" | "environmentId" | "visible" | "dispatch" | "requestId"
     >,
     width = 700,
+    visible = true,
   ) {
     return (
       <GTProvider locale="en" translations={{ en: {} }}>
@@ -133,7 +134,7 @@ function fixture() {
             {...props}
             conversationId={conversationId}
             environmentId={null}
-            visible
+            visible={visible}
             dispatch={dispatch}
             requestId={() => "request"}
           />
@@ -846,28 +847,32 @@ it("scrolls Room search jumps smoothly by default and switches to instant positi
     const earlyMountedKey = roomTimelineMessageKey(roomId, 2);
     const earliestOffscreenKey = roomTimelineMessageKey(roomId, 1);
 
-    await using screen = await render(
-      view.timeline({
-        source: { kind: "room", roomId, messages, resolveBotName: () => "Lin" },
-        readState: null,
-        renderHeader: ({ openAnchor }) => (
-          <div>
-            <button type="button" onClick={() => openAnchor({ roomMessageKey: nearTailKey })}>
-              Jump near tail
-            </button>
-            <button
-              type="button"
-              onClick={() => openAnchor({ roomMessageKey: earliestOffscreenKey })}
-            >
-              Jump earliest
-            </button>
-            <button type="button" onClick={() => openAnchor({ roomMessageKey: earlyMountedKey })}>
-              Jump early mounted
-            </button>
-          </div>
-        ),
-      }),
-    );
+    const roomTimeline = (visible: boolean, rows = messages) =>
+      view.timeline(
+        {
+          source: { kind: "room", roomId, messages: rows, resolveBotName: () => "Lin" },
+          readState: null,
+          renderHeader: ({ openAnchor }) => (
+            <div>
+              <button type="button" onClick={() => openAnchor({ roomMessageKey: nearTailKey })}>
+                Jump near tail
+              </button>
+              <button
+                type="button"
+                onClick={() => openAnchor({ roomMessageKey: earliestOffscreenKey })}
+              >
+                Jump earliest
+              </button>
+              <button type="button" onClick={() => openAnchor({ roomMessageKey: earlyMountedKey })}>
+                Jump early mounted
+              </button>
+            </div>
+          ),
+        },
+        700,
+        visible,
+      );
+    await using screen = await render(roomTimeline(true));
 
     await expect.element(screen.getByText("Room message 48", { exact: true })).toBeVisible();
 
@@ -892,6 +897,14 @@ it("scrolls Room search jumps smoothly by default and switches to instant positi
     scrollIntoViewSpy.mockClear();
     await screen.getByRole("button", { name: "Jump early mounted" }).click();
     await expect.element(screen.getByText("Room message 2", { exact: true })).toBeVisible();
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: "center", behavior: "instant" });
+
+    scrollIntoViewSpy.mockClear();
+    await screen.rerender(roomTimeline(false));
+    await screen.rerender(roomTimeline(true));
+    await screen.rerender(roomTimeline(true, messages.slice(1)));
+    expect(scrollIntoViewSpy).not.toHaveBeenCalledWith({ block: "center", behavior: "instant" });
+    await screen.getByRole("button", { name: "Jump early mounted" }).click();
     expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: "center", behavior: "instant" });
   } finally {
     scrollToSpy.mockRestore();

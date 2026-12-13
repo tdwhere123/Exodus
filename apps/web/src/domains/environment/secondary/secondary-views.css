@@ -555,7 +555,7 @@
 [data-slot="pr-file-status"] {
   flex: none;
   color: var(--ex-text-muted);
-  font-size: 10px;
+  font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-medium);
   line-height: 1;
 }

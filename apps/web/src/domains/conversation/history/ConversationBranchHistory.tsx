@@ -324,7 +324,8 @@ export function ConversationBranchHistory({
     visibleRange ??
     resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null);
   const railHidden = hostWidth !== null && hostWidth < HIDE_BELOW_HOST_WIDTH;
-  const showRailActions = loadedItems.length > 0;
+  const showChapters = projection.chapterAnchors.length > 0 || !!onChapterCommand;
+  const canSelectTurn = !!(onSelectCommittedTurn || onChapterCommand || onForkFromHere);
   const selectedChapterItem = committedTurn(selectedTurn) ?? committedTurn(selectedForkItem);
   const selectTurn = (item: TimelineWindowItem) => {
     if (!committedTurn(item)) return;
@@ -341,7 +342,7 @@ export function ConversationBranchHistory({
           excerptText: selectedChapterItem.textPreview,
         }
       : null);
-  const forkTarget = selectedChapterItem;
+  const forkTarget = canSelectTurn ? selectedChapterItem : null;
   const fallbackChapterTitle = gt("Chapter");
   const defaultTitlePreview = creationContext
     ? buildDefaultChapterTitle(
@@ -601,7 +602,7 @@ export function ConversationBranchHistory({
   return (
     <div ref={rootRef} data-slot="conversation-branch-history" className={cn(className)}>
       <div data-slot="history-rail-frame" hidden={railHidden}>
-        {showRailActions ? (
+        {loadedItems.length > 0 && (showChapters || forkTarget) ? (
           <div data-slot="history-rail-actions">
             {onForkFromHere && forkTarget ? (
               <Button
@@ -618,7 +619,7 @@ export function ConversationBranchHistory({
               <span data-slot="history-action-target">{forkTarget.textPreview}</span>
             ) : null}
 
-            {!railHidden ? (
+            {!railHidden && showChapters ? (
               <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
                 <PopoverTrigger
                   render={
@@ -665,13 +666,15 @@ export function ConversationBranchHistory({
         </div>
       </div>
 
-      {railHidden ? (
+      {railHidden && (canSelectTurn || showChapters) ? (
         <div data-slot="history-narrow-actions">
-          <NarrowTurnPicker
-            items={loadedItems}
-            selectedTurn={selectedChapterItem}
-            onSelect={selectTurn}
-          />
+          {canSelectTurn && (
+            <NarrowTurnPicker
+              items={loadedItems}
+              selectedTurn={selectedChapterItem}
+              onSelect={selectTurn}
+            />
+          )}
           {onForkFromHere && forkTarget ? (
             <Button
               size="icon-xs"
@@ -689,22 +692,24 @@ export function ConversationBranchHistory({
               {forkTarget.textPreview}
             </span>
           ) : null}
-          <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-            <PopoverTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  data-slot="chapter-popover-trigger"
-                  data-narrow=""
-                  aria-label={gt("Chapter marks")}
-                />
-              }
-            >
-              <Tag aria-hidden />
-            </PopoverTrigger>
-            {chapterPopoverContent}
-          </Popover>
+          {showChapters && (
+            <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+              <PopoverTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    data-slot="chapter-popover-trigger"
+                    data-narrow=""
+                    aria-label={gt("Chapter marks")}
+                  />
+                }
+              >
+                <Tag aria-hidden />
+              </PopoverTrigger>
+              {chapterPopoverContent}
+            </Popover>
+          )}
         </div>
       ) : null}
     </div>
