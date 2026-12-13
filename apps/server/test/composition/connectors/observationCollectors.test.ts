@@ -9,10 +9,24 @@ import {
 } from "@exodus/connector-calendar/definition";
 import { CalendarObservationTransport } from "../../../src/composition/connectors/calendarObservationCollector.ts";
 import {
+  ObservationInstant,
   IMAP_CONNECTOR_KIND,
   IMAP_READONLY_SCOPE,
   normalizeImapFilter,
 } from "@exodus/contracts/observation";
+import {
+  dispatchDisclosureCommand,
+  verifyLiveSourceDisclosureInTx,
+} from "../../../src/access/disclosure/sourceDisclosureStore.ts";
+import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
+import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
+import {
+  layerNoScratchProjects,
+  layerSourceAuthorizationWithFolders,
+} from "../../access/session/Authorization.testkit.ts";
+import { setSubscriptionStatus } from "../../../src/observation/subscription/subscriptionCrud.ts";
+import { seedPrivateWorkflowRule } from "../../observation/truth/observationLedger.testkit.ts";
+import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
 import { ImapObservationTransport } from "../../../src/composition/connectors/imapObservationCollector.ts";
 import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
@@ -31,6 +45,9 @@ import { pullRequestSourceDefinition } from "@exodus/connector-pull-request/defi
 import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import {
   BotId,
+  EntityVersion,
+  RequestId,
+  type SourceId,
   ObservationSubscriptionId,
   PositiveInt,
   ProjectId,
@@ -40,7 +57,7 @@ import {
   PullRequestState,
   type OrchestrationProjectShell,
 } from "@exodus/contracts/workspace";
-import { layerFromDefinitions } from "@exodus/observation-core/source";
+import { EnvironmentSourceRegistry, layerFromDefinitions } from "@exodus/observation-core/source";
 import type {
   ForgeObservationCredential,
   SourceControlDriverInstance,
@@ -720,7 +737,9 @@ const gmailFixtureScope = externalAccountCredentialScopeKey(
 );
 const gmailFixtureStart = ObservationSubscriptionId.make("gmail-fixture-subscription");
 
-const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
+const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* (
+  filter = normalizeMailFilter({ accountId: gmailFixtureAccount }),
+) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     INSERT INTO exodus_external_accounts (
@@ -730,7 +749,6 @@ const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
       ${JSON.stringify([GMAIL_READONLY_SCOPE])}, ${gmailFixtureScope}, 'active',
       1, 1, 'https://unused.invalid/authorize', 'https://unused.invalid/token', ${at}, ${at})
   `;
-  const filter = normalizeMailFilter({ accountId: gmailFixtureAccount });
   yield* sql`
     INSERT INTO exodus_observation_subscriptions (
       subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
@@ -1385,5 +1403,129 @@ it.effect(
           [],
         );
       }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "filters Gmail across pause/resume, queues a repeated change once and discloses it to only the chosen Bot",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const sender = "sender@example.invalid";
+      const seen: string[] = [];
+      const harness = buildCollectorTestHarness({
+        gmail: (_config, _scope, op) => {
+          seen.push(
+            op.kind === "history"
+              ? "history:" + op.start
+              : op.kind === "message"
+                ? "message:" + op.id
+                : op.kind,
+          );
+          const ok = (body: unknown) => Effect.succeed({ status: 200 as const, body });
+          if (op.kind === "profile") return ok({ historyId: "200" });
+          if (op.kind === "list") return ok({});
+          if (op.kind === "history") {
+            // Gmail can announce one addition as both a message and a label change.
+            const added = ["match", "different", "archived"].map((id) => ({ message: { id } }));
+            const row = { id: "201", messagesAdded: added, labelsAdded: [added[0]] };
+            return ok({ historyId: "201", history: op.start === "200" ? [row] : [] });
+          }
+          if (op.kind !== "message") return Effect.die("Unexpected Gmail operation");
+          const value = op.id === "different" ? "other@example.invalid" : "A <" + sender + ">";
+          return ok({
+            id: op.id,
+            threadId: "mail",
+            labelIds: op.id === "archived" ? [] : ["INBOX"],
+            payload: { headers: [{ name: "From", value }] },
+          });
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const registry = yield* EnvironmentSourceRegistry;
+        const subscriptionId = gmailFixtureStart;
+        const reader = BotId.make("reader");
+        const other = BotId.make("observer");
+        yield* seedBot(reader, "active");
+        yield* seedBot(other, "active");
+        yield* seedGmailCollector(
+          normalizeMailFilter({ accountId: gmailFixtureAccount, label: "INBOX", sender }),
+        );
+        yield* harness.runPollCycle();
+        const change = (
+          command: "observation.subscription.pause" | "observation.subscription.resume",
+          expectedVersion: EntityVersion,
+        ) =>
+          sql.withTransaction(
+            setSubscriptionStatus(
+              {
+                command,
+                expectedVersion,
+                payload: { subscriptionId },
+                requestId: RequestId.make(command),
+              },
+              ObservationInstant.make(at),
+              registry,
+            ),
+          );
+        const paused = yield* change("observation.subscription.pause", EntityVersion.make(1));
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.deepEqual(seen, ["profile", "list"]);
+        yield* change("observation.subscription.resume", paused.subscription.version);
+        // A deterministic private rule is independent of granting any Bot access.
+        yield* seedPrivateWorkflowRule(subscriptionId, "mail-notice", at);
+        // Two messages fit a collection pass; re-read the partial page and poll once after catch-up.
+        for (let poll = 0; poll < 3; poll++) {
+          yield* TestClock.adjust("16 minutes");
+          yield* harness.runPollCycle();
+          yield* drainAutomationFeed();
+        }
+        assert.equal(seen.at(-1), "history:201");
+        assert.deepEqual(seen.filter((step) => step.startsWith("message:")).sort(), [
+          "message:archived",
+          "message:different",
+          "message:match",
+        ]);
+        const events = yield* sql<{ key: string; source: SourceId }>`
+          SELECT dedupe_key AS key, source_id AS source FROM exodus_observation_events
+          WHERE subscription_id=${subscriptionId} AND is_baseline = 0
+        `;
+        assert.deepEqual(
+          events.map((event) => event.key),
+          ["gmail-history:201:match"],
+        );
+        const row = events[0];
+        assert(row);
+        const source = yield* lookupFormalSource(row.source);
+        assert(source);
+        const access = (targetBotId: BotId) =>
+          sql
+            .withTransaction(verifyLiveSourceDisclosureInTx({ targetBotId, source }))
+            .pipe(Effect.map((r) => r.decision));
+        assert.equal(yield* access(reader), "deny");
+        const granted = yield* dispatchDisclosureCommand({
+          command: GrantSourceDisclosureCommand,
+          requestId: RequestId.make("mail-consent"),
+          payload: { targetBotId: reader, subscriptionId },
+        });
+        assert.equal(granted.outcome.kind, "success");
+        assert.equal(yield* access(reader), "allow");
+        assert.equal(yield* access(other), "deny");
+        const deliveries = yield* sql<{ key: string }>`
+          SELECT e.dedupe_key AS key FROM exodus_observation_deliveries d
+          JOIN json_each(d.event_ids_json) ids
+          JOIN exodus_observation_events e ON e.event_id = ids.value
+          WHERE d.subscription_id=${subscriptionId} AND d.channel='deterministic_execution'
+        `;
+        assert.deepEqual(deliveries, [{ key: row.key }]);
+      }).pipe(
+        Effect.provide(
+          layerSourceAuthorizationWithFolders(layerNoScratchProjects).pipe(
+            Layer.provideMerge(harness.layer),
+          ),
+        ),
+      );
     }),
 );

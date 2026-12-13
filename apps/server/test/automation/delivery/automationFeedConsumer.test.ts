@@ -1,10 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  NonNegativeInt,
-  ObservationRuleId,
-  ObservationSubscriptionId,
-} from "@exodus/contracts/protocol/identity";
+import { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
@@ -15,16 +11,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
-import {
-  createRuleInTx,
-  ObservationProcessGeneration,
-} from "../../../src/observation/truth/observationStore.ts";
+import { ObservationProcessGeneration } from "../../../src/observation/truth/observationStore.ts";
 import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
 import {
   batch,
   ledger,
   memoryLedger,
   observedAt,
+  seedPrivateWorkflowRule,
   seedSubscription,
 } from "../../observation/truth/observationLedger.testkit.ts";
 
@@ -32,35 +26,7 @@ const subscriptionId = ObservationSubscriptionId.make("automation-feed-test");
 const overrides = { subscriptionId, sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.workflow };
 
 const seedRule = (id: string, resumeAfterSequence: number | null = null) =>
-  createRuleInTx({
-    ruleId: ObservationRuleId.make(id),
-    subscriptionId,
-    executorKind: "deterministic_workflow",
-    workflowName: "observe",
-    responsibleBotId: null,
-    targetProjectId: null,
-    creatorKind: "user",
-    grantId: null,
-    grantRevision: null,
-    pendingProposal: null,
-    resumeAfterSequence:
-      resumeAfterSequence === null ? null : NonNegativeInt.make(resumeAfterSequence),
-    action: {
-      schemaVersion: 1,
-      executorKind: "deterministic_workflow",
-      subject: "Observe",
-      params: {},
-      toolIds: [],
-      audience: { kind: "user_private" },
-    },
-    coalesceWindowMs: 0,
-    offlineCatchupEnabled: false,
-    maxWakesPerWindow: 10,
-    quotaWindowMs: 1_000,
-    status: "active",
-    createdAt: observedAt,
-    updatedAt: observedAt,
-  });
+  seedPrivateWorkflowRule(subscriptionId, id, observedAt, resumeAfterSequence);
 
 const deliveryRows = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

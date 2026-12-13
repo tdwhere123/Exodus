@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import type { PiCompactCommand } from "../protocol/commands.ts";
 import {
   piRecordField as recordField,
-  piRecordNumber as recordNumber,
+  piRecordNonNegativeInteger as nonNegativeInteger,
   piRecordString as recordString,
   type PiRpcError,
   type PiRpcRecord,
@@ -25,11 +25,6 @@ import { loadPinnedPiPackage } from "./pinnedPiPackage.ts";
 /** Pi rejects prompts with this error when they race an active compaction. */
 export const PI_COMPACTING_PROMPT_REJECTION =
   "Cannot submit a prompt while compaction is in progress";
-
-function nonNegativeInteger(value: unknown, key: string): number | undefined {
-  const n = recordNumber(value, key);
-  return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
-}
 
 export function compactRpcRecord(
   command: PiCompactCommand,
@@ -182,7 +177,7 @@ export const readPiIdleCompactionLeaf = Effect.fn("PiCompaction.readIdleLeaf")(
       recordString(state, "sessionFile") !== sessionFile ||
       recordField(state, "isStreaming") !== false ||
       recordField(state, "isCompacting") !== false ||
-      recordNumber(state, "pendingMessageCount") !== 0
+      nonNegativeInteger(state, "pendingMessageCount") !== 0
     ) {
       return undefined;
     }

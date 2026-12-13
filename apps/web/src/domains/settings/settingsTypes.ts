@@ -187,6 +187,7 @@ export interface ModelOption extends ProviderModelTarget {
 }
 
 export interface ModelsSettingsData {
+  readonly hostPending?: boolean;
   readonly runtime: {
     readonly version: string;
     readonly status: RuntimeHealthStatus;

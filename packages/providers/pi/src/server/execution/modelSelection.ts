@@ -10,12 +10,12 @@ import {
   findReportedPiModel,
   resolvePiModelSlug,
   piRecordField as recordField,
+  piRecordNonNegativeInteger as nonNegativeInteger,
   piRecordString as recordString,
   type PiRpcError,
   type PiRpcRecord,
   type PiRpcTimeoutError,
 } from "../protocol/rpc.ts";
-import { nonNegativeInteger } from "./usage.ts";
 
 // Inherit Pi's configured defaultProvider/defaultModel without calling set_model.
 const PI_INHERIT_MODEL_SLUG = "default";

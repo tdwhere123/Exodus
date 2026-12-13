@@ -202,14 +202,14 @@ export function mapModelsFromProviders(input: {
     for (const c of readCustomModelsFromInstance(input.serverSettings, sp.instanceId)) {
       if (seen.has(c.slug)) continue;
       seen.add(c.slug);
-      push({
-        id: c.slug,
-        instanceId: sp.instanceId,
-        name: c.name,
-        visible: true,
-        favorite: favs.has(c.slug),
-        isCustom: true,
-      });
+      push(
+        mapServerModelToEntry(
+          { ...c, isCustom: true, capabilities: null },
+          hidden,
+          favs,
+          sp.instanceId,
+        ),
+      );
     }
     providers.push({
       id: sp.instanceId,
@@ -238,8 +238,9 @@ export function mapModelsFromProviders(input: {
     },
     providers,
     availableModels,
-    defaultModelId: sel?.model ?? availableModels[0]?.id ?? "",
-    defaultInstanceId: sel?.instanceId ?? availableModels[0]?.instanceId,
+    hostPending: input.serverSettings === null,
+    defaultModelId: sel?.model ?? "",
+    defaultInstanceId: sel?.instanceId,
     fallbackInstanceId: input.serverSettings?.fallbackModelSelection?.instanceId,
     fallbackModelId: input.serverSettings?.fallbackModelSelection?.model ?? null,
     reasoningEffort: normEffort(sel?.options?.find((o) => o.id === "reasoningEffort")?.value),

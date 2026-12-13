@@ -5,6 +5,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   AuthSettingsWriteScope,
 } from "@exodus/contracts/access";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
@@ -279,6 +280,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   });
 
   const canWriteSettings = useEnvironmentScope(envId, AuthSettingsWriteScope);
+  const canManageProviders = useEnvironmentScope(envId, AuthProvidersManageScope);
   const general = mapGeneralFromSettings({
     clientSettings,
     serverSettings: loadedServerSettings,
@@ -356,6 +358,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     serverProviders,
     environmentSettings: envSettings,
     canWriteHostSettings: canWriteSettings && loadedServerSettings !== null,
+    canManageProviders: canManageProviders && loadedServerSettings !== null,
+    canManageProjects: envId !== null && canOperate,
     canWriteAccess,
     onUpdateProfile: handleUpdateProfile,
     ...statusCallbacks,
@@ -460,11 +464,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         }}
         models={mapModelsFromProviders({
           providers: serverProviders,
-          serverSettings: envSettings,
+          serverSettings: loadedServerSettings,
           clientSettings,
         })}
         providerDirectory={providerDirectory}
-        providerAuth={providerAuth}
+        providerAuth={canManageProviders ? providerAuth : undefined}
         onRefreshRuntime={onRefreshProviders}
         spaces={{
           ...mapSpacesFromStore(spaceSnapshot, store.registry, translate).spaces,
@@ -581,7 +585,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
       />
       <AddProjectFolderDialog
         key={`project-folder:${envId}`}
-        open={actions.addProjectOpen}
+        open={canOperate && actions.addProjectOpen}
         onOpenChange={actions.setAddProjectOpen}
         existingProjects={projects}
         environmentId={envId}
@@ -591,7 +595,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
       />
       <ProviderConfigDialog
         key={JSON.stringify([envId, actions.configuringProvider?.instanceId])}
-        open={actions.configuringProvider !== null}
+        open={
+          canManageProviders &&
+          loadedServerSettings !== null &&
+          actions.configuringProvider !== null
+        }
         onOpenChange={(nextOpen) => !nextOpen && actions.setConfiguringProviderId(null)}
         environmentId={envId}
         provider={actions.configuringProvider}

@@ -3,9 +3,16 @@ import { assert, expect, it } from "@effect/vitest";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import { foreignSubprocessEnvironment } from "@exodus/shared/testing/subprocessEnvironment";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
+import { piCompactionCompletion } from "../../../src/server/execution/compaction.ts";
+import {
+  captureSelectionBaseline,
+  createPiSelectionState,
+  getModelContextWindow,
+} from "../../../src/server/execution/modelSelection.ts";
 import {
   piUsageFormat,
   resolveInstanceTerminalEnvironment,
@@ -150,4 +157,27 @@ it("keeps same-turn summary and held reply counters separate from context estima
     usageStatus: "partial",
     inputTokens: 18,
   });
+});
+
+it.effect("only accepts positive safe model capacities reported by Pi", () =>
+  Effect.gen(function* () {
+    const state = createPiSelectionState();
+    const models = [1.75, 0, 2 ** 53, "128", 128].map((contextWindow, index) => ({
+      provider: "local",
+      id: String(index),
+      contextWindow,
+    }));
+    yield* captureSelectionBaseline(() => Effect.succeed({ models }), state, { model: models[0] });
+    expect(state.contextWindow).toBeNull();
+    expect([...state.modelContextWindows]).toEqual([["local/4", 128]]);
+    expect(getModelContextWindow(state, "default")).toBeUndefined();
+  }),
+);
+
+it("keeps zero estimates distinct from unknown counters and billed summary usage", () => {
+  const result = { summary: "done", tokensBefore: 2 ** 53, estimatedTokensAfter: 0 };
+  const event = piCompactionCompletion({ result }, "manual", DateTime.makeUnsafe(0));
+  expect(event.tokensBefore).toBeUndefined();
+  expect(event.tokensAfter).toBe(0);
+  expect(settledPiMessageUsage(result)).toBeUndefined();
 });

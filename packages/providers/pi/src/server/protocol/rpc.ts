@@ -58,6 +58,11 @@ export function piRecordNumber(input: unknown, key: string): number | undefined 
   return Predicate.isNumber(value) && Number.isFinite(value) ? value : undefined;
 }
 
+export function piRecordNonNegativeInteger(input: unknown, key: string): number | undefined {
+  const value = piRecordNumber(input, key);
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 // Pi provider names and model ids may both contain "/", so a slug only splits
 // reliably through the `{provider, id}` pairs `get_available_models` reported.
 export function findReportedPiModel(

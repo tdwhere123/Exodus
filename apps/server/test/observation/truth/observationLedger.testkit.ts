@@ -1,5 +1,7 @@
 import {
   PositiveInt,
+  NonNegativeInt,
+  ObservationRuleId,
   EntityVersion,
   ObservationSubscriptionId,
   Revision,
@@ -15,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { createRuleInTx } from "../../../src/observation/truth/observationStore.ts";
 import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../../src/observation/feed/ObservationFeedLive.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
@@ -43,6 +46,42 @@ export const ledger = Layer.merge(ObservationFactSinkLive.layer, ObservationFeed
   Layer.provide(ledgerSourceRegistry(externalKind)),
 );
 export const memoryLedger = ledger.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+
+export const seedPrivateWorkflowRule = (
+  subscription: ObservationSubscriptionId,
+  id: string,
+  created: string,
+  resumeAfterSequence: number | null = null,
+) =>
+  createRuleInTx({
+    ruleId: ObservationRuleId.make(id),
+    subscriptionId: subscription,
+    executorKind: "deterministic_workflow",
+    workflowName: "observe",
+    responsibleBotId: null,
+    targetProjectId: null,
+    creatorKind: "user",
+    grantId: null,
+    grantRevision: null,
+    pendingProposal: null,
+    resumeAfterSequence:
+      resumeAfterSequence === null ? null : NonNegativeInt.make(resumeAfterSequence),
+    action: {
+      schemaVersion: 1,
+      executorKind: "deterministic_workflow",
+      subject: "Observe",
+      params: {},
+      toolIds: [],
+      audience: { kind: "user_private" },
+    },
+    coalesceWindowMs: 0,
+    offlineCatchupEnabled: false,
+    maxWakesPerWindow: 10,
+    quotaWindowMs: 1_000,
+    status: "active",
+    createdAt: created,
+    updatedAt: created,
+  });
 
 export const seedSubscription = Effect.fn("ObservationLedgerTest.seedSubscription")(function* (
   id = subscriptionId,

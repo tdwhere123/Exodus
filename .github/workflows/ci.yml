@@ -210,7 +210,8 @@ jobs:
         run: |
           (
             set +e
-            vpr typecheck
+            # Capture this run's per-workspace exits; the parallel build can overwrite --last-details.
+            vp run -r --cache --concurrency-limit 4 --verbose typecheck
             echo "$?" > "$RUNNER_TEMP/typecheck-status"
           ) > "$RUNNER_TEMP/typecheck.log" 2>&1 < /dev/null &
 

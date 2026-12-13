@@ -434,9 +434,12 @@ it("sends favorite and visibility changes to the owning Pi instance and waits fo
   const visible = anthropic.getByRole("switch", { name: "Show Shared in model picker" });
   await expect.element(star).toBeDisabled();
   await expect.element(visible).toBeDisabled();
+  const idle = screen.getByRole("combobox", { name: "Idle context compaction" });
+  await expect.element(idle).not.toBeInTheDocument();
   await act(() => {
     registry.set(settings, empty);
   });
+  await expect.element(idle).toBeEnabled();
   await star.click();
   await visible.click();
   const favorite = { setModelFavorites: [{ provider, model, favorite: true }] };
@@ -460,6 +463,10 @@ it("sends favorite and visibility changes to the owning Pi instance and waits fo
   await expect.element(star).toBeDisabled();
   await expect.element(visible).toHaveAttribute("aria-checked", "true");
   await expect.element(visible).toBeDisabled();
+  await expect.element(idle).toBeDisabled();
+  await expect
+    .element(screen.getByText("Add custom model", { exact: true }))
+    .not.toBeInTheDocument();
   expect(settingsWrites()).toHaveLength(2);
 });
 
@@ -706,6 +713,12 @@ it("routes one project preference to the host and follows confirmed values witho
     input: { patch: { setProjectPreference: { ...storage, value: "inherit" } } },
   });
   await fixture.show(other);
+  await expect
+    .element(screen.getByRole("button", { name: "Add folder", exact: true }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove folder project-viewer" }))
+    .not.toBeInTheDocument();
   await screen.getByRole("button", { name: String(other), exact: true }).click();
   await expect
     .element(screen.getByRole("combobox", { name: "Reply display for project-viewer" }))

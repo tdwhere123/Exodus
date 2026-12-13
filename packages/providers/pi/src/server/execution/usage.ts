@@ -19,7 +19,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import type { PiSettings } from "../../settings.ts";
 import {
   piRecordField as recordField,
-  piRecordNumber as recordNumber,
+  piRecordNonNegativeInteger as nonNegativeInteger,
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
 import { PI_ARGUMENTS_WITH_VALUES, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
@@ -270,11 +270,6 @@ function resolvePiSessionsDir(
   );
 }
 
-export function nonNegativeInteger(input: unknown, key: string): number | undefined {
-  const value = recordNumber(input, key);
-  return value === undefined ? undefined : Math.max(0, Math.trunc(value));
-}
-
 export function settledPiMessageUsage(
   message: unknown,
   _contextWindow?: number | null,
@@ -283,10 +278,7 @@ export function settledPiMessageUsage(
   // Pi constructs zero-filled usage for synthetic provider failures.
   if (stop === "error" || stop === "aborted") return undefined;
   const usage = recordField(message, "usage");
-  const count = (key: string) => {
-    const value = recordNumber(usage, key);
-    return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-  };
+  const count = (key: string) => nonNegativeInteger(usage, key);
   const input = count("input");
   const outputTokens = count("output");
   const cachedInputTokens = count("cacheRead");

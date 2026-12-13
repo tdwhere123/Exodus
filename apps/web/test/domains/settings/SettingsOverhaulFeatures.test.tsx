@@ -303,6 +303,38 @@ describe("Diagnostics copy feedback, SQLite path extraction, and Open-Source Lic
 });
 
 describe("Models contextWindow population and custom model deletion", () => {
+  it("does not simulate custom model changes when the Host offers no writer", () => {
+    const html = renderEn(
+      <ProvidersModelsSection
+        models={{
+          ...mapModelsFromProviders({ serverSettings: DEFAULT_SERVER_SETTINGS }),
+          providers: [
+            {
+              id: "pi",
+              name: "Pi",
+              status: "connected",
+              modelCount: 1,
+              models: [{ id: "my/custom", name: "My model", isCustom: true, visible: true }],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("My model");
+    expect(html).not.toContain("Add custom model");
+    expect(html).not.toContain("Delete custom model My model");
+  });
+
+  it("does not present a default model, thinking level or idle policy from a missing host snapshot", () => {
+    const html = renderEn(
+      <ProvidersModelsSection models={mapModelsFromProviders({ serverSettings: null })} />,
+    );
+    expect(html).toContain("Pi runtime");
+    expect(html).not.toContain("Default model");
+    expect(html).not.toContain("Reasoning effort");
+    expect(html).not.toContain("Idle context compaction");
+  });
+
   it("formats contextWindow values and exposes custom model delete controls", () => {
     expect(formatContextWindowLabel(200_000)).toBe("200K");
     expect(formatContextWindowLabel(1_000_000)).toBe("1M");
@@ -339,6 +371,22 @@ describe("Models contextWindow population and custom model deletion", () => {
       skills: [],
     };
 
+    // A user-added model is removed, not hidden; match the Main picker even after a slug is reused.
+    const custom = "anthropic/custom-only";
+    const data = mapModelsFromProviders({
+      providers: [serverProvider],
+      serverSettings: applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+        providerInstances: {
+          [serverProvider.instanceId]: {
+            driver: serverProvider.driver,
+            config: { customModels: [custom] },
+          },
+        },
+        setModelsHidden: [{ provider: serverProvider.instanceId, model: custom, hidden: true }],
+      }),
+    });
+    expect(data.providers[0]?.models?.find((m) => m.id === custom)?.isCustom).toBe(true);
+    expect(data.availableModels.some((m) => m.id === custom)).toBe(true);
     const mapped = mapModelsFromProviders({ providers: [serverProvider] });
     expect(mapped.providers[0]?.models?.[0]?.contextWindow).toBe("200K");
 
@@ -362,7 +410,11 @@ describe("Models contextWindow population and custom model deletion", () => {
     );
     expect(html).toContain("Fallback model");
     expect(html).toContain("Idle context compaction");
-    expect(html).toContain("Check for provider runtime updates");
+    expect(html).toContain("Check for model catalog updates");
+    expect(html).toContain(
+      "Refresh the model catalog when this host has a catalog source configured.",
+    );
+    expect(html).not.toContain("newer Pi runtime version");
     expect(html).toContain('aria-label="Delete custom model My Custom Model"');
     expect(html).not.toContain('aria-label="Delete custom model Claude Sonnet 4.6"');
   });

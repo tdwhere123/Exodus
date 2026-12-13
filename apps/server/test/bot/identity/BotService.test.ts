@@ -1118,7 +1118,18 @@ it.effect(
         modelSelection: readyModel,
         allowedSkillIds: [skillId],
       });
-      const resolve = yield* makeManagedSkillFiles(sql);
+      let directoryRequests = 0;
+      const resolve = yield* makeManagedSkillFiles(sql).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          makeTempDirectoryScoped: (options) => {
+            directoryRequests += 1;
+            return fs.makeTempDirectoryScoped(options);
+          },
+        }),
+      );
+      expect(yield* resolve({ ...snapshot, allowedSkillIds: [] })).toEqual([]);
+      expect(directoryRequests).toBe(0);
       const frozen = resolveFrozenExecutionSkills(
         snapshot,
         [
@@ -1135,6 +1146,7 @@ it.effect(
       );
       const [file] = yield* frozen;
       if (!file) return yield* Effect.die("Expected a staged file");
+      expect(directoryRequests).toBe(1);
       expect(yield* fs.readFileString(file.path)).toContain("Private document body");
       expect(
         yield* Effect.flip(frozen.pipe(Effect.provideService(HostProcess.Platform, "darwin"))),
@@ -1162,6 +1174,7 @@ it.effect(
       yield* sql`DROP TRIGGER reject_replacement`;
       assert.deepEqual((yield* list()).allowedSkillIds, [skillId]);
       assert.deepEqual(yield* frozen, [file]);
+      expect(directoryRequests).toBe(1);
       assert.deepEqual(yield* sql`SELECT release FROM exodus_managed_skills`, [{ release: "1.0" }]);
       assert.equal(
         (yield* dispatch(

@@ -262,9 +262,11 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
   const path = yield* Path.Path;
   const lock = yield* Semaphore.make(1);
   const directory = yield* Effect.cached(
-    fs
-      .makeTempDirectoryScoped({ prefix: "exodus-skills-" })
-      .pipe(Scope.provide(scope), Effect.flatMap(fs.realPath)),
+    Effect.suspend(() =>
+      fs
+        .makeTempDirectoryScoped({ prefix: "exodus-skills-" })
+        .pipe(Scope.provide(scope), Effect.flatMap(fs.realPath)),
+    ),
   );
   const invalid = { _tag: "target_invalidated" } as const;
   return Effect.fn("ManagedSkills.resolveGranted")(function* (snapshot: ExecutionSnapshot) {
