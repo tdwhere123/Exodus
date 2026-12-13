@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { LabPage } from "~/gallery/lab/LabPage";
 import { STREAM_SCHEDULES } from "~/gallery/lab/streaming/streamingScript";
-import { render } from "../../render";
+import { render, type Screen } from "../../render";
 
 const list = '[data-slot="conversation-timeline-list"]';
 const latest = '[data-slot="conversation-timeline-return"]';
@@ -24,23 +24,33 @@ function replyLength(container: Element) {
   return replies.item(replies.length - 1)?.textContent?.length ?? 0;
 }
 
-describe("design lab", () => {
-  it("keeps the reading request reachable from a folded trace and the companion until resolved", async () => {
-    await page.viewport(1440, 900);
-    await using screen = await render(
-      <LabPage
-        initial={{ experiment: "work-log", variant: "celadon", locale: "zh", timeMs: 8100 }}
-      />,
-      { router: false },
-    );
-    const trace = screen.getByRole("button", { name: /^4 次工具调用\s*待确认\s*8 秒$/ });
-    await expect.element(trace).toHaveAttribute("aria-expanded", "false");
-    const activeWorkers = () =>
+async function openReadingWorkLog() {
+  await page.viewport(1440, 900);
+  return render(
+    <LabPage
+      initial={{ experiment: "work-log", variant: "celadon", locale: "zh", timeMs: 8100 }}
+    />,
+    { router: false },
+  );
+}
+
+function readingControls(screen: Screen) {
+  return {
+    trace: screen.getByRole("button", { name: /^4 次工具调用\s*待确认\s*8 秒$/ }),
+    stack: screen.getByRole("button", { name: /2 个 Worker/ }),
+    activeWorkers: () =>
       screen.container.querySelectorAll(
         '[role="tab"] [data-island-workers] [data-slot="worker-avatar"]',
-      );
+      ),
+  };
+}
+
+describe("design lab", () => {
+  it("shows Worker details independently of the folded trace and its tool results", async () => {
+    await using screen = await openReadingWorkLog();
+    const { trace, stack, activeWorkers } = readingControls(screen);
+    await expect.element(trace).toHaveAttribute("aria-expanded", "false");
     expect(activeWorkers()).toHaveLength(2);
-    const stack = screen.getByRole("button", { name: /2 个 Worker/ });
     await expect.element(stack).toHaveAttribute("aria-expanded", "false");
     await stack.click();
     await expect.element(stack).toHaveAttribute("aria-expanded", "true");
@@ -78,6 +88,14 @@ describe("design lab", () => {
     await expect.element(screen.getByText(/先从最近读完的三本书入手/)).toBeVisible();
     await screen.getByRole("button", { name: /read.*My Clippings.txt.*18 条标注/ }).click();
     await expect.element(screen.getByText(/《瓦尔登湖》\s+8 条/)).toBeVisible();
+  });
+
+  it("keeps the reading request reachable from a folded trace and the companion until resolved", async () => {
+    await using screen = await openReadingWorkLog();
+    const { trace, stack, activeWorkers } = readingControls(screen);
+    await expect.element(trace).toHaveAttribute("aria-expanded", "false");
+    expect(activeWorkers()).toHaveLength(2);
+    await trace.click();
     const request = screen.getByRole("button", { name: /派发.*导出 Markdown.*待确认/ });
     await request.click();
     const dialog = screen.getByRole("dialog", { name: "导出 Markdown" });
