@@ -71,7 +71,7 @@ const toPublic = (row: AccountRow, collections?: readonly CollectionHealth[]) =>
   );
 
 /** One snapshot, independent of the bounded observation timeline. Never project mail content here. */
-const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.list")(function* () {
+const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.read")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<
     AccountRow & {
@@ -261,7 +261,9 @@ const make = Effect.gen(function* () {
   });
 
   return ExternalAccountRegistry.of({
-    list: () => listExternalAccountSettings().pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    list: Effect.fn("ExternalAccountRegistry.list")(() =>
+      listExternalAccountSettings().pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    ),
     get,
     create,
     revoke,

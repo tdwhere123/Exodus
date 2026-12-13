@@ -213,7 +213,7 @@ interface CompactionMessageFields {
 export function isCompactionCommandMessage(message: CompactionMessageFields): boolean {
   return (
     message.role === "user" &&
-    message.text.trim().toLowerCase() === IDLE_COMPACTION_TEXT &&
+    /^\/compact(?:\s|$)/i.test(message.text.trimStart()) &&
     (message.attachments?.length ?? 0) === 0
   );
 }

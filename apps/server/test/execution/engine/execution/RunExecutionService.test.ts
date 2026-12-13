@@ -1075,6 +1075,8 @@ it.effect(
       });
       const cases = [
         { text: " /compact ", attachments: [], expected: "compact" },
+        { text: "  /COMPACT keep details", attachments: [], expected: "compact" },
+        { text: "/compacted", attachments: [], expected: "prompt" },
         { text: "/compact", attachments: [attachment], expected: "prompt" },
         { text: "Continue the work", attachments: [], expected: "prompt" },
       ];

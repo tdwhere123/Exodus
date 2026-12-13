@@ -29,6 +29,8 @@ import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   ChapterCreateMarkCommand,
+  MainSendCommand,
+  MainSendResult,
   RestartSummaryConfirmationCardL1,
   SegmentSwitchResult,
 } from "@exodus/contracts/conversation";
@@ -79,6 +81,7 @@ import type { ModelReply } from "../model/localModelEndpoint.ts";
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 const decodeSwitch = Schema.decodeUnknownSync(SegmentSwitchResult);
+const decodeMainSend = Schema.decodeUnknownSync(MainSendResult);
 const decodeCard = Schema.decodeUnknownSync(RestartSummaryConfirmationCardL1);
 
 const SUMMARY_TEXT = "COMPACTED_SUMMARY_PROJECT_A_WAL_DECISION: database uses WAL mode.";
@@ -698,4 +701,61 @@ it.live(
         });
       }).pipe(Effect.provide(makeRuntimeTestLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("deduplicates a Main compaction across reconnects and persists the native result", () =>
+  Effect.gen(function* () {
+    const pi = yield* setupCompactedProjectA([
+      { chunks: [{ text: "Keep our journal in WAL mode." }] },
+      { chunks: [{ text: "Confirmed." }], promptTokens: 50_000 },
+      { chunks: [{ text: SUMMARY_TEXT }] },
+      { chunks: [{ text: SUMMARY_TEXT }] },
+    ]);
+    yield* Effect.gen(function* () {
+      yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
+      const rpc = yield* makeRpcClient();
+      const main = yield* MainService;
+      const projection = yield* ProjectionStore.ProjectionStoreV2;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { bot } = yield* (yield* BotService.BotService).createBot({
+        name: "Manual compaction",
+        identityColor: "green",
+        defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+      });
+      for (const text of ["Choose a journal mode.", "Confirm the journal mode."]) {
+        const send = yield* main.send({ botId: bot.botId, text });
+        yield* waitForCompletedRun(orchestrator, send.result);
+      }
+      const binding = (yield* main.getState(bot.botId))?.binding;
+      assert(binding);
+      const envelope: CommandEnvelope = {
+        requestId: RequestId.make("manual-compact-once"),
+        expectedVersion: Revision.make(binding.version),
+        command: MainSendCommand,
+        payload: { botId: bot.botId, text: "/compact keep the journal mode" },
+      };
+      const accepted = yield* rpc[EXODUS_WS_METHODS.dispatchCommand](envelope);
+      assert(accepted.outcome.kind === "success");
+      const send = decodeMainSend(accepted.outcome.value);
+      expect(send.bindingId).toBe(binding.bindingId);
+      expect(send.bindingCreated).toBe(false);
+      const reconnected = yield* makeRpcClient();
+      const replay = yield* reconnected[EXODUS_WS_METHODS.dispatchCommand](envelope);
+      expect(replay.receiptId).toBe(accepted.receiptId);
+      const run = yield* waitForCompletedRun(orchestrator, send);
+      const history = yield* projection.getThreadProjection(binding.threadId);
+      expect(history.runs).toHaveLength(3);
+      const compactions = history.turnItems.filter(
+        (item) => item.runId === run.id && item.type === "compaction",
+      );
+      expect(compactions).toHaveLength(1);
+      expect(compactions[0]).toMatchObject({
+        status: "completed",
+        summary: expect.stringContaining(SUMMARY_TEXT),
+        beforeTokenCount: expect.any(Number),
+        afterTokenCount: expect.any(Number),
+      });
+      expect((yield* main.getState(bot.botId))?.binding?.bindingId).toBe(binding.bindingId);
+    }).pipe(Effect.provide(makeRuntimeTestLayer(pi)));
+  }).pipe(Effect.provide(piTestServices)),
 );

@@ -343,6 +343,15 @@ describe("Composer text entry and projected queue state", () => {
     });
     expect(derivedQueue.openQuestionCount).toBe(1);
     expect(derivedQueue.queueState.activeRun?.canSteer).toBe(true);
+    const compacting = deriveConversationQueueStateFromThread({
+      target: MAIN_TARGET,
+      thread: {
+        ...fakeThread,
+        messages: [{ id: MessageId.make("msg-r1"), role: "user", text: "/compact" }],
+      } as unknown as OrchestrationV2ThreadProjection,
+      resourceWait: null,
+    });
+    expect(compacting.queueState.activeRun?.canSteer).toBe(false);
     const cached = deriveConversationQueueStateFromThread({
       target: MAIN_TARGET,
       threadId: fakeThread.thread.id,

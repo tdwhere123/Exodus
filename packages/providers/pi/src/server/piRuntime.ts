@@ -274,7 +274,6 @@ const openPiRuntimeSession = Effect.fn("PiRuntimeDriver.openSession")(function* 
     compactionPrompts: new PiCompactionPromptQueue(),
     steerQueue: new PiSteerQueue(),
     pendingPrompts: [],
-    pendingCompacts: [],
     pendingInteractions: new Map(),
     treeCursor: { current: piSessionTreeCursor(baselineEntries) },
     forkSessionIntoCwd: (sourceFile, boundary, createdAt, strict) =>

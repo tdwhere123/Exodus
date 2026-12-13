@@ -64,7 +64,6 @@ const createActiveTurnState = (
   latestCompactionAfterTokens: null,
   abortRequested: false,
   sawAgentActivity: false,
-  compactionCancelled: false,
   activeCompaction: null,
   settled: false,
 });
@@ -80,7 +79,7 @@ const dispatchTurnPrompt = Effect.fn("PiRuntime.dispatchTurnPrompt")(function* (
       ? { resolveExtractedTextPath: ctx.host.resolveExtractedTextPath }
       : {}),
   };
-  const compactCmd = parsePiCompactCommand(turnInput.prompt);
+  const compactCmd = parsePiCompactCommand(turnInput.prompt, turnInput.attachments);
   const record =
     compactCmd !== null
       ? compactRpcRecord(compactCmd, turnInput.contextAssembly)
@@ -99,23 +98,14 @@ const dispatchTurnPrompt = Effect.fn("PiRuntime.dispatchTurnPrompt")(function* (
     return yield* piSessionErr("startTurn", "Turn cancelled before dispatch");
   }
   if (compactCmd !== null) {
-    const pending = {
-      turnId: turn.turnId,
-      kind: "turn_start" as const,
-      ...(turnInput.contextAssembly ? { assemblyId: turnInput.contextAssembly.assemblyId } : {}),
-    };
-    ctx.pendingCompacts.push(pending);
-    yield* ctx.connection.send(record).pipe(
-      Effect.tapError(() =>
-        Effect.sync(() => {
-          const idx = ctx.pendingCompacts.indexOf(pending);
-          if (idx >= 0) ctx.pendingCompacts.splice(idx, 1);
-        }),
-      ),
-      Effect.mapError((cause) =>
-        piSessionErr("startTurn", "Failed to send compact command", cause),
-      ),
-    );
+    turn.manualCompaction = "pending";
+    yield* ctx.connection
+      .send(record)
+      .pipe(
+        Effect.mapError((cause) =>
+          piSessionErr("startTurn", "Failed to send compact command", cause),
+        ),
+      );
     return "started" as const;
   }
   if (
@@ -214,6 +204,10 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
   steerInput: AgentRuntimeSteerInput,
 ) {
   const turn = ctx.activeTurn;
+  // Pi compact() aborts the running prompt. The Host queues it as a separate turn.
+  if (turn?.manualCompaction || parsePiCompactCommand(steerInput.prompt, steerInput.attachments)) {
+    return yield* piSessionErr("steer", "Context compaction requires a separate turn.");
+  }
   const files = {
     resolveAttachmentPath: ctx.host.resolveAttachmentPath,
     ...(ctx.host.resolveExtractedTextPath
@@ -237,21 +231,6 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
     return yield* piSessionErr("steer", "Pi cannot register steer context for this Run");
   }
   const turnId = turn?.turnId ?? steerInput.turnId ?? "steer";
-  const compactCmd = parsePiCompactCommand(steerInput.prompt);
-  if (compactCmd !== null) {
-    const compactRecord = compactRpcRecord(compactCmd, steerInput.contextAssembly, true);
-    ctx.pendingCompacts.push({
-      turnId,
-      kind: "steer",
-      ...(steerInput.contextAssembly ? { assemblyId: steerInput.contextAssembly.assemblyId } : {}),
-    });
-    yield* ctx.connection
-      .send(compactRecord)
-      .pipe(
-        Effect.mapError((cause) => piSessionErr("steer", "Failed to send compact steer", cause)),
-      );
-    return { status: "queued" as const };
-  }
   const record = yield* resolvePromptRecord(files, ctx.fileSystem, {
     text: steerInput.prompt,
     attachments: steerInput.attachments,

@@ -438,6 +438,9 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
       ...(event.type === "compaction.completed" && event.tokensBefore !== undefined
         ? { beforeTokenCount: event.tokensBefore }
         : {}),
+      ...(event.type === "compaction.completed" && event.tokensAfter !== undefined
+        ? { afterTokenCount: event.tokensAfter }
+        : {}),
     };
     info.turnItem = turnItem;
     if (!turn.compactionItem) turn.compactionItem = info;
@@ -465,7 +468,7 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
   if (
     turn.compactionItem?.turnItem?.status === "completed" &&
     ctxUsage?.usedTokens !== undefined &&
-    turn.compactionItem.turnItem.afterTokenCount === undefined
+    turn.compactionItem.turnItem.afterTokenCount !== ctxUsage.usedTokens
   ) {
     const enrichedCompaction = {
       ...turn.compactionItem.turnItem,

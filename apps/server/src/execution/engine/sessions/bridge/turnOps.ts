@@ -2,6 +2,7 @@
  * Turn operation builders adapting `AgentRuntimeSession` into the
  * server execution-engine session runtime.
  */
+import { isCompactionCommandMessage } from "@exodus/contracts/execution";
 import type { OrchestrationV2ProviderTurn } from "@exodus/contracts/execution";
 import {
   MessageId,
@@ -296,7 +297,7 @@ const makeRespondToRuntimeRequestOp = ({ driver, state }: BridgeTurnOpsCtx) =>
 
 const normalizeCompactTurnInput = (c: ProviderAdapterV2TurnInput): ProviderAdapterV2TurnInput => {
   const trimmed = c.message.text.trim();
-  if (/^\/compact(?:\s|$)/iu.test(trimmed)) return c;
+  if (isCompactionCommandMessage({ role: "user", ...c.message })) return c;
   return {
     ...c,
     message: {

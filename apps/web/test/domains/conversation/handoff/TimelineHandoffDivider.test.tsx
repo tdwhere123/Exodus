@@ -60,7 +60,7 @@ it("renders directional provider endpoints when fromModelLabel differs from mode
 });
 
 it("renders live thinking dots and shimmer while context compaction is running", () => {
-  const html = render(<TimelineHandoffDivider kind="compaction" compacting />);
+  const html = render(<TimelineHandoffDivider kind="compaction" status="running" />);
   expect(html).toContain('data-compacting="true"');
   expect(html).toContain('data-slot="thinking-dots"');
   expect(html).toContain('data-slot="activity-shimmer"');
@@ -113,7 +113,9 @@ it("offers a disclosure for a model handoff or compaction when summary or range 
   );
   expect(modelWithItems).toContain("What carried over");
 
-  const compaction = render(<TimelineHandoffDivider kind="compaction" coveredRange="Turns 1–8" />);
+  const compaction = render(
+    <TimelineHandoffDivider kind="compaction" status="completed" coveredRange="Turns 1–8" />,
+  );
   expect(compaction).toContain("Earlier context compacted · Original preserved");
   expect(compaction).toContain('data-slot="handoff-range-tag">Turns 1–8<');
   expect(compaction).toContain('aria-expanded="false"');
@@ -162,4 +164,33 @@ it("renders the change totals and exposes file selection only when supplied", ()
   expect(render(<TurnChangeCapsule {...props} />)).not.toContain("aria-expanded");
   expect(render(<TurnChangeCapsule {...props} />)).not.toContain("<svg");
   expect(render(<TurnChangeCapsule {...props} fileCount={0} />)).toBe("");
+});
+
+it.each([
+  ["idle", "Context compaction"],
+  ["pending", "Compacting context…"],
+  ["waiting", "Waiting to compact context…"],
+  ["failed", "Context compaction failed"],
+  ["cancelled", "Context compaction cancelled"],
+  ["interrupted", "Context compaction interrupted"],
+] as const)("does not promote a %s compaction to a completed one", (status, label) => {
+  const html = render(
+    <TimelineHandoffDivider
+      kind="compaction"
+      status={status}
+      beforeTokenCount={820}
+      afterTokenCount={0}
+    />,
+  );
+  expect(html).toContain(label);
+  expect(html).not.toContain("Original preserved");
+  expect(html).not.toContain("820 →");
+});
+
+it("distinguishes a measured zero from an unavailable context count", () => {
+  const html = render(
+    <TimelineHandoffDivider kind="compaction" status="completed" beforeTokenCount={0} />,
+  );
+  expect(html).toContain("0 → Unknown tokens");
+  expect(html).toContain("Earlier context compacted");
 });

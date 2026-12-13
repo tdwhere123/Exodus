@@ -3,6 +3,7 @@ import {
   type ServerProvider,
   type ServerSettings,
 } from "@exodus/contracts/host";
+import { isCompactionCommandMessage } from "@exodus/contracts/execution";
 import type {
   ModelSelection,
   OrchestrationV2ProviderTurn,
@@ -15,10 +16,6 @@ import * as DateTime from "effect/DateTime";
 
 import { resolvePendingHandoff } from "../../conversation/handoff/handoff.ts";
 import type { ThreadStructure, ThreadStructureTurnItem } from "../engine/projection/models.ts";
-
-// A typed `/compact`, with or without instructions, is already the compaction. Queueing a
-// bare one ahead of it would run an uninstructed compaction first and charge for two.
-const COMPACT_COMMAND_PATTERN = /^\/compact(?:\s|$)/i;
 
 function asFiniteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -316,7 +313,7 @@ export function compactBeforeSendTokens(input: {
   if (
     provider === undefined ||
     !input.threadIdle ||
-    COMPACT_COMMAND_PATTERN.test(input.text) ||
+    isCompactionCommandMessage({ role: "user", text: input.text }) ||
     resolveIdleCompaction(input.settings, provider.instanceId) === "off" ||
     !provider.slashCommands.some((command) => command.name === "compact") ||
     resolvePendingHandoff(projection, input.selection, input.providers) !== null ||
@@ -325,8 +322,7 @@ export function compactBeforeSendTokens(input: {
     projection.runs.some((run) => run.status === "queued" && run.queueHeld === true) ||
     (!input.visibleTurnItems.some(
       ({ item }) =>
-        item.type === "user_message" &&
-        (item.text.trim().toLowerCase() !== "/compact" || item.attachments.length > 0),
+        item.type === "user_message" && !isCompactionCommandMessage({ role: "user", ...item }),
     ) &&
       !projection.runs.some(
         (run) =>

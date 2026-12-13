@@ -2,6 +2,7 @@ import type { RunId } from "@exodus/contracts/protocol/identity";
 import type {
   AgentRuntimeCompactOutcome,
   AgentRuntimeContextUsage,
+  AgentRuntimeEvent,
   ExecutionPermitContextAssembly,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
@@ -33,7 +34,6 @@ export function nonNegativeInteger(value: unknown, key: string): number | undefi
 export function compactRpcRecord(
   command: PiCompactCommand,
   context: ExecutionPermitContextAssembly | undefined,
-  includeAssemblyId = false,
 ): PiRpcRecord {
   const customInstructions =
     context?.dynamicContext !== undefined && context.currentRequest !== undefined
@@ -41,10 +41,45 @@ export function compactRpcRecord(
       : command.customInstructions;
   return {
     type: "compact",
-    ...(includeAssemblyId && context?.assemblyId !== undefined
-      ? { assemblyId: context.assemblyId }
-      : {}),
     ...(customInstructions === undefined ? {} : { customInstructions }),
+  };
+}
+
+type CompactEvent = Extract<AgentRuntimeEvent, { type: "compaction.completed" }>;
+
+export function piCompactionCompletion(
+  record: PiRpcRecord,
+  reason: CompactEvent["reason"],
+  timestamp: DateTime.Utc,
+  turnId?: string,
+): CompactEvent {
+  const result = recordField(record, "result");
+  const aborted = record["aborted"] === true;
+  const summary = recordString(result, "summary");
+  const errorMessage =
+    recordString(record, "errorMessage") ??
+    (!aborted && !summary ? "Pi did not confirm a compaction result." : undefined);
+  const completed = !aborted && !errorMessage;
+  const tokensBefore = nonNegativeInteger(result, "tokensBefore");
+  const tokensAfter = nonNegativeInteger(result, "estimatedTokensAfter");
+  const firstKeptEntryId = recordString(result, "firstKeptEntryId");
+  return {
+    type: "compaction.completed",
+    turnId,
+    timestamp,
+    reason,
+    aborted,
+    willRetry: record["willRetry"] === true,
+    ...(completed
+      ? {
+          summary,
+          ...(tokensBefore === undefined ? {} : { tokensBefore }),
+          ...(tokensAfter === undefined ? {} : { tokensAfter }),
+          ...(firstKeptEntryId ? { firstKeptEntryId } : {}),
+        }
+      : errorMessage
+        ? { errorMessage }
+        : {}),
   };
 }
 

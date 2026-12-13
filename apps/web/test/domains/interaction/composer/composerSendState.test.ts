@@ -497,6 +497,49 @@ describe("composerSendState receipt classification & draft persistence", () => {
     expect(store.getDraft(CONV_MAIN)).toBeUndefined();
   });
 
+  it("reconciles an uncertain compact using its original binding and request, not the draft", async () => {
+    const storage = makeMemoryStorage();
+    const store = createInteractionTargetStore({ storage });
+    const scope = getComposerSendScope(null, CONV_MAIN);
+    store.setDraftText(CONV_MAIN, "Keep this text");
+    const dispatch = vi.fn(async (_envelope: CommandEnvelope) => {
+      throw new Error("Lost connection after sending");
+    });
+    const compact = {
+      target: MAIN_TARGET,
+      store,
+      submittedDraft: null,
+      text: "/compact",
+      requestId: REQ_1,
+      queueState: createDefaultQueueState(MAIN_TARGET),
+      dispatchEnvelope: dispatch,
+    };
+    await executeComposerSend(compact);
+    expect(store.getComposerSendState(scope)?.phase).toBe("unknown");
+    expect(await executeComposerSend(compact)).toEqual({ status: "blocked" });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+      command: "main.send",
+      expectedVersion: 3,
+      requestId: REQ_1,
+      payload: { botId: BOT_ALPHA, text: "/compact" },
+    });
+    store.flushPersistence();
+    const reloaded = createInteractionTargetStore({ storage });
+    const retry = vi.fn(async () => ({
+      kind: "accepted_running" as const,
+      accepted: true as const,
+      messageId: "compact-result",
+    }));
+    await retryComposerSend(reloaded, scope, retry);
+    expect(retry).toHaveBeenCalledExactlyOnceWith(dispatch.mock.calls[0]?.[0]);
+    expect(reloaded.getDraft(CONV_MAIN)?.text).toBe("Keep this text");
+    expect(reloaded.getComposerSendState(scope)).toEqual({
+      phase: "accepted_running",
+      requestId: REQ_1,
+      compaction: { messageId: "compact-result", expectedVersion: 3 },
+    });
+  });
+
   it("freezes fresh sends and replays the original envelope while an outcome is uncertain", async () => {
     const storage = makeMemoryStorage();
     const store = createInteractionTargetStore({ storage });

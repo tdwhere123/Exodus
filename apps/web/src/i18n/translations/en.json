@@ -2233,10 +2233,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2248,10 +2245,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -6742,5 +6736,12 @@
   "752fa31f9a4b7702": "Disconnected",
   "4f132baf504a596e": "Subscription {number}",
   "a9936c17d429cc0d": "Last successful sync",
-  "fc2a1bc6db3ac873": "Some earlier activity could not be retrieved."
+  "fc2a1bc6db3ac873": "Some earlier activity could not be retrieved.",
+  "bb131215712faa48": "Compact context",
+  "7cf7b72a590fef1e": "Compaction requested",
+  "659885d1e6fb8718": "Context compaction interrupted",
+  "16c7551d19998c6d": "Waiting to compact context…",
+  "c88ed561ea1c8880": "Context compaction",
+  "c0063bbb6fe26a3a": "Context compaction cancelled",
+  "6ea295b055cefff8": "{before} → {after} tokens"
 }

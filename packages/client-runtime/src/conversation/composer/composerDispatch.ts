@@ -1,3 +1,4 @@
+import { isCompactionCommandMessage } from "@exodus/contracts/execution";
 import { isClearComposerCommand, parseSideChatCommand } from "@exodus/shared/composerTrigger";
 import { isUsageLimitsCommand } from "@exodus/shared/usageLimits";
 
@@ -37,10 +38,7 @@ export function compactionBlocksSteering(input: {
   if (!input.steersDuringCompaction) return true;
   if (input.run === undefined) return false;
   const message = input.messages?.find((message) => message.id === input.run?.userMessageId);
-  return (
-    (message?.attachments?.length ?? 0) === 0 &&
-    /^\/compact(?:\s|$)/i.test(message?.text.trim() ?? "")
-  );
+  return message !== undefined && isCompactionCommandMessage({ role: "user", ...message });
 }
 
 export function alternateComposerDispatchAction(

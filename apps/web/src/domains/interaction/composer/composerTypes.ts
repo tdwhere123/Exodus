@@ -267,6 +267,12 @@ export interface ExodusComposerProps {
   readonly sendShortcut?: ClientSettings["sendShortcut"] | undefined;
   readonly followUpBehavior?: ClientSettings["followUpBehavior"] | undefined;
   readonly contextUsage?: BotContextUsage | null | undefined;
+  readonly contextCompaction?:
+    | {
+        readonly busy: boolean;
+        readonly hasRun: (messageId: string) => boolean;
+      }
+    | undefined;
   readonly initialSendState?: ComposerSendState | undefined;
   readonly initialDispositionPrompt?: ComposerSendDispositionPromptState | null | undefined;
   readonly onDispatchEnvelope?: ComposerDispatchHandler | undefined;

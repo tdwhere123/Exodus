@@ -15,6 +15,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overla
 import "./composerContext.css";
 
 import { ComposerSend, Paperclip } from "~/ui/icons";
+import { Button } from "~/ui/primitives/button";
 import { Spinner } from "~/ui/layout/spinner";
 import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
@@ -223,7 +224,15 @@ export function ComposerFooter({
   );
 }
 
-export function ComposerContextMeter({ usage }: { readonly usage: BotContextUsage | null }) {
+export function ComposerContextMeter({
+  usage,
+  compact,
+}: {
+  readonly usage: BotContextUsage | null;
+  readonly compact?:
+    | { readonly requested: boolean; readonly disabled: boolean; readonly onClick: () => void }
+    | undefined;
+}) {
   const metrics = resolveContextUsageMetrics(usage);
   const label = (
     <>
@@ -231,10 +240,9 @@ export function ComposerContextMeter({ usage }: { readonly usage: BotContextUsag
       <ContextRing usage={usage} size={12} />
     </>
   );
-  if (!metrics.known) return <span data-composer-context="">{label}</span>;
-
-  const used = metrics.usedTokens.toLocaleString("en-US");
-  const limit = metrics.limitTokens.toLocaleString("en-US");
+  if (!metrics.known && !compact) return <span data-composer-context="">{label}</span>;
+  const used = metrics.known ? metrics.usedTokens.toLocaleString("en-US") : null;
+  const limit = metrics.known ? metrics.limitTokens.toLocaleString("en-US") : null;
   return (
     <Popover>
       <PopoverTrigger data-composer-context="">{label}</PopoverTrigger>
@@ -242,14 +250,27 @@ export function ComposerContextMeter({ usage }: { readonly usage: BotContextUsag
         <PopoverTitle>
           <T>Context window</T>
         </PopoverTitle>
-        <div data-slot="composer-context-count" data-ex-tabular="">
-          <T>
-            <Var>{used}</Var> / <Var>{limit}</Var> tokens
-          </T>
-        </div>
-        <div data-slot="composer-context-bar" aria-hidden="true">
-          <span style={{ width: `${metrics.ratio * 100}%` }} />
-        </div>
+        {metrics.known ? (
+          <>
+            <div data-slot="composer-context-count" data-ex-tabular="">
+              <T>
+                <Var>{used}</Var> / <Var>{limit}</Var> tokens
+              </T>
+            </div>
+            <div data-slot="composer-context-bar" aria-hidden="true">
+              <span style={{ width: `${metrics.ratio * 100}%` }} />
+            </div>
+          </>
+        ) : (
+          <div data-slot="composer-context-count">
+            <T>Context usage unavailable</T>
+          </div>
+        )}
+        {compact && (
+          <Button size="xs" variant="ghost" disabled={compact.disabled} onClick={compact.onClick}>
+            {compact.requested ? <T>Compaction requested</T> : <T>Compact context</T>}
+          </Button>
+        )}
       </PopoverPopup>
     </Popover>
   );

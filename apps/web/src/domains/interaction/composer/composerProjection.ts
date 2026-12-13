@@ -7,10 +7,12 @@ import {
   selectForkById,
   selectForkEffectiveModel,
   selectMainBindingForBot,
+  selectMainSendEligibility,
   selectRoomById,
 } from "@exodus/client-runtime/conversation";
 import {
   isReasoningSelect,
+  resolveActiveThreadRun,
   selectActiveContextUsage,
   type EnvironmentThreadState,
 } from "@exodus/client-runtime/execution";
@@ -21,6 +23,7 @@ import {
 } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import {
+  isCompactionCommandMessage,
   isPlainTextQueuedMessage,
   queuedMessageForSteer,
   type OrchestrationV2ThreadProjection,
@@ -261,6 +264,51 @@ export function deriveComposerContextUsage(
   return projection.thread.id === threadId ? selectActiveContextUsage(projection) : null;
 }
 
+/** Compaction consumes an existing provider session. Never infer a binding from cached usage. */
+export function deriveComposerContextCompaction(
+  domainState: DomainProjectionState,
+  target: ComposerTargetBinding | null,
+  state: EnvironmentThreadState,
+  projects: readonly ComposerProjectLike[],
+) {
+  if (
+    target?.kind !== "main" ||
+    target.expectedVersion == null ||
+    state.status !== "live" ||
+    Option.isSome(state.error) ||
+    Option.isNone(state.data)
+  ) {
+    return undefined;
+  }
+  const { eligible, binding } = selectMainSendEligibility(domainState, target.botId, (id) =>
+    projects.some((project) => project.id === id && project.isScratch),
+  );
+  const projection = state.data.value;
+  const { thread, runs } = projection;
+  if (
+    !eligible ||
+    !binding ||
+    binding.version !== target.expectedVersion ||
+    binding.conversationId !== target.conversationId ||
+    binding.threadId !== thread.id ||
+    thread.activeProviderThreadId == null
+  )
+    return undefined;
+  return {
+    busy:
+      thread.queuePause?.hold != null ||
+      resolveActiveThreadRun(projection) !== null ||
+      runs.some((run) => run.status === "queued") ||
+      projection.visibleTurnItems.some(
+        ({ item }) =>
+          item.type === "compaction" &&
+          item.providerThreadId === thread.activeProviderThreadId &&
+          (item.status === "pending" || item.status === "running" || item.status === "waiting"),
+      ),
+    hasRun: (messageId: string) => runs.some((run) => run.userMessageId === messageId),
+  };
+}
+
 function resolveThreadLoadState(input: {
   readonly target: ComposerTargetBinding | null;
   readonly threadId?: ThreadId | null | undefined;
@@ -330,13 +378,9 @@ export function deriveConversationQueueStateFromThread(input: {
     };
   }
 
-  const activeRunRecord = thread.runs.find(
-    (run) =>
-      run.status === "preparing" ||
-      run.status === "starting" ||
-      run.status === "running" ||
-      run.status === "waiting",
-  );
+  const messageById = new Map(thread.messages.map((message) => [message.id, message]));
+  const activeRunRecord = resolveActiveThreadRun(thread);
+  const activeMessage = activeRunRecord && messageById.get(activeRunRecord.userMessageId);
   const activeRun =
     activeRunRecord && activeRunRecord.activeAttemptId !== null
       ? {
@@ -344,11 +388,11 @@ export function deriveConversationQueueStateFromThread(input: {
           attemptVersion: activeRunRecord.activeAttemptId,
           canSteer:
             activeRunRecord.status === "running" &&
+            !(activeMessage && isCompactionCommandMessage(activeMessage)) &&
             (input.threadState === undefined || input.threadState.status === "live"),
         }
       : null;
 
-  const messageById = new Map(thread.messages.map((message) => [message.id, message]));
   const queuedItems: QueuedConversationItem[] = thread.runs
     .filter((run) => run.status === "queued")
     .sort(

@@ -1,4 +1,8 @@
-import { hasLeadingProviderCommand } from "@exodus/contracts/execution";
+import {
+  hasLeadingProviderCommand,
+  IDLE_COMPACTION_TEXT,
+  isCompactionCommandMessage,
+} from "@exodus/contracts/execution";
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@exodus/contracts/host";
 import type { ExecutionPermitContextAssembly } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import * as Predicate from "effect/Predicate";
@@ -14,14 +18,12 @@ export interface PiCompactCommand {
   readonly customInstructions?: string;
 }
 
-export function parsePiCompactCommand(text: string): PiCompactCommand | null {
-  const trimmed = text.trim();
-  if (trimmed === "/compact") return {};
-  if (!trimmed.startsWith("/compact")) return null;
-  const rest = trimmed.slice("/compact".length);
-  if (rest.length === 0) return {};
-  if (!/^\s/.test(rest)) return null;
-  const customInstructions = rest.trim();
+export function parsePiCompactCommand(
+  text: string,
+  attachments?: ReadonlyArray<unknown>,
+): PiCompactCommand | null {
+  if (!isCompactionCommandMessage({ role: "user", text, attachments })) return null;
+  const customInstructions = text.trimStart().slice(IDLE_COMPACTION_TEXT.length).trim();
   return customInstructions.length === 0 ? {} : { customInstructions };
 }
 

@@ -308,6 +308,7 @@ describe("compactBeforeSendTokens", () => {
     { name: "while the thread is working", threadIdle: false, expected: false },
     { name: "with no conversation but /compact", onlyCompactMessages: true, expected: false },
     { name: "for a typed /compact", text: "/compact keep the plan", expected: false },
+    { name: "for an indented /compact", text: "  /COMPACT keep the plan", expected: false },
   ] as const)("$name", ({ name: _name, expected, expectedTokens, ...overrides }) => {
     expect(compactBeforeSendTokens(sendInput(overrides as Parameters<typeof sendInput>[0]))).toBe(
       expected ? (expectedTokens ?? 193_611) : null,

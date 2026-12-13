@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { ChatAttachmentId, ChatFileAttachment } from "@exodus/contracts/content";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
 import {
   BindingId,
@@ -58,7 +59,7 @@ interface FakePiHarness {
   ) => Effect.Effect<Record<string, unknown>>;
 }
 
-const makeFakePiHarness = (): Effect.Effect<FakePiHarness> =>
+const makeFakePiHarness = (deferCompact = false): Effect.Effect<FakePiHarness> =>
   Effect.sync(() => {
     const received: Array<Record<string, unknown>> = [];
     const waiters: Array<{
@@ -102,6 +103,7 @@ const makeFakePiHarness = (): Effect.Effect<FakePiHarness> =>
                   }
                 }
                 const type = String(req.type ?? "");
+                if (deferCompact && type === "compact") continue;
                 const data =
                   type === "get_state"
                     ? {
@@ -809,7 +811,67 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
       ),
     );
 
-    it.effect("routes /compact vs /compacted properly in startTurn", () =>
+    it.effect(
+      "settles manual Pi compaction once after native success, refusal or cancellation",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const harness = yield* makeFakePiHarness(true);
+            const layer = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, harness.spawner);
+            const driver = yield* buildDriver().pipe(Effect.provide(layer));
+            const session = yield* driver.openSession(baseOpenInput).pipe(Effect.provide(layer));
+            const events = yield* Queue.unbounded<AgentRuntimeEvent>();
+            yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
+              Effect.forkScoped,
+            );
+            for (const outcome of ["interrupted", "failed", "completed"] as const) {
+              const turnId = "manual-" + outcome;
+              const prompt = "/compact " + outcome;
+              yield* session.startTurn({ turnId, prompt });
+              yield* harness.awaitRequest(
+                (r) => r.type === "compact" && r.customInstructions === outcome,
+              );
+              yield* harness.pushEvent({ type: "compaction_start", reason: "manual" });
+              assert.include(yield* Queue.take(events), { type: "compaction.started", turnId });
+              const rejected = outcome === "failed";
+              const cancelled = outcome === "interrupted";
+              const result =
+                outcome === "completed"
+                  ? { summary: "Kept decisions", tokensBefore: 250, estimatedTokensAfter: 90 }
+                  : undefined;
+              yield* harness.pushEvent({
+                type: "compaction_end",
+                reason: "manual",
+                aborted: cancelled,
+                ...(rejected ? { errorMessage: "Nothing to compact" } : {}),
+                result,
+              });
+              const end = yield* Queue.take(events);
+              assert.include(end, { type: "compaction.completed", turnId, aborted: cancelled });
+              if (result) assert.include(end, { tokensBefore: 250, tokensAfter: 90 });
+              else {
+                assert.notProperty(end, "tokensBefore");
+                assert.notProperty(end, "tokensAfter");
+              }
+              yield* harness.pushEvent({
+                type: "response",
+                command: "compact",
+                success: !!result,
+                data: result,
+                error: cancelled ? "Aborted" : "Nothing to compact",
+              });
+              assert.include(yield* Queue.take(events), { type: "turn.settled", turnId, outcome });
+            }
+            assert.lengthOf(
+              harness.received.filter((r) => r.type === "compact"),
+              3,
+            );
+            assert.isFalse(harness.received.some((r) => r.type === "prompt"));
+          }),
+        ),
+    );
+
+    it.effect("accepts a result-only reply but never drops attachments to compact", () =>
       Effect.scoped(
         Effect.gen(function* () {
           const harness = yield* makeFakePiHarness();
@@ -822,21 +884,50 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
             .openSession(baseOpenInput)
             .pipe(Effect.provide(spawnerLayer));
           const settledCompact = yield* Deferred.make<void>();
+          const settledAttached = yield* Deferred.make<void>();
+          const completed: AgentRuntimeEvent[] = [];
           yield* Stream.runForEach(session.events, (e) =>
             Effect.sync(() => {
+              if (e.type === "compaction.completed") completed.push(e);
               if (e.type === "turn.settled" && e.turnId === "t-cmp")
                 Deferred.doneUnsafe(settledCompact, Exit.void);
+              if (e.type === "turn.settled" && e.turnId === "t-attached")
+                Deferred.doneUnsafe(settledAttached, Exit.void);
             }),
           ).pipe(Effect.forkScoped);
 
-          yield* session.startTurn({ turnId: "t-cmp", prompt: "/compact focus errors" });
+          yield* session.startTurn({ turnId: "t-cmp", prompt: "  /COMPACT\u3000focus errors" });
           yield* Deferred.await(settledCompact);
+          assert.lengthOf(completed, 1);
+          assert.include(completed[0], { summary: "compacted summary", tokensBefore: 1200 });
+          assert.notProperty(completed[0], "tokensAfter");
           assert.isDefined(
             harness.received.find(
               (r) => r.type === "compact" && r.customInstructions === "focus errors",
             ),
           );
 
+          yield* session.startTurn({
+            turnId: "t-attached",
+            prompt: "/compact",
+            attachments: [
+              ChatFileAttachment.make({
+                type: "file",
+                id: ChatAttachmentId.make("compact-file-12345678-1234-1234-1234-123456789abc"),
+                name: "notes.txt",
+                mimeType: "text/plain",
+                sizeBytes: 1,
+              }),
+            ],
+          });
+          yield* harness.awaitRequest(
+            (r) => r.type === "prompt" && String(r.message).startsWith("/compact"),
+          );
+          assert.lengthOf(
+            harness.received.filter((r) => r.type === "compact"),
+            1,
+          );
+          yield* Deferred.await(settledAttached);
           yield* session.startTurn({ turnId: "t-txt", prompt: "/compacted notes" });
           yield* harness.awaitRequest(
             (r) => r.type === "prompt" && r.message === "/compacted notes",

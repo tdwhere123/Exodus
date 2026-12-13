@@ -1,3 +1,4 @@
+import { IDLE_COMPACTION_TEXT } from "@exodus/contracts/execution";
 import { RequestId, type PiModelSelection } from "@exodus/contracts/protocol/identity";
 import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
 import { useGT } from "gt-react";
@@ -95,6 +96,7 @@ export function ExodusComposer({
   sendShortcut,
   followUpBehavior,
   contextUsage,
+  contextCompaction,
   initialSendState,
   initialDispositionPrompt = null,
   onDispatchEnvelope,
@@ -371,6 +373,43 @@ export function ExodusComposer({
         : gt("Ask or describe what you want…"));
 
   const isInputDisabled = disabled || Boolean(readOnlyReason) || target === null || sendUncertain;
+  const compactionReceipt =
+    sendState.phase === "accepted_running" ? sendState.compaction : undefined;
+  const compactionRequested = Boolean(
+    compactionReceipt &&
+    target?.kind === "main" &&
+    compactionReceipt.expectedVersion === target.expectedVersion &&
+    contextCompaction &&
+    !contextCompaction.hasRun(compactionReceipt.messageId),
+  );
+  const compact =
+    target?.kind === "main" &&
+    target.expectedVersion != null &&
+    contextCompaction &&
+    onDispatchEnvelope
+      ? {
+          requested: compactionRequested,
+          disabled:
+            isInputDisabled ||
+            !queueAuthoritative ||
+            queueCtrl.inFlight ||
+            sendState.phase === "sending" ||
+            contextCompaction.busy ||
+            compactionRequested,
+          onClick: () => {
+            void executeComposerSend({
+              store,
+              target,
+              environmentId,
+              requestId: createRequestId(),
+              submittedDraft: null,
+              text: IDLE_COMPACTION_TEXT,
+              queueState: effectiveQueueState,
+              dispatchEnvelope: onDispatchEnvelope,
+            });
+          },
+        }
+      : undefined;
   const showTargetStrip = showTargetStripProp ?? target?.kind !== "main";
   // A send receipt is historical; the current binding's queue decides whether it is still queued.
   const displayedSendState =
@@ -616,7 +655,7 @@ export function ExodusComposer({
         </ComposerSurface.Host>
         {contextUsage !== undefined && (
           <ComposerSurface.ContextStrip>
-            <ComposerContextMeter usage={contextUsage} />
+            <ComposerContextMeter usage={contextUsage} compact={compact} />
           </ComposerSurface.ContextStrip>
         )}
       </div>

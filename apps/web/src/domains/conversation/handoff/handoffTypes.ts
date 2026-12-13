@@ -1,3 +1,5 @@
+import type { OrchestrationV2TurnItemStatus } from "@exodus/contracts/execution";
+
 interface HandoffItem {
   readonly id: string;
   readonly kind: "summary" | "recent" | "citation" | "omitted";
@@ -27,7 +29,9 @@ export type TimelineHandoff =
         | {
             readonly kind: "compaction";
             readonly coveredRange?: string;
-            readonly compacting?: boolean | undefined;
+            readonly status: OrchestrationV2TurnItemStatus;
+            readonly beforeTokenCount?: number | undefined;
+            readonly afterTokenCount?: number | undefined;
           }
       ))
   | {

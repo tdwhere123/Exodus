@@ -32,6 +32,7 @@ import {
 import { GitCommandError } from "@exodus/contracts/workspace";
 import {
   PI_DRIVER_KIND,
+  isCompactionCommandMessage,
   ProviderSetupError,
   OrchestrationV2DomainEvent,
   ExecutionSnapshot,
@@ -242,9 +243,7 @@ function startWithMissingWorktree(
             return Effect.succeed({
               ...projection,
               hasConversation: projection.messages.some(
-                (m) =>
-                  m.role === "user" &&
-                  (m.text.trim().toLowerCase() !== "/compact" || m.attachments.length > 0),
+                (m) => m.role === "user" && !isCompactionCommandMessage(m),
               ),
             });
           },
@@ -1173,9 +1172,7 @@ function makeLocalCommandHarness(input: {
     Effect.succeed({
       ...projection,
       hasConversation: projection.messages.some(
-        (m) =>
-          m.role === "user" &&
-          (m.text.trim().toLowerCase() !== "/compact" || m.attachments.length > 0),
+        (m) => m.role === "user" && !isCompactionCommandMessage(m),
       ),
     }),
   );
@@ -1192,9 +1189,7 @@ function makeLocalCommandHarness(input: {
       : Effect.as(failReadIfRunning, {
           ...projection,
           hasConversation: projection.messages.some(
-            (m) =>
-              m.role === "user" &&
-              (m.text.trim().toLowerCase() !== "/compact" || m.attachments.length > 0),
+            (m) => m.role === "user" && !isCompactionCommandMessage(m),
           ),
         }),
   );
@@ -3241,12 +3236,15 @@ effectIt.effect.each([
   }),
 );
 
-for (const previousMessages of [[], ["/compact", " /COMPACT "]]) {
+for (const previousMessages of [[], ["/compact", " /COMPACT ", "/compact with notes"]]) {
   effectIt.effect(
     `rejects compaction without conversation context after ${previousMessages.length} prior compactions`,
     () =>
       Effect.gen(function* () {
-        const harness = makeLocalCommandHarness({ text: "/compact", previousMessages });
+        const harness = makeLocalCommandHarness({
+          text: previousMessages.length ? "/compact keep details" : "/compact",
+          previousMessages,
+        });
 
         yield* harness.start;
 
