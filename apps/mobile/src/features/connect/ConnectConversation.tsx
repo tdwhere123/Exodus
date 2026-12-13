@@ -1,12 +1,10 @@
 import { useGT } from "gt-react-native";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import {
-  IconArrowUp,
-  IconPlayerPlayFilled,
-  IconPlayerStopFilled,
-  IconRefresh,
-} from "@tabler/icons-react-native";
+import IconArrowUp from "@tabler/icons-react-native/IconArrowUp";
+import IconPlayerPlayFilled from "@tabler/icons-react-native/IconPlayerPlayFilled";
+import IconPlayerStopFilled from "@tabler/icons-react-native/IconPlayerStopFilled";
+import IconRefresh from "@tabler/icons-react-native/IconRefresh";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { uuidv4 } from "../../lib/uuid";
 import { useProjects } from "../../state/entities";

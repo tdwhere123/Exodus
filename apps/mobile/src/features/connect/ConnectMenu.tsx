@@ -1,12 +1,10 @@
 import { useGT } from "gt-react-native";
-import {
-  IconCheck,
-  IconDeviceDesktop,
-  IconPlus,
-  IconSettings,
-  IconUsers,
-  IconX,
-} from "@tabler/icons-react-native";
+import IconCheck from "@tabler/icons-react-native/IconCheck";
+import IconDeviceDesktop from "@tabler/icons-react-native/IconDeviceDesktop";
+import IconPlus from "@tabler/icons-react-native/IconPlus";
+import IconSettings from "@tabler/icons-react-native/IconSettings";
+import IconUsers from "@tabler/icons-react-native/IconUsers";
+import IconX from "@tabler/icons-react-native/IconX";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useState, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";

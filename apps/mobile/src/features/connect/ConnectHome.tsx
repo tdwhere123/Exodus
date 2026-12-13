@@ -7,7 +7,9 @@ import {
 } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useNavigation } from "@react-navigation/native";
-import { IconArrowLeft, IconDots, IconMenu2 } from "@tabler/icons-react-native";
+import IconArrowLeft from "@tabler/icons-react-native/IconArrowLeft";
+import IconDots from "@tabler/icons-react-native/IconDots";
+import IconMenu2 from "@tabler/icons-react-native/IconMenu2";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { Keyboard, Pressable, Text, View } from "react-native";

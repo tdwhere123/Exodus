@@ -70,20 +70,19 @@ vi.mock("react-native-keyboard-controller", () => ({ KeyboardAvoidingView: View 
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: fixture.navigation }),
 }));
-vi.mock("@tabler/icons-react-native", () => ({
-  IconMenu2: View,
-  IconDots: View,
-  IconUsers: View,
-  IconCheck: View,
-  IconX: View,
-  IconArrowUp: View,
-  IconDeviceDesktop: View,
-  IconPlus: View,
-  IconSettings: View,
-  IconPlayerStopFilled: View,
-  IconPlayerPlayFilled: View,
-  IconRefresh: View,
-}));
+vi.mock("@tabler/icons-react-native/IconArrowLeft", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconMenu2", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconDots", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconUsers", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconCheck", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconX", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconArrowUp", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconDeviceDesktop", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconPlus", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconSettings", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconPlayerStopFilled", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconPlayerPlayFilled", () => ({ default: View }));
+vi.mock("@tabler/icons-react-native/IconRefresh", () => ({ default: View }));
 vi.mock("@legendapp/list/react-native", () => ({
   LegendList: ({
     testID,
