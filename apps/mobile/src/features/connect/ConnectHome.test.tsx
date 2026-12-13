@@ -374,6 +374,39 @@ it("keeps an unresolved send immutable, never replays on reconnect, and retries 
   expect(fixture.id).toHaveBeenCalledTimes(1);
   expect(input().value).toBe("");
 });
+it("releases the draft lock if creating a request throws before dispatch", async () => {
+  fixture.id
+    .mockReset()
+    .mockImplementationOnce(() => {
+      throw new Error("randomness unavailable");
+    })
+    .mockReturnValue("request-2");
+  await paint();
+  await type("Keep the draft");
+  await tap("send");
+  expect(fixture.command).not.toHaveBeenCalled();
+  expect(input().value).toBe("Keep the draft");
+  expect(input().readOnly).toBe(false);
+  await tap("send");
+  expect(fixture.command).toHaveBeenCalledTimes(1);
+  expect(input().value).toBe("");
+});
+
+it("retains the original envelope when dispatch throws synchronously", async () => {
+  fixture.command.mockImplementationOnce(() => {
+    throw new Error("dispatch did not return a receipt");
+  });
+  await paint();
+  await type("Use the same request");
+  await tap("send");
+  expect(fixture.command).toHaveBeenCalledTimes(1);
+  expect(input().readOnly).toBe(true);
+  await tap("send");
+  expect(fixture.command.mock.calls[1]).toEqual(fixture.command.mock.calls[0]);
+  expect(fixture.id).toHaveBeenCalledTimes(1);
+  expect(input().value).toBe("");
+});
+
 it("keeps rejected drafts local to the recipient and sends structured Room mentions", async () => {
   fixture.command.mockResolvedValueOnce({ _tag: "Success", value: { outcome: { kind: "error" } } });
   await paint();

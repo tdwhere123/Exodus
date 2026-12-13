@@ -37,3 +37,10 @@ it.each([
     expect(config.android?.intentFilters ?? []).toEqual([]);
   },
 );
+
+it("explains what connecting over the local network enables in Exodus", async () => {
+  const config = await loadConfig("production");
+  expect(config.ios?.infoPlist?.NSLocalNetworkUsageDescription).toBe(
+    "Exodus uses your local network to connect to your computer so you can continue the same conversations on this device.",
+  );
+});
