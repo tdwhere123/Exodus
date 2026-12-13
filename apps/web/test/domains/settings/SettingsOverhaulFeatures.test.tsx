@@ -86,6 +86,35 @@ describe("Personal Center local Google Sign-In", () => {
   });
 });
 
+describe("host usage preferences", () => {
+  it("offers history settings even when totals are unknown, but never invents a Host snapshot", () => {
+    const usage = mapUsageFromSummary({
+      windowDays: 7,
+      usageSummary: null,
+      usageResolution: resolveUsageTotalsAndCompleteness({}),
+    });
+    const missing = renderEn(<UsageSettingsSection usage={{ ...usage, preferences: null }} />);
+    expect(missing).toContain("Waiting for usage settings from this host.");
+    expect(missing).not.toContain("Cached usage history");
+    const loaded = renderEn(
+      <UsageSettingsSection
+        usage={{
+          ...usage,
+          preferences: {
+            usageHistoryRetentionDays: 123,
+            usageModelAliases: { "demo/preview": "demo/base" },
+            usagePriceOverrides: {},
+          },
+        }}
+      />,
+    );
+    expect(loaded).toContain("Cached usage history");
+    expect(loaded).toContain("123 days");
+    expect(loaded).toContain("Model ID");
+    expect(loaded).toContain("Read-only");
+  });
+});
+
 describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
   it("reads the Host's effective Git cadence, preserving independent rules on a profile change and reset", () => {
     expect(mapDevicesFromHost({ serverSettings: null }).gitFetch).toBeUndefined();

@@ -9,6 +9,8 @@ import * as Path from "effect/Path";
 import {
   piUsageFormat,
   resolveInstanceTerminalEnvironment,
+  settledPiMessageUsage,
+  settledPiTurnUsage,
 } from "../../../src/server/execution/usage.ts";
 
 it("keeps reported transcript tokens and marks missing input or output incomplete", () => {
@@ -119,4 +121,33 @@ it.layer(NodeServices.layer)("Pi terminal environment", (it) => {
         });
       }),
   );
+});
+
+it("keeps same-turn summary and held reply counters separate from context estimates", () => {
+  const summary = settledPiMessageUsage({ usage: { input: 9, cacheRead: 3, output: 7 } });
+  const answer = settledPiMessageUsage({
+    usage: { input: 8, cacheWrite: 2, output: 5, reasoning: 1 },
+  });
+  expect(settledPiTurnUsage(undefined, answer)).toBe(answer);
+  expect(settledPiTurnUsage(summary, undefined)).toBe(summary);
+  expect(settledPiTurnUsage(summary, answer)).toEqual({
+    usageScope: "main_agent",
+    hasSubagents: false,
+    usageStatus: "complete",
+    inputTokens: 22,
+    outputTokens: 12,
+    cachedInputTokens: 3,
+    cacheCreationTokens: 2,
+    reasoningTokens: 1,
+  });
+  expect(settledPiTurnUsage(null, answer)).toEqual({ ...answer, usageStatus: "partial" });
+  expect(settledPiTurnUsage(summary, null)).toEqual({ ...summary, usageStatus: "partial" });
+  expect(settledPiTurnUsage(null, null)).toBeUndefined();
+  const partial = settledPiMessageUsage({ usage: { input: 9 } });
+  expect(settledPiTurnUsage(partial, partial)).toEqual({
+    usageScope: "main_agent",
+    hasSubagents: false,
+    usageStatus: "partial",
+    inputTokens: 18,
+  });
 });

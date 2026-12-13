@@ -2019,6 +2019,72 @@
   "fec494a113fab99e": "Recorded turns",
   "626992dfeddab321": "Exchange rates",
   "783846cf9d015951": "Refresh rates",
+  "f66177260675bae1": "Input price",
+  "7e9b74ba1ffca65e": "Output price",
+  "283f66d0b550846d": "Cache read price",
+  "646ca5f3afdcf1c8": "Cache write price",
+  "c122d39a2171d8c8": "Use input price",
+  "7100c88b4b86dc40": "Count usage as",
+  "39bad3d4961d3e12": "Cached usage history",
+  "1ce9df54af1243af": "Recent or configured model",
+  "586b19389d84a37e": [
+    "Default (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " days)"
+  ],
+  "1a25880f191c52d7": "Unlimited",
+  "3e4ccfdc31d5c8ca": "Custom price",
+  "7d77c24f9e2e18e9": "USD per million tokens. This replaces reported costs for this model. Blank cache prices use the input price; zero means free.",
+  "9c6e8e867118e591": "Price override",
+  "ae0b97495aab002a": "Enter input and output prices. All prices must be zero or greater.",
+  "80c94f3f3dd7c399": "Reset price",
+  "c111f37f62d937dd": "Save price",
+  "ba7fc9d87ef965d3": "Model alias",
+  "ee35ee44452f60c3": "Group usage under another model and use its price. This does not change which model runs.",
+  "6cc8f2a5f24b5a59": "Count usage as",
+  "38b344bfa7d50343": "Alias",
+  "443ad8185945c128": "This alias would create or enter a loop.",
+  "8f965f9bdc45d5cd": [
+    "Currently grouped under ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "414491be0ccb2305": "Remove alias",
+  "f996834bec50aaa4": "Save alias",
+  "a7c618ff88831c6f": [
+    "Edit the price on ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "."
+  ],
+  "de50493208d1436f": "The saved price for this alias is inactive.",
+  "5de0328b84b6b0fd": "Host usage settings",
+  "0014ce0aaf1bd68a": "Read-only",
+  "7d025dcbea7cf73d": "Cached usage history",
+  "bfe9c89fe18eac30": "How long to retain usage from removed logs. Original logs are not deleted.",
+  "36141f7c55e87aa0": "Recent or configured model",
+  "22230b70c261512a": "Enter a model ID",
+  "bd88a6806d44e034": "Use the full ID from the usage report, such as provider/model. These rules affect estimates, not your provider bill.",
+  "bd0305a8d2d111c3": "History and model costs",
+  "432a263b413a9618": "Waiting for usage settings from this host.",
+  "919c71d8617522a2": "Could not update usage settings.",
+  "a68724ab9c835ed1": "Reading notes",
+  "c73418c2ea50ca9d": "Weekly plan",
+  "bc79b8827bd6278c": "Books",
+  "2eca24cf02b78ae5": "Organizing highlights",
+  "4db7a85e1cdbea05": "Morning reading",
+  "4cfda0de9febe709": "A letter by the lake",
   "350892b1f33b714c": "Pricing catalog",
   "4dbd1edd220064cd": [
     "Fresh catalog · ",

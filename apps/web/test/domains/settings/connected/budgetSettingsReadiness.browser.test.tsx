@@ -516,3 +516,96 @@ it("sends only the edited Git policy and waits for the selected Host to publish 
     .toBeDisabled();
   expect(settingsWrites()).toHaveLength(2);
 });
+
+it("writes individual billing rules, rejects alias loops and shows only the selected Host's readback", async () => {
+  const owner = EnvironmentId.make("usage-rule-owner");
+  const readOnly = EnvironmentId.make("usage-rule-reader");
+  const settings = Atom.make<ServerSettings | null>(null);
+  const old = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    usageHistoryRetentionDays: 123,
+    usageModelAliases: { "demo/middle": "demo/base" },
+  });
+  controls.settings.set(owner, settings);
+  controls.settings.set(readOnly, Atom.make<ServerSettings | null>(old));
+  controls.readOnlyHost = readOnly;
+  await using fixture = await openSettings(owner, "usage");
+  const { registry, screen } = fixture;
+  const open = () => screen.getByText("History and model costs", { exact: true }).click();
+  const retention = screen.getByRole("combobox", { name: "Cached usage history" });
+  const model = screen.getByRole("textbox", { name: "Model ID", exact: true });
+  const target = screen.getByRole("textbox", { name: "Count usage as" });
+  const alias = screen.getByRole("button", { name: "Save alias" });
+  const remove = screen.getByRole("button", { name: "Remove alias" });
+  const reset = screen.getByRole("button", { name: "Reset price" });
+  await open();
+  await expect.element(retention).not.toBeInTheDocument();
+  await act(() => {
+    registry.set(settings, old);
+  });
+  await expect.element(retention).toHaveTextContent("123 days");
+  await retention.click();
+  await page.getByRole("option", { name: "Unlimited", exact: true }).click();
+  const keep = { usageHistoryRetentionDays: "unlimited" } as const;
+  const write = (patch: unknown) => ({ environmentId: owner, input: { patch } });
+  await expect.poll(settingsWrites).toEqual([write(keep)]);
+  await expect.element(retention).toHaveTextContent("123 days");
+  const retained = applyServerSettingsPatch(old, keep);
+  await act(() => {
+    registry.set(settings, retained);
+  });
+  await expect.element(retention).toHaveTextContent("Unlimited");
+
+  await userEvent.fill(model, "demo/base");
+  await userEvent.fill(target, "demo/middle");
+  await expect.element(alias).toBeDisabled();
+  await expect.element(screen.getByText("This alias would create or enter a loop.")).toBeVisible();
+  await userEvent.fill(target, "demo/final");
+  await alias.click();
+  const map = { usageModelAliases: { "demo/base": "demo/final" } };
+  await expect.poll(settingsWrites).toEqual([write(keep), write(map)]);
+  await expect.element(remove).not.toBeInTheDocument();
+  const mapped = applyServerSettingsPatch(retained, map);
+  await act(() => {
+    registry.set(settings, mapped);
+  });
+  await expect.element(alias).toBeDisabled();
+  await remove.click();
+  const unmap = { usageModelAliases: { "demo/base": null } };
+  await expect.poll(() => settingsWrites().at(-1)).toEqual(write(unmap));
+  await act(() => {
+    registry.set(settings, applyServerSettingsPatch(mapped, unmap));
+  });
+
+  const input = screen.getByRole("textbox", { name: "Input price", exact: true });
+  await userEvent.fill(input, "0.2");
+  await userEvent.fill(screen.getByRole("textbox", { name: "Output price" }), "1");
+  await userEvent.fill(screen.getByRole("textbox", { name: "Cache read price" }), "0");
+  await screen.getByRole("button", { name: "Save price" }).click();
+  const rate = {
+    usagePriceOverrides: {
+      "demo/base": {
+        inputCostPerMillionTokens: 0.2,
+        outputCostPerMillionTokens: 1,
+        cacheReadCostPerMillionTokens: 0,
+      },
+    },
+  };
+  await expect.poll(() => settingsWrites().at(-1)).toEqual(write(rate));
+  await expect.element(reset).not.toBeInTheDocument();
+  await act(() => {
+    registry.set(settings, applyServerSettingsPatch(retained, rate));
+  });
+  await reset.click();
+  await expect
+    .poll(() => settingsWrites().at(-1))
+    .toEqual(write({ usagePriceOverrides: { "demo/base": null } }));
+  await fixture.show(readOnly);
+  await open();
+  await expect.element(retention).toHaveTextContent("123 days");
+  await expect.element(retention).toBeDisabled();
+  await userEvent.fill(model, "demo/middle");
+  await expect.element(target).toHaveValue("demo/base");
+  await expect.element(target).toBeDisabled();
+  await expect.element(remove).toBeDisabled();
+  expect(settingsWrites()).toHaveLength(5);
+});

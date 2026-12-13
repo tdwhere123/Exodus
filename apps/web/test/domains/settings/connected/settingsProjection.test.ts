@@ -3,6 +3,7 @@ import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
 import {
+  ClientServerSettingsPatch,
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   type ServerProvider,
@@ -22,6 +23,13 @@ import {
 } from "@exodus/shared/projectSettings";
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+import {
+  mapUsagePreferences,
+  parseUsagePrice,
+  usageAliasDestination,
+  usagePriceDraft,
+} from "~/domains/settings/fields/usagePreferences";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ExodusPhysicalResourceState } from "~/environments/exodus";
@@ -771,5 +779,67 @@ describe("settingsProjection", () => {
     };
     const cleared = serializeAboutMePersonaDocument(parsedDoc, { avatarUrl: null });
     expect(JSON.parse(cleared).avatarUrl).toBeUndefined();
+  });
+});
+
+const encodeSettingsPatch = Schema.encodeSync(ClientServerSettingsPatch);
+const decodeSettingsPatch = Schema.decodeSync(ClientServerSettingsPatch);
+
+describe("Host usage preferences", () => {
+  it("follows the same alias chains as Host aggregation and refuses self, indirect and incoming loops", () => {
+    const aliases = { "demo/middle": "demo/end", loop: "loop", nested: "demo/preview" };
+    expect(usageAliasDestination(aliases, "demo/preview", " demo/middle ")).toBe("demo/end");
+    for (const dest of ["", "demo/preview", "nested", "loop"]) {
+      expect(usageAliasDestination(aliases, "demo/preview", dest)).toBeUndefined();
+    }
+  });
+  it("round-trips zero prices and inherited cache rates and rejects missing, negative or non-finite rates", () => {
+    const valid = { input: "0.25", output: "1", cacheRead: "0", cacheWrite: "" };
+    const price = parseUsagePrice(valid);
+    expect(price).toEqual({
+      inputCostPerMillionTokens: 0.25,
+      outputCostPerMillionTokens: 1,
+      cacheReadCostPerMillionTokens: 0,
+    });
+    expect(usagePriceDraft(price ?? undefined)).toEqual(valid);
+    for (const raw of ["-1", "Infinity", "1e999", "0x2", "$1", "bad"]) {
+      expect(parseUsagePrice({ ...valid, cacheWrite: raw })).toBeNull();
+    }
+    expect(parseUsagePrice({ ...valid, output: "  " })).toBeNull();
+    expect(parseUsagePrice({ ...valid, input: "" })).toBeNull();
+  });
+  it("uses the exact wire patch and rereads only the selected host after each keyed upsert and removal", () => {
+    let host = DEFAULT_SERVER_SETTINGS;
+    const update = (patch: Parameters<typeof applyServerSettingsPatch>[1]) => {
+      const wire = encodeSettingsPatch(patch);
+      host = applyServerSettingsPatch(host, decodeSettingsPatch(wire));
+    };
+    expect(mapUsagePreferences(null, update)).toBeNull();
+    expect(mapUsagePreferences(host, undefined)?.update).toBeUndefined();
+    const fresh = () => mapUsagePreferences(host, update)!;
+    const start = fresh();
+    const price = {
+      inputCostPerMillionTokens: 1,
+      outputCostPerMillionTokens: 2,
+      cacheReadCostPerMillionTokens: 0,
+    };
+    start.update?.({
+      usageHistoryRetentionDays: "unlimited",
+      usageModelAliases: { "demo/old": "demo/main", "demo/preview": "demo/main" },
+      usagePriceOverrides: { "demo/main": price, "demo/other": price },
+    });
+    expect(start.usagePriceOverrides).toEqual({});
+    expect(fresh().usageHistoryRetentionDays).toBe("unlimited");
+    expect(fresh().usagePriceOverrides["demo/main"]).toEqual(price);
+    fresh().update?.({
+      usageHistoryRetentionDays: DEFAULT_SERVER_SETTINGS.usageHistoryRetentionDays,
+      usageModelAliases: { "demo/old": null },
+      usagePriceOverrides: { "demo/other": null },
+    });
+    expect(fresh().usageModelAliases).toEqual({ "demo/preview": "demo/main" });
+    expect(fresh().usagePriceOverrides).toEqual({ "demo/main": price });
+    expect(fresh().usageHistoryRetentionDays).toBe(
+      DEFAULT_SERVER_SETTINGS.usageHistoryRetentionDays,
+    );
   });
 });

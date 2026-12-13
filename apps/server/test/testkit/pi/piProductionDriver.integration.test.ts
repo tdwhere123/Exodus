@@ -478,7 +478,21 @@ describe("Pinned Pi production driver orchestration", () => {
       yield* Effect.promise(() => arrival.promise).pipe(Effect.timeout("5 seconds"));
       expect(yield* statuses).toEqual(["submitted", "prepared"]);
       release.resolve();
-      expect(yield* session.settle).toMatchObject({ status: "completed" });
+      const events = yield* session.runtime.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.timeout("10 seconds"),
+      );
+      expect(events.at(-1)).toMatchObject({ status: "completed" });
+      const settled = events.findLast((event) => event.type === "provider_turn.updated");
+      // Two summary requests and one subsequent skill response; the two seed turns
+      // belong to separate provider turns. The final reply must not replace the summary cost.
+      expect(pi.harness.endpoint.requestCount).toBe(5);
+      expect(settled).toMatchObject({
+        providerTurn: {
+          turnTokenUsage: { usageStatus: "complete", inputTokens: 30, outputTokens: 15 },
+        },
+      });
       expectLinkedSteer(pi.harness.endpoint.requests.at(-1)?.body);
       expect(yield* statuses).toEqual(["submitted", "submitted"]);
     }).pipe(Effect.provide(layer)),

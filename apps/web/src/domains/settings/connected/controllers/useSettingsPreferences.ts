@@ -35,6 +35,7 @@ import type {
   SpeechSettingsPatch,
   UserProfilePatch,
 } from "../../settingsTypes";
+import type { UsagePreferencesPatch } from "../../fields/usagePreferences";
 import { reserveGoogleSignInPopup, type GoogleSignInPopup } from "../googleSignIn/popup";
 import {
   feedbackForProfileRead,
@@ -395,6 +396,8 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     startHostGoogleOAuth,
     updateClientPref,
     handleSignInGoogle,
+    updateUsagePreferences: (patch: UsagePreferencesPatch) =>
+      applyPref({}, patch, gt("Could not update usage settings.")),
     deviceApprovalHandlers: {
       onToggleConnectDeviceApproval: (enabled: boolean) =>
         applyPref(

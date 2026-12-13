@@ -11,6 +11,7 @@ import { Button } from "~/ui/primitives/button";
 import { buildUsageExportCsv, buildUsageExportJson } from "./connected/usageProjection";
 import { SettingsGroup } from "./fields/SettingsFields";
 import { BudgetEditor } from "./sections/UsageBudgetEditor";
+import { UsagePreferencesSection } from "./fields/UsagePreferencesSection";
 import { UsageTrend } from "./sections/MeasuredSparkline";
 import {
   formatCountValue,
@@ -552,6 +553,9 @@ export function UsageSettingsSection({
           </FormSection>
         )}
       </details>
+      {usage.preferences !== undefined && (
+        <UsagePreferencesSection preferences={usage.preferences} models={usage.byModel} />
+      )}
       {metric !== "limits" && (
         <details data-slot="usage-metric-category">
           <summary>

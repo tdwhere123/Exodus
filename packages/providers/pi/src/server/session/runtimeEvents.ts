@@ -25,10 +25,10 @@ import {
 } from "../execution/compaction.ts";
 import { notePiFileToolPhase, notePiFileWriterAttemptSettled } from "../execution/fileToolPhase.ts";
 import type { PiSelectionState } from "../execution/modelSelection.ts";
-import type { PiCompactionPromptQueue } from "../execution/promptLifecycle.ts";
+import type { PiCompactionPromptQueue, PiPromptSend } from "../execution/promptLifecycle.ts";
 import type { PiSteerAcknowledgement, PiSteerQueue } from "../execution/steerQueue.ts";
 import { contentText, piCommandOutputDelta, piToolOutput } from "../execution/toolOutput.ts";
-import { settledPiMessageUsage } from "../execution/usage.ts";
+import { settledPiMessageUsage, settledPiTurnUsage } from "../execution/usage.ts";
 import {
   buildPiExtensionInteractionRequest,
   formatPiExtensionError,
@@ -58,14 +58,9 @@ export const isUnavailableError = Schema.is(AgentRuntimeUnavailableError);
 
 export type SteerReply = Deferred.Deferred<PiSteerAcknowledgement, AgentRuntimeSessionError>;
 
-export interface PendingPromptSend {
+export interface PendingPromptSend extends PiPromptSend {
   readonly id: string;
-  readonly turnId: string;
-  readonly kind: "turn_start" | "steer";
-  readonly record: PiRpcRecord;
   readonly steerReply?: SteerReply;
-  readonly messageId?: string;
-  readonly assemblyId?: string;
 }
 
 export interface ActiveTurnState {
@@ -83,7 +78,8 @@ export interface ActiveTurnState {
     { readonly requestId: string; readonly value: string }
   >;
   deliveryId?: string | undefined;
-  turnUsage?: TurnTokenUsage | undefined;
+  summaryUsage?: TurnTokenUsage | null;
+  lastAssistantUsage?: TurnTokenUsage | null;
   latestCompactionAfterTokens: number | null;
   lastStopReason?: string | undefined;
   lastAssistantError?: string | undefined;
@@ -215,7 +211,7 @@ const reportCompaction = Effect.fn("PiRuntime.reportCompaction")(function* (
       turn.manualCompaction = "reported";
       if (event.aborted) turn.lastStopReason = "aborted";
       else if (event.errorMessage) turn.errorMessage = event.errorMessage;
-      else turn.turnUsage = settledPiMessageUsage(recordField(record, "result"));
+      else turn.summaryUsage = settledPiMessageUsage(recordField(record, "result")) ?? null;
     }
   }
   yield* emitEvent(ctx, event);
@@ -277,6 +273,7 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
     });
   }
   // Pi can retry several assistant attempts within one turn, or abort during backoff.
+  const tokenUsage = settledPiTurnUsage(turn.summaryUsage, turn.lastAssistantUsage);
   const stopReason = turn.abortRequested ? "aborted" : turn.lastStopReason;
   const errorMessage =
     turn.errorMessage ??
@@ -296,7 +293,7 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
     ...(nativeEntryId ? { nativeEntryId } : {}),
     ...(retainedEntryIds ? { retainedEntryIds } : {}),
     ...(turn.assistantText ? { assistantText: turn.assistantText } : {}),
-    ...(turn.turnUsage ? { tokenUsage: turn.turnUsage } : {}),
+    ...(tokenUsage ? { tokenUsage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(stopReason ? { stopReason } : {}),
     ...(errorMessage ? { errorMessage } : {}),
@@ -482,7 +479,8 @@ const handleMessageStreamEvent = Effect.fn("PiRuntime.handleMessageStreamEvent")
     turn.lastStopReason = recordString(msg, "stopReason");
     turn.lastAssistantError = recordString(msg, "errorMessage");
     const usage = settledPiMessageUsage(msg, ctx.selectionState.contextWindow);
-    if (usage !== undefined) turn.turnUsage = usage;
+    if (usage) turn.lastAssistantUsage = usage;
+    else turn.lastAssistantUsage ??= null;
     const text = contentText(recordField(msg, "content"));
     if (text) turn.assistantText = text;
   }

@@ -304,6 +304,30 @@ export function settledPiMessageUsage(
   }
   const inputTokens =
     input === undefined ? undefined : input + (cachedInputTokens ?? 0) + (cacheCreationTokens ?? 0);
+  return piTurnCounters({
+    inputTokens,
+    outputTokens,
+    cachedInputTokens,
+    cacheCreationTokens,
+    reasoningTokens,
+  });
+}
+
+function piTurnCounters({
+  inputTokens,
+  outputTokens,
+  cachedInputTokens,
+  cacheCreationTokens,
+  reasoningTokens,
+  partial,
+}: {
+  inputTokens: number | undefined;
+  outputTokens: number | undefined;
+  cachedInputTokens: number | undefined;
+  cacheCreationTokens: number | undefined;
+  reasoningTokens: number | undefined;
+  partial?: boolean;
+}): TurnTokenUsage | undefined {
   if (inputTokens === undefined && outputTokens === undefined && reasoningTokens === undefined) {
     return undefined;
   }
@@ -313,7 +337,7 @@ export function settledPiMessageUsage(
     ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
     hasSubagents: false,
   } as const;
-  if (inputTokens !== undefined && outputTokens !== undefined) {
+  if (!partial && inputTokens !== undefined && outputTokens !== undefined) {
     return {
       usageScope: "main_agent",
       usageStatus: "complete",
@@ -329,4 +353,27 @@ export function settledPiMessageUsage(
     ...(outputTokens === undefined ? {} : { outputTokens }),
     ...optionalFields,
   };
+}
+
+// A steer held during manual compaction can resume on the same provider turn.
+// undefined = no such phase, null = phase ran but did not report its counters.
+export function settledPiTurnUsage(
+  summary: TurnTokenUsage | null | undefined,
+  answer: TurnTokenUsage | null | undefined,
+): TurnTokenUsage | undefined {
+  if (summary === undefined) return answer ?? undefined;
+  if (answer === undefined) return summary ?? undefined;
+  if (!summary || !answer) {
+    const known = summary ?? answer;
+    return known ? { ...known, usageStatus: "partial" } : undefined;
+  }
+  const add = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : a + b);
+  return piTurnCounters({
+    inputTokens: add(summary.inputTokens, answer.inputTokens),
+    outputTokens: add(summary.outputTokens, answer.outputTokens),
+    cachedInputTokens: add(summary.cachedInputTokens, answer.cachedInputTokens),
+    cacheCreationTokens: add(summary.cacheCreationTokens, answer.cacheCreationTokens),
+    reasoningTokens: add(summary.reasoningTokens, answer.reasoningTokens),
+    partial: summary.usageStatus !== "complete" || answer.usageStatus !== "complete",
+  });
 }

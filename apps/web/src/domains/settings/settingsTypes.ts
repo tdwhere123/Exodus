@@ -30,6 +30,7 @@ import type {
   UpstreamProviderAuthItem,
 } from "./providers/providerAuthModel";
 import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
+import type { UsagePreferences } from "./fields/usagePreferences";
 
 export type {
   CustomExodusTheme,
@@ -400,6 +401,7 @@ export interface UsageBudgetEditor {
 }
 
 export interface UsageSettingsData {
+  readonly preferences?: UsagePreferences | null;
   readonly windowDays: UsageWindowDays;
   readonly completeness: UsageCompletenessState;
   readonly totalTokens: number | null;

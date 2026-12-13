@@ -12,6 +12,7 @@ import { createBackupCommands } from "@exodus/client-runtime/host";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
+import { mapUsagePreferences } from "../fields/usagePreferences";
 import { makeWindow } from "@exodus/shared/usageFormat";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -507,6 +508,10 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             providers: serverProviders,
             quotaProbe: quotas.probe,
           }),
+          preferences: mapUsagePreferences(
+            loadedServerSettings,
+            canWriteSettings ? prefs.updateUsagePreferences : undefined,
+          ),
           budgets: hostBudgets.budgets,
         }}
         onRefreshProviderQuotas={quotas.refresh}

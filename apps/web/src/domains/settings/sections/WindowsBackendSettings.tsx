@@ -84,8 +84,7 @@ export function WindowsBackendSettingsConnection({ port }: { readonly port: Back
       onApply={async (choice) => {
         const req = current.current;
         const res = await port.setWindowsBackendMode(choice);
-        if (req !== null && current.current === req && !res.restartScheduled)
-          setObs({ port, state: res.state });
+        if (req !== null && current.current === req && !res.restartScheduled) retryRead.current?.();
         return res;
       }}
     />
@@ -119,7 +118,10 @@ function BackendControls({ state, onApply }: Props) {
   const hasWsl2 = !state.nativeOnlyPackage && distros.length > 0;
   const blocked = form.status === "saving" || form.status === "restarting";
   const req = { mode: form.mode, distro: form.mode === "wsl2" ? form.distro : null };
-  const changed = req.mode !== state.mode || (req.mode === "wsl2" && req.distro !== state.distro);
+  const changed =
+    state.legacyDual ||
+    req.mode !== state.mode ||
+    (req.mode === "wsl2" && req.distro !== state.distro);
   const badDistro = form.distro !== null && !distros.some((d) => d.name === form.distro);
   const canApply = changed && !blocked && (form.mode !== "wsl2" || (hasWsl2 && !badDistro));
 

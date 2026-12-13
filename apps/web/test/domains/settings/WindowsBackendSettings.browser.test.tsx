@@ -109,6 +109,39 @@ it("distinguishes a native-only package from a missing distribution", async () =
   await expect.element(screen.getByRole("tab", { name: "Windows" })).toBeEnabled();
 });
 
+it("can explicitly replace dual mode with Windows and re-reads a no-op change", async () => {
+  const windows = {
+    ...state,
+    mode: "windows",
+    effectiveBackend: "windows",
+    effectiveDistro: null,
+    available: true,
+  } as const;
+  const port = {
+    getWslState: vi
+      .fn()
+      .mockResolvedValueOnce({ ...windows, legacyDual: true })
+      .mockResolvedValue(windows),
+    setWindowsBackendMode: vi.fn(async () => ({ restartScheduled: false })),
+  };
+  await using screen = await render(
+    <GTProvider defaultLocale="en">
+      <WindowsBackendSettingsConnection port={port} />
+    </GTProvider>,
+    { router: false },
+  );
+  const apply = screen.getByRole("button", { name: "Apply and restart" });
+  await expect.element(screen.getByText("Additional WSL backend")).toBeVisible();
+  await apply.click();
+  expect(port.setWindowsBackendMode).toHaveBeenCalledExactlyOnceWith({
+    mode: "windows",
+    distro: null,
+  });
+  await expect.poll(() => port.getWslState.mock.calls.length).toBe(2);
+  await expect.element(screen.getByText("Additional WSL backend")).not.toBeInTheDocument();
+  await expect.element(apply).toBeDisabled();
+});
+
 it("does not offer a Windows backend selector on unrelated platforms", async () => {
   const onApply = vi.fn();
   await using screen = await render(layout({ ...state, platformSupported: false }, onApply), {
@@ -120,7 +153,7 @@ it("does not offer a Windows backend selector on unrelated platforms", async () 
 });
 
 it("does not reuse a settings snapshot received from an earlier desktop bridge", async () => {
-  const nativeState = { ...state, enabled: true, available: true, wslOnly: true };
+  const nativeState = { ...state, available: true };
   const first = Promise.withResolvers<typeof nativeState>();
   const stale = { getWslState: vi.fn(() => first.promise), setWindowsBackendMode: vi.fn() };
   const current = {

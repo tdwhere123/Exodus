@@ -1,7 +1,9 @@
+import * as Effect from "effect/Effect";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
 import { m } from "../i18n/messages.ts";
+import type { DesktopAppSettings } from "../settings/DesktopAppSettings.ts";
 import { applySummonShortcut, shellCatalog, shellHost } from "../window/DesktopWindowManager.ts";
 
 const TRAY_ICON =
@@ -60,6 +62,22 @@ function syncShortcut(): void {
   shellCatalog().setResidence({ shortcut: applied.accelerator });
 }
 
+// The tray edits a startup preference. It never stops or starts a running Host.
+export function syncLocalEnvironmentPreference(enabled: boolean): void {
+  shellCatalog().setResidence({ localEnvironmentOnStartup: enabled });
+  rebuildTrayMenu();
+}
+
+export const saveLocalEnvironmentPreference = Effect.fn(
+  "desktop.tray.saveLocalEnvironmentPreference",
+)(function* (
+  settings: Pick<DesktopAppSettings["Service"], "setLocalEnvironmentEnabled">,
+  enabled: boolean,
+) {
+  const saved = yield* settings.setLocalEnvironmentEnabled(enabled);
+  syncLocalEnvironmentPreference(saved.settings.localEnvironmentEnabled);
+});
+
 function rebuildTrayMenu(): void {
   if (!tray || tray.isDestroyed()) return;
   const policy = shellCatalog().residence();
@@ -68,15 +86,10 @@ function rebuildTrayMenu(): void {
     { label: m(msg("Quick Composer")), click: () => shellHost()?.focusQuickComposer() },
     { type: "separator" },
     {
-      label: policy.environmentPaused
-        ? m(msg("Resume Local Environment"))
-        : m(msg("Pause Local Environment")),
-      click: () => {
-        const paused = !shellCatalog().residence().environmentPaused;
-        shellCatalog().setResidence({ environmentPaused: paused });
-        shellHost()?.setLocalEnvironmentEnabled(!paused);
-        rebuildTrayMenu();
-      },
+      label: policy.localEnvironmentOnStartup
+        ? m(msg("Disable Local Environment on Next Launch"))
+        : m(msg("Enable Local Environment on Next Launch")),
+      click: () => shellHost()?.setLocalEnvironmentEnabled(!policy.localEnvironmentOnStartup),
     },
     {
       label: m(msg("Summon Main Window")),

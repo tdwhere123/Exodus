@@ -1,4 +1,6 @@
 import { ConversationId } from "@exodus/contracts/protocol/identity";
+import { msg } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react";
 import { createViewRef, findViewLocation, resourcePanes } from "~/space/spaceLayout";
 import type { SpaceStore } from "~/space/spaceStore";
@@ -17,7 +19,9 @@ import { buildStreamSchedule, STREAMING_SCRIPTS } from "../streaming/streamingSc
 
 const ren = labTarget("ren", "Ren");
 const xi = labTarget("xi", "Xi");
+type DeskTitle = (translate: MessageResolver) => string;
 function chatView(owner: LabTarget) {
+  const title: DeskTitle = () => owner.targetLabel;
   const resource = {
     kind: "conversation",
     conversationId: owner.conversationId,
@@ -27,7 +31,7 @@ function chatView(owner: LabTarget) {
     owner,
     resource,
     ref: createViewRef(resource),
-    title: { zh: owner.targetLabel, en: owner.targetLabel },
+    title,
   };
 }
 export const deskChats = [target, ren, xi].map(chatView);
@@ -35,7 +39,7 @@ function forkView(
   origin: typeof target,
   id: string,
   cutOrder: number,
-  title: Record<LabRenderContext["locale"], string>,
+  title: DeskTitle,
   source: Record<LabRenderContext["locale"], string>,
 ) {
   const conversationId = ConversationId.make("lab:fork:" + id);
@@ -49,11 +53,7 @@ function forkView(
 }
 type DeskFork = ReturnType<typeof forkView>;
 
-export function openDeskFork(
-  store: SpaceStore,
-  branch: DeskFork,
-  locale: LabRenderContext["locale"],
-) {
+export function openDeskFork(store: SpaceStore, branch: DeskFork, translate: MessageResolver) {
   const { effectiveLayout: layout, temporaryStack } = store.getSnapshot();
   if (findViewLocation(layout, branch.ref.identityKey)) return openDeskChat(store, branch);
   const panes = resourcePanes(layout.resources);
@@ -71,7 +71,7 @@ export function openDeskFork(
   }
   return store.openResourceInTemporaryLayer(branch.resource, {
     paneIndex: Math.max(0, paneIndex),
-    label: branch.title[locale],
+    label: branch.title(translate),
   });
 }
 type DeskChat = (typeof deskChats)[number];
@@ -131,26 +131,17 @@ const highlights = forkView(
   target,
   "highlights",
   3,
-  {
-    zh: "书摘怎么分类",
-    en: "Organizing highlights",
-  },
+  (translate) => translate(msg("Organizing highlights")),
   { zh: STREAMING_SCRIPTS.zh.history[3]!.body, en: STREAMING_SCRIPTS.en.history[3]!.body },
 );
-const morning = forkView(
-  ren,
-  "morning",
-  1,
-  { zh: "晨读安排", en: "Morning reading" },
-  { zh: peerSamples.zh.ren.reply, en: peerSamples.en.ren.reply },
-);
-const letter = forkView(
-  xi,
-  "letter",
-  1,
-  { zh: "写给湖边的信", en: "A letter by the lake" },
-  { zh: peerSamples.zh.xi.reply, en: peerSamples.en.xi.reply },
-);
+const morning = forkView(ren, "morning", 1, (translate) => translate(msg("Morning reading")), {
+  zh: peerSamples.zh.ren.reply,
+  en: peerSamples.en.ren.reply,
+});
+const letter = forkView(xi, "letter", 1, (translate) => translate(msg("A letter by the lake")), {
+  zh: peerSamples.zh.xi.reply,
+  en: peerSamples.en.xi.reply,
+});
 const deskForks = [highlights, morning, letter];
 
 interface DeskPeers {
@@ -261,13 +252,10 @@ export function DeskConversations({
     const label = Array.from(excerpt)
       .slice(0, locale === "zh" ? 12 : 32)
       .join("");
-    const fork = forkView(
-      origin,
-      origin.conversationId + ":" + order,
-      order,
-      { zh: label, en: label },
-      { zh: text, en: text },
-    );
+    const fork = forkView(origin, origin.conversationId + ":" + order, order, () => label, {
+      zh: text,
+      en: text,
+    });
     const script = peerSample(
       "",
       locale === "zh"

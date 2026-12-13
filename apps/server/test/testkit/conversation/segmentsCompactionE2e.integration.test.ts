@@ -50,7 +50,6 @@ import * as Stream from "effect/Stream";
 import * as RpcAuthorization from "../../../src/access/session/RpcAuthorization.ts";
 import * as CheckpointDiffQuery from "../../../src/execution/engine/checkpoint-diff/CheckpointDiffQuery.ts";
 import * as ServerRuntimeStartup from "../../../src/composition/startup/serverRuntimeStartup.ts";
-import * as Orchestrator from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import * as ThreadViewers from "../../../src/execution/engine/live/ThreadViewers.ts";
 import * as ProjectionStore from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -103,9 +102,9 @@ const readyProvider = (
   skills: [],
 });
 
-const waitForCompletedRun = Effect.fn("SegmentsCompactionE2e.waitForCompletedRun")(function* (
-  orchestrator: Orchestrator.OrchestratorV2["Service"],
+const waitForSettledRun = Effect.fn("SegmentsCompactionE2e.waitForSettledRun")(function* (
   send: { readonly threadId: ThreadId; readonly messageId: MessageId },
+  expected: "completed" | "interrupted" = "completed",
 ) {
   const payload = Option.getOrThrow(
     yield* (yield* EventSinkV2)
@@ -127,7 +126,7 @@ const waitForCompletedRun = Effect.fn("SegmentsCompactionE2e.waitForCompletedRun
         Effect.timeout("20 seconds"),
       ),
   );
-  expect(payload.status).toBe("completed");
+  expect(payload.status).toBe(expected);
   return payload;
 });
 
@@ -209,7 +208,6 @@ it.live(
         const bots = yield* BotService.BotService;
         const main = yield* MainService;
         const projects = yield* ProjectService;
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
         const projectionReads = yield* ProjectionStore.ProjectionStoreV2;
         const chapters = yield* ChapterService;
         const sql = yield* SqlClient.SqlClient;
@@ -276,14 +274,14 @@ it.live(
           botId: bot.botId,
           text: "Choose journal mode for Project A",
         })).result;
-        const run1 = yield* waitForCompletedRun(orchestrator, send1);
+        const run1 = yield* waitForSettledRun(send1);
 
         const send2 = (yield* main.send({
           requestId: RequestId.make("e2e-send-2"),
           botId: bot.botId,
           text: "Confirm the Project A storage choice",
         })).result;
-        const run2 = yield* waitForCompletedRun(orchestrator, send2);
+        const run2 = yield* waitForSettledRun(send2);
         expect(pi.endpoint.requests).toHaveLength(2);
 
         const idleCompaction = yield* IdleCompactionService.make.pipe(
@@ -474,7 +472,7 @@ it.live(
           botId: bot.botId,
           text: "Continue from compacted summary",
         })).result;
-        const restartedRun = yield* waitForCompletedRun(orchestrator, restartedSend);
+        const restartedRun = yield* waitForSettledRun(restartedSend);
         expect(pi.endpoint.requests).toHaveLength(4);
         expect(JSON.stringify(pi.endpoint.requests[3]?.body)).toContain(SUMMARY_TEXT);
 
@@ -517,7 +515,7 @@ it.live(
           text: "FIRST_FRESH_SEGMENT_TURN: hello.",
         })).result;
         expect(sentAfterOpen.threadId).toBe(opened.binding.threadId);
-        yield* waitForCompletedRun(orchestrator, sentAfterOpen);
+        yield* waitForSettledRun(sentAfterOpen);
         expect(pi.endpoint.requests).toHaveLength(5);
         const openedRequest = JSON.stringify(pi.endpoint.requests[4]?.body);
         expect(openedRequest).toContain("FIRST_FRESH_SEGMENT_TURN");
@@ -561,7 +559,6 @@ it.live(
         const bots = yield* BotService.BotService;
         const main = yield* MainService;
         const projects = yield* ProjectService;
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
         const sql = yield* SqlClient.SqlClient;
 
         const cwdA = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-e2e-neg-a-" });
@@ -623,14 +620,14 @@ it.live(
           botId: bot.botId,
           text: "First Project A prompt",
         })).result;
-        yield* waitForCompletedRun(orchestrator, send1);
+        yield* waitForSettledRun(send1);
 
         const send2 = (yield* main.send({
           requestId: RequestId.make("e2e-neg-send-2"),
           botId: bot.botId,
           text: "Second Project A prompt",
         })).result;
-        const run2 = yield* waitForCompletedRun(orchestrator, send2);
+        const run2 = yield* waitForSettledRun(send2);
 
         const idleCompaction = yield* IdleCompactionService.make.pipe(
           Effect.provide(
@@ -682,7 +679,7 @@ it.live(
           botId: bot.botId,
           text: "Answer in personal space without revoked summary",
         })).result;
-        const personalRun = yield* waitForCompletedRun(orchestrator, personalSend);
+        const personalRun = yield* waitForSettledRun(personalSend);
         expect(pi.endpoint.requests).toHaveLength(4);
         expect(JSON.stringify(pi.endpoint.requests[3]?.body)).not.toContain(SUMMARY_TEXT);
 
@@ -704,6 +701,41 @@ it.live(
     }).pipe(Effect.provide(piTestServices)),
 );
 
+const startManualCompaction = Effect.fn("SegmentsCompactionE2e.startManualCompaction")(function* (
+  pi: Effect.Success<ReturnType<typeof makePiTestHarness>>,
+) {
+  yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
+  const rpc = yield* makeRpcClient();
+  const main = yield* MainService;
+  const projection = yield* ProjectionStore.ProjectionStoreV2;
+  const { bot } = yield* (yield* BotService.BotService).createBot({
+    name: "Manual compaction",
+    identityColor: "green",
+    defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+  });
+  for (const text of ["Choose a journal mode.", "Confirm the journal mode."]) {
+    const send = yield* main.send({ botId: bot.botId, text });
+    yield* waitForSettledRun(send.result);
+  }
+  const binding = (yield* main.getState(bot.botId))?.binding;
+  assert(binding);
+  const envelope: CommandEnvelope = {
+    requestId: RequestId.make("manual-compact-once"),
+    expectedVersion: binding.version,
+    command: MainSendCommand,
+    payload: { botId: bot.botId, text: "/compact keep the journal mode" },
+  };
+  const accepted = yield* rpc[EXODUS_WS_METHODS.dispatchCommand](envelope);
+  assert(accepted.outcome.kind === "success");
+  const send = decodeMainSend(accepted.outcome.value);
+  expect(send.bindingId).toBe(binding.bindingId);
+  expect(send.bindingCreated).toBe(false);
+  const reconnected = yield* makeRpcClient();
+  const replay = yield* reconnected[EXODUS_WS_METHODS.dispatchCommand](envelope);
+  expect(replay.receiptId).toBe(accepted.receiptId);
+  return { main, projection, bot, binding, envelope, accepted, send, reconnected };
+});
+
 it.live("deduplicates a Main compaction across reconnects and persists the native result", () =>
   Effect.gen(function* () {
     const pi = yield* setupCompactedProjectA([
@@ -713,37 +745,9 @@ it.live("deduplicates a Main compaction across reconnects and persists the nativ
       { chunks: [{ text: SUMMARY_TEXT }] },
     ]);
     yield* Effect.gen(function* () {
-      yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
-      const rpc = yield* makeRpcClient();
-      const main = yield* MainService;
-      const projection = yield* ProjectionStore.ProjectionStoreV2;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const { bot } = yield* (yield* BotService.BotService).createBot({
-        name: "Manual compaction",
-        identityColor: "green",
-        defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
-      });
-      for (const text of ["Choose a journal mode.", "Confirm the journal mode."]) {
-        const send = yield* main.send({ botId: bot.botId, text });
-        yield* waitForCompletedRun(orchestrator, send.result);
-      }
-      const binding = (yield* main.getState(bot.botId))?.binding;
-      assert(binding);
-      const envelope: CommandEnvelope = {
-        requestId: RequestId.make("manual-compact-once"),
-        expectedVersion: binding.version,
-        command: MainSendCommand,
-        payload: { botId: bot.botId, text: "/compact keep the journal mode" },
-      };
-      const accepted = yield* rpc[EXODUS_WS_METHODS.dispatchCommand](envelope);
-      assert(accepted.outcome.kind === "success");
-      const send = decodeMainSend(accepted.outcome.value);
-      expect(send.bindingId).toBe(binding.bindingId);
-      expect(send.bindingCreated).toBe(false);
-      const reconnected = yield* makeRpcClient();
-      const replay = yield* reconnected[EXODUS_WS_METHODS.dispatchCommand](envelope);
-      expect(replay.receiptId).toBe(accepted.receiptId);
-      const run = yield* waitForCompletedRun(orchestrator, send);
+      const { main, projection, bot, binding, envelope, accepted, send, reconnected } =
+        yield* startManualCompaction(pi);
+      const run = yield* waitForSettledRun(send);
       const history = yield* projection.getThreadProjection(binding.threadId);
       expect(history.runs).toHaveLength(3);
       const compactions = history.turnItems.filter(
@@ -785,5 +789,86 @@ it.live("deduplicates a Main compaction across reconnects and persists the nativ
     }).pipe(
       Effect.provide(UsageAttribution.layer.pipe(Layer.provideMerge(makeRuntimeTestLayer(pi)))),
     );
+  }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("keeps the queued chat on the same binding after stopping live manual compaction", () =>
+  Effect.gen(function* () {
+    const arrived = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const block = () => {
+      arrived.resolve();
+      return release.promise;
+    };
+    const pi = yield* setupCompactedProjectA([
+      { chunks: [{ text: "Keep our journal in WAL mode." }] },
+      { chunks: [{ text: "Confirmed." }], promptTokens: 50_000 },
+      { chunks: [{ text: "Resumed" }], beforeReply: block },
+      { chunks: [{ text: "Resumed" }], beforeReply: block },
+      { chunks: [{ text: "Resumed" }] },
+    ]);
+    yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
+    yield* Effect.gen(function* () {
+      const { main, projection, bot, binding, envelope, accepted, send, reconnected } =
+        yield* startManualCompaction(pi);
+      yield* Effect.promise(() => arrived.promise).pipe(Effect.timeout("18 seconds"));
+      const queued = (yield* main.send({ botId: bot.botId, text: "Continue after resume" })).result;
+      yield* (yield* EventSinkV2)
+        .stream({
+          bounded: true,
+          threadId: queued.threadId,
+          afterSequence: 0,
+          eventType: "run.created",
+        })
+        .pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.created" && event.payload.userMessageId === queued.messageId,
+          ),
+          Stream.runHead,
+          Effect.timeout("8 seconds"),
+        );
+      const active = yield* projection.getThreadProjection(binding.threadId);
+      const running = active.runs.find((r) => r.userMessageId === send.messageId);
+      const waiting = active.runs.find((r) => r.userMessageId === queued.messageId);
+      assert(running?.activeAttemptId);
+      expect(running.status).toBe("running");
+      assert(waiting?.status === "queued");
+      const stop = yield* main.stopRun({
+        botId: bot.botId,
+        runId: running.id,
+        expectedVersion: running.activeAttemptId,
+      });
+      expect(stop.result.threadId).toBe(binding.threadId);
+      const run = yield* waitForSettledRun(send, "interrupted");
+      const cancelled = yield* projection.getThreadProjection(binding.threadId);
+      const snapshots = cancelled.turnItems.filter(
+        (item) => item.runId === run.id && item.type === "compaction",
+      );
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0]?.status).toBe("cancelled");
+      const terminal = cancelled.providerTurns.filter(
+        (turn) => turn.runAttemptId === run.activeAttemptId,
+      );
+      expect(terminal).toHaveLength(1);
+      expect(terminal[0]).toMatchObject({ status: "interrupted" });
+      expect(terminal[0]?.turnTokenUsage).toBeUndefined();
+      expect(cancelled.runs.find((r) => r.id === waiting.id)?.status).toBe("queued");
+      const replay = yield* reconnected[EXODUS_WS_METHODS.dispatchCommand](envelope);
+      expect(replay.receiptId).toBe(accepted.receiptId);
+      const pause = cancelled.thread.queuePause;
+      assert(pause?.hold);
+      release.resolve();
+      const before = pi.endpoint.requests.length;
+      const resumed = yield* main.resumeQueue({
+        botId: bot.botId,
+        expectedPauseVersion: pause.version,
+      });
+      expect(resumed.result.resumedRunIds).toEqual([waiting.id]);
+      yield* waitForSettledRun(queued);
+      expect(pi.endpoint.requests).toHaveLength(before + 1);
+      expect(JSON.stringify(pi.endpoint.requests.at(-1)?.body)).toContain("Continue after resume");
+      expect((yield* main.getState(bot.botId))?.binding?.bindingId).toBe(binding.bindingId);
+    }).pipe(Effect.provide(makeRuntimeTestLayer(pi)));
   }).pipe(Effect.provide(piTestServices)),
 );

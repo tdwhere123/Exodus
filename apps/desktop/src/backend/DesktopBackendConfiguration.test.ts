@@ -896,7 +896,7 @@ describe("DesktopBackendConfiguration", () => {
           assert.include(Option.getOrThrow(config.preflightFailure).reason, "not available");
           assert.equal(yield* configuration.resolvePrimaryLabel, "WSL");
           const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
-          yield* appSettings.applyWslWindowsFallback;
+          yield* appSettings.setWindowsBackendMode({ mode: "windows", distro: null });
           // Persisting a different choice does not hot-swap the backend and its data store.
           const untilRelaunch = yield* configuration.resolvePrimary;
           assert.equal(untilRelaunch.executablePath, "wsl.exe");

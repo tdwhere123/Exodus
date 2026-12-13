@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import { lazy, Suspense, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { DockDragController } from "~/space/dock/useDockDrag";
@@ -150,6 +150,7 @@ function ConversationBody({
     if (visible && owner.kind === "main") markRead(owner.botId);
   }, [visible, owner.botId, owner.kind]);
   const clock = useConversationClock(scene.clock);
+  const translate = useMessages();
   const { store, placement, locale } = scene;
   const desk = placement === "collage" && !scene.isReference;
   const fork = forks.find((f) => f.owner.conversationId === owner.conversationId);
@@ -167,7 +168,7 @@ function ConversationBody({
         desk && !documentPanel && owner.kind === "main" && branch
           ? (order, text) => {
               const next = branch(owner, order, text);
-              if (openDeskFork(store, next, locale))
+              if (openDeskFork(store, next, translate))
                 setReveal?.({ destination: "branch", fork: next });
             }
           : undefined
@@ -389,7 +390,7 @@ const deskManifests = (peers: ReturnType<typeof useDeskPeers>, roomTitle: DeskRo
         title: (resource: ViewProps<"conversation">["resource"], translate: MessageResolver) => {
           const chat = peers.views.find((c) => c.owner.conversationId === resource.conversationId);
           return (
-            (chat ? translate(chat.title.en) : undefined) ??
+            chat?.title(translate) ??
             peers.title(resource.conversationId) ??
             roomTitle(resource.conversationId) ??
             resource.conversationId
@@ -401,7 +402,7 @@ const deskManifests = (peers: ReturnType<typeof useDeskPeers>, roomTitle: DeskRo
         ...manifest,
         containers: [...manifest.containers, "activity"],
         title: (resource: ViewProps<"file">["resource"], translate: MessageResolver) =>
-          translate(readingDocumentTitle(resource.path, "en")),
+          readingDocumentTitle(resource.path, translate),
         widthHint: { preferredPx: RESOURCES_DEFAULT_WIDTH_PX },
       };
     return manifest;
@@ -487,6 +488,7 @@ export default function LabWorkspace({
   readonly context: LabRenderContext;
   readonly placement: Placement;
 }) {
+  const translate = useMessages();
   const [column] = useState(createActivityColumn);
   const directory = useSpecimenDirectory(context.locale);
   const rooms = useDeskRooms(directory, context.locale);
@@ -503,7 +505,7 @@ export default function LabWorkspace({
     if (placement === "collage") {
       arrangeReadingDesk(
         workspace,
-        context.locale,
+        translate,
         context.comparing || window.innerWidth < NAV_COMPACT_WIDTH + RESOURCES_DEFAULT_WIDTH_PX,
       );
     }
@@ -559,7 +561,7 @@ export default function LabWorkspace({
                   icon: ChatCircleDots,
                 }))
               : []),
-            ...readingDocuments(context.locale),
+            ...readingDocuments(translate),
           ],
           moveLabel: pick({ zh: "移到这里", en: "Move here" }, context.locale),
           mergeLabel: pick({ zh: "并入", en: "Merge into" }, context.locale),
