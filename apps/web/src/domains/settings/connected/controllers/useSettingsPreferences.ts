@@ -1,10 +1,5 @@
 import { paletteControls } from "~/appearance/deskPalette";
-import type {
-  ClientSettings,
-  GoogleProfile,
-  ServerProvider,
-  ServerSettings,
-} from "@exodus/contracts/host";
+import type { ClientSettings, GoogleProfile } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { useGT } from "gt-react";
@@ -48,7 +43,6 @@ import {
   feedbackForWaitPollFailure,
   type GoogleSignInPhase,
 } from "../googleSignInFeedback";
-import { buildModelFavoritePatch, buildModelVisibilityPatch } from "../settingsProjection";
 
 export interface StatusCallbacks {
   readonly setSaving: () => void;
@@ -98,8 +92,6 @@ export interface LocalGoogleAuthController {
 interface UseSettingsPreferencesOptions extends StatusCallbacks {
   readonly resolvedEnvId: EnvironmentId | null;
   readonly clientSettings: ClientSettings;
-  readonly environmentSettings: ServerSettings;
-  readonly serverProviders: ReadonlyArray<ServerProvider>;
   readonly themeState: AppearanceRuntimeSnapshot;
   readonly localGoogleAuth?: LocalGoogleAuthController | undefined;
   readonly onUpdateProfile: (patch: UserProfilePatch) => void;
@@ -444,25 +436,6 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         withSaved(persistCustomExodusTheme)(t, { activate: true }),
       onDeleteCustomTheme: (id: string) =>
         withSaved(removePersistedCustomExodusTheme)(id, o.themeState.presetThemeId),
-      onToggleModelVisibility: (modelId: string, visible: boolean) => {
-        const p = buildModelVisibilityPatch({
-          modelId,
-          visible,
-          providers: o.serverProviders,
-          serverSettings: o.environmentSettings,
-          clientSettings: o.clientSettings,
-        });
-        if (p) updateClientPref(p);
-      },
-      onToggleModelFavorite: (modelId: string) => {
-        const p = buildModelFavoritePatch({
-          modelId,
-          providers: o.serverProviders,
-          serverSettings: o.environmentSettings,
-          clientSettings: o.clientSettings,
-        });
-        if (p) updateClientPref(p);
-      },
       onToggleSpeech: (enabled: boolean) => updateClientPref({ speechStreaming: enabled }),
       onChangeSpeechSettings: (patch: SpeechSettingsPatch) => {
         const cp = pickDefined(patch, SPEECH_CLIENT);

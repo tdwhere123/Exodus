@@ -45,12 +45,15 @@ export const ServerProviderResetCredits = Schema.Struct({
 });
 export type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
 
+const QuotaUnavailableReason = Schema.Literals(["unsupported", "probeFailed"]);
+
 /** Clear bars for unavailable accounts; retain last good bars after a failed probe. */
 export const ServerProviderUsageLimits = Schema.Struct({
   checkedAt: IsoDateTime,
   windows: ForwardCompatibleArray(ServerProviderUsageWindow),
   /** A $0 monthly spend cap has no percentage, so it cannot be a window. */
   zeroSpendCap: Schema.optional(Schema.Boolean),
+  noSpendCap: Schema.optional(Schema.Boolean),
   credentialFingerprint: Schema.optional(TrimmedNonEmptyString),
   resetCredits: Schema.optional(ServerProviderResetCredits),
   externalUsage: Schema.optional(
@@ -61,12 +64,27 @@ export const ServerProviderUsageLimits = Schema.Struct({
   ),
   unavailable: Schema.optional(
     Schema.Struct({
-      reason: Schema.Literals(["unsupported", "probeFailed"]),
+      reason: QuotaUnavailableReason,
       message: Schema.optional(TrimmedNonEmptyString),
     }),
   ),
 });
 export type ServerProviderUsageLimits = typeof ServerProviderUsageLimits.Type;
+
+/** On-demand diagnostics only: never cached with models or used to switch providers. */
+export const ServerProviderQuota = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  providerId: TrimmedNonEmptyString,
+  // Diagnostics readers need neither account fingerprints nor redemption capabilities.
+  limits: Schema.Struct({
+    checkedAt: ServerProviderUsageLimits.fields.checkedAt,
+    windows: ServerProviderUsageLimits.fields.windows,
+    zeroSpendCap: ServerProviderUsageLimits.fields.zeroSpendCap,
+    noSpendCap: ServerProviderUsageLimits.fields.noSpendCap,
+    unavailable: Schema.optional(Schema.Struct({ reason: QuotaUnavailableReason })),
+  }),
+});
+export type ServerProviderQuota = typeof ServerProviderQuota.Type;
 
 /** Partial updates merge windows by id; omitted windows remain unchanged. */
 export const ProviderUsageLimitsUpdate = Schema.Struct({

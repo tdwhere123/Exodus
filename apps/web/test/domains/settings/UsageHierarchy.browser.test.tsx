@@ -38,9 +38,13 @@ it.each([420, 980])(
 );
 
 it("shows reported remaining limits separately from zero caps, unsupported and unreported windows", async () => {
+  let checks = 0;
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
       <UsageSettingsSection
+        onRefreshProviderQuotas={() => {
+          checks++;
+        }}
         usage={{
           windowDays: 7,
           totalTokens: null,
@@ -62,7 +66,16 @@ it("shows reported remaining limits separately from zero caps, unsupported and u
             { id: "full", label: "Unused", usedPercent: 0, status: "measured" },
             { id: "cap", label: "Blocked", usedPercent: null, status: "zero-cap" },
             { id: "unknown", label: "Pending", usedPercent: null, status: "unknown" },
-            { id: "unsupported", label: "Unsupported", usedPercent: null, status: "unavailable" },
+            { id: "unsupported", label: "Unsupported", usedPercent: null, status: "unsupported" },
+            { id: "unchecked", label: "Unqueried", usedPercent: null, status: "not-queried" },
+            { id: "no-cap", label: "No cap", usedPercent: null, status: "no-cap" },
+            {
+              id: "failed",
+              label: "Missing",
+              usedPercent: null,
+              status: "unavailable",
+              checkedAt: "2026-12-13T12:00:00.000Z",
+            },
           ],
         }}
       />
@@ -81,6 +94,21 @@ it("shows reported remaining limits separately from zero caps, unsupported and u
     .element(screen.getByRole("meter", { name: "Unused" }))
     .toHaveAttribute("aria-valuenow", "100");
   expect(screen.container.querySelectorAll('[role="meter"]')).toHaveLength(2);
-  for (const text of ["Spend cap is $0", "Not reported", "Unavailable"])
+  expect(checks).toBe(0);
+  await userEvent.click(screen.getByRole("button", { name: "Check quotas" }));
+  expect(checks).toBe(1);
+  expect(
+    screen.container.querySelector('[data-quota-status="unavailable"] [data-quota-times]')
+      ?.textContent,
+  ).toContain("Checked");
+  for (const text of [
+    "Spend cap is $0",
+    "Not reported",
+    "Quota check failed",
+    "Quota checks not supported",
+    "No spend cap",
+    "Not checked yet",
+    "exhausted",
+  ])
     await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
 });

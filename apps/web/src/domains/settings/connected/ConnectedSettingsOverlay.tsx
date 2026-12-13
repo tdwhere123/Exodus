@@ -27,6 +27,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
 import {
   useSettingsUsageAttribution,
+  useProviderQuotas,
   useUsage,
 } from "~/domains/settings/connected/controllers/useSettingsUsage";
 import { authEnvironment, useEnvironmentScope } from "~/environments/access";
@@ -240,6 +241,14 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const [usageWindowDays, setUsageWindowDays] = useState<UsageWindowDays>(90);
   const [usageWindow, setUsageWindow] = useState(() => makeWindow(90, undefined, "day"));
   const usageState = useUsage(usageWindow, envId ? new Set([envId]) : null);
+  const quotas = useProviderQuotas(
+    usageState.selectedEnvironments.some(
+      (env) => env.environmentId === envId && env.isConnected && env.canReadDiagnostics,
+    )
+      ? envId
+      : null,
+    serverProviders,
+  );
   const { activeAttribution, refreshAttribution } = useSettingsUsageAttribution(envId, usageWindow);
   const refreshUsageRates = useAtomCommand(serverEnvironment.refreshUsageRates, {
     reportFailure: false,
@@ -271,8 +280,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const prefs = useSettingsPreferences({
     resolvedEnvId: envId,
     clientSettings,
-    environmentSettings: envSettings,
-    serverProviders,
     themeState,
     localGoogleAuth: props.localGoogleAuth,
     onUpdateProfile: handleUpdateProfile,
@@ -340,6 +347,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     dispatchCommand,
     serverProviders,
     environmentSettings: envSettings,
+    canWriteModelSettings: canWriteSettings && loadedServerSettings !== null,
     canWriteAccess,
     onUpdateProfile: handleUpdateProfile,
     ...statusCallbacks,
@@ -495,9 +503,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             attribution: activeAttribution,
             botNames,
             providers: serverProviders,
+            quotaProbe: quotas.probe,
           }),
           budgets: hostBudgets.budgets,
         }}
+        onRefreshProviderQuotas={quotas.refresh}
         onChangeUsageWindow={(days: UsageWindowDays) => {
           setUsageWindowDays(days);
           setUsageWindow(makeWindow(days, undefined, "day"));

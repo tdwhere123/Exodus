@@ -28,7 +28,7 @@ import {
   queuedMessageForSteer,
   type OrchestrationV2ThreadProjection,
 } from "@exodus/contracts/execution";
-import type { ServerProvider } from "@exodus/contracts/host";
+import type { ModelPreferences, ServerProvider } from "@exodus/contracts/host";
 import type {
   BotId,
   ConversationId,
@@ -464,16 +464,24 @@ function modelSupportsFastMode(model: ServerProvider["models"][number]): boolean
 
 function buildComposerModelOptions(
   providers: ReadonlyArray<ServerProvider> | undefined,
-): readonly ComposerModelOption[] {
-  if (!providers || providers.length === 0) return [];
+  selection: ComposerModelSummary["selection"],
+  preferences: ModelPreferences["providerModelPreferences"] | undefined,
+) {
   const options: ComposerModelOption[] = [];
-  for (const provider of providers) {
+  let matched: ComposerModelOption | undefined;
+  for (const provider of providers ?? []) {
     if (!isProviderSelectableForComposer(provider)) continue;
+    const hidden = new Set(preferences?.[provider.instanceId]?.hiddenModels);
     for (const model of provider.models) {
       if (model.supportsTextGeneration === false) continue;
+      // Hiding an item removes it from the picker, not an existing Bot or Fork.
+      const selected =
+        selection?.instanceId === provider.instanceId && selection.model === model.slug;
+      const visible = model.isCustom || !hidden.has(model.slug);
+      if (!visible && !selected) continue;
       const effortLevels = extractEffortLevels(model);
       const supportsFastMode = modelSupportsFastMode(model);
-      options.push({
+      const option: ComposerModelOption = {
         instanceId: provider.instanceId,
         model: model.slug,
         label: model.shortName ?? model.name,
@@ -481,10 +489,12 @@ function buildComposerModelOptions(
         ...(model.subProvider ? { subProvider: model.subProvider } : {}),
         ...(supportsFastMode ? { supportsFastMode: true } : {}),
         ...(effortLevels.length > 0 ? { effortLevels } : {}),
-      });
+      };
+      if (selected) matched = option;
+      if (visible) options.push(option);
     }
   }
-  return options;
+  return { options, matched };
 }
 
 export function deriveComposerModelSummary(
@@ -493,13 +503,14 @@ export function deriveComposerModelSummary(
   providers?: ReadonlyArray<ServerProvider>,
   fallbackModelLabel?: string,
   effortDisplay?: ComposerModelSummary["effortDisplay"],
+  preferences?: ModelPreferences["providerModelPreferences"],
 ): ComposerModelSummary | undefined {
   if (target === null || target.kind === "room") return undefined;
   const selection =
     target.kind === "main"
       ? (selectBotById(domainState, target.botId)?.defaultModel ?? null)
       : selectForkEffectiveModel(domainState, target.forkConversationId);
-  const options = buildComposerModelOptions(providers);
+  const { options, matched } = buildComposerModelOptions(providers, selection, preferences);
   if (selection === null) {
     if (options.length === 0 && fallbackModelLabel === undefined) return undefined;
     return {
@@ -509,9 +520,6 @@ export function deriveComposerModelSummary(
       ...(options.length > 0 ? { options } : {}),
     };
   }
-  const matched = options.find(
-    (option) => option.instanceId === selection.instanceId && option.model === selection.model,
-  );
   return {
     selection,
     modelLabel: matched?.label ?? selection.model,

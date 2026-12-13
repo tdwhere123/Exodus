@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthDiagnosticsReadScope } from "@exodus/contracts/access";
 import type { UsageSummary, UsageSummaryInput } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   refreshUsage,
@@ -9,7 +10,7 @@ import {
 } from "@exodus/client-runtime/execution";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { environmentSession, readEnvironmentScope } from "~/environments/access";
 import { environmentPresentations } from "~/environments/environments";
@@ -20,6 +21,8 @@ import { useAtomCommand } from "~/rpc/atomHooks";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   EMPTY_USAGE_ATTRIBUTION,
+  type ProviderQuotaProbe,
+  providerQuotaScope,
   loadingUsageAttribution,
   usageAttributionFromCommand,
 } from "../usageProjection";
@@ -178,4 +181,53 @@ export function useSettingsUsageAttribution(
         : EMPTY_USAGE_ATTRIBUTION;
 
   return { activeAttribution, refreshAttribution: () => setRefreshTick((v) => v + 1) };
+}
+
+/** Explicit diagnostics, not a background poll. A fresh account catalog invalidates old readings. */
+export function useProviderQuotas(
+  environmentId: EnvironmentId | null,
+  providers: readonly ServerProvider[],
+) {
+  const query = useAtomCommand(serverEnvironment.readProviderQuotas, { reportFailure: false });
+  const scope = providerQuotaScope(environmentId, providers);
+  const request = useRef<{ readonly scope: string; readonly controller: AbortController } | null>(
+    null,
+  );
+  const [snapshot, setSnapshot] = useState<{
+    readonly scope: string;
+    readonly signal: AbortSignal;
+    readonly probe: ProviderQuotaProbe;
+  }>();
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Cancel the external request when its Host or provider catalog goes away.
+  useEffect(
+    () => () => {
+      if (request.current?.scope === scope) request.current.controller.abort();
+    },
+    [scope],
+  );
+
+  const refresh = async () => {
+    if (!environmentId || !readEnvironmentScope(environmentId, AuthDiagnosticsReadScope)) return;
+    request.current?.controller.abort();
+    const controller = new AbortController();
+    request.current = { scope, controller };
+    const { signal } = controller;
+    setSnapshot({ scope, signal, probe: { status: "checking" } });
+    const result = await query({ environmentId, input: {} }, { signal });
+    if (signal.aborted || !readEnvironmentScope(environmentId, AuthDiagnosticsReadScope)) return;
+    setSnapshot({
+      scope,
+      signal,
+      probe:
+        result._tag === "Success" ? { status: "ready", rows: result.value } : { status: "failed" },
+    });
+  };
+
+  return {
+    probe:
+      environmentId && snapshot?.scope === scope && !snapshot.signal.aborted
+        ? snapshot.probe
+        : undefined,
+    refresh: environmentId && providers.some((p) => p.enabled) ? refresh : undefined,
+  };
 }

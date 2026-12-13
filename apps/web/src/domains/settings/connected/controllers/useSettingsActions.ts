@@ -25,7 +25,11 @@ import { useState, type ChangeEvent } from "react";
 import { authEnvironment } from "~/environments/access";
 import { newExodusRequestId } from "~/environments/exodus";
 import { serverEnvironment } from "~/environments/server";
-import { useUpdateEnvironmentSettings } from "~/environments/settings/clientSettings";
+import {
+  useUpdateEnvironmentSettings,
+  useUpdateEnvironmentModelPreferences,
+  useToggleEnvironmentModelFavorite,
+} from "~/environments/settings/clientSettings";
 import { shellEnvironment } from "~/environments/shell";
 import { projectEnvironment } from "~/environments/workspace/projects";
 import { newProjectId } from "~/host/identity/clientIds";
@@ -44,9 +48,9 @@ import type {
 import {
   canonicalShortcut,
   canonicalWhen,
-  findModelProviderInstance,
   readCustomModelsFromInstance,
 } from "../settingsProjection";
+import type { ProviderModelTarget } from "../../providers/providerAuthModel";
 import { resolvePrimaryPiProvider } from "./useProviderAuthController";
 import { errorFromCause, saveEnvPatch, type StatusCallbacks } from "./useSettingsPreferences";
 
@@ -175,6 +179,7 @@ interface UseSettingsActionsOptions extends StatusCallbacks {
   readonly serverProviders: ReadonlyArray<ServerProvider>;
   readonly environmentSettings: ServerSettings;
   readonly canWriteAccess: boolean;
+  readonly canWriteModelSettings: boolean;
   readonly onUpdateProfile: (patch: UserProfilePatch) => void;
   readonly onAddProjectFolderOverride?: (() => void) | undefined;
   readonly onOpenLogsOverride?: (() => void) | undefined;
@@ -196,6 +201,8 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
   const patchS = (p: Partial<typeof s>) => setS((c) => ({ ...c, ...p }));
   const envId = o.resolvedEnvId;
   const updateEnv = useUpdateEnvironmentSettings(envId);
+  const toggleFavorite = useToggleEnvironmentModelFavorite(envId);
+  const savePreferences = useUpdateEnvironmentModelPreferences(envId);
 
   const createProj = useAtomCommand(projectEnvironment.create, QUIET_CMD);
   const deleteProj = useAtomCommand(projectEnvironment.delete, QUIET_CMD);
@@ -388,25 +395,19 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
 
   const saveModelSlot = (
     field: "textGenerationModelSelection" | "fallbackModelSelection",
-    modelId: string | null,
+    target: ProviderModelTarget | null,
     errMsg: string,
   ) => {
     const cur = o.environmentSettings.textGenerationModelSelection;
-    const hit = modelId
-      ? findModelProviderInstance({
-          modelId,
-          providers: o.serverProviders,
-          serverSettings: o.environmentSettings,
-        })
-      : undefined;
+    if (target && !target.instanceId) return o.markError(errMsg);
     saveEnv(
       {
         [field]:
-          modelId === null
+          target === null
             ? null
             : {
-                instanceId: hit?.instanceId ?? cur.instanceId,
-                model: modelId,
+                instanceId: target.instanceId,
+                model: target.id,
                 ...(field === "textGenerationModelSelection" && cur.options !== undefined
                   ? { options: cur.options }
                   : {}),
@@ -415,6 +416,28 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
       errMsg,
     );
   };
+
+  const modelHandlers = o.canWriteModelSettings
+    ? {
+        onChangeDefaultModel: (target: ProviderModelTarget) =>
+          saveModelSlot(
+            "textGenerationModelSelection",
+            target,
+            gt("Could not update default model."),
+          ),
+        onChangeFallbackModel: (target: ProviderModelTarget | null) =>
+          saveModelSlot("fallbackModelSelection", target, gt("Could not update fallback model.")),
+        onToggleModelFavorite: ({ id, instanceId }: ProviderModelTarget) => {
+          if (instanceId) void toggleFavorite(instanceId, id);
+        },
+        onToggleModelVisibility: ({ id, instanceId }: ProviderModelTarget, visible: boolean) => {
+          if (instanceId)
+            void savePreferences({
+              setModelsHidden: [{ provider: instanceId, model: id, hidden: !visible }],
+            });
+        },
+      }
+    : {};
 
   const kbEntry = (command: string, key: string, when?: string) => ({
     key,
@@ -547,10 +570,7 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
       o.onConfigureProviderOverride
         ? o.onConfigureProviderOverride(id)
         : patchS({ configuringProviderId: id }),
-    onChangeDefaultModel: (id) =>
-      saveModelSlot("textGenerationModelSelection", id, gt("Could not update default model.")),
-    onChangeFallbackModel: (id) =>
-      saveModelSlot("fallbackModelSelection", id, gt("Could not update fallback model.")),
+    ...modelHandlers,
     onChangeReasoningEffort: (effort: ReasoningEffortLevel) => {
       const cur = o.environmentSettings.textGenerationModelSelection;
       saveEnv(

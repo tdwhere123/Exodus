@@ -466,6 +466,70 @@ describe("settingsProjection", () => {
     expect(modelsData.providers[0]?.models?.[1]?.visible).toBe(false);
   });
 
+  it("keeps same-named models scoped to their instance and reads host preference changes before local history", () => {
+    const first = ProviderInstanceId.make("first");
+    const second = ProviderInstanceId.make("second");
+    const model = "anthropic/shared";
+    const providers: ServerProvider[] = [first, second].map((instanceId) => ({
+      instanceId,
+      driver: ProviderDriverKind.make("pi"),
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-04T00:00:00Z",
+      models: [
+        {
+          slug: model,
+          name: "Shared",
+          isCustom: false,
+          subProvider: "anthropic",
+          capabilities: null,
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+    }));
+    const legacy = {
+      favorites: [{ provider: first, model }],
+      providerModelPreferences: { [second]: { hiddenModels: [model], modelOrder: [] } },
+    };
+    const read = (serverSettings: typeof DEFAULT_SERVER_SETTINGS) =>
+      mapModelsFromProviders({ providers, serverSettings, clientSettings: legacy });
+    const host = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      favorites: [],
+      providerModelPreferences: {},
+      textGenerationModelSelection: { instanceId: second, model },
+      fallbackModelSelection: { instanceId: first, model },
+    });
+    const clean = read(host);
+    expect(clean.availableModels.map((entry) => entry.id)).toEqual([model, model]);
+    expect(clean.availableModels.map((entry) => entry.instanceId)).toEqual([first, second]);
+    expect(clean.defaultInstanceId).toBe(second);
+    expect(clean.fallbackInstanceId).toBe(first);
+    const selected = applyServerSettingsPatch(host, {
+      setModelFavorites: [{ provider: second, model, favorite: true }],
+      setModelsHidden: [{ provider: first, model, hidden: true }],
+    });
+    const updated = read(selected);
+    expect(updated.providers.map((provider) => provider.models?.[0])).toMatchObject([
+      { instanceId: first, visible: false, favorite: false },
+      { instanceId: second, visible: true, favorite: true },
+    ]);
+    expect(updated.availableModels.map((entry) => entry.instanceId)).toEqual([second]);
+    expect(read(host).providers.map((provider) => provider.models?.[0])).toMatchObject([
+      { instanceId: first, visible: true, favorite: false },
+      { instanceId: second, visible: true, favorite: false },
+    ]);
+    expect(
+      read(DEFAULT_SERVER_SETTINGS).providers.map((provider) => provider.models?.[0]),
+    ).toMatchObject([
+      { instanceId: first, visible: true, favorite: true },
+      { instanceId: second, visible: false, favorite: false },
+    ]);
+  });
+
   it("uses the probed Pi version and treats missing upstream sign-in as healthy", () => {
     const pi: ServerProvider = {
       instanceId: ProviderInstanceId.make("work-pi"),

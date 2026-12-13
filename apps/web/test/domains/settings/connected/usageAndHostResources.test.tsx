@@ -28,6 +28,7 @@ import {
   commitCostCeiling,
   commitUsagePeriodBudgets,
   mapUsageFromSummary,
+  providerQuotaScope,
   type UsageAttributionState,
 } from "~/domains/settings/connected/usageProjection";
 import { resolveUsageTotalsAndCompleteness } from "~/domains/settings/connected/personaProfileAdapter";
@@ -170,6 +171,107 @@ describe("usage attribution projection", () => {
     const csv = buildUsageExportCsv(usage);
     expect(csv).toContain("unknown,unknown,unknown,partial");
     expect(csv).not.toMatch(/bot,[^,]+,[^,]+,,0,/);
+  });
+
+  it("invalidates quota scope after changing Host, account, or refreshing the same Pi instance", () => {
+    const provider = {
+      instanceId: ProviderInstanceId.make("pi"),
+      enabled: true,
+      auth: { status: "authenticated", profileId: "a" },
+      checkedAt: "2026-12-13T10:31:00.000Z",
+      subProviders: [{ name: "openrouter" }],
+    } as const;
+    const previous = providerQuotaScope("host-a", [provider]);
+    expect(providerQuotaScope("host-b", [provider])).not.toEqual(previous);
+    expect(
+      providerQuotaScope("host-a", [{ ...provider, auth: { ...provider.auth, profileId: "b" } }]),
+    ).not.toEqual(previous);
+    expect(
+      providerQuotaScope("host-a", [{ ...provider, checkedAt: "2026-12-13T10:32:00.000Z" }]),
+    ).not.toEqual(previous);
+    expect(providerQuotaScope("host-a", [{ ...provider, enabled: false }])).not.toEqual(previous);
+    expect(providerQuotaScope(null, [provider])).not.toEqual(previous);
+  });
+
+  it("isolates explicit quota measurements by instance and backend, and drops them on recheck or failure", () => {
+    const instanceId = ProviderInstanceId.make("pi");
+    const other = ProviderInstanceId.make("pi-two");
+    const checkedAt = "2026-12-13T10:30:00.000Z";
+    const base = {
+      windowDays: 7,
+      usageSummary: null,
+      usageResolution: resolveUsageTotalsAndCompleteness({}),
+      providers: [
+        {
+          instanceId,
+          driver: ProviderDriverKind.make("pi"),
+          subProviders: [{ name: "minimax" }, { name: "other" }],
+        },
+        {
+          instanceId: other,
+          driver: ProviderDriverKind.make("pi"),
+          subProviders: [{ name: "minimax" }],
+        },
+      ],
+    } as const;
+    const measured = mapUsageFromSummary({
+      ...base,
+      quotaProbe: {
+        status: "ready",
+        rows: [
+          {
+            instanceId: other,
+            providerId: "minimax",
+            limits: { checkedAt, windows: [], zeroSpendCap: true },
+          },
+          {
+            instanceId,
+            providerId: "other",
+            limits: { checkedAt, windows: [], unavailable: { reason: "unsupported" } },
+          },
+          {
+            instanceId,
+            providerId: "minimax",
+            limits: {
+              checkedAt,
+              windows: [
+                {
+                  id: "five",
+                  label: "5h",
+                  kind: "session",
+                  modelIds: ["minimax/M3"],
+                  usedPercent: 100,
+                },
+              ],
+            },
+          },
+          {
+            instanceId,
+            providerId: "removed",
+            limits: { checkedAt, windows: [], noSpendCap: true },
+          },
+        ],
+      },
+    });
+    expect(measured.providerQuotas.map((q) => q.status)).toEqual([
+      "measured",
+      "unsupported",
+      "zero-cap",
+    ]);
+    expect(measured.providerQuotas[0]).toMatchObject({
+      label: "pi · minimax · 5h",
+      modelIds: ["minimax/M3"],
+      usedPercent: 100,
+    });
+    expect(measured.providerQuotas.every((q) => q.checkedAt === checkedAt)).toBe(true);
+    expect(mapUsageFromSummary(base).providerQuotas[0]?.status).toBe("not-queried");
+    const pending = mapUsageFromSummary({ ...base, quotaProbe: { status: "checking" } });
+    expect(pending.checkingProviderQuotas).toBe(true);
+    expect(pending.providerQuotas.every((q) => q.usedPercent === null)).toBe(true);
+    const failed = mapUsageFromSummary({ ...base, quotaProbe: { status: "failed" } });
+    expect(
+      failed.providerQuotas.every((q) => q.status === "unavailable" && q.usedPercent === null),
+    ).toBe(true);
   });
 
   it("keeps a measured zero and leaves an unpriced quota unknown", () => {

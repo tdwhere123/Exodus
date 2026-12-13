@@ -1,6 +1,8 @@
 import type { ServerProvider } from "@exodus/contracts/host";
 import type {
   AttributedUsageQueryResponse,
+  ServerProviderQuota,
+  ServerProviderUsageLimits,
   UsagePeriodBudgetSettings,
   UsagePeriodSet,
   UsageSummary,
@@ -173,43 +175,98 @@ function mapAttributionRows(
 }
 
 type ProviderQuotaInput = ReadonlyArray<
-  Pick<ServerProvider, "instanceId" | "displayName" | "driver" | "usageLimits">
+  Pick<ServerProvider, "instanceId" | "displayName" | "driver" | "usageLimits" | "subProviders"> &
+    Partial<Pick<ServerProvider, "enabled">>
 >;
+
+export type ProviderQuotaProbe =
+  | { readonly status: "checking" | "failed" }
+  | { readonly status: "ready"; readonly rows: readonly ServerProviderQuota[] };
+
+/** In-memory identity only; raw provider auth and credentials never enter exports. */
+export function providerQuotaScope(
+  environmentId: string | null,
+  providers: ReadonlyArray<
+    Pick<ServerProvider, "instanceId" | "enabled" | "auth" | "checkedAt" | "subProviders">
+  >,
+) {
+  return JSON.stringify([
+    environmentId,
+    providers.map((p) => [
+      p.instanceId,
+      p.enabled,
+      p.auth.status,
+      p.auth.profileId,
+      p.auth.workspaceId,
+      p.checkedAt,
+      p.subProviders?.map((sub) => sub.name),
+    ]),
+  ]);
+}
+
+function quotaRows(
+  id: string,
+  label: string,
+  limits: ServerProviderUsageLimits,
+): UsageProviderQuota[] {
+  const common = { id, label, usedPercent: null, checkedAt: limits.checkedAt };
+  if (limits.unavailable)
+    return [
+      {
+        ...common,
+        status: limits.unavailable.reason === "unsupported" ? "unsupported" : "unavailable",
+        detail: limits.unavailable.message,
+      },
+    ];
+  if (!limits.windows.length)
+    return [
+      {
+        ...common,
+        status: limits.zeroSpendCap ? "zero-cap" : limits.noSpendCap ? "no-cap" : "unknown",
+      },
+    ];
+  return limits.windows.map((w) => ({
+    id: `${id}:${w.id}`,
+    label: `${label} · ${w.label}`,
+    modelIds: w.modelIds,
+    usedPercent: w.usedPercent,
+    checkedAt: limits.checkedAt,
+    ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}),
+    status: "measured",
+  }));
+}
 
 function mapQuotas(
   providers: ProviderQuotaInput | null | undefined,
+  probe: ProviderQuotaProbe | undefined,
 ): readonly UsageProviderQuota[] {
   return (providers ?? []).flatMap((p): UsageProviderQuota[] => {
+    if (p.enabled === false) return [];
     const label = p.displayName ?? p.driver;
-    const lim = p.usageLimits;
-    if (!lim) return [{ id: p.instanceId, label, usedPercent: null, status: "unknown" }];
-    if (lim.unavailable)
-      return [
-        {
-          id: p.instanceId,
-          label,
-          usedPercent: null,
-          status: "unavailable",
-          ...(lim.unavailable.message ? { detail: lim.unavailable.message } : {}),
-        },
-      ];
-    if (lim.windows.length === 0)
-      return [
-        {
-          id: p.instanceId,
-          label,
-          usedPercent: null,
-          status: lim.zeroSpendCap === true ? "zero-cap" : "unknown",
-        },
-      ];
-    return lim.windows.map((w) => ({
-      id: `${p.instanceId}:${w.id}`,
-      label: `${label} · ${w.label}`,
-      usedPercent: w.usedPercent,
-      checkedAt: lim.checkedAt,
-      ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}),
-      status: "measured",
-    }));
+    if (!probe && p.usageLimits) return quotaRows(p.instanceId, label, p.usageLimits);
+    if (probe?.status === "ready" && p.subProviders?.length) {
+      return p.subProviders.flatMap(({ name }): UsageProviderQuota[] => {
+        const row = probe.rows.find((r) => r.instanceId === p.instanceId && r.providerId === name);
+        const id = JSON.stringify([p.instanceId, name]);
+        const title = `${label} · ${name}`;
+        return row
+          ? quotaRows(id, title, row.limits)
+          : [{ id, label: title, usedPercent: null, status: "unsupported" }];
+      });
+    }
+    return [
+      {
+        id: p.instanceId,
+        label,
+        usedPercent: null,
+        status:
+          probe?.status === "failed"
+            ? "unavailable"
+            : probe?.status === "ready"
+              ? "unsupported"
+              : "not-queried",
+      },
+    ];
   });
 }
 
@@ -223,6 +280,7 @@ export function mapUsageFromSummary(input: {
   readonly attribution?: UsageAttributionState | undefined;
   readonly botNames?: ReadonlyMap<string, string> | undefined;
   readonly providers?: ProviderQuotaInput | null | undefined;
+  readonly quotaProbe?: ProviderQuotaProbe | undefined;
 }): UsageSettingsData {
   const { usageSummary: s, usageResolution: res } = input;
   const completeness = res.completeness;
@@ -301,7 +359,8 @@ export function mapUsageFromSummary(input: {
         tokens: pt.wTok ? null : pt.tokens,
         costUsd: pt.wCost ? null : pt.costUsd,
       })),
-    providerQuotas: mapQuotas(input.providers),
+    providerQuotas: mapQuotas(input.providers, input.quotaProbe),
+    checkingProviderQuotas: input.quotaProbe?.status === "checking",
     pricing,
     botAttributionAvailable: Boolean(attrRows || input.botAttributionAvailable),
     attributionStatus:

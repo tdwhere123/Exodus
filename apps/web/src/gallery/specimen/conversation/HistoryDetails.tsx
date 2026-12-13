@@ -144,6 +144,7 @@ export function HistoryDetails({
       return (
         <TimelineHandoffDivider
           kind="compaction"
+          status="completed"
           coveredRange="08:10–09:00"
           summary={pick(
             {

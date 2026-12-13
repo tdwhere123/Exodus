@@ -1,8 +1,20 @@
 import { RegistryContext } from "@effect/atom-react";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
-import { BotId, EnvironmentId, ProjectId, type Bot } from "@exodus/contracts/protocol/identity";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type ServerProvider,
+  type ServerSettings,
+} from "@exodus/contracts/host";
+import {
+  BotId,
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderDriverKind,
+  type Bot,
+} from "@exodus/contracts/protocol/identity";
+import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -19,6 +31,7 @@ const controls = vi.hoisted(() => ({
   bots: {} as Record<string, Bot>,
   botsAtom: null as unknown,
   projects: [] as EnvironmentProject[],
+  providers: new Map<EnvironmentId, readonly ServerProvider[]>(),
   readOnlyHost: null as EnvironmentId | null,
 }));
 
@@ -45,6 +58,11 @@ vi.mock(import("~/environments/access"), async (original) => {
     readEnvironmentScope: (id: EnvironmentId | null) => id !== controls.readOnlyHost,
   };
 });
+
+vi.mock(import("~/environments/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironmentProviders: () => controls.providers,
+}));
 
 vi.mock(import("~/environments/entities"), async (original) => ({
   ...(await original()),
@@ -128,6 +146,14 @@ function hardBudget(): ServerSettings {
   };
 }
 
+function settingsWrites() {
+  return controls.patches
+    .filter(
+      (call) => (call as { label?: string }).label === "environment-data:server:update-settings",
+    )
+    .map((call) => (call as { input: unknown }).input);
+}
+
 function usageBudgetPatches() {
   return controls.patches.flatMap((call) => {
     if (typeof call !== "object" || call === null) return [];
@@ -148,7 +174,10 @@ async function fillDayCost(input: HTMLInputElement, value: string) {
   await userEvent.fill(page.elementLocator(input), value);
 }
 
-async function openSettings(environmentId: EnvironmentId, section: "usage" | "projects") {
+async function openSettings(
+  environmentId: EnvironmentId,
+  section: "usage" | "projects" | "models",
+) {
   const stack = new AsyncDisposableStack();
   const registry = stack.adopt(AtomRegistry.make(), (current) => current.dispose());
   controls.patches.length = 0;
@@ -319,15 +348,9 @@ it("scopes duplicate project IDs, cleanup reads, changes and resets to the selec
   await screen.getByText("View inherited rules").click();
   await expect.element(days).toHaveTextContent("23 days");
   await expect.element(days).toBeDisabled();
-  const saved = () =>
-    controls.patches
-      .filter(
-        (call) => (call as { label?: string }).label === "environment-data:server:update-settings",
-      )
-      .map((call) => (call as { input: unknown }).input);
   await policy.click();
   await page.getByRole("option", { name: "Custom", exact: true }).click();
-  expect(saved()).toEqual([
+  expect(settingsWrites()).toEqual([
     { environmentId: first, input: { patch: { worktreeCleanup: { mode: "custom", rules: {} } } } },
   ]);
   await act(() => {
@@ -342,13 +365,13 @@ it("scopes duplicate project IDs, cleanup reads, changes and resets to the selec
   await expect.element(days).toHaveTextContent("Never");
   await days.click();
   await page.getByRole("option", { name: "30 days", exact: true }).click();
-  expect(saved().at(-1)).toEqual({
+  expect(settingsWrites().at(-1)).toEqual({
     environmentId: first,
     input: { patch: { worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 30 } } } },
   });
   await policy.click();
   await page.getByRole("option", { name: "Use storage defaults" }).click();
-  expect(saved().at(-1)).toEqual({
+  expect(settingsWrites().at(-1)).toEqual({
     environmentId: first,
     input: { patch: { worktreeCleanup: null } },
   });
@@ -358,5 +381,83 @@ it("scopes duplicate project IDs, cleanup reads, changes and resets to the selec
   await expect.element(policy).toHaveTextContent("Off");
   await expect.element(policy).toBeDisabled();
   await expect.element(days).not.toBeInTheDocument();
-  expect(saved()).toHaveLength(3);
+  expect(settingsWrites()).toHaveLength(3);
+});
+
+it("sends favorite and visibility changes to the owning Pi instance and waits for host readback", async () => {
+  const owner = EnvironmentId.make("model-owner");
+  const next = EnvironmentId.make("model-readonly");
+  const provider = ProviderInstanceId.make("work-pi");
+  const model = "anthropic/shared";
+  const pi: ServerProvider = {
+    instanceId: provider,
+    driver: ProviderDriverKind.make("pi"),
+    enabled: true,
+    installed: true,
+    version: "1.0.0",
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-12-04T00:00:00Z",
+    models: [
+      {
+        slug: model,
+        name: "Shared",
+        isCustom: false,
+        subProvider: "anthropic",
+        capabilities: null,
+      },
+    ],
+    slashCommands: [],
+    skills: [],
+  };
+  const duplicate = {
+    ...pi,
+    driver: ProviderDriverKind.make("other"),
+    instanceId: ProviderInstanceId.make("other"),
+  };
+  controls.providers.set(owner, [duplicate, pi]);
+  controls.providers.set(next, [pi]);
+  controls.readOnlyHost = next;
+  const empty = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    favorites: [],
+    providerModelPreferences: {},
+  });
+  const settings = Atom.make<ServerSettings | null>(null);
+  controls.settings.set(owner, settings);
+  controls.settings.set(next, Atom.make<ServerSettings | null>(empty));
+  await using fixture = await openSettings(owner, "models");
+  const { screen, registry } = fixture;
+  const anthropic = screen.getByTestId("provider-row-anthropic");
+  await anthropic.getByRole("button", { name: /Anthropic/ }).click();
+  const star = anthropic.getByRole("button", { name: "Add Shared to favorites" });
+  const visible = anthropic.getByRole("switch", { name: "Show Shared in model picker" });
+  await expect.element(star).toBeDisabled();
+  await expect.element(visible).toBeDisabled();
+  await act(() => {
+    registry.set(settings, empty);
+  });
+  await star.click();
+  await visible.click();
+  const favorite = { setModelFavorites: [{ provider, model, favorite: true }] };
+  const hidden = { setModelsHidden: [{ provider, model, hidden: true }] };
+  await expect.poll(settingsWrites).toEqual([
+    { environmentId: owner, input: { patch: favorite } },
+    { environmentId: owner, input: { patch: hidden } },
+  ]);
+  await expect.element(star).toHaveAttribute("aria-pressed", "false");
+  await expect.element(visible).toHaveAttribute("aria-checked", "true");
+  await act(() => {
+    registry.set(settings, applyServerSettingsPatch(empty, { ...favorite, ...hidden }));
+  });
+  await expect
+    .element(anthropic.getByRole("button", { name: "Remove Shared from favorites" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect.element(visible).toHaveAttribute("aria-checked", "false");
+  await fixture.show(next);
+  const header = anthropic.getByRole("button", { name: /Anthropic/ });
+  if (header.element().getAttribute("aria-expanded") !== "true") await header.click();
+  await expect.element(star).toBeDisabled();
+  await expect.element(visible).toHaveAttribute("aria-checked", "true");
+  await expect.element(visible).toBeDisabled();
+  expect(settingsWrites()).toHaveLength(2);
 });

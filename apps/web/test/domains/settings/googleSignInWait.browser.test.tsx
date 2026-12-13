@@ -1,8 +1,4 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  DEFAULT_SERVER_SETTINGS,
-  type GoogleProfile,
-} from "@exodus/contracts/host";
+import { DEFAULT_CLIENT_SETTINGS, type GoogleProfile } from "@exodus/contracts/host";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -65,8 +61,6 @@ function GoogleWaitProbe({ environmentId }: { readonly environmentId: Environmen
   const prefs = useSettingsPreferences({
     resolvedEnvId: environmentId,
     clientSettings: DEFAULT_CLIENT_SETTINGS,
-    environmentSettings: DEFAULT_SERVER_SETTINGS,
-    serverProviders: [],
     themeState: getAppearanceRuntimeSnapshot(),
     onUpdateProfile: () => {},
     markSaved: () => {},

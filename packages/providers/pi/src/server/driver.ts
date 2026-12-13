@@ -19,6 +19,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { PiSettings } from "../settings.ts";
 import { buildPiSubProviders, sanitizeEndpointOrigin } from "./auth/authCatalog.ts";
 import { readPiAuthMetadata, readPiModelsSummary } from "./auth/authStorage.ts";
+import { readPiProviderQuotas } from "./auth/providerQuotas.ts";
 import { makePiAuthController } from "./auth/piAuthController.ts";
 import {
   piUsageReader,
@@ -289,6 +290,13 @@ const createPiInstance = Effect.fn("PiDriver.create")(function* ({
     accentColor,
     enabled,
     snapshot: { ...snapshot, hydrateCachedStatus: false },
+    readQuotas: provideDriverServices(
+      snapshot.getSnapshot.pipe(
+        Effect.flatMap((catalog) =>
+          readPiProviderQuotas(agentDir, catalog, effectiveConfig.launchArgs),
+        ),
+      ),
+    ),
     snapshotForCwd: makePiSnapshotForCwd({
       instanceId,
       effectiveConfig,

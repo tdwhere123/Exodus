@@ -20,6 +20,7 @@ import type {
   ProviderAuthActions,
   ProviderConnectionStatus,
   ProviderModelEntry,
+  ProviderModelTarget,
   UpstreamProviderAuthItem,
 } from "./providers/providerAuthModel";
 import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
@@ -173,8 +174,7 @@ export interface ModelProviderItem {
   readonly models?: ReadonlyArray<ProviderModelEntry>;
 }
 
-export interface ModelOption {
-  readonly id: string;
+export interface ModelOption extends ProviderModelTarget {
   readonly label: string;
   readonly providerName: string;
 }
@@ -190,6 +190,8 @@ export interface ModelsSettingsData {
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
   readonly availableModels: ReadonlyArray<ModelOption>;
   readonly defaultModelId: string;
+  readonly defaultInstanceId?: ProviderModelTarget["instanceId"];
+  readonly fallbackInstanceId?: ProviderModelTarget["instanceId"];
   readonly fallbackModelId?: string | null | undefined;
   readonly reasoningEffort: ReasoningEffortLevel;
   readonly idleCompaction?: "onReturn" | "beforeCacheExpires" | "off" | undefined;
@@ -285,7 +287,15 @@ export interface UsageProviderQuota {
   readonly usedPercent: number | null;
   readonly resetsAt?: string;
   readonly checkedAt?: string;
-  readonly status: "measured" | "unknown" | "unavailable" | "zero-cap";
+  readonly status:
+    | "measured"
+    | "unknown"
+    | "unavailable"
+    | "zero-cap"
+    | "no-cap"
+    | "unsupported"
+    | "not-queried";
+  readonly modelIds?: ReadonlyArray<string> | undefined;
   readonly detail?: string | undefined;
 }
 
@@ -384,6 +394,7 @@ export interface UsageSettingsData {
     readonly costUsd: number | null;
   }>;
   readonly providerQuotas: ReadonlyArray<UsageProviderQuota>;
+  readonly checkingProviderQuotas?: boolean | undefined;
   readonly pricing: {
     readonly status: "fresh" | "cached" | "unavailable" | "unknown";
     readonly source: string | null;
@@ -526,15 +537,15 @@ export interface SettingsSurfaceProps {
   readonly initialExpandedProviderId?: string | null | undefined;
   readonly onRefreshRuntime?: () => void;
   readonly onConfigureProvider?: (providerId: string) => void;
-  readonly onChangeDefaultModel?: (modelId: string) => void;
-  readonly onChangeFallbackModel?: (modelId: string | null) => void;
+  readonly onChangeDefaultModel?: (target: ProviderModelTarget) => void;
+  readonly onChangeFallbackModel?: (target: ProviderModelTarget | null) => void;
   readonly onChangeReasoningEffort?: (effort: ReasoningEffortLevel) => void;
   readonly onChangeIdleCompaction?: (
     mode: NonNullable<ModelsSettingsData["idleCompaction"]>,
   ) => void;
   readonly onToggleProviderUpdateChecks?: (enabled: boolean) => void;
-  readonly onToggleModelVisibility?: (modelId: string, visible: boolean) => void;
-  readonly onToggleModelFavorite?: (modelId: string) => void;
+  readonly onToggleModelVisibility?: (target: ProviderModelTarget, visible: boolean) => void;
+  readonly onToggleModelFavorite?: (target: ProviderModelTarget) => void;
   readonly onAddCustomModel?: (providerId: string, slug: string) => void;
   readonly onDeleteCustomModel?: (providerId: string, modelId: string) => void;
   readonly spaces: SpacesSettingsData;
@@ -551,6 +562,7 @@ export interface SettingsSurfaceProps {
   readonly usage?: UsageSettingsData | undefined;
   readonly onChangeUsageWindow?: ((days: UsageWindowDays) => void) | undefined;
   readonly onRefreshUsage?: (() => void) | undefined;
+  readonly onRefreshProviderQuotas?: (() => void) | undefined;
   readonly onRefreshUsageRates?: (() => void) | undefined;
   readonly devices: DevicesSettingsData;
   readonly environmentId?: EnvironmentId | null | undefined;

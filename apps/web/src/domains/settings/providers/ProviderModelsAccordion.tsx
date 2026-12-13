@@ -14,6 +14,7 @@ import {
   type ProviderConnectionStatus,
   type ProviderModelEntry,
 } from "../settingsTypes";
+import { providerModelKey, type ProviderModelTarget } from "./providerAuthModel";
 import "../settings.css";
 
 const UI_TEXT = "text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-normal text-(--ex-text)";
@@ -72,35 +73,15 @@ export const ProviderAuthBadge = ({ label }: { readonly label: string }) => (
   </span>
 );
 
-export function useLocalModelOverrides(
-  onVisibility?: (modelId: string, visible: boolean) => void,
-  onFavorite?: (modelId: string) => void,
-) {
-  const [visibilityOverrides, setVis] = useState<Readonly<Record<string, boolean>>>({});
-  const [favoriteOverrides, setFav] = useState<Readonly<Record<string, boolean>>>({});
-  return {
-    visibilityOverrides,
-    favoriteOverrides,
-    handleToggleVisibility: (id: string, visible: boolean) => {
-      if (!onVisibility) setVis((c) => ({ ...c, [id]: visible }));
-      onVisibility?.(id, visible);
-    },
-    handleToggleFavorite: (id: string, current: boolean) => {
-      if (!onFavorite) setFav((c) => ({ ...c, [id]: !current }));
-      onFavorite?.(id);
-    },
-  };
-}
-
 type ModelPanelSharedProps = {
   readonly filteredModels: ReadonlyArray<ProviderModelEntry>;
   readonly hasSearchFilter: boolean;
-  readonly defaultModelId: string;
-  readonly visibilityOverrides: Readonly<Record<string, boolean>>;
-  readonly favoriteOverrides: Readonly<Record<string, boolean>>;
-  readonly onChangeDefaultModel?: ((modelId: string) => void) | undefined;
-  readonly onToggleModelVisibility: (modelId: string, visible: boolean) => void;
-  readonly onToggleModelFavorite: (modelId: string, currentFavorite: boolean) => void;
+  readonly defaultModelKey: string;
+  readonly onChangeDefaultModel?: ((model: ProviderModelTarget) => void) | undefined;
+  readonly onToggleModelVisibility?:
+    | ((model: ProviderModelTarget, visible: boolean) => void)
+    | undefined;
+  readonly onToggleModelFavorite?: ((model: ProviderModelTarget) => void) | undefined;
   readonly onAddCustomModel?: ((providerId: string, slug: string) => void) | undefined;
   readonly onDeleteCustomModel?: ((providerId: string, modelId: string) => void) | undefined;
 };
@@ -111,9 +92,7 @@ export function ProviderModelsPanel({
   hasSearchFilter,
   isDisconnected = false,
   allowCustomModel,
-  defaultModelId,
-  visibilityOverrides,
-  favoriteOverrides,
+  defaultModelKey,
   onChangeDefaultModel,
   onToggleModelVisibility,
   onToggleModelFavorite,
@@ -133,9 +112,9 @@ export function ProviderModelsPanel({
       {filteredModels.length > 0 ? (
         <div className="flex min-w-0 flex-col gap-px">
           {filteredModels.map((model) => {
-            const isDefault = model.id === defaultModelId;
-            const visible = visibilityOverrides[model.id] ?? model.visible ?? true;
-            const fav = favoriteOverrides[model.id] ?? model.favorite ?? false;
+            const isDefault = providerModelKey(model) === defaultModelKey;
+            const visible = model.visible ?? true;
+            const fav = model.favorite ?? false;
             const cap = [
               model.effortCount && model.effortCount > 0
                 ? gt("{count} levels", { count: formatCountValue(model.effortCount) })
@@ -198,7 +177,8 @@ export function ProviderModelsPanel({
                         ? gt("Remove {name} from favorites", { name: model.name })
                         : gt("Add {name} to favorites", { name: model.name })
                     }
-                    onClick={() => onToggleModelFavorite(model.id, fav)}
+                    disabled={!onToggleModelFavorite}
+                    onClick={() => onToggleModelFavorite?.(model)}
                   >
                     <Star size={14} weight={fav ? "fill" : "regular"} aria-hidden="true" />
                   </button>
@@ -210,7 +190,7 @@ export function ProviderModelsPanel({
                     <Button
                       size="micro"
                       variant="ghost-muted"
-                      onClick={() => onChangeDefaultModel(model.id)}
+                      onClick={() => onChangeDefaultModel(model)}
                     >
                       <T>Set default</T>
                     </Button>
@@ -226,12 +206,15 @@ export function ProviderModelsPanel({
                       <Trash size={13} weight="regular" aria-hidden="true" />
                     </button>
                   ) : null}
-                  <Switch
-                    size="sm"
-                    checked={visible}
-                    aria-label={gt("Show {name} in model picker", { name: model.name })}
-                    onCheckedChange={(v) => onToggleModelVisibility(model.id, v)}
-                  />
+                  {!model.isCustom ? (
+                    <Switch
+                      size="sm"
+                      checked={visible}
+                      aria-label={gt("Show {name} in model picker", { name: model.name })}
+                      disabled={!onToggleModelVisibility}
+                      onCheckedChange={(v) => onToggleModelVisibility?.(model, v)}
+                    />
+                  ) : null}
                 </div>
               </div>
             );

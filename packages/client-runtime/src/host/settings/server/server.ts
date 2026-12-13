@@ -7,6 +7,7 @@ import {
   withI18nMessage,
 } from "../../diagnostics/translatable.ts";
 import {
+  DEFAULT_SERVER_SETTINGS,
   ServerSelfUpdateError,
   shouldRecommendDatabaseCompaction,
   type DesktopUpdateChannel,
@@ -918,6 +919,7 @@ export function createServerEnvironmentAtoms<R, E>(
       const aliases = settings?.usageModelAliases ?? {};
       return JSON.stringify([
         get(usagePricesAtom(environmentId)),
+        settings?.usageHistoryRetentionDays ?? DEFAULT_SERVER_SETTINGS.usageHistoryRetentionDays,
         Object.keys(aliases)
           .sort()
           .map((model) => [model, aliases[model]]),
@@ -1245,6 +1247,10 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) =>
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
+    }),
+    readProviderQuotas: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:read-provider-quotas",
+      tag: WS_METHODS.serverGetProviderQuotas,
     }),
     refreshUsageRates: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-usage-rates",

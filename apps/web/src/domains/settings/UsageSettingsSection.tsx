@@ -93,7 +93,13 @@ function BudgetStops({ reminders }: { readonly reminders: ReadonlyArray<UsageBud
 
 type Metric = "tokens" | "costUsd" | "limits";
 
-function Limits({ usage }: { usage: UsageSettingsData }) {
+function Limits({
+  usage,
+  onRefresh,
+}: {
+  readonly usage: UsageSettingsData;
+  readonly onRefresh: SettingsSurfaceProps["onRefreshProviderQuotas"];
+}) {
   const locale = useLocale();
   const date = new Intl.DateTimeFormat(locale, {
     month: "short",
@@ -104,42 +110,71 @@ function Limits({ usage }: { usage: UsageSettingsData }) {
   return (
     <FormSection
       title={<T>Provider quotas</T>}
+      action={
+        onRefresh && (
+          <ActBtn onClick={onRefresh} disabled={usage.checkingProviderQuotas}>
+            <T>Check quotas</T>
+          </ActBtn>
+        )
+      }
       description={
         <T>Remaining allowance reported by each provider, independent of local budgets.</T>
       }
     >
-      {usage.providerQuotas.length === 0 && (
-        <p data-slot="usage-data-status">
-          <T>No provider limits reported.</T>
+      {usage.checkingProviderQuotas ? (
+        <p role="status" data-slot="usage-data-status">
+          <T>Checking quotas…</T>
         </p>
+      ) : (
+        usage.providerQuotas.length === 0 && (
+          <p data-slot="usage-data-status">
+            <T>No provider limits reported.</T>
+          </p>
+        )
       )}
-      {usage.providerQuotas.map((q) => {
-        const remaining =
-          q.status === "measured" && q.usedPercent !== null
-            ? Number((100 - q.usedPercent).toFixed(2))
-            : null;
-        return (
-          <div key={q.id} data-quota-status={q.status}>
-            <div data-quota-name="">
-              <ProviderMark id={resolveProviderMarkId(q.label, "custom")} size={16} />
-              {q.label}
-            </div>
-            {remaining === null ? (
-              <p>
-                {q.status === "zero-cap" ? (
-                  <T>Spend cap is $0</T>
-                ) : q.status === "unavailable" ? (
-                  <T>Unavailable</T>
-                ) : (
-                  <T>Not reported</T>
-                )}{" "}
-                {q.detail}
-              </p>
-            ) : (
-              <>
+      {!usage.checkingProviderQuotas &&
+        usage.providerQuotas.map((q) => {
+          const remaining =
+            q.status === "measured" && q.usedPercent !== null ? 100 - q.usedPercent : null;
+          return (
+            <div key={q.id} data-quota-status={q.status}>
+              <div data-quota-name="">
+                <ProviderMark id={resolveProviderMarkId(q.label, "custom")} size={16} />
+                {q.label}
+              </div>
+              {remaining === null ? (
+                <p>
+                  {q.status === "zero-cap" ? (
+                    <T>Spend cap is $0</T>
+                  ) : q.status === "no-cap" ? (
+                    <T>No spend cap</T>
+                  ) : q.status === "unsupported" ? (
+                    <T>Quota checks not supported</T>
+                  ) : q.status === "not-queried" ? (
+                    <T>Not checked yet</T>
+                  ) : q.status === "unavailable" ? (
+                    <T>Quota check failed</T>
+                  ) : (
+                    <T>Not reported</T>
+                  )}{" "}
+                  {q.detail}
+                </p>
+              ) : (
                 <div data-quota-row="">
                   <span>
-                    <strong>{remaining}%</strong> <T>remaining</T>
+                    <strong>
+                      {remaining > 0 && remaining < 0.01 ? "<0.01" : Number(remaining.toFixed(2))}%
+                    </strong>{" "}
+                    <T>remaining</T>
+                    {remaining === 0 && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <span>
+                          <T>exhausted</T>
+                        </span>
+                      </>
+                    )}
                   </span>
                   <div
                     data-quota-track=""
@@ -152,6 +187,8 @@ function Limits({ usage }: { usage: UsageSettingsData }) {
                     <div style={{ width: remaining + "%" }} />
                   </div>
                 </div>
+              )}
+              {(q.checkedAt || q.resetsAt) && (
                 <div data-quota-times="">
                   {q.checkedAt && (
                     <span>
@@ -168,11 +205,10 @@ function Limits({ usage }: { usage: UsageSettingsData }) {
                     </span>
                   )}
                 </div>
-              </>
-            )}
-          </div>
-        );
-      })}
+              )}
+            </div>
+          );
+        })}
     </FormSection>
   );
 }
@@ -302,10 +338,15 @@ export function UsageSettingsSection({
   usage: provided,
   onChangeUsageWindow,
   onRefreshUsage,
+  onRefreshProviderQuotas,
   onRefreshUsageRates,
 }: Pick<
   SettingsSurfaceProps,
-  "usage" | "onChangeUsageWindow" | "onRefreshUsage" | "onRefreshUsageRates"
+  | "usage"
+  | "onChangeUsageWindow"
+  | "onRefreshUsage"
+  | "onRefreshProviderQuotas"
+  | "onRefreshUsageRates"
 >) {
   const gt = useGT();
   const usage = provided ?? EMPTY_USAGE;
@@ -365,7 +406,7 @@ export function UsageSettingsSection({
       </header>
       {usage.budgets?.reminders.length ? <BudgetStops reminders={usage.budgets.reminders} /> : null}
       {metric === "limits" ? (
-        <Limits usage={usage} />
+        <Limits usage={usage} onRefresh={onRefreshProviderQuotas} />
       ) : (
         <>
           <section data-usage-overview="" aria-label={gt("Usage summary")}>

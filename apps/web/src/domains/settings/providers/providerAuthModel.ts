@@ -4,6 +4,7 @@ import type {
   ProviderAuthState,
 } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
+import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -16,8 +17,16 @@ export type ProviderAuthMethodKind =
   | "api-key"
   | "custom-endpoint";
 
-export interface ProviderModelEntry {
+export interface ProviderModelTarget {
   readonly id: string;
+  /** Upstream directory names are not the owning runtime instance. */
+  readonly instanceId?: ProviderInstanceId | undefined;
+}
+
+export const providerModelKey = ({ id, instanceId }: ProviderModelTarget) =>
+  instanceId ? JSON.stringify([instanceId, id]) : id;
+
+export interface ProviderModelEntry extends ProviderModelTarget {
   readonly name: string;
   readonly contextWindow?: string;
   readonly effortCount?: number;
@@ -373,7 +382,7 @@ export function mapServerModelToEntry(
   model: ServerProviderModel,
   hidden: ReadonlySet<string>,
   favs: ReadonlySet<string>,
-  instanceId?: string,
+  instanceId: ProviderInstanceId | undefined,
 ): ProviderModelEntry {
   const opts = model.capabilities?.optionDescriptors ?? [];
   const reasoning = opts.find(
@@ -399,10 +408,10 @@ export function mapServerModelToEntry(
   );
   return {
     id: model.slug,
+    instanceId,
     name: model.name,
-    visible: !hidden.has(model.slug),
-    favorite:
-      favs.has(model.slug) || (instanceId !== undefined && favs.has(`${instanceId}:${model.slug}`)),
+    visible: model.isCustom || !hidden.has(model.slug),
+    favorite: favs.has(model.slug),
     isCustom: model.isCustom === true,
     ...(ctx ? { contextWindow: ctx } : {}),
     ...(model.badge ? { badge: model.badge } : {}),

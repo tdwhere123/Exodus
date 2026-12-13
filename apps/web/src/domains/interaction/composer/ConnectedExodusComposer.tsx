@@ -347,6 +347,7 @@ function ConnectedExodusComposerLive({
     serverProviders,
     gt("Choose model"),
     effortDisplay,
+    modelPreferences.providerModelPreferences,
   );
   const mentionBots = deriveMentionBotsFromProjection(domainState, target);
   const skillCwd =

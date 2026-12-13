@@ -261,6 +261,35 @@ function waitForCost<E>(
   );
 }
 
+it.effect("refreshes an open summary on retention and alias changes, not unrelated saves", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeHarness();
+    const summary = harness.summary();
+    const unmount = harness.registry.mount(summary);
+    yield* settledSummary(harness.registry, summary);
+    const retained = { ...DEFAULT_SERVER_SETTINGS, usageHistoryRetentionDays: 7 };
+    yield* harness.updateSettings(retained);
+    yield* settledSummary(harness.registry, summary);
+    expect(harness.requests()).toBe(2);
+    const aliased = { ...retained, usageModelAliases: { "demo/old": "demo/current" } };
+    yield* harness.updateSettings(aliased);
+    yield* settledSummary(harness.registry, summary);
+    expect(harness.requests()).toBe(3);
+    yield* harness.updateSettings({ ...aliased, addProjectBaseDirectory: "~/elsewhere" });
+    yield* settledSummary(harness.registry, summary);
+    expect(harness.requests()).toBe(3);
+    yield* harness.updateSettings(DEFAULT_SERVER_SETTINGS);
+    yield* settledSummary(harness.registry, summary);
+    expect(harness.inputs().map(({ provisional }) => provisional)).toEqual([
+      true,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    unmount();
+  }),
+);
+
 it.effect("restarts a pending usage read after a price change", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();

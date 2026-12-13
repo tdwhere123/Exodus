@@ -15,6 +15,7 @@ import {
   parseKeybindingShortcut,
   parseKeybindingWhenExpression,
 } from "@exodus/shared/keybindings";
+import { resolveModelPreferences } from "@exodus/shared/serverSettings";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -139,6 +140,27 @@ export const mapAppearanceFromSettings = ({
   diffIgnoreWhitespace: c?.diffIgnoreWhitespace ?? true,
 });
 
+/** The host is authoritative even when it explicitly cleared all preferences. */
+export function preferencesForInstance(
+  instanceId: ProviderInstanceId,
+  settings?: Partial<ServerSettings> | null,
+  client?: Partial<ClientSettings> | null,
+) {
+  const { favorites, providerModelPreferences } = resolveModelPreferences(
+    {
+      favorites: settings?.favorites ?? null,
+      providerModelPreferences: settings?.providerModelPreferences ?? null,
+    },
+    client ?? {},
+  );
+  return {
+    hiddenModelSlugs: new Set(providerModelPreferences[instanceId]?.hiddenModels ?? []),
+    favoriteModelSlugs: new Set(
+      favorites.filter((f) => f.provider === instanceId).map((f) => f.model),
+    ),
+  };
+}
+
 export function mapModelsFromProviders(input: {
   readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
@@ -146,21 +168,22 @@ export function mapModelsFromProviders(input: {
   readonly runtimeVersion?: string | null | undefined;
 }): ModelsSettingsData {
   const list = input.providers ?? [];
-  const favs = new Set(
-    (input.clientSettings?.favorites ?? []).map((e) => `${e.provider}:${e.model}`),
-  );
-  const prefs = input.clientSettings?.providerModelPreferences ?? {};
   const providers: ModelProviderItem[] = [];
   const availableModels: ModelOption[] = [];
 
   for (const sp of list) {
     const providerName = resolveProviderInstanceDisplayName(sp);
-    const hidden = new Set(prefs[sp.instanceId]?.hiddenModels ?? []);
+    const { hiddenModelSlugs: hidden, favoriteModelSlugs: favs } = preferencesForInstance(
+      sp.instanceId,
+      input.serverSettings,
+      input.clientSettings,
+    );
     const models: ProviderModelEntry[] = [];
     const seen = new Set<string>();
     const push = (e: ProviderModelEntry) => {
       models.push(e);
-      if (e.visible) availableModels.push({ id: e.id, label: e.name, providerName });
+      if (e.visible)
+        availableModels.push({ id: e.id, instanceId: sp.instanceId, label: e.name, providerName });
     };
     for (const mEntry of sp.models) {
       seen.add(mEntry.slug);
@@ -171,9 +194,10 @@ export function mapModelsFromProviders(input: {
       seen.add(c.slug);
       push({
         id: c.slug,
+        instanceId: sp.instanceId,
         name: c.name,
-        visible: !hidden.has(c.slug),
-        favorite: favs.has(`${sp.instanceId}:${c.slug}`),
+        visible: true,
+        favorite: favs.has(c.slug),
         isCustom: true,
       });
     }
@@ -205,6 +229,8 @@ export function mapModelsFromProviders(input: {
     providers,
     availableModels,
     defaultModelId: sel?.model ?? availableModels[0]?.id ?? "",
+    defaultInstanceId: sel?.instanceId ?? availableModels[0]?.instanceId,
+    fallbackInstanceId: input.serverSettings?.fallbackModelSelection?.instanceId,
     fallbackModelId: input.serverSettings?.fallbackModelSelection?.model ?? null,
     reasoningEffort: normEffort(sel?.options?.find((o) => o.id === "reasoningEffort")?.value),
     idleCompaction: normCompaction(input.serverSettings?.idleCompaction),
@@ -379,61 +405,6 @@ export function mapDevicesFromHost(input: {
         }
       : {}),
   };
-}
-
-export const findModelProviderInstance = ({
-  modelId,
-  providers,
-  serverSettings,
-}: {
-  readonly modelId: string;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly serverSettings?: ServerSettings | undefined;
-}): ServerProvider | undefined =>
-  providers.find((p) => p.models.some((mEntry) => mEntry.slug === modelId)) ??
-  providers.find((p) =>
-    readCustomModelsFromInstance(serverSettings, p.instanceId).some((e) => e.slug === modelId),
-  );
-
-export function buildModelVisibilityPatch(input: {
-  readonly modelId: string;
-  readonly visible: boolean;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly serverSettings: ServerSettings;
-  readonly clientSettings: ClientSettings;
-}): Pick<ClientSettings, "providerModelPreferences"> | null {
-  const id = findModelProviderInstance(input)?.instanceId;
-  if (!id) return null;
-  const cur = input.clientSettings.providerModelPreferences[id] ?? {
-    hiddenModels: [],
-    modelOrder: [],
-  };
-  const hiddenModels = input.visible
-    ? cur.hiddenModels.filter((s) => s !== input.modelId)
-    : Array.from(new Set([...cur.hiddenModels, input.modelId]));
-  return {
-    providerModelPreferences: {
-      ...input.clientSettings.providerModelPreferences,
-      [id]: { hiddenModels, modelOrder: [...cur.modelOrder] },
-    },
-  };
-}
-
-export function buildModelFavoritePatch(input: {
-  readonly modelId: string;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly serverSettings?: ServerSettings | undefined;
-  readonly clientSettings: ClientSettings;
-}): Pick<ClientSettings, "favorites"> | null {
-  const id = findModelProviderInstance(input)?.instanceId;
-  if (!id) return null;
-  const hit = input.clientSettings.favorites.some(
-    (e) => e.provider === id && e.model === input.modelId,
-  );
-  const filtered = input.clientSettings.favorites.filter(
-    (e) => !(e.provider === id && e.model === input.modelId),
-  );
-  return { favorites: hit ? filtered : [...filtered, { provider: id, model: input.modelId }] };
 }
 
 export const resolveHostConnectionStatus = (phase: string | undefined): HostConnectionStatus =>

@@ -15,12 +15,9 @@ import {
   SettingsSelectRow,
   SettingsSwitchRow,
 } from "./fields/SettingsFields";
+import { providerModelKey } from "./providers/providerAuthModel";
 import { ProviderAuthDirectory } from "./providers/ProviderAuthDirectory";
-import {
-  ProviderModelsAccordion,
-  StatusIndicator,
-  useLocalModelOverrides,
-} from "./providers/ProviderModelsAccordion";
+import { ProviderModelsAccordion, StatusIndicator } from "./providers/ProviderModelsAccordion";
 import type {
   ModelOption,
   ModelProviderItem,
@@ -62,7 +59,7 @@ function resolveProviderModels(
         const target = o.providerName.toLowerCase();
         return target === provider.id.toLowerCase() || target === provider.name.toLowerCase();
       })
-      .map((o) => ({ id: o.id, name: o.label, visible: true }));
+      .map((o) => ({ id: o.id, instanceId: o.instanceId, name: o.label, visible: true }));
   const filtered = deletedCustom.size > 0 ? base.filter((e) => !deletedCustom.has(e.id)) : base;
   if (localCustom.length === 0) return filtered;
   const ids = new Set(filtered.map((e) => e.id));
@@ -101,24 +98,30 @@ export function ProvidersModelsSection(p: PanelProps) {
     const initial = models.providers.find((x) => x.status === "connected") ?? models.providers[0];
     return initial ? [initial.id] : [];
   });
-  const overrides = useLocalModelOverrides(p.onToggleModelVisibility, p.onToggleModelFavorite);
   const [localCustomModels, setLocalCustomModels] = useState<
     Readonly<Record<string, ReadonlyArray<ProviderModelEntry>>>
   >({});
   const [deletedCustomIds, setDeletedCustomIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const modelOptions = models.availableModels.map((option) => ({
-    value: option.id,
+    value: providerModelKey(option),
     label: (
       <T>
         <Var>{option.label}</Var> (<Var>{option.providerName}</Var>)
       </T>
     ),
   }));
-  const selectedDefault = models.availableModels.find((m) => m.id === models.defaultModelId);
-  const selectedFallback = models.fallbackModelId
-    ? models.availableModels.find((m) => m.id === models.fallbackModelId)
-    : null;
+  const defaultModelKey = providerModelKey({
+    id: models.defaultModelId,
+    instanceId: models.defaultInstanceId,
+  });
+  const fallbackKey = models.fallbackModelId
+    ? providerModelKey({ id: models.fallbackModelId, instanceId: models.fallbackInstanceId })
+    : NO_FALLBACK_VALUE;
+  const optionByKey = (key: string) =>
+    models.availableModels.find((m) => providerModelKey(m) === key);
+  const selectedDefault = optionByKey(defaultModelKey);
+  const selectedFallback = optionByKey(fallbackKey);
 
   const q = searchQuery.trim().toLowerCase();
   const hasSearchFilter = q.length > 0;
@@ -152,16 +155,19 @@ export function ProvidersModelsSection(p: PanelProps) {
       <SettingsGroup title={<T>Defaults</T>}>
         <FormRow
           label={<T>Default model</T>}
-          description={<T>Used for new conversations when a bot has no override.</T>}
+          description={<T>Used to generate titles and Git text unless overridden.</T>}
           control={
             models.availableModels.length > 0 ? (
               <SettingsSelect
                 ariaLabel={gt("Default model")}
-                value={models.defaultModelId}
+                value={defaultModelKey}
                 disabled={!onChangeDefaultModel}
                 selectedLabel={selectedDefault ? selectedDefault.label : <T>Select model</T>}
                 options={modelOptions}
-                onValueChange={(value) => onChangeDefaultModel?.(value)}
+                onValueChange={(value) => {
+                  const option = optionByKey(value);
+                  if (option) onChangeDefaultModel?.(option);
+                }}
               />
             ) : (
               <span data-slot="settings-mono-value">
@@ -173,15 +179,26 @@ export function ProvidersModelsSection(p: PanelProps) {
         {models.fallbackModelId !== undefined || p.onChangeFallbackModel !== undefined ? (
           <FormRow
             label={<T>Fallback model</T>}
-            description={<T>Used automatically if the primary model is temporarily unavailable.</T>}
+            description={
+              <T>For new project threads when the project default has reached a usage limit.</T>
+            }
             control={
               <SettingsSelect
                 ariaLabel={gt("Fallback model")}
-                value={models.fallbackModelId ?? NO_FALLBACK_VALUE}
-                disabled={!p.onChangeFallbackModel || models.availableModels.length === 0}
-                selectedLabel={selectedFallback?.label ?? <T>None</T>}
+                value={fallbackKey}
+                disabled={
+                  !p.onChangeFallbackModel ||
+                  (models.availableModels.length === 0 && !models.fallbackModelId)
+                }
+                selectedLabel={
+                  selectedFallback?.label ??
+                  (models.fallbackModelId ? <T>Unavailable</T> : <T>None</T>)
+                }
                 options={[{ value: NO_FALLBACK_VALUE, label: <T>None</T> }, ...modelOptions]}
-                onValueChange={(v) => p.onChangeFallbackModel?.(v === NO_FALLBACK_VALUE ? null : v)}
+                onValueChange={(value) => {
+                  const option = value === NO_FALLBACK_VALUE ? null : optionByKey(value);
+                  if (option !== undefined) p.onChangeFallbackModel?.(option);
+                }}
               />
             }
           />
@@ -300,7 +317,7 @@ export function ProvidersModelsSection(p: PanelProps) {
             items={directoryItems}
             auth={providerAuth}
             mode="settings"
-            defaultModelId={models.defaultModelId}
+            defaultModelKey={defaultModelKey}
             searchQuery={searchQuery}
             initialExpandedProviderId={p.initialExpandedProviderId}
             onChangeDefaultModel={onChangeDefaultModel}
@@ -348,9 +365,7 @@ export function ProvidersModelsSection(p: PanelProps) {
                       : expandedProviders.includes(provider.id)
                   }
                   hasSearchFilter={hasSearchFilter}
-                  defaultModelId={models.defaultModelId}
-                  visibilityOverrides={overrides.visibilityOverrides}
-                  favoriteOverrides={overrides.favoriteOverrides}
+                  defaultModelKey={defaultModelKey}
                   onToggleExpand={() =>
                     setExpandedProviders((c) =>
                       c.includes(provider.id)
@@ -360,8 +375,8 @@ export function ProvidersModelsSection(p: PanelProps) {
                   }
                   onConfigureProvider={p.onConfigureProvider}
                   onChangeDefaultModel={onChangeDefaultModel}
-                  onToggleModelVisibility={overrides.handleToggleVisibility}
-                  onToggleModelFavorite={overrides.handleToggleFavorite}
+                  onToggleModelVisibility={p.onToggleModelVisibility}
+                  onToggleModelFavorite={p.onToggleModelFavorite}
                   onAddCustomModel={(providerId, slug) => {
                     if (onAddCustomModel) return onAddCustomModel(providerId, slug);
                     setLocalCustomModels((cur) => {
