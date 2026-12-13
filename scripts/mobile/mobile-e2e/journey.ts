@@ -7,12 +7,14 @@ import {
   type Check,
   describeRect,
   findLabel,
+  hasPairedFixtureHost,
   keyboardRect,
   layoutChecks,
   type Rect,
   type Snapshot,
   type SnapshotNode,
   tabBarRect,
+  workspaceControl,
 } from "./checks.ts";
 import { BUNDLE_ID, delay, type Device } from "./device.ts";
 import { lagCheck } from "./video.ts";
@@ -68,6 +70,7 @@ export async function runJourney(
   device: Device,
   directory: string,
   pair: () => Promise<string>,
+  environmentId: string,
   steps: StepResult[],
 ): Promise<void> {
   const phone = device.pose.form === "phone";
@@ -108,6 +111,7 @@ export async function runJourney(
   // The app ignores the pairing link until its JS has loaded and shown the workspace. An
   // error dialog on the way is a finding: record it, dismiss it, and keep going.
   const loaded = (snapshot: Snapshot) =>
+    workspaceControl(snapshot.nodes, "connect-more") !== undefined ||
     findLabel(snapshot, /Add environment|New (chat|thread)/i) !== undefined;
   const errorDialog = (snapshot: Snapshot) =>
     findLabel(snapshot, /^(Dismiss|OK|Close)$/) !== undefined
@@ -144,6 +148,29 @@ export async function runJourney(
   for (let attempt = 1; attempt <= 2 && !threads; attempt++) {
     const pairing = new URLSearchParams({ pairingUrl: await pair(), autoConnect: "1" });
     await device.openUrl(`exodus-dev://connections/new?${pairing}`);
+    // Pairing can return either directly to the workspace or to Connect Home.
+    const home = await settle(
+      (snapshot) =>
+        Boolean(
+          threadRow(snapshot) ||
+          (hasPairedFixtureHost(snapshot.nodes, environmentId) &&
+            workspaceControl(snapshot.nodes, "connect-more")),
+        ),
+      "the paired Home",
+      60_000,
+    ).catch(() => null);
+    if (!home) continue;
+    if (threadRow(home)) {
+      threads = home;
+      break;
+    }
+    await tap(workspaceControl(home.nodes, "connect-more"), "More");
+    const menu = await settle(
+      (snapshot) => Boolean(workspaceControl(snapshot.nodes, "connect-workspace")),
+      "the workspace entry",
+      15_000,
+    );
+    await tap(workspaceControl(menu.nodes, "connect-workspace"), "Open workspace");
     threads = await settle(
       (snapshot) => threadRow(snapshot) !== undefined,
       "the paired thread list",

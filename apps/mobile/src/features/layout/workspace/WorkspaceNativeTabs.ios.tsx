@@ -268,6 +268,12 @@ export function WorkspaceNativeTabs(props: {
         compactTabs ||
         (layout.variant === "medium" &&
           !workspaceUsesColumns(selectedTab, workspace.settingsOpen))) &&
+      !(
+        compactTabs &&
+        selectedTab === "threads" &&
+        !workspace.settingsOpen &&
+        !workspace.phoneWorkbench
+      ) &&
       !props.hidden &&
       !props.tabsInSidebarColumn &&
       !hiddenWithSidebar ? (

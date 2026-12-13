@@ -22,6 +22,8 @@ import {
 } from "./workspace-tabs-state";
 
 export const WorkspaceTabsContext = createContext<{
+  readonly phoneWorkbench?: boolean;
+  readonly setPhoneWorkbench?: (open: boolean) => void;
   readonly state: WorkspaceTabsState;
   readonly dispatch: Dispatch<WorkspaceTabsAction>;
   readonly isTabActive: (tab: WorkspaceTab) => boolean;
@@ -96,7 +98,10 @@ export function WorkspaceTabsProvider(props: {
     if (action.type === "select" && isSharedSlotTab(action.tab))
       void savePreferences({ sharedSlotTab: action.tab });
   };
+  const [phoneWorkbench, setPhoneWorkbench] = useState(false);
   const context = {
+    phoneWorkbench,
+    setPhoneWorkbench,
     state,
     dispatch,
     isTabActive: (tab: WorkspaceTab) => registry.get(model.resolved).selectedTab === tab,

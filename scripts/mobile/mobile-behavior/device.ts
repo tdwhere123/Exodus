@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { Socket } from "effect/socket";
 
+import { hasPairedFixtureHost, workspaceControl } from "../mobile-e2e/checks.ts";
 import { poolError } from "../mobile-e2e/device.ts";
 
 const InspectorTargets = Schema.Array(
@@ -82,6 +83,8 @@ export interface Recording {
 }
 
 export interface AxNode {
+  readonly identifier?: string;
+  readonly ref?: string;
   readonly type?: string;
   readonly label?: string;
   readonly value?: string;
@@ -204,12 +207,26 @@ export function makeDevice(options: DeviceOptions) {
     description: string,
     predicate: (state: ProbeState) => boolean,
     timeoutMs = 15_000,
+    fixtureEnvironmentId?: string,
   ) {
+    let next: "connect-more" | "connect-workspace" | null = fixtureEnvironmentId
+      ? "connect-more"
+      : null;
     const deadline = (yield* Clock.currentTimeMillis) + timeoutMs;
     let last: ProbeState | null = null;
     while ((yield* Clock.currentTimeMillis) < deadline) {
       last = yield* state.pipe(Effect.orElseSucceed(() => null));
       if (last && predicate(last)) return last;
+      if (next && fixtureEnvironmentId && last?.route?.name === "Home" && last.homeList === null) {
+        const snapshot = yield* nodes;
+        const ready =
+          next === "connect-workspace" || hasPairedFixtureHost(snapshot, fixtureEnvironmentId);
+        const control = ready ? workspaceControl(snapshot, next) : undefined;
+        if (control?.ref) {
+          yield* run(["press", `@${control.ref}`]);
+          next = next === "connect-more" ? "connect-workspace" : null;
+        }
+      }
       yield* Effect.sleep("250 millis");
     }
     return yield* new DeviceError({
@@ -249,10 +266,13 @@ export function makeDevice(options: DeviceOptions) {
       evaluate(`__t3Behavior.open(${JSON.stringify(`${SCHEME}://${path.replace(/^\//, "")}`)})`),
     openUrl: (url: string) => evaluate(`__t3Behavior.open(${JSON.stringify(url)})`),
     /** Reloads JS, then opens Home; the app restores the last thread, and split layouts keep one open. */
-    reload: Effect.fn("device.reload")(function* (ready: (state: ProbeState) => boolean) {
+    reload: Effect.fn("device.reload")(function* (
+      ready: (state: ProbeState) => boolean,
+      fixtureEnvironmentId: string,
+    ) {
       yield* evaluate("__t3Behavior.reload()").pipe(Effect.ignore);
       yield* Effect.sleep("2 seconds");
-      yield* waitFor("the thread list after reload", ready, 60_000);
+      yield* waitFor("the thread list after reload", ready, 60_000, fixtureEnvironmentId);
       yield* evaluate(`__t3Behavior.open(${JSON.stringify(`${SCHEME}://`)})`);
       // Split layouts may keep a thread beside Home, so they get a short wait for the Home route.
       const home = (value: ProbeState) => ready(value) && value.route?.name === "Home";

@@ -26,6 +26,7 @@ import {
   useNativeColumnLayoutMetrics,
   useNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
+import { ConnectHome } from "../../connect/ConnectHome";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
@@ -137,6 +138,17 @@ function WorkspaceRootContent() {
               : WORKSPACE_DOCK.height + WORKSPACE_DOCK.bottomGap + 16);
   const context = { ...workspace, bottomClearance };
 
+  if (
+    compactTabs &&
+    !settingsOpen &&
+    state.selectedTab === "threads" &&
+    !workspace.phoneWorkbench &&
+    workspace.setPhoneWorkbench
+  ) {
+    return headerOnly ? null : (
+      <ConnectHome onWorkspace={() => workspace.setPhoneWorkbench?.(true)} />
+    );
+  }
   return (
     <WorkspaceTabsContext value={context}>
       <View className={sidebarPicker ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>

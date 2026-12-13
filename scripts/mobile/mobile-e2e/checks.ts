@@ -201,3 +201,24 @@ export const findLabel = (snapshot: Snapshot, pattern: RegExp) =>
       intersection(node.rect, viewportRect(snapshot)) > 0 &&
       appOwned(node, snapshot),
   );
+
+interface IdentifiedNode {
+  readonly identifier?: string;
+  readonly ref?: string;
+}
+
+function matchesIdentifier(node: IdentifiedNode, id: string) {
+  return node.identifier === id || node.identifier === `com.exodus.exodus.dev:id/${id}`;
+}
+
+export function hasPairedFixtureHost(nodes: ReadonlyArray<IdentifiedNode>, environmentId: string) {
+  return nodes.some((node) => matchesIdentifier(node, `connect-active-host-${environmentId}`));
+}
+
+/** The original workspace is now reachable from Connect Home's More menu. */
+export function workspaceControl<T extends IdentifiedNode>(
+  nodes: ReadonlyArray<T>,
+  id: "connect-more" | "connect-workspace",
+) {
+  return nodes.find((node) => node.ref && matchesIdentifier(node, id));
+}

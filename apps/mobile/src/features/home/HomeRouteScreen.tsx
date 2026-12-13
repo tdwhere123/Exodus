@@ -1,3 +1,4 @@
+import { BackToConversations } from "../connect/ConnectHome";
 import { uuidv4 } from "../../lib/uuid";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import { use, useMemo, useState } from "react";
@@ -187,6 +188,9 @@ export function HomeRouteScreen() {
           }}
         />
 
+        {!layout.usesSplitView && workspace?.phoneWorkbench ? (
+          <BackToConversations onPress={() => workspace.setPhoneWorkbench?.(false)} />
+        ) : null}
         <HomeScreen
           catalogState={catalogState}
           environments={environments}

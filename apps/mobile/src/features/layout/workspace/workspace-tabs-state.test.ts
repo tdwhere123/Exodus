@@ -243,7 +243,11 @@ vi.mock("./navigation-tabs", () => ({
 }));
 vi.mock("./WorkspaceTabsContext", () => ({
   WorkspaceTabsContext: createContext(null),
-  useWorkspaceTabs: () => ({ state: mocks.state, dispatch: () => undefined }),
+  useWorkspaceTabs: () => ({
+    state: mocks.state,
+    setPhoneWorkbench: () => undefined,
+    dispatch: () => undefined,
+  }),
 }));
 vi.mock("./WorkspaceExtraTab", () => ({
   WorkspaceExtraTab: function UsageProbe() {
@@ -259,6 +263,9 @@ vi.mock("../../../components/ui/ScreenContent", () => ({
 }));
 vi.mock("../../../components/ui/useAndroidControlSizing", () => ({
   useAndroidControlSizing: () => ({ fabClearance: 64, scale: 1, fabSize: 56 }),
+}));
+vi.mock("../../connect/ConnectHome", () => ({
+  ConnectHome: () => createElement("main", null, "Connect"),
 }));
 vi.mock("../../home/HomeRouteScreen", () => ({ HomeRouteScreen: () => null }));
 vi.mock("../../pull-requests/PullRequestFilterMenuContext", () => ({
@@ -297,6 +304,18 @@ function selected(tab: WorkspaceTab) {
 function pressBack() {
   return [...mocks.backListeners].reverse().some((listener) => listener());
 }
+
+it("opens Connect instead of the legacy thread list on a phone, not in split view", async () => {
+  using _actEnvironment = setup(false, false, selected("threads"));
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  await act(async () => root.render(createElement(WorkspaceRootScreen)));
+  expect(container.textContent).toBe("Connect");
+  mocks.split = true;
+  await act(async () => root.render(createElement(WorkspaceRootScreen)));
+  expect(container.textContent).not.toContain("Connect");
+});
 
 it("Back from the Pulls tab returns to Threads instead of leaving the app", async () => {
   using _actEnvironment = setup(false, false, selected("pullRequests"));

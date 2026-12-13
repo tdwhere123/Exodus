@@ -1,6 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { layoutChecks, type Snapshot, type SnapshotNode } from "./checks.ts";
+import {
+  hasPairedFixtureHost,
+  layoutChecks,
+  workspaceControl,
+  type Snapshot,
+  type SnapshotNode,
+} from "./checks.ts";
 
 const APP = "com.exodus.exodus.dev";
 const node = (index: number, fields: Omit<SnapshotNode, "index">): SnapshotNode => ({
@@ -112,4 +118,23 @@ describe("layoutChecks", () => {
       "no control under a system bar",
     ]);
   });
+});
+
+it("enters the retained workspace only through the matching Connect controls", () => {
+  const more = { identifier: "connect-more", ref: "more" };
+  const workspace = { identifier: `${APP}:id/connect-workspace`, ref: "workspace" };
+  const legacy = [{ identifier: "more", ref: "other" }, { identifier: "connect-more" }];
+  expect(workspaceControl(legacy, "connect-more")).toBeUndefined();
+  expect(workspaceControl([more], "connect-workspace")).toBeUndefined();
+  expect(workspaceControl([...legacy, more], "connect-more")).toBe(more);
+  expect(workspaceControl([more, workspace], "connect-workspace")).toBe(workspace);
+});
+
+it("requires the connected fixture Host before acting on the Connect workspace menu", () => {
+  const more = { identifier: "connect-more", ref: "more" };
+  const wrong = { identifier: "connect-active-host-fixture-old" };
+  const fixture = { identifier: `${APP}:id/connect-active-host-fixture` };
+  expect(hasPairedFixtureHost([more], "fixture")).toBe(false);
+  expect(hasPairedFixtureHost([more, wrong], "fixture")).toBe(false);
+  expect(hasPairedFixtureHost([more, wrong, fixture], "fixture")).toBe(true);
 });

@@ -12,6 +12,7 @@ import { AppBar } from "../../../components/ui/AppBar";
 import { WorkspaceEmptyDetail } from "../WorkspaceEmptyDetail";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
+import { ConnectHome } from "../../connect/ConnectHome";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { ListSearchToolbar } from "./ListSearchToolbar.android";
@@ -67,6 +68,14 @@ function WorkspaceRoot() {
     },
   );
 
+  if (
+    !layout.usesSplitView &&
+    tab === "threads" &&
+    !workspace.phoneWorkbench &&
+    workspace.setPhoneWorkbench
+  ) {
+    return <ConnectHome onWorkspace={() => workspace.setPhoneWorkbench?.(true)} />;
+  }
   return (
     <WorkspaceTabsContext value={context}>
       <View className={layout.usesSplitView ? "flex-1 bg-screen" : "flex-1 bg-header"}>

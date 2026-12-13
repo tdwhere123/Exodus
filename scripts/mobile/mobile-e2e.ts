@@ -103,7 +103,7 @@ async function runPose(
   runId: string,
   outputDirectory: string,
   metroUrl: string,
-  pair: () => Promise<string>,
+  pairing: { readonly environmentId: string; readonly pair: () => Promise<string> },
 ): Promise<PoseResult> {
   const directory = NodePath.join(outputDirectory, pose.id);
   await NodeFSP.mkdir(directory, { recursive: true });
@@ -117,7 +117,7 @@ async function runPose(
     await device.prepare();
     await device.launch(metroUrl);
     log(pose.id, "pairing and walking the app");
-    await runJourney(device, directory, pair, steps);
+    await runJourney(device, directory, pairing.pair, pairing.environmentId, steps);
     return { pose, steps };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -257,9 +257,10 @@ async function main() {
     }
 
     const attempt = (pose: Pose, session: string) =>
-      runPose(pose, pool, session, outputDirectory, `http://${host}:${metroPort}`, () =>
-        issuePairUrl(environment, host),
-      );
+      runPose(pose, pool, session, outputDirectory, `http://${host}:${metroPort}`, {
+        environmentId: environment.environmentId,
+        pair: () => issuePairUrl(environment, host),
+      });
     const runOne = async (pose: Pose) => {
       let result = await attempt(pose, runId);
       // A pose that failed before its first screen usually met the pool, not the app.
