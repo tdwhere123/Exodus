@@ -4,7 +4,10 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 
 export const RELEASE_APPLICATION_ID = 0x45583031; // "EX01" in SQLite's reserved application_id header.
-export const releaseMigrationManifest = [[1, "ExodusV010"]] as const;
+export const releaseMigrationManifest = [
+  [1, "ExodusV010"],
+  [2, "ExternalCollectionHealth"],
+] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";
 

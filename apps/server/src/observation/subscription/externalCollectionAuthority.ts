@@ -4,6 +4,7 @@ import type {
   AnyEnvironmentSourceDefinition,
   EnvironmentSourceRegistry,
 } from "@exodus/observation-core/source";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -97,3 +98,45 @@ export const isPrivateObservationSourceLive = (registry: EnvironmentSourceRegist
     const policy = privateCollectionPolicy(sub.sourceKind, registry, sub);
     return policy === undefined || (yield* readExternalCollectionGeneration(sub, policy)) !== null;
   });
+
+/** A stale attempt cannot overwrite a later success, a new target, or a newly connected account. */
+export const recordExternalCollectionOutcome = Effect.fn("ObservationAuthority.recordOutcome")(
+  function* (
+    sub: ObservationSubscription,
+    generation: number,
+    cursorVersion: number,
+    errorTag: string | null,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const failure =
+      errorTag === null || errorTag === "auth_failed" || errorTag === "rate_limited"
+        ? errorTag
+        : "unavailable";
+    const now = DateTime.formatIso(yield* DateTime.now);
+    yield* sql`
+      INSERT INTO exodus_external_collection_health AS h (
+        subscription_id, collection_generation, account_generation, last_success_at, last_failure_at, failure
+      )
+      SELECT s.subscription_id, s.collection_generation, a.secret_generation,
+        CASE WHEN ${failure} IS NULL THEN ${now}
+             WHEN json_extract(c.coverage_details_json, '$.version') = c.version THEN c.last_sync_at END,
+        CASE WHEN ${failure} IS NOT NULL THEN ${now} END, ${failure}
+      FROM exodus_observation_subscriptions s
+      JOIN exodus_external_accounts a ON a.credential_scope_key = s.credential_scope_key
+      LEFT JOIN exodus_observation_cursors c USING (subscription_id)
+      WHERE s.subscription_id = ${sub.subscriptionId} AND s.version = ${sub.version}
+        AND s.status = 'active' AND s.owner_kind = 'user_private' AND s.owner_id = 'user'
+        AND s.credential_scope_key = ${sub.credentialScopeKey} AND COALESCE(c.version, 0) = ${cursorVersion}
+        AND ((a.status = 'active' AND a.secret_generation = ${generation})
+          OR (${failure} = 'auth_failed' AND a.status = 'pending' AND a.secret_generation = ${generation + 1}))
+      ON CONFLICT (subscription_id) DO UPDATE SET
+        collection_generation = excluded.collection_generation,
+        account_generation = excluded.account_generation,
+        last_success_at = CASE WHEN excluded.failure IS NULL OR h.collection_generation <> excluded.collection_generation
+          THEN excluded.last_success_at ELSE COALESCE(h.last_success_at, excluded.last_success_at) END,
+        last_failure_at = CASE WHEN excluded.failure IS NOT NULL OR h.collection_generation <> excluded.collection_generation
+          THEN excluded.last_failure_at ELSE h.last_failure_at END,
+        failure = excluded.failure
+    `;
+  },
+);

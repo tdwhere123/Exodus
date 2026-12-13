@@ -41,10 +41,32 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
           tbl_name: string;
           sql: string | null;
         }>`SELECT name,tbl_name,sql FROM sqlite_schema WHERE type=${kind} ORDER BY name`;
-        expect(hash(JSON.stringify(rows.map((r) => [r.name, r.tbl_name, r.sql])))).toBe(
+        const added = rows.filter(
+          ({ tbl_name }) => tbl_name === "exodus_external_collection_health",
+        );
+        expect(added.map(({ name }) => name)).toEqual(
+          kind === "table"
+            ? ["exodus_external_collection_health"]
+            : kind === "index"
+              ? ["sqlite_autoindex_exodus_external_collection_health_1"]
+              : [],
+        );
+        const baseline = rows.filter(
+          ({ tbl_name }) => tbl_name !== "exodus_external_collection_health",
+        );
+        expect(hash(JSON.stringify(baseline.map((r) => [r.name, r.tbl_name, r.sql])))).toBe(
           oldDdlHash[kind],
         );
       }
+      expect(yield* sql`PRAGMA foreign_key_list(exodus_external_collection_health)`).toEqual([
+        expect.objectContaining({
+          table: "exodus_observation_subscriptions",
+          from: "subscription_id",
+          to: "subscription_id",
+          on_delete: "CASCADE",
+        }),
+      ]);
+      expect(yield* sql`SELECT * FROM exodus_external_collection_health`).toEqual([]);
       expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
       expect(yield* sql`SELECT * FROM exodus_source_change_counter`).toEqual([
         { id: 1, next_seq: 0 },

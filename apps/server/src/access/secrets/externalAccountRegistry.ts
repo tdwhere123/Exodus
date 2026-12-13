@@ -49,7 +49,9 @@ type AccountRow = {
   readonly revokedAt: string | null;
 };
 
-const toPublic = (row: AccountRow) =>
+type CollectionHealth = NonNullable<ExternalAccountRecord["collections"]>[number];
+
+const toPublic = (row: AccountRow, collections?: readonly CollectionHealth[]) =>
   decodeScopes(row.scopesJson).pipe(
     Effect.mapError(() => rejected("invalid_request")),
     Effect.flatMap((scopes) =>
@@ -63,9 +65,68 @@ const toPublic = (row: AccountRow) =>
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         revokedAt: row.revokedAt,
+        ...(collections === undefined ? {} : { collections }),
       }).pipe(Effect.mapError(() => rejected("invalid_request"))),
     ),
   );
+
+/** One snapshot, independent of the bounded observation timeline. Never project mail content here. */
+const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.list")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<
+    AccountRow & {
+      subscriptionId: CollectionHealth["subscriptionId"] | null;
+      state: CollectionHealth["state"];
+      lastSuccessAt: CollectionHealth["lastSuccessAt"];
+      lastFailureAt: CollectionHealth["lastFailureAt"];
+      hasHistoryGap: number;
+    }
+  >`
+    SELECT a.account_id AS accountId, a.connector_kind AS connectorKind, a.subject,
+      a.scopes_json AS scopesJson, a.credential_scope_key AS credentialScopeKey, a.status,
+      a.created_at AS createdAt, a.updated_at AS updatedAt, a.revoked_at AS revokedAt,
+      s.subscription_id AS subscriptionId,
+      CASE WHEN a.status = 'revoked' THEN 'revoked'
+           WHEN s.status = 'paused' THEN 'paused'
+           WHEN a.status <> 'active' OR a.published_generation IS NULL THEN 'auth_failed'
+           WHEN h.account_generation < a.published_generation THEN 'awaiting_sync'
+           WHEN h.failure IS NOT NULL THEN h.failure
+           WHEN h.last_success_at IS NULL AND (c.version IS NULL OR json_extract(c.coverage_details_json, '$.version') IS NOT c.version) THEN 'awaiting_sync'
+           WHEN h.last_failure_at IS NOT NULL THEN 'recovered'
+           ELSE 'current' END AS state,
+      COALESCE(h.last_success_at, CASE WHEN json_extract(c.coverage_details_json, '$.version') = c.version THEN c.last_sync_at END)
+        AS lastSuccessAt, h.last_failure_at AS lastFailureAt,
+      EXISTS(SELECT 1 FROM exodus_observation_coverage_intervals i
+             WHERE i.subscription_id = s.subscription_id AND i.coverage_mode = 'history_gap') AS hasHistoryGap
+    FROM exodus_external_accounts a
+    LEFT JOIN exodus_observation_subscriptions s ON s.credential_scope_key = a.credential_scope_key
+      AND s.owner_kind = 'user_private' AND s.owner_id = 'user'
+      AND s.project_id IS NULL AND s.exclusive_bot_id IS NULL AND s.status IN ('active', 'paused')
+    LEFT JOIN exodus_external_collection_health h ON h.subscription_id = s.subscription_id
+      AND h.collection_generation = s.collection_generation
+    LEFT JOIN exodus_observation_cursors c ON c.subscription_id = s.subscription_id
+    ORDER BY a.account_id, s.subscription_id
+  `.pipe(Effect.mapError(() => rejected("invalid_request")));
+  const grouped = new Map<string, { account: AccountRow; collections: CollectionHealth[] }>();
+  for (const row of rows) {
+    let group = grouped.get(row.accountId);
+    if (!group) {
+      group = { account: row, collections: [] };
+      grouped.set(row.accountId, group);
+    }
+    if (row.subscriptionId !== null)
+      group.collections.push({
+        subscriptionId: row.subscriptionId,
+        state: row.state,
+        lastSuccessAt: row.lastSuccessAt,
+        lastFailureAt: row.lastFailureAt,
+        hasHistoryGap: row.hasHistoryGap === 1,
+      });
+  }
+  return yield* Effect.forEach(grouped.values(), ({ account, collections }) =>
+    toPublic(account, collections),
+  );
+});
 
 export class ExternalAccountRegistry extends Context.Service<
   ExternalAccountRegistry,
@@ -177,16 +238,6 @@ const make = Effect.gen(function* () {
     return account;
   });
 
-  const list = Effect.fn("ExternalAccountRegistry.list")(function* () {
-    const rows = yield* query(sql<AccountRow>`
-      SELECT account_id AS accountId, connector_kind AS connectorKind, subject,
-        scopes_json AS scopesJson, credential_scope_key AS credentialScopeKey, status,
-        created_at AS createdAt, updated_at AS updatedAt, revoked_at AS revokedAt
-      FROM exodus_external_accounts ORDER BY account_id
-    `);
-    return yield* Effect.forEach(rows, toPublic);
-  });
-
   const get = Effect.fn("ExternalAccountRegistry.get")(function* (accountId: string) {
     return Option.getOrNull(yield* readAccount(accountId));
   });
@@ -210,7 +261,7 @@ const make = Effect.gen(function* () {
   });
 
   return ExternalAccountRegistry.of({
-    list,
+    list: () => listExternalAccountSettings().pipe(Effect.provideService(SqlClient.SqlClient, sql)),
     get,
     create,
     revoke,

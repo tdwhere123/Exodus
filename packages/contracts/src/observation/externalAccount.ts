@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "../protocol/identity/baseSchemas.ts";
+import { ObservationSubscriptionId } from "../protocol/identity/ids.ts";
 import { SecretReference } from "../protocol/identity/secretReference.ts";
 import { IMAP_CONNECTOR_KIND } from "./imapSource.ts";
 import { ObservationInstant } from "./truth/sourceKind.ts";
@@ -20,6 +21,23 @@ const ScopeList = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(12
 export const ExternalAccountStatus = Schema.Literals(["pending", "active", "revoked"]);
 export type ExternalAccountStatus = typeof ExternalAccountStatus.Type;
 
+const ExternalCollectionHealth = Schema.Struct({
+  subscriptionId: ObservationSubscriptionId,
+  state: Schema.Literals([
+    "awaiting_sync",
+    "current",
+    "recovered",
+    "auth_failed",
+    "rate_limited",
+    "unavailable",
+    "paused",
+    "revoked",
+  ]),
+  lastSuccessAt: Schema.NullOr(ObservationInstant),
+  lastFailureAt: Schema.NullOr(ObservationInstant),
+  hasHistoryGap: Schema.Boolean,
+});
+
 export const ExternalAccountPublic = Schema.Struct({
   accountId: AccountId,
   connectorKind: ConnectorKind,
@@ -30,6 +48,8 @@ export const ExternalAccountPublic = Schema.Struct({
   createdAt: ObservationInstant,
   updatedAt: ObservationInstant,
   revokedAt: Schema.NullOr(ObservationInstant),
+  // Loaded with list only. Ordinary credential checks do not scan the subscription ledger.
+  collections: Schema.optionalKey(Schema.Array(ExternalCollectionHealth)),
 });
 export type ExternalAccountPublic = typeof ExternalAccountPublic.Type;
 

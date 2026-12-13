@@ -45,6 +45,7 @@ import { catalogCollectsCalendarOrMail } from "./subscriptionSourceConfig";
 import { IntegrationGrid, IntegrationItem } from "~/ui/form/IntegrationGrid";
 import { ServiceMark } from "~/ui/brand/ServiceMark";
 import { Envelope } from "~/ui/icons";
+import { ExternalCollectionStatus } from "./ExternalCollectionStatus";
 import { ImapAccountForm } from "./ImapAccountForm";
 
 const nullConfig = Atom.make(null);
@@ -634,6 +635,9 @@ export function AccountRow({
       <p>
         <T>Scopes</T> {account.scopes.join(", ")}
       </p>
+      {account.collections?.length ? (
+        <ExternalCollectionStatus collections={account.collections} />
+      ) : null}
       {account.status === "revoked" && linked.length > 0 ? (
         <p role="status">
           <T>

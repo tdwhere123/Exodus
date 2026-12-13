@@ -87,6 +87,58 @@ const settings = () => (
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
 describe("External accounts", () => {
+  it("distinguishes per-subscription failures and recovery without hiding earlier gaps", async () => {
+    const at = "2026-12-13T10:00:00.000Z";
+    const account = {
+      accountId: "gmail.example",
+      connectorKind: "gmail",
+      subject: "Inbox",
+      scopes: [],
+      credentialScopeKey: "synthetic",
+      status: "active",
+      createdAt: at,
+      updatedAt: at,
+      revokedAt: null,
+      collections: [
+        {
+          subscriptionId: ObservationSubscriptionId.make("sub-main"),
+          state: "recovered",
+          lastSuccessAt: at,
+          lastFailureAt: at,
+          hasHistoryGap: true,
+        },
+        {
+          subscriptionId: ObservationSubscriptionId.make("sub-other"),
+          state: "auth_failed",
+          lastSuccessAt: null,
+          lastFailureAt: at,
+          hasHistoryGap: false,
+        },
+      ],
+    } satisfies ExternalAccountPublic;
+    await using _screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <AccountRow
+          account={account}
+          subscriptions={[]}
+          busy={false}
+          onTest={vi.fn()}
+          onRevoke={vi.fn()}
+        />
+      </GTProvider>,
+    );
+    await expect.element(page.getByText("Subscription 1 · Sync resumed")).toBeVisible();
+    await expect.element(page.getByText("Subscription 2 · Authorization required")).toBeVisible();
+    await expect
+      .element(page.getByText("Some earlier activity could not be retrieved."))
+      .toBeVisible();
+    expect(
+      [...document.querySelectorAll('[data-slot="external-collection-status"] time')].map((e) =>
+        e.getAttribute("datetime"),
+      ),
+    ).toEqual([at]);
+  });
+
   it("keeps sign-in unavailable on the default atom registry", async () => {
     await using _screen = await render(
       <GTProvider locale="en" translations={{ en: {} }}>

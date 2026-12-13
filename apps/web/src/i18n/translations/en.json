@@ -6732,5 +6732,15 @@
   "2a450199baace096": "Close pane",
   "43cc2fc1145f9555": "Use + to add a view.",
   "007d08f888400696": "Collapse resources",
-  "1b7c524fccf06537": "Needs you"
+  "1b7c524fccf06537": "Needs you",
+  "33b55332f732f874": "Waiting for the next sync",
+  "51c48c925d4f29a9": "Synced",
+  "fa08595ba8542937": "Sync resumed",
+  "7aa6f8a82034a6c1": "Authorization required",
+  "fd19488506ba2b07": "Sync limited by the provider",
+  "aa26795ecba5d46b": "Sync temporarily unavailable",
+  "752fa31f9a4b7702": "Disconnected",
+  "4f132baf504a596e": "Subscription {number}",
+  "a9936c17d429cc0d": "Last successful sync",
+  "fc2a1bc6db3ac873": "Some earlier activity could not be retrieved."
 }

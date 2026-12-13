@@ -69,6 +69,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { listExternalAccountSettings } from "../../../src/access/secrets/externalAccountRegistry.ts";
 import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
 import { GmailObservationTransport } from "../../../src/composition/connectors/gmailObservationCollector.ts";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
@@ -804,6 +805,10 @@ it.effect(
           yield* sql`SELECT 1 FROM exodus_observation_events WHERE subscription_id = ${gmailFixtureStart}`;
         assert.deepEqual(cursors, []);
         assert.deepEqual(facts, []);
+        assert.deepEqual(
+          yield* sql`SELECT 1 FROM exodus_external_collection_health WHERE subscription_id = ${gmailFixtureStart}`,
+          [],
+        );
       }).pipe(Effect.provide(harness.layer));
     }),
 );
@@ -1304,5 +1309,72 @@ it.effect(
       yield* Fiber.join(host);
       assert.deepEqual(atShutdown, ["a online"]);
       assert.deepEqual(order, ["a online", "b joined", "a stopped"]);
+    }),
+);
+
+it.effect(
+  "reports Gmail failures without advancing the cursor and keeps gaps visible after recovery",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      let mode: "ok" | "auth_failed" | "rate_limited" | "gap" = "auth_failed";
+      const harness = buildCollectorTestHarness({
+        gmail: (_cfg, _scope, op) => {
+          if (mode === "auth_failed" || mode === "rate_limited") return Effect.fail({ _tag: mode });
+          if (op.kind === "history" && mode === "gap")
+            return Effect.succeed({ status: 404 as const });
+          return Effect.succeed({
+            status: 200 as const,
+            body: op.kind === "list" ? {} : { historyId: mode === "gap" ? "207" : "200" },
+          });
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedGmailCollector();
+        const read = listExternalAccountSettings().pipe(
+          Effect.map((accounts) => accounts[0]?.collections?.[0]),
+        );
+        assert.equal((yield* read)?.state, "awaiting_sync");
+        yield* harness.runPollCycle();
+        assert.deepEqual(yield* read, {
+          subscriptionId: gmailFixtureStart,
+          state: "auth_failed",
+          lastSuccessAt: null,
+          lastFailureAt: at,
+          hasHistoryGap: false,
+        });
+        assert.deepEqual(
+          yield* sql`SELECT 1 FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}`,
+          [],
+        );
+        yield* sql`UPDATE exodus_external_accounts SET secret_generation = 3, published_generation = 3 WHERE account_id = ${gmailFixtureAccount}`;
+        assert.equal((yield* read)?.state, "awaiting_sync");
+        mode = "ok";
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        const recovered = yield* read;
+        assert.equal(recovered?.state, "recovered");
+        assert.equal(recovered?.lastFailureAt, at);
+        assert.isNotNull(recovered?.lastSuccessAt);
+        mode = "rate_limited";
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal((yield* read)?.state, "rate_limited");
+        assert.equal((yield* read)?.lastSuccessAt, recovered?.lastSuccessAt);
+        mode = "gap";
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal((yield* read)?.state, "recovered");
+        assert.equal((yield* read)?.hasHistoryGap, true);
+        yield* sql`UPDATE exodus_observation_subscriptions SET status = 'paused' WHERE subscription_id = ${gmailFixtureStart}`;
+        assert.equal((yield* read)?.state, "paused");
+        yield* sql`UPDATE exodus_external_accounts SET status = 'revoked', revoked_at = ${at} WHERE account_id = ${gmailFixtureAccount}`;
+        assert.equal((yield* read)?.state, "revoked");
+        assert.deepEqual(
+          yield* sql`SELECT 1 FROM exodus_observation_deliveries WHERE subscription_id = ${gmailFixtureStart}`,
+          [],
+        );
+      }).pipe(Effect.provide(harness.layer));
     }),
 );

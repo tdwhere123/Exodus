@@ -92,7 +92,9 @@ const authorizeGmailObservationAccount = Effect.fn("GmailObservation.authorize")
 const getToken = Effect.fn("GmailObservation.accessToken")(function* (accountId: string) {
   const tokens = Option.getOrUndefined(yield* Effect.serviceOption(OAuthTokenManager));
   if (!tokens) return yield* Effect.fail(authError);
-  return yield* tokens.accessToken(accountId).pipe(Effect.mapError(() => authError));
+  return yield* tokens
+    .accessToken(accountId)
+    .pipe(Effect.mapError((e) => (e.reason === "connection_failed" ? transient : authError)));
 });
 
 type HttpResponse = {
@@ -102,7 +104,7 @@ type HttpResponse = {
 };
 interface ExchangeDependencies {
   readonly authorize: (accountId: string) => Effect.Effect<void, typeof authError>;
-  readonly token: (accountId: string) => Effect.Effect<string, typeof authError>;
+  readonly token: (accountId: string) => Effect.Effect<string, typeof authError | typeof transient>;
   readonly get: (
     url: string,
     headers: Readonly<Record<string, string>>,
