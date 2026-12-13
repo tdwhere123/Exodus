@@ -81,7 +81,8 @@
   --ex-document-scrollbar-hover: #bfbfbf;
   --ex-document-scrollbar: #d9d9d9;
 
-  --ex-font-sans:
+  --ex-font-sans: var(--ex-font-sans-default);
+  --ex-font-sans-default:
     "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC",
     sans-serif;
   --ex-font-mono:

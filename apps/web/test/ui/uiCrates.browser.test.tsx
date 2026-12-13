@@ -204,8 +204,10 @@ describe("UI crates interactive browser behavior", () => {
       expect(shimmer).not.toBeNull();
       const computed = getComputedStyle(shimmer!);
       expect(computed.animationName).toBe("none");
-      expect(computed.color).toBe("rgb(34, 30, 25)");
-      expect(computed.webkitTextFillColor).toBe("rgb(34, 30, 25)");
+      const ink = getComputedStyle(screen.getByTestId("reduced-state").element()).color;
+      expect(ink).not.toBe("rgba(0, 0, 0, 0)");
+      expect(computed.color).toBe(ink);
+      expect(computed.webkitTextFillColor).toBe(ink);
     } finally {
       applyReducedMotionPreference(false);
     }

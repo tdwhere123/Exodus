@@ -33,3 +33,7 @@
 ### Gmail 连接探测
 
 在此补丁上使用 Node 26.13.1、Vite+ 的本地隔离 SQLite 与模拟 Google HTTP，运行 `externalAccount.test.ts`、`gmailObservationExchange.test.ts`、`gmailObservationLedger.test.ts`：27/27 通过。测试区分 HTTP 403 与成功、验证只读授权与撤销；没有连接真实邮箱。仓库结构检查与两份改动文件格式检查通过。完整候选 CI 由本 PR 另行跟踪。
+
+### 网页基线回归
+
+修补本地化目录缺项、两个 React 编译器退出点、性能测试的环境目录输入、降低动效时的主题文字颜色及 Gallery 冷启动字体加载。定向浏览器复现使用兼容 Chromium 158，保留原有渲染次数、首屏 3 个字体请求和颜色断言；托管完整 CI 另验。

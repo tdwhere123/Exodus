@@ -3,6 +3,11 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "../ui/crate.css";
 
+/* The embedded shell must not switch the entire gallery to the desktop font. */
+:root:has([data-ex-gallery-root]) {
+  --desk-ui-family: var(--ex-font-sans-default);
+}
+
 [data-exodus-shell][data-ex-gallery-root] {
   display: flex;
   flex-direction: column;
