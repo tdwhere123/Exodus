@@ -123,6 +123,38 @@ const ModelSelectionPatch = Schema.Struct({
   options: Schema.optionalKey(ProviderOptionSelections),
 });
 
+const WorktreeCleanupPatch = Schema.NullOr(
+  Schema.Union([
+    Schema.Struct({ mode: Schema.Literal("off") }),
+    Schema.Struct({
+      mode: Schema.Literal("custom"),
+      rules: Schema.Struct({
+        worktreeKeepWhen: Schema.optionalKey(WorktreeKeepWhen),
+        worktreeAfterDays: Schema.optionalKey(StorageRetentionDays),
+        worktreeSettledAfterDays: Schema.optionalKey(SettledWorktreeRetentionDays),
+        worktreeOnMerge: Schema.optionalKey(Schema.Boolean),
+        worktreeOnDelete: Schema.optionalKey(Schema.Boolean),
+        worktreeUnchanged: Schema.optionalKey(Schema.Boolean),
+      }),
+    }),
+  ]),
+);
+
+// Single-field changes apply to the current project entry under the Host write lock.
+// "inherit" removes a key. A null worktree policy deliberately selects the storage rules.
+const ProjectPreferencePatch = Schema.Union([
+  Schema.Struct({
+    projectId: ProjectId,
+    key: Schema.Literal("responseStreamingMode"),
+    value: Schema.Union([Schema.Literal("inherit"), ResponseStreamingMode]),
+  }),
+  Schema.Struct({
+    projectId: ProjectId,
+    key: Schema.Literal("worktreeCleanup"),
+    value: Schema.Union([Schema.Literal("inherit"), WorktreeCleanupPatch]),
+  }),
+]);
+
 export const ServerSettingsPatch = Schema.Struct({
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
@@ -142,24 +174,7 @@ export const ServerSettingsPatch = Schema.Struct({
       providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
     }),
   ),
-  worktreeCleanup: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Union([
-        Schema.Struct({ mode: Schema.Literal("off") }),
-        Schema.Struct({
-          mode: Schema.Literal("custom"),
-          rules: Schema.Struct({
-            worktreeKeepWhen: Schema.optionalKey(WorktreeKeepWhen),
-            worktreeAfterDays: Schema.optionalKey(StorageRetentionDays),
-            worktreeSettledAfterDays: Schema.optionalKey(SettledWorktreeRetentionDays),
-            worktreeOnMerge: Schema.optionalKey(Schema.Boolean),
-            worktreeOnDelete: Schema.optionalKey(Schema.Boolean),
-            worktreeUnchanged: Schema.optionalKey(Schema.Boolean),
-          }),
-        }),
-      ]),
-    ),
-  ),
+  worktreeCleanup: Schema.optionalKey(WorktreeCleanupPatch),
   storageCleanup: Schema.optionalKey(
     Schema.Struct({
       worktreeKeepWhen: Schema.optionalKey(WorktreeKeepWhen),
@@ -207,6 +222,7 @@ export const ServerSettingsPatch = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  setProjectPreference: Schema.optionalKey(ProjectPreferencePatch),
   /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
   projectSettingsOverrides: Schema.optionalKey(
     Schema.Record(

@@ -9,6 +9,7 @@ import {
 } from "~/host/identity/googleAuthorizationPopup";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { withUiCleanup } from "~/ui/withUiCleanup";
+import { gmailAttemptOutcome, type GmailAttempt, type GmailOutcome } from "../externalAccountModel";
 
 type ExternalAccountList =
   | { readonly status: "loading" }
@@ -17,7 +18,7 @@ type ExternalAccountList =
 
 export function useExternalAccountsHost(
   environmentId: EnvironmentId | null,
-  onGmailResult: (connected: boolean) => void,
+  onGmailResult: (outcome: GmailOutcome) => void,
 ) {
   const listAccounts = useAtomCommand(listExternalAccounts, {
     label: "external-account-list",
@@ -27,7 +28,7 @@ export function useExternalAccountsHost(
   const [accountList, setAccountList] = useState<ExternalAccountList>({ status: "loading" });
   const listRequest = useRef<AbortController | null>(null);
   const listMounted = useRef(false);
-  const waiting = useRef<string | null>(null);
+  const waiting = useRef<GmailAttempt | null>(null);
   const popup = useRef<GoogleSignInPopup | null>(null);
 
   function reservePopup() {
@@ -39,13 +40,17 @@ export function useExternalAccountsHost(
     popup.current = null;
   }
 
-  async function refreshAccounts(startedAccount?: string) {
+  async function refreshAccounts(startedAccount?: GmailAttempt) {
     if (environmentId === null || !listMounted.current) return;
     if (startedAccount) waiting.current = startedAccount;
     listRequest.current?.abort();
     const controller = new AbortController();
     listRequest.current = controller;
-    if (!waiting.current) setAccountList({ status: "loading" });
+    if (
+      !waiting.current &&
+      !(accountList.status === "ready" && accountList.gmailDesktop?.waitingFor)
+    )
+      setAccountList({ status: "loading" });
     return withUiCleanup(
       async () => {
         const result = await listAccounts(
@@ -57,10 +62,11 @@ export function useExternalAccountsHost(
         const { accounts, gmailDesktop } = result.value;
         setAccountList({ status: "ready", ...result.value });
         const previous = waiting.current;
-        waiting.current = gmailDesktop?.waitingFor ?? null;
-        if (previous && waiting.current !== previous) {
-          const account = accounts.find((candidate) => candidate.accountId === previous);
-          if (account?.status !== "revoked") onGmailResult(account?.status === "active");
+        if (previous && gmailDesktop?.waitingFor !== previous.accountId) {
+          waiting.current = null;
+          const account = accounts.find((candidate) => candidate.accountId === previous.accountId);
+          if (account?.status !== "revoked")
+            onGmailResult(gmailAttemptOutcome(previous.previous, account));
         }
       },
       () => {

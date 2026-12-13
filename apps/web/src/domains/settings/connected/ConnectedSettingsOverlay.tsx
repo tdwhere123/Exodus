@@ -355,7 +355,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     dispatchCommand,
     serverProviders,
     environmentSettings: envSettings,
-    canWriteModelSettings: canWriteSettings && loadedServerSettings !== null,
+    canWriteHostSettings: canWriteSettings && loadedServerSettings !== null,
     canWriteAccess,
     onUpdateProfile: handleUpdateProfile,
     ...statusCallbacks,
@@ -423,9 +423,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         {...(loadedServerSettings && canWriteAccess ? prefs.deviceApprovalHandlers : {})}
         {...(loadedServerSettings && canWriteSettings ? prefs.backgroundHandlers : {})}
         {...actions.surfaceHandlers}
-        onUpdateWorktreeDefaults={
-          canWriteSettings ? actions.surfaceHandlers.onUpdateWorktreeDefaults : undefined
-        }
         rowNavigation={props.rowNavigation}
         activeSection={props.activeSection}
         defaultSection={props.defaultSection}

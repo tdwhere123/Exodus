@@ -104,7 +104,7 @@ const readyProvider = (
 
 const waitForSettledRun = Effect.fn("SegmentsCompactionE2e.waitForSettledRun")(function* (
   send: { readonly threadId: ThreadId; readonly messageId: MessageId },
-  expected: "completed" | "interrupted" = "completed",
+  expected: "completed" | "interrupted" | "failed" = "completed",
 ) {
   const payload = Option.getOrThrow(
     yield* (yield* EventSinkV2)
@@ -868,6 +868,50 @@ it.live("keeps the queued chat on the same binding after stopping live manual co
       yield* waitForSettledRun(queued);
       expect(pi.endpoint.requests).toHaveLength(before + 1);
       expect(JSON.stringify(pi.endpoint.requests.at(-1)?.body)).toContain("Continue after resume");
+      expect((yield* main.getState(bot.botId))?.binding?.bindingId).toBe(binding.bindingId);
+    }).pipe(Effect.provide(makeRuntimeTestLayer(pi)));
+  }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("reads a refusal after the Main compaction wait times out, without resubmitting", () =>
+  Effect.gen(function* () {
+    const release = Promise.withResolvers<void>();
+    const refused = {
+      status: 400,
+      message: "Rejected local summary",
+      beforeReply: () => release.promise,
+    };
+    const pi = yield* setupCompactedProjectA([
+      { chunks: [{ text: "Use WAL." }] },
+      { chunks: [{ text: "Confirmed." }], promptTokens: 50_000 },
+      refused,
+      refused,
+    ]);
+    yield* Effect.addFinalizer(() => Effect.sync(() => release.resolve()));
+    yield* Effect.gen(function* () {
+      const { main, projection, bot, binding, envelope, accepted, send, reconnected } =
+        yield* startManualCompaction(pi);
+      const timeout = yield* waitForSettledRun(send).pipe(Effect.timeoutOption("20 millis"));
+      expect(Option.isNone(timeout)).toBe(true);
+      const replay = yield* reconnected[EXODUS_WS_METHODS.dispatchCommand](envelope);
+      expect(replay.receiptId).toBe(accepted.receiptId);
+      release.resolve();
+      const run = yield* waitForSettledRun(send, "failed");
+      const history = yield* projection.getThreadProjection(binding.threadId);
+      const items = history.turnItems.filter(
+        (item) => item.runId === run.id && item.type === "compaction",
+      );
+      expect(items).toMatchObject([{ status: "failed" }]);
+      const turns = history.providerTurns.filter(
+        (turn) => turn.runAttemptId === run.activeAttemptId,
+      );
+      expect(turns).toMatchObject([{ status: "failed" }]);
+      expect(turns[0]?.turnTokenUsage).toBeUndefined();
+      expect(history.runs).toHaveLength(3);
+      const requests = pi.endpoint.requests.length;
+      const settledReplay = yield* reconnected[EXODUS_WS_METHODS.dispatchCommand](envelope);
+      expect(settledReplay.receiptId).toBe(accepted.receiptId);
+      expect(pi.endpoint.requests).toHaveLength(requests);
       expect((yield* main.getState(bot.botId))?.binding?.bindingId).toBe(binding.bindingId);
     }).pipe(Effect.provide(makeRuntimeTestLayer(pi)));
   }).pipe(Effect.provide(piTestServices)),

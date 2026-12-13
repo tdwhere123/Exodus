@@ -60,6 +60,7 @@ initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () 
 function GoogleWaitProbe({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const prefs = useSettingsPreferences({
     resolvedEnvId: environmentId,
+    canEditGeneralHostSettings: false,
     clientSettings: DEFAULT_CLIENT_SETTINGS,
     themeState: getAppearanceRuntimeSnapshot(),
     onUpdateProfile: () => {},

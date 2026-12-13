@@ -15,7 +15,7 @@ import {
   type SettingsSurfaceProps,
   type SpacesSettingsData,
 } from "./settingsTypes";
-import { WorktreeCleanupSection } from "./sections/WorktreeCleanupSection";
+import { ProjectPreferenceFields, WorktreeCleanupSection } from "./sections/WorktreeCleanupSection";
 import { BundledCapabilities, ViewPluginCatalog } from "./ViewPluginCatalog";
 import "./settings.css";
 
@@ -176,8 +176,10 @@ function ProjectFolderRow({
   onToggleProjectBotGrant,
   onRevokeProjectFolder,
   onDeleteProjectFolder,
+  onUpdateProjectPreference,
 }: {
   readonly folder: AuthorizedProjectItem;
+  readonly onUpdateProjectPreference: SettingsSurfaceProps["onUpdateProjectPreference"];
   readonly onToggleProjectBotGrant?: SettingsSurfaceProps["onToggleProjectBotGrant"] | undefined;
   readonly onRevokeProjectFolder?: SettingsSurfaceProps["onRevokeProjectFolder"] | undefined;
   readonly onDeleteProjectFolder?: SettingsSurfaceProps["onDeleteProjectFolder"] | undefined;
@@ -186,12 +188,13 @@ function ProjectFolderRow({
   const [expanded, setExpanded] = useState(false);
   const noGrants = folder.activeGrantCount === 0;
   const botGrants = folder.botGrants ?? [];
+  const expandable = botGrants.length > 0 || Boolean(folder.preferences);
 
   return (
     <div data-slot="project-folder-item">
       <FormRow
         label={
-          botGrants.length > 0 ? (
+          expandable ? (
             <button
               type="button"
               className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-inherit"
@@ -242,7 +245,7 @@ function ProjectFolderRow({
           </>
         }
       />
-      {botGrants.length > 0 ? (
+      {expandable ? (
         <RevealDisclosure open={expanded}>
           <div
             className="flex min-w-0 flex-col gap-0.5 rounded-(--ex-radius-card) bg-(--ex-well-bg) py-2 pr-3 pl-6"
@@ -274,6 +277,13 @@ function ProjectFolderRow({
                 />
               </div>
             ))}
+            {expanded && folder.preferences ? (
+              <ProjectPreferenceFields
+                preferences={folder.preferences}
+                folder={folder.name}
+                onUpdate={onUpdateProjectPreference}
+              />
+            ) : null}
           </div>
         </RevealDisclosure>
       ) : null}
@@ -287,6 +297,7 @@ export function ProjectsSettingsSection({
   onToggleProjectBotGrant,
   onRevokeProjectFolder,
   onDeleteProjectFolder,
+  onUpdateProjectPreference,
   onUpdateWorktreeDefaults,
 }: Pick<
   SettingsSurfaceProps,
@@ -295,6 +306,7 @@ export function ProjectsSettingsSection({
   | "onToggleProjectBotGrant"
   | "onRevokeProjectFolder"
   | "onDeleteProjectFolder"
+  | "onUpdateProjectPreference"
   | "onUpdateWorktreeDefaults"
 >) {
   const gt = useGT();
@@ -334,6 +346,7 @@ export function ProjectsSettingsSection({
               onToggleProjectBotGrant={onToggleProjectBotGrant}
               onRevokeProjectFolder={onRevokeProjectFolder}
               onDeleteProjectFolder={onDeleteProjectFolder}
+              onUpdateProjectPreference={onUpdateProjectPreference}
             />
           ))
         )}
@@ -366,6 +379,7 @@ export function ProjectsSettingsSection({
             "inherit" | NonNullable<typeof worktreeDefaults.defaultThreadEnvMode>
           >
             label={<T>Default session workspace</T>}
+            optimistic={false}
             ariaLabel={gt("Default session workspace")}
             description={<T>Controls whether new sessions start in-place or in a worktree.</T>}
             value={worktreeDefaults.defaultThreadEnvMode ?? "inherit"}
@@ -393,6 +407,7 @@ export function ProjectsSettingsSection({
           />
           <SettingsSegmentedRow<"inherit" | NonNullable<typeof worktreeDefaults.worktreeSubmodules>>
             label={<T>Git submodules</T>}
+            optimistic={false}
             ariaLabel={gt("Git submodules")}
             description={<T>Choose which nested repositories to initialize in a new worktree.</T>}
             value={worktreeDefaults.worktreeSubmodules ?? "inherit"}

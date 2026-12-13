@@ -18,7 +18,10 @@ import {
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { readCustomModelEntries } from "../usage/model.ts";
 import { normalizeProjectPathForComparison } from "../host/path.ts";
-import { fallbackTextGenerationModelSelection } from "../host/settings/serverSettings.ts";
+import {
+  fallbackTextGenerationModelSelection,
+  resolveWorktreeCleanupRules,
+} from "../host/settings/serverSettings.ts";
 
 export type ProjectSettingSource = "environment" | "project" | "exodus.json";
 
@@ -235,30 +238,5 @@ export function resolveWorktreeCleanup(
   projectId: ProjectId | null,
 ): WorktreeCleanupRules {
   const policy = resolveProjectSettings(settings, projectId).settings.worktreeCleanup;
-  if (policy?.mode === "custom") return policy.rules;
-  if (policy?.mode === "off")
-    return {
-      worktreeKeepWhen: settings.storageCleanup.worktreeKeepWhen,
-      worktreeAfterDays: null,
-      worktreeSettledAfterDays: null,
-      worktreeOnMerge: false,
-      worktreeOnDelete: false,
-      worktreeUnchanged: false,
-    };
-  const {
-    worktreeKeepWhen,
-    worktreeAfterDays,
-    worktreeSettledAfterDays,
-    worktreeOnMerge,
-    worktreeOnDelete,
-    worktreeUnchanged,
-  } = settings.storageCleanup;
-  return {
-    worktreeKeepWhen,
-    worktreeAfterDays,
-    worktreeSettledAfterDays,
-    worktreeOnMerge,
-    worktreeOnDelete,
-    worktreeUnchanged,
-  };
+  return resolveWorktreeCleanupRules(settings.storageCleanup, policy);
 }

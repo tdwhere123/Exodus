@@ -59,9 +59,19 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
               : [],
         );
         const baseline = rows.filter(({ tbl_name }) => !addedTables.has(tbl_name));
-        expect(hash(JSON.stringify(baseline.map((r) => [r.name, r.tbl_name, r.sql])))).toBe(
-          oldDdlHash[kind],
-        );
+        const legacyRows = baseline.map((row) => {
+          if (kind !== "table" || row.name !== "exodus_external_accounts") {
+            return [row.name, row.tbl_name, row.sql];
+          }
+          // SQLite inserts the additive column before the table's existing CHECKs.
+          const identityColumn = ` gmail_identity_hash TEXT
+    CHECK (gmail_identity_hash IS NULL OR
+      (connector_kind = 'google-gmail' AND length(gmail_identity_hash) = 96
+        AND gmail_identity_hash NOT GLOB '*[^a-f0-9]*')),`;
+          expect(row.sql).toContain(identityColumn);
+          return [row.name, row.tbl_name, row.sql?.replace(identityColumn, "")];
+        });
+        expect(hash(JSON.stringify(legacyRows))).toBe(oldDdlHash[kind]);
       }
       expect(yield* sql`PRAGMA foreign_key_list(exodus_external_collection_health)`).toEqual([
         expect.objectContaining({

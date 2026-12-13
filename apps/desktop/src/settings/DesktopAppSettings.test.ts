@@ -6,10 +6,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as Tracer from "effect/Tracer";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { selectPrimaryBackend, type WindowsBackendChoice } from "../wsl/windowsBackendSelection.ts";
 import * as DesktopAppSettings from "./DesktopAppSettings.ts";
 
 const DesktopSettingsPatch = Schema.Struct({
@@ -454,6 +456,57 @@ describe("DesktopSettings", () => {
           assert.isFalse(current.wslBackendEnabled);
           assert.isFalse(current.wslOnly);
           assert.equal(current.wslDistro, null);
+        }),
+      ),
+  );
+
+  it.effect(
+    "honors the saved backend on a new launch without silently moving the active Host",
+    () =>
+      withSettings(
+        Effect.gen(function* () {
+          const ubuntu = { name: "Ubuntu", version: 2, isDefault: true } as const;
+          const other = { name: "Debian", version: 2, isDefault: true } as const;
+          const detected = {
+            availability: Effect.succeed("installed" as const),
+            probeDistros: Effect.succeed([ubuntu]),
+          };
+          const openLaunch = Effect.gen(function* () {
+            const settings = yield* DesktopAppSettings.make;
+            yield* settings.load;
+            const state = {
+              windowsBackendChoice: yield* SynchronizedRef.make<WindowsBackendChoice | null>(null),
+            };
+            const choice = (wsl: Parameters<typeof selectPrimaryBackend>[2]) =>
+              selectPrimaryBackend("win32", settings, wsl, state);
+            return { settings, choice };
+          });
+
+          const before = yield* openLaunch;
+          yield* before.settings.setWindowsBackendMode({ mode: "windows", distro: null });
+          assert.deepEqual(yield* before.choice(detected), { kind: "native" });
+          yield* before.settings.setWindowsBackendMode({ mode: "wsl2", distro: ubuntu.name });
+          assert.deepEqual(yield* before.choice(detected), { kind: "native" });
+
+          const wslLaunch = yield* openLaunch;
+          const requested = { kind: "wsl2", distro: ubuntu.name } as const;
+          assert.deepEqual(yield* wslLaunch.choice(detected), requested);
+          const unavailableLaunch = yield* openLaunch;
+          assert.deepEqual(
+            yield* unavailableLaunch.choice({ ...detected, probeDistros: Effect.succeed([other]) }),
+            requested,
+          );
+
+          yield* wslLaunch.settings.setWindowsBackendMode({ mode: "windows", distro: null });
+          assert.deepEqual(yield* wslLaunch.choice(detected), requested);
+          const nativeLaunch = yield* openLaunch;
+          assert.deepEqual(
+            yield* nativeLaunch.choice({
+              availability: Effect.die("Windows launch must not probe WSL"),
+              probeDistros: Effect.die("Windows launch must not list distributions"),
+            }),
+            { kind: "native" },
+          );
         }),
       ),
   );

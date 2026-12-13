@@ -54,6 +54,8 @@ type AccountRow = {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly revokedAt: string | null;
+  readonly gmailIdentityVerified?: number;
+  readonly publishedGeneration?: number | null;
 };
 
 type CollectionHealth = NonNullable<ExternalAccountRecord["collections"]>[number];
@@ -73,6 +75,9 @@ const toPublic = (row: AccountRow, collections?: readonly CollectionHealth[]) =>
         updatedAt: row.updatedAt,
         revokedAt: row.revokedAt,
         ...(collections === undefined ? {} : { collections }),
+        ...(row.gmailIdentityVerified && row.status !== "revoked"
+          ? { gmailGrantRevision: row.publishedGeneration ?? null }
+          : {}),
       }).pipe(Effect.mapError(() => rejected("invalid_request"))),
     ),
   );
@@ -92,6 +97,8 @@ const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.read")(fu
     SELECT a.account_id AS accountId, a.connector_kind AS connectorKind, a.subject,
       a.scopes_json AS scopesJson, a.credential_scope_key AS credentialScopeKey, a.status,
       a.created_at AS createdAt, a.updated_at AS updatedAt, a.revoked_at AS revokedAt,
+      a.gmail_identity_hash IS NOT NULL AS gmailIdentityVerified,
+      a.published_generation AS publishedGeneration,
       s.subscription_id AS subscriptionId,
       CASE WHEN a.status = 'revoked' THEN 'revoked'
            WHEN s.status = 'paused' THEN 'paused'

@@ -14,6 +14,7 @@ import { bringObservationIntoConversation } from "~/domains/environment/observat
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   externalSignInState,
+  gmailAttemptOutcome,
   gmailDesktopUrl,
   GOOGLE_AUTHORIZE_URL,
 } from "~/domains/work/automation/sources/externalAccountModel";
@@ -184,6 +185,18 @@ describe("registry posture", () => {
 });
 
 describe("external sign-in availability", () => {
+  it("does not mistake a retained grant for a successful Gmail renewal", () => {
+    const original = { status: "active", gmailGrantRevision: 10 } as const;
+    expect(gmailAttemptOutcome(undefined, original)).toBe("connected");
+    expect(gmailAttemptOutcome(10, original)).toBe("unchanged");
+    expect(gmailAttemptOutcome(null, original)).toBe("renewed");
+    expect(gmailAttemptOutcome(9, original)).toBe("renewed");
+    expect(gmailAttemptOutcome(10, { status: "pending", gmailGrantRevision: null })).toBe(
+      "unchanged",
+    );
+    expect(gmailAttemptOutcome(undefined, { status: "pending" })).toBe("failed");
+  });
+
   it("chooses host or custom desktop clients only when a Gmail callback is supported", () => {
     const input = { gmailDesktop: { configured: false }, clientId: "", redirectUri: "" };
     expect(externalSignInState(input)).toBe("unavailable");

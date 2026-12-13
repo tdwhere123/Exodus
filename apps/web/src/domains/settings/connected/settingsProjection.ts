@@ -20,6 +20,7 @@ import {
   parseKeybindingShortcut,
   parseKeybindingWhenExpression,
 } from "@exodus/shared/keybindings";
+import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import { resolveModelPreferences } from "@exodus/shared/serverSettings";
 import { msg } from "gt-react";
 
@@ -35,6 +36,7 @@ import {
   worktreeDefaultsFromHost,
   type AppearanceSettingsData,
   type AuthorizedProjectItem,
+  type ProjectPreferences,
   type DevicesSettingsData,
   type GeneralSettingsData,
   type HostConnectionStatus,
@@ -332,6 +334,8 @@ export function mapProjectsFromState(input: {
     .filter((b) => b.lifecycle === "active")
     .sort((l, r) => (l.isMain !== r.isMain ? (l.isMain ? -1 : 1) : l.name.localeCompare(r.name)));
 
+  const server = input.environmentId ? input.serverSettings : null;
+  const worktreeDefaults = server ? worktreeDefaultsFromHost(server) : undefined;
   const folders: AuthorizedProjectItem[] = hostProjects
     .filter((p) => p.isScratch !== true)
     .map((p) => {
@@ -350,7 +354,26 @@ export function mapProjectsFromState(input: {
         botName: b.name,
         granted: granted.has(b.botId),
       }));
+      const stored = server?.projectSettingsOverrides[p.id];
+      const preferences: ProjectPreferences | undefined =
+        server && worktreeDefaults
+          ? {
+              projectId: p.id,
+              reply: stored?.responseStreamingMode ?? "inherit",
+              hostReply: server.responseStreamingMode,
+              cleanup:
+                stored?.worktreeCleanup === undefined
+                  ? "inherit"
+                  : (stored.worktreeCleanup?.mode ?? "storage"),
+              hostCleanup: worktreeDefaults.cleanupMode,
+              rules:
+                stored?.worktreeCleanup === undefined
+                  ? worktreeDefaults.cleanupRules
+                  : resolveWorktreeCleanup(server, p.id),
+            }
+          : undefined;
       return {
+        ...(preferences ? { preferences } : {}),
         id: p.id,
         name: p.title,
         path: p.workspaceRoot,
@@ -360,11 +383,10 @@ export function mapProjectsFromState(input: {
       };
     });
 
-  const server = input.environmentId ? input.serverSettings : null;
   return {
     hostProjects,
     folders,
-    worktreeDefaults: server ? worktreeDefaultsFromHost(server) : undefined,
+    worktreeDefaults,
   };
 }
 

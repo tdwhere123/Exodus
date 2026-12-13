@@ -11,7 +11,7 @@ import type {
   UsageWindowBudget,
 } from "@exodus/contracts/execution";
 import type { ServerConfig } from "@exodus/contracts/host";
-import type { EnvironmentId, Revision } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, ProjectId, Revision } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 
 import type {
@@ -257,7 +257,17 @@ export interface SpacesSettingsData {
     | undefined;
 }
 
+export interface ProjectPreferences {
+  readonly projectId: ProjectId;
+  readonly reply: "inherit" | ServerSettings["responseStreamingMode"];
+  readonly hostReply: ServerSettings["responseStreamingMode"];
+  readonly cleanup: "inherit" | "storage" | "off" | "custom";
+  readonly hostCleanup: WorktreeDefaults["cleanupMode"];
+  readonly rules: WorktreeCleanupRules;
+}
+
 export interface AuthorizedProjectItem {
+  readonly preferences?: ProjectPreferences;
   readonly id: string;
   readonly name: string;
   readonly path: string;
@@ -592,6 +602,9 @@ export interface SettingsSurfaceProps {
   readonly onToggleProjectBotGrant?: (projectId: string, botId: string, granted: boolean) => void;
   readonly onRevokeProjectFolder?: (projectId: string) => void;
   readonly onDeleteProjectFolder?: (projectId: string) => void;
+  readonly onUpdateProjectPreference?:
+    | ((edit: NonNullable<ServerSettingsPatch["setProjectPreference"]>) => void)
+    | undefined;
   readonly onUpdateWorktreeDefaults?: ((patch: WorktreeDefaultsPatch) => void) | undefined;
   readonly usage?: UsageSettingsData | undefined;
   readonly onChangeUsageWindow?: ((days: UsageWindowDays) => void) | undefined;

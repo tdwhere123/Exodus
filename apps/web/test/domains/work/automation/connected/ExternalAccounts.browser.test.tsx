@@ -245,6 +245,7 @@ describe("External accounts", () => {
                 scopes: [GMAIL_READONLY_SCOPE],
                 credentialScopeKey: "synthetic",
                 status: connected ? "active" : "pending",
+                ...(connected ? { gmailGrantRevision: 3 } : {}),
                 createdAt: "2026-12-13T10:00:00.000Z",
                 updatedAt: "2026-12-13T10:00:00.000Z",
                 revokedAt: null,
@@ -273,6 +274,60 @@ describe("External accounts", () => {
       .element(screen.getByText("Gmail is connected.", { exact: false }), { timeout: 5000 })
       .toBeVisible();
     expect(controls.begin).toHaveBeenCalledOnce();
+  });
+
+  it("requires an explicit same-mailbox renewal and never creates a replacement account", async () => {
+    const environmentId = EnvironmentId.make("synthetic-gmail-renewal");
+    using _host = mockAccountHost(environmentId);
+    const accountId = "gmail.original";
+    const at = "2026-12-13T10:00:00.000Z";
+    controls.list.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        gmailDesktop: { configured: true, waitingFor: null },
+        accounts: [
+          {
+            accountId,
+            connectorKind: GMAIL_CONNECTOR_KIND,
+            subject: "My mail",
+            status: "active",
+            scopes: [GMAIL_READONLY_SCOPE],
+            credentialScopeKey: "synthetic",
+            createdAt: at,
+            updatedAt: at,
+            revokedAt: null,
+            gmailGrantRevision: 8,
+          },
+        ],
+      },
+    });
+    controls.popup.mockReturnValue({ openAuthorization: () => true, discard: vi.fn() });
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.search = new URLSearchParams({
+      response_type: "code",
+      state: "renew",
+      code_challenge: "fixture",
+      code_challenge_method: "S256",
+      scope: GMAIL_READONLY_SCOPE,
+      redirect_uri: "http://127.0.0.1:53010/callback",
+    }).toString();
+    controls.begin.mockResolvedValue({
+      _tag: "Success",
+      value: { authorizationUrl: url.href, state: "renew" },
+    });
+    await using screen = await render(settings());
+    await screen.getByRole("button", { name: "Reauthorize Gmail", exact: true }).click();
+    expect(controls.begin).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Confirm reauthorization", exact: true }).click();
+    await expect
+      .element(screen.getByText("Gmail authorization was not updated", { exact: false }))
+      .toBeVisible();
+    expect(controls.begin).toHaveBeenCalledWith({
+      environmentId,
+      input: { accountId, callback: "gmail_desktop" },
+    });
+    expect(controls.create).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("Gmail authorization updated.");
   });
 
   it("only shows empty after a successful host read, keeping error and retry separate", async () => {

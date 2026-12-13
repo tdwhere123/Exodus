@@ -530,7 +530,7 @@ export const make = DesktopLifecycle.of({
                 attributes,
               );
               if (environment.platform !== "linux") return;
-              const killed = stopChildProcessesBeforeExit(process.pid);
+              const killed = stopChildProcessesBeforeExit();
               yield* Effect.annotateCurrentSpan({ killedChildPids: killed });
             }).pipe(Effect.withSpan("desktop.lifecycle.exit", { attributes }));
           }),
@@ -553,7 +553,7 @@ export const make = DesktopLifecycle.of({
     // Unscoped: the app scope closes before Electron exits, and every exit path must run this.
     if (environment.platform === "linux" && Option.isSome(environment.appImagePath)) {
       yield* Effect.sync(() => {
-        process.once("exit", () => stopZygotesBeforeExit(process.pid));
+        process.once("exit", stopZygotesBeforeExit);
       });
     }
   }).pipe(Effect.withSpan("desktop.lifecycle.register")),

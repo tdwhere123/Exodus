@@ -179,7 +179,7 @@ interface UseSettingsActionsOptions extends StatusCallbacks {
   readonly serverProviders: ReadonlyArray<ServerProvider>;
   readonly environmentSettings: ServerSettings;
   readonly canWriteAccess: boolean;
-  readonly canWriteModelSettings: boolean;
+  readonly canWriteHostSettings: boolean;
   readonly onUpdateProfile: (patch: UserProfilePatch) => void;
   readonly onAddProjectFolderOverride?: (() => void) | undefined;
   readonly onOpenLogsOverride?: (() => void) | undefined;
@@ -417,7 +417,7 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
     );
   };
 
-  const modelHandlers = o.canWriteModelSettings
+  const modelHandlers = o.canWriteHostSettings
     ? {
         onChangeDefaultModel: (target: ProviderModelTarget) =>
           saveModelSlot(
@@ -564,7 +564,24 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
         gt("Could not remove project folder."),
       );
     },
-    onUpdateWorktreeDefaults: (patch) => saveEnv(patch, gt("Could not update worktree defaults.")),
+    onUpdateWorktreeDefaults: o.canWriteHostSettings
+      ? (patch) => saveEnv(patch, gt("Could not update worktree defaults."))
+      : undefined,
+    onUpdateProjectPreference: o.canWriteHostSettings
+      ? (setProjectPreference) => {
+          if (
+            !o.projects.some(
+              (p) =>
+                p.environmentId === envId &&
+                !p.isScratch &&
+                p.id === setProjectPreference.projectId,
+            )
+          ) {
+            return o.markError(gt("Could not update project settings."));
+          }
+          saveEnv({ setProjectPreference }, gt("Could not update project settings."));
+        }
+      : undefined,
     onPairNewClient: () => patchS({ pairClientOpen: true }),
     onConfigureProvider: (id) =>
       o.onConfigureProviderOverride

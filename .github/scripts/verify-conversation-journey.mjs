@@ -771,7 +771,7 @@ try {
         prompt,
         reply,
         endpoint,
-        waitForPersistedExchange,
+        waitForPersistedExchange: () => waitForProjection(persistedExchange),
         markStage: (next) => {
           stage = next;
         },

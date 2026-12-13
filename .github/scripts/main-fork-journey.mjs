@@ -20,7 +20,13 @@ export async function exerciseNativeUserFork({
   const laterReply = `After the cut ${NodeCrypto.randomUUID()}.`;
   const childPrompt = `Continue the Fork ${NodeCrypto.randomUUID()}.`;
   const childReply = `Fork reply ${NodeCrypto.randomUUID()}.`;
-  endpoint.enqueue({ chunks: [{ text: laterReply }] }, { chunks: [{ text: childReply }] });
+  const draft = `Back on Main ${NodeCrypto.randomUUID()}.`;
+  const resumedReply = `Main continued ${NodeCrypto.randomUUID()}.`;
+  endpoint.enqueue(
+    { chunks: [{ text: laterReply }] },
+    { chunks: [{ text: childReply }] },
+    { chunks: [{ text: resumedReply }] },
+  );
   markStage("fork-main-second-turn");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator('[data-slot="composer-input"]').fill(laterPrompt);
@@ -34,13 +40,18 @@ export async function exerciseNativeUserFork({
   NodeAssert.equal(parentRuns[0].userMessageId, user.id);
 
   markStage("fork-select-historical-user-turn");
+  const main = page.locator('[data-slot="exodus-composer"][data-target-kind="main"]:visible');
+  const editor = main.locator('[data-slot="composer-input"]');
+  await editor.fill(draft);
   const rail = page.locator('[data-slot="smart-branch-rail"]');
   await rail.getByRole("button", { name: user.text }).click();
   await page.locator('[data-slot="history-fork-trigger"]:visible').click();
   markStage("fork-native-layer-send");
   const layer = page.locator('[data-slot="fork-layer-view"]');
   const composer = layer.locator('[data-slot="fork-layer-composer"]');
-  await composer.locator('[data-slot="composer-input"]').fill(childPrompt);
+  const forkEditor = composer.locator('[data-slot="composer-input"]');
+  NodeAssert.equal(await forkEditor.inputValue(), "");
+  await forkEditor.fill(childPrompt);
   await composer.locator('[data-slot="composer-send-button"]').click();
   await layer
     .locator('[data-slot="conversation-timeline-message"]')
@@ -51,7 +62,8 @@ export async function exerciseNativeUserFork({
   NodeAssert.equal(endpoint.requestCount, 3);
   const history = JSON.stringify(endpoint.requests[2].body.messages);
   for (const required of [user.text, reply, childPrompt]) NodeAssert.ok(history.includes(required));
-  for (const excluded of [laterPrompt, laterReply]) NodeAssert.ok(!history.includes(excluded));
+  for (const excluded of [laterPrompt, laterReply, draft])
+    NodeAssert.ok(!history.includes(excluded));
   const db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true, timeout: 750 });
   try {
     const query = db.prepare(
@@ -75,5 +87,31 @@ export async function exerciseNativeUserFork({
 
   console.log(
     "PASS: a historical user turn opened a native Fork with only the selected Main prefix.",
+  );
+
+  markStage("fork-return-to-main");
+  await layer.getByRole("button", { name: /^(Back to origin conversation|返回原对话)$/ }).click();
+  await layer.waitFor({ state: "hidden" });
+  await timeline.getByText(laterReply, { exact: true }).waitFor();
+  await editor.waitFor({ state: "visible" });
+  NodeAssert.equal(await editor.inputValue(), draft);
+  markStage("fork-resume-main");
+  await main.locator('[data-slot="composer-send-button"]').click();
+  await timeline.getByText(resumedReply, { exact: true }).waitFor();
+  const resumed = await waitForProjection(() => {
+    const state = readMainStopState(databasePath, conversationId);
+    return (
+      state?.runs.length === 3 && state.runs.every((run) => run.status === "completed") && state
+    );
+  });
+  NodeAssert.equal(resumed.id, origin.binding.id);
+  NodeAssert.equal(resumed.thread, origin.binding.thread);
+  NodeAssert.equal(endpoint.requestCount, 4);
+  const mainHistory = JSON.stringify(endpoint.requests[3].body.messages);
+  for (const required of [laterPrompt, laterReply, draft])
+    NodeAssert.ok(mainHistory.includes(required));
+  for (const excluded of [childPrompt, childReply]) NodeAssert.ok(!mainHistory.includes(excluded));
+  console.log(
+    "PASS: returning kept the Main draft, resumed the same thread, and left Fork turns separate.",
   );
 }

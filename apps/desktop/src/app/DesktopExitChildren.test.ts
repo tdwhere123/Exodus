@@ -1,62 +1,89 @@
-// @effect-diagnostics nodeBuiltinImport:off - Spawns a real process tree for /proc.
+// @effect-diagnostics nodeBuiltinImport:off - Spawns an isolated process tree for /proc.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
+import * as NodeURL from "node:url";
 import { assert, describe, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 
-import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
+import { stopChildProcessesBeforeExit } from "./DesktopExitChildren.ts";
 
-const isRunning = (pid: number) => {
-  try {
-    const stat = NodeFS.readFileSync(`/proc/${pid}/stat`, "utf8");
-    return !"ZX".includes(stat.charAt(stat.lastIndexOf(")") + 2));
-  } catch {
-    return false;
-  }
-};
+const proc = vi.hoisted(() => ({
+  statSync: vi.fn(),
+  readdirSync: vi.fn(),
+  readFileSync: vi.fn(),
+}));
+vi.mock("node:fs", async (original) => ({ ...(await original<typeof NodeFS>()), ...proc }));
 
-describe.runIf(NodeFS.existsSync("/proc/self/task"))("stopChildProcessesBeforeExit", () => {
-  it("terminates every child of the given process before returning", async () => {
-    const parent = NodeChildProcess.spawn(
-      "sh",
-      ["-c", "sleep 60 & echo $!; sleep 60 & echo $!; wait"],
-      { stdio: ["ignore", "pipe", "ignore"] },
-    );
+describe.runIf(NodeFS.existsSync("/proc/self/task"))("desktop exit", () => {
+  it("stops zygotes first, then remaining helpers, without touching a sibling zygote", async () => {
+    // Never exercise exit cleanup on the test runner's own children.
+    const sibling = NodeChildProcess.spawn("sleep", ["30"], {
+      argv0: "/opt/Exodus Desktop/exodus --type=zygote",
+      stdio: "ignore",
+    });
     try {
-      const childPids = await new Promise<Array<number>>((resolve) => {
-        let output = "";
-        parent.stdout.on("data", (chunk: Buffer) => {
-          output += chunk.toString();
-          const pids = output.split("\n").filter(Boolean).map(Number);
-          if (pids.length === 2) resolve(pids);
-        });
+      await NodeEvents.EventEmitter.once(sibling, "spawn");
+      const probe = NodeURL.fileURLToPath(
+        new URL("../../test/exitChildrenTestHarness.ts", import.meta.url),
+      );
+      const child = NodeChildProcess.spawn(process.execPath, [probe], {
+        stdio: ["ignore", "inherit", "inherit"],
       });
-      assert.isTrue(childPids.every(isRunning));
-
-      assert.deepStrictEqual(stopChildProcessesBeforeExit(parent.pid!), []);
-
-      assert.isFalse(childPids.some(isRunning));
+      const [code] = await NodeEvents.EventEmitter.once(child, "exit");
+      assert.strictEqual(code, 0);
+      const stat = await NodeFS.promises.readFile(`/proc/${sibling.pid}/stat`, "utf8");
+      assert.isFalse("ZX".includes(stat.charAt(stat.lastIndexOf(")") + 2)));
     } finally {
-      parent.kill("SIGKILL");
+      sibling.kill("SIGKILL");
     }
   });
 
-  it("kills zygote children before returning and leaves other helpers running", async () => {
-    const spawnTitled = async (title: string) => {
-      const child = NodeChildProcess.spawn("sleep", ["60"], { argv0: title, stdio: "ignore" });
-      await new Promise((resolve) => child.once("spawn", resolve));
-      return child;
-    };
-    // Chromium rewrites a zygote's argv into one space-separated title.
-    const zygote = await spawnTitled("/opt/T3 Code/t3code --type=zygote --no-sandbox");
-    const utility = await spawnTitled("/opt/T3 Code/t3code --type=utility");
-    try {
-      stopZygotesBeforeExit(process.pid);
-
-      assert.isFalse(isRunning(zygote.pid!));
-      assert.isTrue(isRunning(utility.pid!));
-    } finally {
-      zygote.kill("SIGKILL");
-      utility.kill("SIGKILL");
-    }
+  it("does not fall back to a global scan when access is denied", () => {
+    proc.statSync.mockImplementationOnce(() => {
+      throw Object.assign(new Error("Access denied"), { code: "EACCES" });
+    });
+    assert.deepStrictEqual(stopChildProcessesBeforeExit(), []);
+    assert.deepStrictEqual(proc.readdirSync.mock.calls, []);
   });
+
+  it.each([true, false])(
+    "rechecks identity before termination (children file: %s)",
+    (hasChildren) => {
+      const tasks = "/proc/self/task";
+      const names = ["9000001", "9000002", "9000003", "9000004"];
+      const [owned, unrelated, reparented, reused] = names;
+      const seen = new Set<string>();
+      const stopped = new Set<number>();
+      proc.statSync.mockReturnValue(hasChildren ? {} : undefined);
+      proc.readdirSync.mockImplementation((path: string) => {
+        if (path === tasks && hasChildren) return [String(process.pid), "other-thread"];
+        if (path === "/proc" && !hasChildren) return ["self", ...names];
+        throw new Error("Unexpected directory");
+      });
+      proc.readFileSync.mockImplementation((path: string) => {
+        if (path === tasks + "/other-thread/children") return names.join(" ");
+        if (path === tasks + "/" + process.pid + "/children") return "";
+        const pid = path.split("/")[2]!;
+        const recheck = seen.has(pid);
+        seen.add(pid);
+        const parent = pid === unrelated || (recheck && pid === reparented) ? 0 : process.pid;
+        const started = recheck && pid === reused ? 999 : 100;
+        const state = stopped.has(Number(pid)) ? "Z" : "S";
+        return `${pid} (test ) process) ${state} ${parent} ${"0 ".repeat(17)}${started} 0`;
+      });
+      const kill = vi.spyOn(process, "kill").mockImplementation((pid) => {
+        stopped.add(pid);
+        return true;
+      });
+      try {
+        assert.deepStrictEqual(stopChildProcessesBeforeExit(), []);
+        assert.deepStrictEqual(kill.mock.calls, [[Number(owned), "SIGTERM"]]);
+        assert.deepStrictEqual(proc.readdirSync.mock.calls, [[hasChildren ? tasks : "/proc"]]);
+      } finally {
+        kill.mockRestore();
+        vi.clearAllMocks();
+      }
+    },
+  );
 });

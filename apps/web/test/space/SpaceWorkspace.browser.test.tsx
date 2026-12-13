@@ -24,7 +24,8 @@ import {
 import { ChatCircle, File, TerminalWindow, UsersThree } from "~/ui/icons";
 import { DragChip } from "~/space/dock/DragChip";
 import { resourcePaneEdgeZone } from "~/space/dock/dockZones";
-import { createViewRef, resourcePanes } from "~/space/spaceLayout";
+import { createViewRef, type LayoutEngine, resourcePanes } from "~/space/spaceLayout";
+import { SpaceWorkspace } from "~/space/SpaceWorkspace";
 import { createSpaceStore } from "~/space/spaceStore";
 import { defineViewManifest, type ViewProps } from "~/space/viewRegistry";
 
@@ -178,6 +179,40 @@ function captureBrowserErrors(): {
 }
 
 describe("SpaceWorkspace & ExodusShell browser verification", () => {
+  it("keeps one outlet registration across workspace updates and releases it on unmount", async () => {
+    using handle = createDisposableSpaceStore();
+    const { store } = handle;
+    const mounted = vi.fn();
+    const released = vi.fn();
+    const engine: LayoutEngine = {
+      mount(host, bind) {
+        mounted();
+        const activity = document.createElement("div");
+        host.append(activity);
+        bind("activity", activity);
+        return () => {
+          released();
+          bind("activity", null, activity);
+          activity.remove();
+        };
+      },
+      read: () => store.getSnapshot().effectiveLayout,
+      apply: () => {},
+      onChange: () => () => {},
+    };
+    await using screen = await render(<SpaceWorkspace store={store} layoutEngine={engine} />);
+    const nav = screen.container.querySelector('[data-ex-outlet="navigation"]');
+    expect(nav).not.toBeNull();
+    await screen.rerender(
+      <SpaceWorkspace store={store} layoutEngine={engine} suppressLayoutAnimation />,
+    );
+    expect(screen.container.querySelector('[data-ex-outlet="navigation"]')).toBe(nav);
+    expect(mounted).toHaveBeenCalledTimes(1);
+    expect(released).not.toHaveBeenCalled();
+    await screen.unmount();
+    expect(released).toHaveBeenCalledTimes(1);
+  });
+
   it("moves the runtime conversation once, splits and merges a Room, and restores the anchor draft on close", async () => {
     await page.viewport(1600, 900);
     using fixture = createDisposableSpaceStore(

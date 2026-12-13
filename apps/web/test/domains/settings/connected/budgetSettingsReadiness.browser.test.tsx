@@ -646,3 +646,72 @@ it("waits for the selected Host's reply mode without blocking local keyboard set
   await expect.element(enter).toBeEnabled();
   expect(settingsWrites()).toHaveLength(1);
 });
+
+it("routes one project preference to the host and follows confirmed values without a Bot grant", async () => {
+  const owner = EnvironmentId.make("project-owner");
+  const other = EnvironmentId.make("project-viewer");
+  const projectId = ProjectId.make("same-folder");
+  controls.bots = {};
+  controls.projects = [owner, other].map(
+    (environmentId) =>
+      ({
+        id: projectId,
+        environmentId,
+        title: String(environmentId),
+        workspaceRoot: "/" + environmentId,
+      }) as EnvironmentProject,
+  );
+  controls.readOnlyHost = other;
+  const initial = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    responseStreamingMode: "paragraph",
+    worktreeCleanup: { mode: "off" },
+  });
+  const settings = Atom.make<ServerSettings | null>(initial);
+  controls.settings.set(owner, settings);
+  controls.settings.set(other, Atom.make<ServerSettings | null>(initial));
+  await using fixture = await openSettings(owner, "projects");
+  const { screen, registry } = fixture;
+  await screen.getByRole("button", { name: String(owner), exact: true }).click();
+  const reply = screen.getByRole("combobox", { name: "Reply display for project-owner" });
+  const cleanup = screen.getByRole("combobox", { name: "Cleanup policy for project-owner" });
+  await expect.element(reply).toHaveTextContent("Use host: by paragraph");
+  await expect.element(cleanup).toHaveTextContent("Use host: off");
+  await reply.click();
+  await page.getByRole("option", { name: "Full reply", exact: true }).click();
+  const edit = { projectId, key: "responseStreamingMode", value: "turn" } as const;
+  await expect
+    .poll(settingsWrites)
+    .toEqual([{ environmentId: owner, input: { patch: { setProjectPreference: edit } } }]);
+  await expect.element(reply).toHaveTextContent("Use host: by paragraph");
+  const confirmed = applyServerSettingsPatch(initial, { setProjectPreference: edit });
+  await act(() => {
+    registry.set(settings, confirmed);
+  });
+  await expect.element(reply).toHaveTextContent("Full reply");
+  await cleanup.click();
+  await page.getByRole("option", { name: "Use storage defaults", exact: true }).click();
+  const storage = { projectId, key: "worktreeCleanup", value: null } as const;
+  expect(settingsWrites().at(-1)).toEqual({
+    environmentId: owner,
+    input: { patch: { setProjectPreference: storage } },
+  });
+  await act(() => {
+    registry.set(settings, applyServerSettingsPatch(confirmed, { setProjectPreference: storage }));
+  });
+  await expect.element(cleanup).toHaveTextContent("Use storage defaults");
+  await cleanup.click();
+  await page.getByRole("option", { name: "Use host: off", exact: true }).click();
+  expect(settingsWrites().at(-1)).toEqual({
+    environmentId: owner,
+    input: { patch: { setProjectPreference: { ...storage, value: "inherit" } } },
+  });
+  await fixture.show(other);
+  await screen.getByRole("button", { name: String(other), exact: true }).click();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Reply display for project-viewer" }))
+    .toBeDisabled();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Cleanup policy for project-viewer" }))
+    .toBeDisabled();
+  expect(settingsWrites()).toHaveLength(3);
+});

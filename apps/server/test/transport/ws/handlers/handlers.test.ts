@@ -9,10 +9,12 @@ import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
 } from "@exodus/contracts/access";
 import {
   AuthSessionId,
   CommandId,
+  ProjectId,
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
@@ -36,6 +38,7 @@ import {
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { resolveProjectSettings, resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -726,4 +729,67 @@ it.effect("legacy wire thread retention requires operate and enters the typed wr
     assert.deepEqual(yield* operator[method](command), { sequence: 19 });
     assert.deepEqual(calls, [command]);
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
+);
+
+it.effect(
+  "two settings clients edit and reset separate project preferences without lost updates",
+  () =>
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("shared-project");
+      const write = WS_METHODS.serverUpdateSettings;
+      const read = WS_METHODS.serverGetSettings;
+      const connect = (scopes: typeof testSession.scopes) =>
+        RpcTest.makeClient(omitAllExcept([read, write])).pipe(
+          Effect.provide(
+            makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
+              Layer.merge(RpcAuthorization.layer(scopes)),
+              Layer.merge(rpcInstrumentationLayer),
+            ),
+          ),
+        );
+      const editor = yield* connect([AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+      const cleanup = yield* connect([AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+      const viewer = yield* connect([AuthOrchestrationReadScope]);
+      const response = { projectId, key: "responseStreamingMode" } as const;
+      const policy = { projectId, key: "worktreeCleanup" } as const;
+      const message = { patch: { setProjectPreference: { ...response, value: "turn" } } } as const;
+      const denied = yield* viewer[write](message).pipe(Effect.flip);
+      assert.equal(denied._tag, "EnvironmentAuthorizationError");
+      yield* editor[write]({
+        patch: {
+          worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 9 } },
+          projectSettingsOverrides: { [projectId]: { defaultAutoPull: true } },
+        },
+      });
+      const before = yield* editor[read]({});
+      assert.deepEqual(
+        (yield* cleanup[read]({})).projectSettingsOverrides,
+        before.projectSettingsOverrides,
+      );
+      yield* Effect.all(
+        [
+          editor[write](message),
+          cleanup[write]({
+            patch: { setProjectPreference: { ...policy, value: { mode: "off" } } },
+          }),
+        ],
+        { concurrency: 2 },
+      );
+      const saved = yield* viewer[read]({});
+      assert.equal(resolveProjectSettings(saved, projectId).settings.responseStreamingMode, "turn");
+      assert.equal(resolveWorktreeCleanup(saved, projectId).worktreeAfterDays, null);
+      assert.equal(saved.projectSettingsOverrides[projectId]?.defaultAutoPull, true);
+      const reset = yield* editor[write]({
+        patch: { setProjectPreference: { ...response, value: "inherit" } },
+      });
+      assert.equal(
+        resolveProjectSettings(reset, projectId).sources.responseStreamingMode,
+        "environment",
+      );
+      assert.equal(resolveWorktreeCleanup(reset, projectId).worktreeAfterDays, null);
+      yield* cleanup[write]({ patch: { setProjectPreference: { ...policy, value: "inherit" } } });
+      const restored = yield* viewer[read]({});
+      assert.equal(resolveWorktreeCleanup(restored, projectId).worktreeAfterDays, 9);
+      assert.deepEqual(restored.projectSettingsOverrides, before.projectSettingsOverrides);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
 );

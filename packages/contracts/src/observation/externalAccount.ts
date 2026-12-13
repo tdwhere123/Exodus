@@ -50,6 +50,8 @@ export const ExternalAccountPublic = Schema.Struct({
   revokedAt: Schema.NullOr(ObservationInstant),
   // Loaded with list only. Ordinary credential checks do not scan the subscription ledger.
   collections: Schema.optionalKey(Schema.Array(ExternalCollectionHealth)),
+  // Settings only: absent = mailbox not verified, null = verified but the credential expired.
+  gmailGrantRevision: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 });
 export type ExternalAccountPublic = typeof ExternalAccountPublic.Type;
 

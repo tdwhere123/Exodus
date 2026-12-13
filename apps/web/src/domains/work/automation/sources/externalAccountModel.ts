@@ -1,5 +1,9 @@
 import { randomUUID } from "~/host/identity/clientIds";
-import { GMAIL_CONNECTOR_KIND, GMAIL_READONLY_SCOPE } from "@exodus/contracts/observation";
+import {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  type ExternalAccountPublic,
+} from "@exodus/contracts/observation";
 
 export const GOOGLE_CALENDAR_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 export const GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -85,4 +89,21 @@ export function gmailDesktopUrl(authorizationUrl: string, state: string): string
   const callback = new URL(redirect);
   if (!callback.port || redirect !== `http://127.0.0.1:${callback.port}/callback`) return;
   return url.href;
+}
+
+export interface GmailAttempt {
+  readonly accountId: string;
+  readonly previous: number | null | undefined;
+}
+
+export type GmailOutcome = "connected" | "renewed" | "unchanged" | "failed";
+
+// An active account can retain its previous grant after the user declines a renewal.
+export function gmailAttemptOutcome(
+  previous: GmailAttempt["previous"],
+  account: Pick<ExternalAccountPublic, "status" | "gmailGrantRevision"> | undefined,
+): GmailOutcome {
+  const active = account?.status === "active" && account.gmailGrantRevision != null;
+  if (previous === undefined) return active ? "connected" : "failed";
+  return active && account.gmailGrantRevision !== previous ? "renewed" : "unchanged";
 }

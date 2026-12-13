@@ -85,7 +85,7 @@ export const makeGmailDesktopAuthorization = Effect.fn("GmailDesktop.make")(func
     if (
       !account ||
       account.connectorKind !== GMAIL_CONNECTOR_KIND ||
-      account.status !== "pending" ||
+      account.status === "revoked" ||
       account.scopes.length !== 1 ||
       account.scopes[0] !== GMAIL_READONLY_SCOPE
     )

@@ -5,6 +5,8 @@ import * as NodeFS from "node:fs";
 const TERMINATE_GRACE_MS = 5_000;
 const KILL_WAIT_MS = 1_000;
 
+type Child = { readonly pid: number; readonly startTime: string };
+
 const readProc = (path: string): string | undefined => {
   try {
     return NodeFS.readFileSync(path, "utf8");
@@ -13,51 +15,77 @@ const readProc = (path: string): string | undefined => {
   }
 };
 
-// Chromium launches helpers from its own threads, so each thread's children file is read.
-const childPids = (pid: number): ReadonlyArray<number> => {
-  let tasks: ReadonlyArray<string>;
+const readChild = (pid: number): Child | undefined => {
+  if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return undefined;
+  const stat = readProc(`/proc/${pid}/stat`);
+  if (!stat?.startsWith(`${pid} (`)) return undefined;
+  // The command may include spaces and ')'. Fields after it start at 3 (state); starttime is 22.
+  const end = stat.lastIndexOf(") ");
+  if (end === -1) return undefined;
+  const fields = stat.slice(end + 2).split(" ");
+  const startTime = fields[19];
+  if (
+    fields[1] !== String(process.pid) ||
+    fields[0] === "Z" ||
+    fields[0] === "X" ||
+    !startTime ||
+    !/^\d+$/.test(startTime)
+  ) {
+    return undefined;
+  }
+  return { pid, startTime };
+};
+
+const children = (): Child[] => {
   try {
-    tasks = NodeFS.readdirSync(`/proc/${pid}/task`);
+    // Some kernels omit CONFIG_PROC_CHILDREN. Only fall back when the leader's file is absent.
+    const tasks = "/proc/self/task";
+    if (!NodeFS.existsSync(tasks)) return [];
+    const hasChildren = NodeFS.statSync(`${tasks}/${process.pid}/children`, {
+      throwIfNoEntry: false,
+    });
+    // Chromium also launches helpers from its own threads.
+    const candidates = hasChildren
+      ? NodeFS.readdirSync(tasks).flatMap((task) =>
+          (readProc(`${tasks}/${task}/children`) ?? "").split(/\s+/),
+        )
+      : NodeFS.readdirSync("/proc");
+    const owned: Child[] = [];
+    for (const name of new Set(candidates)) {
+      if (!/^\d+$/.test(name)) continue;
+      const child = readChild(Number(name));
+      if (child) owned.push(child);
+    }
+    return owned;
   } catch {
     return [];
   }
-  return tasks.flatMap((task) =>
-    (readProc(`/proc/${pid}/task/${task}/children`) ?? "")
-      .split(" ")
-      .filter((value) => value.trim() !== "")
-      .map(Number),
-  );
 };
 
 // A zygote rewrites its argv into one space-separated title.
-const isZygote = (pid: number): boolean =>
+const isZygote = ({ pid }: Child): boolean =>
   (readProc(`/proc/${pid}/cmdline`) ?? "")
     .replaceAll("\0", " ")
     .split(" ")
     .includes("--type=zygote");
 
-// A zombie has already released its memory mappings.
-const isRunning = (pid: number): boolean => {
-  const stat = readProc(`/proc/${pid}/stat`);
-  if (stat === undefined) return false;
-  const state = stat.charAt(stat.lastIndexOf(")") + 2);
-  return state !== "Z" && state !== "X";
-};
+const isSameChild = (child: Child): boolean => readChild(child.pid)?.startTime === child.startTime;
 
-const signal = (pids: ReadonlyArray<number>, name: NodeJS.Signals) => {
-  for (const pid of pids) {
+const signal = (targets: ReadonlyArray<Child>, name: NodeJS.Signals) => {
+  for (const child of targets) {
+    if (!isSameChild(child)) continue;
     try {
-      process.kill(pid, name);
+      process.kill(child.pid, name);
     } catch {}
   }
 };
 
-const waitUntilStopped = (pids: ReadonlyArray<number>, maxMs: number): ReadonlyArray<number> => {
+const waitUntilStopped = (targets: ReadonlyArray<Child>, maxMs: number): ReadonlyArray<Child> => {
   const tick = new Int32Array(new SharedArrayBuffer(4));
-  let running = pids.filter(isRunning);
+  let running = targets.filter(isSameChild);
   for (let waited = 0; waited < maxMs && running.length > 0; waited += 10) {
     Atomics.wait(tick, 0, 0, 10);
-    running = running.filter(isRunning);
+    running = running.filter(isSameChild);
   }
   return running;
 };
@@ -67,21 +95,21 @@ const waitUntilStopped = (pids: ReadonlyArray<number>, maxMs: number): ReadonlyA
  * as soon as main exits, so children left running then die with SIGBUS. Linux only (/proc).
  * Returns the pids that needed SIGKILL.
  */
-export const stopChildProcessesBeforeExit = (pid: number): ReadonlyArray<number> => {
-  const children = childPids(pid);
-  signal(children, "SIGTERM");
-  const survivors = waitUntilStopped(children, TERMINATE_GRACE_MS);
+export const stopChildProcessesBeforeExit = (): ReadonlyArray<number> => {
+  const targets = children();
+  signal(targets, "SIGTERM");
+  const survivors = waitUntilStopped(targets, TERMINATE_GRACE_MS);
   signal(survivors, "SIGKILL");
   waitUntilStopped(survivors, KILL_WAIT_MS);
-  return survivors;
+  return survivors.map(({ pid }) => pid);
 };
 
 /**
  * Chromium's zygotes exit only after main does, so on an AppImage they outlive the mount even on
  * an orderly quit. Kills them while main still holds the image mounted. Linux only (/proc).
  */
-export const stopZygotesBeforeExit = (pid: number): void => {
-  const zygotes = childPids(pid).filter(isZygote);
+export const stopZygotesBeforeExit = (): void => {
+  const zygotes = children().filter(isZygote);
   signal(zygotes, "SIGKILL");
   waitUntilStopped(zygotes, KILL_WAIT_MS);
 };
