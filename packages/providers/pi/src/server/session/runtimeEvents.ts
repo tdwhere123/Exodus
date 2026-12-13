@@ -83,7 +83,7 @@ export interface ActiveTurnState {
     { readonly requestId: string; readonly value: string }
   >;
   deliveryId?: string | undefined;
-  lastAssistantUsage?: TurnTokenUsage | undefined;
+  turnUsage?: TurnTokenUsage | undefined;
   latestCompactionAfterTokens: number | null;
   lastStopReason?: string | undefined;
   lastAssistantError?: string | undefined;
@@ -215,6 +215,7 @@ const reportCompaction = Effect.fn("PiRuntime.reportCompaction")(function* (
       turn.manualCompaction = "reported";
       if (event.aborted) turn.lastStopReason = "aborted";
       else if (event.errorMessage) turn.errorMessage = event.errorMessage;
+      else turn.turnUsage = settledPiMessageUsage(recordField(record, "result"));
     }
   }
   yield* emitEvent(ctx, event);
@@ -295,7 +296,7 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
     ...(nativeEntryId ? { nativeEntryId } : {}),
     ...(retainedEntryIds ? { retainedEntryIds } : {}),
     ...(turn.assistantText ? { assistantText: turn.assistantText } : {}),
-    ...(turn.lastAssistantUsage ? { tokenUsage: turn.lastAssistantUsage } : {}),
+    ...(turn.turnUsage ? { tokenUsage: turn.turnUsage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(stopReason ? { stopReason } : {}),
     ...(errorMessage ? { errorMessage } : {}),
@@ -325,11 +326,14 @@ const handleCompactResponse = Effect.fn("PiRuntime.handleCompactResponse")(funct
       now,
     );
   }
+  // A held steer can now own the remaining native turn. Its agent_end, not the
+  // compact reply that released it, must settle the registered context.
+  delete turn.manualCompaction;
   if (
     record["success"] !== true ||
     turn.errorMessage ||
     turn.lastStopReason === "aborted" ||
-    (yield* isConnectionIdle(ctx))
+    (ctx.pendingPrompts.length === 0 && (yield* isConnectionIdle(ctx)))
   ) {
     yield* settleActiveTurn(ctx, turn, now);
   }
@@ -478,7 +482,7 @@ const handleMessageStreamEvent = Effect.fn("PiRuntime.handleMessageStreamEvent")
     turn.lastStopReason = recordString(msg, "stopReason");
     turn.lastAssistantError = recordString(msg, "errorMessage");
     const usage = settledPiMessageUsage(msg, ctx.selectionState.contextWindow);
-    if (usage !== undefined) turn.lastAssistantUsage = usage;
+    if (usage !== undefined) turn.turnUsage = usage;
     const text = contentText(recordField(msg, "content"));
     if (text) turn.assistantText = text;
   }

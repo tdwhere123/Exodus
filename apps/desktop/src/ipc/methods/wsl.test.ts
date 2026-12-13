@@ -121,6 +121,7 @@ describe("WSL IPC", () => {
       const state = yield* invokeSetWslBackendEnabled(true);
       assert.deepEqual(state, {
         platformSupported: true,
+        nativeOnlyPackage: false,
         mode: "wsl2",
         effectiveBackend: null,
         effectiveDistro: null,
@@ -162,6 +163,7 @@ describe("WSL IPC", () => {
 
       assert.deepEqual(state, {
         platformSupported: true,
+        nativeOnlyPackage: false,
         mode: "auto",
         effectiveBackend: null,
         effectiveDistro: null,
@@ -200,6 +202,37 @@ describe("atomic Windows backend mode", () => {
       layerLifecycle(relaunchReasons),
       layerUnusedLifecycleRuntime,
     );
+
+  it.effect("never offers or persists WSL2 on a native-only Windows package", () => {
+    const relaunchReasons: string[] = [];
+    const layer = Layer.mergeAll(
+      DesktopAppSettings.layerTest(),
+      DesktopWslEnvironment.layerTest({
+        availability: "notBundled",
+        distros: [{ name: "Debian", version: 2, isDefault: true }],
+      }),
+      layerWslBackend(),
+      layerLifecycle(relaunchReasons),
+      layerUnusedLifecycleRuntime,
+    );
+    return Effect.gen(function* () {
+      const state = yield* getWslState.handler(undefined).pipe(Effect.flatMap(decodeWslState));
+      assert.equal(state.nativeOnlyPackage, true);
+      assert.equal(state.available, false);
+      assert.deepEqual(state.distros, []);
+      assert.equal(state.preflightError, null);
+      const rejected = yield* Effect.result(invokeApply({ mode: "wsl2", distro: "Debian" }));
+      assert.equal(rejected._tag, "Failure");
+      assert.equal(
+        (yield* (yield* DesktopAppSettings.DesktopAppSettings).get).windowsBackendMode,
+        undefined,
+      );
+      assert.deepEqual(relaunchReasons, []);
+      const accepted = yield* invokeApply({ mode: "windows", distro: null });
+      assert.equal(accepted.restartScheduled, true);
+      assert.deepEqual(relaunchReasons, ["windowsBackendMode=windows"]);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("reports positive effective backend and does not mask primary preflight", () => {
     const relaunchReasons: string[] = [];

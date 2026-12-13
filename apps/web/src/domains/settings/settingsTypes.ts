@@ -1,3 +1,9 @@
+import type {
+  ServerSettings,
+  ServerSettingsPatch,
+  WorktreeCleanupRules,
+} from "@exodus/contracts/host";
+import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import type { DeskPalette } from "~/appearance/deskPalette";
 import type {
   UsagePeriodBudgetSettings,
@@ -24,7 +30,6 @@ import type {
   UpstreamProviderAuthItem,
 } from "./providers/providerAuthModel";
 import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
-import type { WorktreeDefaults, WorktreeDefaultsPatch } from "./worktreePreferences";
 
 export type {
   CustomExodusTheme,
@@ -265,6 +270,31 @@ export interface AuthorizedProjectItem {
     | undefined;
 }
 
+type WorktreeField =
+  | "worktreesDirectory"
+  | "defaultAutoPull"
+  | "newWorktreesStartFromOrigin"
+  | "worktreeSubmodules"
+  | "defaultThreadEnvMode";
+
+export type WorktreeDefaultsPatch = Pick<ServerSettingsPatch, WorktreeField | "worktreeCleanup">;
+export type WorktreeDefaults = Pick<ServerSettings, WorktreeField> & {
+  readonly cleanupMode: NonNullable<ServerSettings["worktreeCleanup"]>["mode"] | "inherit";
+  readonly cleanupRules: WorktreeCleanupRules;
+};
+
+export function worktreeDefaultsFromHost(settings: ServerSettings): WorktreeDefaults {
+  return {
+    worktreesDirectory: settings.worktreesDirectory,
+    defaultAutoPull: settings.defaultAutoPull,
+    newWorktreesStartFromOrigin: settings.newWorktreesStartFromOrigin,
+    worktreeSubmodules: settings.worktreeSubmodules,
+    defaultThreadEnvMode: settings.defaultThreadEnvMode,
+    cleanupMode: settings.worktreeCleanup?.mode ?? "inherit",
+    cleanupRules: resolveWorktreeCleanup(settings, null),
+  };
+}
+
 export interface ProjectsSettingsData {
   readonly folders: ReadonlyArray<AuthorizedProjectItem>;
   readonly worktreeDefaults?: WorktreeDefaults | undefined;
@@ -447,6 +477,7 @@ export interface DevicesSettingsData {
   readonly pairedDevices: ReadonlyArray<PairedDeviceItem>;
   readonly canPairClient?: boolean | undefined;
   readonly requireConnectDeviceApproval?: boolean | undefined;
+  readonly gitFetch?: { readonly intervalMs: number; readonly presetMs: number };
   readonly backgroundActivityProfile?: BackgroundActivityProfilePreference | undefined;
   readonly speechEnabled: boolean;
   readonly speechLanguage?: string;
@@ -579,6 +610,7 @@ export interface SettingsSurfaceProps {
   ) => void;
   readonly onRestoreKeybinding?: (input: KeybindingTarget) => void;
   readonly onToggleConnectDeviceApproval?: (enabled: boolean) => void;
+  readonly onChangeAutomaticGitFetch?: (intervalMs: number) => void;
   readonly onChangeBackgroundActivityProfile?: (
     profile: BackgroundActivityProfilePreference,
   ) => void;

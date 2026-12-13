@@ -1246,7 +1246,11 @@ export const layer = Layer.effect(
       effect.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
     // Cache availability so synchronous IPC bootstrap can read it without yielding to filesystem I/O.
-    const wslPresence = yield* makeWslAvailability(environment.platform, windir).pipe(
+    const wslPresence = yield* makeWslAvailability(
+      environment.platform,
+      windir,
+      environment.isPackaged ? environment.appRoot : undefined,
+    ).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(Path.Path, environment.path),

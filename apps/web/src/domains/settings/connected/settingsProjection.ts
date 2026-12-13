@@ -1,3 +1,8 @@
+import {
+  getBackgroundActivityPresetSettings,
+  resolveServerBackgroundActivitySettings,
+} from "@exodus/shared/backgroundActivitySettings";
+import * as Duration from "effect/Duration";
 import { resolveProviderInstanceDisplayName } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
@@ -23,11 +28,11 @@ import { collectFloatingViews, collectResourcesViews, countSpaceViews } from "~/
 import type { SpaceStoreSnapshot } from "~/space/spaceStore";
 import { describeResourceKind, type ViewRegistry } from "~/space/viewRegistry";
 import { VIEW_CATALOG_SPECS } from "../navigation/settingsNavigation";
-import { worktreeDefaultsFromHost } from "../worktreePreferences";
 import { mapServerModelToEntry } from "../providers/providerAuthModel";
 import {
   DEFAULT_GENERAL,
   UNKNOWN_METRIC,
+  worktreeDefaultsFromHost,
   type AppearanceSettingsData,
   type AuthorizedProjectItem,
   type DevicesSettingsData,
@@ -368,12 +373,12 @@ export function mapDevicesFromHost(input: {
   readonly canPairClient?: boolean | undefined;
   readonly pairedDevices?: ReadonlyArray<PairedDeviceItem> | null | undefined;
   readonly clientSettings?: Partial<ClientSettings> | null | undefined;
-  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly serverSettings?: ServerSettings | null | undefined;
   readonly translate?: MessageResolver | undefined;
 }): DevicesSettingsData {
   const translate = input.translate ?? m;
   const { clientSettings: c, serverSettings: s } = input;
-  const bg = s?.backgroundActivityProfile;
+  const bg = s ? resolveServerBackgroundActivitySettings(s) : null;
   return {
     hostName: input.hostName?.trim() || translate(msg("Local host")),
     hostAddress: input.hostAddress?.trim() || UNKNOWN_METRIC,
@@ -381,11 +386,16 @@ export function mapDevicesFromHost(input: {
     ...(input.serverVersion !== undefined ? { serverVersion: input.serverVersion } : {}),
     ...(input.canPairClient !== undefined ? { canPairClient: input.canPairClient } : {}),
     pairedDevices: input.pairedDevices ?? [],
-    ...(s !== undefined && s !== null
+    ...(s && bg
       ? {
           requireConnectDeviceApproval: Boolean(s.requireConnectDeviceApproval),
-          backgroundActivityProfile:
-            bg === "performance" || bg === "battery-saver" ? bg : "balanced",
+          backgroundActivityProfile: bg.profile,
+          gitFetch: {
+            intervalMs: Duration.toMillis(bg.automaticGitFetchInterval),
+            presetMs: Duration.toMillis(
+              getBackgroundActivityPresetSettings(bg.profile).automaticGitFetchInterval,
+            ),
+          },
           speechModelId: s.speechModelId,
           speechAcceleration: s.speechAcceleration,
         }

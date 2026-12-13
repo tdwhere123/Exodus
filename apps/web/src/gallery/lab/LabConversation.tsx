@@ -432,7 +432,6 @@ function LabWindow({
             conversationId={conversationId}
             ruler={controls.ruler}
             loadedItems={controls.items}
-            isViewingHistory={controls.isViewingHistory}
             visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
             assistantAuthorLabel={target.targetLabel}
             timelineRef={bodyRef}
@@ -443,7 +442,6 @@ function LabWindow({
                   { revealLoaded: true },
                 );
             }}
-            onBackToLatest={controls.returnToLatest}
           />
         </>
       )}

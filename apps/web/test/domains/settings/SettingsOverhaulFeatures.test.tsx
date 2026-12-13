@@ -1,3 +1,5 @@
+import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
+import * as Duration from "effect/Duration";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
 import {
@@ -37,8 +39,7 @@ import {
   buildUpstreamProviderAuthItems,
   formatContextWindowLabel,
 } from "~/domains/settings/providers/providerAuthModel";
-import { UNKNOWN_METRIC } from "~/domains/settings/settingsTypes";
-import { worktreeDefaultsFromHost } from "~/domains/settings/worktreePreferences";
+import { UNKNOWN_METRIC, worktreeDefaultsFromHost } from "~/domains/settings/settingsTypes";
 
 initializeGT({
   defaultLocale: "en",
@@ -86,6 +87,39 @@ describe("Personal Center local Google Sign-In", () => {
 });
 
 describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
+  it("reads the Host's effective Git cadence, preserving independent rules on a profile change and reset", () => {
+    expect(mapDevicesFromHost({ serverSettings: null }).gitFetch).toBeUndefined();
+    const host = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      backgroundActivity: {
+        profile: "custom",
+        baseProfile: "balanced",
+        overrides: { automaticGitFetchInterval: Duration.seconds(7), pauseWhenOnBattery: true },
+      },
+    });
+    const faster = applyServerSettingsPatch(host, {
+      backgroundActivity: { profile: "custom", baseProfile: "performance" },
+    });
+    const devices = mapDevicesFromHost({ serverSettings: faster });
+    expect(devices.backgroundActivityProfile).toBe("performance");
+    expect(devices.gitFetch).toEqual({ intervalMs: 7000, presetMs: 15000 });
+    const restored = applyServerSettingsPatch(faster, {
+      automaticGitFetchInterval: Duration.millis(devices.gitFetch!.presetMs),
+    });
+    expect(restored.backgroundActivity.overrides).toEqual({ pauseWhenOnBattery: true });
+    expect(mapDevicesFromHost({ serverSettings: restored }).gitFetch).toEqual({
+      intervalMs: 15000,
+      presetMs: 15000,
+    });
+    const off = applyServerSettingsPatch(restored, { automaticGitFetchInterval: Duration.zero });
+    expect(mapDevicesFromHost({ serverSettings: off }).gitFetch).toEqual({
+      intervalMs: 0,
+      presetMs: 15000,
+    });
+    const html = renderEn(<DevicesSettingsSection devices={devices} />);
+    expect(html).toContain("Automatic Git fetch");
+    expect(html).not.toContain("provider health checks");
+  });
+
   it("never keeps speechEnabled stuck true when enableDeviceSupport is true and speechStreaming is false", () => {
     const disabled = mapDevicesFromHost({
       clientSettings: {

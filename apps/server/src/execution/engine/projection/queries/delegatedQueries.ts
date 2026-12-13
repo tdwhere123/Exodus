@@ -11,7 +11,6 @@ import {
   type RuntimeRequestId,
   type TurnItemId,
 } from "@exodus/contracts/protocol/identity";
-import { IDLE_COMPACTION_TEXT } from "@exodus/contracts/execution";
 import type {
   OrchestrationV2ContextTransfer,
   OrchestrationV2ConversationMessage,
@@ -27,7 +26,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
-  JAVASCRIPT_TRIM_WHITESPACE,
+  CONVERSATION_USER_MESSAGE_CONDITION,
 } from "../../policy/messages/deferredCommandMessage.ts";
 import {
   decodeCheckpointScopePayload,
@@ -226,16 +225,10 @@ export function makeDelegatedQueries(deps: {
                 WHERE thread_id = ${threadId} AND ${sql.literal(DEFERRED_COMMAND_MESSAGE_CONDITION)}
               ) ORDER BY created_at ASC, message_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeMessagePayload, threadId)));
-          // Match isCompactionCommandMessage: inspect one delimiter beyond the command,
-          // so "/compact notes" is maintenance but "/compacted" remains a conversation.
           const conversation = yield* sql<{ present: number }>`
               SELECT EXISTS(
                 SELECT 1 FROM orchestration_v2_projection_messages
-                WHERE thread_id = ${threadId} AND role = 'user'
-                    AND (lower(rtrim(substr(ltrim(json_extract(payload_json, '$.text'),
-                      ${JAVASCRIPT_TRIM_WHITESPACE}), 1, ${IDLE_COMPACTION_TEXT.length + 1}),
-                      ${JAVASCRIPT_TRIM_WHITESPACE})) <> ${IDLE_COMPACTION_TEXT}
-                      OR json_array_length(payload_json, '$.attachments') > 0)
+                WHERE thread_id = ${threadId} AND ${sql.literal(CONVERSATION_USER_MESSAGE_CONDITION)}
               ) AS present
             `;
           return {

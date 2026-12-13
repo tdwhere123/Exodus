@@ -831,6 +831,14 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               yield* harness.awaitRequest(
                 (r) => r.type === "compact" && r.customInstructions === outcome,
               );
+              // A late response to idle maintenance carries its own request id.
+              yield* harness.pushEvent({
+                type: "response",
+                command: "compact",
+                id: "late-idle",
+                success: false,
+                error: "Late",
+              });
               yield* harness.pushEvent({ type: "compaction_start", reason: "manual" });
               assert.include(yield* Queue.take(events), { type: "compaction.started", turnId });
               const rejected = outcome === "failed";
@@ -862,9 +870,29 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               });
               assert.include(yield* Queue.take(events), { type: "turn.settled", turnId, outcome });
             }
+            yield* session.startTurn({ turnId: "blank", prompt: "/compact blank" });
+            yield* harness.awaitRequest(
+              (r) => r.type === "compact" && r.customInstructions === "blank",
+            );
+            yield* harness.pushEvent({
+              type: "response",
+              command: "compact",
+              success: true,
+              data: { summary: "  " },
+            });
+            assert.include(yield* Queue.take(events), {
+              type: "compaction.completed",
+              turnId: "blank",
+              errorMessage: "Pi did not confirm a compaction result.",
+            });
+            assert.include(yield* Queue.take(events), {
+              type: "turn.settled",
+              turnId: "blank",
+              outcome: "failed",
+            });
             assert.lengthOf(
               harness.received.filter((r) => r.type === "compact"),
-              3,
+              4,
             );
             assert.isFalse(harness.received.some((r) => r.type === "prompt"));
           }),

@@ -1,5 +1,5 @@
 import { DEFAULT_KEYBINDINGS } from "@exodus/shared/keybindings";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
@@ -9,7 +9,12 @@ import { Plus } from "~/ui/icons";
 import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
-import { SettingsGroup, SettingsSegmentedRow, SettingsSwitchRow } from "../fields/SettingsFields";
+import {
+  SettingsGroup,
+  SettingsSegmentedRow,
+  SettingsSelectRow,
+  SettingsSwitchRow,
+} from "../fields/SettingsFields";
 import { SettingsJumpTarget } from "../navigation/SettingsJumpTarget";
 import { StatusIndicator } from "../providers/ProviderModelsAccordion";
 import type {
@@ -103,6 +108,57 @@ function KeybindingRow({
   );
 }
 
+function GitFetchPreference({
+  cadence,
+  onChange,
+}: {
+  readonly cadence: { readonly intervalMs: number; readonly presetMs: number };
+  readonly onChange: SettingsSurfaceProps["onChangeAutomaticGitFetch"];
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const { intervalMs, presetMs } = cadence;
+  const format = (ms: number) => {
+    if (ms === 0) return gt("Off");
+    const minutes = ms % 60000 === 0;
+    return new Intl.NumberFormat(locale, {
+      style: "unit",
+      unit: minutes ? "minute" : "second",
+      unitDisplay: "short",
+    }).format(ms / (minutes ? 60000 : 1000));
+  };
+  const intervals = new Set([0, 15000, 30000, 60000, 300000, 900000, 3600000, intervalMs]);
+  intervals.delete(presetMs);
+  return (
+    <SettingsSelectRow
+      label={<T>Automatic Git fetch</T>}
+      ariaLabel={gt("Automatic Git fetch")}
+      description={
+        <T>
+          Check for remote changes without merging. A custom interval stays in effect when the
+          profile changes.
+        </T>
+      }
+      value={intervalMs === presetMs ? "profile" : String(intervalMs)}
+      disabled={!onChange}
+      options={[
+        {
+          value: "profile",
+          label: (
+            <T>
+              Use profile (<Var>{format(presetMs)}</Var>)
+            </T>
+          ),
+        },
+        ...Array.from(intervals)
+          .sort((a, b) => a - b)
+          .map((ms) => ({ value: String(ms), label: format(ms) })),
+      ]}
+      onValueChange={(value) => onChange?.(value === "profile" ? presetMs : Number(value))}
+    />
+  );
+}
+
 export function DevicesSettingsSection(
   p: Pick<
     SettingsSurfaceProps,
@@ -120,6 +176,7 @@ export function DevicesSettingsSection(
     | "onRestoreKeybinding"
     | "onToggleConnectDeviceApproval"
     | "onChangeBackgroundActivityProfile"
+    | "onChangeAutomaticGitFetch"
     | "onToggleSpeech"
     | "onChangeSpeechSettings"
   >,
@@ -128,10 +185,7 @@ export function DevicesSettingsSection(
   const resolve = useMessages();
   const d = p.devices;
   const showPolicies =
-    d.requireConnectDeviceApproval !== undefined ||
-    d.backgroundActivityProfile !== undefined ||
-    p.onToggleConnectDeviceApproval !== undefined ||
-    p.onChangeBackgroundActivityProfile !== undefined;
+    d.requireConnectDeviceApproval !== undefined || d.backgroundActivityProfile !== undefined;
   const rows =
     p.keybindings ??
     DEFAULT_KEYBINDINGS.map((b) => ({
@@ -170,7 +224,10 @@ export function DevicesSettingsSection(
               label={<T>Background activity</T>}
               ariaLabel={gt("Background activity")}
               description={
-                <T>Balances periodic Git fetches and provider health checks against battery use.</T>
+                <T>
+                  Sets the default Git fetch interval and when background activity pauses to save
+                  power.
+                </T>
               }
               disabled={!p.onChangeBackgroundActivityProfile}
               items={[
@@ -181,6 +238,9 @@ export function DevicesSettingsSection(
               value={d.backgroundActivityProfile ?? "balanced"}
               onValueChange={(profile) => p.onChangeBackgroundActivityProfile?.(profile)}
             />
+            {d.gitFetch ? (
+              <GitFetchPreference cadence={d.gitFetch} onChange={p.onChangeAutomaticGitFetch} />
+            ) : null}
           </>
         ) : null}
       </SettingsGroup>

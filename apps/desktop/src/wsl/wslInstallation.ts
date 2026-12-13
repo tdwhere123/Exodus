@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const PROCESS_TERMINATE_GRACE = Duration.seconds(1);
@@ -14,7 +15,23 @@ const WSL_SERVICE_KEYS = [
 ] as const;
 const SERVICE_QUERY_TIMEOUT = Duration.seconds(5);
 
-export type WslInstallationPresence = "installed" | "absent" | "unknown";
+export type WslInstallationPresence = "installed" | "absent" | "unknown" | "notBundled";
+
+const decodeDesktopRuntimeFlavor = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ exodusWindowsWslBundled: Schema.optional(Schema.Boolean) }),
+  ),
+);
+
+const isNativeOnlyWindowsPackage = (
+  readPackage: ReturnType<FileSystem.FileSystem["readFileString"]>,
+) =>
+  readPackage.pipe(
+    Effect.flatMap(decodeDesktopRuntimeFlavor),
+    Effect.map((metadata) => metadata.exodusWindowsWslBundled === false),
+    // Old packages and invalid metadata retain the existing fail-closed WSL preflight.
+    Effect.orElseSucceed(() => false),
+  );
 
 const wslServicePresence = Effect.scoped(
   Effect.gen(function* () {
@@ -56,6 +73,7 @@ export const makeWslAvailability = Effect.fn("DesktopWslEnvironment.makeWslAvail
   function* (
     platform: NodeJS.Platform,
     windir: string,
+    packagedAppRoot?: string,
   ): Effect.fn.Return<
     WslInstallationPresence,
     never,
@@ -64,6 +82,14 @@ export const makeWslAvailability = Effect.fn("DesktopWslEnvironment.makeWslAvail
     if (platform !== "win32") return "absent";
     const path = yield* Path.Path;
     const fileSystem = yield* FileSystem.FileSystem;
+    // Cache the build capability with the OS probe before either bootstrap caller pins a backend.
+    if (
+      packagedAppRoot !== undefined &&
+      (yield* isNativeOnlyWindowsPackage(
+        fileSystem.readFileString(path.join(packagedAppRoot, "package.json")),
+      ))
+    )
+      return "notBundled";
     const wslExePath = path.join(windir, "System32", "wsl.exe");
     const binary = yield* Effect.result(fileSystem.exists(wslExePath));
     if (binary._tag === "Failure") return "unknown";

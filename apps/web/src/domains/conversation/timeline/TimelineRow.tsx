@@ -41,6 +41,7 @@ import {
   type L1RichCardPayloadMap,
   type RichL1CardContext,
 } from "../rich-content/registry/richContentRegistry";
+import { mayHaveRoomDeliveries } from "../room/delivery/roomDeliverySource";
 import { ConnectedRoomDeliveryStrip } from "../room/delivery/ConnectedRoomDeliveryStrip";
 import { TurnToolTraceGroup } from "../trace/TurnToolTraceGroup";
 import { TimelineMessageAttachments } from "./TimelineMessageAttachments";
@@ -99,8 +100,6 @@ interface TimelineRowProps {
   readonly onRespondUserInput?:
     | ((input: TimelineUserInputResponseInput) => Promise<boolean> | boolean | void)
     | undefined;
-  readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
-  readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly selectedCommittedTurn?: TimelineWindowItem | null;
   readonly selectionConversationId?: ConversationId | undefined;
 }
@@ -524,7 +523,7 @@ export function TimelineRow({
             ) : null}
             {renderRoomContent?.(message)}
           </article>
-          {message.author.kind === "user" && environmentId !== null && (
+          {mayHaveRoomDeliveries(message) && environmentId !== null && (
             <ConnectedRoomDeliveryStrip
               environmentId={environmentId}
               roomId={message.roomId}

@@ -107,7 +107,7 @@ const localeLabels = [
   },
   {
     locale: "zh",
-    focus: "Focus mode",
+    focus: "专注模式",
     unsaved: "未保存在此 Space",
     back: "返回",
     pin: "固定到 Space",

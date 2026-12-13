@@ -4692,7 +4692,20 @@
   "080160002915c666": "Require approval for new devices",
   "0460454dc065e838": "New remote device keys wait for approval from an already trusted session.",
   "014b5099c1c0db8f": "Background activity",
-  "4ee39e5433b962fe": "Balances periodic Git fetches and provider health checks against battery use.",
+  "c8bc932bc44bd134": "Automatic Git fetch",
+  "b7d624146a0f1783": "Automatic Git fetch",
+  "a9a7d4c84f625e3f": "Check for remote changes without merging. A custom interval stays in effect when the profile changes.",
+  "228be22b6dd99782": [
+    "Use profile (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "e6b14173a58a5541": "Sets the default Git fetch interval and when background activity pauses to save power.",
+  "2c9ba51db22b4591": "Could not update automatic Git fetch.",
   "495a32d96771f674": "Local storage",
   "b6730595fac1c4f1": "Reclaim space",
   "e59f3b40ae4a28f3": "SQLite database",
@@ -6605,6 +6618,7 @@
   "50ea914f08831fb6": "Additional WSL backend",
   "8c50b9362d26a8cf": "Your previous Windows and WSL setup stays configured until you change modes.",
   "2c15cfef694d185f": "Backend for this device",
+  "04efa94f7bff9628": "This build runs on Windows only. Install the Windows + WSL2 build to use WSL2.",
   "04ad6f0e0a432547": "Automatic uses a registered WSL2 distribution when available.",
   "004687ce5c29e808": "WSL2 availability could not be confirmed.",
   "65ae7608399606da": "No WSL2 distribution is registered. Automatic uses Windows.",

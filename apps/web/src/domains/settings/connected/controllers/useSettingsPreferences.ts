@@ -1,3 +1,4 @@
+import * as Duration from "effect/Duration";
 import { paletteControls } from "~/appearance/deskPalette";
 import type { ClientSettings, GoogleProfile } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -394,6 +395,28 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     startHostGoogleOAuth,
     updateClientPref,
     handleSignInGoogle,
+    deviceApprovalHandlers: {
+      onToggleConnectDeviceApproval: (enabled: boolean) =>
+        applyPref(
+          {},
+          { requireConnectDeviceApproval: enabled },
+          gt("Could not update device approval setting."),
+        ),
+    },
+    backgroundHandlers: {
+      onChangeBackgroundActivityProfile: (profile: BackgroundActivityProfilePreference) =>
+        applyPref(
+          {},
+          { backgroundActivity: { profile: "custom", baseProfile: profile } },
+          gt("Could not update background activity profile."),
+        ),
+      onChangeAutomaticGitFetch: (intervalMs: number) =>
+        applyPref(
+          {},
+          { automaticGitFetchInterval: Duration.millis(intervalMs) },
+          gt("Could not update automatic Git fetch."),
+        ),
+    },
     surfaceHandlers: {
       onSignInGoogle: handleSignInGoogle,
       onConfigureGoogleClient: () => setG((c) => ({ ...c, dialogOpen: true })),
@@ -454,18 +477,6 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
           gt("Could not update voice setting."),
         );
       },
-      onToggleConnectDeviceApproval: (enabled: boolean) =>
-        applyPref(
-          {},
-          { requireConnectDeviceApproval: enabled },
-          gt("Could not update device approval setting."),
-        ),
-      onChangeBackgroundActivityProfile: (profile: BackgroundActivityProfilePreference) =>
-        applyPref(
-          {},
-          { backgroundActivityProfile: profile },
-          gt("Could not update background activity profile."),
-        ),
     },
   };
 }

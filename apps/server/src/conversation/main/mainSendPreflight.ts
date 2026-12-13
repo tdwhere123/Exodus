@@ -206,6 +206,17 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
       existingBinding !== undefined &&
       (existingBinding.status === "invalidated" ||
         (yield* hasUnsafeHandoffReplay(existingBinding.bindingId)));
+    // Maintenance only applies to the binding the user saw, never a freshly created replacement.
+    if (isCompactionCommandMessage({ role: "user", ...payload })) {
+      if (existingBinding === undefined || replaceBinding) {
+        return yield* mainError(replaceBinding ? "binding_invalidated" : "binding_missing", {
+          _tag: "target_invalidated",
+        });
+      }
+      if (payload.steerTargetRunId !== undefined) {
+        return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
+      }
+    }
     const targetGeneration =
       existingBinding !== undefined && !replaceBinding
         ? existingBinding.generation
@@ -529,17 +540,6 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
   }
   const preRead = yield* readPreSendDbState(sql, envelope, payload);
   const existingBinding = preRead.replaceBinding ? undefined : preRead.existingBinding;
-  // Maintenance only applies to the binding the user saw, never a freshly created replacement.
-  if (isCompactionCommandMessage({ role: "user", ...payload })) {
-    if (existingBinding === undefined) {
-      return yield* mainError(preRead.replaceBinding ? "binding_invalidated" : "binding_missing", {
-        _tag: "target_invalidated",
-      });
-    }
-    if (payload.steerTargetRunId !== undefined) {
-      return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
-    }
-  }
   const questionBinding = yield* MainQuestionContinuationBinding;
   if (
     questionBinding !== undefined &&

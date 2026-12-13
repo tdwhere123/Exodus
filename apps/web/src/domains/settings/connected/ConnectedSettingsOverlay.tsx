@@ -406,6 +406,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         }
         key={envId}
         {...prefs.surfaceHandlers}
+        {...(loadedServerSettings && canWriteAccess ? prefs.deviceApprovalHandlers : {})}
+        {...(loadedServerSettings && canWriteSettings ? prefs.backgroundHandlers : {})}
         {...actions.surfaceHandlers}
         onUpdateWorktreeDefaults={
           canWriteSettings ? actions.surfaceHandlers.onUpdateWorktreeDefaults : undefined
@@ -538,7 +540,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
           canPairClient: Boolean(envId && canWriteAccess),
           pairedDevices: mapPairedDevicesFromAccess(accessQuery.data, gt),
           clientSettings,
-          serverSettings: envSettings,
+          serverSettings: loadedServerSettings,
           translate,
         })}
         environmentId={envId}

@@ -26,7 +26,7 @@ import { loadPinnedPiPackage } from "./pinnedPiPackage.ts";
 export const PI_COMPACTING_PROMPT_REJECTION =
   "Cannot submit a prompt while compaction is in progress";
 
-export function nonNegativeInteger(value: unknown, key: string): number | undefined {
+function nonNegativeInteger(value: unknown, key: string): number | undefined {
   const n = recordNumber(value, key);
   return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
 }
@@ -57,8 +57,8 @@ export function piCompactionCompletion(
   const aborted = record["aborted"] === true;
   const summary = recordString(result, "summary");
   const errorMessage =
-    recordString(record, "errorMessage") ??
-    (!aborted && !summary ? "Pi did not confirm a compaction result." : undefined);
+    recordString(record, "errorMessage")?.trim() ||
+    (!aborted && !summary?.trim() ? "Pi did not confirm a compaction result." : undefined);
   const completed = !aborted && !errorMessage;
   const tokensBefore = nonNegativeInteger(result, "tokensBefore");
   const tokensAfter = nonNegativeInteger(result, "estimatedTokensAfter");

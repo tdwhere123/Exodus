@@ -352,15 +352,11 @@ it("renders inline worker delegation slots, runtime approval/question cards, and
         row={{ kind: "item", key: "k1", item: committedReply }}
         environmentId={null}
         onOpenAnchor={vi.fn()}
-        onMarkChapterHere={vi.fn()}
-        onForkFromHere={vi.fn()}
       />
       <TimelineRow
         row={{ kind: "item", key: "k2", item: streamingReply }}
         environmentId={null}
         onOpenAnchor={vi.fn()}
-        onMarkChapterHere={vi.fn()}
-        onForkFromHere={vi.fn()}
       />
       <TimelineRow
         row={{ kind: "item", key: "k3", item: approvalRow }}

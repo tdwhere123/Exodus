@@ -108,7 +108,6 @@ function HistoryFixture({
         conversationId={CONV_ID}
         ruler={null}
         loadedItems={[earlier, later]}
-        isViewingHistory={false}
         timelineRef={hostRef}
         selectedTurn={selected}
         onSelectCommittedTurn={setSelected}

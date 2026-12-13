@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
+import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
 import { ConnectedRoomDeliveryStrip } from "~/domains/conversation/room/delivery/ConnectedRoomDeliveryStrip";
 import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import {
@@ -24,6 +25,7 @@ import {
   coordinatorId,
   linId,
   makeDelivery,
+  makeInvitationState,
   makeRoomMember,
   makeRoomMessage,
   makeRoomState,
@@ -39,6 +41,7 @@ const mock = vi.hoisted(() => ({
 }));
 
 vi.mock("~/environments/exodus", () => ({
+  exodusStreams: undefined,
   newExodusRequestId: vi.fn(),
   useExodusDispatchCommand: vi.fn(),
   useExodusDomainProjection: () => ({ status: "ready", state: mock.state, error: null }),
@@ -159,6 +162,37 @@ it("shows Stop for the running member and no retry for a failed native run", () 
   expect(html).toContain("Stop Ada");
   expect(html).not.toContain("Stop Lin");
   expect(html).not.toContain("Retry delivery to Lin");
+});
+
+it("shows the invited member's actual delivery under the Bot's invitation, not under a reply", () => {
+  const { invitation, state } = makeInvitationState();
+  const run = makeRun(adaId);
+  const reply = makeRoomMessage(3, {
+    author: { kind: "bot", botId: adaId },
+    replyToMessageId: invitation.messageId,
+    bodyText: "@Lin is plain text.",
+    nativeSource: { threadId: run.threadId, runId: run.id, messageId: null },
+  });
+  mock.runs.set(run.threadId, [run]);
+  mock.state = {
+    ...state,
+    roomMessages: {
+      ...state.roomMessages,
+      [invitation.messageId]: invitation,
+      [reply.messageId]: reply,
+    },
+  };
+  const show = (item: typeof message) =>
+    render(
+      <TimelineRow
+        row={{ kind: "room", key: item.messageId, message: item }}
+        environmentId={environmentId}
+        onOpenAnchor={() => {}}
+      />,
+    );
+  expect(show(invitation)).toContain("Stop Ada");
+  expect(show(message)).not.toContain("Stop Ada");
+  expect(show(reply)).not.toContain("room-delivery-panel");
 });
 
 it("keeps a removed author's reply visible as Interrupted", () => {

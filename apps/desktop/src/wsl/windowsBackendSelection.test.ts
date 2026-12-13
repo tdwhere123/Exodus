@@ -5,7 +5,6 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import { DesktopWslDistroListError } from "./DesktopWslEnvironment.ts";
 import {
   isLegacyDualBackend,
-  isNativeOnlyWindowsPackage,
   nativeOnlyWslReason,
   selectPrimaryBackend,
   resolveWindowsBackendChoice,
@@ -21,20 +20,10 @@ describe("Windows backend choice", () => {
   it.effect("uses packaged capability, not archive failure, to choose Windows in Auto", () =>
     Effect.gen(function* () {
       const wsl = {
-        availability: Effect.die("native-only must not probe WSL"),
+        availability: Effect.succeed("notBundled" as const),
         probeDistros: Effect.die("native-only must not list distros"),
       };
-      const nativeOnly = yield* isNativeOnlyWindowsPackage(
-        Effect.succeed('{"exodusWindowsWslBundled":false}'),
-      );
-      assert.equal(nativeOnly, true);
-      assert.equal(yield* isNativeOnlyWindowsPackage(Effect.succeed("{}")), false);
-      assert.equal(yield* isNativeOnlyWindowsPackage(Effect.succeed("invalid")), false);
-      assert.equal(
-        yield* isNativeOnlyWindowsPackage(Effect.succeed('{"exodusWindowsWslBundled":true}')),
-        false,
-      );
-      assert.deepEqual(yield* resolveWindowsBackendChoice("win32", settings, wsl, nativeOnly), {
+      assert.deepEqual(yield* resolveWindowsBackendChoice("win32", settings, wsl), {
         kind: "native",
       });
       assert.deepEqual(
@@ -42,7 +31,6 @@ describe("Windows backend choice", () => {
           "win32",
           { ...settings, windowsBackendMode: "wsl2" },
           wsl,
-          nativeOnly,
         ),
         { kind: "unresolved", reason: nativeOnlyWslReason },
       );

@@ -4,8 +4,8 @@ import { useState } from "react";
 import {
   worktreeDefaultsFromHost,
   type WorktreeDefaultsPatch,
-} from "~/domains/settings/worktreePreferences";
-import { DEFAULT_GENERAL } from "~/domains/settings/settingsTypes";
+  DEFAULT_GENERAL,
+} from "~/domains/settings/settingsTypes";
 import { extensionCatalog, initialInstallations } from "./extensionCatalog";
 import type { UsagePeriodBudgetSettings } from "@exodus/contracts/execution";
 import type {

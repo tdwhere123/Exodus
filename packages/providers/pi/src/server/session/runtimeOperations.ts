@@ -204,8 +204,9 @@ const piSteerTurn = Effect.fn("PiRuntime.steer")(function* (
   steerInput: AgentRuntimeSteerInput,
 ) {
   const turn = ctx.activeTurn;
-  // Pi compact() aborts the running prompt. The Host queues it as a separate turn.
-  if (turn?.manualCompaction || parsePiCompactCommand(steerInput.prompt, steerInput.attachments)) {
+  // Starting compact would abort a running prompt. In the opposite direction, normal
+  // steers are held by the existing queue until compaction finishes.
+  if (parsePiCompactCommand(steerInput.prompt, steerInput.attachments)) {
     return yield* piSessionErr("steer", "Context compaction requires a separate turn.");
   }
   const files = {

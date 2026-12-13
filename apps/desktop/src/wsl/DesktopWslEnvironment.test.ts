@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { afterAll, expect } from "vite-plus/test";
 import * as NodeChildProcess from "node:child_process";
@@ -26,6 +27,7 @@ import {
   windowsToWslPathImpl,
 } from "./DesktopWslEnvironment.ts";
 import { makeIsAvailable } from "./wslInstallation.ts";
+import { selectPrimaryBackend, type WindowsBackendChoice } from "./windowsBackendSelection.ts";
 
 // The install script only fails the way this file cares about when a real shell
 // runs it, so find one that has the tools it needs: bash directly on Linux, and
@@ -624,6 +626,69 @@ describe("makeIsAvailable", () => {
       assert.isTrue(yield* isAvailable([INBOX_SERVICE]));
     }),
   );
+});
+
+describe("packaged Windows backend capability", () => {
+  it.effect.each([
+    { metadata: '{"exodusWindowsWslBundled":false}', nativeOnly: true },
+    { metadata: '{"exodusWindowsWslBundled":true}', nativeOnly: false },
+    { metadata: "{}", nativeOnly: false },
+    { metadata: "invalid", nativeOnly: false },
+  ])("honors $metadata before caching the first backend selection", ({ metadata, nativeOnly }) => {
+    const service = layerDesktopWslEnvironment.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, registrySpawner([STORE_SERVICE])),
+          FileSystem.layerNoop({
+            readFileString: (file) => {
+              assert.equal(file, "/resources/app.asar/package.json");
+              return Effect.succeed(metadata);
+            },
+            exists: () =>
+              nativeOnly ? Effect.die("must not probe Windows") : Effect.succeed(true),
+          }),
+          Layer.effect(
+            DesktopEnvironment.DesktopEnvironment,
+            Effect.map(
+              Path.Path,
+              (path) =>
+                ({
+                  platform: "win32",
+                  path,
+                  isPackaged: true,
+                  appRoot: "/resources/app.asar",
+                }) as DesktopEnvironment.DesktopEnvironment["Service"],
+            ),
+          ),
+        ),
+      ),
+      Layer.provide(Path.layer),
+      Layer.provide(NodeServices.layer),
+    );
+    return Effect.gen(function* () {
+      const wsl = yield* DesktopWslEnvironment;
+      assert.equal(yield* wsl.isAvailable, !nativeOnly);
+      const state = {
+        windowsBackendChoice: yield* SynchronizedRef.make<WindowsBackendChoice | null>(null),
+      };
+      const selection = selectPrimaryBackend(
+        "win32",
+        { get: Effect.succeed({ wslBackendEnabled: false, wslOnly: false, wslDistro: null }) },
+        {
+          availability: wsl.availability,
+          probeDistros: nativeOnly
+            ? Effect.die("must not probe WSL")
+            : Effect.succeed([{ name: "Debian", version: 2, isDefault: true }] as const),
+        },
+        state,
+      );
+      const choice: WindowsBackendChoice = nativeOnly
+        ? { kind: "native" }
+        : { kind: "wsl2", distro: "Debian" };
+      assert.deepEqual(yield* selection, choice);
+      assert.deepEqual(yield* selection, choice);
+    }).pipe(Effect.provide(service));
+  });
 });
 
 describe("windowsToWslPathImpl", () => {

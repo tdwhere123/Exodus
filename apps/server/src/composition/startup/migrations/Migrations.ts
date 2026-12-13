@@ -32,32 +32,31 @@ const loader = Migrator.fromRecord({
 });
 const migrate = Migrator.make({});
 
-const needsInitializationUpTo = (target: number) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const objects = yield* sql<{
+const needsInitializationUpTo = Effect.fn("needsInitializationUpTo")(function* (target: number) {
+  const sql = yield* SqlClient.SqlClient;
+  const objects = yield* sql<{
+    name: string;
+  }>`SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'`;
+  if (objects.length === 0) return true;
+  if (objects.some(({ name }) => name === "effect_sql_migrations")) {
+    const recorded = yield* sql<{
+      id: number;
       name: string;
-    }>`SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'`;
-    if (objects.length === 0) return true;
-    if (objects.some(({ name }) => name === "effect_sql_migrations")) {
-      const recorded = yield* sql<{
-        id: number;
-        name: string;
-      }>`SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id`;
-      const [header] = yield* sql<{ application_id: number }>`PRAGMA application_id`;
-      if (
-        header?.application_id === RELEASE_APPLICATION_ID &&
-        recorded.length > 0 &&
-        migrationHistoryConflicts(recorded).length === 0
-      ) {
-        return migrationManifest.slice(recorded.length).some(([id]) => id <= target);
-      }
+    }>`SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id`;
+    const [header] = yield* sql<{ application_id: number }>`PRAGMA application_id`;
+    if (
+      header?.application_id === RELEASE_APPLICATION_ID &&
+      recorded.length > 0 &&
+      migrationHistoryConflicts(recorded).length === 0
+    ) {
+      return migrationManifest.slice(recorded.length).some(([id]) => id <= target);
     }
-    return yield* new Migrator.MigrationError({
-      kind: "BadState",
-      message: differentProfileMessage,
-    });
+  }
+  return yield* new Migrator.MigrationError({
+    kind: "BadState",
+    message: differentProfileMessage,
   });
+});
 
 export const runMigrations = Effect.fn("runMigrations")(function* (
   options: {

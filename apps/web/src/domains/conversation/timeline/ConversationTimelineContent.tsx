@@ -161,8 +161,6 @@ export interface TimelineSlotProps {
   readonly onRespondUserInput?:
     | ((input: TimelineUserInputResponseInput) => Promise<boolean> | boolean | void)
     | undefined;
-  readonly onMarkChapterHere?: ((item: TimelineWindowItem) => void) | undefined;
-  readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly selectedCommittedTurn?: TimelineWindowItem | null;
   readonly onJumpToDiff?: ((target: TimelineDiffTarget) => void) | undefined;
   readonly onOpenFile?: ((target: TimelineFileTarget) => void) | undefined;
@@ -234,8 +232,6 @@ function MountedTimeline({
   onRespondRuntimeRequest,
   onRespondApproval,
   onRespondUserInput,
-  onMarkChapterHere,
-  onForkFromHere,
   selectedCommittedTurn,
   onJumpToDiff,
   onOpenFile,
@@ -754,8 +750,6 @@ function MountedTimeline({
               onRespondRuntimeRequest,
               onRespondApproval,
               onRespondUserInput,
-              onMarkChapterHere,
-              onForkFromHere,
               selectedCommittedTurn: selectedCommittedTurn ?? null,
             }}
           />

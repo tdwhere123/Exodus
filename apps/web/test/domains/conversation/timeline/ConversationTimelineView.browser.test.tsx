@@ -1145,9 +1145,7 @@ it.each([420, 920])(
                 conversationId={conversationId}
                 ruler={controls.ruler}
                 loadedItems={controls.items}
-                isViewingHistory={controls.isViewingHistory}
                 visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
-                onBackToLatest={controls.returnToLatest}
               />
             ),
             renderComposer: () => (

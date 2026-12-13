@@ -20,6 +20,7 @@ export type WindowsBackendSettingsState = Pick<
   | "mode"
   | "distro"
   | "platformSupported"
+  | "nativeOnlyPackage"
   | "effectiveBackend"
   | "effectiveDistro"
   | "legacyDual"
@@ -115,7 +116,7 @@ function BackendControls({ state, onApply }: Props) {
   });
   const pending = useRef(false);
   const distros = state.distros.filter((d) => d.version === 2);
-  const hasWsl2 = distros.length > 0;
+  const hasWsl2 = !state.nativeOnlyPackage && distros.length > 0;
   const blocked = form.status === "saving" || form.status === "restarting";
   const req = { mode: form.mode, distro: form.mode === "wsl2" ? form.distro : null };
   const changed = req.mode !== state.mode || (req.mode === "wsl2" && req.distro !== state.distro);
@@ -176,7 +177,9 @@ function BackendControls({ state, onApply }: Props) {
         label={<T>Backend for this device</T>}
         ariaLabel={gt("Backend for this device")}
         description={
-          hasWsl2 ? (
+          state.nativeOnlyPackage ? (
+            <T>This build runs on Windows only. Install the Windows + WSL2 build to use WSL2.</T>
+          ) : hasWsl2 ? (
             <T>Automatic uses a registered WSL2 distribution when available.</T>
           ) : state.preflightError ? (
             <T>WSL2 availability could not be confirmed.</T>

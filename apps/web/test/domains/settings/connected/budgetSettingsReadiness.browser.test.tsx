@@ -15,6 +15,7 @@ import {
   type Bot,
 } from "@exodus/contracts/protocol/identity";
 import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
+import * as Duration from "effect/Duration";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -176,7 +177,7 @@ async function fillDayCost(input: HTMLInputElement, value: string) {
 
 async function openSettings(
   environmentId: EnvironmentId,
-  section: "usage" | "projects" | "models",
+  section: "usage" | "projects" | "models" | "devices",
 ) {
   const stack = new AsyncDisposableStack();
   const registry = stack.adopt(AtomRegistry.make(), (current) => current.dispose());
@@ -459,5 +460,59 @@ it("sends favorite and visibility changes to the owning Pi instance and waits fo
   await expect.element(star).toBeDisabled();
   await expect.element(visible).toHaveAttribute("aria-checked", "true");
   await expect.element(visible).toBeDisabled();
+  expect(settingsWrites()).toHaveLength(2);
+});
+
+it("sends only the edited Git policy and waits for the selected Host to publish its cadence", async () => {
+  const owner = EnvironmentId.make("background-owner");
+  const next = EnvironmentId.make("background-readonly");
+  const settings = Atom.make<ServerSettings | null>(null);
+  const initial = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    backgroundActivity: {
+      profile: "custom",
+      baseProfile: "balanced",
+      overrides: { automaticGitFetchInterval: Duration.seconds(7), pauseWhenOnBattery: true },
+    },
+  });
+  const profile = {
+    backgroundActivity: { profile: "custom", baseProfile: "performance" },
+  } as const;
+  const reset = { automaticGitFetchInterval: Duration.seconds(15) };
+  const faster = applyServerSettingsPatch(initial, profile);
+  const inherited = applyServerSettingsPatch(faster, reset);
+  controls.settings.set(owner, settings);
+  controls.settings.set(next, Atom.make<ServerSettings | null>(initial));
+  controls.readOnlyHost = next;
+  await using fixture = await openSettings(owner, "devices");
+  const { registry, screen } = fixture;
+  expect(screen.container.textContent).not.toContain("Automatic Git fetch");
+  await act(() => {
+    registry.set(settings, initial);
+  });
+  const cadence = screen.getByRole("combobox", { name: "Automatic Git fetch" });
+  await expect.element(cadence).toHaveTextContent("7 sec");
+  await screen.getByRole("tab", { name: "Performance", exact: true }).click();
+  await expect.poll(settingsWrites).toEqual([{ environmentId: owner, input: { patch: profile } }]);
+  await act(() => {
+    registry.set(settings, faster);
+  });
+  await expect.element(cadence).toHaveTextContent("7 sec");
+  await cadence.click();
+  await page.getByRole("option", { name: /Use profile.*15 sec/ }).click();
+  await expect.poll(settingsWrites).toEqual([
+    { environmentId: owner, input: { patch: profile } },
+    { environmentId: owner, input: { patch: reset } },
+  ]);
+  await expect.element(cadence).toHaveTextContent("7 sec");
+  await act(() => {
+    registry.set(settings, inherited);
+  });
+  await expect.element(cadence).toHaveTextContent("15 sec");
+  await fixture.show(next);
+  await expect.element(cadence).toHaveTextContent("7 sec");
+  await expect.element(cadence).toBeDisabled();
+  await expect
+    .element(screen.getByRole("tab", { name: "Performance", exact: true }))
+    .toBeDisabled();
   expect(settingsWrites()).toHaveLength(2);
 });

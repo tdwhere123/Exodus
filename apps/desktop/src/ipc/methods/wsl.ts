@@ -32,18 +32,17 @@ const readWslState = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const state = yield* DesktopState.DesktopState;
   const platformSupported = environment.platform === "win32";
-  const presence =
-    platformSupported && settings.localEnvironmentEnabled
-      ? yield* wslEnvironment.availability
-      : "absent";
-  const available = presence === "installed";
+  const presence = platformSupported ? yield* wslEnvironment.availability : "absent";
+  const available = settings.localEnvironmentEnabled && presence === "installed";
   const choice = yield* SynchronizedRef.get(state.windowsBackendChoice);
   const startup = yield* SubscriptionRef.get(state.primaryBackendStartup);
   const probe = available ? yield* Effect.result(wslEnvironment.probeDistros) : null;
-  const discoveryError = presence === "unknown" || probe?._tag === "Failure";
+  const discoveryError =
+    settings.localEnvironmentEnabled && (presence === "unknown" || probe?._tag === "Failure");
   const preflightError = yield* wslBackend.lastPreflightError;
   return {
     platformSupported,
+    nativeOnlyPackage: presence === "notBundled",
     mode: windowsBackendMode(settings),
     effectiveBackend:
       !platformSupported || !settings.localEnvironmentEnabled

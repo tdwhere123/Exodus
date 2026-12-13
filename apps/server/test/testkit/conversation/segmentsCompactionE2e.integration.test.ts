@@ -69,6 +69,7 @@ import {
 } from "../../../src/conversation/chapter/chapterStore.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import { persistCompactionRecord } from "../../../src/conversation/segment/compactionSink.ts";
+import * as UsageAttribution from "../../../src/execution/usage/UsageAttribution.ts";
 import { mainMessageSourceId } from "../../../src/source/reader/mainMessageSources.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import {
@@ -730,7 +731,7 @@ it.live("deduplicates a Main compaction across reconnects and persists the nativ
       assert(binding);
       const envelope: CommandEnvelope = {
         requestId: RequestId.make("manual-compact-once"),
-        expectedVersion: Revision.make(binding.version),
+        expectedVersion: binding.version,
         command: MainSendCommand,
         payload: { botId: bot.botId, text: "/compact keep the journal mode" },
       };
@@ -755,7 +756,34 @@ it.live("deduplicates a Main compaction across reconnects and persists the nativ
         beforeTokenCount: expect.any(Number),
         afterTokenCount: expect.any(Number),
       });
+      const turns = history.providerTurns.filter(
+        (turn) => turn.runAttemptId === run.activeAttemptId,
+      );
+      expect(turns).toHaveLength(1);
+      assert(compactions[0]?.type === "compaction");
+      expect(turns[0]).toMatchObject({
+        status: "completed",
+        tokenUsage: { usedTokens: compactions[0].afterTokenCount },
+      });
+      // Pi may summarize history and a split turn separately. Charge exactly the requests
+      // the local endpoint observed, not the size of the retained context or a replay.
+      const summaryRequests = pi.endpoint.requests.length - 2;
+      expect(summaryRequests).toBeGreaterThan(0);
+      const usage = yield* UsageAttribution.UsageAttribution;
+      const attributed = yield* usage.queryAttributedUsage({ runId: run.id });
+      expect(attributed.entries).toHaveLength(1);
+      expect(attributed.entries[0]).toMatchObject({
+        botId: bot.botId,
+        usageStatus: "complete",
+        tokens: { inputTokens: summaryRequests * 10, outputTokens: summaryRequests * 5 },
+      });
+      const settledReplay = yield* reconnected[EXODUS_WS_METHODS.dispatchCommand](envelope);
+      expect(settledReplay.receiptId).toBe(accepted.receiptId);
+      expect(yield* usage.queryAttributedUsage({ runId: run.id })).toEqual(attributed);
+      expect(pi.endpoint.requests).toHaveLength(summaryRequests + 2);
       expect((yield* main.getState(bot.botId))?.binding?.bindingId).toBe(binding.bindingId);
-    }).pipe(Effect.provide(makeRuntimeTestLayer(pi)));
+    }).pipe(
+      Effect.provide(UsageAttribution.layer.pipe(Layer.provideMerge(makeRuntimeTestLayer(pi)))),
+    );
   }).pipe(Effect.provide(piTestServices)),
 );

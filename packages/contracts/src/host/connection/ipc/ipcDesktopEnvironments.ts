@@ -242,6 +242,7 @@ export type DesktopWindowsBackendModeInput = typeof DesktopWindowsBackendModeInp
 
 export interface DesktopWslState {
   platformSupported: boolean;
+  nativeOnlyPackage: boolean;
   mode: DesktopWindowsBackendMode;
   effectiveBackend: "wsl2" | "windows" | null;
   effectiveDistro: string | null;
@@ -258,6 +259,7 @@ export interface DesktopWslState {
 
 export const DesktopWslStateSchema = Schema.Struct({
   platformSupported: Schema.Boolean,
+  nativeOnlyPackage: Schema.Boolean,
   mode: DesktopWindowsBackendModeSchema,
   effectiveBackend: Schema.NullOr(Schema.Literals(["wsl2", "windows"])),
   effectiveDistro: Schema.NullOr(Schema.String),

@@ -395,6 +395,71 @@ describe("AgentRuntimeBridge", () => {
           ),
       );
 
+      it.effect("keeps one native compaction reference without using its spend as context", () =>
+        Effect.gen(function* () {
+          const { runtime, eventQueue, startedTurns } = yield* openBridge();
+          const received = yield* Queue.unbounded<ProviderAdapterV2Event>();
+          yield* Stream.runForEach(runtime.events, (event) => Queue.offer(received, event)).pipe(
+            Effect.forkScoped,
+          );
+          const input = turnInput(yield* runtime.ensureThread(threadInput));
+          yield* runtime.startTurn({ ...input, message: { ...input.message, text: "/compact" } });
+          const turnId = startedTurns[0]!.turnId;
+          const timestamp = yield* DateTime.now;
+          yield* Queue.offer(eventQueue, {
+            type: "compaction.started",
+            turnId,
+            timestamp,
+            reason: "manual",
+          });
+          yield* Queue.offer(eventQueue, {
+            type: "compaction.completed",
+            turnId,
+            timestamp,
+            reason: "manual",
+            aborted: false,
+            willRetry: false,
+            summary: "Kept decisions",
+          });
+          const tokenUsage = {
+            usageScope: "main_agent",
+            usageStatus: "complete",
+            inputTokens: 27,
+            outputTokens: 9,
+            hasSubagents: false,
+          } as const;
+          yield* Queue.offer(eventQueue, {
+            type: "turn.settled",
+            turnId,
+            timestamp,
+            outcome: "completed",
+            tokenUsage,
+          });
+          const items = [];
+          while (true) {
+            const event = yield* Queue.take(received);
+            if (event.type === "turn_item.updated" && event.turnItem.type === "compaction") {
+              items.push(event.turnItem);
+            }
+            if (
+              event.type === "provider_turn.updated" &&
+              event.providerTurn.status === "completed"
+            ) {
+              assert.deepEqual(event.providerTurn.turnTokenUsage, tokenUsage);
+              assert.isUndefined(event.providerTurn.tokenUsage);
+              break;
+            }
+          }
+          assert.deepEqual(
+            items.map((item) => item.status),
+            ["running", "completed"],
+          );
+          assert.isDefined(items[0]?.nativeItemRef);
+          assert.deepEqual(items[0]?.nativeItemRef, items[1]?.nativeItemRef);
+          assert.isUndefined(items[1]?.afterTokenCount);
+        }),
+      );
+
       it.effect(
         "rolls back failed admission, rejects concurrent starts and guards against late events and controls",
         () =>

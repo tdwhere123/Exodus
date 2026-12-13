@@ -69,8 +69,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { listExternalAccountSettings } from "../../../src/access/secrets/externalAccountRegistry.ts";
-import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
+import {
+  ExternalAccountRegistry,
+  layer as externalAccountRegistryLayer,
+} from "../../../src/access/secrets/externalAccountRegistry.ts";
+import {
+  externalAccountCredentialScopeKey,
+  OAuthTokenManager,
+} from "../../../src/access/secrets/oauthTokenManager.ts";
 import { GmailObservationTransport } from "../../../src/composition/connectors/gmailObservationCollector.ts";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { setDeletionBarrierInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
@@ -712,7 +718,7 @@ const gmailFixtureScope = externalAccountCredentialScopeKey(
   GMAIL_CONNECTOR_KIND,
   gmailFixtureAccount,
 );
-const gmailFixtureStart = "gmail-fixture-subscription";
+const gmailFixtureStart = ObservationSubscriptionId.make("gmail-fixture-subscription");
 
 const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -1332,9 +1338,12 @@ it.effect(
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* seedGmailCollector();
-        const read = listExternalAccountSettings().pipe(
-          Effect.map((accounts) => accounts[0]?.collections?.[0]),
+        const accounts = yield* Effect.service(ExternalAccountRegistry).pipe(
+          Effect.provide(
+            externalAccountRegistryLayer.pipe(Layer.provide(Layer.mock(OAuthTokenManager)({}))),
+          ),
         );
+        const read = accounts.list().pipe(Effect.map((rows) => rows[0]?.collections?.[0]));
         assert.equal((yield* read)?.state, "awaiting_sync");
         yield* harness.runPollCycle();
         assert.deepEqual(yield* read, {

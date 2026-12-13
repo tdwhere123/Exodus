@@ -15,6 +15,7 @@ initializeGT({ defaultLocale: "en", locales: ["en", "zh"], loadTranslations: asy
 
 const state = {
   platformSupported: true,
+  nativeOnlyPackage: false,
   mode: "auto",
   distro: null,
   effectiveBackend: "wsl2",
@@ -87,6 +88,25 @@ it("distinguishes a WSL1-only machine and a WSL startup failure from the selecte
   await expect.element(screen.getByText(/Could not change the backend/)).toBeVisible();
   await expect.element(apply).toBeEnabled();
   expect(onApply).toHaveBeenCalledTimes(1);
+});
+
+it("distinguishes a native-only package from a missing distribution", async () => {
+  await using screen = await render(
+    layout(
+      { ...state, nativeOnlyPackage: true, effectiveBackend: "windows", effectiveDistro: null },
+      vi.fn(),
+    ),
+    { router: false },
+  );
+  await expect
+    .element(
+      screen.getByText(
+        "This build runs on Windows only. Install the Windows + WSL2 build to use WSL2.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByRole("tab", { name: "WSL2" })).toBeDisabled();
+  await expect.element(screen.getByRole("tab", { name: "Windows" })).toBeEnabled();
 });
 
 it("does not offer a Windows backend selector on unrelated platforms", async () => {
