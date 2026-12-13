@@ -85,14 +85,10 @@ const enrichPiSnapshotWithAuthFiles = Effect.fn("PiDriver.enrichSnapshotAuth")(f
     readPiAuthMetadata(agentDir),
     readPiModelsSummary(agentDir),
   ]);
-  const unavailableActive = snapshot.subProviders?.find(
-    (entry) => entry.unavailableReason !== undefined,
-  )?.name;
   const subProviders = buildPiSubProviders({
-    discoveredModels: snapshot.auth.status === "authenticated" ? snapshot.models : [],
+    discovered: snapshot.subProviders ?? [],
     storedCredentials,
     customProviders,
-    ...(unavailableActive === undefined ? {} : { unavailableActiveProvider: unavailableActive }),
   });
   const endpoint =
     customProviders.length === 1 ? sanitizeEndpointOrigin(customProviders[0]?.baseUrl) : undefined;

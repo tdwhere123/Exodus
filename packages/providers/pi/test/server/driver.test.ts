@@ -293,6 +293,32 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
     }),
   );
 
+  it.effect("keeps a missing model distinct from a missing login after account enrichment", () =>
+    Effect.gen(function* () {
+      const { spawner } = yield* makePiSpawner({
+        state: { model: { provider: "inactive", id: "old" } },
+        models: [
+          { provider: "live", id: "first" },
+          { provider: "live", id: "second" },
+        ],
+      });
+      const instance = yield* create({ launchArgs: "--api-key synthetic-key" }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      yield* instance.snapshot.refresh;
+      const snapshot = yield* instance.snapshot.getSnapshot;
+      assert.deepEqual(snapshot.subProviders, [
+        { name: "live" },
+        {
+          name: "inactive",
+          unavailableKind: "no_models",
+          unavailableReason: "No available models.",
+        },
+      ]);
+      assert.equal(snapshot.auth.status, "authenticated");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect.each([true, false])(
     "limits discovered thinking defaults to the known active model, known=%s",
     (known) =>

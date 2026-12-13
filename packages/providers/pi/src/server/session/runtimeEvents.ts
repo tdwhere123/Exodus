@@ -61,6 +61,7 @@ export type SteerReply = Deferred.Deferred<PiSteerAcknowledgement, AgentRuntimeS
 export interface PendingPromptSend extends PiPromptSend {
   readonly id: string;
   readonly steerReply?: SteerReply;
+  readonly afterManualCompaction?: boolean;
 }
 
 export interface ActiveTurnState {
@@ -216,7 +217,14 @@ const reportCompaction = Effect.fn("PiRuntime.reportCompaction")(function* (
   }
   yield* emitEvent(ctx, event);
   for (const held of ctx.compactionPrompts.end(turn?.abortRequested ? turn.turnId : undefined)) {
-    yield* sendPiPrompt(ctx, held).pipe(Effect.ignore);
+    const afterManualCompaction =
+      turn?.manualCompaction === "reported" && held.turnId === turn.turnId;
+    // A terminal rejection must not launch an unowned prompt on the same session.
+    if (afterManualCompaction && (event.aborted || event.errorMessage)) continue;
+    const sent = yield* sendPiPrompt(ctx, { ...held, afterManualCompaction }).pipe(
+      Effect.isSuccess,
+    );
+    if (!sent && afterManualCompaction) turn.errorMessage = "Pi failed to send the held steer.";
   }
 });
 
@@ -356,27 +364,20 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
   if (record["success"] === false) {
     const err = recordString(record, "error") ?? "Pi rejected prompt.";
     if (ctx.compactionPrompts.compacting && err.includes(PI_COMPACTING_PROMPT_REJECTION)) {
-      ctx.compactionPrompts.holdRejected({
-        turnId: sent.turnId,
-        kind: sent.kind,
-        record: sent.record,
-        ...(sent.messageId ? { messageId: sent.messageId } : {}),
-        ...(sent.assemblyId ? { assemblyId: sent.assemblyId } : {}),
-      });
+      const { steerReply, ...held } = sent;
+      ctx.compactionPrompts.holdRejected(held);
       // A held steer can wait for interactive compaction; the caller has no native ACK yet.
-      if (sent.steerReply) yield* Deferred.succeed(sent.steerReply, "unknown");
+      if (steerReply) yield* Deferred.succeed(steerReply, "unknown");
       return;
     }
     if (sent.steerReply) {
       yield* Deferred.fail(sent.steerReply, piSessionErr("steer", "Pi rejected the steer", err));
     }
-    if (sent.kind === "turn_start" && turn) {
-      turn.errorMessage = err;
-      yield* settleActiveTurn(ctx, turn, now);
-    }
-    return;
-  }
-  if (sent.kind === "steer") {
+    if (!turn) return;
+    if (sent.kind === "steer" && (!sent.afterManualCompaction || turn.sawAgentActivity)) return;
+    turn.errorMessage = err;
+    if (sent.kind === "turn_start") return yield* settleActiveTurn(ctx, turn, now);
+  } else if (sent.kind === "steer") {
     const status = turn
       ? ctx.steerQueue.acknowledgeDisposition(sent.messageId, sent.record, record)
       : "unknown";
@@ -393,7 +394,8 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
       });
     }
     if (sent.steerReply) yield* Deferred.succeed(sent.steerReply, status);
-    return;
+    // A released extension command can finish during preflight without an agent_end.
+    if (!sent.afterManualCompaction || status !== "handled") return;
   }
   const disposition = recordString(record["data"], "disposition");
   if (

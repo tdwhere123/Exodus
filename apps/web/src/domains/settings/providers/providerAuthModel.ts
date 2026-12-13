@@ -3,14 +3,23 @@ import type {
   ProviderAuthMethod,
   ProviderAuthState,
 } from "@exodus/contracts/execution";
-import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
+import type {
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSubProvider,
+} from "@exodus/contracts/host";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import { type ProviderMarkId, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 
-export type ProviderConnectionStatus = "connected" | "needs_auth" | "error" | "disconnected";
+export type ProviderConnectionStatus =
+  | "connected"
+  | "needs_auth"
+  | "no_models"
+  | "error"
+  | "disconnected";
 export type ProviderAuthMethodKind =
   | "oauth-browser"
   | "oauth-device"
@@ -186,6 +195,7 @@ export interface UpstreamProviderAuthItem {
   readonly markId: ProviderMarkId;
   readonly tier: "primary" | "more" | "custom";
   readonly status: ProviderConnectionStatus;
+  /** A configured connection can still need a model before the user can start a turn. */
   readonly connected: boolean;
   readonly modelCount: number;
   readonly models: ReadonlyArray<ProviderModelEntry>;
@@ -460,20 +470,37 @@ const dedupe = (entries: ReadonlyArray<ProviderModelEntry>) => {
   return entries.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)));
 };
 
+function connectionStatus(
+  connected: boolean,
+  unavailable: ServerProviderSubProvider | undefined,
+): ProviderConnectionStatus {
+  if (unavailable?.unavailableKind === "credentials_missing") return "needs_auth";
+  if (unavailable?.unavailableKind === "no_models") return "no_models";
+  if (unavailable) return "error";
+  return connected ? "connected" : "disconnected";
+}
+
 const makeItem = (
   base: Omit<
     UpstreamProviderAuthItem,
-    "status" | "modelCount" | "authKindLabel" | "accountLabel" | "unavailableReason"
+    "status" | "connected" | "modelCount" | "authKindLabel" | "accountLabel" | "unavailableReason"
   > & {
     readonly srcMethods: ReadonlyArray<ProviderAuthMethod>;
-    readonly status?: ProviderConnectionStatus | undefined;
+    readonly catalogDown?: boolean;
+    readonly configured: boolean;
     readonly authKindLabel?: string | undefined;
     readonly accountLabel?: string | undefined;
-    readonly rawUnavailable?: string | undefined;
+    readonly unavailable: ServerProviderSubProvider | undefined;
     readonly translate: MessageResolver;
   },
 ): UpstreamProviderAuthItem => {
-  const { srcMethods, rawUnavailable, translate, status, ...rest } = base;
+  const { srcMethods, unavailable, translate, catalogDown, configured, ...rest } = base;
+  const kind = unavailable?.unavailableKind;
+  const connected =
+    !catalogDown &&
+    kind !== "credentials_missing" &&
+    (configured || (!unavailable && rest.models.length > 0));
+  const status = catalogDown ? "error" : connectionStatus(connected, unavailable);
   const authKindLabel =
     base.authKindLabel ??
     (srcMethods.some((i) => i.id.startsWith(CUSTOM_PREFIX))
@@ -491,13 +518,13 @@ const makeItem = (
       .find((d) => d && !GENERIC_AUTH.has(d.toLowerCase()));
   return {
     ...rest,
-    status:
-      status ?? (rest.connected ? "connected" : rawUnavailable ? "needs_auth" : "disconnected"),
+    connected,
+    status,
     modelCount: rest.models.length,
     ...(authKindLabel ? { authKindLabel } : {}),
     ...(accountLabel ? { accountLabel } : {}),
-    ...(!rest.connected && rest.models.length === 0 && rawUnavailable
-      ? { unavailableReason: rawUnavailable }
+    ...(status === "error" && unavailable?.unavailableReason
+      ? { unavailableReason: unavailable.unavailableReason }
       : {}),
   };
 };
@@ -514,9 +541,6 @@ export function buildUpstreamProviderAuthItems(
       | undefined;
     readonly hiddenModelSlugs?: ReadonlySet<string> | ReadonlyArray<string> | undefined;
     readonly favoriteModelSlugs?: ReadonlySet<string> | ReadonlyArray<string> | undefined;
-    readonly customModelsByProvider?:
-      | Readonly<Record<string, ReadonlyArray<ProviderModelEntry>>>
-      | undefined;
     readonly translate?: MessageResolver | undefined;
   } = {},
 ): ReadonlyArray<UpstreamProviderAuthItem> {
@@ -535,10 +559,10 @@ export function buildUpstreamProviderAuthItems(
     arr.push(mapServerModelToEntry(model, hidden, favs, input.serverProvider?.instanceId));
     bySub.set(sub, arr);
   }
-  const subErr = new Map(
-    (input.serverProvider?.subProviders ?? []).map(
-      (s) => [s.name.trim().toLowerCase(), s.unavailableReason] as const,
-    ),
+  const unavailable = new Map(
+    (input.serverProvider?.subProviders ?? [])
+      .filter((sub) => sub.unavailableKind || sub.unavailableReason)
+      .map((sub) => [sub.name.trim().toLowerCase(), sub] as const),
   );
 
   const customIds = new Set<string>();
@@ -549,17 +573,9 @@ export function buildUpstreamProviderAuthItems(
     if (!cpId) continue;
     const lower = cpId.toLowerCase();
     customIds.add(lower);
-    const models = dedupe([
-      ...(bySub.get(lower) ?? []),
-      ...(input.customModelsByProvider?.[`custom:${cpId}`] ?? []),
-    ]);
-    const rawUnavail = subErr.get(lower);
-    const missing = [method.description, rawUnavail].some(
-      (s, i) => s?.toLowerCase().includes(i ? "missing" : "missing key") ?? false,
-    );
+    const models = dedupe(bySub.get(lower) ?? []);
     const desc = method.description?.trim() ?? "";
     const paren = desc.indexOf(" (");
-    const ok = models.length > 0 || !missing;
     customItems.push(
       makeItem({
         id: `custom:${cpId}`,
@@ -568,12 +584,11 @@ export function buildUpstreamProviderAuthItems(
           : method.name,
         markId: resolveProviderMarkId(cpId, "custom"),
         tier: "custom",
-        connected: ok,
-        status: ok ? "connected" : "needs_auth",
+        configured: true,
         models,
         authKindLabel: translate(msg("Custom")),
         accountLabel: desc ? (paren > 0 ? desc.slice(0, paren).trim() : desc) : undefined,
-        rawUnavailable: rawUnavail,
+        unavailable: unavailable.get(lower),
         srcMethods: [],
         translate,
         methods: [
@@ -604,32 +619,22 @@ export function buildUpstreamProviderAuthItems(
     for (const e of matched) covered.add(e.id);
     const configured = matched.filter((e) => e.canRemove === true);
     const removableMethodIds = configured.map((e) => e.id);
-    const models = dedupe([
-      ...s.aliases.flatMap((a) =>
-        customIds.has(a.toLowerCase()) ? [] : (bySub.get(a.toLowerCase()) ?? []),
-      ),
-      ...(input.customModelsByProvider?.[s.id] ?? []),
-    ]);
-    const rawUnavail = catalogDown
-      ? undefined
-      : s.aliases.map((a) => subErr.get(a.toLowerCase())).find(Boolean);
-    const connected = !catalogDown && (removableMethodIds.length > 0 || models.length > 0);
+    const aliases = s.aliases.map((a) => a.toLowerCase()).filter((name) => !customIds.has(name));
+    const models = dedupe(aliases.flatMap((name) => bySub.get(name) ?? []));
+    // A usable upstream wins over an unavailable sibling on the same directory card.
+    const ready = aliases.some((name) => bySub.has(name) && !unavailable.has(name));
+    const blocked =
+      catalogDown || ready ? [] : aliases.flatMap((name) => unavailable.get(name) ?? []);
     (s.tier === "primary" ? primary : more).push(
       makeItem({
         id: s.id,
         name: s.name,
         markId: s.markId,
         tier: s.tier,
-        status: catalogDown
-          ? "error"
-          : connected
-            ? "connected"
-            : rawUnavail
-              ? "needs_auth"
-              : "disconnected",
-        connected,
+        catalogDown,
+        configured: configured.length > 0,
         models,
-        rawUnavailable: rawUnavail,
+        unavailable: blocked.find((sub) => sub.unavailableKind === "no_models") ?? blocked[0],
         srcMethods: configured,
         translate,
         methods: s.methods.map((o) => {
@@ -658,9 +663,9 @@ export function buildUpstreamProviderAuthItems(
         name: pid,
         markId: resolveProviderMarkId(pid, "custom"),
         tier: "more",
-        connected: true,
+        configured: true,
         models: bySub.get(pid.toLowerCase()) ?? [],
-        rawUnavailable: subErr.get(pid.toLowerCase()),
+        unavailable: unavailable.get(pid.toLowerCase()),
         srcMethods: methods,
         translate,
         methods: methods.map((e) => ({

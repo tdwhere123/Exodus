@@ -98,7 +98,7 @@ const mergeProviderModels = (
   const updateRequiredSlugs = new Set(provider.updateRequiredModels?.map((model) => model.slug));
   const unavailableSubProviders = new Set(
     provider.subProviders?.flatMap((subProvider) =>
-      subProvider.unavailableReason === undefined ? [] : [subProvider.name],
+      subProvider.unavailableKind || subProvider.unavailableReason ? [subProvider.name] : [],
     ),
   );
   const retainablePreviousModels = previousModels.filter(

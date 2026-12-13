@@ -1,6 +1,10 @@
 import { ProviderDriverKind } from "@exodus/contracts/protocol/identity";
 import type { CustomModelSetting } from "@exodus/contracts/execution";
-import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
+import type {
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSubProvider,
+} from "@exodus/contracts/host";
 import type { PiSettings } from "../../settings.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import {
@@ -27,6 +31,7 @@ import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { unavailablePiSubProvider } from "../auth/authCatalog.ts";
 import { resolvePiAgentDirectories } from "../execution/usage.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
 import { resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
@@ -403,7 +408,10 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
     agentDir: string,
   ) {
     const label = `Pi default (${model.provider}/${model.id})`;
-    const unavailable = `${label} uses ${model.provider}, which has no available models in Pi. Choose another model, or check that provider's setup and the Pi launch arguments.`;
+    const unavailable = {
+      message: `${label} uses ${model.provider}, which has no available models in Pi. Choose another model, or check that provider's setup and the Pi launch arguments.`,
+      kind: "no_models" as const,
+    };
     if (launchArgs.includes("--api-key")) {
       return unavailable;
     }
@@ -424,27 +432,27 @@ const describeUnavailablePiModel = Effect.fn("PiProviderStatus.describeUnavailab
     );
     const platform = yield* HostProcess.Platform;
     return missingCredentials
-      ? `${label} has no credentials configured for ${model.provider}. Choose another model, run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or sign in from Provider Settings.`
+      ? {
+          message: `${label} has no credentials configured for ${model.provider}. Choose another model, run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login, or sign in from Provider Settings.`,
+          kind: "credentials_missing" as const,
+        }
       : unavailable;
   },
 );
 
 function buildPiSubProvidersFromDiscovery(
-  models: ReadonlyArray<ServerProviderModel>,
-  unavailableActiveModel: PiDiscovery["unavailableActiveModel"],
+  { models, unavailableActiveModel }: PiDiscovery,
+  unavailableKind: ServerProviderSubProvider["unavailableKind"] = "no_models",
 ): ServerProvider["subProviders"] {
   const seen = new Set<string>();
-  const subProviders: Array<{ readonly name: string; readonly unavailableReason?: string }> = [];
+  const subProviders: Array<ServerProviderSubProvider> = [];
   for (const model of models) {
     if (!model.subProvider || seen.has(model.subProvider)) continue;
     seen.add(model.subProvider);
     subProviders.push({ name: model.subProvider });
   }
   if (unavailableActiveModel !== undefined && !seen.has(unavailableActiveModel.provider)) {
-    subProviders.push({
-      name: unavailableActiveModel.provider,
-      unavailableReason: "Not signed in.",
-    });
+    subProviders.push(unavailablePiSubProvider(unavailableActiveModel.provider, unavailableKind));
   }
   return subProviders.length > 0 ? subProviders : undefined;
 }
@@ -687,21 +695,20 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
   const { agentDir } = resolvePiAgentDirectories(environment, "~/.exodus", {
     join: (...parts: string[]) => parts.join("/"),
   });
-  const message = !discovery.authenticated
-    ? `Pi has no usable models. Sign in or configure an API key in Provider Settings (${agentDir}), or run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login.`
-    : discovery.unavailableActiveModel === undefined
-      ? undefined
-      : yield* describeUnavailablePiModel(
+  const issue =
+    discovery.authenticated && discovery.unavailableActiveModel
+      ? yield* describeUnavailablePiModel(
           piSettings,
           environment,
           resolvedLaunchArgs.args,
           discovery.unavailableActiveModel,
           agentDir,
-        );
-  const subProviders = buildPiSubProvidersFromDiscovery(
-    discovery.models,
-    discovery.unavailableActiveModel,
-  );
+        )
+      : undefined;
+  const message = !discovery.authenticated
+    ? `Pi has no usable models. Sign in or configure an API key in Provider Settings (${agentDir}), or run \`${piLoginCommand(agentDir, platform)}\` in a terminal and use /login.`
+    : issue?.message;
+  const subProviders = buildPiSubProvidersFromDiscovery(discovery, issue?.kind);
   const auth = {
     status: discovery.authenticated ? ("authenticated" as const) : ("unauthenticated" as const),
     type: "pi",

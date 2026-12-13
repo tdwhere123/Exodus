@@ -352,6 +352,43 @@ function scopeLayerForTest(scopes: ReadonlyArray<AuthEnvironmentScope>) {
 }
 
 describe("Exodus cross-binding timeline queries", () => {
+  it.effect(
+    "carries closure evidence for historical user turns, never for a merely submitted item",
+    () =>
+      Effect.gen(function* () {
+        const { sql } = yield* seedMultiSegmentFixture;
+        const query = yield* TimelineQuery.TimelineQuery;
+        const group = ExodusTimelineRpcGroup.middleware(RpcScopeAuthorization);
+        const handlers = group.toLayer(TimelineQuery.makeTimelineRpcHandlers(query));
+        const client = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handlers, scopeLayerForTest([AuthOrchestrationReadScope]))),
+        );
+        const read = () =>
+          client[EXODUS_TIMELINE_QUERY_METHODS.windowAround]({
+            conversationId: CONV_MAIN,
+            bindingId: BIND_1,
+            turnItemId: TurnItemId.make("item-s1-2"),
+            beforeCount: 0,
+            afterCount: 0,
+          });
+        const first = yield* read();
+        expect(first.items[0]).toMatchObject({
+          runId: "run-s1-2",
+          threadId: THREAD_1,
+          userRunCompleted: true,
+          item: { type: "user_message", status: "completed" },
+        });
+        yield* sql`UPDATE orchestration_v2_projection_runs SET completed_at = NULL WHERE run_id = 'run-s1-2'`;
+        expect((yield* read()).items[0]).not.toHaveProperty("userRunCompleted");
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'running' WHERE run_id = 'run-s1-2'`;
+        const running = yield* read();
+        expect(running.items[0]?.item.status).toBe("completed");
+        expect(running.items[0]).not.toHaveProperty("userRunCompleted");
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'failed', completed_at = ${isoAt(3)} WHERE run_id = 'run-s1-2'`;
+        expect((yield* read()).items[0]).not.toHaveProperty("userRunCompleted");
+      }).pipe(Effect.provide(Layer.fresh(baseLayers))),
+  );
+
   it.effect("projects only a scoped, complete Bot batch receipt through the timeline RPC", () =>
     Effect.gen(function* () {
       const fixture = yield* seedMultiSegmentFixture;

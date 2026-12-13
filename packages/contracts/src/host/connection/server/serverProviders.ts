@@ -58,6 +58,8 @@ export type ServerProviderModel = typeof ServerProviderModel.Type;
 /** A backend a provider's models run on, such as one of fx's. */
 export const ServerProviderSubProvider = Schema.Struct({
   name: TrimmedNonEmptyString,
+  /** A display reason alone does not establish whether a sign-in is required. */
+  unavailableKind: Schema.optional(Schema.Literals(["credentials_missing", "no_models"])),
   /** Why none of its models can run now, such as a signed-out backend. */
   unavailableReason: Schema.optional(TrimmedNonEmptyString),
 });

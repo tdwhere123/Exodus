@@ -59,7 +59,7 @@ interface FakePiHarness {
   ) => Effect.Effect<Record<string, unknown>>;
 }
 
-const makeFakePiHarness = (deferCompact = false): Effect.Effect<FakePiHarness> =>
+const makeFakePiHarness = (defer?: "compact" | "compactAndPrompts"): Effect.Effect<FakePiHarness> =>
   Effect.sync(() => {
     const received: Array<Record<string, unknown>> = [];
     const waiters: Array<{
@@ -103,7 +103,8 @@ const makeFakePiHarness = (deferCompact = false): Effect.Effect<FakePiHarness> =
                   }
                 }
                 const type = String(req.type ?? "");
-                if (deferCompact && type === "compact") continue;
+                if (defer && type === "compact") continue;
+                if (defer === "compactAndPrompts" && type === "prompt") continue;
                 const data =
                   type === "get_state"
                     ? {
@@ -816,7 +817,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
       () =>
         Effect.scoped(
           Effect.gen(function* () {
-            const harness = yield* makeFakePiHarness(true);
+            const harness = yield* makeFakePiHarness("compact");
             const layer = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, harness.spawner);
             const driver = yield* buildDriver().pipe(Effect.provide(layer));
             const session = yield* driver.openSession(baseOpenInput).pipe(Effect.provide(layer));
@@ -895,6 +896,90 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               4,
             );
             assert.isFalse(harness.received.some((r) => r.type === "prompt"));
+          }),
+        ),
+    );
+
+    it.effect.each(["handled", "rejected", "compaction refused", "compaction aborted"] as const)(
+      "settles a held steer without a native agent turn: %s",
+      (disposition) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const harness = yield* makeFakePiHarness("compactAndPrompts");
+            const layer = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, harness.spawner);
+            const driver = yield* buildDriver().pipe(Effect.provide(layer));
+            const session = yield* driver.openSession(baseOpenInput).pipe(Effect.provide(layer));
+            const events = yield* Queue.unbounded<AgentRuntimeEvent>();
+            yield* Stream.runForEach(session.events, (event) => Queue.offer(events, event)).pipe(
+              Effect.forkScoped,
+            );
+            const turnId = "manual-held";
+            yield* session.startTurn({ turnId, prompt: "/compact" });
+            yield* harness.awaitRequest((r) => r.type === "compact");
+            yield* harness.pushEvent({ type: "compaction_start", reason: "manual" });
+            assert.include(yield* Queue.take(events), { type: "compaction.started", turnId });
+            const steer = yield* session.steer({
+              turnId,
+              messageId: MessageId.make("held-shortcut"),
+              mode: "steer",
+              prompt: "/choose",
+            });
+            assert.deepStrictEqual(steer, { status: "queued" });
+            if (disposition === "compaction refused" || disposition === "compaction aborted") {
+              const aborted = disposition === "compaction aborted";
+              const error = aborted ? "Aborted" : "Nothing to compact";
+              yield* harness.pushEvent({
+                type: "compaction_end",
+                reason: "manual",
+                aborted,
+                ...(!aborted ? { errorMessage: error } : {}),
+              });
+              assert.include(yield* Queue.take(events), {
+                type: "compaction.completed",
+                turnId,
+                aborted,
+              });
+              yield* harness.pushEvent({
+                type: "response",
+                command: "compact",
+                success: false,
+                error,
+              });
+              assert.include(yield* Queue.take(events), {
+                type: "turn.settled",
+                turnId,
+                outcome: aborted ? "interrupted" : "failed",
+              });
+              assert.isFalse(harness.received.some((record) => record.type === "prompt"));
+              return;
+            }
+            const result = {
+              summary: "Kept decisions",
+              tokensBefore: 250,
+              estimatedTokensAfter: 90,
+            };
+            yield* harness.pushEvent({ type: "compaction_end", reason: "manual", result });
+            assert.include(yield* Queue.take(events), { type: "compaction.completed", turnId });
+            const held = yield* harness.awaitRequest((r) => r.type === "prompt");
+            yield* harness.pushEvent({
+              type: "response",
+              command: "compact",
+              success: true,
+              data: result,
+            });
+            yield* harness.pushEvent({
+              type: "response",
+              id: held.id,
+              command: "prompt",
+              ...(disposition === "handled"
+                ? { success: true, data: { disposition } }
+                : { success: false, error: "Command unavailable." }),
+            });
+            assert.include(yield* Queue.take(events), {
+              type: "turn.settled",
+              turnId,
+              outcome: disposition === "handled" ? "completed" : "failed",
+            });
           }),
         ),
     );

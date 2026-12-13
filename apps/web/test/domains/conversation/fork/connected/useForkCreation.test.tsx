@@ -215,7 +215,7 @@ function makeProjection(withClosedRun: boolean): OrchestrationV2ThreadProjection
   } as unknown as OrchestrationV2ThreadProjection;
 }
 
-function makeTimelineItem(): TimelineWindowItem {
+function makeTimelineItem(role: "user" | "assistant" = "assistant"): TimelineWindowItem {
   const runId = RunId.make("run-1");
   const turnItemId = TurnItemId.make("turn-1");
   const messageId = MessageId.make("msg-1");
@@ -244,10 +244,18 @@ function makeTimelineItem(): TimelineWindowItem {
       startedAt: NOW_DT,
       completedAt: NOW_DT,
       updatedAt: NOW_DT,
-      type: "assistant_message",
       messageId,
       text: "Completed reply",
-      streaming: false,
+      ...(role === "user"
+        ? ({
+            type: "user_message",
+            createdBy: "user",
+            creationSource: "web",
+            freshContext: false,
+            inputIntent: "turn_start",
+            attachments: [],
+          } as const)
+        : ({ type: "assistant_message", streaming: false } as const)),
     },
     textPreview: "Completed reply",
     createdAt: NOW_ISO,
@@ -685,6 +693,43 @@ describe("useForkCreation thread load state and focus guards", () => {
       expect.objectContaining({ command: "fork.createNative" }),
     );
     expect(onFocusConversation).not.toHaveBeenCalled();
+  });
+
+  it("forks a closed historical user turn from Host window evidence, not a live thread subscription", async () => {
+    const user = makeTimelineItem("user");
+    const focus = vi.fn();
+    const fork = mountTimelineForkHook(true, focus);
+    fork?.(user);
+    expect(mocked.dispatch).not.toHaveBeenCalled();
+    expect(mocked.toasts[0]?.description).toBe(
+      "Only finalized turns with a completed run can be forked.",
+    );
+    mocked.dispatch.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        command: "fork.createNative",
+        requestId: RequestId.make("req-fork-test"),
+        receiptId: ReceiptId.make("rcpt-historical"),
+        createdAt: NOW_ISO,
+        outcome: {
+          kind: "success",
+          value: { kind: "created", fork: { forkConversationId: FORK_CREATED_ID } },
+        },
+      },
+    });
+    fork?.({ ...user, userRunCompleted: true });
+    expect(mocked.dispatch).toHaveBeenCalledExactlyOnceWith(
+      ENV_ID,
+      expect.objectContaining({
+        command: "fork.createNative",
+        payload: expect.objectContaining({
+          originConversationId: CONV_ID,
+          originBindingId: BINDING_ID,
+          originCutRunId: user.runId,
+        }),
+      }),
+    );
+    await vi.waitFor(() => expect(focus).toHaveBeenCalledExactlyOnceWith(FORK_CREATED_ID));
   });
 
   it("deduplicates timeline Fork-from-here dispatches and focuses only when focus guard remains current", async () => {

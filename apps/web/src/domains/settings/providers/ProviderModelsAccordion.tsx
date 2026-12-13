@@ -56,6 +56,7 @@ const STATUS_MAP: Record<
 > = {
   connected: { tone: "healthy", label: <T>Connected</T> },
   needs_auth: { tone: "warning", label: <T>Needs sign-in</T> },
+  no_models: { tone: "warning", label: <T>No ready models</T> },
   error: { tone: "error", label: <T>Error</T> },
   disconnected: { tone: "muted", label: <T>Not connected</T> },
 };

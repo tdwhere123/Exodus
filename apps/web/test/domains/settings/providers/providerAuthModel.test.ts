@@ -1,3 +1,4 @@
+import type { ServerProviderSubProvider } from "@exodus/contracts/host";
 import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -19,7 +20,7 @@ function makeServerProvider(overrides?: {
     subProvider?: string;
     isCustom?: boolean;
   }>;
-  subProviders?: Array<{ name: string; unavailableReason?: string }>;
+  subProviders?: Array<ServerProviderSubProvider>;
 }) {
   return {
     instanceId: PI_INSTANCE_ID,
@@ -37,6 +38,66 @@ function makeServerProvider(overrides?: {
 }
 
 describe("providerAuthModel", () => {
+  it.each([
+    ["anthropic", "api-key:anthropic", "anthropic"],
+    ["ollama", "custom-endpoint:ollama", "custom:ollama"],
+    ["moonshotai", "api-key:moonshotai", "moonshotai"],
+  ] as const)("separates stored settings and model readiness for %s", (name, id, directoryId) => {
+    const item = (sub: ServerProviderSubProvider) =>
+      buildUpstreamProviderAuthItems({
+        serverProvider: makeServerProvider({ subProviders: [sub] }),
+        authState: {
+          phase: "idle",
+          methods: [{ id, name, description: null, type: "credentials", canRemove: true }],
+        },
+      }).find((provider) => provider.id === directoryId);
+
+    expect(
+      item({ name, unavailableKind: "no_models", unavailableReason: "模型列表为空" }),
+    ).toMatchObject({
+      status: "no_models",
+      connected: true,
+      modelCount: 0,
+      removableMethodIds: [id],
+    });
+    expect(
+      item({ name, unavailableKind: "credentials_missing", unavailableReason: "请补齐信息" }),
+    ).toMatchObject({
+      status: "needs_auth",
+      connected: false,
+      removableMethodIds: [id],
+    });
+    expect(item({ name, unavailableReason: "Missing key in catalog response" })?.status).toBe(
+      "error",
+    );
+  });
+
+  it("does not borrow another upstream's sign-in, or hide a usable sibling under an alias", () => {
+    const items = buildUpstreamProviderAuthItems({
+      serverProvider: makeServerProvider({
+        models: [{ slug: "openai/ready", name: "Ready", subProvider: "openai" }],
+        subProviders: [
+          { name: "openai" },
+          { name: "openai-codex", unavailableKind: "credentials_missing" },
+          { name: "xai", unavailableKind: "no_models" },
+          { name: "deepseek", unavailableReason: "Unavailable" },
+        ],
+      }),
+    });
+    expect(items.find((item) => item.id === "openai")).toMatchObject({
+      status: "connected",
+      modelCount: 1,
+    });
+    expect(items.find((item) => item.id === "xai")).toMatchObject({
+      status: "no_models",
+      connected: false,
+    });
+    expect(items.find((item) => item.id === "deepseek")).toMatchObject({
+      status: "error",
+      connected: false,
+    });
+  });
+
   it("keeps credential status unknown during a catalog failure and restores it on recovery", () => {
     const serverProvider = makeServerProvider({
       models: [{ slug: "anthropic/fixture", name: "Fixture", subProvider: "anthropic" }],

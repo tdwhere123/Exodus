@@ -23,6 +23,7 @@ import {
 } from "./approval-journey.mjs";
 import { exerciseAllowedApproval } from "./approval-allow-journey.mjs";
 import { exerciseProjectFiles } from "./files-journey.mjs";
+import { exerciseNativeUserFork } from "./main-fork-journey.mjs";
 import {
   addReconnectSocketWitness,
   exerciseMainReconnect,
@@ -575,14 +576,14 @@ function persistedExchange() {
   }
 }
 
-async function waitForPersistedExchange() {
+async function waitForProjection(readReady) {
   const until = Date.now() + timeLimit;
   do {
-    const exchange = persistedExchange();
-    if (exchange) return exchange;
+    const result = readReady();
+    if (result) return result;
     await NodeTimersPromises.setTimeout(100);
   } while (Date.now() < until);
-  throw new Error("Two settled messages were not persisted");
+  throw new Error("The expected projection did not settle");
 }
 
 function verifyLoopbackRequest(expectedModel) {
@@ -864,7 +865,7 @@ try {
       verifyLoopbackRequest(model.id);
 
       stage = "first-settled-exchange";
-      const before = await waitForPersistedExchange();
+      const before = await waitForProjection(persistedExchange);
       stage = "host-stop";
       await app.context.close();
       await stopHost();
@@ -883,6 +884,18 @@ try {
       console.log(
         "PASS: browser first send, one Pi model request, and a persisted reply after Host restart.",
       );
+      await exerciseNativeUserFork({
+        app,
+        origin: before,
+        conversationId: bot.conversation,
+        databasePath,
+        endpoint,
+        markStage: (next) => {
+          stage = next;
+        },
+        waitForProjection,
+      });
+      NodeAssert.deepEqual(persistedExchange(), before);
     }
   } else {
     console.log("Prerequisite check only; no browser journey was run.");

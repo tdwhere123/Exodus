@@ -47,6 +47,22 @@ describe("ServerProvider", () => {
 });
 
 describe("provider status deltas", () => {
+  it("preserves subprovider availability independently of display copy in status deltas", () => {
+    const snapshot = (unavailableKind: string) =>
+      decodeServerProvider({
+        ...baseProviderSnapshot,
+        subProviders: [{ name: "example", unavailableReason: "Unavailable", unavailableKind }],
+      });
+    const previous = [snapshot("credentials_missing")];
+    const next = [snapshot("no_models")];
+    const codec = Schema.toCodecJson(ServerConfigProviderStatusDeltasPayload);
+    const wire = Schema.encodeSync(codec)({ providers: serverProviderDeltas(previous, next) });
+    const received = Schema.decodeUnknownSync(codec)(wire).providers;
+    expect(applyServerProviderDeltas(previous, received)[0]?.subProviders).toEqual([
+      { name: "example", unavailableReason: "Unavailable", unavailableKind: "no_models" },
+    ]);
+  });
+
   it("send a provider's lists only when they change and rebuild the full list", () => {
     const codex = decodeServerProvider({
       ...baseProviderSnapshot,

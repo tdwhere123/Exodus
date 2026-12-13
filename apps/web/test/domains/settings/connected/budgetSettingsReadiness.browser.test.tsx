@@ -507,7 +507,7 @@ it("sends only the edited Git policy and waits for the selected Host to publish 
   await act(() => {
     registry.set(settings, inherited);
   });
-  await expect.element(cadence).toHaveTextContent("15 sec");
+  await expect.element(cadence).toHaveTextContent("Use profile (15 sec)");
   await fixture.show(next);
   await expect.element(cadence).toHaveTextContent("7 sec");
   await expect.element(cadence).toBeDisabled();

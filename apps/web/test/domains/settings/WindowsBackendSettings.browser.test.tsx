@@ -125,7 +125,7 @@ it("can explicitly replace dual mode with Windows and re-reads a no-op change", 
     setWindowsBackendMode: vi.fn(async () => ({ restartScheduled: false })),
   };
   await using screen = await render(
-    <GTProvider defaultLocale="en">
+    <GTProvider locale="en" translations={{ en: {} }}>
       <WindowsBackendSettingsConnection port={port} />
     </GTProvider>,
     { router: false },

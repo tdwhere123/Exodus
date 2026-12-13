@@ -268,7 +268,7 @@ function makeAssistantItem(overrides?: {
   };
 }
 
-function makeUserItem(): TimelineWindowItem {
+function makeUserItem(inputIntent: "turn_start" | "steer" = "turn_start"): TimelineWindowItem {
   const messageId = MessageId.make("msg-user");
   const id = TurnItemId.make("item-user");
   return {
@@ -290,7 +290,7 @@ function makeUserItem(): TimelineWindowItem {
       type: "user_message",
       workflowScript: null,
       freshContext: false,
-      inputIntent: "message",
+      inputIntent,
       messageId,
       text: "Check the flush path.",
       attachments: [],
@@ -362,6 +362,16 @@ describe("forkController eligibility and envelopes", () => {
       reason: "uncommitted_turn",
     });
     expect(checkCut(makeUserItem(), { originRun: completedRun }).eligible).toBe(true);
+    const witnessed = { ...makeUserItem(), userRunCompleted: true as const };
+    expect(checkCut(witnessed).eligible).toBe(true);
+    expect(checkCut(witnessed, { originRun: { ...completedRun, id: RUN_ACTIVE } })).toMatchObject({
+      eligible: false,
+      reason: "uncommitted_turn",
+    });
+    expect(checkCut({ ...makeUserItem("steer"), userRunCompleted: true })).toMatchObject({
+      eligible: false,
+      reason: "uncommitted_turn",
+    });
     expect(checkCut(makeAssistantItem({ bindingId: BIND_INVALID }))).toMatchObject({
       eligible: false,
       reason: "binding_invalidated",

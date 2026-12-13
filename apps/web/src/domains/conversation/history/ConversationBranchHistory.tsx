@@ -279,7 +279,16 @@ export function ConversationBranchHistory({
     resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null);
   const railHidden = hostWidth !== null && hostWidth < HIDE_BELOW_HOST_WIDTH;
   const showChapters = projection.chapterAnchors.length > 0 || !!onChapterCommand;
-  const selected = committedTurn(selectedTurn);
+  // Keep the selection, not the closure state from when a user message was first picked.
+  const selected = committedTurn(
+    selectedTurn &&
+      loadedItems.find(
+        (item) =>
+          item.turnItemId === selectedTurn.turnItemId &&
+          item.bindingId === selectedTurn.bindingId &&
+          item.bindingGeneration === selectedTurn.bindingGeneration,
+      ),
+  );
   const selectTurn = (item: TimelineWindowItem) => {
     if (committedTurn(item)) onSelectCommittedTurn?.(item);
   };

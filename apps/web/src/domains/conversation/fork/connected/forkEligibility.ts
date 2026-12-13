@@ -102,7 +102,9 @@ function evaluateTurnItemCutPoint(input: ForkCutPointEligibilityInput):
 
   const resolvedRun = originRun ?? threadRuns?.find((candidate) => candidate.id === item.runId);
   if (originRun !== undefined || threadRuns !== undefined) {
-    if (resolvedRun == null) return { ok: false, reason: "uncommitted_turn" };
+    if (resolvedRun == null || resolvedRun.id !== item.runId) {
+      return { ok: false, reason: "uncommitted_turn" };
+    }
     if (ACTIVE_RUN_STATUSES.has(resolvedRun.status)) {
       return { ok: false, reason: "streaming_in_progress" };
     }
@@ -124,8 +126,8 @@ function evaluateTurnItemCutPoint(input: ForkCutPointEligibilityInput):
     ) {
       return { ok: false, reason: "streaming_in_progress" };
     }
-  } else if (turn.type === "user_message") {
-    // A user_message item alone cannot prove its run finished without a completed run record.
+  } else if (turn.type === "user_message" && item.userRunCompleted !== true) {
+    // Historical runs can be outside the live thread window. Only trust Host closure evidence.
     return { ok: false, reason: "uncommitted_turn" };
   }
 
@@ -181,7 +183,12 @@ export function evaluateForkCutPointEligibility(
     binding.conversationId !== originConversationId ||
     (binding.kind !== "bot_main" && binding.kind !== "bot_fork") ||
     binding.status !== "valid" ||
-    (item != null && item.bindingId !== binding.bindingId)
+    (item != null &&
+      (item.bindingId !== binding.bindingId ||
+        item.conversationId !== originConversationId ||
+        item.threadId !== binding.threadId ||
+        item.item.threadId !== binding.threadId ||
+        item.bindingGeneration !== binding.generation))
   ) {
     return reject("binding_invalidated", { botId: bot.botId, hasTargetProjectGrant });
   }

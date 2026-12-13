@@ -245,6 +245,8 @@ export const TimelineWindowItem = Schema.Struct({
   runId: Schema.NullOr(RunId),
   messageId: Schema.NullOr(NativeMessageId),
   item: OrchestrationV2TurnItem,
+  /** Only a Host-confirmed completed run, not just a persisted user message. */
+  userRunCompleted: Schema.optionalKey(Schema.Literal(true)),
   runtimeRequestStatus: Schema.optionalKey(OrchestrationV2RuntimeRequest.fields.status),
   /** Scoped Host receipts anchored to the native user request; never read from tool output. */
   botBatchResults: Schema.optionalKey(

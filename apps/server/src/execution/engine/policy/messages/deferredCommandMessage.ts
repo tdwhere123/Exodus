@@ -15,8 +15,14 @@ export const DEFERRED_COMMAND_MESSAGE_CONDITION = `role = 'user' AND trim(${text
 
 // Match isCompactionCommandMessage without loading a conversation: inspect one delimiter
 // past the command so "/compact notes" is maintenance but "/compacted" still counts.
-const commandPrefix = `substr(ltrim(${text}, ${whitespace}), 1, ${IDLE_COMPACTION_TEXT.length + 1})`;
-export const CONVERSATION_USER_MESSAGE_CONDITION = `role = 'user' AND (
-  lower(rtrim(${commandPrefix}, ${whitespace})) <> '${IDLE_COMPACTION_TEXT}'
-  OR json_array_length(payload_json, '$.attachments') > 0
-)`;
+export function compactionPromptCondition(alias?: "message" | "prompt"): string {
+  const payload = alias ? `${alias}.payload_json` : "payload_json";
+  const text = `json_extract(${payload}, '$.text')`;
+  const prefix = `substr(ltrim(${text}, ${whitespace}), 1, ${IDLE_COMPACTION_TEXT.length + 1})`;
+  return `(
+    lower(rtrim(${prefix}, ${whitespace})) = '${IDLE_COMPACTION_TEXT}'
+    AND coalesce(json_array_length(${payload}, '$.attachments'), 0) = 0
+  )`;
+}
+
+export const CONVERSATION_USER_MESSAGE_CONDITION = `role = 'user' AND NOT ${compactionPromptCondition()}`;

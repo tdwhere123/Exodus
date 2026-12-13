@@ -80,13 +80,13 @@ describe("authCatalog", () => {
   });
   it("builds Pi subProviders from discovered models, stored credentials, and custom endpoints", () => {
     const subProviders = buildPiSubProviders({
-      discoveredModels: [
+      discovered: [
+        { name: "openai" },
+        { name: "xai", unavailableKind: "no_models", unavailableReason: "No available models." },
         {
-          slug: "openai/gpt-5",
-          name: "gpt-5",
-          subProvider: "openai",
-          isCustom: false,
-          capabilities: null,
+          name: "anthropic",
+          unavailableKind: "credentials_missing",
+          unavailableReason: "Credentials missing.",
         },
       ],
       storedCredentials: [
@@ -101,14 +101,29 @@ describe("authCatalog", () => {
           hasInlineApiKey: false,
           models: [{ id: "qwen2.5" }],
         },
+        {
+          providerId: "custom",
+          baseUrl: "http://127.0.0.1:11435/v1",
+          api: "openai-completions",
+          hasInlineApiKey: true,
+          models: [],
+        },
       ],
-      unavailableActiveProvider: "xai",
     });
     assert.deepStrictEqual(subProviders, [
       { name: "openai" },
-      { name: "ollama", unavailableReason: "Credentials missing." },
-      { name: "anthropic", unavailableReason: "No available models." },
-      { name: "xai", unavailableReason: "Not signed in." },
+      {
+        name: "ollama",
+        unavailableKind: "credentials_missing",
+        unavailableReason: "Credentials missing.",
+      },
+      { name: "custom", unavailableKind: "no_models", unavailableReason: "No available models." },
+      {
+        name: "anthropic",
+        unavailableKind: "no_models",
+        unavailableReason: "No available models.",
+      },
+      { name: "xai", unavailableKind: "no_models", unavailableReason: "No available models." },
     ]);
   });
   it("redacts JSON secret fields, JWTs, start-of-string query tokens, and rejects unsafe URLs or prototype keys", () => {
