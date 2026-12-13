@@ -1775,3 +1775,71 @@ it.effect("a reconnect that completes during unbind does not leave the current c
     );
   }),
 );
+
+it.effect(
+  "requests offline Gmail access and verifies the mailbox profile even without a custom probe",
+  () =>
+    Effect.gen(function* () {
+      const requests: string[] = [];
+      const http = Layer.succeed(ExternalAccountHttp, {
+        postForm: () =>
+          Effect.succeed({ status: 200, bodyText: tokenBody("access", "refresh", 7200) }),
+        get: (request) =>
+          Effect.sync(() => {
+            requests.push(request.url);
+            return requests.length === 1
+              ? { status: 403, bodyText: "" }
+              : { status: 200, bodyText: '{"historyId":"123"}' };
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const accounts = yield* ExternalAccountRegistry;
+        const input = {
+          accountId: "gmail-test",
+          authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+          tokenUrl: "https://oauth2.googleapis.com/token",
+          scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+        };
+        yield* accounts.create({ ...input, connectorKind: "google-gmail", subject: "Gmail" });
+        const invalid = yield* accounts
+          .beginAuthorization({
+            ...input,
+            clientId: "desktop",
+            redirectUri: "http://127.0.0.1/callback",
+            scopes: ["https://www.googleapis.com/auth/gmail.modify"],
+          })
+          .pipe(Effect.flip);
+        assert.equal(invalid.reason, "invalid_request");
+        const pending = yield* accounts.beginAuthorization({
+          ...input,
+          clientId: "desktop",
+          redirectUri: "http://127.0.0.1/callback",
+        });
+        const query = new URL(pending.authorizationUrl).searchParams;
+        assert.equal(query.get("access_type"), "offline");
+        assert.equal(query.get("prompt"), "consent");
+        assert.equal(query.get("scope"), input.scopes[0]);
+        yield* accounts.completeAuthorization({
+          accountId: input.accountId,
+          code: "grant",
+          state: pending.state,
+        });
+        assert.deepEqual(yield* accounts.testConnection(input.accountId), {
+          ok: false,
+          status: 403,
+        });
+        assert.deepEqual(yield* accounts.testConnection(input.accountId), {
+          ok: true,
+          status: 200,
+        });
+        const profile = "https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=historyId";
+        assert.deepEqual(requests, [profile, profile]);
+        yield* accounts.revoke(input.accountId);
+        assert.equal(
+          (yield* accounts.testConnection(input.accountId).pipe(Effect.flip)).reason,
+          "revoked",
+        );
+        assert.equal(requests.length, 2);
+      }).pipe(Effect.provide(overlapRuntime(http, "gmail-connection-")));
+    }),
+);

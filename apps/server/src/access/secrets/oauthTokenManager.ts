@@ -1,8 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - PKCE uses unpadded base64url, which Node's crypto owns.
 import * as NodeCrypto from "node:crypto";
 
-import { IMAP_CONNECTOR_KIND } from "@exodus/contracts/observation";
 import {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  IMAP_CONNECTOR_KIND,
   ExternalAccountRejected,
   type ExternalAccountBeginAuthorizationRequest,
   type ExternalAccountBeginAuthorizationResponse,
@@ -30,6 +32,8 @@ import { ExternalAccountHttp, guardedHttpLayer } from "./oauthHttp.ts";
 export { ExternalAccountHttp, guardedHttpLayer };
 
 const REFRESH_SKEW_MS = 60_000;
+const GMAIL_PROFILE_PROBE =
+  "https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=historyId";
 
 const rejected = (reason: ExternalAccountRejected["reason"]) =>
   new ExternalAccountRejected({ reason });
@@ -177,6 +181,7 @@ const make = Effect.gen(function* () {
   };
 
   type AccountCredential = {
+    readonly connectorKind: string;
     readonly status: "pending" | "active" | "revoked";
     readonly secretGeneration: number;
     readonly publishedGeneration: number | null;
@@ -188,6 +193,7 @@ const make = Effect.gen(function* () {
   const readAccount = (accountId: string) =>
     query(
       sql<{
+        readonly connectorKind: string;
         readonly status: AccountCredential["status"];
         readonly secretGeneration: number;
         readonly publishedGeneration: number | null;
@@ -195,7 +201,7 @@ const make = Effect.gen(function* () {
         readonly tokenUrl: string | null;
         readonly probeUrl: string | null;
       }>`
-        SELECT status, secret_generation AS secretGeneration,
+        SELECT connector_kind AS connectorKind, status, secret_generation AS secretGeneration,
           published_generation AS publishedGeneration,
           authorize_url AS authorizeUrl, token_url AS tokenUrl, probe_url AS probeUrl
         FROM exodus_external_accounts WHERE account_id = ${accountId} AND connector_kind <> ${IMAP_CONNECTOR_KIND}
@@ -208,12 +214,13 @@ const make = Effect.gen(function* () {
           return Effect.fail(rejected("url_rejected"));
         }
         return Effect.succeed({
+          connectorKind: row.connectorKind,
           status: row.status,
           secretGeneration: row.secretGeneration,
           publishedGeneration: row.publishedGeneration,
           authorizeUrl: row.authorizeUrl,
           tokenUrl: row.tokenUrl,
-          probeUrl: row.probeUrl,
+          probeUrl: row.connectorKind === GMAIL_CONNECTOR_KIND ? GMAIL_PROFILE_PROBE : row.probeUrl,
         } satisfies AccountCredential);
       }),
     );
@@ -419,6 +426,12 @@ const make = Effect.gen(function* () {
     ) {
       return yield* rejected("url_rejected");
     }
+    if (
+      account.connectorKind === GMAIL_CONNECTOR_KIND &&
+      (request.scopes.length !== 1 || request.scopes[0] !== GMAIL_READONLY_SCOPE)
+    ) {
+      return yield* rejected("invalid_request");
+    }
     yield* requireCredentialUrl(account.authorizeUrl);
     yield* requireCredentialUrl(account.tokenUrl);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -452,6 +465,11 @@ const make = Effect.gen(function* () {
     url.searchParams.set("client_id", request.clientId);
     url.searchParams.set("redirect_uri", request.redirectUri);
     url.searchParams.set("scope", request.scopes.join(" "));
+    if (account.connectorKind === GMAIL_CONNECTOR_KIND) {
+      // Reauthorizing must issue a refresh token too; polling outlives the browser session.
+      url.searchParams.set("access_type", "offline");
+      url.searchParams.set("prompt", "consent");
+    }
     url.searchParams.set("state", state);
     url.searchParams.set("code_challenge", challenge);
     url.searchParams.set("code_challenge_method", "S256");
