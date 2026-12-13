@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProviderRegistry from "../../../execution/provider/registry/ProviderRegistry.ts";
+import { readManagedSkillPackages } from "../../../host/settings/managedSkillPackages.ts";
 import { evaluateBotModelReadiness } from "../../../bot/readiness/botModelReadiness.ts";
 import { readForkSnapshotBatchInTx } from "../../../conversation/fork/forkStore.ts";
 import { readConversationReadStatesPageInTx } from "../../../conversation/read-cursor/readCursorQuery.ts";
@@ -199,6 +200,11 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
             }),
           ),
         }),
+    );
+    yield* readPages<{ readonly skillId: string }>(
+      (after) => readManagedSkillPackages(sql, { after: after?.skillId, limit: pageSize }),
+      pageSize,
+      (managedSkills) => stage({ managedSkills }),
     );
     yield* readPages<SkillConfigRow>(
       (after) => sql<SkillConfigRow>`
@@ -555,6 +561,7 @@ export const readSnapshotPages = Effect.fn("ExodusProjection.readSnapshotPages")
     bindings: [],
     currentBindings: [],
     skillConfigs: [],
+    managedSkills: [],
     botReadiness: [],
     rooms: [],
     roomMembers: [],

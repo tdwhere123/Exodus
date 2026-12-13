@@ -21,6 +21,7 @@ import {
 } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
+import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
 import { VIEW_CATALOG_SPECS } from "./navigation/settingsNavigation";
 import type {
@@ -234,6 +235,7 @@ export function BundledCapabilities({
   readonly bundle: NonNullable<SpacesSettingsData["hostBundle"]>;
 }) {
   const gt = useGT();
+  const [search, setSearch] = useState("");
   const accessLabels: Record<(typeof bundle.apps)[number]["access"][number], string> = {
     attachments: gt("Attachments"),
     audio: gt("Audio"),
@@ -254,11 +256,24 @@ export function BundledCapabilities({
     ["source-control", gt("Source control")],
     ["workflow", gt("Workflows")],
   ]);
+  const terms = search.toLowerCase().split(/\s+/u).filter(Boolean);
+  const matches = bundle.apps.filter((app) => {
+    const text = [
+      names.get(app.id),
+      app.id,
+      app.description,
+      ...app.access,
+      ...app.access.map((resource) => accessLabels[resource]),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
   return (
     <FormSection
       title={gt("Built into {host}", { host: bundle.label })}
       description={gt(
-        "Included with host version {version}. These capabilities do not grant access to neighbors.",
+        "Included with host version {version}. These capabilities update with the host, cannot be removed separately and do not grant access to neighbors.",
         { version: bundle.version },
       )}
     >
@@ -271,21 +286,37 @@ export function BundledCapabilities({
               <CaretRight size={12} aria-hidden="true" />
               <span>{gt("Capabilities and access")}</span>
               <span data-slot="view-group-preview">
-                {bundle.apps.map((app) => names.get(app.id) ?? app.description).join(" · ")}
+                {matches.map((app) => names.get(app.id) ?? app.description).join(" · ")}
               </span>
-              <small>{bundle.apps.length}</small>
+              <small aria-live="polite">
+                {terms.length ? `${matches.length}/${bundle.apps.length}` : bundle.apps.length}
+              </small>
             </summary>
-            <InsetGroup>
-              {bundle.apps.map((app) => (
-                <FormRow
-                  key={app.id}
-                  label={names.get(app.id) ?? app.description}
-                  description={gt("May use: {resources}", {
-                    resources: app.access.map((key) => accessLabels[key]).join(" · "),
-                  })}
-                />
-              ))}
-            </InsetGroup>
+            <div className="grid gap-2">
+              <Input
+                size="sm"
+                type="search"
+                aria-label={gt("Search capabilities or access")}
+                placeholder={gt("Search capabilities or access")}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {matches.length === 0 ? (
+                <p role="status">{gt("No matching built-in capabilities")}</p>
+              ) : (
+                <InsetGroup>
+                  {matches.map((app) => (
+                    <FormRow
+                      key={app.id}
+                      label={names.get(app.id) ?? app.description}
+                      description={gt("May use: {resources}", {
+                        resources: app.access.map((key) => accessLabels[key]).join(" · "),
+                      })}
+                    />
+                  ))}
+                </InsetGroup>
+              )}
+            </div>
           </details>
         </div>
       )}

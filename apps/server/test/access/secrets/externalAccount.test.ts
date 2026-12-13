@@ -6,6 +6,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as TestClock from "effect/testing/TestClock";
+import { EXODUS_EXTERNAL_ACCOUNT_METHODS as methods } from "@exodus/contracts/protocol/rpc";
+import { makeExternalAccountHandlers } from "../../../src/transport/ws/handlers/externalAccountHandlers.ts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1841,5 +1847,144 @@ it.effect(
         );
         assert.equal(requests.length, 2);
       }).pipe(Effect.provide(overlapRuntime(http, "gmail-connection-")));
+    }),
+);
+
+const gmailDesktopAccount = {
+  accountId: "gmail-desktop",
+  connectorKind: "google-gmail",
+  subject: "Gmail",
+  authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+  tokenUrl: "https://oauth2.googleapis.com/token",
+  scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+} as const;
+const gmailStart = { accountId: gmailDesktopAccount.accountId, callback: "gmail_desktop" } as const;
+const clientId = "123-fixture.apps.googleusercontent.com";
+const callbackUrl = (authorizationUrl: string) => {
+  const url = new URL(authorizationUrl);
+  const redirect = new URL(url.searchParams.get("redirect_uri")!);
+  assert.equal(redirect.protocol, "http:");
+  assert.equal(redirect.hostname, "127.0.0.1");
+  assert.isNotEmpty(redirect.port);
+  assert.equal(redirect.pathname, "/callback");
+  return redirect;
+};
+const desktopLayer = (
+  posts: Ref.Ref<ReadonlyArray<string>>,
+  release: Deferred.Deferred<void>,
+  configured: boolean,
+) =>
+  runtime(posts, release).pipe(
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          EXODUS_GOOGLE_OAUTH_CLIENT_ID: "profile-fixture.apps.googleusercontent.com",
+          ...(configured ? { EXODUS_GMAIL_OAUTH_CLIENT_ID: clientId } : {}),
+        }),
+      ),
+    ),
+    Layer.provideMerge(FetchHttpClient.layer),
+  );
+
+it.effect(
+  "completes Gmail separately on a one-shot loopback callback with the host desktop client and PKCE",
+  () =>
+    Effect.gen(function* () {
+      const posts = yield* Ref.make<ReadonlyArray<string>>([]);
+      const release = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        const rpc = yield* makeExternalAccountHandlers();
+        const read = rpc[methods.list];
+        assert.deepEqual((yield* read()).gmailDesktop, { configured: true, waitingFor: null });
+        yield* rpc[methods.create](gmailDesktopAccount);
+        const started = yield* rpc[methods.beginAuthorization](gmailStart);
+        const query = new URL(started.authorizationUrl).searchParams;
+        assert.equal(query.get("client_id"), clientId);
+        assert.equal(query.get("scope"), gmailDesktopAccount.scopes[0]);
+        assert.equal(query.get("access_type"), "offline");
+        assert.equal(query.get("code_challenge_method"), "S256");
+        const waiting = yield* read();
+        assert.equal(waiting.gmailDesktop.waitingFor, gmailStart.accountId);
+        assert.notInclude(JSON.stringify(waiting), started.state);
+        assert.notInclude(JSON.stringify(waiting), clientId);
+        const callback = callbackUrl(started.authorizationUrl);
+        callback.searchParams.set("state", "stale");
+        callback.searchParams.set("code", "test-code");
+        assert.equal((yield* HttpClient.get(callback)).status, 400);
+        assert.equal((yield* Ref.get(posts)).length, 0);
+        callback.searchParams.set("state", started.state);
+        const result = yield* HttpClient.get(callback);
+        assert.equal(result.status, 200);
+        assert.notInclude(yield* result.text, "test-code");
+        const requests = yield* Ref.get(posts);
+        assert.equal(requests.length, 1);
+        const body = new URLSearchParams(requests[0]);
+        assert.equal(body.get("client_id"), clientId);
+        assert.equal(body.get("redirect_uri"), query.get("redirect_uri"));
+        assert.equal(body.get("code"), "test-code");
+        assert.equal(
+          NodeCrypto.createHash("sha256").update(body.get("code_verifier")!).digest("base64url"),
+          query.get("code_challenge"),
+        );
+        const after = yield* read();
+        assert.equal(after.accounts[0]?.status, "active");
+        assert.isNull(after.gmailDesktop.waitingFor);
+      }).pipe(Effect.provide(desktopLayer(posts, release, true)));
+    }),
+);
+
+it.effect(
+  "does not use the profile client or a non-Google endpoint and no grant survives decline, timeout or disconnect",
+  () =>
+    Effect.gen(function* () {
+      const posts = yield* Ref.make<ReadonlyArray<string>>([]);
+      const release = yield* Deferred.make<void>();
+      yield* Effect.gen(function* () {
+        const accounts = yield* ExternalAccountRegistry;
+        const secretStore = yield* ServerSecretStore;
+        assert.deepEqual(yield* accounts.gmailDesktop, { configured: false, waitingFor: null });
+        assert.equal(
+          (yield* accounts
+            .create({ ...gmailDesktopAccount, tokenUrl: "https://fixture.example/token" })
+            .pipe(Effect.flip)).reason,
+          "url_rejected",
+        );
+        yield* accounts.create(gmailDesktopAccount);
+        assert.equal(
+          (yield* accounts.beginAuthorization(gmailStart).pipe(Effect.flip)).reason,
+          "invalid_request",
+        );
+        const begin = () => accounts.beginAuthorization({ ...gmailStart, clientId });
+        const declined = yield* begin();
+        assert.equal((yield* begin().pipe(Effect.flip)).reason, "conflict");
+        const callback = callbackUrl(declined.authorizationUrl);
+        callback.searchParams.set("state", declined.state);
+        callback.searchParams.set("error", "access_denied");
+        assert.equal((yield* HttpClient.get(callback)).status, 400);
+        yield* TestClock.adjust("1 second");
+        assert.isNull((yield* accounts.gmailDesktop).waitingFor);
+        const timed = yield* begin();
+        yield* TestClock.adjust("11 minutes");
+        assert.isNull((yield* accounts.gmailDesktop).waitingFor);
+        const revoked = yield* begin();
+        yield* accounts.revoke(gmailStart.accountId);
+        yield* TestClock.adjust("1 second");
+        assert.isNull((yield* accounts.gmailDesktop).waitingFor);
+        assert.equal((yield* accounts.get(gmailStart.accountId))?.status, "revoked");
+        for (const { state } of [declined, timed, revoked]) {
+          const pending = externalAccountPendingSecretName(
+            gmailStart.accountId,
+            authorizationAttemptGeneration(state)!,
+          );
+          assert.isTrue(Option.isNone(yield* secretStore.get(pending)));
+          assert.equal(
+            (yield* accounts
+              .completeAuthorization({ accountId: gmailStart.accountId, state, code: "late" })
+              .pipe(Effect.flip)).reason,
+            "invalid_request",
+          );
+        }
+        assert.equal((yield* Ref.get(posts)).length, 0);
+      }).pipe(Effect.provide(desktopLayer(posts, release, false)));
     }),
 );

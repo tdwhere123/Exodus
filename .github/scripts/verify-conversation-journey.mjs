@@ -303,25 +303,54 @@ async function startHost() {
     { cwd: temp, env: hostEnvironment, stdio: ["ignore", "pipe", "pipe"] },
   );
   host = cli;
-  cli.stderr.resume();
+  // Keep only known bootstrap categories. Both streams can contain credentials.
+  let reason;
+  const classify = (text) => {
+    reason ??= ["EADDRINUSE", "SQLITE_BUSY", "SQLITE_LOCKED", "ENOSPC", "EACCES", "EEXIST"].find(
+      (code) => text.includes(code),
+    );
+  };
+  const observeStderr = (chunk) => classify(String(chunk));
+  cli.stderr.on("data", observeStderr);
   // A bootstrap token is printed by 'serve'. Capture only the URL in memory, never emit
   // stdout, raw errors, or browser traces that might contain the link.
   const ready = Promise.withResolvers();
   const output = NodeReadline.createInterface({ input: cli.stdout });
   output.on("line", (line) => {
+    classify(line);
     const url = /(?:Pairing URL|pairingUrl):\s*(\S+)/i.exec(line)?.[1];
     if (url !== undefined) ready.resolve(url);
   });
   const onExit = () => ready.reject(new Error("Host exited before startup"));
   cli.once("error", ready.reject);
   cli.once("exit", onExit);
+  let phase = "wait-pairing";
   try {
-    const url = new URL(await withTimeout(ready.promise, "No startup pairing URL"));
+    const link = await withTimeout(ready.promise, "No startup pairing URL");
+    phase = "parse-pairing";
+    const url = new URL(link);
+    phase = "check-origin";
     NodeAssert.equal(url.origin, `http://127.0.0.1:${port}`);
+    phase = "check-path";
     NodeAssert.equal(url.pathname, "/pair");
+    phase = "check-fragment";
     NodeAssert.ok(new URLSearchParams(url.hash.slice(1)).has("token"));
     return url;
+  } catch (failure) {
+    console.error(
+      "Host startup evidence:",
+      JSON.stringify({
+        phase,
+        reason,
+        spawned: Boolean(cli.pid),
+        exit: cli.exitCode,
+        signal: cli.signalCode,
+      }),
+    );
+    throw failure;
   } finally {
+    cli.stderr.off("data", observeStderr);
+    cli.stderr.resume();
     output.close();
     cli.stdout.resume();
     cli.off("exit", onExit);

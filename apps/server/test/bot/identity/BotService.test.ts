@@ -29,6 +29,7 @@ import {
   CreateBotsToolName,
   RenameBotCommand,
   RetryFailedBotBatchCommand,
+  ManageSkillPackageCommand,
   SetBotSkillEnabledCommand,
   SetBotSkillsConfigCommand,
   SetMainBotCommand,
@@ -40,7 +41,18 @@ import {
   type SetMainBotResult,
 } from "@exodus/contracts/bot";
 import { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import type { ExecutionCallerContext } from "@exodus/contracts/access";
+import {
+  AuthSettingsWriteScope,
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  type ExecutionCallerContext,
+} from "@exodus/contracts/access";
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import {
+  resolveFrozenExecutionSkills,
+  makeManagedSkillFiles,
+} from "../../../src/execution/binding/skillResolution.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -144,12 +156,16 @@ const makePiProvider = (overrides: Partial<ServerProvider> = {}): ServerProvider
   ...overrides,
 });
 
-const makeTestLayer = (initialProviders: ReadonlyArray<ServerProvider> = [makePiProvider()]) =>
+const makeTestLayer = (
+  initialProviders: ReadonlyArray<ServerProvider> = [makePiProvider()],
+  existingStateDir?: string,
+) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-bots-test-" });
+      const stateDir =
+        existingStateDir ?? (yield* fs.makeTempDirectoryScoped({ prefix: "exodus-bots-test-" }));
       const providersRef = yield* Ref.make(initialProviders);
       const registryLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
         getProviders: Ref.get(providersRef),
@@ -972,6 +988,227 @@ it.effect(
       );
       expect(entities).toContain("skill_config");
     }).pipe(Effect.provide(makeTestLayer())),
+);
+
+const settingsPrincipal = verifyHumanOperatePrincipal({
+  subject: "owner",
+  sessionId: "skill-settings",
+  scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+});
+
+it.effect("reopens the same Host database with one local skill and the original receipt", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-skill-reopen-" });
+    const install = env("reopen", ManageSkillPackageCommand, {
+      operation: "install",
+      document: "---\nname: meeting-notes\ndescription: Minutes\nversion: 1.1\n---\nRead notes.",
+    });
+    const open = () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dispatch = yield* makeCommandDispatch(settingsPrincipal);
+          const receipt = yield* dispatch(install);
+          if (
+            receipt.command !== ManageSkillPackageCommand ||
+            receipt.outcome.kind !== "success" ||
+            !receipt.outcome.value
+          )
+            return yield* Effect.die("Expected install");
+          const subscribe = yield* makeProjectionSubscription();
+          const pages = yield* subscribe({ after: null }).pipe(
+            Stream.takeUntil((item) => item.kind === "snapshot" && item.last),
+            Stream.runCollect,
+          );
+          const skills = pages.flatMap((page) =>
+            page.kind === "snapshot" ? (page.snapshot.managedSkills ?? []) : [],
+          );
+          assert.deepEqual(skills, [receipt.outcome.value]);
+          assert.equal(skills[0]?.release, "1.1");
+          assert.equal(skills[0]?.enabled, false);
+          return receipt;
+        }).pipe(Effect.provide(makeTestLayer(undefined, stateDir))),
+      );
+    const first = yield* open();
+    assert.deepEqual(yield* open(), first);
+  }).pipe(
+    Effect.provide(NodeServices.layer),
+    Effect.provideService(HostProcess.Platform, "linux"),
+    Effect.provideService(HostProcess.Architecture, "x64"),
+  ),
+);
+
+it.effect(
+  "installs local skills without grants and checks the current Bot, package bytes and version again at launch",
+  () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const sql = yield* SqlClient.SqlClient;
+      const fs = yield* FileSystem.FileSystem;
+      const helper = yield* bots.createBot({
+        name: "Helper",
+        identityColor: "sage",
+        defaultModel: readyModel,
+      });
+      const botId = helper.bot.botId;
+      const other = yield* bots.createBot({
+        name: "Other",
+        identityColor: "blue",
+        defaultModel: readyModel,
+      });
+      const operator = yield* makeCommandDispatch(operatorPrincipal);
+      const dispatch = yield* makeCommandDispatch(settingsPrincipal);
+      const document =
+        "---\nname: local-notes\ndescription: Notes from this host\nversion: 1.0\n---\nPrivate document body";
+      const install = env("install", ManageSkillPackageCommand, { operation: "install", document });
+      assert.deepEqual(yield* Effect.flip(operator(install)), { _tag: "permission_denied" });
+      const received = yield* dispatch(install);
+      assert.deepEqual(yield* dispatch(install), received);
+      if (
+        received.command !== ManageSkillPackageCommand ||
+        received.outcome.kind !== "success" ||
+        !received.outcome.value
+      )
+        return yield* Effect.die("Expected installation");
+      const item = received.outcome.value;
+      const { skillId } = item;
+      assert.equal(item.enabled, false);
+      const list = (id = botId) =>
+        bots.listAvailableSkills({ botId: id, projectId: null, discovered: [] });
+      assert.deepEqual((yield* list()).allowedSkillIds, []);
+      const grant = (requestId: string) =>
+        operator(env(requestId, SetBotSkillEnabledCommand, { botId, skillId, enabled: true }));
+      assert.equal((yield* grant("not-ready")).outcome.kind, "error");
+      const enable = (requestId: string, version: number) =>
+        dispatch(
+          env(requestId, ManageSkillPackageCommand, { operation: "enable", skillId }, version),
+        );
+      assert.equal((yield* enable("enable", 1)).outcome.kind, "success");
+      assert.deepEqual((yield* list()).allowedSkillIds, []);
+      assert.equal((yield* grant("grant")).outcome.kind, "success");
+      assert.deepEqual((yield* list()).allowedSkillIds, [skillId]);
+      assert.deepEqual((yield* list(other.bot.botId)).allowedSkillIds, []);
+      const snapshotStream = yield* makeProjectionSubscription();
+      const pages = yield* snapshotStream({ after: null }).pipe(
+        Stream.takeUntil((item) => item.kind === "snapshot" && item.last),
+        Stream.runCollect,
+      );
+      const page = pages.find(
+        (item) => item.kind === "snapshot" && item.snapshot.managedSkills?.length,
+      );
+      if (page?.kind !== "snapshot") return yield* Effect.die("Expected snapshot");
+      expect(page.snapshot.managedSkills).toEqual([
+        { ...item, enabled: true, version: 2, updatedAt: expect.any(String) },
+      ]);
+      expect(JSON.stringify(page.snapshot)).not.toContain("Private document body");
+      const binding = caller({
+        bindingId: BindingId.make("managed-grant"),
+        conversationId: helper.mainConversation.conversationId,
+        botId,
+        kind: "bot_main",
+        projectId: projectA,
+        threadId: ThreadId.make("managed-thread"),
+      });
+      yield* insertBinding(binding);
+      const snapshot = yield* seedExecutionRun({
+        caller: binding,
+        runId: RunId.make("managed-skill-run"),
+        ordinal: 1,
+        cwd: "/fixture",
+        modelSelection: readyModel,
+        allowedSkillIds: [skillId],
+      });
+      const resolve = yield* makeManagedSkillFiles(sql);
+      const frozen = resolveFrozenExecutionSkills(
+        snapshot,
+        [
+          {
+            id: SkillId.make("native"),
+            name: "unrelated",
+            path: "ignored",
+            enabled: true,
+            projectId: null,
+          },
+        ],
+        undefined,
+        resolve,
+      );
+      const [file] = yield* frozen;
+      if (!file) return yield* Effect.die("Expected a staged file");
+      expect(yield* fs.readFileString(file.path)).toContain("Private document body");
+      expect(
+        yield* Effect.flip(frozen.pipe(Effect.provideService(HostProcess.Platform, "darwin"))),
+      ).toMatchObject({ _tag: "ExecutionSkillDiscoveryError" });
+      const update = (requestId: string, version: number, doc: string) =>
+        dispatch(
+          env(
+            requestId,
+            ManageSkillPackageCommand,
+            { operation: "upgrade", skillId, document: doc },
+            version,
+          ),
+        );
+      const updatedDocument = document.replace("1.0", "2.0");
+      assert.equal((yield* update("stale", 1, updatedDocument)).outcome.kind, "error");
+      assert.equal((yield* update("bad", 2, "not a skill")).outcome.kind, "error");
+      assert.equal((yield* update("same", 2, document)).outcome.kind, "error");
+      // Fail after the old revision and its grants have been retired in the transaction.
+      yield* sql`CREATE TRIGGER reject_replacement BEFORE INSERT ON exodus_managed_skills
+        BEGIN SELECT RAISE(ABORT, 'fixture: replacement unavailable'); END`;
+      assert.equal(
+        (yield* Effect.flip(update("rollback", 2, updatedDocument)))._tag,
+        "internal_fault",
+      );
+      yield* sql`DROP TRIGGER reject_replacement`;
+      assert.deepEqual((yield* list()).allowedSkillIds, [skillId]);
+      assert.deepEqual(yield* frozen, [file]);
+      assert.deepEqual(yield* sql`SELECT release FROM exodus_managed_skills`, [{ release: "1.0" }]);
+      assert.equal(
+        (yield* dispatch(
+          env("disable", ManageSkillPackageCommand, { operation: "disable", skillId }, 2),
+        )).outcome.kind,
+        "success",
+      );
+      assert.equal((yield* enable("re-enable", 3)).outcome.kind, "success");
+      // A reconnection may retry the old successful request; replay must not grant again.
+      assert.equal((yield* grant("grant")).outcome.kind, "success");
+      assert.deepEqual((yield* list()).allowedSkillIds, []);
+      assert.equal((yield* Effect.flip(frozen))._tag, "ExecutionSkillDiscoveryError");
+      assert.equal((yield* grant("re-grant")).outcome.kind, "success");
+      const updated = yield* update("upgrade", 4, updatedDocument);
+      if (
+        updated.command !== ManageSkillPackageCommand ||
+        updated.outcome.kind !== "success" ||
+        !updated.outcome.value
+      )
+        return yield* Effect.die("Expected upgrade");
+      const next = updated.outcome.value;
+      expect(next.skillId).not.toBe(skillId);
+      assert.equal(next.enabled, false);
+      assert.equal((yield* Effect.flip(frozen))._tag, "ExecutionSkillDiscoveryError");
+      assert.equal((yield* grant("missing")).outcome.kind, "error");
+      assert.equal(
+        (yield* dispatch(
+          env(
+            "remove",
+            ManageSkillPackageCommand,
+            { operation: "remove", skillId: next.skillId },
+            1,
+          ),
+        )).outcome.kind,
+        "success",
+      );
+      assert.deepEqual((yield* list()).entries, []);
+      const reinstall = yield* dispatch({ ...install, requestId: RequestId.make("reinstall") });
+      if (reinstall.command !== ManageSkillPackageCommand || reinstall.outcome.kind !== "success")
+        return yield* Effect.die("Expected reinstallation");
+      expect(reinstall.outcome.value?.skillId).not.toBe(skillId);
+      assert.deepEqual((yield* list()).allowedSkillIds, []);
+    }).pipe(
+      Effect.provide(makeTestLayer()),
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Architecture, "x64"),
+    ),
 );
 
 it.effect("allows Main Bot room_member binding with granted project user sourceRef", () =>

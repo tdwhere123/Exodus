@@ -1,22 +1,35 @@
-import { selectActiveBots, selectAvailableSkillsForBot } from "@exodus/client-runtime/bot";
+import {
+  makeManageSkillPackageEnvelope,
+  selectActiveBots,
+  selectAvailableSkillsForBot,
+} from "@exodus/client-runtime/bot";
 import { resolveProviderInstanceDisplayName } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { deriveBotSkillId } from "@exodus/contracts/bot";
+import { deriveBotSkillId, ManageSkillPackageCommand } from "@exodus/contracts/bot";
 import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
-import type { BotId } from "@exodus/contracts/protocol/identity";
+import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { randomUUID } from "~/host/identity/clientIds";
+import { ManagedSkillPackages } from "../sections/skills/ManagedSkillPackages";
+import type { SettingsDispatchCommand } from "./controllers/useSettingsActions";
 import { readBotSkillCatalog } from "@exodus/shared/exodusSkills";
 import {
   BotSkillsSection,
   type HostSkillCatalog,
   type SkillNeighbor,
-} from "../sections/BotSkillsSection";
+} from "../sections/skills/BotSkillsSection";
 
 export function ConnectedBotSkillsSection({
   state,
   providers,
   onManage,
+  writer,
+  supported,
 }: {
+  readonly supported?: boolean | undefined;
+  readonly writer?:
+    | { readonly environmentId: EnvironmentId; readonly dispatchCommand: SettingsDispatchCommand }
+    | undefined;
   readonly state: DomainProjectionState | null;
   readonly providers: readonly ServerProvider[];
   readonly onManage: (botId: BotId) => void;
@@ -55,5 +68,43 @@ export function ConnectedBotSkillsSection({
         const catalog = selectAvailableSkillsForBot({ state, botId, providers, projectId: null });
         return { ...identity, status: catalog.freshness, skills: catalog.entries };
       });
-  return <BotSkillsSection bots={bots} catalogs={catalogs} onManage={onManage} />;
+  return (
+    <>
+      {state && supported !== undefined && (
+        <ManagedSkillPackages
+          supported={supported}
+          installed={Object.values(state.managedSkills)}
+          assignments={Object.values(state.skillConfigs).filter((config) => config.enabled)}
+          bots={bots ?? []}
+          write={
+            writer
+              ? async (payload, expectedVersion) => {
+                  const result = await writer.dispatchCommand(
+                    writer.environmentId,
+                    makeManageSkillPackageEnvelope({
+                      requestId: randomUUID(),
+                      payload,
+                      expectedVersion,
+                    }),
+                  );
+                  if (
+                    result._tag === "Failure" ||
+                    result.value.command !== ManageSkillPackageCommand
+                  )
+                    return "unknown";
+                  const outcome = result.value.outcome;
+                  if (outcome.kind === "error")
+                    return outcome.error._tag === "version_conflict" ||
+                      outcome.error._tag === "target_invalidated"
+                      ? "stale"
+                      : "rejected";
+                  return "accepted";
+                }
+              : undefined
+          }
+        />
+      )}
+      <BotSkillsSection bots={bots} catalogs={catalogs} onManage={onManage} />
+    </>
+  );
 }

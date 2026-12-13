@@ -18,7 +18,9 @@ import {
   type SqliteMigratorContract,
 } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import ExodusV010 from "./ExodusV010.ts";
+import ManagedSkillPackages from "./ManagedSkillPackages.ts";
 import { collectionHealthDdl } from "./settings/collectionHealth.ts";
+import { externalMcpDdl } from "./settings/externalMcp.ts";
 
 export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
@@ -29,6 +31,11 @@ const loader = Migrator.fromRecord({
     const sql = yield* SqlClient.SqlClient;
     for (const ddl of collectionHealthDdl) yield* sql.unsafe(ddl);
   }),
+  "3_ExternalMcpRegistry": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    for (const ddl of externalMcpDdl) yield* sql.unsafe(ddl);
+  }),
+  "4_ManagedSkillPackages": ManagedSkillPackages,
 });
 const migrate = Migrator.make({});
 

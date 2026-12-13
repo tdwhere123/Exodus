@@ -308,6 +308,7 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
         allowedSkillIds,
         allowedToolIds: yield* resolveFrozenToolIds({
           kind: "room_member",
+          botId: target.bot.botId,
           grantedProjectId: target.projectId,
           canReplyToRoomInviter: invitationOrigin?.allowReply === true,
           isHumanRoomCoordinator:

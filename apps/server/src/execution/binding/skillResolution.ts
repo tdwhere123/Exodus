@@ -12,11 +12,19 @@ import * as Schema from "effect/Schema";
 import type { ExecutionSnapshot, SkillId } from "@exodus/contracts/execution";
 
 import {
+  isManagedSkill,
   type DiscoveredBotSkill,
   discoveredSkillsFromProviders,
   readBotSkillCatalog,
   resolveBotSkills,
 } from "@exodus/shared/exodusSkills";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import type * as SqlClient from "effect/sql/SqlClient";
+import {
+  managedSkillsSupported,
+  parseSkillDocument,
+} from "../../host/settings/managedSkillPackages.ts";
 import type { ProviderInstanceRegistry } from "../provider/registry/ProviderInstanceRegistry.ts";
 
 export class ExecutionSkillDiscoveryError extends Schema.TaggedError<
@@ -154,11 +162,32 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
     snapshot: ExecutionSnapshot | undefined,
     catalog: ReadonlyArray<CatalogSkill>,
     instances: ProviderInstanceRegistry["Service"] | undefined,
+    resolveManaged?: Effect.Success<ReturnType<typeof makeManagedSkillFiles>>,
   ) {
     if (snapshot === undefined || snapshot.allowedSkillIds.length === 0) return [];
     const expectedIds = new Set(snapshot.allowedSkillIds);
+    const resolve = Effect.fn("ExodusExecution.overlayManaged")(function* (
+      native: ReadonlyArray<CatalogSkill>,
+    ) {
+      if (!snapshot.allowedSkillIds.some(isManagedSkill))
+        return yield* resolveExecutionSkills(snapshot, native);
+      const managed = yield* (resolveManaged?.(snapshot) ?? Effect.succeed([])).pipe(
+        Effect.mapError(
+          () =>
+            new ExecutionSkillDiscoveryError({
+              cwd: snapshot.workspaceIdentity.cwd,
+              projectId: snapshot.projectId,
+              cause: "Managed skill unavailable for this Bot.",
+            }),
+        ),
+      );
+      return yield* resolveExecutionSkills(snapshot, [
+        ...native.filter((item) => !isManagedSkill(item.id)),
+        ...managed,
+      ]);
+    });
     const resolved = yield* Effect.gen(function* () {
-      if (catalog.length > 0) return yield* resolveExecutionSkills(snapshot, catalog);
+      if (catalog.length > 0) return yield* resolve(catalog);
       const instance = yield* (
         instances?.getInstance(snapshot.modelSelection.instanceId) ?? Effect.undefined
       );
@@ -174,10 +203,7 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
         snapshot.projectId,
         snapshot.workspaceIdentity.cwd,
       );
-      return yield* resolveExecutionSkills(
-        snapshot,
-        catalogSkillsFromDiscovered(discovered, snapshot.projectId),
-      );
+      return yield* resolve(catalogSkillsFromDiscovered(discovered, snapshot.projectId));
     });
     if (resolved.length < expectedIds.size) {
       return yield* new ExecutionSkillDiscoveryError({
@@ -217,4 +243,67 @@ export const resolveExecutionSkills = Effect.fn("ExodusExecution.resolveSkills")
     }).pipe(Effect.orElseSucceed(Option.none)),
   );
   return files.flatMap((file) => (Option.isSome(file) ? [file.value] : []));
+});
+
+interface GrantedSkill {
+  readonly skillId: SkillId;
+  readonly name: string;
+  readonly document: string;
+  readonly digest: string;
+}
+
+// Pi accepts individual files only. A private directory exists only for the lifetime of this
+// Host, and only if a granted skill is actually used. No caller can supply a filesystem path.
+export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* (
+  sql: SqlClient.SqlClient | undefined,
+) {
+  const scope = yield* Effect.scope;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const lock = yield* Semaphore.make(1);
+  const directory = yield* Effect.cached(
+    fs
+      .makeTempDirectoryScoped({ prefix: "exodus-skills-" })
+      .pipe(Scope.provide(scope), Effect.flatMap(fs.realPath)),
+  );
+  const invalid = { _tag: "target_invalidated" } as const;
+  return Effect.fn("ManagedSkills.resolveGranted")(function* (snapshot: ExecutionSnapshot) {
+    const ids = [...new Set(snapshot.allowedSkillIds.filter(isManagedSkill))];
+    if (ids.length === 0) return [];
+    if (!sql || !(yield* managedSkillsSupported)) return yield* Effect.fail(invalid);
+
+    // A queued snapshot must not revive a package after a revoke, upgrade or uninstall.
+    const rows = yield* sql<GrantedSkill>`
+      SELECT p.skill_id AS skillId, p.name, p.document, p.digest
+      FROM exodus_execution_bindings b
+      JOIN exodus_bot_skill_configs c ON c.bot_id = b.bot_id AND c.enabled = 1
+      JOIN exodus_managed_skills p ON p.skill_id = c.skill_id AND p.enabled = 1
+      WHERE b.binding_id = ${snapshot.bindingId} AND b.generation = ${snapshot.bindingGeneration}
+        AND b.conversation_id IS ${snapshot.conversationId} AND b.project_id IS ${snapshot.projectId}
+        AND b.thread_id = ${snapshot.t3ThreadId} AND b.status = 'valid'
+        AND p.skill_id IN ${sql.in(ids)} ORDER BY p.skill_id
+    `;
+    if (rows.length !== ids.length) return yield* Effect.fail(invalid);
+    const root = yield* directory;
+    return yield* Effect.forEach(rows, (row) =>
+      Effect.gen(function* () {
+        const doc = yield* parseSkillDocument(row.document);
+        if (doc.digest !== row.digest || doc.name !== row.name) return yield* Effect.fail(invalid);
+        const file = path.join(root, `${doc.digest}.md`);
+        yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            if (!(yield* fs.exists(file))) {
+              yield* fs.writeFileString(file, doc.markdown, { flag: "wx", mode: 0o600 });
+            } else if (
+              (yield* fs.realPath(file)) !== file ||
+              (yield* fs.readFileString(file)) !== doc.markdown
+            ) {
+              return yield* Effect.fail(invalid);
+            }
+          }),
+        );
+        return { id: row.skillId, name: doc.name, path: file, projectId: null, enabled: true };
+      }),
+    );
+  });
 });

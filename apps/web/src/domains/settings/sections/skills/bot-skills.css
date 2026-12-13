@@ -111,3 +111,26 @@
   outline: 2px solid var(--ex-focus-rim);
   outline-offset: -2px;
 }
+
+[data-slot="skill-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-slot="skill-confirm"] {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--ex-well-bg);
+  border-radius: var(--ex-radius-card);
+  font-size: var(--ex-text-ui);
+  label,
+  input {
+    display: block;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  input {
+    margin-top: 8px;
+  }
+}

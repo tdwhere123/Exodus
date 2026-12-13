@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { AuthOrchestrationOperateScope } from "../../../src/access/session/auth.ts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+} from "../../../src/access/session/auth.ts";
+import { ManageSkillPackageCommand } from "../../../src/bot/identity/bots.ts";
 import { clientRpcRequiredScopes } from "../../../src/access/session/clientRpcPermissions.ts";
 import {
   AssetCreateUrlResult,
@@ -11,6 +16,7 @@ import {
 import {
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
+  EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -122,6 +128,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS),
       ...Object.values(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS),
       ...Object.values(EXODUS_EXTERNAL_ACCOUNT_METHODS),
+      ...Object.values(EXODUS_EXTERNAL_MCP_METHODS),
       ...Object.values(EXODUS_USAGE_QUERY_METHODS),
       ...Object.values(EXODUS_VOICE_METHODS),
       ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
@@ -141,6 +148,14 @@ describe("WebSocket RPC contracts", () => {
     ]) {
       expect(WsRpcGroup.requests.has(removedMethod)).toBe(false);
     }
+  });
+
+  it("requires both orchestration and settings rights to change skill packages", () => {
+    expect(
+      clientRpcRequiredScopes(EXODUS_WS_METHODS.dispatchCommand, {
+        command: ManageSkillPackageCommand,
+      }),
+    ).toEqual([AuthOrchestrationOperateScope, AuthOrchestrationReadScope, AuthSettingsWriteScope]);
   });
 
   it("requires operate scope for both voice methods", () => {

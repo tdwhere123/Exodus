@@ -53,3 +53,12 @@ export {
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
 } from "./threadMetadataMcp.ts";
+
+export {
+  ExternalMcpChange,
+  ExternalMcpChanged,
+  ExternalMcpListResponse,
+  ExternalMcpRejected,
+  type ExternalMcpServer,
+  ExternalMcpToolName,
+} from "./externalMcp.ts";

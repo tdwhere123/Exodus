@@ -11,6 +11,8 @@ import packageJson from "../../../../package.json" with { type: "json" };
 import * as ExecutionPermitHttp from "../../http/auth/ExecutionPermitHttp.ts";
 import { layer as layerExodusHandlers } from "../exodus/handlers.ts";
 import { ExodusToolkit } from "../exodus/tools.ts";
+import { ExternalMcpToolkit, layerExternalMcpHandlers } from "../exodus/externalMcp.ts";
+import { layer as layerExternalMcpRegistry } from "../../../access/external-mcp/registry.ts";
 import { FileDraftToolkit, layerFileDraftHandlers } from "../exodus/fileDraft.ts";
 import {
   buildToolCatalog,
@@ -261,6 +263,10 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 export const layerExodusToolkit = toolkitRegistration(ExodusToolkit, layerExodusHandlers);
 export const layerFileDraftToolkit = toolkitRegistration(FileDraftToolkit, layerFileDraftHandlers);
+export const layerExternalMcpToolkit = toolkitRegistration(
+  ExternalMcpToolkit,
+  layerExternalMcpHandlers,
+);
 const layerRemoteHostToolkit = toolkitRegistration(RemoteHostToolkit, RemoteHostHandlers.layer);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
@@ -377,6 +383,7 @@ export const layerTools = Layer.mergeAll(
   layerExodusToolkit,
   layerMessageToolkit,
   layerFileDraftToolkit,
+  layerExternalMcpToolkit.pipe(Layer.provide(layerExternalMcpRegistry)),
   layerRemoteHostToolkit,
 );
 

@@ -1,6 +1,7 @@
 import { AutomationHumanCommands, DisclosureHumanCommands } from "@exodus/contracts/automation";
 import {
   BotUserCommands,
+  ManageSkillPackageCommand,
   EditAboutMeCommand,
   LifecycleUserCommands,
   ResetPersonaDocumentCommand,
@@ -30,7 +31,11 @@ import {
   type ExodusCommandTag,
 } from "@exodus/contracts/protocol/command";
 import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
-import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import {
+  AuthSettingsWriteScope,
+  GrantBotProjectCommand,
+  RevokeBotProjectCommand,
+} from "@exodus/contracts/access";
 import { ObservationHumanCommands } from "@exodus/contracts/observation";
 import { ReceiptId, type RequestId } from "@exodus/contracts/protocol/identity";
 import {
@@ -528,6 +533,12 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     if (
       commandRequiresHumanPrincipal(envelope.command) &&
       !isVerifiedHumanOperatePrincipal(effectivePrincipal)
+    ) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+    if (
+      envelope.command === ManageSkillPackageCommand &&
+      !effectivePrincipal?.scopes.includes(AuthSettingsWriteScope)
     ) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }

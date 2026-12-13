@@ -10,6 +10,8 @@ export interface ConfigOption {
 }
 
 export interface SkillConfigOption extends ConfigOption {
+  readonly managed?: boolean;
+  readonly shadowedByNative?: boolean;
   readonly enabled: boolean;
   readonly description?: string;
   readonly shadowedByName?: string;

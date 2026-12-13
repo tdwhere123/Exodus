@@ -77,6 +77,7 @@ export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
   /** Shipped with environment.serverVersion. An absent catalog is unknown, not an empty host. */
   bundledApps: Schema.optionalKey(Schema.Array(BundledHostApp)),
+  managedSkillsSupported: Schema.optionalKey(Schema.Boolean),
   auth: ServerAuthDescriptor,
   cwd: TrimmedNonEmptyString,
   databasePath: Schema.optionalKey(Schema.String),

@@ -31,6 +31,7 @@ import { mapDiagnosticsFromResources } from "~/domains/settings/connected/diagno
 import {
   keybindingRowsFromConfig,
   mapDevicesFromHost,
+  mapGeneralFromSettings,
   mapModelsFromProviders,
   mapUsageFromSummary,
   resolveUsageTotalsAndCompleteness,
@@ -379,6 +380,26 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
     expect(html).toContain("Prompt suggestions");
     expect(html).toContain("Notification mode");
     expect(html).toContain("Keep host awake while agents work");
+  });
+
+  it("keeps local controls visible without claiming a reply mode or power policy before Host readback", () => {
+    const render = (serverSettings: typeof DEFAULT_SERVER_SETTINGS | null) =>
+      renderEn(
+        <GeneralSettingsSection
+          general={mapGeneralFromSettings({ serverSettings })}
+          onChangeGeneral={() => {}}
+        />,
+      );
+    const pending = render(null);
+    expect(pending).toContain("Send shortcut");
+    expect(pending).toContain("Tool call visibility");
+    expect(pending).not.toContain("Reply display");
+    expect(pending).not.toContain("Prompt suggestions");
+    expect(pending).not.toContain("Power and background work");
+    const loaded = render(DEFAULT_SERVER_SETTINGS);
+    expect(loaded).toContain("Reply display");
+    expect(loaded).toContain("Prompt suggestions");
+    expect(loaded).toContain("Keep host awake while agents work");
   });
 
   it("renders extended Appearance typography, code, and diff controls", () => {

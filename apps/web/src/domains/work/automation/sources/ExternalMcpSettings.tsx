@@ -1,0 +1,340 @@
+import { useAtomValue } from "@effect/atom-react";
+import { configuredSecretSources, type SecretRequestSource } from "@exodus/client-runtime/access";
+import { selectActiveBots } from "@exodus/client-runtime/bot";
+import { createEnvironmentRpcCommand } from "@exodus/client-runtime/transport/rpc";
+import { RequestId, type BotId, type EnvironmentId } from "@exodus/contracts/protocol/identity";
+import type { ExternalMcpChange, ExternalMcpServer } from "@exodus/contracts/protocol/mcp";
+import { EXODUS_EXTERNAL_MCP_METHODS } from "@exodus/contracts/protocol/rpc";
+import { T, msg, useMessages } from "gt-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { useExodusDomainProjection } from "~/environments/exodus";
+import { serverEnvironment } from "~/environments/server";
+import { randomUUID } from "~/host/identity/clientIds";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { FormRow } from "~/ui/form/FormRow";
+import { FormSection } from "~/ui/form/FormSection";
+import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
+import { Button } from "~/ui/primitives/button";
+import { Checkbox } from "~/ui/primitives/checkbox";
+import { withUiCleanup } from "~/ui/withUiCleanup";
+import { EditorSelectRow } from "./automationEditorControls";
+import { ExternalMcpForm } from "./ExternalMcpForm";
+
+const listServers = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "external-mcp-list",
+  tag: EXODUS_EXTERNAL_MCP_METHODS.list,
+});
+const changeServer = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "external-mcp-change",
+  tag: EXODUS_EXTERNAL_MCP_METHODS.change,
+});
+
+type Bot = { readonly botId: BotId; readonly name: string };
+type Edit = (
+  server: ExternalMcpServer | undefined,
+  change: ExternalMcpChange["change"],
+) => Promise<boolean>;
+const statuses = {
+  unchecked: msg("Saved · not checked"),
+  available: msg("Discovery succeeded"),
+  unavailable: msg("Could not discover tools"),
+  authorization_required: msg("Check the credential reference"),
+  expired: msg("Discovery expired · check again"),
+  disconnected: msg("Disconnected"),
+} satisfies Record<ExternalMcpServer["state"], unknown>;
+
+export function ExternalMcpHost({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const t = useMessages();
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const sources = config ? configuredSecretSources(config.settings.secretProviders, t) : [];
+  const bots = selectActiveBots(useExodusDomainProjection(environmentId).state).filter(
+    (bot) => bot.deletionBarrierAt === null,
+  );
+  const read = useAtomCommand(listServers, { reportFailure: false });
+  const write = useAtomCommand(changeServer, { reportFailure: false });
+  const [servers, setServers] = useState<readonly ExternalMcpServer[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(true);
+  const active = useRef<AbortController | null>(null);
+
+  async function sync(input?: ExternalMcpChange): Promise<boolean> {
+    if (active.current) return false;
+    const operation = new AbortController();
+    active.current = operation;
+    const { signal } = operation;
+    setBusy(true);
+    setError(null);
+    return withUiCleanup(
+      async () => {
+        const result = input ? await write({ environmentId, input }, { signal }) : null;
+        if (signal.aborted) return false;
+        // Always read back the Host, including conflicts and uncertain write outcomes.
+        const current = await read({ environmentId, input: {} }, { signal });
+        if (signal.aborted) return false;
+        if (current._tag !== "Success") {
+          setServers([]);
+          setError(t(msg("Could not refresh MCP services. Check the host and retry.")));
+          return result?._tag === "Success";
+        }
+        setServers(current.value.servers);
+        if (result?._tag === "Failure") {
+          setError(
+            t(msg("The host did not confirm this change. Review the current service and retry.")),
+          );
+          return false;
+        }
+        return true;
+      },
+      () => {
+        if (active.current === operation) {
+          active.current = null;
+          setBusy(false);
+        }
+      },
+    );
+  }
+  const refresh = useEffectEvent(() => void sync());
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancel stale reads/writes on host switch, never carry settings across environments
+  useEffect(() => {
+    refresh();
+    return () => {
+      active.current?.abort();
+      active.current = null;
+    };
+  }, []);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- refresh time-limited host discovery rather than inferring grants locally
+  useEffect(() => {
+    if (busy) return;
+    const now = Date.now();
+    const next = Math.min(
+      ...servers.flatMap((server) =>
+        server.validUntil && Date.parse(server.validUntil) > now
+          ? [Date.parse(server.validUntil)]
+          : [],
+      ),
+    );
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(refresh, next - now + 1);
+    return () => window.clearTimeout(timer);
+  }, [servers, busy]);
+  return (
+    <ExternalMcpSection
+      servers={servers}
+      bots={bots}
+      sources={sources}
+      error={error}
+      busy={busy}
+      refresh={() => void sync()}
+      edit={(server, change) =>
+        sync({
+          requestId: RequestId.make(randomUUID()),
+          serverId: server?.serverId ?? randomUUID(),
+          expectedVersion: server?.version ?? 0,
+          change,
+        })
+      }
+    />
+  );
+}
+
+export function ExternalMcpSection({
+  servers,
+  bots,
+  sources,
+  error,
+  busy,
+  refresh,
+  edit,
+}: {
+  readonly servers: readonly ExternalMcpServer[];
+  readonly bots: readonly Bot[];
+  readonly sources: readonly SecretRequestSource[];
+  readonly error: string | null;
+  readonly busy: boolean;
+  readonly refresh: () => void;
+  readonly edit: Edit;
+}) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <FormSection
+      title={<T>External MCP services</T>}
+      description={
+        <T>
+          Check a service, then choose which tools each Bot may use. Grants apply to new runs. Check
+          again when discovery expires.
+        </T>
+      }
+      action={
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="ghost-muted" disabled={busy} onClick={refresh}>
+            <T>Refresh</T>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busy || adding}
+            onClick={() => setAdding(true)}
+          >
+            <T>Add service</T>
+          </Button>
+        </div>
+      }
+    >
+      {error ? <p role="alert">{error}</p> : null}
+      <RevealDisclosure open={adding}>
+        <ExternalMcpForm
+          server={undefined}
+          sources={sources}
+          disabled={busy}
+          cancel={() => setAdding(false)}
+          save={(change) =>
+            void edit(undefined, change).then((ok) => {
+              if (ok) setAdding(false);
+            })
+          }
+        />
+      </RevealDisclosure>
+      {servers.map((server) => (
+        <McpRow
+          key={server.serverId}
+          server={server}
+          bots={bots}
+          sources={sources}
+          disabled={busy}
+          edit={edit}
+        />
+      ))}
+    </FormSection>
+  );
+}
+
+function McpRow({
+  server,
+  bots,
+  sources,
+  disabled,
+  edit,
+}: {
+  readonly server: ExternalMcpServer;
+  readonly bots: readonly Bot[];
+  readonly sources: readonly SecretRequestSource[];
+  readonly disabled: boolean;
+  readonly edit: Edit;
+}) {
+  const t = useMessages();
+  const [editing, setEditing] = useState(false);
+  const [botId, setBotId] = useState("");
+  const bot = bots.find((b) => b.botId === botId);
+  const granted = server.grants.find((g) => g.botId === bot?.botId)?.tools ?? [];
+  const connected = server.state !== "disconnected";
+  return (
+    <div data-slot="external-mcp-service">
+      <FormRow
+        label={server.name}
+        description={
+          <>
+            <span className="break-all">{server.endpoint}</span>
+            {" · "}
+            <span role="status">{t(statuses[server.state])}</span>
+          </>
+        }
+        control={
+          <div className="flex flex-wrap gap-2">
+            {connected ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={disabled || editing}
+                onClick={() => void edit(server, { kind: "check" })}
+              >
+                <T>Check service</T>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost-muted"
+              disabled={disabled || editing}
+              onClick={() => setEditing(true)}
+            >
+              {connected ? <T>Edit</T> : <T>Reconnect</T>}
+            </Button>
+            {connected ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost-muted"
+                disabled={disabled || editing}
+                onClick={() => void edit(server, { kind: "disconnect" })}
+              >
+                <T>Disconnect</T>
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+      <RevealDisclosure open={editing}>
+        <ExternalMcpForm
+          key={server.version}
+          server={server}
+          sources={sources}
+          disabled={disabled}
+          cancel={() => setEditing(false)}
+          save={(change) =>
+            void edit(server, change).then((ok) => {
+              if (ok) setEditing(false);
+            })
+          }
+        />
+      </RevealDisclosure>
+      {!editing && server.state === "available" ? (
+        server.tools.length === 0 ? (
+          <p>
+            <T>No tools were advertised.</T>
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <EditorSelectRow
+              label={<T>Tool permissions</T>}
+              ariaLabel={t(msg("MCP tool permissions for {name}"), { name: server.name })}
+              value={bot?.botId ?? ""}
+              onValueChange={setBotId}
+              items={[
+                { value: "", label: t(msg("Choose a Bot")) },
+                ...bots.map((b) => ({ value: b.botId, label: b.name })),
+              ]}
+              disabled={disabled || bots.length === 0}
+            />
+            <ul className="max-h-60 space-y-2 overflow-y-auto">
+              {server.tools.map((tool) => (
+                <li key={tool} className="flex items-center gap-2 break-all">
+                  {bot ? (
+                    <Checkbox
+                      aria-label={tool}
+                      disabled={disabled}
+                      checked={granted.includes(tool)}
+                      onCheckedChange={(checked) =>
+                        void edit(server, {
+                          kind: "grant",
+                          botId: bot.botId,
+                          tools: checked
+                            ? [...granted, tool]
+                            : granted.filter((name) => name !== tool),
+                        })
+                      }
+                    />
+                  ) : null}
+                  {tool}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      ) : null}
+    </div>
+  );
+}

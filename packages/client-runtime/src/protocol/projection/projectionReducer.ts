@@ -16,7 +16,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { ProjectGrantRequest } from "@exodus/contracts/access";
 import type { AutomationReportProjection } from "@exodus/contracts/automation";
-import type { BotModelReadiness, BotSkillConfig } from "@exodus/contracts/bot";
+import type { BotModelReadiness, BotSkillConfig, ManagedSkillPackage } from "@exodus/contracts/bot";
 import type {
   ChapterAnchorProjection,
   ConversationReadState,
@@ -55,6 +55,7 @@ export interface DomainProjectionState {
   readonly conversations: Readonly<Record<string, Conversation>>;
   readonly bindings: Readonly<Record<string, ExecutionBindingProjection>>;
   readonly currentBindings: Readonly<Record<string, CurrentExecutionBinding>>;
+  readonly managedSkills: Readonly<Record<string, ManagedSkillPackage>>;
   readonly skillConfigs: Readonly<Record<string, BotSkillConfig>>;
   readonly workItems: Readonly<Record<string, WorkItemProjection>>;
   readonly workAttempts: Readonly<Record<string, WorkAttemptProjection>>;
@@ -82,6 +83,7 @@ export const emptyDomainProjectionState: DomainProjectionState = {
   conversations: {},
   bindings: {},
   currentBindings: {},
+  managedSkills: {},
   skillConfigs: {},
   workItems: {},
   workAttempts: {},
@@ -271,6 +273,12 @@ function replaceWithSnapshot(
     (binding) => currentBindingKey(binding.scope),
     versionOf,
   );
+  const managedSkills = indexBy(
+    "managed_skill",
+    (page) => page.managedSkills,
+    (item) => item.skillId,
+    versionOf,
+  );
   const skillConfigs = indexBy(
     "skill_config",
     (page) => page.skillConfigs,
@@ -376,6 +384,7 @@ function replaceWithSnapshot(
     conversations,
     bindings,
     currentBindings,
+    managedSkills,
     skillConfigs,
     workItems,
     workAttempts,
@@ -653,6 +662,7 @@ const projectionTables = {
   conversation: "conversations",
   binding: "bindings",
   current_binding: "currentBindings",
+  managed_skill: "managedSkills",
   skill_config: "skillConfigs",
   work_item: "workItems",
   work_attempt: "workAttempts",
@@ -683,6 +693,8 @@ function entityKey(entity: DomainProjectionUpsert | DomainProjectionKey): string
       return ("value" in entity ? entity.value : entity).bindingId;
     case "current_binding":
       return currentBindingKey(("value" in entity ? entity.value : entity).scope);
+    case "managed_skill":
+      return ("value" in entity ? entity.value : entity).skillId;
     case "skill_config": {
       const { botId, skillId } = "value" in entity ? entity.value : entity;
       return skillConfigKey(botId, skillId);

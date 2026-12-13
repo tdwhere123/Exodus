@@ -81,6 +81,7 @@ export type UsageWindowDays = 7 | 30 | 90;
 type UsageCompletenessState = "complete" | "partial" | "unknown" | "unavailable";
 
 export interface GeneralSettingsData {
+  readonly hostAccess?: "pending" | "readOnly" | "editable";
   readonly sendShortcut: "enter" | "mod-enter-multiline" | "mod-enter";
   readonly followUpBehavior: "steer" | "queue";
   readonly toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen";

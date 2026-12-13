@@ -10,6 +10,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import * as HostProcess from "@exodus/shared/HostProcess";
 import { BundledApps } from "../../../../src/host/settings/bundledApps.ts";
 import {
   makeServerConfigLoader,
@@ -160,7 +161,8 @@ it.effect(
         deferNetworkDiscovery: true,
         catalogsPerCwd: new Set(["pi"]),
         catalogDigests: true,
-      });
+      }).pipe(Effect.provideService(HostProcess.Platform, "darwin"));
+      assert.equal(deferred.managedSkillsSupported, false);
       assert.isFalse("bundledApps" in deferred);
       assert.equal(targetResolveCalls, 0);
       assert.equal(fullResolveCalls, 0);
@@ -177,9 +179,14 @@ it.effect(
         usageLimitsCommand: false,
         workspaceSnapshotsOnDemand: false,
         deferNetworkDiscovery: false,
-      }).pipe(Effect.provideService(BundledApps, bundledApps));
+      }).pipe(
+        Effect.provideService(BundledApps, bundledApps),
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Architecture, "x64"),
+      );
       const decoded = decodeConfig(encodeConfig(full));
       assert.deepEqual(decoded.bundledApps, bundledApps);
+      assert.equal(decoded.managedSkillsSupported, true);
       assert.equal(decoded.environment.serverVersion, "1.0.0");
       assert.equal(targetResolveCalls, 1);
       assert.equal(fullResolveCalls, 1);

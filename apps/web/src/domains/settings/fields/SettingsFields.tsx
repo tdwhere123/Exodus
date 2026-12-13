@@ -164,6 +164,7 @@ export function SettingsSegmentedRow<T extends string>(
     readonly ariaLabel?: string | undefined;
     readonly value: T;
     readonly items: ReadonlyArray<SegIn<T>>;
+    readonly optimistic?: boolean;
     readonly onValueChange: (value: T) => void;
     readonly disabled?: boolean | undefined;
     readonly size?: "sm" | "md" | undefined;
@@ -178,6 +179,7 @@ export function SettingsSegmentedRow<T extends string>(
       {...rowProps(p)}
       control={
         <SegmentedControl
+          optimistic={p.optimistic ?? true}
           size={p.size ?? "sm"}
           ariaLabel={p.ariaLabel ?? (typeof p.label === "string" ? p.label : "")}
           value={p.value}

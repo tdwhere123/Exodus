@@ -364,6 +364,7 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
           modelSelection: prep.modelSelection,
           allowedToolIds: yield* resolveFrozenToolIds({
             kind: "bot_main",
+            botId: bot.botId,
             grantedProjectId: prep.targetProjectId,
             isMainBot: bot.isMain,
           }),

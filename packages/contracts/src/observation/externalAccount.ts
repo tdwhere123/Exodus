@@ -56,6 +56,12 @@ export type ExternalAccountPublic = typeof ExternalAccountPublic.Type;
 export const ExternalAccountListRequest = Schema.Struct({});
 export const ExternalAccountListResponse = Schema.Struct({
   accounts: Schema.Array(ExternalAccountPublic),
+  gmailDesktop: Schema.optionalKey(
+    Schema.Struct({
+      configured: Schema.Boolean,
+      waitingFor: Schema.NullOr(AccountId),
+    }),
+  ),
 });
 
 export const ExternalAccountGetRequest = Schema.Struct({ accountId: AccountId });
@@ -104,7 +110,7 @@ export const ExternalAccountRevokeResponse = Schema.Struct({
   account: ExternalAccountPublic,
 });
 
-export const ExternalAccountBeginAuthorizationRequest = Schema.Struct({
+const ManualOAuthRequest = Schema.Struct({
   accountId: AccountId,
   authorizeUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
   tokenUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
@@ -112,6 +118,14 @@ export const ExternalAccountBeginAuthorizationRequest = Schema.Struct({
   redirectUri: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
   scopes: ScopeList,
 });
+export const ExternalAccountBeginAuthorizationRequest = Schema.Union([
+  ManualOAuthRequest,
+  Schema.Struct({
+    accountId: AccountId,
+    callback: Schema.Literal("gmail_desktop"),
+    clientId: Schema.optionalKey(ManualOAuthRequest.fields.clientId),
+  }).annotate({ parseOptions: { onExcessProperty: "error" } }),
+]);
 export const ExternalAccountBeginAuthorizationResponse = Schema.Struct({
   authorizationUrl: TrimmedNonEmptyString,
   state: TrimmedNonEmptyString,

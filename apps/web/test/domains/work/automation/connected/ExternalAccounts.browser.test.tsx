@@ -1,4 +1,9 @@
-import type { ExternalAccountPublic } from "@exodus/contracts/observation";
+import {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  type ExternalAccountPublic,
+  type ExternalAccountListResponse,
+} from "@exodus/contracts/observation";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
 import {
   EntityVersion,
@@ -13,26 +18,37 @@ import {
   AccountRow,
   ExternalAccountsSettingsGate,
 } from "~/domains/work/automation/sources/ExternalAccountsPanel";
-import { listExternalAccounts } from "~/domains/environment/observation/observationQueries";
+import {
+  listExternalAccounts,
+  beginExternalAccountAuthorization,
+  createExternalAccount,
+} from "~/domains/environment/observation/observationQueries";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { act, render } from "../../../../render";
 
 type ListResult =
   | {
       readonly _tag: "Success";
-      readonly value: { readonly accounts: readonly ExternalAccountPublic[] };
+      readonly value: typeof ExternalAccountListResponse.Type;
     }
   | { readonly _tag: "Failure" };
 
 const controls = vi.hoisted(() => ({
   environmentId: null as EnvironmentId | null,
   listeners: new Set<() => void>(),
+  create: vi.fn(),
+  begin: vi.fn(),
+  popup: vi.fn(),
   list: vi.fn<
     (
       input: { readonly environmentId: EnvironmentId },
       call: { readonly signal: AbortSignal },
     ) => Promise<ListResult>
   >(),
+}));
+
+vi.mock("~/host/identity/googleAuthorizationPopup", () => ({
+  reserveGoogleSignInPopup: controls.popup,
 }));
 
 vi.mock("~/environments/environments", async (importOriginal) => {
@@ -54,10 +70,12 @@ vi.mock("~/rpc/atomHooks", async (importOriginal) => {
   const original = await importOriginal<typeof import("~/rpc/atomHooks")>();
   return {
     ...original,
-    useAtomCommand: (command: unknown, ...args: never[]) =>
-      command === listExternalAccounts
-        ? controls.list
-        : (original.useAtomCommand as (...args: unknown[]) => unknown)(command, ...args),
+    useAtomCommand: (command: unknown, ...args: never[]) => {
+      if (command === listExternalAccounts) return controls.list;
+      if (command === createExternalAccount) return controls.create;
+      if (command === beginExternalAccountAuthorization) return controls.begin;
+      return (original.useAtomCommand as (...args: unknown[]) => unknown)(command, ...args);
+    },
   };
 });
 
@@ -72,6 +90,9 @@ function mockAccountHost(environmentId: EnvironmentId) {
     [Symbol.dispose]: () => {
       setAccountHost(null);
       controls.list.mockReset();
+      controls.create.mockReset();
+      controls.begin.mockReset();
+      controls.popup.mockReset();
     },
   };
 }
@@ -183,6 +204,75 @@ describe("External accounts", () => {
     await page.getByRole("button", { name: "Advanced settings" }).click();
     await expect.element(page.getByLabelText("Client ID")).toBeVisible();
     await expect.element(page.getByLabelText("Redirect URI")).toBeVisible();
+  });
+
+  it("hands Gmail to a reserved tab and waits for the host, not the popup, to confirm it", async () => {
+    const host = EnvironmentId.make("synthetic-gmail-host");
+    using _host = mockAccountHost(host);
+    const openAuthorization = vi.fn(() => true);
+    const discard = vi.fn();
+    controls.popup.mockReturnValue({ openAuthorization, discard });
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.search = new URLSearchParams({
+      response_type: "code",
+      state: "current",
+      code_challenge: "fixture",
+      code_challenge_method: "S256",
+      scope: GMAIL_READONLY_SCOPE,
+      redirect_uri: "http://127.0.0.1:53010/callback",
+    }).toString();
+    let accountId = "";
+    let connected = false;
+    controls.create.mockImplementation(async ({ input }: { input: { accountId: string } }) => {
+      accountId = input.accountId;
+      return { _tag: "Success" };
+    });
+    controls.begin.mockResolvedValue({
+      _tag: "Success",
+      value: { authorizationUrl: url.href, state: "current" },
+    });
+    controls.list.mockImplementation(async () => ({
+      _tag: "Success",
+      value: {
+        gmailDesktop: { configured: true, waitingFor: accountId && !connected ? accountId : null },
+        accounts: !accountId
+          ? []
+          : [
+              {
+                accountId,
+                connectorKind: GMAIL_CONNECTOR_KIND,
+                subject: "My mail",
+                scopes: [GMAIL_READONLY_SCOPE],
+                credentialScopeKey: "synthetic",
+                status: connected ? "active" : "pending",
+                createdAt: "2026-12-13T10:00:00.000Z",
+                updatedAt: "2026-12-13T10:00:00.000Z",
+                revokedAt: null,
+              },
+            ],
+      },
+    }));
+    await using screen = await render(settings());
+    await screen.getByRole("button", { name: "Gmail", exact: true }).click();
+    await expect
+      .element(screen.getByText("Sign in on the host computer", { exact: false }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Begin sign-in" }).click();
+    await expect.element(screen.getByText("Finish Google sign-in", { exact: false })).toBeVisible();
+    expect(controls.create).toHaveBeenCalledOnce();
+    expect(controls.begin).toHaveBeenCalledWith({
+      environmentId: host,
+      input: { accountId, callback: "gmail_desktop" },
+    });
+    expect(openAuthorization).toHaveBeenCalledWith(url.href);
+    expect(discard).toHaveBeenCalledOnce();
+    expect(document.body.textContent).not.toContain("Gmail is connected.");
+    expect(document.body.textContent).not.toContain("accounts.google.com");
+    connected = true;
+    await expect
+      .element(screen.getByText("Gmail is connected.", { exact: false }), { timeout: 5000 })
+      .toBeVisible();
+    expect(controls.begin).toHaveBeenCalledOnce();
   });
 
   it("only shows empty after a successful host read, keeping error and retry separate", async () => {

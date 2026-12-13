@@ -24,6 +24,7 @@ import {
   guardCredentialEndpoint,
   OutboundDnsLookup,
 } from "../../platform/http/outboundUrlGuard.ts";
+import { GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL } from "../../platform/http/googleOAuthLoopback.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
 import { publishLegacyExternalAccountCredentials } from "./legacyExternalAccountCredentials.ts";
@@ -101,15 +102,24 @@ const encodePending = Schema.encodeEffect(Schema.fromJsonString(PendingSecret));
 const decodePending = Schema.decodeUnknownEffect(Schema.fromJsonString(PendingSecret));
 const decodeTokenResponse = Schema.decodeEffect(Schema.fromJsonString(TokenResponse));
 
+type AuthorizationRequest = Exclude<
+  typeof ExternalAccountBeginAuthorizationRequest.Type,
+  { readonly callback: "gmail_desktop" }
+>;
+
 export class OAuthTokenManager extends Context.Service<
   OAuthTokenManager,
   {
     readonly beginAuthorization: (
-      request: typeof ExternalAccountBeginAuthorizationRequest.Type,
+      request: AuthorizationRequest,
     ) => Effect.Effect<
       typeof ExternalAccountBeginAuthorizationResponse.Type,
       ExternalAccountRejected
     >;
+    readonly discardPendingAuthorization: (
+      accountId: string,
+      state: string,
+    ) => Effect.Effect<void, ExternalAccountRejected>;
     readonly completeAuthorization: (
       request: typeof ExternalAccountCompleteAuthorizationRequest.Type,
     ) => Effect.Effect<void, ExternalAccountRejected>;
@@ -213,6 +223,11 @@ const make = Effect.gen(function* () {
         if (row.authorizeUrl === null || row.tokenUrl === null) {
           return Effect.fail(rejected("url_rejected"));
         }
+        if (
+          row.connectorKind === GMAIL_CONNECTOR_KIND &&
+          (row.authorizeUrl !== GOOGLE_AUTHORIZE_URL || row.tokenUrl !== GOOGLE_TOKEN_URL)
+        )
+          return Effect.fail(rejected("url_rejected"));
         return Effect.succeed({
           connectorKind: row.connectorKind,
           status: row.status,
@@ -416,7 +431,7 @@ const make = Effect.gen(function* () {
   });
 
   const beginAuthorization = Effect.fn("OAuthTokenManager.begin")(function* (
-    request: typeof ExternalAccountBeginAuthorizationRequest.Type,
+    request: AuthorizationRequest,
   ) {
     const account = yield* readAccount(request.accountId);
     if (account.status === "revoked") return yield* rejected("revoked");
@@ -474,6 +489,17 @@ const make = Effect.gen(function* () {
     url.searchParams.set("code_challenge", challenge);
     url.searchParams.set("code_challenge_method", "S256");
     return { authorizationUrl: url.toString(), state };
+  });
+
+  const discardPendingAuthorization = Effect.fn("OAuthTokenManager.discardPending")(function* (
+    accountId: string,
+    state: string,
+  ) {
+    const generation = authorizationAttemptGeneration(state);
+    if (generation === undefined) return;
+    const name = externalAccountPendingSecretName(accountId, generation);
+    const saved = Option.getOrUndefined(yield* readNamed(name, decodePending));
+    if (saved?.state === state) yield* removeNamed(name);
   });
 
   const completeAuthorization = Effect.fn("OAuthTokenManager.complete")(function* (
@@ -634,6 +660,7 @@ const make = Effect.gen(function* () {
 
   return OAuthTokenManager.of({
     beginAuthorization,
+    discardPendingAuthorization,
     completeAuthorization,
     accessToken,
     clearSecrets,

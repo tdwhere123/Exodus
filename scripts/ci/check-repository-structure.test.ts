@@ -3130,6 +3130,8 @@ exit 1
     expect(budgetWorkflow).not.toContain("&& 0 || 2");
     expect(budgetWorkflow).toContain("&& '0' || '2'");
     expect(budgetWorkflow).not.toContain("HEAD^2^{commit}");
+    expect(budgetWorkflow).toContain("types: [opened, reopened, synchronize, labeled, unlabeled]");
+    expect(budgetWorkflow).toContain("BASE_SHA: ${{ github.event.pull_request.base.sha }}");
 
     const match = /Compare with main[\s\S]*?run:\s*\|\n((?: {10}.*\n)+)/.exec(budgetWorkflow);
     expect(match).not.toBeNull();

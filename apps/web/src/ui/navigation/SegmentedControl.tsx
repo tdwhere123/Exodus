@@ -27,6 +27,8 @@ export interface SegmentedControlProps<T extends string> {
   readonly onValueChange: (value: T) => void;
   readonly size?: "sm" | "md";
   readonly variant?: "track" | "text";
+  /** Set false when only the owner can confirm the selected value. */
+  readonly optimistic?: boolean;
   readonly ariaLabel: string;
   readonly className?: string;
 }
@@ -45,6 +47,7 @@ export function SegmentedControl<T extends string>({
   onValueChange,
   size = "sm",
   variant = "track",
+  optimistic = true,
   ariaLabel,
   className,
 }: SegmentedControlProps<T>) {
@@ -63,6 +66,7 @@ export function SegmentedControl<T extends string>({
   });
 
   const activeOptimistic =
+    optimistic &&
     optimisticState.pending !== null &&
     optimisticState.basePropValue === value &&
     optimisticState.pending !== value &&
@@ -124,7 +128,7 @@ export function SegmentedControl<T extends string>({
     : enabled[0]?.id;
 
   const commitValue = (nextId: T) => {
-    if (nextId !== effectiveValue) {
+    if (optimistic && nextId !== effectiveValue) {
       setOptimisticState({ pending: nextId, basePropValue: value });
     }
     if (nextId !== value) {

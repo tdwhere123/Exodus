@@ -188,6 +188,9 @@ describe("Settings rich interactive sections", () => {
     );
     expect(html).toContain("Built into Studio");
     expect(html).toContain("Included with host version 0.1.3");
+    expect(html).toContain("cannot be removed separately");
+    expect(html).toContain("do not grant access to neighbors");
+    expect(html).toContain('aria-label="Search capabilities or access"');
     expect(html).toContain("May use: Files · Processes");
     expect(html).not.toContain("Browser preview");
     expect(html).not.toContain('role="switch"');
@@ -226,6 +229,26 @@ describe("Settings rich interactive sections", () => {
       );
     const html = skills(provider);
     expect(html).toContain("No Bots available");
+    const readOnly = renderEn(
+      <ConnectedBotSkillsSection
+        supported
+        state={emptyDomainProjectionState}
+        providers={[provider]}
+        onManage={() => {}}
+      />,
+    );
+    expect(readOnly).toContain("You can view these skills but cannot change them.");
+    expect(readOnly).not.toContain("Install SKILL.md");
+    const unsupported = renderEn(
+      <ConnectedBotSkillsSection
+        supported={false}
+        state={emptyDomainProjectionState}
+        providers={[provider]}
+        onManage={() => {}}
+      />,
+    );
+    expect(unsupported).toContain("This host cannot load local Markdown skills.");
+    expect(unsupported).not.toContain("Install SKILL.md");
     expect(html).toContain("Reading guide");
     expect(html).toContain("Discovered by Studio provider");
     expect(html).not.toContain("Private project guide");

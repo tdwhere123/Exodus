@@ -53,7 +53,7 @@ import {
   evaluateBotsModelReadiness,
 } from "../readiness/botModelReadiness.ts";
 import {
-  readBotSkillConfigs,
+  readBotSkillInputs,
   resolveBotSkills,
   setBotSkillEnabledInTx,
   setBotSkillsConfigInTx,
@@ -252,7 +252,7 @@ function makeReadOps(
   const listAvailableSkills: BotService["Service"]["listAvailableSkills"] = Effect.fn(
     "BotService.listAvailableSkills",
   )(function* (input) {
-    const { instanceId, configs } = yield* runRead(
+    const { instanceId, skillInputs } = yield* runRead(
       Effect.gen(function* () {
         const bot = yield* readBotById(input.botId);
         if (bot === undefined || bot.lifecycle === "deleting" || bot.lifecycle === "deleted") {
@@ -260,7 +260,7 @@ function makeReadOps(
         }
         return {
           instanceId: bot.defaultModel?.instanceId,
-          configs: yield* readBotSkillConfigs(input.botId),
+          skillInputs: yield* readBotSkillInputs(input.botId, true),
         };
       }),
     );
@@ -276,11 +276,13 @@ function makeReadOps(
             discovered: input.discovered,
             freshness: input.discovered.length ? ("fresh" as const) : ("valid_empty" as const),
           };
+    const ready = catalog.freshness === "fresh" || catalog.freshness === "valid_empty";
     return {
-      freshness: catalog.freshness,
+      freshness: ready && skillInputs.managed.length ? ("fresh" as const) : catalog.freshness,
       ...resolveBotSkills({
         discovered: catalog.discovered,
-        configs,
+        configs: skillInputs.configs,
+        managed: ready ? skillInputs.managed : [],
         targetProjectId: input.projectId,
       }),
     };

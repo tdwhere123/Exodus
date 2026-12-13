@@ -36,7 +36,10 @@ import type {
   UserProfilePatch,
 } from "../../settingsTypes";
 import type { UsagePreferencesPatch } from "../../fields/usagePreferences";
-import { reserveGoogleSignInPopup, type GoogleSignInPopup } from "../googleSignIn/popup";
+import {
+  reserveGoogleSignInPopup,
+  type GoogleSignInPopup,
+} from "~/host/identity/googleAuthorizationPopup";
 import {
   feedbackForProfileRead,
   feedbackForSignInOutcome,
@@ -92,6 +95,7 @@ export interface LocalGoogleAuthController {
 }
 
 interface UseSettingsPreferencesOptions extends StatusCallbacks {
+  readonly canEditGeneralHostSettings: boolean;
   readonly resolvedEnvId: EnvironmentId | null;
   readonly clientSettings: ClientSettings;
   readonly themeState: AppearanceRuntimeSnapshot;
@@ -434,7 +438,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
       onChangeGeneral: (p: Partial<GeneralSettingsData>) =>
         applyPref(
           pickDefined(p, GEN_CLIENT),
-          pickDefined(p, GEN_SERVER),
+          o.canEditGeneralHostSettings ? pickDefined(p, GEN_SERVER) : {},
           gt("Could not update host setting."),
         ),
       onChangeAppearancePreference: (p: Partial<AppearanceSettingsData>) =>

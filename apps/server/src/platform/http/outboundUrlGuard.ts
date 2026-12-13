@@ -260,7 +260,7 @@ const readCappedBody = async (
 
 export interface PinnedOutboundRequest {
   readonly url: string;
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   readonly headers: Readonly<Record<string, string>>;
   readonly body?: string;
   readonly addresses: ReadonlyArray<string>;

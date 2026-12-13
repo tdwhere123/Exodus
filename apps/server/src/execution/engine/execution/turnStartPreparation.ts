@@ -297,6 +297,7 @@ export const makeResolveStartExecutionSkills = (
   instances: Option.Option<ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]>,
   fileSystem: FileSystem.FileSystem,
   path: Path.Path,
+  resolveManaged?: Parameters<typeof resolveFrozenExecutionSkills>[3],
 ) =>
   Effect.fn("ProviderTurnStartService.resolveSkills")(function* <E>(
     snapshot: Parameters<typeof resolveFrozenExecutionSkills>[0],
@@ -310,6 +311,7 @@ export const makeResolveStartExecutionSkills = (
       snapshot,
       skillCatalog,
       Option.getOrUndefined(instances),
+      resolveManaged,
     ).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),

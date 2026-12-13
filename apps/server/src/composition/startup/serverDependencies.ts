@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as SecretCheck from "../../access/secrets/SecretCheck.ts";
 import * as SecretResolver from "../../access/secrets/SecretResolver.ts";
 import * as ServerSecretStore from "../../access/secrets/ServerSecretStore.ts";
+import { layer as layerExternalMcp } from "../../access/external-mcp/registry.ts";
 import { layerConnected as layerExternalAccounts } from "../../access/secrets/externalAccountRegistry.ts";
 import * as EnvironmentAuth from "../../access/session/EnvironmentAuth.ts";
 import * as ReplayMarkers from "../../access/session/crypto/replayMarkers.ts";
@@ -445,6 +446,7 @@ export const makeRuntimeDependencies = (input: {
       Layer.provideMerge(
         SecretCheck.layer.pipe(Layer.provide(AccessHostPorts.layerSecretCheckProviderPort)),
       ),
+      Layer.provideMerge(layerExternalMcp),
       Layer.provideMerge(layerSecretResolverProvided),
       // Above the settings it writes when a theme is applied.
       Layer.provideMerge(EnvironmentTheme.layer),

@@ -5,6 +5,7 @@ import {
   RenameBotPayload,
   RetryFailedBotBatchCommand,
   RetryFailedBotBatchPayload,
+  ManageSkillPackageCommand,
   SetBotSkillEnabledCommand,
   SetBotSkillEnabledPayload,
   SetBotSkillsConfigCommand,
@@ -33,6 +34,7 @@ import type { CommandWrite } from "../../execution/binding/CommandAdmission.ts";
 import type { PersonaDocuments } from "../persona/storage/PersonaDocuments.ts";
 import { readRetryItems, retryFailedBatchInTx } from "./botBatch.ts";
 import { readEligibleBotBatchResultsInTx } from "./botBatchAuth.ts";
+import { manageSkillPackageInTx } from "./managedSkills.ts";
 import { setBotSkillEnabledInTx, setBotSkillsConfigInTx } from "./botSkills.ts";
 import { persistableModelSelection } from "../readiness/botModelReadiness.ts";
 import {
@@ -201,6 +203,8 @@ export function buildBotCommandWrite(
       return applySetMainBot(envelope);
     case RetryFailedBotBatchCommand:
       return applyRetryFailedBotBatch(documents)(envelope);
+    case ManageSkillPackageCommand:
+      return manageSkillPackageInTx(envelope);
     case SetBotSkillEnabledCommand:
       return applySetBotSkillEnabled(envelope);
     case SetBotSkillsConfigCommand:

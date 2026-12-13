@@ -129,6 +129,100 @@ describe("Bot client-runtime helpers", () => {
     });
   });
 
+  it("keeps host package grants separate from Pi discovery and invalidates stale selectors", () => {
+    const skillId = "managed:notes";
+    const pkg = {
+      skillId,
+      name: "notes",
+      description: "Describe a book",
+      release: "1.0",
+      digest: "ab".repeat(32),
+      source: "local_markdown",
+      enabled: true,
+      supported: true,
+      version: 1,
+      updatedAt: timestamp,
+    };
+    const initial = applyDomainProjectionStreamItem(
+      emptyDomainProjectionState,
+      decodeStreamItem({
+        kind: "snapshot",
+        page: 0,
+        last: true,
+        snapshot: {
+          cursor: decodeCursor({ streamId: "stream-1", sequence: 1 }),
+          bots: [],
+          grants: [],
+          conversations: [],
+          bindings: [],
+          currentBindings: [],
+          managedSkills: [pkg],
+        },
+      }),
+    );
+    const select = (state: typeof initial, provider = readyProvider()) =>
+      selectAvailableSkillsForBot({
+        state,
+        providers: [provider],
+        botId: bot1Id,
+        projectId: null,
+        modelSelection: { instanceId: piInstance, model: "anthropic/claude-sonnet", effort: null },
+      });
+    const delta = (sequence: number, change: unknown) =>
+      decodeStreamItem({
+        kind: "delta",
+        delta: {
+          cursor: { streamId: "stream-1", sequence },
+          event: {
+            eventId: `event-${sequence}`,
+            requestId: "request-1",
+            occurredAt: timestamp,
+            change,
+          },
+        },
+      });
+    expect(select(initial)).toMatchObject({
+      freshness: "fresh",
+      entries: [{ enabled: false }],
+      allowedSkillIds: [],
+    });
+    const granted = applyDomainProjectionStreamItem(
+      initial,
+      delta(2, {
+        kind: "upsert",
+        entity: {
+          entity: "skill_config",
+          value: { skillId, botId: bot1Id, enabled: true, version: 1, updatedAt: timestamp },
+        },
+      }),
+    );
+    expect(select(granted).allowedSkillIds).toEqual([skillId]);
+    expect(select(granted, { ...readyProvider(), enabled: false })).toMatchObject({
+      freshness: "load_failed",
+      allowedSkillIds: [],
+    });
+    const shadowed = select(
+      granted,
+      readyProvider([{ name: "notes", scope: "user", path: "/pi/note.md", enabled: false }]),
+    );
+    expect(shadowed.allowedSkillIds).toEqual([]);
+    expect(shadowed.entries[1]?.shadowedBy?.name).toBe("notes");
+    const removed = applyDomainProjectionStreamItem(
+      granted,
+      delta(3, { kind: "remove", key: { entity: "managed_skill", skillId }, version: 2 }),
+    );
+    expect(select(removed)).toMatchObject({
+      freshness: "valid_empty",
+      entries: [],
+      allowedSkillIds: [],
+    });
+    const replay = applyDomainProjectionStreamItem(
+      removed,
+      delta(4, { kind: "upsert", entity: { entity: "managed_skill", value: pkg } }),
+    );
+    expect(select(replay).allowedSkillIds).toEqual([]);
+  });
+
   it("resolves Pi skill precedence before Bot config and builds retry envelope from batch card", () => {
     const globalPath = "/home/.pi/skills/deploy/SKILL.md";
     const projectPath = "/repo-a/.agents/skills/deploy/SKILL.md";

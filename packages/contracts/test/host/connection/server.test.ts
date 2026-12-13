@@ -57,7 +57,7 @@ describe("provider status deltas", () => {
     const next = [snapshot("no_models")];
     const codec = Schema.toCodecJson(ServerConfigProviderStatusDeltasPayload);
     const wire = Schema.encodeSync(codec)({ providers: serverProviderDeltas(previous, next) });
-    const received = Schema.decodeUnknownSync(codec)(wire).providers;
+    const received = Schema.decodeSync(codec)(wire).providers;
     expect(applyServerProviderDeltas(previous, received)[0]?.subProviders).toEqual([
       { name: "example", unavailableReason: "Unavailable", unavailableKind: "no_models" },
     ]);

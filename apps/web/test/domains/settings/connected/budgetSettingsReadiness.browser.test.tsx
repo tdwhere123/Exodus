@@ -177,7 +177,7 @@ async function fillDayCost(input: HTMLInputElement, value: string) {
 
 async function openSettings(
   environmentId: EnvironmentId,
-  section: "usage" | "projects" | "models" | "devices",
+  section: "usage" | "projects" | "models" | "devices" | "general",
 ) {
   const stack = new AsyncDisposableStack();
   const registry = stack.adopt(AtomRegistry.make(), (current) => current.dispose());
@@ -608,4 +608,41 @@ it("writes individual billing rules, rejects alias loops and shows only the sele
   await expect.element(target).toBeDisabled();
   await expect.element(remove).toBeDisabled();
   expect(settingsWrites()).toHaveLength(5);
+});
+
+it("waits for the selected Host's reply mode without blocking local keyboard settings", async () => {
+  const owner = EnvironmentId.make("general-owner");
+  const other = EnvironmentId.make("general-read-only");
+  const settings = Atom.make<ServerSettings | null>(null);
+  const initial: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    responseStreamingMode: "paragraph",
+  };
+  controls.settings.set(owner, settings);
+  controls.settings.set(other, Atom.make<ServerSettings | null>(initial));
+  controls.readOnlyHost = other;
+  await using fixture = await openSettings(owner, "general");
+  const { registry, screen } = fixture;
+  const paragraph = screen.getByRole("tab", { name: "By paragraph", exact: true });
+  const turn = screen.getByRole("tab", { name: "Full reply", exact: true });
+  const enter = screen.getByRole("tab", { name: "Enter", exact: true });
+  await expect.element(enter).toBeEnabled();
+  await expect.element(turn).not.toBeInTheDocument();
+  await act(() => {
+    registry.set(settings, initial);
+  });
+  await expect.element(paragraph).toHaveAttribute("aria-selected", "true");
+  await turn.click();
+  const patch = { responseStreamingMode: "turn" } as const;
+  await expect.poll(settingsWrites).toEqual([{ environmentId: owner, input: { patch } }]);
+  await expect.element(paragraph).toHaveAttribute("aria-selected", "true");
+  await act(() => {
+    registry.set(settings, { ...initial, ...patch });
+  });
+  await expect.element(turn).toHaveAttribute("aria-selected", "true");
+  await fixture.show(other);
+  await expect.element(paragraph).toHaveAttribute("aria-selected", "true");
+  await expect.element(turn).toBeDisabled();
+  await expect.element(enter).toBeEnabled();
+  expect(settingsWrites()).toHaveLength(1);
 });

@@ -35,25 +35,30 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
   it.effect("matches the complete final fresh catalog and application seeds", () =>
     Effect.gen(function* () {
       const sql = yield* Sql.SqlClient;
+      const addedTables = new Set([
+        "exodus_external_collection_health",
+        "exodus_external_mcp_grants",
+        "exodus_external_mcp_servers",
+        "exodus_managed_skills",
+      ]);
       for (const kind of ["table", "index", "trigger"] as const) {
         const rows = yield* sql<{
           name: string;
           tbl_name: string;
           sql: string | null;
         }>`SELECT name,tbl_name,sql FROM sqlite_schema WHERE type=${kind} ORDER BY name`;
-        const added = rows.filter(
-          ({ tbl_name }) => tbl_name === "exodus_external_collection_health",
-        );
+        const added = rows.filter(({ tbl_name }) => addedTables.has(tbl_name));
         expect(added.map(({ name }) => name)).toEqual(
           kind === "table"
-            ? ["exodus_external_collection_health"]
+            ? [...addedTables]
             : kind === "index"
-              ? ["sqlite_autoindex_exodus_external_collection_health_1"]
+              ? [
+                  ...[...addedTables].map((table) => `sqlite_autoindex_${table}_1`),
+                  "sqlite_autoindex_exodus_managed_skills_2",
+                ]
               : [],
         );
-        const baseline = rows.filter(
-          ({ tbl_name }) => tbl_name !== "exodus_external_collection_health",
-        );
+        const baseline = rows.filter(({ tbl_name }) => !addedTables.has(tbl_name));
         expect(hash(JSON.stringify(baseline.map((r) => [r.name, r.tbl_name, r.sql])))).toBe(
           oldDdlHash[kind],
         );
@@ -67,6 +72,9 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
         }),
       ]);
       expect(yield* sql`SELECT * FROM exodus_external_collection_health`).toEqual([]);
+      expect(yield* sql`SELECT * FROM exodus_external_mcp_servers`).toEqual([]);
+      expect(yield* sql`SELECT * FROM exodus_external_mcp_grants`).toEqual([]);
+      expect(yield* sql`SELECT * FROM exodus_managed_skills`).toEqual([]);
       expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
       expect(yield* sql`SELECT * FROM exodus_source_change_counter`).toEqual([
         { id: 1, next_seq: 0 },

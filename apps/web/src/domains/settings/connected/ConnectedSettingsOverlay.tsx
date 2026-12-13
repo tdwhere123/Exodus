@@ -278,7 +278,15 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     onError: statusCallbacks.markError,
   });
 
+  const canWriteSettings = useEnvironmentScope(envId, AuthSettingsWriteScope);
+  const general = mapGeneralFromSettings({
+    clientSettings,
+    serverSettings: loadedServerSettings,
+    canWriteSettings,
+    isDesktop: typeof window !== "undefined" && Boolean(window.desktopBridge),
+  });
   const prefs = useSettingsPreferences({
+    canEditGeneralHostSettings: general.hostAccess === "editable",
     resolvedEnvId: envId,
     clientSettings,
     themeState,
@@ -325,7 +333,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     useEnvironmentScope(envId, AuthOrchestrationOperateScope),
     useEnvironmentScope(envId, AuthOrchestrationReadScope),
   ];
-  const canWriteSettings = useEnvironmentScope(envId, AuthSettingsWriteScope);
   const backupActions = useBackupSettingsActions(envId, canMaintain && canOperate && canReadOrch);
   const accessQuery = useEnvironmentQuery(
     envId && canReadAccess
@@ -400,6 +407,12 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
                     }
                     providers={serverCfg ? serverProviders : EMPTY_SERVER_PROVIDERS}
                     onManage={props.onManageSkills}
+                    supported={serverCfg?.managedSkillsSupported}
+                    writer={
+                      envId && canWriteSettings && canOperate && canReadOrch
+                        ? { environmentId: envId, dispatchCommand }
+                        : undefined
+                    }
                   />
                 ),
               }
@@ -422,11 +435,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         automationsSlot={props.automationsSlot}
         onClose={props.onClose}
         autosaveStatus={autosaveStatus}
-        general={mapGeneralFromSettings({
-          clientSettings,
-          serverSettings: envSettings,
-          isDesktop: typeof window !== "undefined" && Boolean(window.desktopBridge),
-        })}
+        general={general}
         profile={{
           ...profile,
           stats: {

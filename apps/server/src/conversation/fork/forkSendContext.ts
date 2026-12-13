@@ -29,7 +29,7 @@ import type { ManagedProjectFolders } from "../../workspace/project/store/Manage
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import type { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
-import { readBotSkillConfigs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
+import { readBotSkillInputs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
 import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
 import {
   executionDispatchSelection,
@@ -151,13 +151,13 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
     Effect.mapError(() => unavailable),
   );
   const instance = yield* deps.providerInstances.getInstance(modelSelection.instanceId);
-  const skillConfigs = yield* readBotSkillConfigs(bot.botId);
+  const skillInputs = yield* readBotSkillInputs(bot.botId);
   const discovered = yield* discoverExecutionSkills(instance, projectId, binding.cwd).pipe(
     Effect.mapError(() => unavailable),
   );
   const allowedSkillIds: ReadonlyArray<SkillId> = resolveBotSkills({
     discovered: mergeDiscoveredWithCatalog(discovered, deps.skillCatalog),
-    configs: skillConfigs,
+    ...skillInputs,
     targetProjectId: projectId,
   }).allowedSkillIds;
   const [nativeThread] = yield* sql<{ readonly projectId: ProjectId }>`
@@ -189,7 +189,11 @@ export const resolveForkSendContext = Effect.fn("ExodusForkSend.resolveContext")
   return {
     modelSelection,
     allowedSkillIds,
-    allowedToolIds: yield* resolveFrozenToolIds({ kind: "bot_fork", grantedProjectId: projectId }),
+    allowedToolIds: yield* resolveFrozenToolIds({
+      kind: "bot_fork",
+      botId: bot.botId,
+      grantedProjectId: projectId,
+    }),
     snapshotId,
     threadProjectId,
     hasNativeThread: nativeThread !== undefined,

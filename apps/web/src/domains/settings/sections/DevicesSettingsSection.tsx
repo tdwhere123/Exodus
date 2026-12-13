@@ -229,6 +229,7 @@ export function DevicesSettingsSection(
                   power.
                 </T>
               }
+              optimistic={false}
               disabled={!p.onChangeBackgroundActivityProfile}
               items={[
                 ["balanced", <T key="balanced">Balanced</T>],

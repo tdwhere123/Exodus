@@ -102,12 +102,15 @@ const normCompaction = (v: unknown): NonNullable<ModelsSettingsData["idleCompact
 export const mapGeneralFromSettings = ({
   clientSettings: c,
   serverSettings: s,
+  canWriteSettings,
   isDesktop,
 }: {
   readonly clientSettings?: Partial<ClientSettings> | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly canWriteSettings?: boolean;
   readonly isDesktop?: boolean | undefined;
 }): GeneralSettingsData => ({
+  hostAccess: !s ? "pending" : canWriteSettings ? "editable" : "readOnly",
   sendShortcut: c?.sendShortcut ?? DEFAULT_GENERAL.sendShortcut,
   followUpBehavior: c?.followUpBehavior ?? DEFAULT_GENERAL.followUpBehavior,
   toolCallVisibility: c?.toolCallVisibility ?? DEFAULT_GENERAL.toolCallVisibility,
