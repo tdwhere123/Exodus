@@ -1,3 +1,4 @@
+import { isCompactionCommandMessage } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import { withInlineContext } from "../../continuity/ContextHandoffDelivery.ts";
 import { RESUME_PROMPT } from "./turnStartTypes.ts";
@@ -16,10 +17,7 @@ export type ProviderTurnOperation = "prompt" | "resume" | "compact";
 
 export function requestedProviderTurn(turn: ProviderAdapterV2TurnInput): ProviderTurnOperation {
   if (turn.resume === true) return "resume";
-  return turn.message.attachments.length === 0 &&
-    turn.message.text.trim().toLowerCase() === "/compact"
-    ? "compact"
-    : "prompt";
+  return isCompactionCommandMessage({ role: "user", ...turn.message }) ? "compact" : "prompt";
 }
 
 export function prepareProviderPrompt(

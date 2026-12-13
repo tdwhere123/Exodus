@@ -29,6 +29,7 @@ import {
 } from "../../execution/provider/providerSetup.ts";
 import {
   ProviderConsumeResetCreditInput,
+  ServerProviderQuota,
   ProviderConsumeResetCreditResult,
 } from "../../execution/usage/providerUsageLimits.ts";
 import {
@@ -380,6 +381,12 @@ const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGen
   error: Schema.Union([TextGeneratorError, EnvironmentAuthorizationError]),
 });
 
+const WsServerGetProviderQuotasRpc = Rpc.make(WS_METHODS.serverGetProviderQuotas, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(ServerProviderQuota),
+  error: EnvironmentAuthorizationError,
+});
+
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
   payload: UsageSummaryInput,
   success: UsageSummary,
@@ -518,6 +525,7 @@ export const serverRpcs = [
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerListTextGeneratorModelsRpc,
+  WsServerGetProviderQuotasRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

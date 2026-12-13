@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/conversation-journey.yml"
       - ".github/scripts/verify-conversation-journey.mjs"
+      - ".github/scripts/main-fork-journey.mjs"
       - ".github/scripts/main-reconnect-journey.mjs"
       - ".github/scripts/main-stop-journey.mjs"
       - ".github/scripts/room-journey.mjs"

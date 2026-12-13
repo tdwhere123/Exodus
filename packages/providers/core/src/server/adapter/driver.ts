@@ -1,5 +1,8 @@
 // Context tags are runtime singletons; drivers need multiple instances.
-import type { ProviderConsumeResetCreditOutcome } from "@exodus/contracts/execution";
+import type {
+  ProviderConsumeResetCreditOutcome,
+  ServerProviderQuota,
+} from "@exodus/contracts/execution";
 import type {
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
@@ -49,6 +52,7 @@ export interface ProviderInstance {
    * requested. The stream must end when the instance is torn down.
    */
   readonly workspaceRescans?: Stream.Stream<string>;
+  readonly readQuotas?: Effect.Effect<ReadonlyArray<ServerProviderQuota>>;
   readonly refreshModels?: () => Effect.Effect<void, ProviderDriverError>;
   readonly invalidateCaches?: Effect.Effect<void>;
   /** Moves a long-lived service onto a newly updated binary before its version is read back. */

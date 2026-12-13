@@ -1,8 +1,8 @@
-import { IDLE_COMPACTION_TEXT } from "@exodus/contracts/execution";
 import type { ThreadId } from "@exodus/contracts/protocol/identity";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
+import { compactionPromptCondition } from "../../policy/messages/deferredCommandMessage.ts";
 import { encodeIdList, type PayloadRow } from "../codecs.ts";
 import type { ShellSnapshotOptions } from "./shellState.ts";
 
@@ -165,15 +165,11 @@ export function makeShellRowQueries(sql: SqlClient.SqlClient) {
     END`;
 
   // Mirror idleCompactionOf, including JavaScript trim whitespace.
-  const isIdleCompactionMessage = (alias: string) => {
+  const isIdleCompactionMessage = (alias: "message" | "prompt") => {
     const payload = sql.literal(`${alias}.payload_json`);
     return sql`(
         ${sql.literal(`${alias}.role`)} = 'user'
-        AND lower(trim(json_extract(${payload}, '$.text'),
-          char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195,
-            8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)
-        )) = ${IDLE_COMPACTION_TEXT}
-        AND coalesce(json_array_length(${payload}, '$.attachments'), 0) = 0
+        AND ${sql.literal(compactionPromptCondition(alias))}
         AND (
           json_extract(${payload}, '$.idleCompaction') IS NOT NULL
           OR (

@@ -7,13 +7,17 @@ import {
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import { DEFAULT_NO_PROJECT_TOOL_IDS, ToolId } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
-import type { ProjectId } from "@exodus/contracts/protocol/identity";
+import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import { HTML_RENDER_TOOL_NAME } from "@exodus/shared/htmlRender";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import { hasExternalMcpGrant } from "../../access/external-mcp/grants.ts";
 import {
+  ExternalMcpToolsName,
+  ExternalMcpCallName,
   FileDraftToolName,
   HostsListToolName,
   RemoteWorkspaceReadToolName,
@@ -117,6 +121,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   readonly kind: ExecutionCallerContext["kind"];
   /** Only pass a project after checking its grant at the trusted admission entry. */
   readonly grantedProjectId: ProjectId | null;
+  readonly botId?: BotId;
   readonly isMainBot?: boolean;
   readonly isHumanRoomCoordinator?: boolean;
   readonly canReplyToRoomInviter?: boolean;
@@ -128,6 +133,12 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
   if (!worker) tools.push(...conversationTools);
+  if (!worker && input.botId) {
+    const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+    if (sql && (yield* hasExternalMcpGrant(sql, input.botId))) {
+      tools.push(mcp(ExternalMcpToolsName), mcp(ExternalMcpCallName));
+    }
+  }
   if (input.kind === "room_member" && input.isHumanRoomCoordinator === true)
     tools.push(mcp(RoomInviteRosterToolName), mcp(RoomInviteMemberToolName));
   if (input.kind === "room_member" && input.canReplyToRoomInviter === true)

@@ -49,6 +49,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import { m } from "../i18n/messages.ts";
+import { saveLocalEnvironmentPreference } from "../tray/DesktopResidence.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
@@ -1120,7 +1121,7 @@ export const make = Effect.gen(function* () {
     dispatchMerge: (action) =>
       forkShell(dispatchRendererEvent(MENU_ACTION_CHANNEL, action, { reveal: true })),
     setLocalEnvironmentEnabled: (enabled) =>
-      forkShell(desktopSettings.setLocalEnvironmentEnabled(enabled).pipe(Effect.asVoid)),
+      forkShell(saveLocalEnvironmentPreference(desktopSettings, enabled)),
     quit: () => forkShell(electronApp.quit.pipe(Effect.asVoid)),
   });
 

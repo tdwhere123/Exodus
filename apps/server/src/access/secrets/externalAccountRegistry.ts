@@ -2,6 +2,11 @@ import {
   ExternalAccountPublic,
   ExternalAccountRejected,
   IMAP_CONNECTOR_KIND,
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  type ExternalAccountListResponse,
+  type ExternalAccountBeginAuthorizationRequest,
+  type ExternalAccountBeginAuthorizationResponse,
   type ExternalAccountCreateRequest,
   type ExternalAccountPublic as ExternalAccountRecord,
 } from "@exodus/contracts/observation";
@@ -27,6 +32,8 @@ import {
   OAuthTokenManager,
 } from "./oauthTokenManager.ts";
 
+import { GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL } from "../../platform/http/googleOAuthLoopback.ts";
+import { makeGmailDesktopAuthorization } from "./gmailDesktopAuthorization.ts";
 import { registerImapAccount } from "./imapAccountCredential.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
@@ -47,9 +54,13 @@ type AccountRow = {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly revokedAt: string | null;
+  readonly gmailIdentityVerified?: number;
+  readonly publishedGeneration?: number | null;
 };
 
-const toPublic = (row: AccountRow) =>
+type CollectionHealth = NonNullable<ExternalAccountRecord["collections"]>[number];
+
+const toPublic = (row: AccountRow, collections?: readonly CollectionHealth[]) =>
   decodeScopes(row.scopesJson).pipe(
     Effect.mapError(() => rejected("invalid_request")),
     Effect.flatMap((scopes) =>
@@ -63,9 +74,73 @@ const toPublic = (row: AccountRow) =>
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         revokedAt: row.revokedAt,
+        ...(collections === undefined ? {} : { collections }),
+        ...(row.gmailIdentityVerified && row.status !== "revoked"
+          ? { gmailGrantRevision: row.publishedGeneration ?? null }
+          : {}),
       }).pipe(Effect.mapError(() => rejected("invalid_request"))),
     ),
   );
+
+/** One snapshot, independent of the bounded observation timeline. Never project mail content here. */
+const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.read")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<
+    AccountRow & {
+      subscriptionId: CollectionHealth["subscriptionId"] | null;
+      state: CollectionHealth["state"];
+      lastSuccessAt: CollectionHealth["lastSuccessAt"];
+      lastFailureAt: CollectionHealth["lastFailureAt"];
+      hasHistoryGap: number;
+    }
+  >`
+    SELECT a.account_id AS accountId, a.connector_kind AS connectorKind, a.subject,
+      a.scopes_json AS scopesJson, a.credential_scope_key AS credentialScopeKey, a.status,
+      a.created_at AS createdAt, a.updated_at AS updatedAt, a.revoked_at AS revokedAt,
+      a.gmail_identity_hash IS NOT NULL AS gmailIdentityVerified,
+      a.published_generation AS publishedGeneration,
+      s.subscription_id AS subscriptionId,
+      CASE WHEN a.status = 'revoked' THEN 'revoked'
+           WHEN s.status = 'paused' THEN 'paused'
+           WHEN a.status <> 'active' OR a.published_generation IS NULL THEN 'auth_failed'
+           WHEN h.account_generation < a.published_generation THEN 'awaiting_sync'
+           WHEN h.failure IS NOT NULL THEN h.failure
+           WHEN h.last_success_at IS NULL AND (c.version IS NULL OR json_extract(c.coverage_details_json, '$.version') IS NOT c.version) THEN 'awaiting_sync'
+           WHEN h.last_failure_at IS NOT NULL THEN 'recovered'
+           ELSE 'current' END AS state,
+      COALESCE(h.last_success_at, CASE WHEN json_extract(c.coverage_details_json, '$.version') = c.version THEN c.last_sync_at END)
+        AS lastSuccessAt, h.last_failure_at AS lastFailureAt,
+      EXISTS(SELECT 1 FROM exodus_observation_coverage_intervals i
+             WHERE i.subscription_id = s.subscription_id AND i.coverage_mode = 'history_gap') AS hasHistoryGap
+    FROM exodus_external_accounts a
+    LEFT JOIN exodus_observation_subscriptions s ON s.credential_scope_key = a.credential_scope_key
+      AND s.owner_kind = 'user_private' AND s.owner_id = 'user'
+      AND s.project_id IS NULL AND s.exclusive_bot_id IS NULL AND s.status IN ('active', 'paused')
+    LEFT JOIN exodus_external_collection_health h ON h.subscription_id = s.subscription_id
+      AND h.collection_generation = s.collection_generation
+    LEFT JOIN exodus_observation_cursors c ON c.subscription_id = s.subscription_id
+    ORDER BY a.account_id, s.subscription_id
+  `.pipe(Effect.mapError(() => rejected("invalid_request")));
+  const grouped = new Map<string, { account: AccountRow; collections: CollectionHealth[] }>();
+  for (const row of rows) {
+    let group = grouped.get(row.accountId);
+    if (!group) {
+      group = { account: row, collections: [] };
+      grouped.set(row.accountId, group);
+    }
+    if (row.subscriptionId !== null)
+      group.collections.push({
+        subscriptionId: row.subscriptionId,
+        state: row.state,
+        lastSuccessAt: row.lastSuccessAt,
+        lastFailureAt: row.lastFailureAt,
+        hasHistoryGap: row.hasHistoryGap === 1,
+      });
+  }
+  return yield* Effect.forEach(grouped.values(), ({ account, collections }) =>
+    toPublic(account, collections),
+  );
+});
 
 export class ExternalAccountRegistry extends Context.Service<
   ExternalAccountRegistry,
@@ -83,7 +158,15 @@ export class ExternalAccountRegistry extends Context.Service<
     readonly revoke: (
       accountId: string,
     ) => Effect.Effect<ExternalAccountRecord, ExternalAccountRejected>;
-    readonly beginAuthorization: OAuthTokenManager["Service"]["beginAuthorization"];
+    readonly gmailDesktop: Effect.Effect<
+      NonNullable<(typeof ExternalAccountListResponse.Type)["gmailDesktop"]>
+    >;
+    readonly beginAuthorization: (
+      request: typeof ExternalAccountBeginAuthorizationRequest.Type,
+    ) => Effect.Effect<
+      typeof ExternalAccountBeginAuthorizationResponse.Type,
+      ExternalAccountRejected
+    >;
     readonly completeAuthorization: (
       request: Parameters<OAuthTokenManager["Service"]["completeAuthorization"]>[0],
     ) => Effect.Effect<ExternalAccountRecord, ExternalAccountRejected>;
@@ -91,30 +174,30 @@ export class ExternalAccountRegistry extends Context.Service<
   }
 >()("@exodus/server/access/secrets/externalAccountRegistry") {}
 
-const make = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const tokens = yield* OAuthTokenManager;
-  const secrets = yield* ServerSecretStore;
-  const lookup = (yield* OutboundDnsLookup).resolve;
-  const query = <A>(effect: Effect.Effect<ReadonlyArray<A>, SqlError>) =>
-    effect.pipe(Effect.mapError(() => rejected("invalid_request")));
-  const readAccount = (accountId: string) =>
-    query(
-      sql<AccountRow>`
+const query = <A>(effect: Effect.Effect<ReadonlyArray<A>, SqlError>) =>
+  effect.pipe(Effect.mapError(() => rejected("invalid_request")));
+const readAccount = (sql: SqlClient.SqlClient, accountId: string) =>
+  query(
+    sql<AccountRow>`
         SELECT account_id AS accountId, connector_kind AS connectorKind, subject,
           scopes_json AS scopesJson, credential_scope_key AS credentialScopeKey, status,
           created_at AS createdAt, updated_at AS updatedAt, revoked_at AS revokedAt
         FROM exodus_external_accounts WHERE account_id = ${accountId}
       `,
-    ).pipe(
-      Effect.flatMap((rows) => {
-        const row = rows[0];
-        return row === undefined
-          ? Effect.succeed(Option.none<ExternalAccountRecord>())
-          : toPublic(row).pipe(Effect.asSome);
-      }),
-    );
+  ).pipe(
+    Effect.flatMap((rows) => {
+      const row = rows[0];
+      return row === undefined
+        ? Effect.succeed(Option.none<ExternalAccountRecord>())
+        : toPublic(row).pipe(Effect.asSome);
+    }),
+  );
 
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tokens = yield* OAuthTokenManager;
+  const secrets = yield* ServerSecretStore;
+  const lookup = (yield* OutboundDnsLookup).resolve;
   const create = Effect.fn("ExternalAccountRegistry.create")(function* (
     request: typeof ExternalAccountCreateRequest.Type,
   ) {
@@ -122,11 +205,21 @@ const make = Effect.gen(function* () {
       yield* registerImapAccount(request, lookup, secrets).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-      const account = Option.getOrUndefined(yield* readAccount(request.accountId));
+      const account = Option.getOrUndefined(yield* readAccount(sql, request.accountId));
       if (account === undefined) return yield* rejected("not_found");
       return account;
     }
     if (request.connectorKind === IMAP_CONNECTOR_KIND) return yield* rejected("invalid_request");
+    if (request.connectorKind === GMAIL_CONNECTOR_KIND) {
+      if (
+        request.authorizeUrl !== GOOGLE_AUTHORIZE_URL ||
+        request.tokenUrl !== GOOGLE_TOKEN_URL ||
+        request.probeUrl !== undefined
+      )
+        return yield* rejected("url_rejected");
+      if (request.scopes.length !== 1 || request.scopes[0] !== GMAIL_READONLY_SCOPE)
+        return yield* rejected("invalid_request");
+    }
     const guardEndpoint = (url: string) =>
       guardCredentialEndpoint(url, lookup).pipe(Effect.mapError(() => rejected("url_rejected")));
     yield* guardEndpoint(request.authorizeUrl);
@@ -172,30 +265,22 @@ const make = Effect.gen(function* () {
       if (repaired.length === 0) return yield* rejected("conflict");
       yield* tokens.invalidateForReauthorization(request.accountId);
     }
-    const account = Option.getOrUndefined(yield* readAccount(request.accountId));
+    const account = Option.getOrUndefined(yield* readAccount(sql, request.accountId));
     if (account === undefined) return yield* rejected("invalid_request");
     return account;
   });
 
-  const list = Effect.fn("ExternalAccountRegistry.list")(function* () {
-    const rows = yield* query(sql<AccountRow>`
-      SELECT account_id AS accountId, connector_kind AS connectorKind, subject,
-        scopes_json AS scopesJson, credential_scope_key AS credentialScopeKey, status,
-        created_at AS createdAt, updated_at AS updatedAt, revoked_at AS revokedAt
-      FROM exodus_external_accounts ORDER BY account_id
-    `);
-    return yield* Effect.forEach(rows, toPublic);
-  });
-
   const get = Effect.fn("ExternalAccountRegistry.get")(function* (accountId: string) {
-    return Option.getOrNull(yield* readAccount(accountId));
+    return Option.getOrNull(yield* readAccount(sql, accountId));
   });
 
+  const gmail = yield* makeGmailDesktopAuthorization(tokens, get);
   const revoke = Effect.fn("ExternalAccountRegistry.revoke")(function* (accountId: string) {
-    const existing = Option.getOrUndefined(yield* readAccount(accountId));
+    const existing = Option.getOrUndefined(yield* readAccount(sql, accountId));
     if (existing === undefined) return yield* rejected("not_found");
+    yield* gmail.cancel(accountId);
     yield* tokens.clearSecrets(accountId);
-    const account = Option.getOrUndefined(yield* readAccount(accountId));
+    const account = Option.getOrUndefined(yield* readAccount(sql, accountId));
     if (account === undefined) return yield* rejected("not_found");
     return account;
   });
@@ -203,18 +288,22 @@ const make = Effect.gen(function* () {
   const completeAuthorization = Effect.fn("ExternalAccountRegistry.complete")(function* (
     request: Parameters<OAuthTokenManager["Service"]["completeAuthorization"]>[0],
   ) {
+    if ((yield* gmail.status).waitingFor === request.accountId) return yield* rejected("conflict");
     yield* tokens.completeAuthorization(request);
-    const account = Option.getOrUndefined(yield* readAccount(request.accountId));
+    const account = Option.getOrUndefined(yield* readAccount(sql, request.accountId));
     if (account === undefined) return yield* rejected("not_found");
     return account;
   });
 
   return ExternalAccountRegistry.of({
-    list,
+    list: Effect.fn("ExternalAccountRegistry.list")(() =>
+      listExternalAccountSettings().pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    ),
     get,
     create,
     revoke,
-    beginAuthorization: tokens.beginAuthorization,
+    gmailDesktop: gmail.status,
+    beginAuthorization: gmail.beginAuthorization,
     completeAuthorization,
     testConnection: tokens.probe,
   });

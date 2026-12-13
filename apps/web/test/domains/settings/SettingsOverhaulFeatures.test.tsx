@@ -1,3 +1,5 @@
+import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
+import * as Duration from "effect/Duration";
 import { parseKeybindingShortcut } from "@exodus/shared/keybindings";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
 import {
@@ -29,6 +31,7 @@ import { mapDiagnosticsFromResources } from "~/domains/settings/connected/diagno
 import {
   keybindingRowsFromConfig,
   mapDevicesFromHost,
+  mapGeneralFromSettings,
   mapModelsFromProviders,
   mapUsageFromSummary,
   resolveUsageTotalsAndCompleteness,
@@ -37,7 +40,7 @@ import {
   buildUpstreamProviderAuthItems,
   formatContextWindowLabel,
 } from "~/domains/settings/providers/providerAuthModel";
-import { UNKNOWN_METRIC } from "~/domains/settings/settingsTypes";
+import { UNKNOWN_METRIC, worktreeDefaultsFromHost } from "~/domains/settings/settingsTypes";
 
 initializeGT({
   defaultLocale: "en",
@@ -84,7 +87,69 @@ describe("Personal Center local Google Sign-In", () => {
   });
 });
 
+describe("host usage preferences", () => {
+  it("offers history settings even when totals are unknown, but never invents a Host snapshot", () => {
+    const usage = mapUsageFromSummary({
+      windowDays: 7,
+      usageSummary: null,
+      usageResolution: resolveUsageTotalsAndCompleteness({}),
+    });
+    const missing = renderEn(<UsageSettingsSection usage={{ ...usage, preferences: null }} />);
+    expect(missing).toContain("Waiting for usage settings from this host.");
+    expect(missing).not.toContain("Cached usage history");
+    const loaded = renderEn(
+      <UsageSettingsSection
+        usage={{
+          ...usage,
+          preferences: {
+            usageHistoryRetentionDays: 123,
+            usageModelAliases: { "demo/preview": "demo/base" },
+            usagePriceOverrides: {},
+          },
+        }}
+      />,
+    );
+    expect(loaded).toContain("Cached usage history");
+    expect(loaded).toContain("123 days");
+    expect(loaded).toContain("Model ID");
+    expect(loaded).toContain("Read-only");
+  });
+});
+
 describe("speechEnabled toggle fix and Host/Voice/Shortcuts section", () => {
+  it("reads the Host's effective Git cadence, preserving independent rules on a profile change and reset", () => {
+    expect(mapDevicesFromHost({ serverSettings: null }).gitFetch).toBeUndefined();
+    const host = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      backgroundActivity: {
+        profile: "custom",
+        baseProfile: "balanced",
+        overrides: { automaticGitFetchInterval: Duration.seconds(7), pauseWhenOnBattery: true },
+      },
+    });
+    const faster = applyServerSettingsPatch(host, {
+      backgroundActivity: { profile: "custom", baseProfile: "performance" },
+    });
+    const devices = mapDevicesFromHost({ serverSettings: faster });
+    expect(devices.backgroundActivityProfile).toBe("performance");
+    expect(devices.gitFetch).toEqual({ intervalMs: 7000, presetMs: 15000 });
+    const restored = applyServerSettingsPatch(faster, {
+      automaticGitFetchInterval: Duration.millis(devices.gitFetch!.presetMs),
+    });
+    expect(restored.backgroundActivity.overrides).toEqual({ pauseWhenOnBattery: true });
+    expect(mapDevicesFromHost({ serverSettings: restored }).gitFetch).toEqual({
+      intervalMs: 15000,
+      presetMs: 15000,
+    });
+    const off = applyServerSettingsPatch(restored, { automaticGitFetchInterval: Duration.zero });
+    expect(mapDevicesFromHost({ serverSettings: off }).gitFetch).toEqual({
+      intervalMs: 0,
+      presetMs: 15000,
+    });
+    const html = renderEn(<DevicesSettingsSection devices={devices} />);
+    expect(html).toContain("Automatic Git fetch");
+    expect(html).not.toContain("provider health checks");
+  });
+
   it("never keeps speechEnabled stuck true when enableDeviceSupport is true and speechStreaming is false", () => {
     const disabled = mapDevicesFromHost({
       clientSettings: {
@@ -238,6 +303,38 @@ describe("Diagnostics copy feedback, SQLite path extraction, and Open-Source Lic
 });
 
 describe("Models contextWindow population and custom model deletion", () => {
+  it("does not simulate custom model changes when the Host offers no writer", () => {
+    const html = renderEn(
+      <ProvidersModelsSection
+        models={{
+          ...mapModelsFromProviders({ serverSettings: DEFAULT_SERVER_SETTINGS }),
+          providers: [
+            {
+              id: "pi",
+              name: "Pi",
+              status: "connected",
+              modelCount: 1,
+              models: [{ id: "my/custom", name: "My model", isCustom: true, visible: true }],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(html).toContain("My model");
+    expect(html).not.toContain("Add custom model");
+    expect(html).not.toContain("Delete custom model My model");
+  });
+
+  it("does not present a default model, thinking level or idle policy from a missing host snapshot", () => {
+    const html = renderEn(
+      <ProvidersModelsSection models={mapModelsFromProviders({ serverSettings: null })} />,
+    );
+    expect(html).toContain("Pi runtime");
+    expect(html).not.toContain("Default model");
+    expect(html).not.toContain("Reasoning effort");
+    expect(html).not.toContain("Idle context compaction");
+  });
+
   it("formats contextWindow values and exposes custom model delete controls", () => {
     expect(formatContextWindowLabel(200_000)).toBe("200K");
     expect(formatContextWindowLabel(1_000_000)).toBe("1M");
@@ -274,6 +371,22 @@ describe("Models contextWindow population and custom model deletion", () => {
       skills: [],
     };
 
+    // A user-added model is removed, not hidden; match the Main picker even after a slug is reused.
+    const custom = "anthropic/custom-only";
+    const data = mapModelsFromProviders({
+      providers: [serverProvider],
+      serverSettings: applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+        providerInstances: {
+          [serverProvider.instanceId]: {
+            driver: serverProvider.driver,
+            config: { customModels: [custom] },
+          },
+        },
+        setModelsHidden: [{ provider: serverProvider.instanceId, model: custom, hidden: true }],
+      }),
+    });
+    expect(data.providers[0]?.models?.find((m) => m.id === custom)?.isCustom).toBe(true);
+    expect(data.availableModels.some((m) => m.id === custom)).toBe(true);
     const mapped = mapModelsFromProviders({ providers: [serverProvider] });
     expect(mapped.providers[0]?.models?.[0]?.contextWindow).toBe("200K");
 
@@ -297,7 +410,11 @@ describe("Models contextWindow population and custom model deletion", () => {
     );
     expect(html).toContain("Fallback model");
     expect(html).toContain("Idle context compaction");
-    expect(html).toContain("Check for provider runtime updates");
+    expect(html).toContain("Check for model catalog updates");
+    expect(html).toContain(
+      "Refresh the model catalog when this host has a catalog source configured.",
+    );
+    expect(html).not.toContain("newer Pi runtime version");
     expect(html).toContain('aria-label="Delete custom model My Custom Model"');
     expect(html).not.toContain('aria-label="Delete custom model Claude Sonnet 4.6"');
   });
@@ -315,6 +432,26 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
     expect(html).toContain("Prompt suggestions");
     expect(html).toContain("Notification mode");
     expect(html).toContain("Keep host awake while agents work");
+  });
+
+  it("keeps local controls visible without claiming a reply mode or power policy before Host readback", () => {
+    const render = (serverSettings: typeof DEFAULT_SERVER_SETTINGS | null) =>
+      renderEn(
+        <GeneralSettingsSection
+          general={mapGeneralFromSettings({ serverSettings })}
+          onChangeGeneral={() => {}}
+        />,
+      );
+    const pending = render(null);
+    expect(pending).toContain("Send shortcut");
+    expect(pending).toContain("Tool call visibility");
+    expect(pending).not.toContain("Reply display");
+    expect(pending).not.toContain("Prompt suggestions");
+    expect(pending).not.toContain("Power and background work");
+    const loaded = render(DEFAULT_SERVER_SETTINGS);
+    expect(loaded).toContain("Reply display");
+    expect(loaded).toContain("Prompt suggestions");
+    expect(loaded).toContain("Keep host awake while agents work");
   });
 
   it("renders extended Appearance typography, code, and diff controls", () => {
@@ -365,9 +502,8 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
             },
           ],
           worktreeDefaults: {
+            ...worktreeDefaultsFromHost(DEFAULT_SERVER_SETTINGS),
             worktreesDirectory: "/work/.worktrees",
-            worktreeCleanupEnabled: true,
-            worktreeCleanupAfterDays: 14,
             defaultAutoPull: true,
             newWorktreesStartFromOrigin: false,
             worktreeSubmodules: "top-level",

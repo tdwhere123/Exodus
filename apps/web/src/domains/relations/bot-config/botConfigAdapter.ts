@@ -26,6 +26,7 @@ import type {
   PersonaHistoryEntry,
   PersonaTriggerSource,
 } from "@exodus/contracts/bot";
+import { isManagedSkill } from "@exodus/shared/exodusSkills";
 import { PI_DRIVER_KIND, type SkillId } from "@exodus/contracts/execution";
 import type { ServerProvider, ServerProviderModel } from "@exodus/contracts/host";
 import {
@@ -240,6 +241,9 @@ function mapSkillEntry(
     id: entry.skillId,
     name: entry.displayName ?? entry.name,
     enabled: entry.enabled,
+    ...(isManagedSkill(entry.skillId)
+      ? { managed: true, shadowedByNative: entry.shadowedBy?.scope === "pi_global" }
+      : {}),
     ...(description ? { description } : {}),
     ...(shadowedByName ? { shadowedByName } : {}),
     ...(entry.providerEnabled ? {} : { providerEnabled: false }),

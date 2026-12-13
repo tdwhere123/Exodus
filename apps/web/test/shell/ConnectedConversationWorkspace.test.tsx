@@ -19,6 +19,8 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { ConversationBranchHistoryProps } from "~/domains/conversation/history/ConversationBranchHistory";
+import { createChapterMarkCommand } from "~/domains/conversation/history/chapterCommands";
 import type { RichContentHostProps } from "~/domains/conversation/rich-content/registry/RichContentHost";
 import type {
   TimelineSlotControls,
@@ -59,7 +61,7 @@ const mocked = vi.hoisted(() => ({
   headerProps: [] as unknown[],
   roomHeaderProps: [] as unknown[],
   searchProps: [] as unknown[],
-  branchRailProps: [] as unknown[],
+  branchRailProps: [] as ConversationBranchHistoryProps[],
   composerProps: [] as unknown[],
   forkLayerProps: [] as unknown[],
   richHostProps: [] as RichContentHostProps[],
@@ -252,29 +254,12 @@ vi.mock("~/domains/conversation/history/ConversationSearchBar", async (importOri
     );
   },
 }));
-vi.mock("~/domains/conversation/history/ConversationBranchHistory", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("~/domains/conversation/history/ConversationBranchHistory")
-    >();
-  return {
-    ...actual,
-    ConversationBranchHistory: (props: {
-      readonly ruler: unknown;
-      readonly chapterTarget?: unknown;
-      readonly popoverOpen?: boolean;
-    }) => {
-      mocked.branchRailProps.push(props);
-      return (
-        <nav
-          data-testid="branch-rail"
-          data-has-ruler={String(props.ruler !== null)}
-          data-chapter-open={String(Boolean(props.popoverOpen))}
-        />
-      );
-    },
-  };
-});
+vi.mock("~/domains/conversation/history/ConversationBranchHistory", () => ({
+  ConversationBranchHistory: (props: ConversationBranchHistoryProps) => {
+    mocked.branchRailProps.push(props);
+    return <nav data-testid="branch-rail" data-has-ruler={String(props.ruler !== null)} />;
+  },
+}));
 vi.mock("~/domains/conversation/rich-content/registry/RichContentHostView", () => ({
   RichContentHost: (props: RichContentHostProps) => {
     mocked.richHostProps.push(props);
@@ -463,22 +448,26 @@ describe("ConnectedConversationWorkspace", () => {
     expect(mocked.atomCommand).not.toHaveBeenCalled();
   });
 
-  it("wires useConversationChapterMarkState between timeline chapter action and ConversationBranchHistory without shell-owned grant or recipient state", () => {
+  it("dispatches chapter commands from the branch rail and mounts no rail in a Room", async () => {
     render(mainId);
-    const { onMarkChapterHere } = lastTimelineProps();
-    expect(onMarkChapterHere).toBeTypeOf("function");
-
-    const branchProps = mocked.branchRailProps.at(-1) as {
-      readonly chapterTarget: unknown;
-      readonly popoverOpen: boolean;
-      readonly onPopoverOpenChange: (open: boolean) => void;
-    };
-    expect(branchProps.chapterTarget).toBeNull();
-    expect(branchProps.popoverOpen).toBe(false);
-    expect(branchProps.onPopoverOpenChange).toBeTypeOf("function");
-
+    const rail = mocked.branchRailProps.at(-1);
+    expect(rail?.onChapterCommand).toBeTypeOf("function");
+    expect(rail?.onSelectCommittedTurn).toBeTypeOf("function");
+    const envelope = createChapterMarkCommand({
+      requestId: "chapter-create",
+      conversationId: mainId,
+      bindingId: sampleForkReply.bindingId,
+      turnItemId: sampleForkReply.turnItemId,
+      title: "Release decision",
+    });
+    expect(envelope).not.toBeNull();
+    await rail?.onChapterCommand?.(envelope!);
+    expect(mocked.dispatchCommand).toHaveBeenCalledExactlyOnceWith(environmentId, envelope);
+    expect(lastTimelineProps()).not.toHaveProperty("onMarkChapterHere");
+    expect(lastTimelineProps()).not.toHaveProperty("onForkFromHere");
     render(roomConversationId);
-    expect(lastTimelineProps().onMarkChapterHere).toBeUndefined();
+    expect(lastTimelineProps().renderBranchRail).toBeUndefined();
+    expect(mocked.branchRailProps).toHaveLength(1);
   });
 
   it("composes a Main conversation with serene header, shared ruler, portrait empty state, and view-bound composer", () => {
@@ -749,7 +738,7 @@ describe("ConnectedConversationWorkspace", () => {
     );
 
     render(mainId);
-    const { onForkFromHere } = lastTimelineProps();
+    const onForkFromHere = mocked.branchRailProps.at(-1)?.onForkFromHere;
     expect(onForkFromHere).toBeTypeOf("function");
 
     const forkableItem = { ...sampleForkReply, conversationId: mainId, projectId: null };

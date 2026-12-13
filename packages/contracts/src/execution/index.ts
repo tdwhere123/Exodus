@@ -392,6 +392,7 @@ export {
   ProviderConsumeResetCreditOutcome,
   ProviderConsumeResetCreditResult,
   ProviderUsageLimitsUpdate,
+  ServerProviderQuota,
   ServerProviderResetCreditOption,
   ServerProviderResetCredits,
   ServerProviderUsageLimits,

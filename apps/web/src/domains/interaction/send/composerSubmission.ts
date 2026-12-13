@@ -4,6 +4,7 @@ import type {
   MainSendResult,
   RoomSendMessageResult,
 } from "@exodus/contracts/conversation";
+import { isCompactionCommandMessage } from "@exodus/contracts/execution";
 import { CommandError, type CommandReceipt } from "@exodus/contracts/protocol/command";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
@@ -173,7 +174,8 @@ interface ExecuteComposerSendInput extends Omit<
   readonly store: InteractionTargetStore;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly dispatchEnvelope: ComposerDispatchHandler;
-  readonly submittedDraft?: ConversationDraft | undefined;
+  /** null sends a standalone command without reading or clearing the draft. */
+  readonly submittedDraft?: ConversationDraft | null | undefined;
   readonly text?: string | undefined;
   readonly onPhaseChange?: ((state: ComposerSendState) => void) | undefined;
   readonly onDispositionRequired?:
@@ -208,7 +210,8 @@ export async function executeComposerSend(input: ExecuteComposerSendInput): Prom
     return { status: "error", reason, classification } as const;
   };
   const currentDraft = store.getDraft(target.conversationId);
-  const submittedDraft = input.submittedDraft ?? currentDraft;
+  const submittedDraft =
+    input.submittedDraft === null ? undefined : (input.submittedDraft ?? currentDraft);
   // A storage update can reach the submit handler before the Room target is projected again.
   const submitTarget =
     target.kind === "room"
@@ -336,7 +339,20 @@ async function dispatchFrozenComposerSend(
   if (classification.accepted) {
     // Clear draft strictly on native acceptance, preserving newer edits made while in-flight.
     if (submittedDraft !== undefined) store.clearDraft(conversationId, submittedDraft);
-    store.setComposerSendState(scope, { phase: classification.kind, requestId });
+    const compaction =
+      classification.kind === "accepted_running" &&
+      classification.messageId !== undefined &&
+      envelope.command === "main.send" &&
+      envelope.expectedVersion != null &&
+      isCompactionCommandMessage({ role: "user", ...envelope.payload })
+        ? { messageId: classification.messageId, expectedVersion: envelope.expectedVersion }
+        : undefined;
+    store.setComposerSendState(
+      scope,
+      compaction
+        ? { phase: "accepted_running", requestId, compaction }
+        : { phase: classification.kind, requestId },
+    );
   } else if (classification.kind === "unknown" || reconciling) {
     store.markFrozenSubmissionUnknown(scope);
   } else {

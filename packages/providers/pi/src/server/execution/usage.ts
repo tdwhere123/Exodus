@@ -19,7 +19,7 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import type { PiSettings } from "../../settings.ts";
 import {
   piRecordField as recordField,
-  piRecordNumber as recordNumber,
+  piRecordNonNegativeInteger as nonNegativeInteger,
   piRecordString as recordString,
 } from "../protocol/rpc.ts";
 import { PI_ARGUMENTS_WITH_VALUES, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
@@ -270,11 +270,6 @@ function resolvePiSessionsDir(
   );
 }
 
-export function nonNegativeInteger(input: unknown, key: string): number | undefined {
-  const value = recordNumber(input, key);
-  return value === undefined ? undefined : Math.max(0, Math.trunc(value));
-}
-
 export function settledPiMessageUsage(
   message: unknown,
   _contextWindow?: number | null,
@@ -283,10 +278,7 @@ export function settledPiMessageUsage(
   // Pi constructs zero-filled usage for synthetic provider failures.
   if (stop === "error" || stop === "aborted") return undefined;
   const usage = recordField(message, "usage");
-  const count = (key: string) => {
-    const value = recordNumber(usage, key);
-    return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-  };
+  const count = (key: string) => nonNegativeInteger(usage, key);
   const input = count("input");
   const outputTokens = count("output");
   const cachedInputTokens = count("cacheRead");
@@ -304,6 +296,30 @@ export function settledPiMessageUsage(
   }
   const inputTokens =
     input === undefined ? undefined : input + (cachedInputTokens ?? 0) + (cacheCreationTokens ?? 0);
+  return piTurnCounters({
+    inputTokens,
+    outputTokens,
+    cachedInputTokens,
+    cacheCreationTokens,
+    reasoningTokens,
+  });
+}
+
+function piTurnCounters({
+  inputTokens,
+  outputTokens,
+  cachedInputTokens,
+  cacheCreationTokens,
+  reasoningTokens,
+  partial,
+}: {
+  inputTokens: number | undefined;
+  outputTokens: number | undefined;
+  cachedInputTokens: number | undefined;
+  cacheCreationTokens: number | undefined;
+  reasoningTokens: number | undefined;
+  partial?: boolean;
+}): TurnTokenUsage | undefined {
   if (inputTokens === undefined && outputTokens === undefined && reasoningTokens === undefined) {
     return undefined;
   }
@@ -313,7 +329,7 @@ export function settledPiMessageUsage(
     ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
     hasSubagents: false,
   } as const;
-  if (inputTokens !== undefined && outputTokens !== undefined) {
+  if (!partial && inputTokens !== undefined && outputTokens !== undefined) {
     return {
       usageScope: "main_agent",
       usageStatus: "complete",
@@ -329,4 +345,27 @@ export function settledPiMessageUsage(
     ...(outputTokens === undefined ? {} : { outputTokens }),
     ...optionalFields,
   };
+}
+
+// A steer held during manual compaction can resume on the same provider turn.
+// undefined = no such phase, null = phase ran but did not report its counters.
+export function settledPiTurnUsage(
+  summary: TurnTokenUsage | null | undefined,
+  answer: TurnTokenUsage | null | undefined,
+): TurnTokenUsage | undefined {
+  if (summary === undefined) return answer ?? undefined;
+  if (answer === undefined) return summary ?? undefined;
+  if (!summary || !answer) {
+    const known = summary ?? answer;
+    return known ? { ...known, usageStatus: "partial" } : undefined;
+  }
+  const add = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : a + b);
+  return piTurnCounters({
+    inputTokens: add(summary.inputTokens, answer.inputTokens),
+    outputTokens: add(summary.outputTokens, answer.outputTokens),
+    cachedInputTokens: add(summary.cachedInputTokens, answer.cachedInputTokens),
+    cacheCreationTokens: add(summary.cacheCreationTokens, answer.cacheCreationTokens),
+    reasoningTokens: add(summary.reasoningTokens, answer.reasoningTokens),
+    partial: summary.usageStatus !== "complete" || answer.usageStatus !== "complete",
+  });
 }

@@ -4,6 +4,13 @@ name: Agent Context Budget
 # keeps that file equal to the measured context, so the context cannot grow by editing the file.
 # To accept growth on purpose, a maintainer adds the agent-context-increase label.
 on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+    paths:
+      - ".github/workflows/agent-context-budget.yml"
+      - "apps/server/src/execution/provider/host/agentContextBudget.json"
+      - "apps/server/src/provider/host/agentContextBudget.json"
+      - "apps/server/src/provider/agentContextBudget.json"
   workflow_dispatch:
     inputs:
       base_ref:
@@ -41,6 +48,7 @@ jobs:
       - name: Compare with main
         env:
           INPUT_BASE_REF: ${{ inputs.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -z "${BASE_SHA:-}" ]; then
             if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; then

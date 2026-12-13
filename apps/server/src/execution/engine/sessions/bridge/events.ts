@@ -373,17 +373,17 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
     >,
     emit: EmitEvent,
   ) {
-    const nativeId = `${turn.providerTurn.id}:compact:${turn.nextItemOrdinal}`;
-    const info =
-      event.type === "compaction.started" || !turn.compactionItem
-        ? {
-            itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
-            nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
-            ordinal: turn.nextItemOrdinal++,
-            startedAt: event.timestamp,
-          }
-        : turn.compactionItem;
-    if (event.type === "compaction.started") turn.compactionItem = info;
+    const previous = event.type === "compaction.completed" ? turn.compactionItem : undefined;
+    const ordinal = previous?.ordinal ?? turn.nextItemOrdinal++;
+    const nativeId = `${turn.providerTurn.id}:compact:${ordinal}`;
+    const info: NonNullable<BridgeTurnContext["compactionItem"]> = previous ?? {
+      manual: event.reason === "manual",
+      itemId: idAllocator.derive.turnItemFromProviderItem({ driver, nativeItemId: nativeId }),
+      nodeId: idAllocator.derive.nodeFromProviderItem({ driver, nativeItemId: nativeId }),
+      ordinal,
+      startedAt: event.timestamp,
+    };
+    turn.compactionItem = info;
     const compactionStatus =
       event.type === "compaction.started"
         ? "running"
@@ -407,7 +407,7 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
       turn,
       thread,
       nodeId: info.nodeId,
-      nativeId: event.type === "compaction.started" ? nativeId : info.itemId,
+      nativeId,
       kind: "system",
       status: compactionStatus,
       startedAt: info.startedAt,
@@ -422,7 +422,7 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
       providerTurnId: turn.providerTurn.id,
       nativeItemRef: {
         driver,
-        nativeId: event.type === "compaction.started" ? nativeId : info.itemId,
+        nativeId,
         strength: "strong",
       },
       parentItemId: null,
@@ -438,9 +438,11 @@ const translateCompactionEvent = Effect.fn("AgentRuntimeBridge.translateCompacti
       ...(event.type === "compaction.completed" && event.tokensBefore !== undefined
         ? { beforeTokenCount: event.tokensBefore }
         : {}),
+      ...(event.type === "compaction.completed" && event.tokensAfter !== undefined
+        ? { afterTokenCount: event.tokensAfter }
+        : {}),
     };
     info.turnItem = turnItem;
-    if (!turn.compactionItem) turn.compactionItem = info;
     yield* emit({
       type: "turn_item.updated",
       driver,
@@ -459,13 +461,15 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
   emit: EmitEvent,
 ) {
   const ctxUsage = event.contextUsage;
-  const tokenUsageSnapshot = buildSettledTokenUsage(event);
+  // The tokens billed to summarize history do not measure the resulting context window.
+  const tokenUsageSnapshot =
+    turn.compactionItem?.manual && !ctxUsage ? undefined : buildSettledTokenUsage(event);
   const outcome =
     turn.abortRequested && event.outcome === "failed" ? ("interrupted" as const) : event.outcome;
   if (
     turn.compactionItem?.turnItem?.status === "completed" &&
     ctxUsage?.usedTokens !== undefined &&
-    turn.compactionItem.turnItem.afterTokenCount === undefined
+    turn.compactionItem.turnItem.afterTokenCount !== ctxUsage.usedTokens
   ) {
     const enrichedCompaction = {
       ...turn.compactionItem.turnItem,

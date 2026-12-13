@@ -1,4 +1,4 @@
-import { parseGoalCommand } from "@exodus/contracts/execution";
+import { isCompactionCommandMessage, parseGoalCommand } from "@exodus/contracts/execution";
 import * as Effect from "effect/Effect";
 import * as JsonSchema from "effect/JsonSchema";
 import * as Result from "effect/Result";
@@ -33,7 +33,8 @@ export const isProviderCommand = (message: {
   readonly attachments?: ReadonlyArray<unknown> | undefined;
 }): boolean =>
   (message.attachments?.length ?? 0) === 0 &&
-  (["/compact", "/logout"].includes(message.text.trim().toLowerCase()) ||
+  (isCompactionCommandMessage({ role: "user", ...message }) ||
+    message.text.trim().toLowerCase() === "/logout" ||
     parseGoalCommand(message) !== null);
 
 /** Why a message cannot be asked for a result under this schema, or null when it can. */

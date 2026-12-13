@@ -307,7 +307,7 @@ export function buildTimelineRows(
               ...(summary ? { summary } : {}),
             }
           : anchor.kind === "compaction_hint"
-            ? { kind: "compaction", ...(summary ? { summary } : {}) }
+            ? { kind: "compaction", status: "idle", ...(summary ? { summary } : {}) }
             : { kind: "chapter", title: anchor.title };
       rows.push({
         kind: "handoff",
@@ -348,13 +348,14 @@ export function buildTimelineRows(
           : {}),
       });
     } else if (item.type === "compaction") {
-      const compacting = item.status === "running" || item.status === "pending";
       rows.push({
         kind: "handoff",
         key,
         handoff: {
           kind: "compaction",
-          ...(compacting ? { compacting: true } : {}),
+          status: item.status,
+          beforeTokenCount: item.beforeTokenCount,
+          afterTokenCount: item.afterTokenCount,
           ...(item.summary ? { summary: item.summary } : {}),
         },
       });

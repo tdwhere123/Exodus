@@ -3,17 +3,23 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@exodus/contracts/protocol/identity";
-import type { ServerProvider } from "@exodus/contracts/host";
+import { ServerConfig, type ServerProvider } from "@exodus/contracts/host";
 import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host/settings";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
+import * as HostProcess from "@exodus/shared/HostProcess";
+import { BundledApps } from "../../../../src/host/settings/bundledApps.ts";
 import {
   makeServerConfigLoader,
   refreshServerProviders,
   withoutWorkspaceSnapshots,
 } from "../../../../src/transport/ws/session/serverConfigSnapshot.ts";
+
+const decodeConfig = Schema.decodeUnknownSync(ServerConfig);
+const encodeConfig = Schema.encodeSync(ServerConfig);
 
 const providerFixture = (overrides: Partial<ServerProvider> = {}): ServerProvider => ({
   instanceId: ProviderInstanceId.make("pi"),
@@ -155,7 +161,9 @@ it.effect(
         deferNetworkDiscovery: true,
         catalogsPerCwd: new Set(["pi"]),
         catalogDigests: true,
-      });
+      }).pipe(Effect.provideService(HostProcess.Platform, "darwin"));
+      assert.equal(deferred.managedSkillsSupported, false);
+      assert.isFalse("bundledApps" in deferred);
       assert.equal(targetResolveCalls, 0);
       assert.equal(fullResolveCalls, 0);
       assert.equal(deferred.scratchWorkspaceRoot, "/scratch");
@@ -164,11 +172,22 @@ it.effect(
       assert.equal(deferred.shellRevealInFileManagerKind, "finder");
       assert.isString(deferred.providers[0]?.catalogDigest);
 
+      const bundledApps = [
+        { id: "documents", description: "Document text", access: ["attachments"] },
+      ] as const;
       const full = yield* loadServerConfig({
         usageLimitsCommand: false,
         workspaceSnapshotsOnDemand: false,
         deferNetworkDiscovery: false,
-      });
+      }).pipe(
+        Effect.provideService(BundledApps, bundledApps),
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Architecture, "x64"),
+      );
+      const decoded = decodeConfig(encodeConfig(full));
+      assert.deepEqual(decoded.bundledApps, bundledApps);
+      assert.equal(decoded.managedSkillsSupported, true);
+      assert.equal(decoded.environment.serverVersion, "1.0.0");
       assert.equal(targetResolveCalls, 1);
       assert.equal(fullResolveCalls, 1);
       assert.equal(full.databasePath, "/cfg/state.sqlite");

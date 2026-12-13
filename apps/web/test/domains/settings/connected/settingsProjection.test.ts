@@ -2,7 +2,12 @@ import { Persona } from "@exodus/client-runtime/bot";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
-import { DEFAULT_CLIENT_SETTINGS, type ServerProvider } from "@exodus/contracts/host";
+import {
+  ClientServerSettingsPatch,
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  type ServerProvider,
+} from "@exodus/contracts/host";
 import {
   BotId,
   EnvironmentId,
@@ -12,7 +17,19 @@ import {
   Revision,
 } from "@exodus/contracts/protocol/identity";
 import type { AttributedUsageSummary } from "@exodus/shared/exodusUsageAttribution";
+import {
+  clearProjectSettingsOverrides,
+  resolveWorktreeCleanup,
+} from "@exodus/shared/projectSettings";
+import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+import {
+  mapUsagePreferences,
+  parseUsagePrice,
+  usageAliasDestination,
+  usagePriceDraft,
+} from "~/domains/settings/fields/usagePreferences";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ExodusPhysicalResourceState } from "~/environments/exodus";
@@ -261,9 +278,14 @@ describe("settingsProjection", () => {
     };
 
     const mapped = mapProjectsFromState({
+      environmentId: envId,
       projects: [scratchProject, realProject],
       domainProjection: withGrants,
-      serverSettings: { newWorktreesStartFromOrigin: false, worktreeSubmodules: "none" },
+      serverSettings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        newWorktreesStartFromOrigin: false,
+        worktreeSubmodules: "none",
+      },
     });
     expect(mapped.worktreeDefaults).toMatchObject({
       newWorktreesStartFromOrigin: false,
@@ -276,8 +298,9 @@ describe("settingsProjection", () => {
     expect(mapped.folders[0]?.activeGrantCount).toBe(1);
 
     const revokedOnly = mapProjectsFromState({
+      environmentId: envId,
       projects: [realProject],
-      serverSettings: { worktreeSubmodules: null },
+      serverSettings: { ...DEFAULT_SERVER_SETTINGS, worktreeSubmodules: null },
       domainProjection: {
         ...projection,
         grants: {
@@ -285,9 +308,90 @@ describe("settingsProjection", () => {
         },
       },
     });
-    expect(revokedOnly.worktreeDefaults?.worktreeSubmodules).toBe("inherit");
+    expect(revokedOnly.worktreeDefaults?.worktreeSubmodules).toBeNull();
     expect(revokedOnly.folders[0]?.activeGrantCount).toBe(0);
     expect(revokedOnly.folders[0]?.scopeLabel).toBe("No Bots granted");
+  });
+
+  it("selects the same host for folder actions and visible grants, even when project IDs collide", () => {
+    const host = EnvironmentId.make("workstation");
+    const other = EnvironmentId.make("notebook");
+    const projects = [other, host].map(
+      (environmentId) =>
+        ({
+          id: ProjectId.make("same-id"),
+          environmentId,
+          title: String(environmentId),
+          workspaceRoot: "/" + environmentId,
+        }) as EnvironmentProject,
+    );
+    const current = mapProjectsFromState({ environmentId: host, projects, serverSettings: null });
+    expect(current.folders.map((folder) => folder.path)).toEqual(["/workstation"]);
+    expect(current.hostProjects).toEqual([projects[1]]);
+    expect(current.worktreeDefaults).toBeUndefined();
+    const unbound = mapProjectsFromState({
+      environmentId: null,
+      projects,
+      serverSettings: DEFAULT_SERVER_SETTINGS,
+    });
+    expect(unbound.folders).toHaveLength(0);
+    expect(unbound.hostProjects).toHaveLength(0);
+    expect(unbound.worktreeDefaults).toBeUndefined();
+  });
+
+  it("reads effective cleanup, isolated project overrides and resets without inventing retention or extra triggers", () => {
+    const environmentId = EnvironmentId.make("workstation");
+    const project = ProjectId.make("special");
+    const host = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      storageCleanup: {
+        worktreeAfterDays: null,
+        worktreeSettledAfterDays: 0,
+        worktreeOnMerge: true,
+        worktreeKeepWhen: "any-local-files",
+      },
+      projectSettingsOverrides: { [project]: { worktreeCleanup: { mode: "off" } } },
+    });
+    const read = (serverSettings: typeof host) =>
+      mapProjectsFromState({ environmentId, serverSettings }).worktreeDefaults;
+    expect(read(host)).toMatchObject({
+      cleanupMode: "inherit",
+      cleanupRules: {
+        worktreeAfterDays: null,
+        worktreeSettledAfterDays: 0,
+        worktreeOnMerge: true,
+      },
+    });
+    const edited = applyServerSettingsPatch(host, {
+      worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 23 } },
+    });
+    expect(read(edited)).toMatchObject({
+      cleanupMode: "custom",
+      cleanupRules: {
+        worktreeAfterDays: 23,
+        worktreeSettledAfterDays: 0,
+        worktreeOnMerge: true,
+        worktreeOnDelete: false,
+        worktreeUnchanged: false,
+        worktreeKeepWhen: "any-local-files",
+      },
+    });
+    expect(resolveWorktreeCleanup(edited, project).worktreeAfterDays).toBeNull();
+    const restored = applyServerSettingsPatch(edited, {
+      projectSettingsOverrides: {
+        [project]: clearProjectSettingsOverrides(edited, project, ["worktreeCleanup"]),
+      },
+    });
+    expect(resolveWorktreeCleanup(restored, project)).toEqual(read(edited)?.cleanupRules);
+    const off = applyServerSettingsPatch(restored, { worktreeCleanup: { mode: "off" } });
+    expect(read(off)).toMatchObject({
+      cleanupMode: "off",
+      cleanupRules: {
+        worktreeOnMerge: false,
+        worktreeAfterDays: null,
+        worktreeSettledAfterDays: null,
+      },
+    });
+    expect(read(applyServerSettingsPatch(off, { worktreeCleanup: null }))).toEqual(read(host));
   });
 
   it("maps Pi server providers, custom models, favorites, and visibility filters", () => {
@@ -368,6 +472,70 @@ describe("settingsProjection", () => {
     expect(modelsData.providers[0]?.models?.[0]?.effortCount).toBe(3);
     expect(modelsData.providers[0]?.models?.[0]?.supportsFastMode).toBe(true);
     expect(modelsData.providers[0]?.models?.[1]?.visible).toBe(false);
+  });
+
+  it("keeps same-named models scoped to their instance and reads host preference changes before local history", () => {
+    const first = ProviderInstanceId.make("first");
+    const second = ProviderInstanceId.make("second");
+    const model = "anthropic/shared";
+    const providers: ServerProvider[] = [first, second].map((instanceId) => ({
+      instanceId,
+      driver: ProviderDriverKind.make("pi"),
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-04T00:00:00Z",
+      models: [
+        {
+          slug: model,
+          name: "Shared",
+          isCustom: false,
+          subProvider: "anthropic",
+          capabilities: null,
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+    }));
+    const legacy = {
+      favorites: [{ provider: first, model }],
+      providerModelPreferences: { [second]: { hiddenModels: [model], modelOrder: [] } },
+    };
+    const read = (serverSettings: typeof DEFAULT_SERVER_SETTINGS) =>
+      mapModelsFromProviders({ providers, serverSettings, clientSettings: legacy });
+    const host = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      favorites: [],
+      providerModelPreferences: {},
+      textGenerationModelSelection: { instanceId: second, model },
+      fallbackModelSelection: { instanceId: first, model },
+    });
+    const clean = read(host);
+    expect(clean.availableModels.map((entry) => entry.id)).toEqual([model, model]);
+    expect(clean.availableModels.map((entry) => entry.instanceId)).toEqual([first, second]);
+    expect(clean.defaultInstanceId).toBe(second);
+    expect(clean.fallbackInstanceId).toBe(first);
+    const selected = applyServerSettingsPatch(host, {
+      setModelFavorites: [{ provider: second, model, favorite: true }],
+      setModelsHidden: [{ provider: first, model, hidden: true }],
+    });
+    const updated = read(selected);
+    expect(updated.providers.map((provider) => provider.models?.[0])).toMatchObject([
+      { instanceId: first, visible: false, favorite: false },
+      { instanceId: second, visible: true, favorite: true },
+    ]);
+    expect(updated.availableModels.map((entry) => entry.instanceId)).toEqual([second]);
+    expect(read(host).providers.map((provider) => provider.models?.[0])).toMatchObject([
+      { instanceId: first, visible: true, favorite: false },
+      { instanceId: second, visible: true, favorite: false },
+    ]);
+    expect(
+      read(DEFAULT_SERVER_SETTINGS).providers.map((provider) => provider.models?.[0]),
+    ).toMatchObject([
+      { instanceId: first, visible: true, favorite: true },
+      { instanceId: second, visible: false, favorite: false },
+    ]);
   });
 
   it("uses the probed Pi version and treats missing upstream sign-in as healthy", () => {
@@ -611,5 +779,67 @@ describe("settingsProjection", () => {
     };
     const cleared = serializeAboutMePersonaDocument(parsedDoc, { avatarUrl: null });
     expect(JSON.parse(cleared).avatarUrl).toBeUndefined();
+  });
+});
+
+const encodeSettingsPatch = Schema.encodeSync(ClientServerSettingsPatch);
+const decodeSettingsPatch = Schema.decodeSync(ClientServerSettingsPatch);
+
+describe("Host usage preferences", () => {
+  it("follows the same alias chains as Host aggregation and refuses self, indirect and incoming loops", () => {
+    const aliases = { "demo/middle": "demo/end", loop: "loop", nested: "demo/preview" };
+    expect(usageAliasDestination(aliases, "demo/preview", " demo/middle ")).toBe("demo/end");
+    for (const dest of ["", "demo/preview", "nested", "loop"]) {
+      expect(usageAliasDestination(aliases, "demo/preview", dest)).toBeUndefined();
+    }
+  });
+  it("round-trips zero prices and inherited cache rates and rejects missing, negative or non-finite rates", () => {
+    const valid = { input: "0.25", output: "1", cacheRead: "0", cacheWrite: "" };
+    const price = parseUsagePrice(valid);
+    expect(price).toEqual({
+      inputCostPerMillionTokens: 0.25,
+      outputCostPerMillionTokens: 1,
+      cacheReadCostPerMillionTokens: 0,
+    });
+    expect(usagePriceDraft(price ?? undefined)).toEqual(valid);
+    for (const raw of ["-1", "Infinity", "1e999", "0x2", "$1", "bad"]) {
+      expect(parseUsagePrice({ ...valid, cacheWrite: raw })).toBeNull();
+    }
+    expect(parseUsagePrice({ ...valid, output: "  " })).toBeNull();
+    expect(parseUsagePrice({ ...valid, input: "" })).toBeNull();
+  });
+  it("uses the exact wire patch and rereads only the selected host after each keyed upsert and removal", () => {
+    let host = DEFAULT_SERVER_SETTINGS;
+    const update = (patch: Parameters<typeof applyServerSettingsPatch>[1]) => {
+      const wire = encodeSettingsPatch(patch);
+      host = applyServerSettingsPatch(host, decodeSettingsPatch(wire));
+    };
+    expect(mapUsagePreferences(null, update)).toBeNull();
+    expect(mapUsagePreferences(host, undefined)?.update).toBeUndefined();
+    const fresh = () => mapUsagePreferences(host, update)!;
+    const start = fresh();
+    const price = {
+      inputCostPerMillionTokens: 1,
+      outputCostPerMillionTokens: 2,
+      cacheReadCostPerMillionTokens: 0,
+    };
+    start.update?.({
+      usageHistoryRetentionDays: "unlimited",
+      usageModelAliases: { "demo/old": "demo/main", "demo/preview": "demo/main" },
+      usagePriceOverrides: { "demo/main": price, "demo/other": price },
+    });
+    expect(start.usagePriceOverrides).toEqual({});
+    expect(fresh().usageHistoryRetentionDays).toBe("unlimited");
+    expect(fresh().usagePriceOverrides["demo/main"]).toEqual(price);
+    fresh().update?.({
+      usageHistoryRetentionDays: DEFAULT_SERVER_SETTINGS.usageHistoryRetentionDays,
+      usageModelAliases: { "demo/old": null },
+      usagePriceOverrides: { "demo/other": null },
+    });
+    expect(fresh().usageModelAliases).toEqual({ "demo/preview": "demo/main" });
+    expect(fresh().usagePriceOverrides).toEqual({ "demo/main": price });
+    expect(fresh().usageHistoryRetentionDays).toBe(
+      DEFAULT_SERVER_SETTINGS.usageHistoryRetentionDays,
+    );
   });
 });

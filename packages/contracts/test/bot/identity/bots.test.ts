@@ -14,6 +14,7 @@ import {
   CreateBotCommand,
   CreateBotPayload,
   CreateBotResult,
+  ManageSkillPackageCommand,
   RenameBotCommand,
   RenameBotPayload,
   RetryFailedBotBatchCommand,
@@ -59,6 +60,7 @@ describe("Bot and Skills contracts", () => {
       RetryFailedBotBatchCommand,
       SetBotSkillEnabledCommand,
       SetBotSkillsConfigCommand,
+      ManageSkillPackageCommand,
     ]);
     expect(BotUserCommands).not.toContain(BatchCreateBotsCommand);
   });
@@ -216,6 +218,38 @@ describe("Bot and Skills contracts", () => {
         },
       ],
     });
+  });
+
+  it("round-trips only the supported managed Skill package commands", () => {
+    expect(ManageSkillPackageCommand).toBe("bot.manageSkillPackage");
+    const command = { requestId: "req-managed", command: ManageSkillPackageCommand } as const;
+    const document = "---\nname: notes\ndescription: Prepare notes\n---\nFixture";
+    const skillId = "managed:notes";
+    expectRoundTrip(BotCommand, {
+      ...command,
+      expectedVersion: null,
+      payload: { operation: "install", document },
+    });
+    expectRoundTrip(BotCommand, {
+      ...command,
+      expectedVersion: 1,
+      payload: { operation: "upgrade", skillId, document },
+    });
+    for (const operation of ["enable", "disable", "remove"] as const) {
+      expectRoundTrip(BotCommand, {
+        ...command,
+        expectedVersion: 1,
+        payload: { operation, skillId },
+      });
+    }
+    for (const payload of [
+      { operation: "install", document, path: "/some/skill.md" },
+      { operation: "install", document, enabled: true },
+      { operation: "upgrade", document },
+      { operation: "remove", skillId, document },
+    ]) {
+      expect(() => decodeBotCommand({ ...command, expectedVersion: 1, payload })).toThrow();
+    }
   });
 
   it("round-trips Skill config contracts and distinguishes global vs project Skills", () => {

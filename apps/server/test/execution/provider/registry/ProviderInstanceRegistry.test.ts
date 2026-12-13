@@ -12,7 +12,10 @@ import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
 import type { AnyProviderDriver, ProviderInstance } from "@exodus/provider-core/server/driver";
-import { makeProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
+import {
+  makeProviderInstanceRegistry,
+  readProviderQuotas,
+} from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderDriverError } from "../../../../src/execution/provider/registry/Errors.ts";
 
 const driverKind = ProviderDriverKind.make("pi");
@@ -94,4 +97,52 @@ it.effect("creates an enabled fake driver instance", () =>
     expect(instance?.enabled).toBe(true);
     expect(instance?.driverKind).toBe(driverKind);
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect(
+  "queries only enabled registered instances and discards stale or cross-instance replies",
+  () =>
+    Effect.gen(function* () {
+      const { registry } = yield* makeProviderInstanceRegistry({
+        drivers: [FakeDriver],
+        configMap: { [instanceId]: { driver: driverKind, enabled: true } },
+      });
+      const base = yield* registry.getInstance(instanceId);
+      if (!base) return yield* Effect.die("Fake provider did not start.");
+      const retired = ProviderInstanceId.make("pi-retired");
+      const quota = {
+        instanceId,
+        providerId: "openrouter",
+        limits: {
+          checkedAt: "2026-12-13T10:00:00.000Z",
+          windows: [],
+          zeroSpendCap: true,
+        },
+      };
+      const current = {
+        ...base,
+        readQuotas: Effect.succeed([quota, { ...quota, instanceId: retired }]),
+      };
+      const disabled = {
+        ...base,
+        enabled: false,
+        readQuotas: Effect.die("disabled instance queried"),
+      };
+      const replaced = {
+        ...base,
+        instanceId: retired,
+        readQuotas: Effect.succeed([{ ...quota, instanceId: retired }]),
+      };
+      let first = true;
+      const rows = yield* readProviderQuotas({
+        listInstances: Effect.sync(() => {
+          const snapshot = first
+            ? [current, disabled, replaced]
+            : [current, disabled, { ...replaced }];
+          first = false;
+          return snapshot;
+        }),
+      });
+      expect(rows).toEqual([quota]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );

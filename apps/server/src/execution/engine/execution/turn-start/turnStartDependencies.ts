@@ -9,7 +9,7 @@ import {
   TurnStartSettlementParticipant,
 } from "./turnStartParticipants.ts";
 import { getExodusTurnServices } from "../../../context/turnSession.ts";
-import { ExecutionSkillCatalog } from "../../../binding/skillResolution.ts";
+import { ExecutionSkillCatalog, makeManagedSkillFiles } from "../../../binding/skillResolution.ts";
 import * as ProviderInstanceRegistry from "../../../provider/registry/ProviderInstanceRegistry.ts";
 import * as ProjectService from "../../../../workspace/project/store/ProjectService.ts";
 import * as ManagedProjectFolders from "../../../../workspace/project/store/ManagedProjectFolders.ts";
@@ -63,6 +63,7 @@ export const captureTurnStartDependencies = Effect.fnUntraced(function* () {
     instances,
     fileSystem,
     path,
+    yield* makeManagedSkillFiles(sql),
   );
   return {
     eventSink,

@@ -1,4 +1,5 @@
 import {
+  isCompactionCommandMessage,
   ExecutionSnapshotId,
   ExplicitPiModelSelection,
   type OrchestrationV2AppThread,
@@ -43,7 +44,7 @@ import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegi
 import * as WorkspaceFoldersModule from "../../workspace/files/fs/WorkspaceFolders.ts";
 import type { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
-import { readBotSkillConfigs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
+import { readBotSkillInputs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import {
   executionDispatchSelection,
@@ -200,11 +201,22 @@ const readPreSendDbState = Effect.fn("ExodusMainPreflight.readDbState")(function
     } else if (envelope.expectedVersion !== null) {
       return yield* mainError("binding_missing", { _tag: "target_invalidated" });
     }
-    const skillConfigs = yield* readBotSkillConfigs(bot.botId);
+    const skillConfigs = yield* readBotSkillInputs(bot.botId);
     const replaceBinding =
       existingBinding !== undefined &&
       (existingBinding.status === "invalidated" ||
         (yield* hasUnsafeHandoffReplay(existingBinding.bindingId)));
+    // Maintenance only applies to the binding the user saw, never a freshly created replacement.
+    if (isCompactionCommandMessage({ role: "user", ...payload })) {
+      if (existingBinding === undefined || replaceBinding) {
+        return yield* mainError(replaceBinding ? "binding_invalidated" : "binding_missing", {
+          _tag: "target_invalidated",
+        });
+      }
+      if (payload.steerTargetRunId !== undefined) {
+        return yield* mainError("invalid_steer_target", { _tag: "target_invalidated" });
+      }
+    }
     const targetGeneration =
       existingBinding !== undefined && !replaceBinding
         ? existingBinding.generation
@@ -599,7 +611,7 @@ export const prepareMainSend = Effect.fn("ExodusMainPreflight.prepareSend")(func
     );
     allowedSkillIds = resolveBotSkills({
       discovered: mergeDiscoveredWithCatalog(discovered, services.skillCatalog),
-      configs: preRead.skillConfigs,
+      ...preRead.skillConfigs,
       targetProjectId: location.businessProjectId,
     }).allowedSkillIds;
   }

@@ -22,28 +22,15 @@ import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts"
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
-import {
-  getWslState,
-  setWindowsBackendMode,
-  setWslBackendEnabled,
-  setWslDistro,
-  setWslOnly,
-} from "./wsl.ts";
+import { getWslState, setWindowsBackendMode } from "./wsl.ts";
 
 const decodeWslState = Schema.decodeUnknownEffect(DesktopWslStateSchema);
 
-const invokeSetWslBackendEnabled = (enabled: boolean) =>
-  setWslBackendEnabled.handler(enabled).pipe(Effect.flatMap(decodeWslState));
-const invokeSetWslDistro = (distro: string | null) =>
-  setWslDistro.handler(distro).pipe(Effect.flatMap(decodeWslState));
-const invokeSetWslOnly = (enabled: boolean) =>
-  setWslOnly.handler(enabled).pipe(Effect.flatMap(decodeWslState));
-
-function layerWslBackend(input: { readonly onReconcile?: Effect.Effect<void> } = {}) {
+function layerWslBackend() {
   return Layer.succeed(
     DesktopWslBackend.DesktopWslBackend,
     DesktopWslBackend.DesktopWslBackend.of({
-      reconcile: input.onReconcile ?? Effect.void,
+      reconcile: Effect.die("must schedule a restart, not reconcile a running backend"),
       lastPreflightError: Effect.succeedNone,
     }),
   );
@@ -94,93 +81,6 @@ const layerUnusedLifecycleRuntime = Layer.mergeAll(
   DesktopClientSettings.layerTest(),
 );
 
-describe("WSL IPC", () => {
-  it.effect("stages WSL-only preferences and relaunches only after enabling", () => {
-    const relaunchReasons: Array<string> = [];
-    const layer = Layer.mergeAll(
-      DesktopAppSettings.layerTest({
-        ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-        wslBackendEnabled: false,
-        wslOnly: false,
-      }),
-      DesktopWslEnvironment.layerTest({ isAvailable: true }),
-      layerWslBackend(),
-      layerLifecycle(relaunchReasons),
-      layerUnusedLifecycleRuntime,
-    );
-
-    return Effect.gen(function* () {
-      const stagedMode = yield* invokeSetWslOnly(true);
-      assert.equal(stagedMode.enabled, false);
-      assert.equal(stagedMode.wslOnly, true);
-      assert.deepEqual(relaunchReasons, []);
-
-      yield* invokeSetWslDistro("Debian");
-      assert.deepEqual(relaunchReasons, []);
-
-      const state = yield* invokeSetWslBackendEnabled(true);
-      assert.deepEqual(state, {
-        platformSupported: true,
-        mode: "wsl2",
-        effectiveBackend: null,
-        effectiveDistro: null,
-        legacyDual: false,
-        enabled: true,
-        distro: "Debian",
-        available: true,
-        wslOnly: true,
-        distros: [],
-        preflightError: null,
-      });
-      assert.deepEqual(relaunchReasons, ["wslBackendEnabled=true"]);
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("clears wsl-only before relaunching when disabling a WSL-only backend", () => {
-    const relaunchReasons: Array<string> = [];
-    let reconcileCount = 0;
-    const layer = Layer.mergeAll(
-      DesktopAppSettings.layerTest({
-        ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-        wslBackendEnabled: true,
-        wslOnly: true,
-      }),
-      DesktopWslEnvironment.layerTest({ isAvailable: true }),
-      layerWslBackend({
-        onReconcile: Effect.sync(() => {
-          reconcileCount += 1;
-        }),
-      }),
-      layerLifecycle(relaunchReasons),
-      layerUnusedLifecycleRuntime,
-    );
-
-    return Effect.gen(function* () {
-      const state = yield* invokeSetWslBackendEnabled(false);
-      const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
-      const settings = yield* appSettings.get;
-
-      assert.deepEqual(state, {
-        platformSupported: true,
-        mode: "auto",
-        effectiveBackend: null,
-        effectiveDistro: null,
-        legacyDual: false,
-        enabled: false,
-        distro: null,
-        available: true,
-        wslOnly: false,
-        distros: [],
-        preflightError: null,
-      });
-      assert.equal(settings.wslBackendEnabled, false);
-      assert.equal(settings.wslOnly, false);
-      assert.equal(reconcileCount, 0);
-      assert.deepEqual(relaunchReasons, ["wslBackendEnabled=false"]);
-    }).pipe(Effect.provide(layer));
-  });
-});
-
 describe("atomic Windows backend mode", () => {
   const invokeApply = (raw: unknown) =>
     setWindowsBackendMode
@@ -200,6 +100,72 @@ describe("atomic Windows backend mode", () => {
       layerLifecycle(relaunchReasons),
       layerUnusedLifecycleRuntime,
     );
+
+  it.effect("never offers or persists WSL2 on a native-only Windows package", () => {
+    const relaunchReasons: string[] = [];
+    const layer = Layer.mergeAll(
+      DesktopAppSettings.layerTest(),
+      DesktopWslEnvironment.layerTest({
+        availability: "notBundled",
+        distros: [{ name: "Debian", version: 2, isDefault: true }],
+      }),
+      layerWslBackend(),
+      layerLifecycle(relaunchReasons),
+      layerUnusedLifecycleRuntime,
+    );
+    return Effect.gen(function* () {
+      const state = yield* getWslState.handler(undefined).pipe(Effect.flatMap(decodeWslState));
+      assert.equal(state.nativeOnlyPackage, true);
+      assert.equal(state.available, false);
+      assert.deepEqual(state.distros, []);
+      assert.equal(state.preflightError, null);
+      const rejected = yield* Effect.result(invokeApply({ mode: "wsl2", distro: "Debian" }));
+      assert.equal(rejected._tag, "Failure");
+      assert.equal(
+        (yield* (yield* DesktopAppSettings.DesktopAppSettings).get).windowsBackendMode,
+        undefined,
+      );
+      assert.deepEqual(relaunchReasons, []);
+      const accepted = yield* invokeApply({ mode: "windows", distro: null });
+      assert.equal(accepted.restartScheduled, true);
+      assert.deepEqual(relaunchReasons, ["windowsBackendMode=windows"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([true, false])(
+    "can switch legacy WSL (only=%s) to Windows without probing",
+    (wslOnly) => {
+      const relaunchReasons: string[] = [];
+      return Effect.gen(function* () {
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        const result = yield* invokeApply({ mode: "windows", distro: null });
+        assert.equal(result.restartScheduled, true);
+        const saved = yield* settings.get;
+        assert.equal(saved.windowsBackendMode, "windows");
+        assert.equal(saved.wslBackendEnabled, false);
+        assert.equal(saved.wslOnly, false);
+        assert.equal(saved.wslDistro, null);
+        assert.deepEqual(relaunchReasons, ["windowsBackendMode=windows"]);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            DesktopAppSettings.layerTest({
+              ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+              wslOnly,
+              wslBackendEnabled: true,
+              wslDistro: "Debian",
+            }),
+            Layer.mock(DesktopWslEnvironment.DesktopWslEnvironment, {
+              availability: Effect.die("must not probe WSL"),
+              probeDistros: Effect.die("must not list distributions"),
+            }),
+            layerLifecycle(relaunchReasons),
+            layerUnusedLifecycleRuntime,
+          ),
+        ),
+      );
+    },
+  );
 
   it.effect("reports positive effective backend and does not mask primary preflight", () => {
     const relaunchReasons: string[] = [];
@@ -230,7 +196,7 @@ describe("atomic Windows backend mode", () => {
       assert.deepEqual(relaunchReasons, []);
       const accepted = yield* invokeApply({ mode: "wsl2", distro: "Debian" });
       assert.equal(accepted.restartScheduled, true);
-      assert.equal(accepted.state.mode, "wsl2");
+      assert.equal((yield* settings.get).windowsBackendMode, "wsl2");
       assert.equal((yield* settings.get).wslDistro, "Debian");
       const competing = yield* Effect.result(invokeApply({ mode: "windows", distro: null }));
       assert.equal(competing._tag, "Failure");

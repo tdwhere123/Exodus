@@ -26,6 +26,7 @@ import {
 } from "../../bot/lifecycle/lifecycle.ts";
 import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
+  EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -112,12 +113,19 @@ import {
   ExternalAccountTestConnectionResponse,
 } from "../../observation/externalAccount.ts";
 import {
+  ExternalMcpChange,
+  ExternalMcpChanged,
+  ExternalMcpListResponse,
+  ExternalMcpRejected,
+} from "../mcp/externalMcp.ts";
+import {
   ObservationSourceCatalogRequest,
   ObservationSourceCatalogResponse,
 } from "../../observation/sourceCatalog.ts";
 
 export {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
+  EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -359,6 +367,16 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
     payload: ObservationSourceCatalogRequest,
     success: ObservationSourceCatalogResponse,
     error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_EXTERNAL_MCP_METHODS.list, {
+    payload: Schema.Struct({}),
+    success: ExternalMcpListResponse,
+    error: Schema.Union([InternalFault, EnvironmentAuthorizationError, ExternalMcpRejected]),
+  }),
+  Rpc.make(EXODUS_EXTERNAL_MCP_METHODS.change, {
+    payload: ExternalMcpChange,
+    success: ExternalMcpChanged,
+    error: Schema.Union([InternalFault, EnvironmentAuthorizationError, ExternalMcpRejected]),
   }),
   Rpc.make(EXODUS_EXTERNAL_ACCOUNT_METHODS.list, {
     payload: ExternalAccountListRequest,

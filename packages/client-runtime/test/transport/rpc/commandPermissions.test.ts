@@ -1,5 +1,9 @@
-import { createExecutionHostCommands } from "@exodus/client-runtime/host";
+import {
+  createExecutionHostCommands,
+  createServerEnvironmentAtoms,
+} from "@exodus/client-runtime/host";
 import { requestGuarded, runStreamGuarded } from "../../../src/transport/rpc/client.ts";
+import { EnvironmentCacheStore } from "../../../src/host/connection/storage/persistence.ts";
 import { EnvironmentSupervisor } from "../../../src/host/connection/supervisor/supervisor.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Option from "effect/Option";
@@ -10,6 +14,7 @@ import { vi } from "vite-plus/test";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthDiagnosticsReadScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
@@ -20,7 +25,7 @@ import {
   AuthSourceControlWriteScope,
   type AuthSessionState,
 } from "@exodus/contracts/access";
-import { ThreadId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { ThreadId, EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import type { PeerLinkSummary } from "@exodus/contracts/host";
@@ -173,6 +178,75 @@ describe("command permissions", () => {
       registry.set(sessions(other), AsyncResult.success(grant(false)));
       expect(registry.get(remove.permissionAtom(other))).toBe(false);
     }),
+  );
+
+  it.effect(
+    "checks provider quotas only on an explicit request to a diagnostics-authorized Host",
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const rows = [
+          {
+            instanceId: ProviderInstanceId.make("pi"),
+            providerId: "openrouter",
+            limits: { checkedAt: "2026-12-13T10:00:00.000Z", windows: [], zeroSpendCap: true },
+          },
+        ];
+        const query = vi.fn(() => Effect.succeed(rows));
+        const client = { [WS_METHODS.serverGetProviderQuotas]: query };
+        const supervisor = {
+          target: new BearerConnectionTarget({
+            environmentId: env,
+            label: "Test",
+            connectionId: "test",
+          }),
+          session: yield* SubscriptionRef.make(Option.some({ client } as unknown as RpcSession)),
+          state: yield* SubscriptionRef.make({
+            ...AVAILABLE_CONNECTION_STATE,
+            phase: "connected" as const,
+          }),
+        } as EnvironmentSupervisor["Service"];
+        const hostRuntime = Atom.runtime(
+          Layer.merge(
+            Layer.mock(EnvironmentCacheStore)({}),
+            Layer.succeed(EnvironmentRegistry, {
+              run: (id, effect) => {
+                expect(id).toBe(env);
+                return Effect.provideService(effect, EnvironmentSupervisor, supervisor);
+              },
+            } as EnvironmentRegistry["Service"]),
+          ),
+        );
+        const { readProviderQuotas } = createServerEnvironmentAtoms(hostRuntime, {
+          initialConfigValueAtom: () => Atom.make(null),
+        });
+        registry.mount(sessions(other));
+        registry.set(sessions(other), AsyncResult.success(grant(true)));
+        registry.set(
+          sessions(env),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthDiagnosticsReadScope],
+            permissions: [AuthDiagnosticsReadScope],
+          }),
+        );
+        const read = (environmentId: EnvironmentId) =>
+          Effect.promise((signal) =>
+            runAtomCommand(
+              registry,
+              readProviderQuotas,
+              { environmentId, input: {} },
+              { signal, reportFailure: false, reportDefect: false },
+            ),
+          );
+        expect((yield* read(other))._tag).toBe("Failure");
+        expect(query).not.toHaveBeenCalled();
+        expect(yield* read(env)).toMatchObject({ _tag: "Success", value: rows });
+        expect(query).toHaveBeenCalledTimes(1);
+        registry.set(sessions(env), AsyncResult.success(grant(false)));
+        expect((yield* read(env))._tag).toBe("Failure");
+        expect(query).toHaveBeenCalledTimes(1);
+      }),
   );
 
   it.effect.each([

@@ -1,4 +1,5 @@
 import {
+  currentBindingKey,
   emptyDomainProjectionState,
   roomMemberKey,
   type DomainProjectionState,
@@ -172,9 +173,43 @@ export function makeRoomState(
         return [binding.bindingId, binding];
       }),
     ),
+    currentBindings: Object.fromEntries(
+      bots.map(({ botId }) => {
+        const binding = makeBinding(botId);
+        const scope = { kind: "room_member", roomId, botId, scopeProjectId: null } as const;
+        return [
+          currentBindingKey(scope),
+          { scope, bindingId: binding.bindingId, version: binding.version, updatedAt: now },
+        ];
+      }),
+    ),
     roomMessages: { [message.messageId]: message },
     recipientDeliveries: Object.fromEntries(
       deliveries.map((delivery) => [delivery.deliveryId, delivery]),
     ),
   };
+}
+
+export function makeInvitationState() {
+  const invitation = makeRoomMessage(2, {
+    author: { kind: "bot", botId: coordinatorId },
+    mentions: [{ kind: "bot", botId: adaId }],
+    replyToMessageId: message.messageId,
+    bodyText: "Please review.",
+  });
+  const delivery = makeDelivery(adaId, "native_accepted");
+  const receipt = {
+    ...delivery,
+    messageId: invitation.messageId,
+    frozenInput: {
+      ...delivery.frozenInput,
+      sources: [{ sourceId: invitation.sourceId, revision: invitation.revision }],
+    },
+  };
+  const base = makeRoomState([receipt]);
+  const state: DomainProjectionState = {
+    ...base,
+    roomMessages: { ...base.roomMessages, [invitation.messageId]: invitation },
+  };
+  return { state, invitation, receipt };
 }

@@ -455,6 +455,10 @@ Replaced inherited T3 Code application icons (`t3-black-*`, `black-*`, `blueprin
 - **Desktop installer & packaging branding:** Replaced remaining T3 Code product/installer metadata across `apps/desktop/package.json` (`productName: "Exodus"`), `apps/desktop/resources/installer.nsh`, `apps/desktop/resources/linux/com.exodus.exodus.metainfo.xml`, `scripts/distribution/build-desktop-artifact.ts` (`Exodus-${version}-${arch}.${ext}`, `name: "exodus"`, `exodus-server`, `exodusCommitHash`, `exodusWebAuthn`, macOS/Linux protocols & usage descriptions), `scripts/distribution/release/*`, `.github/workflows/release*.yml`, `apps/desktop/src/**` (including all 10 desktop i18n catalogs), `apps/desktop/scripts/electron-launcher.mjs`, `apps/desktop/gnome-extension/metadata.json`, `apps/server/package.json`, and `apps/web/src/host/boot/bootError.ts`.
 - **Nightly release channel removal:** Removed the unused Nightly release train and channel across `.github/workflows/{ci,release,release-desktop}.yml`, `.github/scripts/check-release-source.cjs` (replacing `check-nightly-release.cjs`), `scripts/distribution/{build-desktop-artifact,install.sh,install.ps1}` and `scripts/distribution/release/resolve-preview-release.ts` (replacing `resolve-nightly-release.ts`), `packages/contracts`, `packages/shared`, `packages/client-runtime`, `apps/desktop` (deleting `updateChannels.ts`), `apps/web`, `apps/server`, `apps/mobile`, `docs/operations/release.md`, and `README.md`. Public desktop/CLI releases ship on `stable`/`latest` only (with draft-only `preview` cuts for release pipeline verification).
 
+### Manual Pi compaction on an existing Main binding
+
+The composer uses the existing `main.send` admission and request receipt for a plain `/compact` message, with optional instructions. A maintenance turn cannot be sent as steer or open a replacement binding. Attachments keep normal prompt semantics. The timeline reports success only from the settled compaction event, and replaying the same request does not schedule a second compaction.
+
 ## Known limitations (B0)
 
 - Remote SSH installer in `packages/ssh/src/tunnel.ts` uses `$HOME/.exodus`.

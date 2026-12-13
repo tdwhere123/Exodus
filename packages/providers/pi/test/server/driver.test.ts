@@ -9,6 +9,8 @@ import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -137,6 +139,43 @@ const create = (
   });
 
 it.layer(layerTest)("PiDriver workspace discovery", (it) => {
+  it.effect("only checks account quotas on demand and never mutates routing limits", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const agentDir = yield* fs.makeTempDirectoryScoped({ prefix: "pi-driver-quota-" });
+      yield* fs.writeFileString(
+        path.join(agentDir, "auth.json"),
+        JSON.stringify({
+          openrouter: { type: "api_key", key: "sk-or-fixture" },
+        }),
+      );
+      const { spawner } = yield* makePiSpawner({
+        models: [{ provider: "openrouter", id: "test" }],
+      });
+      let calls = 0;
+      const fetcher: typeof fetch = async () => {
+        calls++;
+        return Response.json({ data: { limit: 8, limit_remaining: 0, limit_reset: null } });
+      };
+      const instance = yield* create({}, true, [
+        { name: "PI_CODING_AGENT_DIR", value: agentDir, sensitive: false },
+      ]).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      yield* instance.snapshot.refresh.pipe(Effect.provideService(FetchHttpClient.Fetch, fetcher));
+      const before = yield* instance.snapshot.getSnapshot;
+      assert.strictEqual(calls, 0);
+      assert.isDefined(instance.readQuotas);
+      const rows = yield* instance.readQuotas!.pipe(
+        Effect.provideService(FetchHttpClient.Fetch, fetcher),
+      );
+      assert.strictEqual(calls, 1);
+      assert.strictEqual(rows[0]?.providerId, "openrouter");
+      assert.strictEqual(rows[0]?.limits.windows[0]?.usedPercent, 100);
+      assert.deepEqual(yield* instance.snapshot.getSnapshot, before);
+      assert.isUndefined(before.usageLimits);
+    }),
+  );
+
   it.effect.each([
     { label: "no override", agentDir: undefined, sessionDir: undefined },
     { label: "a session override only", agentDir: undefined, sessionDir: "/instance/sessions" },
@@ -252,6 +291,32 @@ it.layer(layerTest)("PiDriver workspace discovery", (it) => {
       assert.isFalse(workspace.enabled);
       assert.deepEqual(workspace.skills, []);
     }),
+  );
+
+  it.effect("keeps a missing model distinct from a missing login after account enrichment", () =>
+    Effect.gen(function* () {
+      const { spawner } = yield* makePiSpawner({
+        state: { model: { provider: "inactive", id: "old" } },
+        models: [
+          { provider: "live", id: "first" },
+          { provider: "live", id: "second" },
+        ],
+      });
+      const instance = yield* create({ launchArgs: "--api-key synthetic-key" }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      yield* instance.snapshot.refresh;
+      const snapshot = yield* instance.snapshot.getSnapshot;
+      assert.deepEqual(snapshot.subProviders, [
+        { name: "live" },
+        {
+          name: "inactive",
+          unavailableKind: "no_models",
+          unavailableReason: "No available models.",
+        },
+      ]);
+      assert.equal(snapshot.auth.status, "authenticated");
+    }).pipe(Effect.scoped),
   );
 
   it.effect.each([true, false])(

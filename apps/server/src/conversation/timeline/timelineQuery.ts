@@ -63,6 +63,7 @@ const DEFAULT_SEARCH_LIMIT = 50;
 
 interface TurnPayloadRow {
   readonly turn_item_id: string;
+  readonly completed_user_run_id: string | null;
   readonly payload_json: string;
 }
 
@@ -338,24 +339,35 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
   if (slicedEntries.length === 0) return [] as ReadonlyArray<TimelineWindowItem>;
   const encodedIds = encodeIdList(slicedEntries.map((entry) => entry.turnItemId));
   const payloadRows = yield* sql<TurnPayloadRow>`
-    SELECT turn_item_id, payload_json
-    FROM orchestration_v2_projection_turn_items
-    WHERE turn_item_id IN (SELECT value FROM json_each(${encodedIds}))
+    SELECT item.turn_item_id, item.payload_json, run.run_id AS completed_user_run_id
+    FROM orchestration_v2_projection_turn_items AS item
+    LEFT JOIN orchestration_v2_projection_runs AS run
+      ON item.type = 'user_message' AND run.run_id = item.run_id AND run.thread_id = item.thread_id
+      AND run.status = 'completed' AND run.completed_at IS NOT NULL
+    WHERE item.turn_item_id IN (SELECT value FROM json_each(${encodedIds}))
   `;
-  const payloadById = new Map<string, string>();
-  for (const row of payloadRows) {
-    payloadById.set(row.turn_item_id, row.payload_json);
-  }
+  const payloadById = new Map<string, TurnPayloadRow>();
+  for (const row of payloadRows) payloadById.set(row.turn_item_id, row);
   const decodedEntries: Array<{
     readonly entry: ConversationTimelineEntry;
     readonly decoded: Effect.Success<ReturnType<typeof decodeTurnItemPayload>>;
+    readonly userRunCompleted: boolean;
   }> = [];
   const runtimeRequestIds = new Set<string>();
   for (const entry of slicedEntries) {
-    const rawPayload = payloadById.get(entry.turnItemId);
-    if (rawPayload === undefined) continue;
-    const decoded = yield* decodeTurnItemPayload(rawPayload);
-    decodedEntries.push({ entry, decoded });
+    const row = payloadById.get(entry.turnItemId);
+    if (row === undefined) continue;
+    const decoded = yield* decodeTurnItemPayload(row.payload_json);
+    const userRunCompleted =
+      decoded.type === "user_message" &&
+      decoded.inputIntent !== "steer" &&
+      decoded.status === "completed" &&
+      decoded.completedAt !== null &&
+      decoded.threadId === entry.threadId &&
+      entry.runId !== null &&
+      decoded.runId === entry.runId &&
+      row.completed_user_run_id === entry.runId;
+    decodedEntries.push({ entry, decoded, userRunCompleted });
     if (decoded.type === "approval_request" || decoded.type === "user_input_request") {
       runtimeRequestIds.add(decoded.requestId);
     }
@@ -386,7 +398,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       })
     : undefined;
   const items: Array<TimelineWindowItem> = [];
-  for (const { entry, decoded } of decodedEntries) {
+  for (const { entry, decoded, userRunCompleted } of decodedEntries) {
     const botBatchResults =
       decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
         ? botBatchCards?.get(entry.messageId)
@@ -407,6 +419,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       runId: entry.runId,
       messageId: entry.messageId,
       item: projected,
+      ...(userRunCompleted ? { userRunCompleted: true as const } : {}),
       ...(runtimeRequestStatus === undefined ? {} : { runtimeRequestStatus }),
       ...(botBatchResults === undefined ? {} : { botBatchResults }),
       textPreview: summarizeTurnItemPreview(decoded),

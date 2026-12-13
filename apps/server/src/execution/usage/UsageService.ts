@@ -1,3 +1,4 @@
+import { resolveModelAliases } from "@exodus/shared/usageMerge";
 import {
   ProviderInstanceId,
   type ProviderInstanceConfig,
@@ -43,12 +44,7 @@ import type {
   TranscriptUsageFormat,
   UsageRecord,
 } from "@exodus/provider-core/server/usage";
-import {
-  canonicalModelFilter,
-  resolveModelAliases,
-  usageTimestampFilter,
-  UsageAggregator,
-} from "./usageAggregation.ts";
+import { canonicalModelFilter, usageTimestampFilter, UsageAggregator } from "./usageAggregation.ts";
 import {
   createOverrideRateTable,
   isUnlistedModel,

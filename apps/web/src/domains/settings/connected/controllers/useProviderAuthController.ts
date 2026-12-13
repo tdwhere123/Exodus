@@ -23,7 +23,7 @@ import {
   type ProviderAuthActions,
   type ProviderAuthActiveFlow,
 } from "../../providers/providerAuthModel";
-import { readCustomModelsFromInstance } from "../settingsProjection";
+import { preferencesForInstance, readCustomModelsFromInstance } from "../settingsProjection";
 
 type FlowOwner = {
   readonly scope: string;
@@ -109,10 +109,7 @@ function projectProviderDirectory(
   return buildUpstreamProviderAuthItems({
     serverProvider: { ...provider, models },
     authState,
-    hiddenModelSlugs: clientSettings?.providerModelPreferences?.[provider.instanceId]?.hiddenModels,
-    favoriteModelSlugs: (clientSettings?.favorites ?? [])
-      .filter((f) => f.provider === provider.instanceId)
-      .map((f) => f.model),
+    ...preferencesForInstance(provider.instanceId, serverSettings, clientSettings),
     translate,
   });
 }

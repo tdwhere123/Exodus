@@ -44,6 +44,7 @@ import { useComposerLookupTrigger } from "./useComposerLookupTrigger";
 import { composerSurfaceVisibility, useComposerMode } from "./placement/composerPlacement";
 import {
   deriveComposerContextUsage,
+  deriveComposerContextCompaction,
   deriveComposerModelSummary,
   deriveComposerSkills,
   deriveComposerTargetBinding,
@@ -346,6 +347,7 @@ function ConnectedExodusComposerLive({
     serverProviders,
     gt("Choose model"),
     effortDisplay,
+    modelPreferences.providerModelPreferences,
   );
   const mentionBots = deriveMentionBotsFromProjection(domainState, target);
   const skillCwd =
@@ -559,6 +561,11 @@ function ConnectedExodusComposerLive({
         queueState={queueState}
         sendShortcut={sendShortcut}
         followUpBehavior={followUpBehavior}
+        contextCompaction={
+          domainProjection.status === "ready" && resolvedEnvironmentId !== null
+            ? deriveComposerContextCompaction(domainState, target, threadState, envProjects)
+            : undefined
+        }
         contextUsage={
           target?.kind === "main" || target?.kind === "fork"
             ? deriveComposerContextUsage(threadId, threadState)

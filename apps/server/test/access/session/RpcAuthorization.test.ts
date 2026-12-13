@@ -92,6 +92,12 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("requires diagnostics read access for explicit provider quotas on both sides", () => {
+    const method = WS_METHODS.serverGetProviderQuotas;
+    expect(requiredScopeForRpcMethod(method)).toBe(AuthDiagnosticsReadScope);
+    expect(clientRpcRequiredScopes(method, {})).toEqual([AuthDiagnosticsReadScope]);
+  });
+
   it("requires operate scope for saving or reusing rich views on both sides", () => {
     for (const method of [
       EXODUS_RICH_CONTENT_QUERY_METHODS.save,

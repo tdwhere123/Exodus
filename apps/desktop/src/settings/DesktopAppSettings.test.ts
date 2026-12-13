@@ -6,10 +6,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as Tracer from "effect/Tracer";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { selectPrimaryBackend, type WindowsBackendChoice } from "../wsl/windowsBackendSelection.ts";
 import * as DesktopAppSettings from "./DesktopAppSettings.ts";
 
 const DesktopSettingsPatch = Schema.Struct({
@@ -32,6 +34,7 @@ const DesktopSettingsPatch = Schema.Struct({
   tailscaleServePort: Schema.optionalKey(Schema.Number),
   updateChannel: Schema.optionalKey(Schema.Literals(["latest", "nightly"])),
   updateChannelConfiguredByUser: Schema.optionalKey(Schema.Boolean),
+  windowsBackendMode: Schema.optionalKey(Schema.Literals(["auto", "windows", "wsl2"])),
   wslBackendEnabled: Schema.optionalKey(Schema.Boolean),
   wslMode: Schema.optionalKey(Schema.Literals(["local", "wsl"])),
   wslDistro: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -134,8 +137,7 @@ describe("DesktopSettings", () => {
       withSettings(
         Effect.gen(function* () {
           const settings = yield* DesktopAppSettings.DesktopAppSettings;
-          yield* settings.setWslBackendEnabled(true);
-          yield* settings.setWslDistro("Ubuntu");
+          yield* settings.setWindowsBackendMode({ mode: "wsl2", distro: "Ubuntu" });
           yield* settings.setServerExposureMode("network-accessible");
           const before = yield* settings.get;
           assert.isTrue((yield* settings.setLocalEnvironmentEnabled(false)).changed);
@@ -192,6 +194,9 @@ describe("DesktopSettings", () => {
         );
 
         yield* Effect.exit(settings.load);
+        const failure = yield* Effect.flip(settings.setLocalEnvironmentEnabled(false));
+        assert.equal(failure.operation, "persistence-unavailable");
+        assert.isTrue((yield* settings.get).localEnvironmentEnabled);
         yield* Effect.exit(
           settings.setMainWindowBounds({ x: 10, y: 20, width: 900, height: 600 }, false),
         );
@@ -394,64 +399,116 @@ describe("DesktopSettings", () => {
     ),
   );
 
-  it.effect("persists wsl backend toggle and normalizes invalid distro names", () =>
+  it.effect("writes one backend mode and normalizes invalid distro names", () =>
     withSettings(
       Effect.gen(function* () {
         const settings = yield* DesktopAppSettings.DesktopAppSettings;
-        const enable = yield* settings.setWslBackendEnabled(true);
-        assert.isTrue(enable.changed);
-        assert.equal(enable.settings.wslBackendEnabled, true);
-
-        const distro = yield* settings.setWslDistro("Ubuntu-22.04");
-        assert.isTrue(distro.changed);
-        assert.equal(distro.settings.wslDistro, "Ubuntu-22.04");
-
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const change = yield* settings.setWindowsBackendMode({
+          mode: "wsl2",
+          distro: "Ubuntu-22.04",
+        });
+        assert.isTrue(change.changed);
+        const saved = yield* decodeDesktopSettingsPatch(
+          yield* fileSystem.readFileString(environment.desktopSettingsPath),
+        );
+        assert.deepEqual(saved, { windowsBackendMode: "wsl2", wslDistro: "Ubuntu-22.04" });
         const reloaded = yield* settings.load;
-        assert.equal(reloaded.wslBackendEnabled, true);
-        assert.equal(reloaded.wslDistro, "Ubuntu-22.04");
-
-        const reject = yield* settings.setWslDistro("bad name!");
-        assert.equal(reject.settings.wslDistro, null);
-
-        const noop = yield* settings.setWslDistro(null);
+        assert.deepEqual(reloaded, change.settings);
+        assert.isTrue(reloaded.wslBackendEnabled);
+        assert.isTrue(reloaded.wslOnly);
+        const rejected = yield* settings.setWindowsBackendMode({
+          mode: "wsl2",
+          distro: "bad name!",
+        });
+        assert.equal(rejected.settings.wslDistro, null);
+        const noop = yield* settings.setWindowsBackendMode({ mode: "wsl2", distro: null });
         assert.isFalse(noop.changed);
       }),
     ),
   );
 
-  it.effect("applies WSL Windows fallback with persisted and volatile updates", () =>
-    withSettings(
-      Effect.gen(function* () {
-        const settings = yield* DesktopAppSettings.DesktopAppSettings;
-        yield* settings.setWslBackendEnabled(true);
-        yield* settings.setWslOnly(true);
+  it.effect(
+    "keeps legacy dual settings until the user picks Windows, then clears WSL in one save",
+    () =>
+      withSettings(
+        Effect.gen(function* () {
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          yield* writeSettingsPatch({
+            wslBackendEnabled: true,
+            wslOnly: false,
+            wslDistro: "Debian",
+          });
+          const original = yield* settings.load;
+          assert.equal(original.windowsBackendMode, undefined);
+          assert.isTrue(original.wslBackendEnabled);
+          assert.isFalse(original.wslOnly);
+          yield* settings.setServerExposureMode("network-accessible");
+          assert.deepEqual(yield* settings.load, {
+            ...original,
+            serverExposureMode: "network-accessible",
+          });
+          const changed = yield* settings.setWindowsBackendMode({ mode: "windows", distro: null });
+          assert.isTrue(changed.changed);
+          const current = yield* settings.load;
+          assert.equal(current.windowsBackendMode, "windows");
+          assert.isFalse(current.wslBackendEnabled);
+          assert.isFalse(current.wslOnly);
+          assert.equal(current.wslDistro, null);
+        }),
+      ),
+  );
 
-        const persistedFallback = yield* settings.applyWslWindowsFallback;
-        assert.isTrue(persistedFallback.changed);
-        assert.equal(persistedFallback.settings.wslBackendEnabled, false);
-        assert.equal(persistedFallback.settings.wslOnly, false);
+  it.effect(
+    "honors the saved backend on a new launch without silently moving the active Host",
+    () =>
+      withSettings(
+        Effect.gen(function* () {
+          const ubuntu = { name: "Ubuntu", version: 2, isDefault: true } as const;
+          const other = { name: "Debian", version: 2, isDefault: true } as const;
+          const detected = {
+            availability: Effect.succeed("installed" as const),
+            probeDistros: Effect.succeed([ubuntu]),
+          };
+          const openLaunch = Effect.gen(function* () {
+            const settings = yield* DesktopAppSettings.make;
+            yield* settings.load;
+            const state = {
+              windowsBackendChoice: yield* SynchronizedRef.make<WindowsBackendChoice | null>(null),
+            };
+            const choice = (wsl: Parameters<typeof selectPrimaryBackend>[2]) =>
+              selectPrimaryBackend("win32", settings, wsl, state);
+            return { settings, choice };
+          });
 
-        const persistedReload = yield* settings.load;
-        assert.equal(persistedReload.wslBackendEnabled, false);
-        assert.equal(persistedReload.wslOnly, false);
+          const before = yield* openLaunch;
+          yield* before.settings.setWindowsBackendMode({ mode: "windows", distro: null });
+          assert.deepEqual(yield* before.choice(detected), { kind: "native" });
+          yield* before.settings.setWindowsBackendMode({ mode: "wsl2", distro: ubuntu.name });
+          assert.deepEqual(yield* before.choice(detected), { kind: "native" });
 
-        yield* settings.setWslBackendEnabled(true);
-        yield* settings.setWslOnly(true);
+          const wslLaunch = yield* openLaunch;
+          const requested = { kind: "wsl2", distro: ubuntu.name } as const;
+          assert.deepEqual(yield* wslLaunch.choice(detected), requested);
+          const unavailableLaunch = yield* openLaunch;
+          assert.deepEqual(
+            yield* unavailableLaunch.choice({ ...detected, probeDistros: Effect.succeed([other]) }),
+            requested,
+          );
 
-        const volatileFallback = yield* settings.applyWslWindowsFallbackInMemory;
-        assert.isTrue(volatileFallback.changed);
-        assert.equal(volatileFallback.settings.wslBackendEnabled, false);
-        assert.equal(volatileFallback.settings.wslOnly, false);
-
-        const current = yield* settings.get;
-        assert.equal(current.wslBackendEnabled, false);
-        assert.equal(current.wslOnly, false);
-
-        const diskReload = yield* settings.load;
-        assert.equal(diskReload.wslBackendEnabled, true);
-        assert.equal(diskReload.wslOnly, true);
-      }),
-    ),
+          yield* wslLaunch.settings.setWindowsBackendMode({ mode: "windows", distro: null });
+          assert.deepEqual(yield* wslLaunch.choice(detected), requested);
+          const nativeLaunch = yield* openLaunch;
+          assert.deepEqual(
+            yield* nativeLaunch.choice({
+              availability: Effect.die("Windows launch must not probe WSL"),
+              probeDistros: Effect.die("Windows launch must not list distributions"),
+            }),
+            { kind: "native" },
+          );
+        }),
+      ),
   );
 
   it.effect("migrates legacy wslMode=wsl to wslBackendEnabled on load", () =>

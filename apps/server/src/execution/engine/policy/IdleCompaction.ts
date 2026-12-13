@@ -1,4 +1,5 @@
 import {
+  isCompactionCommandMessage,
   isListedThreadLineage,
   type ExecutionSnapshot,
   type OrchestrationV2ThreadProjection,
@@ -98,7 +99,7 @@ function eligibleIdleCache(
     );
   if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
-  if (message === undefined || message.text.trim().toLowerCase() === "/compact") return null;
+  if (message === undefined || isCompactionCommandMessage(message)) return null;
   if (
     runtimeRequests.some((request) => request.status === "pending") ||
     // A pending merge-back belongs to the user's next message.

@@ -2,6 +2,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  EntityVersion,
+  RequestId,
+  RunId,
   MessageId,
   ThreadId,
   BindingId,
@@ -13,6 +16,12 @@ import {
   SkillId,
   type OrchestrationV2ProviderThread,
 } from "@exodus/contracts/execution";
+import {
+  AuthSettingsWriteScope,
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+} from "@exodus/contracts/access";
+import { ManageSkillPackageCommand, SetBotSkillEnabledCommand } from "@exodus/contracts/bot";
 import { PiDriver } from "@exodus/provider-pi/server";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -20,10 +29,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
+import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { readBotSkillInputs, resolveBotSkills } from "../../../src/bot/identity/botSkills.ts";
+import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { makeManagedSkillFiles } from "../../../src/execution/binding/skillResolution.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import { liveThreadShell } from "../../transport/mcp/access/McpToolAccess.testkit.ts";
 import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -45,7 +59,7 @@ import {
   projectSource,
 } from "../../execution/context/ContextAssembler.testkit.ts";
 import { readContextEvidence } from "../../../src/execution/context/contextEvidence.ts";
-import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
+import { initializeMcp, mcpRequest, seedExecutionRun } from "../access/executionHttpTestkit.ts";
 import { requirePinnedPiExecutable } from "./piTestHarness.ts";
 import { startLocalCodexEndpoint } from "../model/localModelEndpoint.ts";
 import { fixture, launch, guardedCommand, layer } from "./piGuardedSession.testkit.ts";
@@ -478,7 +492,21 @@ describe("Pinned Pi production driver orchestration", () => {
       yield* Effect.promise(() => arrival.promise).pipe(Effect.timeout("5 seconds"));
       expect(yield* statuses).toEqual(["submitted", "prepared"]);
       release.resolve();
-      expect(yield* session.settle).toMatchObject({ status: "completed" });
+      const events = yield* session.runtime.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.timeout("10 seconds"),
+      );
+      expect(events.at(-1)).toMatchObject({ status: "completed" });
+      const settled = events.findLast((event) => event.type === "provider_turn.updated");
+      // Two summary requests and one subsequent skill response; the two seed turns
+      // belong to separate provider turns. The final reply must not replace the summary cost.
+      expect(pi.harness.endpoint.requestCount).toBe(5);
+      expect(settled).toMatchObject({
+        providerTurn: {
+          turnTokenUsage: { usageStatus: "complete", inputTokens: 30, outputTokens: 15 },
+        },
+      });
       expectLinkedSteer(pi.harness.endpoint.requests.at(-1)?.body);
       expect(yield* statuses).toEqual(["submitted", "submitted"]);
     }).pipe(Effect.provide(layer)),
@@ -515,6 +543,108 @@ describe("Pinned Pi production driver orchestration", () => {
       expect(codex.httpRequests).toBe(0);
       expect(yield* readContextEvidence(session.runId)).toMatchObject([{ status: "unknown" }]);
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.live(
+    "expands the exact installed Markdown through the pinned Pi runtime only after an explicit grant",
+    () =>
+      Effect.gen(function* () {
+        const pi = yield* fixture([{ chunks: [{ text: "Understood" }] }]);
+        const dispatch = yield* makeCommandDispatch(
+          verifyHumanOperatePrincipal({
+            subject: "owner",
+            sessionId: "test-managed",
+            scopes: [
+              AuthSettingsWriteScope,
+              AuthOrchestrationReadScope,
+              AuthOrchestrationOperateScope,
+            ],
+          }),
+        );
+        const install = yield* dispatch({
+          requestId: RequestId.make("install"),
+          expectedVersion: null,
+          command: ManageSkillPackageCommand,
+          payload: {
+            operation: "install",
+            document:
+              "---\nname: meeting-notes\ndescription: Prepare meeting notes\nversion: 1.2.0\n---\nUse one bullet per decision.\n",
+          },
+        });
+        if (
+          install.command !== ManageSkillPackageCommand ||
+          install.outcome.kind !== "success" ||
+          !install.outcome.value
+        )
+          return yield* Effect.die("Install failed");
+        const { skillId } = install.outcome.value;
+        const enable = yield* dispatch({
+          requestId: RequestId.make("enable"),
+          expectedVersion: EntityVersion.make(1),
+          command: ManageSkillPackageCommand,
+          payload: { operation: "enable", skillId },
+        });
+        expect(enable.outcome.kind).toEqual("success");
+        const allowed = Effect.gen(function* () {
+          return resolveBotSkills({
+            ...(yield* readBotSkillInputs(mainCaller.botId)),
+            discovered: [],
+            targetProjectId: mainCaller.projectId,
+          }).allowedSkillIds;
+        });
+        expect(yield* allowed).toEqual([]);
+        const grant = yield* dispatch({
+          requestId: RequestId.make("grant"),
+          expectedVersion: null,
+          command: SetBotSkillEnabledCommand,
+          payload: { botId: mainCaller.botId, skillId, enabled: true },
+        });
+        expect(grant.outcome.kind).toEqual("success");
+        const allowedSkillIds = yield* allowed;
+        expect(allowedSkillIds).toEqual([skillId]);
+        const snapshot = yield* seedExecutionRun({
+          runId: RunId.make("managed-skill-admission"),
+          ordinal: 1,
+          cwd: pi.harness.cwd,
+          modelSelection: {
+            instanceId: pi.harness.instanceId,
+            model: pi.harness.model,
+            effort: "high",
+          },
+          allowedSkillIds,
+        });
+        const read = yield* makeManagedSkillFiles(yield* SqlClient.SqlClient);
+        const catalog = yield* read(snapshot);
+        const session = yield* launch(pi, { ordinal: 2, catalog, tools: ["read"] });
+        expect(yield* session.runtime.observeExecution!).toMatchObject({
+          skills: [{ name: "meeting-notes", path: catalog[0]?.path }],
+        });
+        yield* session.start("Use $meeting-notes");
+        expect(yield* session.settle).toMatchObject({ status: "completed" });
+        expect(pi.harness.endpoint.requests).toHaveLength(1);
+        expect(pi.harness.endpoint.requests[0]?.body).toMatchObject({
+          messages: expect.arrayContaining([
+            expect.objectContaining({
+              role: "user",
+              content: expect.arrayContaining([
+                expect.objectContaining({
+                  type: "text",
+                  text: expect.stringContaining("Use one bullet per decision."),
+                }),
+              ]),
+            }),
+          ]),
+        });
+        const revoke = yield* dispatch({
+          requestId: RequestId.make("revoke"),
+          expectedVersion: EntityVersion.make(1),
+          command: SetBotSkillEnabledCommand,
+          payload: { botId: mainCaller.botId, skillId, enabled: false },
+        });
+        expect(revoke.outcome.kind).toEqual("success");
+        expect(yield* allowed).toEqual([]);
+        expect(yield* Effect.flip(read(snapshot))).toEqual({ _tag: "target_invalidated" });
+      }).pipe(Effect.provide(layer)),
   );
 
   it.live("keeps Skills within the execution project across native resume and a model switch", () =>

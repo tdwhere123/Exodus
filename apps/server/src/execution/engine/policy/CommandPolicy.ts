@@ -1,6 +1,7 @@
 import type { ChatAttachment } from "@exodus/contracts/content";
 import { CommandId, ProviderInstanceId, ThreadId } from "@exodus/contracts/protocol/identity";
 import {
+  isCompactionCommandMessage,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ThreadProjection,
   type OrchestrationV2Command,
@@ -141,8 +142,7 @@ export function isNativeMaintenanceCommand(message: {
   readonly context?: import("@exodus/contracts/content").OrchestrationMessageContext | undefined;
 }): boolean {
   return (
-    message.attachments.length === 0 &&
-    ["/compact", "/logout"].includes(message.text.trim().toLowerCase())
+    isProviderSignOutPrompt(message) || isCompactionCommandMessage({ role: "user", ...message })
   );
 }
 

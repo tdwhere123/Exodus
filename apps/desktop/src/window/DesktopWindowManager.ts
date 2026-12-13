@@ -141,7 +141,7 @@ export interface ResidencePolicy {
   readonly shortcut: string | null;
   readonly shortcutTarget: "quick-composer" | "main";
   readonly autoHideQuickComposer: boolean;
-  readonly environmentPaused: boolean;
+  readonly localEnvironmentOnStartup: boolean;
 }
 
 export const DEFAULT_RESIDENCE: ResidencePolicy = {
@@ -151,7 +151,7 @@ export const DEFAULT_RESIDENCE: ResidencePolicy = {
   shortcut: "CommandOrControl+Shift+Space",
   shortcutTarget: "quick-composer",
   autoHideQuickComposer: true,
-  environmentPaused: false,
+  localEnvironmentOnStartup: true,
 };
 
 export interface ShellCatalog {
@@ -670,10 +670,7 @@ export function installShellHost(deps: {
       deps.dispatchMerge(mergeResourceAction(record.resource));
       liveShellWindowByWebContents(senderWebContentsId)?.close();
     },
-    setLocalEnvironmentEnabled: (enabled) => {
-      processCatalog.setResidence({ environmentPaused: !enabled });
-      deps.setLocalEnvironmentEnabled(enabled);
-    },
+    setLocalEnvironmentEnabled: deps.setLocalEnvironmentEnabled,
     quit: () => deps.quit(),
     revealMain: () => deps.revealMain(),
   });

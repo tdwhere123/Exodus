@@ -39,6 +39,7 @@ import {
 import { exportUsageLedger } from "../../../execution/usage/usageBudget.ts";
 import * as TtsService from "../../../content/media/speech/tts/TtsService.ts";
 import { PhysicalResourceProjection } from "../../../host/admission/PhysicalResourceProjection.ts";
+import { makeExternalMcpHandlers } from "./externalMcpHandlers.ts";
 import { makeExternalAccountHandlers } from "./externalAccountHandlers.ts";
 import type { ServerExodusQueryRpcGroup } from "../session/rpcSessionSetup.ts";
 
@@ -225,6 +226,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
   const milestoneDeepLink = yield* MilestoneDeepLink;
   const physicalResourceProjection = yield* PhysicalResourceProjection;
   const externalAccounts = yield* makeExternalAccountHandlers();
+  const externalMcp = yield* makeExternalMcpHandlers();
 
   return {
     [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
@@ -235,6 +237,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     ...makeRichContentQueryHandlers(richContent, deps),
     ...observationHandlers,
     ...externalAccounts,
+    ...externalMcp,
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),
     [EXODUS_USAGE_QUERY_METHODS.export]: Effect.fn("ws.handlers.exodusQuery.exportUsage")(
       function* (input) {

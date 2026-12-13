@@ -10,6 +10,8 @@ export const RoomInviteMemberToolName = "exodus_room_invite_member";
 export const RoomInviteRosterToolName = "exodus_room_invite_recipients";
 export const RoomReplyToInviterToolName = "exodus_room_reply_to_inviter";
 export const StartWorkerToolName = "exodus_start_worker";
+export const ExternalMcpToolsName = "exodus_mcp_tools";
+export const ExternalMcpCallName = "exodus_mcp_call";
 export const FileDraftToolName = "exodus_file_draft";
 export const HostsListToolName = "exodus_hosts_list";
 export const RemoteWorkspaceReadToolName = "exodus_remote_workspace_read";
@@ -299,6 +301,11 @@ export function resolveToolExposureTier(
   }
   if (entry.category === "bot_management") {
     return session.kind === "bot_main" && session.isMainBot ? "direct" : "forbidden";
+  }
+  if (toolName === ExternalMcpToolsName || toolName === ExternalMcpCallName) {
+    return PERSONA_BEARING_KINDS.has(session.kind) && session.allowedToolIds !== undefined
+      ? "deferred"
+      : "forbidden";
   }
   if (toolName === FileDraftToolName) {
     return PERSONA_BEARING_KINDS.has(session.kind) &&

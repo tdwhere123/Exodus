@@ -177,12 +177,12 @@ export function useSpecimenDirectory(locale: SpecimenLocale) {
   function patch(id: string, changes: Partial<BotProfile>) {
     setProfiles((current) => ({ ...current, [id]: { ...current[id]!, ...changes } }));
   }
+  function markRead(id: string) {
+    setRead((current) => (current.includes(id) ? current : [...current, id]));
+  }
   function selectContact(id: string) {
     select(id);
     markRead(id);
-  }
-  function markRead(id: string) {
-    setRead((current) => (current.includes(id) ? current : [...current, id]));
   }
   function configure(id: string, section: BotConfigModalProps["initialSection"] = "general") {
     setModal({ kind: "config", id, section });

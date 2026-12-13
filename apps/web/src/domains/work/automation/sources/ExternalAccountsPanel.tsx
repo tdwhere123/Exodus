@@ -2,24 +2,25 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { configuredSecretSources } from "@exodus/client-runtime/access";
 import {
   GMAIL_OBSERVATION_SOURCE_KIND,
+  GMAIL_CONNECTOR_KIND,
   IMAP_CONNECTOR_KIND,
   type ExternalAccountImapCreateRequest,
   type ExternalAccountPublic,
 } from "@exodus/contracts/observation";
-import type { ObservationSubscription } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
-import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useContext, useState } from "react";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 
+import { readLocalApi } from "~/host/localApi";
+import { useExternalAccountsHost } from "./accounts/useExternalAccountsHost";
 import { withUiCleanup } from "~/ui/withUiCleanup";
 import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
 import {
   beginExternalAccountAuthorization,
   completeExternalAccountAuthorization,
   createExternalAccount,
-  listExternalAccounts,
   revokeExternalAccount,
   testExternalAccountConnection,
 } from "~/domains/environment/observation/observationQueries";
@@ -38,6 +39,7 @@ import {
   GOOGLE_AUTHORIZE_URL,
   GOOGLE_TOKEN_URL,
   externalSignInState,
+  gmailDesktopUrl,
   makeExternalAccountId,
   type ExternalConnectorKind,
 } from "./externalAccountModel";
@@ -45,14 +47,11 @@ import { catalogCollectsCalendarOrMail } from "./subscriptionSourceConfig";
 import { IntegrationGrid, IntegrationItem } from "~/ui/form/IntegrationGrid";
 import { ServiceMark } from "~/ui/brand/ServiceMark";
 import { Envelope } from "~/ui/icons";
+import { AccountRow } from "./accounts/AccountRow";
+import { ExternalMcpHost } from "./ExternalMcpSettings";
 import { ImapAccountForm } from "./ImapAccountForm";
 
 const nullConfig = Atom.make(null);
-
-type ExternalAccountList =
-  | { readonly status: "loading" }
-  | { readonly status: "error" }
-  | { readonly status: "ready"; readonly accounts: readonly ExternalAccountPublic[] };
 
 function commandFailure(result: {
   readonly _tag: string;
@@ -67,6 +66,7 @@ function commandFailure(result: {
   return null;
 }
 
+export { AccountRow };
 export { SubscriptionSourceFields } from "./SubscriptionSourceFields";
 export { emptySubscriptionSourceDraft } from "./subscriptionSourceConfig";
 
@@ -84,7 +84,14 @@ export function ExternalAccountsSettingsGate() {
 
 function ExternalAccountsPanel() {
   const environmentId = usePrimaryEnvironmentId();
-  return <ExternalAccountsForHost key={environmentId ?? "unbound"} environmentId={environmentId} />;
+  return (
+    <>
+      <ExternalAccountsForHost key={environmentId ?? "unbound"} environmentId={environmentId} />
+      {environmentId && (
+        <ExternalMcpHost key={`mcp:${environmentId}`} environmentId={environmentId} />
+      )}
+    </>
+  );
 }
 
 function ExternalAccountsForHost({
@@ -100,11 +107,6 @@ function ExternalAccountsForHost({
   );
   const secretSources =
     serverConfig === null ? [] : configuredSecretSources(serverConfig.settings.secretProviders, t);
-  const listAccounts = useAtomCommand(listExternalAccounts, {
-    label: "external-account-list",
-    reportFailure: false,
-    reportDefect: false,
-  });
   const createAccount = useAtomCommand(createExternalAccount, { reportFailure: false });
   const revokeAccount = useAtomCommand(revokeExternalAccount, { reportFailure: false });
   const beginAuthorization = useAtomCommand(beginExternalAccountAuthorization, {
@@ -115,10 +117,6 @@ function ExternalAccountsForHost({
   });
   const testConnection = useAtomCommand(testExternalAccountConnection, { reportFailure: false });
 
-  const [accountList, setAccountList] = useState<ExternalAccountList>({ status: "loading" });
-  const accounts = accountList.status === "ready" ? accountList.accounts : [];
-  const listRequest = useRef<AbortController | null>(null);
-  const listMounted = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNote, setActionNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -130,12 +128,43 @@ function ExternalAccountsForHost({
     ExternalConnectorKind | typeof IMAP_CONNECTOR_KIND | null
   >(null);
   const [subject, setSubject] = useState("");
+  const [renewId, setRenewId] = useState<string | null>(null);
   const [pending, setPending] = useState<{ url: string; state: string; accountId: string } | null>(
     null,
   );
   const [code, setCode] = useState("");
 
-  const signIn = externalSignInState({ clientId, redirectUri });
+  const { accountList, refreshAccounts, reservePopup, releasePopup, isMounted } =
+    useExternalAccountsHost(environmentId, (outcome) => {
+      if (outcome === "connected" || outcome === "renewed") {
+        setActionError(null);
+        setRenewId(null);
+        setActionNote(
+          outcome === "renewed"
+            ? t(msg("Gmail authorization updated. Your subscriptions are unchanged."))
+            : t(msg("Gmail is connected. Add a subscription to start following mail.")),
+        );
+      } else if (outcome === "unchanged") {
+        setActionError(
+          t(msg("Gmail authorization was not updated. Choose the original mailbox and try again.")),
+        );
+      } else {
+        setActionError(t(msg("Google sign-in ended without connecting Gmail. Try again.")));
+      }
+    });
+  const accounts = accountList.status === "ready" ? accountList.accounts : [];
+  const renewal = accounts.find(
+    (account) =>
+      account.accountId === renewId &&
+      account.connectorKind === GMAIL_CONNECTOR_KIND &&
+      account.gmailGrantRevision !== undefined,
+  );
+  const renewalUnavailable = renewId !== null && !renewal;
+  const gmailDesktop =
+    accountList.status === "ready" && connectorKind === GMAIL_CONNECTOR_KIND
+      ? accountList.gmailDesktop
+      : undefined;
+  const signIn = externalSignInState({ clientId, redirectUri, gmailDesktop });
   const connector =
     EXTERNAL_ACCOUNT_CONNECTORS.find((item) => item.connectorKind === connectorKind) ??
     EXTERNAL_ACCOUNT_CONNECTORS[0];
@@ -143,83 +172,93 @@ function ExternalAccountsForHost({
   const mailRegistered =
     catalog.sources?.some((entry) => entry.kind === GMAIL_OBSERVATION_SOURCE_KIND) === true;
 
-  async function refreshAccounts() {
-    if (environmentId === null || !listMounted.current) return;
-    listRequest.current?.abort();
-    const controller = new AbortController();
-    listRequest.current = controller;
-    setAccountList({ status: "loading" });
-    return withUiCleanup(
-      async () => {
-        const result = await listAccounts(
-          { environmentId, input: {} },
-          { signal: controller.signal },
-        );
-        if (controller.signal.aborted) return;
-        setAccountList(
-          result._tag === "Success"
-            ? { status: "ready", accounts: result.value.accounts }
-            : { status: "error" },
-        );
-      },
-      () => {
-        if (listRequest.current === controller) listRequest.current = null;
-      },
-    );
-  }
-
-  const refreshOnMount = useEffectEvent(refreshAccounts);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads a host account list and cancels ownership on unmount
-  useEffect(() => {
-    listMounted.current = true;
-    void refreshOnMount();
-    return () => {
-      listMounted.current = false;
-      listRequest.current?.abort();
-      listRequest.current = null;
-    };
-  }, []);
-
   async function beginSignIn() {
-    if (environmentId === null || signIn !== "ready") return;
+    if (
+      environmentId === null ||
+      busy ||
+      renewalUnavailable ||
+      (signIn !== "ready" && signIn !== "desktop")
+    )
+      return;
+    const automatic = signIn === "desktop";
+    const browserSignIn = automatic && !window.desktopBridge;
+    const popup = browserSignIn ? reservePopup() : null;
+    if (browserSignIn && !popup) {
+      setActionError(t(msg("Allow pop-ups for Exodus and try signing in with Google again.")));
+      return;
+    }
     setBusy(true);
     setActionError(null);
     setActionNote(null);
     return withUiCleanup(
       async () => {
-        const accountId = makeExternalAccountId(connector.connectorKind);
-        const label = subject.trim() || connector.scopeLabel;
-        const created = await createAccount({
-          environmentId,
-          input: {
-            accountId,
-            connectorKind: connector.connectorKind,
-            subject: label,
-            scopes: [connector.scope],
-            authorizeUrl: GOOGLE_AUTHORIZE_URL,
-            tokenUrl: GOOGLE_TOKEN_URL,
-          },
-        });
-        const createFailed = commandFailure(created);
-        if (createFailed !== null || created._tag === "Failure") {
-          setActionError(createFailed ?? t(msg("The account could not be created.")));
-          return;
+        const accountId = renewal?.accountId ?? makeExternalAccountId(connector.connectorKind);
+        if (!renewal) {
+          const label = subject.trim() || connector.scopeLabel;
+          const created = await createAccount({
+            environmentId,
+            input: {
+              accountId,
+              connectorKind: connector.connectorKind,
+              subject: label,
+              scopes: [connector.scope],
+              authorizeUrl: GOOGLE_AUTHORIZE_URL,
+              tokenUrl: GOOGLE_TOKEN_URL,
+            },
+          });
+          if (!isMounted()) return;
+          const createFailed = commandFailure(created);
+          if (createFailed !== null || created._tag === "Failure") {
+            setActionError(createFailed ?? t(msg("The account could not be created.")));
+            return;
+          }
         }
         const started = await beginAuthorization({
           environmentId,
-          input: {
-            accountId,
-            authorizeUrl: GOOGLE_AUTHORIZE_URL,
-            tokenUrl: GOOGLE_TOKEN_URL,
-            clientId: clientId.trim(),
-            redirectUri: redirectUri.trim(),
-            scopes: [connector.scope],
-          },
+          input: automatic
+            ? {
+                accountId,
+                callback: "gmail_desktop",
+                ...(clientId.trim() ? { clientId: clientId.trim() } : {}),
+              }
+            : {
+                accountId,
+                authorizeUrl: GOOGLE_AUTHORIZE_URL,
+                tokenUrl: GOOGLE_TOKEN_URL,
+                clientId: clientId.trim(),
+                redirectUri: redirectUri.trim(),
+                scopes: [connector.scope],
+              },
         });
+        if (!isMounted()) return;
         const startFailed = commandFailure(started);
         if (startFailed !== null || started._tag === "Failure") {
           setActionError(startFailed ?? t(msg("Sign-in could not be started.")));
           await refreshAccounts();
+          return;
+        }
+        if (automatic) {
+          const url = gmailDesktopUrl(started.value.authorizationUrl, started.value.state);
+          const api = window.desktopBridge && readLocalApi();
+          const opened =
+            url &&
+            (popup
+              ? popup.openAuthorization(url)
+              : api &&
+                (await api.shell.openExternal(url).then(
+                  () => true,
+                  () => false,
+                )));
+          if (!opened) {
+            setActionError(
+              renewal
+                ? t(msg("Could not open Google sign-in. Try again."))
+                : t(
+                    msg("Could not open Google sign-in. Disconnect the pending account and retry."),
+                  ),
+            );
+          }
+          await refreshAccounts({ accountId, previous: renewal?.gmailGrantRevision });
           return;
         }
         setPending({ accountId, url: started.value.authorizationUrl, state: started.value.state });
@@ -227,6 +266,7 @@ function ExternalAccountsForHost({
         await refreshAccounts();
       },
       () => {
+        releasePopup();
         setBusy(false);
       },
     );
@@ -249,6 +289,7 @@ function ExternalAccountsForHost({
           return;
         }
         setPending(null);
+        setRenewId(null);
         setCode("");
         setActionNote(t(msg("The external account is connected. Tokens stay on this host.")));
         await refreshAccounts();
@@ -324,6 +365,7 @@ function ExternalAccountsForHost({
           setActionError(failed ?? t(msg("The account could not be disconnected.")));
           return;
         }
+        if (renewId === accountId) setRenewId(null);
         setActionNote(
           accounts.some(
             (account) =>
@@ -341,12 +383,17 @@ function ExternalAccountsForHost({
   }
 
   const subscriptions = Object.values(observation.state.subscriptions);
-  function toggle(kind: NonNullable<typeof connectorKind>) {
-    setConnectorKind(kind === connectorKind ? null : kind);
-    setAdvancedOpen(false);
+  function toggle(kind: NonNullable<typeof connectorKind>, renew?: ExternalAccountPublic) {
+    setRenewId(renew?.accountId ?? null);
+    setConnectorKind(renew ? GMAIL_CONNECTOR_KIND : kind === connectorKind ? null : kind);
+    setAdvancedOpen(
+      !!renew && !(accountList.status === "ready" && accountList.gmailDesktop?.configured),
+    );
     setActionError(null);
     setActionNote(null);
-    setSubject("");
+    setSubject(renew?.subject ?? "");
+    setClientId("");
+    setRedirectUri("");
   }
 
   return (
@@ -396,8 +443,32 @@ function ExternalAccountsForHost({
                   Center. Calendar and mailbox collection is read-only.
                 </T>
               </p>
+              {renewal && (
+                <p role="status">
+                  <T>To keep your subscriptions, authorize the original Gmail mailbox.</T>{" "}
+                  {renewal.subject}
+                </p>
+              )}
               <p role="status" data-slot="external-account-signin">
-                {signIn === "unavailable" ? (
+                {gmailDesktop?.waitingFor && renewal ? (
+                  <T>Finish Google sign-in for the original mailbox, or cancel in your browser.</T>
+                ) : gmailDesktop?.waitingFor ? (
+                  <T>
+                    Finish Google sign-in on the host computer. Disconnect the pending account to
+                    cancel.
+                  </T>
+                ) : signIn === "desktop" ? (
+                  <T>
+                    Sign in on the host computer. Gmail will connect automatically when you return.
+                  </T>
+                ) : signIn === "invalid-desktop-client" ? (
+                  <T>Enter a Google Desktop client ID, or set your own redirect URI.</T>
+                ) : signIn === "unavailable" && gmailDesktop ? (
+                  <T>
+                    Sign-in is unavailable. Add a Google Desktop client ID in advanced settings or
+                    configure Gmail on the host.
+                  </T>
+                ) : signIn === "unavailable" ? (
                   <T>Sign-in is unavailable. No supported OAuth client is configured.</T>
                 ) : signIn === "needs-redirect" ? (
                   <T>Add a redirect URI in advanced settings before sign-in.</T>
@@ -434,12 +505,28 @@ function ExternalAccountsForHost({
                   size="sm"
                   variant="secondary"
                   disabled={
-                    busy || pending !== null || signIn !== "ready" || environmentId === null
+                    busy ||
+                    pending !== null ||
+                    !!gmailDesktop?.waitingFor ||
+                    renewalUnavailable ||
+                    (signIn !== "ready" && signIn !== "desktop") ||
+                    environmentId === null
                   }
                   onClick={() => void beginSignIn()}
                 >
-                  <T>Begin sign-in</T>
+                  {renewId !== null ? <T>Confirm reauthorization</T> : <T>Begin sign-in</T>}
                 </Button>
+                {renewId !== null && !pending && !gmailDesktop?.waitingFor && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => toggle(GMAIL_CONNECTOR_KIND)}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -470,6 +557,11 @@ function ExternalAccountsForHost({
                 <FormRow
                   label={<T>Redirect URI</T>}
                   htmlFor="external-account-redirect"
+                  description={
+                    gmailDesktop ? (
+                      <T>Leave blank for automatic sign-in on the host computer.</T>
+                    ) : null
+                  }
                   control={
                     <Input
                       id="external-account-redirect"
@@ -487,6 +579,7 @@ function ExternalAccountsForHost({
                     <Input
                       id="external-account-subject"
                       size="sm"
+                      disabled={renewId !== null}
                       value={subject}
                       onValueChange={setSubject}
                     />
@@ -599,66 +692,12 @@ function ExternalAccountsForHost({
               busy={busy}
               onTest={() => void onTest(account.accountId)}
               onRevoke={() => void onRevoke(account.accountId)}
+              onRenew={() => toggle(GMAIL_CONNECTOR_KIND, account)}
+              renewDisabled={pending !== null || !!accountList.gmailDesktop?.waitingFor}
             />
           ))}
         </ul>
       )}
     </FormSection>
-  );
-}
-
-export function AccountRow({
-  account,
-  subscriptions,
-  busy,
-  onTest,
-  onRevoke,
-}: {
-  readonly account: ExternalAccountPublic;
-  readonly subscriptions: readonly ObservationSubscription[];
-  readonly busy: boolean;
-  readonly onTest: () => void;
-  readonly onRevoke: () => void;
-}) {
-  const imap = account.connectorKind === IMAP_CONNECTOR_KIND;
-  const linked = subscriptions.filter(
-    (subscription) => subscription.credentialScopeKey === account.credentialScopeKey,
-  );
-  return (
-    <li data-slot="external-account-row" data-status={account.status}>
-      <p>
-        <T>Account</T> {account.subject} · {imap ? "IMAP" : account.connectorKind}
-        {" · "}
-        {imap && account.status === "active" ? <T>Registered</T> : account.status}
-      </p>
-      <p>
-        <T>Scopes</T> {account.scopes.join(", ")}
-      </p>
-      {account.status === "revoked" && linked.length > 0 ? (
-        <p role="status">
-          <T>
-            These subscriptions keep their saved status. Collection cannot continue because the
-            credential is revoked.
-          </T>{" "}
-          {linked.map((subscription) => subscription.targetKey).join(", ")}
-        </p>
-      ) : null}
-      <div className="flex gap-2">
-        {imap ? null : (
-          <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={onTest}>
-            <T>Test connection</T>
-          </Button>
-        )}
-        <Button
-          type="button"
-          size="xs"
-          variant="secondary"
-          disabled={busy || account.status === "revoked"}
-          onClick={onRevoke}
-        >
-          <T>Disconnect</T>
-        </Button>
-      </div>
-    </li>
   );
 }

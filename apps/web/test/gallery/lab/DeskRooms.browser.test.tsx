@@ -1,36 +1,76 @@
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { LabPage } from "~/gallery/lab/LabPage";
-import { render } from "../../render";
+import { render, type Screen } from "../../render";
 
-it.each(["celadon", "nightfall"] as const)(
-  "routes room sends to the selected neighbors and preserves the main draft in %s",
+const palettes = ["celadon", "nightfall"] as const;
+
+async function openDesk(variant: (typeof palettes)[number]) {
+  await page.viewport(1360, 860);
+  return render(
+    <LabPage initial={{ experiment: "work-log", variant, locale: "zh", timeMs: 8100 }} />,
+    { router: false },
+  );
+}
+
+async function inviteNeighbors(screen: Screen) {
+  await screen.getByRole("button", { name: "创建 Room" }).click();
+  const dialog = page.getByRole("dialog", { name: "新建聊天室" });
+  const submit = dialog.getByRole("button", { name: "创建聊天室" });
+  await dialog.getByRole("textbox", { name: "聊天室名称" }).fill("周末读书会");
+  await expect.element(submit).toBeDisabled();
+  const lead = dialog.getByRole("combobox", { name: "协调者" });
+  const invite = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
+  await invite("Ren");
+  await expect.element(lead).toHaveTextContent("自动 · Ren");
+  await invite("Xi");
+  await invite("Mira");
+  await expect.element(lead).toHaveTextContent("自动 · Mira");
+  return { invite, lead, submit };
+}
+
+it.each(palettes)(
+  "recovers the coordinator and keeps the main and @everyone Room drafts separate in %s",
   async (variant) => {
-    await page.viewport(1360, 860);
-    await using screen = await render(
-      <LabPage initial={{ experiment: "work-log", variant, locale: "zh", timeMs: 8100 }} />,
-      { router: false },
-    );
+    await using screen = await openDesk(variant);
     const draft = screen.getByRole("textbox", { name: "消息输入框" });
     await draft.fill("给 Mira 的草稿");
-    await screen.getByRole("button", { name: "创建 Room" }).click();
-    const dialog = page.getByRole("dialog", { name: "新建聊天室" });
-    const submit = dialog.getByRole("button", { name: "创建聊天室" });
-    await dialog.getByRole("textbox", { name: "聊天室名称" }).fill("周末读书会");
-    await expect.element(submit).toBeDisabled();
-    const lead = dialog.getByRole("combobox", { name: "协调者" });
-    const invite = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
-    await invite("Ren");
-    await expect.element(lead).toHaveTextContent("自动 · Ren");
-    await invite("Xi");
-    await invite("Mira");
-    await expect.element(lead).toHaveTextContent("自动 · Mira");
+    const { lead, invite, submit } = await inviteNeighbors(screen);
     await lead.click();
     await page.getByRole("option", { name: "Xi", exact: true }).click();
     await invite("Xi");
     await expect.element(lead).toHaveTextContent("自动 · Mira");
     await invite("Xi");
     await submit.click();
+    await expect.element(draft).toHaveValue("");
+    await expect.element(screen.getByRole("group", { name: "协调者：Mira" })).toBeVisible();
+    await draft.fill("@");
+    await page.getByRole("option", { name: /所有人/ }).click();
+    for (const person of ["Mira", "Ren", "Xi"])
+      await expect
+        .element(screen.getByRole("button", { name: "从接收方移除 " + person }))
+        .toBeVisible();
+    await screen.getByRole("button", { name: "从接收方移除 Mira" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "从接收方移除 Mira" }))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "从接收方移除 Ren" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "从接收方移除 Xi" })).toBeVisible();
+    await draft.fill("房间草稿");
+    await screen.getByRole("tab", { name: "Mira", exact: true }).click();
+    await expect.element(draft).toHaveValue("给 Mira 的草稿");
+    await screen.getByRole("tab", { name: "周末读书会", exact: true }).click();
+    await expect.element(draft).toHaveValue("房间草稿");
+  },
+);
+
+it.each(palettes)(
+  "routes a Room message to selected neighbors and the next to its coordinator in %s",
+  async (variant) => {
+    await using screen = await openDesk(variant);
+    const { submit } = await inviteNeighbors(screen);
+    await submit.click();
+    const draft = screen.getByRole("textbox", { name: "消息输入框" });
     await expect.element(draft).toHaveValue("");
     const room = () => screen.container.querySelector("[data-room-chat]");
     const participants = () =>
@@ -72,22 +112,5 @@ it.each(["celadon", "nightfall"] as const)(
     await userEvent.keyboard("{Enter}");
     await expect.poll(participants).toEqual(["Ren", "Xi", "Mira"]);
     await expect.element(screen.getByRole("img", { name: "Mira 已回复" })).toBeVisible();
-    await draft.fill("@");
-    await page.getByRole("option", { name: /所有人/ }).click();
-    for (const person of ["Mira", "Ren", "Xi"])
-      await expect
-        .element(screen.getByRole("button", { name: "从接收方移除 " + person }))
-        .toBeVisible();
-    await screen.getByRole("button", { name: "从接收方移除 Mira" }).click();
-    await expect
-      .element(screen.getByRole("button", { name: "从接收方移除 Mira" }))
-      .not.toBeInTheDocument();
-    await expect.element(screen.getByRole("button", { name: "从接收方移除 Ren" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "从接收方移除 Xi" })).toBeVisible();
-    await draft.fill("房间草稿");
-    await screen.getByRole("tab", { name: "Mira", exact: true }).click();
-    await expect.element(draft).toHaveValue("给 Mira 的草稿");
-    await screen.getByRole("tab", { name: "周末读书会", exact: true }).click();
-    await expect.element(draft).toHaveValue("房间草稿");
   },
 );

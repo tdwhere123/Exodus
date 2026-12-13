@@ -8,7 +8,7 @@ import {
   listBotObservationDependenciesInTx,
   pauseBotObservationRulesInTx,
 } from "../../automation/rule/ruleLifecycle.ts";
-import { readBotSkillConfigs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
+import { readBotSkillInputs, resolveBotSkills } from "../../bot/identity/botSkills.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { BotLifecycleParticipants } from "../../bot/lifecycle/botLifecycleParticipants.ts";
 import { evaluateBotModelReadiness } from "../../bot/readiness/botModelReadiness.ts";
@@ -45,9 +45,9 @@ export const layerWorkBotParticipant = Layer.succeed(WorkBotParticipant, {
     botId,
     targetProjectId,
   }) {
-    const configs = yield* readBotSkillConfigs(botId).pipe(
+    const skillInputs = yield* readBotSkillInputs(botId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
-    return resolveBotSkills({ discovered, configs, targetProjectId }).allowedSkillIds;
+    return resolveBotSkills({ discovered, ...skillInputs, targetProjectId }).allowedSkillIds;
   }),
 });

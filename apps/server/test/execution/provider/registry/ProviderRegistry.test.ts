@@ -871,13 +871,21 @@ it.layer(
         ...previousProvider,
         status: "warning",
         models: [],
-        subProviders: [{ name: "Gateway" }, { name: "Codex", unavailableReason: "Signed out." }],
       } satisfies ServerProvider;
 
-      assert.deepStrictEqual(
-        ProviderRegistry.mergeProviderSnapshot(previousProvider, refreshedProvider).models,
-        [previousProvider.models[0]],
-      );
+      for (const unavailable of [
+        { unavailableReason: "Signed out." },
+        { unavailableKind: "credentials_missing" },
+        { unavailableKind: "no_models" },
+      ] as const) {
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(previousProvider, {
+            ...refreshedProvider,
+            subProviders: [{ name: "Gateway" }, { name: "Codex", ...unavailable }],
+          }).models,
+          [previousProvider.models[0]],
+        );
+      }
     });
 
     it("lets a ready listing replace the previous catalog", () => {

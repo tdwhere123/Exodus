@@ -107,6 +107,14 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "server_only",
     reason: "FE-23 reads the source catalog. This card exposes the server method only.",
   },
+  "exodus.externalMcp.list": {
+    kind: "server_only",
+    reason: "Host settings catalog read directly by the web environment command.",
+  },
+  "exodus.externalMcp.change": {
+    kind: "server_only",
+    reason: "Host settings mutation used directly by the web environment command.",
+  },
   "exodus.externalAccount.list": {
     kind: "server_only",
     reason: "FE-23 lists external accounts. This card exposes the server method only.",
@@ -194,6 +202,7 @@ export const EXODUS_COMMAND_BINDING_MATRIX = {
   "bot.setVoiceProfile": { kind: "client_runtime", binding: "makeSetBotVoiceProfileEnvelope" },
   "bot.setMain": { kind: "client_runtime", binding: "makeSetMainBotEnvelope" },
   "bot.batchRetryFailed": { kind: "client_runtime", binding: "makeRetryFailedBotBatchEnvelope" },
+  "bot.manageSkillPackage": { kind: "client_runtime", binding: "makeManageSkillPackageEnvelope" },
   "bot.setSkillEnabled": { kind: "client_runtime", binding: "makeSetBotSkillEnabledEnvelope" },
   "bot.setSkillsConfig": { kind: "client_runtime", binding: "makeSetBotSkillsConfigEnvelope" },
   "bot.archive": { kind: "client_runtime", binding: "makeArchiveBotEnvelope" },

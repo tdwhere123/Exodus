@@ -294,6 +294,8 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
         processResourceMonitor.readHistory(input),
       [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
         resourceTelemetry.readHistory(input),
+      [WS_METHODS.serverGetProviderQuotas]: () =>
+        ProviderInstanceRegistry.readProviderQuotas(providerInstances),
       [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
       [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
       [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,

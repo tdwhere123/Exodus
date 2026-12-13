@@ -31,6 +31,7 @@ export const BatchCreateBotsCommand = "bot.batchCreate";
 export const RetryFailedBotBatchCommand = "bot.batchRetryFailed";
 export const SetBotSkillEnabledCommand = "bot.setSkillEnabled";
 export const SetBotSkillsConfigCommand = "bot.setSkillsConfig";
+export const ManageSkillPackageCommand = "bot.manageSkillPackage";
 export const CreateBotsToolName = "exodus_create_bots";
 export const ListBotModelsToolName = "exodus_list_bot_models";
 
@@ -73,6 +74,7 @@ export const BotUserCommands = [
   RetryFailedBotBatchCommand,
   SetBotSkillEnabledCommand,
   SetBotSkillsConfigCommand,
+  ManageSkillPackageCommand,
 ] as const;
 
 export const CreateBotPayload = strictCommandStruct({
@@ -243,6 +245,37 @@ export const BotSkillConfig = Schema.Struct({
 });
 export type BotSkillConfig = typeof BotSkillConfig.Type;
 
+// A package is one user-selected document, never a URL, executable, or path on the Host.
+// A fresh id names each installed revision. An old grant cannot follow a replacement.
+export const ManagedSkillPackage = Schema.Struct({
+  skillId: SkillId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  description: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+  release: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  source: Schema.Literal("local_markdown"),
+  enabled: Schema.Boolean,
+  supported: Schema.Boolean,
+  version: EntityVersion,
+  updatedAt: IsoDateTime,
+});
+export type ManagedSkillPackage = typeof ManagedSkillPackage.Type;
+
+const SkillDocument = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32_768));
+export const ManageSkillPackagePayload = Schema.Union([
+  strictCommandStruct({ operation: Schema.Literal("install"), document: SkillDocument }),
+  strictCommandStruct({
+    operation: Schema.Literal("upgrade"),
+    skillId: SkillId,
+    document: SkillDocument,
+  }),
+  strictCommandStruct({
+    operation: Schema.Literals(["enable", "disable", "remove"]),
+    skillId: SkillId,
+  }),
+]);
+export type ManageSkillPackagePayload = typeof ManageSkillPackagePayload.Type;
+
 export const SetBotSkillEnabledPayload = strictCommandStruct({
   botId: BotId,
   skillId: SkillId,
@@ -345,6 +378,12 @@ export const BotCommandDescriptors = {
     payload: RetryFailedBotBatchPayload,
     result: BotBatchCreateResultCard,
   }),
+  [ManageSkillPackageCommand]: defineCommandDescriptor({
+    command: ManageSkillPackageCommand,
+    precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
+    payload: ManageSkillPackagePayload,
+    result: Schema.NullOr(ManagedSkillPackage),
+  }),
   [SetBotSkillEnabledCommand]: defineCommandDescriptor({
     command: SetBotSkillEnabledCommand,
     precondition: { expectedVersion: Schema.NullOr(EntityVersion) },
@@ -367,6 +406,7 @@ export const BotCommand = Schema.Union([
   makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotVoiceProfileCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[SetMainBotCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[RetryFailedBotBatchCommand]),
+  makeCommandEnvelopeSchema(BotCommandDescriptors[ManageSkillPackageCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotSkillEnabledCommand]),
   makeCommandEnvelopeSchema(BotCommandDescriptors[SetBotSkillsConfigCommand]),
 ]);

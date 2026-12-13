@@ -1,10 +1,17 @@
+import type {
+  ServerSettings,
+  ServerSettingsPatch,
+  WorktreeCleanupRules,
+} from "@exodus/contracts/host";
+import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import type { DeskPalette } from "~/appearance/deskPalette";
 import type {
   UsagePeriodBudgetSettings,
   UsagePeriodSet,
   UsageWindowBudget,
 } from "@exodus/contracts/execution";
-import type { EnvironmentId, Revision } from "@exodus/contracts/protocol/identity";
+import type { ServerConfig } from "@exodus/contracts/host";
+import type { EnvironmentId, ProjectId, Revision } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 
 import type {
@@ -19,9 +26,11 @@ import type {
   ProviderAuthActions,
   ProviderConnectionStatus,
   ProviderModelEntry,
+  ProviderModelTarget,
   UpstreamProviderAuthItem,
 } from "./providers/providerAuthModel";
 import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
+import type { UsagePreferences } from "./fields/usagePreferences";
 
 export type {
   CustomExodusTheme,
@@ -72,6 +81,7 @@ export type UsageWindowDays = 7 | 30 | 90;
 type UsageCompletenessState = "complete" | "partial" | "unknown" | "unavailable";
 
 export interface GeneralSettingsData {
+  readonly hostAccess?: "pending" | "readOnly" | "editable";
   readonly sendShortcut: "enter" | "mod-enter-multiline" | "mod-enter";
   readonly followUpBehavior: "steer" | "queue";
   readonly toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen";
@@ -171,13 +181,13 @@ export interface ModelProviderItem {
   readonly models?: ReadonlyArray<ProviderModelEntry>;
 }
 
-export interface ModelOption {
-  readonly id: string;
+export interface ModelOption extends ProviderModelTarget {
   readonly label: string;
   readonly providerName: string;
 }
 
 export interface ModelsSettingsData {
+  readonly hostPending?: boolean;
   readonly runtime: {
     readonly version: string;
     readonly status: RuntimeHealthStatus;
@@ -188,6 +198,8 @@ export interface ModelsSettingsData {
   readonly providerDirectory?: ReadonlyArray<UpstreamProviderAuthItem> | undefined;
   readonly availableModels: ReadonlyArray<ModelOption>;
   readonly defaultModelId: string;
+  readonly defaultInstanceId?: ProviderModelTarget["instanceId"];
+  readonly fallbackInstanceId?: ProviderModelTarget["instanceId"];
   readonly fallbackModelId?: string | null | undefined;
   readonly reasoningEffort: ReasoningEffortLevel;
   readonly idleCompaction?: "onReturn" | "beforeCacheExpires" | "off" | undefined;
@@ -237,9 +249,26 @@ export interface SpacesSettingsData {
     readonly viewCount: number;
   }>;
   readonly viewCapabilities: ReadonlyArray<ViewCapabilityToggle>;
+  readonly hostBundle?:
+    | {
+        readonly label: string;
+        readonly version: string;
+        readonly apps: NonNullable<ServerConfig["bundledApps"]>;
+      }
+    | undefined;
+}
+
+export interface ProjectPreferences {
+  readonly projectId: ProjectId;
+  readonly reply: "inherit" | ServerSettings["responseStreamingMode"];
+  readonly hostReply: ServerSettings["responseStreamingMode"];
+  readonly cleanup: "inherit" | "storage" | "off" | "custom";
+  readonly hostCleanup: WorktreeDefaults["cleanupMode"];
+  readonly rules: WorktreeCleanupRules;
 }
 
 export interface AuthorizedProjectItem {
+  readonly preferences?: ProjectPreferences;
   readonly id: string;
   readonly name: string;
   readonly path: string;
@@ -254,19 +283,34 @@ export interface AuthorizedProjectItem {
     | undefined;
 }
 
+type WorktreeField =
+  | "worktreesDirectory"
+  | "defaultAutoPull"
+  | "newWorktreesStartFromOrigin"
+  | "worktreeSubmodules"
+  | "defaultThreadEnvMode";
+
+export type WorktreeDefaultsPatch = Pick<ServerSettingsPatch, WorktreeField | "worktreeCleanup">;
+export type WorktreeDefaults = Pick<ServerSettings, WorktreeField> & {
+  readonly cleanupMode: NonNullable<ServerSettings["worktreeCleanup"]>["mode"] | "inherit";
+  readonly cleanupRules: WorktreeCleanupRules;
+};
+
+export function worktreeDefaultsFromHost(settings: ServerSettings): WorktreeDefaults {
+  return {
+    worktreesDirectory: settings.worktreesDirectory,
+    defaultAutoPull: settings.defaultAutoPull,
+    newWorktreesStartFromOrigin: settings.newWorktreesStartFromOrigin,
+    worktreeSubmodules: settings.worktreeSubmodules,
+    defaultThreadEnvMode: settings.defaultThreadEnvMode,
+    cleanupMode: settings.worktreeCleanup?.mode ?? "inherit",
+    cleanupRules: resolveWorktreeCleanup(settings, null),
+  };
+}
+
 export interface ProjectsSettingsData {
   readonly folders: ReadonlyArray<AuthorizedProjectItem>;
-  readonly worktreeDefaults?:
-    | {
-        readonly worktreesDirectory: string;
-        readonly worktreeCleanupEnabled: boolean;
-        readonly worktreeCleanupAfterDays: number;
-        readonly defaultAutoPull: boolean;
-        readonly newWorktreesStartFromOrigin: boolean;
-        readonly worktreeSubmodules: "inherit" | "recursive" | "top-level" | "none";
-        readonly defaultThreadEnvMode: "local" | "worktree" | "inherit";
-      }
-    | undefined;
+  readonly worktreeDefaults?: WorktreeDefaults | undefined;
 }
 
 export interface UsageBreakdownRow {
@@ -286,7 +330,15 @@ export interface UsageProviderQuota {
   readonly usedPercent: number | null;
   readonly resetsAt?: string;
   readonly checkedAt?: string;
-  readonly status: "measured" | "unknown" | "unavailable" | "zero-cap";
+  readonly status:
+    | "measured"
+    | "unknown"
+    | "unavailable"
+    | "zero-cap"
+    | "no-cap"
+    | "unsupported"
+    | "not-queried";
+  readonly modelIds?: ReadonlyArray<string> | undefined;
   readonly detail?: string | undefined;
 }
 
@@ -361,6 +413,7 @@ export interface UsageBudgetEditor {
 }
 
 export interface UsageSettingsData {
+  readonly preferences?: UsagePreferences | null;
   readonly windowDays: UsageWindowDays;
   readonly completeness: UsageCompletenessState;
   readonly totalTokens: number | null;
@@ -385,6 +438,7 @@ export interface UsageSettingsData {
     readonly costUsd: number | null;
   }>;
   readonly providerQuotas: ReadonlyArray<UsageProviderQuota>;
+  readonly checkingProviderQuotas?: boolean | undefined;
   readonly pricing: {
     readonly status: "fresh" | "cached" | "unavailable" | "unknown";
     readonly source: string | null;
@@ -437,6 +491,7 @@ export interface DevicesSettingsData {
   readonly pairedDevices: ReadonlyArray<PairedDeviceItem>;
   readonly canPairClient?: boolean | undefined;
   readonly requireConnectDeviceApproval?: boolean | undefined;
+  readonly gitFetch?: { readonly intervalMs: number; readonly presetMs: number };
   readonly backgroundActivityProfile?: BackgroundActivityProfilePreference | undefined;
   readonly speechEnabled: boolean;
   readonly speechLanguage?: string;
@@ -527,15 +582,15 @@ export interface SettingsSurfaceProps {
   readonly initialExpandedProviderId?: string | null | undefined;
   readonly onRefreshRuntime?: () => void;
   readonly onConfigureProvider?: (providerId: string) => void;
-  readonly onChangeDefaultModel?: (modelId: string) => void;
-  readonly onChangeFallbackModel?: (modelId: string | null) => void;
+  readonly onChangeDefaultModel?: (target: ProviderModelTarget) => void;
+  readonly onChangeFallbackModel?: (target: ProviderModelTarget | null) => void;
   readonly onChangeReasoningEffort?: (effort: ReasoningEffortLevel) => void;
   readonly onChangeIdleCompaction?: (
     mode: NonNullable<ModelsSettingsData["idleCompaction"]>,
   ) => void;
   readonly onToggleProviderUpdateChecks?: (enabled: boolean) => void;
-  readonly onToggleModelVisibility?: (modelId: string, visible: boolean) => void;
-  readonly onToggleModelFavorite?: (modelId: string) => void;
+  readonly onToggleModelVisibility?: (target: ProviderModelTarget, visible: boolean) => void;
+  readonly onToggleModelFavorite?: (target: ProviderModelTarget) => void;
   readonly onAddCustomModel?: (providerId: string, slug: string) => void;
   readonly onDeleteCustomModel?: (providerId: string, modelId: string) => void;
   readonly spaces: SpacesSettingsData;
@@ -548,12 +603,14 @@ export interface SettingsSurfaceProps {
   readonly onToggleProjectBotGrant?: (projectId: string, botId: string, granted: boolean) => void;
   readonly onRevokeProjectFolder?: (projectId: string) => void;
   readonly onDeleteProjectFolder?: (projectId: string) => void;
-  readonly onUpdateWorktreeDefaults?: (
-    patch: Partial<NonNullable<ProjectsSettingsData["worktreeDefaults"]>>,
-  ) => void;
+  readonly onUpdateProjectPreference?:
+    | ((edit: NonNullable<ServerSettingsPatch["setProjectPreference"]>) => void)
+    | undefined;
+  readonly onUpdateWorktreeDefaults?: ((patch: WorktreeDefaultsPatch) => void) | undefined;
   readonly usage?: UsageSettingsData | undefined;
   readonly onChangeUsageWindow?: ((days: UsageWindowDays) => void) | undefined;
   readonly onRefreshUsage?: (() => void) | undefined;
+  readonly onRefreshProviderQuotas?: (() => void) | undefined;
   readonly onRefreshUsageRates?: (() => void) | undefined;
   readonly devices: DevicesSettingsData;
   readonly environmentId?: EnvironmentId | null | undefined;
@@ -570,6 +627,7 @@ export interface SettingsSurfaceProps {
   ) => void;
   readonly onRestoreKeybinding?: (input: KeybindingTarget) => void;
   readonly onToggleConnectDeviceApproval?: (enabled: boolean) => void;
+  readonly onChangeAutomaticGitFetch?: (intervalMs: number) => void;
   readonly onChangeBackgroundActivityProfile?: (
     profile: BackgroundActivityProfilePreference,
   ) => void;

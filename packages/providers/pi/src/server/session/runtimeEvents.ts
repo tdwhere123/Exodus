@@ -17,7 +17,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 
 import {
-  nonNegativeInteger,
+  piCompactionCompletion,
   observeIdleCompactionEvent,
   PI_COMPACTING_PROMPT_REJECTION,
   readPiContextUsage,
@@ -25,10 +25,10 @@ import {
 } from "../execution/compaction.ts";
 import { notePiFileToolPhase, notePiFileWriterAttemptSettled } from "../execution/fileToolPhase.ts";
 import type { PiSelectionState } from "../execution/modelSelection.ts";
-import type { PiCompactionPromptQueue } from "../execution/promptLifecycle.ts";
+import type { PiCompactionPromptQueue, PiPromptSend } from "../execution/promptLifecycle.ts";
 import type { PiSteerAcknowledgement, PiSteerQueue } from "../execution/steerQueue.ts";
 import { contentText, piCommandOutputDelta, piToolOutput } from "../execution/toolOutput.ts";
-import { settledPiMessageUsage } from "../execution/usage.ts";
+import { settledPiMessageUsage, settledPiTurnUsage } from "../execution/usage.ts";
 import {
   buildPiExtensionInteractionRequest,
   formatPiExtensionError,
@@ -58,20 +58,10 @@ export const isUnavailableError = Schema.is(AgentRuntimeUnavailableError);
 
 export type SteerReply = Deferred.Deferred<PiSteerAcknowledgement, AgentRuntimeSessionError>;
 
-export interface PendingPromptSend {
+export interface PendingPromptSend extends PiPromptSend {
   readonly id: string;
-  readonly turnId: string;
-  readonly kind: "turn_start" | "steer";
-  readonly record: PiRpcRecord;
   readonly steerReply?: SteerReply;
-  readonly messageId?: string;
-  readonly assemblyId?: string;
-}
-
-export interface PendingCompactSend {
-  readonly turnId: string;
-  readonly kind: "turn_start" | "steer";
-  readonly assemblyId?: string;
+  readonly afterManualCompaction?: boolean;
 }
 
 export interface ActiveTurnState {
@@ -89,7 +79,8 @@ export interface ActiveTurnState {
     { readonly requestId: string; readonly value: string }
   >;
   deliveryId?: string | undefined;
-  lastAssistantUsage?: TurnTokenUsage | undefined;
+  summaryUsage?: TurnTokenUsage | null;
+  lastAssistantUsage?: TurnTokenUsage | null;
   latestCompactionAfterTokens: number | null;
   lastStopReason?: string | undefined;
   lastAssistantError?: string | undefined;
@@ -97,7 +88,7 @@ export interface ActiveTurnState {
   assistantText?: string | undefined;
   abortRequested: boolean;
   sawAgentActivity: boolean;
-  compactionCancelled: boolean;
+  manualCompaction?: "pending" | "reported";
   activeCompaction: { readonly reason: "manual" | "threshold" | "overflow" } | null;
   settled: boolean;
 }
@@ -113,7 +104,6 @@ export interface PiRuntimeSessionCtx {
   readonly compactionPrompts: PiCompactionPromptQueue;
   readonly steerQueue: PiSteerQueue;
   readonly pendingPrompts: Array<PendingPromptSend>;
-  readonly pendingCompacts: Array<PendingCompactSend>;
   readonly pendingInteractions: Map<string, PiBuiltUiInteraction>;
   readonly treeCursor: { current: PiSessionTreeCursor };
   readonly forkSessionIntoCwd: (
@@ -203,12 +193,55 @@ const isConnectionIdle = (ctx: PiRuntimeSessionCtx) =>
     ),
   );
 
+const reportCompaction = Effect.fn("PiRuntime.reportCompaction")(function* (
+  ctx: PiRuntimeSessionCtx,
+  turn: ActiveTurnState | null,
+  record: PiRpcRecord,
+  now: DateTime.Utc,
+) {
+  if (turn?.manualCompaction === "reported") return;
+  const reason =
+    (recordString(record, "reason") as "manual" | "threshold" | "overflow" | undefined) ??
+    turn?.activeCompaction?.reason ??
+    "manual";
+  const event = piCompactionCompletion(record, reason, now, turn?.turnId);
+  if (turn) {
+    turn.activeCompaction = null;
+    turn.latestCompactionAfterTokens = event.tokensAfter ?? null;
+    if (turn.manualCompaction === "pending") {
+      turn.manualCompaction = "reported";
+      if (event.aborted) turn.lastStopReason = "aborted";
+      else if (event.errorMessage) turn.errorMessage = event.errorMessage;
+      else turn.summaryUsage = settledPiMessageUsage(recordField(record, "result")) ?? null;
+    }
+  }
+  yield* emitEvent(ctx, event);
+  for (const held of ctx.compactionPrompts.end(turn?.abortRequested ? turn.turnId : undefined)) {
+    const afterManualCompaction =
+      turn?.manualCompaction === "reported" && held.turnId === turn.turnId;
+    // A terminal rejection must not launch an unowned prompt on the same session.
+    if (afterManualCompaction && (event.aborted || event.errorMessage)) continue;
+    const sent = yield* sendPiPrompt(ctx, { ...held, afterManualCompaction }).pipe(
+      Effect.isSuccess,
+    );
+    if (!sent && afterManualCompaction) turn.errorMessage = "Pi failed to send the held steer.";
+  }
+});
+
 export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function* (
   ctx: PiRuntimeSessionCtx,
   turn: ActiveTurnState,
   now: DateTime.Utc,
 ) {
   if (turn.settled) return;
+  if (turn.manualCompaction === "pending") {
+    yield* reportCompaction(
+      ctx,
+      turn,
+      { aborted: turn.abortRequested, errorMessage: turn.errorMessage },
+      now,
+    );
+  }
   turn.settled = true;
   ctx.activeTurn = null;
   const runId = ctx.openInput.executionIdentity?.runId ?? turn.turnId;
@@ -248,6 +281,7 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
     });
   }
   // Pi can retry several assistant attempts within one turn, or abort during backoff.
+  const tokenUsage = settledPiTurnUsage(turn.summaryUsage, turn.lastAssistantUsage);
   const stopReason = turn.abortRequested ? "aborted" : turn.lastStopReason;
   const errorMessage =
     turn.errorMessage ??
@@ -267,7 +301,7 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
     ...(nativeEntryId ? { nativeEntryId } : {}),
     ...(retainedEntryIds ? { retainedEntryIds } : {}),
     ...(turn.assistantText ? { assistantText: turn.assistantText } : {}),
-    ...(turn.lastAssistantUsage ? { tokenUsage: turn.lastAssistantUsage } : {}),
+    ...(tokenUsage ? { tokenUsage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(stopReason ? { stopReason } : {}),
     ...(errorMessage ? { errorMessage } : {}),
@@ -280,28 +314,32 @@ const handleCompactResponse = Effect.fn("PiRuntime.handleCompactResponse")(funct
   record: PiRpcRecord,
   now: DateTime.Utc,
 ) {
-  const compact = ctx.pendingCompacts.shift();
-  const turn = compact?.turnId === ctx.activeTurn?.turnId ? ctx.activeTurn : null;
+  const turn = ctx.activeTurn;
+  // Explicit compaction uses send(), not request(). A late reply to an idle-maintenance
+  // request carries its own id and must never settle an unrelated interactive turn.
+  if (!turn?.manualCompaction || turn.settled || record["id"] !== undefined) return;
+  if (turn.manualCompaction === "pending") {
+    yield* reportCompaction(
+      ctx,
+      turn,
+      {
+        aborted: turn.abortRequested,
+        ...(record["success"] === true
+          ? { result: record["data"] }
+          : { errorMessage: recordString(record, "error") ?? "Pi compact failed." }),
+      },
+      now,
+    );
+  }
+  // A held steer can now own the remaining native turn. Its agent_end, not the
+  // compact reply that released it, must settle the registered context.
+  delete turn.manualCompaction;
   if (
-    record["success"] === true &&
-    turn &&
-    !turn.settled &&
-    turn.promptMayBeCommandOnly &&
-    !turn.sawAgentActivity &&
-    turn.activeCompaction === null &&
-    ctx.pendingPrompts.length === 0 &&
-    ctx.pendingCompacts.length === 0 &&
-    !ctx.compactionPrompts.compacting &&
-    (yield* isConnectionIdle(ctx))
+    record["success"] !== true ||
+    turn.errorMessage ||
+    turn.lastStopReason === "aborted" ||
+    (ctx.pendingPrompts.length === 0 && (yield* isConnectionIdle(ctx)))
   ) {
-    yield* settleActiveTurn(ctx, turn, now);
-  } else if (
-    record["success"] === false &&
-    turn &&
-    !turn.compactionCancelled &&
-    compact?.kind === "turn_start"
-  ) {
-    turn.errorMessage = recordString(record, "error") ?? "Pi compact failed.";
     yield* settleActiveTurn(ctx, turn, now);
   }
 });
@@ -326,27 +364,20 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
   if (record["success"] === false) {
     const err = recordString(record, "error") ?? "Pi rejected prompt.";
     if (ctx.compactionPrompts.compacting && err.includes(PI_COMPACTING_PROMPT_REJECTION)) {
-      ctx.compactionPrompts.holdRejected({
-        turnId: sent.turnId,
-        kind: sent.kind,
-        record: sent.record,
-        ...(sent.messageId ? { messageId: sent.messageId } : {}),
-        ...(sent.assemblyId ? { assemblyId: sent.assemblyId } : {}),
-      });
+      const { steerReply, ...held } = sent;
+      ctx.compactionPrompts.holdRejected(held);
       // A held steer can wait for interactive compaction; the caller has no native ACK yet.
-      if (sent.steerReply) yield* Deferred.succeed(sent.steerReply, "unknown");
+      if (steerReply) yield* Deferred.succeed(steerReply, "unknown");
       return;
     }
     if (sent.steerReply) {
       yield* Deferred.fail(sent.steerReply, piSessionErr("steer", "Pi rejected the steer", err));
     }
-    if (sent.kind === "turn_start" && turn) {
-      turn.errorMessage = err;
-      yield* settleActiveTurn(ctx, turn, now);
-    }
-    return;
-  }
-  if (sent.kind === "steer") {
+    if (!turn) return;
+    if (sent.kind === "steer" && (!sent.afterManualCompaction || turn.sawAgentActivity)) return;
+    turn.errorMessage = err;
+    if (sent.kind === "turn_start") return yield* settleActiveTurn(ctx, turn, now);
+  } else if (sent.kind === "steer") {
     const status = turn
       ? ctx.steerQueue.acknowledgeDisposition(sent.messageId, sent.record, record)
       : "unknown";
@@ -363,7 +394,8 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
       });
     }
     if (sent.steerReply) yield* Deferred.succeed(sent.steerReply, status);
-    return;
+    // A released extension command can finish during preflight without an agent_end.
+    if (!sent.afterManualCompaction || status !== "handled") return;
   }
   const disposition = recordString(record["data"], "disposition");
   if (
@@ -371,7 +403,7 @@ const handlePromptOrCompactResponse = Effect.fn("PiRuntime.handleRpcResponse")(f
     !turn.settled &&
     turn.activeCompaction === null &&
     ctx.pendingPrompts.length === 0 &&
-    ctx.pendingCompacts.length === 0 &&
+    turn.manualCompaction === undefined &&
     !ctx.compactionPrompts.compacting &&
     (disposition === "handled" || (turn.promptMayBeCommandOnly && !turn.sawAgentActivity)) &&
     (yield* isConnectionIdle(ctx))
@@ -449,7 +481,8 @@ const handleMessageStreamEvent = Effect.fn("PiRuntime.handleMessageStreamEvent")
     turn.lastStopReason = recordString(msg, "stopReason");
     turn.lastAssistantError = recordString(msg, "errorMessage");
     const usage = settledPiMessageUsage(msg, ctx.selectionState.contextWindow);
-    if (usage !== undefined) turn.lastAssistantUsage = usage;
+    if (usage) turn.lastAssistantUsage = usage;
+    else turn.lastAssistantUsage ??= null;
     const text = contentText(recordField(msg, "content"));
     if (text) turn.assistantText = text;
   }
@@ -647,46 +680,12 @@ const handleCompactionOrRetryRecord = Effect.fn("PiRuntime.handleCompactionOrRet
     return;
   }
   if (type === "compaction_end") {
-    const reason =
-      (recordString(record, "reason") as "manual" | "threshold" | "overflow" | undefined) ??
-      turn?.activeCompaction?.reason ??
-      "manual";
-    if (turn) {
-      turn.activeCompaction = null;
-      if (record["aborted"] === true) turn.compactionCancelled = true;
-    }
-    const res = recordField(record, "result");
-    if (turn) {
-      turn.latestCompactionAfterTokens =
-        nonNegativeInteger(res, "estimatedTokensAfter") ?? turn.latestCompactionAfterTokens;
-    }
-    yield* emitEvent(ctx, {
-      type: "compaction.completed",
-      ...(turn ? { turnId: turn.turnId } : {}),
-      timestamp: now,
-      reason,
-      aborted: record["aborted"] === true,
-      willRetry: record["willRetry"] === true,
-      ...(recordString(res, "summary") ? { summary: recordString(res, "summary") } : {}),
-      ...(typeof (res as Record<string, unknown> | undefined)?.["tokensBefore"] === "number"
-        ? { tokensBefore: (res as Record<string, unknown>)["tokensBefore"] as number }
-        : {}),
-      ...(recordString(res, "firstKeptEntryId")
-        ? { firstKeptEntryId: recordString(res, "firstKeptEntryId") }
-        : {}),
-      ...(recordString(record, "errorMessage")
-        ? { errorMessage: recordString(record, "errorMessage") }
-        : {}),
-    });
-    const held = ctx.compactionPrompts.end(turn?.abortRequested ? turn.turnId : undefined);
-    for (const h of held) {
-      yield* sendPiPrompt(ctx, h).pipe(Effect.ignore);
-    }
+    yield* reportCompaction(ctx, turn, record, now);
     if (
       turn &&
       !turn.sawAgentActivity &&
       ctx.pendingPrompts.length === 0 &&
-      ctx.pendingCompacts.length === 0 &&
+      turn.manualCompaction === undefined &&
       !turn.settled &&
       (yield* isConnectionIdle(ctx))
     ) {
@@ -783,7 +782,7 @@ export const dispatchRpcEvent = Effect.fn("PiRuntime.dispatchRpcEvent")(function
     return;
   }
   if ((type === "agent_end" && record["willRetry"] !== true) || type === "agent_settled") {
-    if (turn) yield* settleActiveTurn(ctx, turn, now);
+    if (turn && !turn.manualCompaction) yield* settleActiveTurn(ctx, turn, now);
     return;
   }
   if (!turn) return;

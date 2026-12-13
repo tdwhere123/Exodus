@@ -389,7 +389,7 @@ export function useDockDrag(options: UseDockDragOptions): DockDragController {
     dragState,
     isDragging: dragState !== null,
     settlingGhost,
-    startTabDrag: (input, event, revision = options.revision) => {
+    startTabDrag: (input, event, revision) => {
       if (event.button !== 0 || !event.isPrimary || sessionRef.current) return;
       const rect = event.currentTarget.getBoundingClientRect();
       sessionRef.current = {
@@ -397,7 +397,7 @@ export function useDockDrag(options: UseDockDragOptions): DockDragController {
         tabWidth: rect.width,
         grab: { x: event.clientX - rect.left, y: event.clientY - rect.top },
         pointerId: event.pointerId,
-        revision,
+        revision: revision ?? options.revision,
         origin: { x: event.clientX, y: event.clientY },
         pointer: null,
         target: null,

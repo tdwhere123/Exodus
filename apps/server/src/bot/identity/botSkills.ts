@@ -1,9 +1,10 @@
-import type { ProjectId, BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
+import type { BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import { AvailableSkillEntry, BotSkillConfig, type BotSkillToggle } from "@exodus/contracts/bot";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type { SkillId } from "@exodus/contracts/execution";
 import {
   resolveBotSkills as sharedResolveBotSkills,
+  isManagedSkill,
   type DiscoveredBotSkill,
   type ResolvedBotSkills,
 } from "@exodus/shared/exodusSkills";
@@ -12,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { readManagedSkillPackages } from "../../host/settings/managedSkillPackages.ts";
 import {
   requireActiveBot,
   requireExpectedVersion,
@@ -44,11 +46,9 @@ const toBotSkillConfig = (row: {
 
 export { discoveredSkillsFromProviders } from "@exodus/shared/exodusSkills";
 
-export function resolveBotSkills(input: {
-  readonly discovered: ReadonlyArray<DiscoveredBotSkill>;
-  readonly configs: ReadonlyArray<Pick<BotSkillConfig, "skillId" | "enabled">>;
-  readonly targetProjectId: ProjectId | null;
-}): ResolvedBotSkills {
+export function resolveBotSkills(
+  input: Parameters<typeof sharedResolveBotSkills>[0],
+): ResolvedBotSkills {
   const resolved = sharedResolveBotSkills(input);
   return {
     entries: resolved.entries.map((entry) => decodeAvailableSkill(entry)),
@@ -73,6 +73,28 @@ export const readBotSkillConfigs = Effect.fn("ExodusBotSkills.readConfigs")(func
     ORDER BY skill_id
   `;
   return yield* Effect.forEach(rows, toBotSkillConfig);
+});
+
+export const readBotSkillInputs = Effect.fn("ExodusBotSkills.readInputs")(function* (
+  botId: BotId,
+  includeUnassigned = false,
+) {
+  const configs = yield* readBotSkillConfigs(botId);
+  // An ordinary turn without explicit package grants need not consult the managed directory.
+  const managed =
+    includeUnassigned || configs.some((config) => config.enabled && isManagedSkill(config.skillId))
+      ? yield* readManagedSkillPackages(yield* SqlClient.SqlClient)
+      : [];
+  return { configs, managed };
+});
+
+const requireInstalledSkill = Effect.fn("ExodusBotSkills.requireInstalled")(function* (
+  skillId: SkillId,
+) {
+  if (!isManagedSkill(skillId)) return;
+  const [item] = yield* readManagedSkillPackages(yield* SqlClient.SqlClient, { skillId });
+  if (!item?.enabled || !item.supported)
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
 });
 
 const readSingleBotSkillConfig = Effect.fn("ExodusBotSkills.readSingle")(function* (
@@ -128,6 +150,7 @@ export const setBotSkillEnabledInTx = Effect.fn("ExodusBotSkills.setSkillEnabled
     readonly expectedVersion: EntityVersion | null;
   }) {
     yield* requireActiveBot(input.botId, null);
+    yield* requireInstalledSkill(input.skillId);
     const existing = yield* readSingleBotSkillConfig(input.botId, input.skillId);
     if (input.expectedVersion !== null) {
       if (existing === undefined) {
@@ -165,6 +188,7 @@ export const setBotSkillsConfigInTx = Effect.fn("ExodusBotSkills.setSkillsConfig
     const changes: Array<DomainProjectionChange> = [];
 
     for (const toggle of input.skills) {
+      yield* requireInstalledSkill(toggle.skillId);
       const prior = existingMap.get(toggle.skillId);
       if (prior !== undefined && prior.enabled === toggle.enabled) {
         configs.push(prior);

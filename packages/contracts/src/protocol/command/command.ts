@@ -18,6 +18,7 @@ import {
   CreateBotCommand,
   RenameBotCommand,
   RetryFailedBotBatchCommand,
+  ManageSkillPackageCommand,
   SetBotSkillEnabledCommand,
   SetBotSkillsConfigCommand,
   SetBotVoiceProfileCommand,
@@ -199,6 +200,7 @@ const ExodusCommandCatalog = {
     [SetBotVoiceProfileCommand]: versionedHumanPolicy,
     [SetMainBotCommand]: versionedHumanPolicy,
     [RetryFailedBotBatchCommand]: humanCommandPolicy(TargetInvalidated),
+    [ManageSkillPackageCommand]: versionedHumanPolicy,
     [SetBotSkillEnabledCommand]: versionedHumanPolicy,
     [SetBotSkillsConfigCommand]: versionedHumanPolicy,
   }),
@@ -322,6 +324,7 @@ const BotCommandReceipt = Schema.Union([
   makeCommandReceiptSchema(ExodusCommandCatalog[SetBotVoiceProfileCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[SetMainBotCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[RetryFailedBotBatchCommand]),
+  makeCommandReceiptSchema(ExodusCommandCatalog[ManageSkillPackageCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[SetBotSkillEnabledCommand]),
   makeCommandReceiptSchema(ExodusCommandCatalog[SetBotSkillsConfigCommand]),
 ]);

@@ -8,7 +8,7 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
-import { BotModelReadiness, BotSkillConfig } from "../../bot/identity/bots.ts";
+import { BotModelReadiness, BotSkillConfig, ManagedSkillPackage } from "../../bot/identity/bots.ts";
 import {
   Bot,
   BotProjectGrant,
@@ -59,6 +59,7 @@ export const DomainProjectionSnapshot = Schema.Struct({
   bindings: Schema.Array(ExecutionBindingProjection),
   currentBindings: Schema.Array(CurrentExecutionBinding),
   skillConfigs: Schema.optionalKey(Schema.Array(BotSkillConfig)),
+  managedSkills: Schema.optionalKey(Schema.Array(ManagedSkillPackage)),
   botReadiness: Schema.optionalKey(Schema.Array(BotModelReadiness)),
   rooms: Schema.optionalKey(Schema.Array(Room)),
   roomMembers: Schema.optionalKey(Schema.Array(RoomMember)),
@@ -82,6 +83,7 @@ export const DomainProjectionKey = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("conversation"), conversationId: ConversationId }),
   Schema.Struct({ entity: Schema.Literal("binding"), bindingId: BindingId }),
   Schema.Struct({ entity: Schema.Literal("current_binding"), scope: CurrentBindingScope }),
+  Schema.Struct({ entity: Schema.Literal("managed_skill"), skillId: SkillId }),
   Schema.Struct({ entity: Schema.Literal("skill_config"), botId: BotId, skillId: SkillId }),
   Schema.Struct({ entity: Schema.Literal("room"), roomId: RoomId }),
   Schema.Struct({ entity: Schema.Literal("room_member"), roomId: RoomId, botId: BotId }),
@@ -118,6 +120,7 @@ export const DomainProjectionEntity = Schema.Union([
   Schema.Struct({ entity: Schema.Literal("conversation"), value: Conversation }),
   Schema.Struct({ entity: Schema.Literal("binding"), value: ExecutionBindingProjection }),
   Schema.Struct({ entity: Schema.Literal("current_binding"), value: CurrentExecutionBinding }),
+  Schema.Struct({ entity: Schema.Literal("managed_skill"), value: ManagedSkillPackage }),
   Schema.Struct({ entity: Schema.Literal("skill_config"), value: BotSkillConfig }),
   Schema.Struct({ entity: Schema.Literal("room"), value: Room }),
   Schema.Struct({ entity: Schema.Literal("room_member"), value: RoomMember }),

@@ -82,13 +82,7 @@ import {
 import * as PreviewIpc from "./methods/preview.ts";
 import * as AppActivationIpc from "./methods/appActivation.ts";
 import * as WebLinksIpc from "./methods/webLinks.ts";
-import {
-  getWslState,
-  setWindowsBackendMode,
-  setWslBackendEnabled,
-  setWslDistro,
-  setWslOnly,
-} from "./methods/wsl.ts";
+import { getWslState, setWindowsBackendMode } from "./methods/wsl.ts";
 import {
   getCliCommandState,
   installCliCommand,
@@ -151,9 +145,6 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(getAdvertisedEndpoints);
 
   yield* ipc.handle(getWslState);
-  yield* ipc.handle(setWslBackendEnabled);
-  yield* ipc.handle(setWslDistro);
-  yield* ipc.handle(setWslOnly);
   yield* ipc.handle(setWindowsBackendMode);
 
   yield* ipc.handle(pickFolder);

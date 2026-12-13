@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { reserveGoogleSignInPopup } from "~/domains/settings/connected/googleSignIn/popup";
+import { reserveGoogleSignInPopup } from "~/host/identity/googleAuthorizationPopup";
 
 const authUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=synthetic";
 

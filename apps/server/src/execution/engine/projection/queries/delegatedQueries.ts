@@ -26,7 +26,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
-  JAVASCRIPT_TRIM_WHITESPACE,
+  CONVERSATION_USER_MESSAGE_CONDITION,
 } from "../../policy/messages/deferredCommandMessage.ts";
 import {
   decodeCheckpointScopePayload,
@@ -228,9 +228,7 @@ export function makeDelegatedQueries(deps: {
           const conversation = yield* sql<{ present: number }>`
               SELECT EXISTS(
                 SELECT 1 FROM orchestration_v2_projection_messages
-                WHERE thread_id = ${threadId} AND role = 'user'
-                    AND (lower(trim(json_extract(payload_json, '$.text'), ${JAVASCRIPT_TRIM_WHITESPACE})) <> '/compact'
-                      OR json_array_length(payload_json, '$.attachments') > 0)
+                WHERE thread_id = ${threadId} AND ${sql.literal(CONVERSATION_USER_MESSAGE_CONDITION)}
               ) AS present
             `;
           return {

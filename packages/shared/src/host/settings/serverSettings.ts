@@ -24,6 +24,7 @@ import {
   type ProjectScopedServerSettingKey,
   type ServerProvider,
   type ServerSettingsPatch,
+  type WorktreeCleanupRules,
 } from "@exodus/contracts/host";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -261,17 +262,53 @@ function pickOverrideKeys(entry: ProjectSettingsOverrides | undefined, known: bo
   );
 }
 
-// Older clients omit providerInstances during whole-entry replacement; preserve it to avoid wiping overrides.
+export function resolveWorktreeCleanupRules(
+  storage: ServerSettings["storageCleanup"],
+  policy: ServerSettings["worktreeCleanup"],
+): WorktreeCleanupRules {
+  if (policy?.mode === "custom") return policy.rules;
+  if (policy?.mode === "off")
+    return {
+      worktreeKeepWhen: storage.worktreeKeepWhen,
+      worktreeAfterDays: null,
+      worktreeSettledAfterDays: null,
+      worktreeOnMerge: false,
+      worktreeOnDelete: false,
+      worktreeUnchanged: false,
+    };
+  const {
+    worktreeKeepWhen,
+    worktreeAfterDays,
+    worktreeSettledAfterDays,
+    worktreeOnMerge,
+    worktreeOnDelete,
+    worktreeUnchanged,
+  } = storage;
+  return {
+    worktreeKeepWhen,
+    worktreeAfterDays,
+    worktreeSettledAfterDays,
+    worktreeOnMerge,
+    worktreeOnDelete,
+    worktreeUnchanged,
+  };
+}
+
 function mergeProjectSettingsOverridesPatch(
-  current: Readonly<Record<string, ProjectSettingsOverrides>>,
-  patch: Readonly<Record<string, ProjectSettingsOverrides | null>>,
-): Record<string, ProjectSettingsOverrides> {
-  const next = new Map(Object.entries(current));
-  for (const [projectId, entry] of Object.entries(patch)) {
+  settings: Pick<ServerSettings, "projectSettingsOverrides" | "worktreeCleanup" | "storageCleanup">,
+  patch: ServerSettingsPatch["projectSettingsOverrides"],
+  preference: ServerSettingsPatch["setProjectPreference"],
+): ServerSettings["projectSettingsOverrides"] {
+  const current: Readonly<Record<string, ProjectSettingsOverrides>> =
+    settings.projectSettingsOverrides;
+  if (patch === undefined && preference === undefined) return current;
+  const next = new Map<string, ProjectSettingsOverrides>(Object.entries(current));
+  for (const [projectId, entry] of Object.entries(patch ?? {})) {
     if (entry === null) {
       next.delete(projectId);
       continue;
     }
+    // Whole-entry clients can omit the provider overrides.
     const storedProviderInstances = current[projectId]?.providerInstances;
     next.set(projectId, {
       // Preserve downgraded storage, but reject new unknown writes so clients can detect unsupported settings.
@@ -282,7 +319,27 @@ function mergeProjectSettingsOverridesPatch(
         : { providerInstances: storedProviderInstances }),
     });
   }
-  return Object.fromEntries(next);
+  // A targeted edit here also sees any host or whole-entry changes in the same patch.
+  if (preference) {
+    const { projectId, key, value } = preference;
+    const entry = { ...next.get(projectId) };
+    if (value === "inherit") {
+      delete entry[key];
+    } else if (key === "responseStreamingMode") {
+      entry.responseStreamingMode = value;
+    } else if (value?.mode === "custom") {
+      const policy =
+        entry.worktreeCleanup === undefined ? settings.worktreeCleanup : entry.worktreeCleanup;
+      entry.worktreeCleanup = {
+        mode: "custom",
+        rules: { ...resolveWorktreeCleanupRules(settings.storageCleanup, policy), ...value.rules },
+      };
+    } else {
+      entry.worktreeCleanup = value;
+    }
+    next.set(projectId, entry);
+  }
+  return Object.fromEntries([...next].filter(([, entry]) => Object.keys(entry).length > 0));
 }
 
 export function deriveLegacyProjectOverrides(
@@ -385,6 +442,7 @@ export function applyServerSettingsPatch(
     usagePeriodBudgets: usagePeriodBudgetsPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
+    setProjectPreference,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
@@ -490,15 +548,10 @@ export function applyServerSettingsPatch(
               ? {
                   mode: "custom" as const,
                   rules: {
-                    worktreeKeepWhen: next.storageCleanup.worktreeKeepWhen,
-                    worktreeAfterDays: next.storageCleanup.worktreeAfterDays,
-                    worktreeSettledAfterDays: next.storageCleanup.worktreeSettledAfterDays,
-                    worktreeOnMerge: next.storageCleanup.worktreeOnMerge,
-                    worktreeOnDelete: next.storageCleanup.worktreeOnDelete,
-                    worktreeUnchanged: next.storageCleanup.worktreeUnchanged,
-                    ...(current.worktreeCleanup?.mode === "custom"
-                      ? current.worktreeCleanup.rules
-                      : {}),
+                    ...resolveWorktreeCleanupRules(
+                      next.storageCleanup,
+                      current.worktreeCleanup?.mode === "custom" ? current.worktreeCleanup : null,
+                    ),
                     ...worktreeCleanupPatch.rules,
                   },
                 }
@@ -564,18 +617,6 @@ export function applyServerSettingsPatch(
           },
         }
       : {}),
-    ...(projectSettingsOverridesPatch !== undefined
-      ? {
-          projectSettingsOverrides: Object.fromEntries(
-            Object.entries(
-              mergeProjectSettingsOverridesPatch(
-                current.projectSettingsOverrides,
-                projectSettingsOverridesPatch,
-              ),
-            ).filter(([, entry]) => Object.keys(entry).length > 0),
-          ),
-        }
-      : {}),
     ...(patch.defaultModelSelection !== undefined
       ? { defaultModelSelection: patch.defaultModelSelection }
       : {}),
@@ -637,9 +678,15 @@ export function applyServerSettingsPatch(
   const resolvedBackgroundActivity = resolveBackgroundActivitySettings(
     normalizedBackgroundActivity,
   );
+  const projectSettingsOverrides = mergeProjectSettingsOverridesPatch(
+    nextWithReplacementsBase,
+    projectSettingsOverridesPatch,
+    setProjectPreference,
+  );
   const nextWithReplacements = {
     ...nextWithReplacementsBase,
-    ...deriveLegacyProjectOverrides(nextWithReplacementsBase),
+    projectSettingsOverrides,
+    ...deriveLegacyProjectOverrides({ projectSettingsOverrides }),
     backgroundActivity: normalizedBackgroundActivity,
     automaticGitFetchInterval: resolvedBackgroundActivity.automaticGitFetchInterval,
     providerHealthRefreshInterval: resolvedBackgroundActivity.providerHealthRefreshInterval,

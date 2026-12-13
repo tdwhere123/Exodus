@@ -211,7 +211,6 @@ describe("ConversationBranchHistory", () => {
         conversationId={CONV_ID}
         ruler={RULER}
         loadedItems={LOADED_ITEMS}
-        isViewingHistory={false}
         selectedTurn={LOADED_ITEMS[1]!}
         onForkFromHere={() => {}}
         onChapterCommand={() => {}}
@@ -236,8 +235,6 @@ describe("ConversationBranchHistory", () => {
         conversationId={CONV_ID}
         ruler={null}
         loadedItems={[]}
-        isViewingHistory={false}
-        onOpenSearch={() => {}}
         onChapterCommand={() => {}}
       />,
     );
@@ -248,29 +245,15 @@ describe("ConversationBranchHistory", () => {
   });
 
   it("defers return-to-latest to the unified timeline pill without duplicating history-back-to-latest", () => {
-    const onBackToLatest = vi.fn();
     const html = render(
       <ConversationBranchHistory
         conversationId={CONV_ID}
         ruler={RULER}
         loadedItems={LOADED_ITEMS}
-        isViewingHistory
-        onBackToLatest={onBackToLatest}
       />,
     );
 
     expect(html).not.toContain('data-slot="history-back-to-latest"');
-
-    const liveHtml = render(
-      <ConversationBranchHistory
-        conversationId={CONV_ID}
-        ruler={RULER}
-        loadedItems={LOADED_ITEMS}
-        isViewingHistory={false}
-        onBackToLatest={onBackToLatest}
-      />,
-    );
-    expect(liveHtml).not.toContain('data-slot="history-back-to-latest"');
   });
 
   it("routes rail clicks to anchor jump, turnItem jump, or Fork layer switch", () => {

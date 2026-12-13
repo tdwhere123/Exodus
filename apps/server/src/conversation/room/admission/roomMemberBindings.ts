@@ -28,7 +28,7 @@ import { ManagedProjectFolders } from "../../../workspace/project/store/ManagedP
 import { ProviderInstanceRegistry } from "../../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../execution/provider/registry/ProviderRegistry.ts";
 import { evaluateBotModelReadiness } from "../../../bot/readiness/botModelReadiness.ts";
-import { readBotSkillConfigs, resolveBotSkills } from "../../../bot/identity/botSkills.ts";
+import { readBotSkillInputs, resolveBotSkills } from "../../../bot/identity/botSkills.ts";
 import {
   executionDispatchSelection,
   resolveExecutionWorkspace,
@@ -236,7 +236,7 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
     const projects = yield* ProjectStoreV2;
     const providers = yield* ProviderRegistry;
     const instances = yield* ProviderInstanceRegistry;
-    const configs = yield* readBotSkillConfigs(bot.botId);
+    const { configs, managed } = yield* readBotSkillInputs(bot.botId);
     const configured = frozenModel ?? bot.defaultModel;
     if (configured === null) return yield* Effect.fail(roomModelUnavailable("unconfigured"));
     const readiness = evaluateBotModelReadiness(
@@ -320,6 +320,7 @@ export const prepareRoomMemberExecution = Effect.fn("RoomMemberBindings.prepareE
       const allowedSkillIds = resolveBotSkills({
         discovered: mergeDiscoveredWithCatalog(discovered, catalog),
         configs,
+        managed,
         targetProjectId: projectId,
       }).allowedSkillIds;
       return {

@@ -1,5 +1,5 @@
 import { T, useGT, Var } from "gt-react";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { FormRow } from "~/ui/form/FormRow";
 import { ArrowCounterClockwise, CaretRight, House, PencilSimple, Plus, Trash } from "~/ui/icons";
@@ -8,20 +8,15 @@ import { Badge } from "~/ui/primitives/badge";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
-import {
-  SettingsGroup,
-  SettingsSegmentedRow,
-  SettingsSelect,
-  SettingsSwitchRow,
-} from "./fields/SettingsFields";
+import { SettingsGroup, SettingsSegmentedRow, SettingsSwitchRow } from "./fields/SettingsFields";
 import {
   formatCountValue,
   type AuthorizedProjectItem,
-  type ProjectsSettingsData,
   type SettingsSurfaceProps,
   type SpacesSettingsData,
 } from "./settingsTypes";
-import { ViewPluginCatalog } from "./ViewPluginCatalog";
+import { ProjectPreferenceFields, WorktreeCleanupSection } from "./sections/WorktreeCleanupSection";
+import { BundledCapabilities, ViewPluginCatalog } from "./ViewPluginCatalog";
 import "./settings.css";
 
 export { DevicesSettingsSection } from "./sections/DevicesSettingsSection";
@@ -171,6 +166,7 @@ export function SpacesSettingsSection({
         capabilities={spaces.viewCapabilities}
         onToggleViewCapability={onToggleViewCapability}
       />
+      {spaces.hostBundle && <BundledCapabilities bundle={spaces.hostBundle} />}
     </>
   );
 }
@@ -180,8 +176,10 @@ function ProjectFolderRow({
   onToggleProjectBotGrant,
   onRevokeProjectFolder,
   onDeleteProjectFolder,
+  onUpdateProjectPreference,
 }: {
   readonly folder: AuthorizedProjectItem;
+  readonly onUpdateProjectPreference: SettingsSurfaceProps["onUpdateProjectPreference"];
   readonly onToggleProjectBotGrant?: SettingsSurfaceProps["onToggleProjectBotGrant"] | undefined;
   readonly onRevokeProjectFolder?: SettingsSurfaceProps["onRevokeProjectFolder"] | undefined;
   readonly onDeleteProjectFolder?: SettingsSurfaceProps["onDeleteProjectFolder"] | undefined;
@@ -190,12 +188,13 @@ function ProjectFolderRow({
   const [expanded, setExpanded] = useState(false);
   const noGrants = folder.activeGrantCount === 0;
   const botGrants = folder.botGrants ?? [];
+  const expandable = botGrants.length > 0 || Boolean(folder.preferences);
 
   return (
     <div data-slot="project-folder-item">
       <FormRow
         label={
-          botGrants.length > 0 ? (
+          expandable ? (
             <button
               type="button"
               className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-inherit"
@@ -246,7 +245,7 @@ function ProjectFolderRow({
           </>
         }
       />
-      {botGrants.length > 0 ? (
+      {expandable ? (
         <RevealDisclosure open={expanded}>
           <div
             className="flex min-w-0 flex-col gap-0.5 rounded-(--ex-radius-card) bg-(--ex-well-bg) py-2 pr-3 pl-6"
@@ -278,6 +277,13 @@ function ProjectFolderRow({
                 />
               </div>
             ))}
+            {expanded && folder.preferences ? (
+              <ProjectPreferenceFields
+                preferences={folder.preferences}
+                folder={folder.name}
+                onUpdate={onUpdateProjectPreference}
+              />
+            ) : null}
           </div>
         </RevealDisclosure>
       ) : null}
@@ -291,6 +297,7 @@ export function ProjectsSettingsSection({
   onToggleProjectBotGrant,
   onRevokeProjectFolder,
   onDeleteProjectFolder,
+  onUpdateProjectPreference,
   onUpdateWorktreeDefaults,
 }: Pick<
   SettingsSurfaceProps,
@@ -299,10 +306,10 @@ export function ProjectsSettingsSection({
   | "onToggleProjectBotGrant"
   | "onRevokeProjectFolder"
   | "onDeleteProjectFolder"
+  | "onUpdateProjectPreference"
   | "onUpdateWorktreeDefaults"
 >) {
   const gt = useGT();
-  const cleanupId = useId();
   const worktreeDefaults = projects.worktreeDefaults;
   const [dirDraft, setDirDraft] = useState(worktreeDefaults?.worktreesDirectory ?? "");
   const [syncedDir, setSyncedDir] = useState(worktreeDefaults?.worktreesDirectory ?? "");
@@ -339,6 +346,7 @@ export function ProjectsSettingsSection({
               onToggleProjectBotGrant={onToggleProjectBotGrant}
               onRevokeProjectFolder={onRevokeProjectFolder}
               onDeleteProjectFolder={onDeleteProjectFolder}
+              onUpdateProjectPreference={onUpdateProjectPreference}
             />
           ))
         )}
@@ -368,12 +376,13 @@ export function ProjectsSettingsSection({
             }
           />
           <SettingsSegmentedRow<
-            NonNullable<ProjectsSettingsData["worktreeDefaults"]>["defaultThreadEnvMode"]
+            "inherit" | NonNullable<typeof worktreeDefaults.defaultThreadEnvMode>
           >
             label={<T>Default session workspace</T>}
+            optimistic={false}
             ariaLabel={gt("Default session workspace")}
             description={<T>Controls whether new sessions start in-place or in a worktree.</T>}
-            value={worktreeDefaults.defaultThreadEnvMode}
+            value={worktreeDefaults.defaultThreadEnvMode ?? "inherit"}
             disabled={!onUpdateWorktreeDefaults}
             items={[
               ["inherit", <T key="inherit">Project default</T>],
@@ -381,7 +390,10 @@ export function ProjectsSettingsSection({
               ["worktree", <T key="worktree">Worktree</T>],
             ]}
             onValueChange={(defaultThreadEnvMode) =>
-              onUpdateWorktreeDefaults?.({ defaultThreadEnvMode })
+              onUpdateWorktreeDefaults?.({
+                defaultThreadEnvMode:
+                  defaultThreadEnvMode === "inherit" ? null : defaultThreadEnvMode,
+              })
             }
           />
           <SettingsSwitchRow
@@ -393,11 +405,12 @@ export function ProjectsSettingsSection({
               onUpdateWorktreeDefaults?.({ newWorktreesStartFromOrigin })
             }
           />
-          <SettingsSegmentedRow<typeof worktreeDefaults.worktreeSubmodules>
+          <SettingsSegmentedRow<"inherit" | NonNullable<typeof worktreeDefaults.worktreeSubmodules>>
             label={<T>Git submodules</T>}
+            optimistic={false}
             ariaLabel={gt("Git submodules")}
             description={<T>Choose which nested repositories to initialize in a new worktree.</T>}
-            value={worktreeDefaults.worktreeSubmodules}
+            value={worktreeDefaults.worktreeSubmodules ?? "inherit"}
             disabled={!onUpdateWorktreeDefaults}
             items={[
               ["inherit", <T key="inherit">Project default</T>],
@@ -406,7 +419,9 @@ export function ProjectsSettingsSection({
               ["none", <T key="none">Skip</T>],
             ]}
             onValueChange={(worktreeSubmodules) =>
-              onUpdateWorktreeDefaults?.({ worktreeSubmodules })
+              onUpdateWorktreeDefaults?.({
+                worktreeSubmodules: worktreeSubmodules === "inherit" ? null : worktreeSubmodules,
+              })
             }
           />
           <SettingsSwitchRow
@@ -416,50 +431,10 @@ export function ProjectsSettingsSection({
             checked={worktreeDefaults.defaultAutoPull}
             onCheckedChange={(defaultAutoPull) => onUpdateWorktreeDefaults?.({ defaultAutoPull })}
           />
-          <FormRow
-            label={<T>Automatic worktree cleanup</T>}
-            description={<T>Clean up merged and inactive worktrees automatically.</T>}
-            htmlFor={cleanupId}
-            control={
-              <>
-                {worktreeDefaults.worktreeCleanupEnabled ? (
-                  <SettingsSelect
-                    ariaLabel={gt("Worktree retention days")}
-                    triggerSlot="settings-compact-select"
-                    value={String(worktreeDefaults.worktreeCleanupAfterDays)}
-                    disabled={!onUpdateWorktreeDefaults}
-                    selectedLabel={
-                      <T>
-                        <Var>{worktreeDefaults.worktreeCleanupAfterDays}</Var>d
-                      </T>
-                    }
-                    options={[7, 14, 30, 60].map((days) => ({
-                      value: String(days),
-                      label: (
-                        <T>
-                          <Var>{days}</Var> days
-                        </T>
-                      ),
-                    }))}
-                    onValueChange={(v) => {
-                      const days = Number(v);
-                      if (Number.isFinite(days) && days > 0)
-                        onUpdateWorktreeDefaults?.({ worktreeCleanupAfterDays: days });
-                    }}
-                  />
-                ) : null}
-                <Switch
-                  id={cleanupId}
-                  disabled={!onUpdateWorktreeDefaults}
-                  checked={worktreeDefaults.worktreeCleanupEnabled}
-                  onCheckedChange={(worktreeCleanupEnabled) =>
-                    onUpdateWorktreeDefaults?.({ worktreeCleanupEnabled })
-                  }
-                />
-              </>
-            }
-          />
         </SettingsGroup>
+      ) : null}
+      {worktreeDefaults ? (
+        <WorktreeCleanupSection defaults={worktreeDefaults} onUpdate={onUpdateWorktreeDefaults} />
       ) : null}
     </>
   );

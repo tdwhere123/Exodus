@@ -9,6 +9,7 @@ import * as DesktopLifecycle from "../app/DesktopLifecycle.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "./DesktopWslEnvironment.ts";
+import { nativeOnlyWslReason } from "./windowsBackendSelection.ts";
 import { isValidDistroName, selectWsl2Distro } from "./wslPathParsing.ts";
 
 export class WindowsBackendModeError extends Schema.TaggedError<WindowsBackendModeError>()(
@@ -42,7 +43,11 @@ export const applyWindowsBackendMode = Effect.fn("desktop.wsl.applyWindowsBacken
       return yield* new WindowsBackendModeError({ message: "Invalid WSL distribution name." });
     }
     if (input.mode === "wsl2") {
-      if (!(yield* wsl.isAvailable)) {
+      const availability = yield* wsl.availability;
+      if (availability === "notBundled") {
+        return yield* new WindowsBackendModeError({ message: nativeOnlyWslReason });
+      }
+      if (availability !== "installed") {
         return yield* new WindowsBackendModeError({
           message: "WSL is not available on this system.",
         });

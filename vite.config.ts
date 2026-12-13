@@ -319,6 +319,13 @@ export default defineConfig({
     },
     overrides: [
       {
+        // Node drivers also pass browser functions to Playwright. A missing
+        // callback must fail lint even if its journey runs only on a hosted OS.
+        files: [".github/scripts/*journey*.mjs"],
+        env: { node: true, browser: true },
+        rules: { "no-undef": "error" },
+      },
+      {
         files: ["apps/web/src/{ui,shell,space,domains,gallery}/**/*.{ts,tsx}"],
         rules: { "exodus/no-hardcoded-color-literals": "error" },
       },

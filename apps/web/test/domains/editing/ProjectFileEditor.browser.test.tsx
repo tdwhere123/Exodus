@@ -978,8 +978,12 @@ it("settles an explicit pending save exactly once after closing its last editor"
   const pending = Promise.withResolvers<Awaited<ReturnType<ProjectFileEditorIo["writeFile"]>>>();
   editor.writeFile.mockReturnValueOnce(pending.promise);
   await using screen = await render(editor.view());
-  await screen.getByRole("textbox", { name: "File contents" }).fill(local);
+  // CodeMirror can restore its own selection between fill()'s DOM selection and insertion.
+  await screen.getByRole("textbox", { name: "File contents" }).click();
+  await userEvent.keyboard("{ControlOrMeta>}a{/ControlOrMeta}# Unsaved draft{Enter}");
+  await expectDraft(local);
   await screen.getByRole("button", { name: "Save", exact: true }).click();
+  expect(editor.writeFile).toHaveBeenCalledWith(expect.objectContaining({ contents: local }));
   await screen.unmount();
   await using reopened = await render(editor.view());
   await expect.element(reopened.getByRole("button", { name: "Saving…" })).toBeDisabled();

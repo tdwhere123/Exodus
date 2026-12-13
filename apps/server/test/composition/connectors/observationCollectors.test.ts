@@ -9,10 +9,24 @@ import {
 } from "@exodus/connector-calendar/definition";
 import { CalendarObservationTransport } from "../../../src/composition/connectors/calendarObservationCollector.ts";
 import {
+  ObservationInstant,
   IMAP_CONNECTOR_KIND,
   IMAP_READONLY_SCOPE,
   normalizeImapFilter,
 } from "@exodus/contracts/observation";
+import {
+  dispatchDisclosureCommand,
+  verifyLiveSourceDisclosureInTx,
+} from "../../../src/access/disclosure/sourceDisclosureStore.ts";
+import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
+import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
+import {
+  layerNoScratchProjects,
+  layerSourceAuthorizationWithFolders,
+} from "../../access/session/Authorization.testkit.ts";
+import { setSubscriptionStatus } from "../../../src/observation/subscription/subscriptionCrud.ts";
+import { seedPrivateWorkflowRule } from "../../observation/truth/observationLedger.testkit.ts";
+import { lookupFormalSource } from "../../../src/source/reader/SourceReader.ts";
 import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
 import { ImapObservationTransport } from "../../../src/composition/connectors/imapObservationCollector.ts";
 import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
@@ -31,6 +45,9 @@ import { pullRequestSourceDefinition } from "@exodus/connector-pull-request/defi
 import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import {
   BotId,
+  EntityVersion,
+  RequestId,
+  type SourceId,
   ObservationSubscriptionId,
   PositiveInt,
   ProjectId,
@@ -40,7 +57,7 @@ import {
   PullRequestState,
   type OrchestrationProjectShell,
 } from "@exodus/contracts/workspace";
-import { layerFromDefinitions } from "@exodus/observation-core/source";
+import { EnvironmentSourceRegistry, layerFromDefinitions } from "@exodus/observation-core/source";
 import type {
   ForgeObservationCredential,
   SourceControlDriverInstance,
@@ -69,7 +86,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { externalAccountCredentialScopeKey } from "../../../src/access/secrets/oauthTokenManager.ts";
+import {
+  ExternalAccountRegistry,
+  layer as externalAccountRegistryLayer,
+} from "../../../src/access/secrets/externalAccountRegistry.ts";
+import {
+  externalAccountCredentialScopeKey,
+  OAuthTokenManager,
+} from "../../../src/access/secrets/oauthTokenManager.ts";
 import { GmailObservationTransport } from "../../../src/composition/connectors/gmailObservationCollector.ts";
 import { ServerSecretStore } from "../../../src/access/secrets/ServerSecretStore.ts";
 import { setDeletionBarrierInTx } from "../../../src/bot/lifecycle/lifecycleStore.ts";
@@ -711,9 +735,11 @@ const gmailFixtureScope = externalAccountCredentialScopeKey(
   GMAIL_CONNECTOR_KIND,
   gmailFixtureAccount,
 );
-const gmailFixtureStart = "gmail-fixture-subscription";
+const gmailFixtureStart = ObservationSubscriptionId.make("gmail-fixture-subscription");
 
-const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
+const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* (
+  filter = normalizeMailFilter({ accountId: gmailFixtureAccount }),
+) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`
     INSERT INTO exodus_external_accounts (
@@ -723,7 +749,6 @@ const seedGmailCollector = Effect.fn("Test.seedGmailCollector")(function* () {
       ${JSON.stringify([GMAIL_READONLY_SCOPE])}, ${gmailFixtureScope}, 'active',
       1, 1, 'https://unused.invalid/authorize', 'https://unused.invalid/token', ${at}, ${at})
   `;
-  const filter = normalizeMailFilter({ accountId: gmailFixtureAccount });
   yield* sql`
     INSERT INTO exodus_observation_subscriptions (
       subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
@@ -804,6 +829,10 @@ it.effect(
           yield* sql`SELECT 1 FROM exodus_observation_events WHERE subscription_id = ${gmailFixtureStart}`;
         assert.deepEqual(cursors, []);
         assert.deepEqual(facts, []);
+        assert.deepEqual(
+          yield* sql`SELECT 1 FROM exodus_external_collection_health WHERE subscription_id = ${gmailFixtureStart}`,
+          [],
+        );
       }).pipe(Effect.provide(harness.layer));
     }),
 );
@@ -1304,5 +1333,199 @@ it.effect(
       yield* Fiber.join(host);
       assert.deepEqual(atShutdown, ["a online"]);
       assert.deepEqual(order, ["a online", "b joined", "a stopped"]);
+    }),
+);
+
+it.effect(
+  "reports Gmail failures without advancing the cursor and keeps gaps visible after recovery",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      let mode: "ok" | "auth_failed" | "rate_limited" | "gap" = "auth_failed";
+      const harness = buildCollectorTestHarness({
+        gmail: (_cfg, _scope, op) => {
+          if (mode === "auth_failed" || mode === "rate_limited") return Effect.fail({ _tag: mode });
+          if (op.kind === "history" && mode === "gap")
+            return Effect.succeed({ status: 404 as const });
+          return Effect.succeed({
+            status: 200 as const,
+            body: op.kind === "list" ? {} : { historyId: mode === "gap" ? "207" : "200" },
+          });
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seedGmailCollector();
+        const accounts = yield* Effect.service(ExternalAccountRegistry).pipe(
+          Effect.provide(
+            externalAccountRegistryLayer.pipe(Layer.provide(Layer.mock(OAuthTokenManager)({}))),
+          ),
+        );
+        const read = accounts.list().pipe(Effect.map((rows) => rows[0]?.collections?.[0]));
+        assert.equal((yield* read)?.state, "awaiting_sync");
+        yield* harness.runPollCycle();
+        assert.deepEqual(yield* read, {
+          subscriptionId: gmailFixtureStart,
+          state: "auth_failed",
+          lastSuccessAt: null,
+          lastFailureAt: at,
+          hasHistoryGap: false,
+        });
+        assert.deepEqual(
+          yield* sql`SELECT 1 FROM exodus_observation_cursors WHERE subscription_id = ${gmailFixtureStart}`,
+          [],
+        );
+        yield* sql`UPDATE exodus_external_accounts SET secret_generation = 3, published_generation = 3 WHERE account_id = ${gmailFixtureAccount}`;
+        assert.equal((yield* read)?.state, "awaiting_sync");
+        mode = "ok";
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        const recovered = yield* read;
+        assert.equal(recovered?.state, "recovered");
+        assert.equal(recovered?.lastFailureAt, at);
+        assert.isNotNull(recovered?.lastSuccessAt);
+        mode = "rate_limited";
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal((yield* read)?.state, "rate_limited");
+        assert.equal((yield* read)?.lastSuccessAt, recovered?.lastSuccessAt);
+        mode = "gap";
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal((yield* read)?.state, "recovered");
+        assert.equal((yield* read)?.hasHistoryGap, true);
+        yield* sql`UPDATE exodus_observation_subscriptions SET status = 'paused' WHERE subscription_id = ${gmailFixtureStart}`;
+        assert.equal((yield* read)?.state, "paused");
+        yield* sql`UPDATE exodus_external_accounts SET status = 'revoked', revoked_at = ${at} WHERE account_id = ${gmailFixtureAccount}`;
+        assert.equal((yield* read)?.state, "revoked");
+        assert.deepEqual(
+          yield* sql`SELECT 1 FROM exodus_observation_deliveries WHERE subscription_id = ${gmailFixtureStart}`,
+          [],
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "filters Gmail across pause/resume, queues a repeated change once and discloses it to only the chosen Bot",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const sender = "sender@example.invalid";
+      const seen: string[] = [];
+      const harness = buildCollectorTestHarness({
+        gmail: (_config, _scope, op) => {
+          seen.push(
+            op.kind === "history"
+              ? "history:" + op.start
+              : op.kind === "message"
+                ? "message:" + op.id
+                : op.kind,
+          );
+          const ok = (body: unknown) => Effect.succeed({ status: 200 as const, body });
+          if (op.kind === "profile") return ok({ historyId: "200" });
+          if (op.kind === "list") return ok({});
+          if (op.kind === "history") {
+            // Gmail can announce one addition as both a message and a label change.
+            const added = ["match", "different", "archived"].map((id) => ({ message: { id } }));
+            const row = { id: "201", messagesAdded: added, labelsAdded: [added[0]] };
+            return ok({ historyId: "201", history: op.start === "200" ? [row] : [] });
+          }
+          if (op.kind !== "message") return Effect.die("Unexpected Gmail operation");
+          const value = op.id === "different" ? "other@example.invalid" : "A <" + sender + ">";
+          return ok({
+            id: op.id,
+            threadId: "mail",
+            labelIds: op.id === "archived" ? [] : ["INBOX"],
+            payload: { headers: [{ name: "From", value }] },
+          });
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const registry = yield* EnvironmentSourceRegistry;
+        const subscriptionId = gmailFixtureStart;
+        const reader = BotId.make("reader");
+        const other = BotId.make("observer");
+        yield* seedBot(reader, "active");
+        yield* seedBot(other, "active");
+        yield* seedGmailCollector(
+          normalizeMailFilter({ accountId: gmailFixtureAccount, label: "INBOX", sender }),
+        );
+        yield* harness.runPollCycle();
+        const change = (
+          command: "observation.subscription.pause" | "observation.subscription.resume",
+          expectedVersion: EntityVersion,
+        ) =>
+          sql.withTransaction(
+            setSubscriptionStatus(
+              {
+                command,
+                expectedVersion,
+                payload: { subscriptionId },
+                requestId: RequestId.make(command),
+              },
+              ObservationInstant.make(at),
+              registry,
+            ),
+          );
+        const paused = yield* change("observation.subscription.pause", EntityVersion.make(1));
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.deepEqual(seen, ["profile", "list"]);
+        yield* change("observation.subscription.resume", paused.subscription.version);
+        // A deterministic private rule is independent of granting any Bot access.
+        yield* seedPrivateWorkflowRule(subscriptionId, "mail-notice", at);
+        // Two messages fit a collection pass; re-read the partial page and poll once after catch-up.
+        for (let poll = 0; poll < 3; poll++) {
+          yield* TestClock.adjust("16 minutes");
+          yield* harness.runPollCycle();
+          yield* drainAutomationFeed();
+        }
+        assert.equal(seen.at(-1), "history:201");
+        assert.deepEqual(seen.filter((step) => step.startsWith("message:")).sort(), [
+          "message:archived",
+          "message:different",
+          "message:match",
+        ]);
+        const events = yield* sql<{ key: string; source: SourceId }>`
+          SELECT dedupe_key AS key, source_id AS source FROM exodus_observation_events
+          WHERE subscription_id=${subscriptionId} AND is_baseline = 0
+        `;
+        assert.deepEqual(
+          events.map((event) => event.key),
+          ["gmail-history:201:match"],
+        );
+        const row = events[0];
+        assert(row);
+        const source = yield* lookupFormalSource(row.source);
+        assert(source);
+        const access = (targetBotId: BotId) =>
+          sql
+            .withTransaction(verifyLiveSourceDisclosureInTx({ targetBotId, source }))
+            .pipe(Effect.map((r) => r.decision));
+        assert.equal(yield* access(reader), "deny");
+        const granted = yield* dispatchDisclosureCommand({
+          command: GrantSourceDisclosureCommand,
+          requestId: RequestId.make("mail-consent"),
+          payload: { targetBotId: reader, subscriptionId },
+        });
+        assert.equal(granted.outcome.kind, "success");
+        assert.equal(yield* access(reader), "allow");
+        assert.equal(yield* access(other), "deny");
+        const deliveries = yield* sql<{ key: string }>`
+          SELECT e.dedupe_key AS key FROM exodus_observation_deliveries d
+          JOIN json_each(d.event_ids_json) ids
+          JOIN exodus_observation_events e ON e.event_id = ids.value
+          WHERE d.subscription_id=${subscriptionId} AND d.channel='deterministic_execution'
+        `;
+        assert.deepEqual(deliveries, [{ key: row.key }]);
+      }).pipe(
+        Effect.provide(
+          layerSourceAuthorizationWithFolders(layerNoScratchProjects).pipe(
+            Layer.provideMerge(harness.layer),
+          ),
+        ),
+      );
     }),
 );

@@ -23,8 +23,29 @@ import { followStreamInEnvironment } from "../../../transport/rpc/runtime.ts";
 import {
   applyServerConfigProjection,
   type ServerConfigProjection,
-  withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
+
+// A previous connection cannot attest to the current Host's build or skill runtime.
+// Keep the same boundary on cache load and save; live RPC replay is a separate path.
+function cacheableServerConfig(config: ServerConfig): ServerConfig {
+  if (
+    config.bundledApps === undefined &&
+    config.managedSkillsSupported === undefined &&
+    config.environmentThemes === undefined &&
+    config.lastEventLoopStall === undefined &&
+    config.serverTime === undefined
+  )
+    return config;
+  const {
+    bundledApps: _bundledApps,
+    managedSkillsSupported: _managedSkillsSupported,
+    environmentThemes: _themes,
+    lastEventLoopStall: _stall,
+    serverTime: _serverTime,
+    ...cacheable
+  } = config;
+  return cacheable;
+}
 
 const cachedConfigSnapshotEvent = (config: ServerConfig): ServerConfigStreamEvent => ({
   version: 1,
@@ -133,11 +154,10 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       ),
     );
     const state = yield* SubscriptionRef.make<Option.Option<ServerConfigProjection>>(
-      Option.map(cachedConfig, (cached) => ({
-        config: withoutEnvironmentThemes(cached),
-        latestEvent: cachedConfigSnapshotEvent(withoutEnvironmentThemes(cached)),
-        source: "cache" as const,
-      })),
+      Option.map(cachedConfig, (cached) => {
+        const config = cacheableServerConfig(cached);
+        return { config, latestEvent: cachedConfigSnapshotEvent(config), source: "cache" as const };
+      }),
     );
     const persistence = yield* Queue.sliding<ServerConfig>(1);
     const pendingPersistence = yield* Ref.make<Option.Option<ServerConfig>>(Option.none());
@@ -148,12 +168,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     ) {
       // A cached stall would read as a fresh freeze on the next launch, and
       // serverTime changes every connect, which would rewrite the cache each time.
-      const {
-        environmentThemes: _themes,
-        lastEventLoopStall: _stall,
-        serverTime: _serverTime,
-        ...cacheable
-      } = config;
+      const cacheable = cacheableServerConfig(config);
       if (lastPersisted !== undefined && sameCacheValue(lastPersisted, cacheable)) {
         return true;
       }

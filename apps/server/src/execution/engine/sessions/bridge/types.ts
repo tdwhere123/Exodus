@@ -75,6 +75,7 @@ export interface BridgeTurnContext {
   abortRequested?: boolean | undefined;
   compactionItem?:
     | {
+        readonly manual: boolean;
         readonly itemId: TurnItemId;
         readonly nodeId: NodeId;
         readonly ordinal: number;

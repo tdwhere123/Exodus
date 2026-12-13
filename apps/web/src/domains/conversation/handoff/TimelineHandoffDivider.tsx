@@ -69,8 +69,13 @@ function renderHandoffCaption(
           )}
         </>
       );
-    case "compaction":
-      if (handoff.compacting) {
+    case "compaction": {
+      if (handoff.status === "failed") return <span>{gt("Context compaction failed")}</span>;
+      if (handoff.status === "cancelled") return <span>{gt("Context compaction cancelled")}</span>;
+      if (handoff.status === "interrupted")
+        return <span>{gt("Context compaction interrupted")}</span>;
+      if (handoff.status === "waiting") return <span>{gt("Waiting to compact context…")}</span>;
+      if (handoff.status === "pending" || handoff.status === "running") {
         return (
           <>
             <ThinkingDots />
@@ -78,9 +83,19 @@ function renderHandoffCaption(
           </>
         );
       }
+      // An anchor without its matching turn item is not proof of completion.
+      if (handoff.status !== "completed") return <span>{gt("Context compaction")}</span>;
       return (
         <>
           <span>{gt("Earlier context compacted · Original preserved")}</span>
+          {(handoff.beforeTokenCount !== undefined || handoff.afterTokenCount !== undefined) && (
+            <span data-slot="handoff-range-tag">
+              {gt("{before} → {after} tokens", {
+                before: handoff.beforeTokenCount?.toLocaleString("en-US") ?? gt("Unknown"),
+                after: handoff.afterTokenCount?.toLocaleString("en-US") ?? gt("Unknown"),
+              })}
+            </span>
+          )}
           {handoff.coveredRange && (
             <>
               <span aria-hidden="true" data-slot="handoff-sep">
@@ -91,6 +106,7 @@ function renderHandoffCaption(
           )}
         </>
       );
+    }
   }
 }
 
@@ -127,10 +143,14 @@ export function TimelineHandoffDivider(
   }
 
   const coveredRange = handoff.kind === "compaction" ? handoff.coveredRange : undefined;
-  const compacting = handoff.kind === "compaction" && Boolean(handoff.compacting);
+  const compacting =
+    handoff.kind === "compaction" &&
+    (handoff.status === "running" || handoff.status === "pending" || handoff.status === "waiting");
   const items = handoff.handoffItems ?? [];
   const hasDetails =
-    !compacting &&
+    (handoff.kind !== "compaction" ||
+      handoff.status === "completed" ||
+      handoff.status === "idle") &&
     Boolean(handoff.summary || items.length || coveredRange || handoff.projectDetail);
   const caption = renderHandoffCaption(handoff, gt);
 

@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
 import { createContext, use, useState, type ReactNode } from "react";
 import { createViewRef } from "~/space/spaceLayout";
 import type { SpaceStore } from "~/space/spaceStore";
@@ -11,26 +13,31 @@ import "./collage.css";
 import { deskChats } from "./desk/DeskConversations";
 
 const documents = [
-  { path: "notes", title: { zh: "阅读笔记", en: "Reading notes" }, icon: BookOpen },
-  { path: "week", title: { zh: "本周计划", en: "Weekly plan" }, icon: CalendarBlank },
-  { path: "books", title: { zh: "书单", en: "Books" }, icon: FileText },
+  { path: "notes", title: msg("Reading notes"), icon: BookOpen },
+  { path: "week", title: msg("Weekly plan"), icon: CalendarBlank },
+  { path: "books", title: msg("Books"), icon: FileText },
 ] as const;
 
-export function readingDocumentTitle(path: string, locale: SpecimenLocale) {
-  return documents.find((document) => document.path === path)?.title[locale] ?? path;
+export function readingDocumentTitle(path: string, translate: MessageResolver) {
+  const document = documents.find((candidate) => candidate.path === path);
+  return document ? translate(document.title) : path;
 }
 
-export function readingDocuments(locale: SpecimenLocale) {
+export function readingDocuments(translate: MessageResolver) {
   return documents.map(({ path, title, icon }) => ({
     icon,
-    label: title[locale],
+    label: translate(title),
     ref: createViewRef({ kind: "file", projectId: target.projectId, path }),
   }));
 }
 
-export function arrangeReadingDesk(store: SpaceStore, locale: SpecimenLocale, collapsed: boolean) {
+export function arrangeReadingDesk(
+  store: SpaceStore,
+  translate: MessageResolver,
+  collapsed: boolean,
+) {
   const conversation = deskChats[0]!.ref;
-  const [note, plan] = readingDocuments(locale).map(({ ref }) => ref);
+  const [note, plan] = readingDocuments(translate).map(({ ref }) => ref);
   store.updateSavedLayout((layout) => ({
     ...layout,
     activity: {

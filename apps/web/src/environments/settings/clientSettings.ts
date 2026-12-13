@@ -5,8 +5,8 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForServerSettingsPatch,
-  ServerSettings,
-  type ServerSettingsPatch,
+  type ServerSettings,
+  ServerSettingsPatch,
 } from "@exodus/contracts/host";
 import { AuthSettingsWriteScope, sessionGrantsScope } from "@exodus/contracts/access";
 import type {
@@ -260,7 +260,8 @@ export async function persistClientSettingsUpdate(
   });
 }
 
-const SERVER_SETTINGS_KEYS = new Set<string>(Struct.keys(ServerSettings.fields));
+// Command-only updates (for example a single project preference) have no read-model key.
+const SERVER_PATCH_KEYS = new Set<string>(Struct.keys(ServerSettingsPatch.fields));
 
 function splitPatch(patch: UnifiedSettingsPatch): {
   serverPatch: ServerSettingsPatch;
@@ -269,7 +270,7 @@ function splitPatch(patch: UnifiedSettingsPatch): {
   const serverPatch: Record<string, unknown> = {};
   const clientPatch: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch)) {
-    if (SERVER_SETTINGS_KEYS.has(key)) {
+    if (SERVER_PATCH_KEYS.has(key)) {
       serverPatch[key] = value;
     } else {
       clientPatch[key] = value;

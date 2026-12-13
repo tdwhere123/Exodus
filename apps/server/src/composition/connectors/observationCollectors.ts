@@ -51,6 +51,7 @@ import {
 import {
   applicablePrivateCollectionPolicy,
   readExternalCollectionGeneration,
+  recordExternalCollectionOutcome,
 } from "../../observation/subscription/externalCollectionAuthority.ts";
 import { builtinObservationSourceDefinitions } from "../../observation/subscription/builtinSourceCatalog.ts";
 import { sourceKindAliases } from "../../observation/subscription/sourceKindSupport.ts";
@@ -168,7 +169,14 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
     `;
     return yield* collectCheckpoint(scope, cursor, budget, entry?.state ?? null, generation);
   });
-  const { batch, checkpoint } = yield* collect.pipe(Effect.timeout(budget.timeoutMs));
+  const { batch, checkpoint } = yield* collect.pipe(
+    Effect.timeout(budget.timeoutMs),
+    Effect.tapError((error) =>
+      generation === null
+        ? Effect.void
+        : recordExternalCollectionOutcome(sub, generation, cursor?.version ?? 0, error._tag),
+    ),
+  );
   yield* sql.withTransaction(
     Effect.gen(function* () {
       const live = yield* readSubscriptionInTx(sub.subscriptionId);
@@ -183,6 +191,8 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
         )
           return;
         yield* sink.commit(batch, cursor?.version ?? null);
+        if (generation !== null)
+          yield* recordExternalCollectionOutcome(sub, generation, batch.nextCursor.version, null);
         if (checkpoint !== null) {
           // The new cursor, facts and private state become visible together.
           yield* sql`

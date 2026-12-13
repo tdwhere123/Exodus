@@ -35,16 +35,56 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
   it.effect("matches the complete final fresh catalog and application seeds", () =>
     Effect.gen(function* () {
       const sql = yield* Sql.SqlClient;
+      const addedTables = new Set([
+        "exodus_external_collection_health",
+        "exodus_external_mcp_grants",
+        "exodus_external_mcp_servers",
+        "exodus_managed_skills",
+      ]);
       for (const kind of ["table", "index", "trigger"] as const) {
         const rows = yield* sql<{
           name: string;
           tbl_name: string;
           sql: string | null;
         }>`SELECT name,tbl_name,sql FROM sqlite_schema WHERE type=${kind} ORDER BY name`;
-        expect(hash(JSON.stringify(rows.map((r) => [r.name, r.tbl_name, r.sql])))).toBe(
-          oldDdlHash[kind],
+        const added = rows.filter(({ tbl_name }) => addedTables.has(tbl_name));
+        expect(added.map(({ name }) => name)).toEqual(
+          kind === "table"
+            ? [...addedTables]
+            : kind === "index"
+              ? [
+                  ...[...addedTables].map((table) => `sqlite_autoindex_${table}_1`),
+                  "sqlite_autoindex_exodus_managed_skills_2",
+                ]
+              : [],
         );
+        const baseline = rows.filter(({ tbl_name }) => !addedTables.has(tbl_name));
+        const legacyRows = baseline.map((row) => {
+          if (kind !== "table" || row.name !== "exodus_external_accounts") {
+            return [row.name, row.tbl_name, row.sql];
+          }
+          // SQLite inserts the additive column before the table's existing CHECKs.
+          const identityColumn = ` gmail_identity_hash TEXT
+    CHECK (gmail_identity_hash IS NULL OR
+      (connector_kind = 'google-gmail' AND length(gmail_identity_hash) = 96
+        AND gmail_identity_hash NOT GLOB '*[^a-f0-9]*')),`;
+          expect(row.sql).toContain(identityColumn);
+          return [row.name, row.tbl_name, row.sql?.replace(identityColumn, "")];
+        });
+        expect(hash(JSON.stringify(legacyRows))).toBe(oldDdlHash[kind]);
       }
+      expect(yield* sql`PRAGMA foreign_key_list(exodus_external_collection_health)`).toEqual([
+        expect.objectContaining({
+          table: "exodus_observation_subscriptions",
+          from: "subscription_id",
+          to: "subscription_id",
+          on_delete: "CASCADE",
+        }),
+      ]);
+      expect(yield* sql`SELECT * FROM exodus_external_collection_health`).toEqual([]);
+      expect(yield* sql`SELECT * FROM exodus_external_mcp_servers`).toEqual([]);
+      expect(yield* sql`SELECT * FROM exodus_external_mcp_grants`).toEqual([]);
+      expect(yield* sql`SELECT * FROM exodus_managed_skills`).toEqual([]);
       expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
       expect(yield* sql`SELECT * FROM exodus_source_change_counter`).toEqual([
         { id: 1, next_seq: 0 },

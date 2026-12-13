@@ -217,7 +217,12 @@ export type ComposerSendState =
       readonly requestId: RequestId;
       readonly submission?: FrozenComposerSubmission;
     }
-  | { readonly phase: "accepted_running"; readonly requestId: RequestId }
+  | {
+      readonly phase: "accepted_running";
+      readonly requestId: RequestId;
+      /** Keeps an accepted command pending until its own run reaches the live projection. */
+      readonly compaction?: { readonly messageId: string; readonly expectedVersion: number };
+    }
   | { readonly phase: "accepted_queued"; readonly requestId: RequestId }
   | {
       readonly phase: "error";

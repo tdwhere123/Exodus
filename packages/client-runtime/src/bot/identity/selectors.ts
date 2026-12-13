@@ -113,10 +113,13 @@ export function selectAvailableSkillsForBot(input: {
   const provider = input.providers.find((candidate) => candidate.instanceId === model?.instanceId);
   // @effect-diagnostics-next-line globalDate:off
   const catalog = readBotSkillCatalog(provider, input.projectId, input.cwd, Date.now());
+  const managed = Object.values(input.state.managedSkills);
+  const ready = catalog.freshness === "valid_empty" || catalog.freshness === "fresh";
   return {
-    freshness: catalog.freshness,
+    freshness: ready && managed.length ? "fresh" : catalog.freshness,
     ...resolveBotSkills({
       discovered: catalog.discovered,
+      managed: ready ? managed : [],
       configs: selectBotSkillConfigs(input.state, input.botId),
       targetProjectId: input.projectId,
     }),

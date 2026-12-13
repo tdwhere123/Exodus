@@ -44,6 +44,7 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { shellCatalog } from "../window/DesktopWindowManager.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 
 import * as BrowserImport from "../preview/BrowserImport/BrowserImport.ts";
@@ -286,6 +287,7 @@ it.effect.each([false, true])(
       });
       yield* Deferred.await(registrationStarted);
       yield* Deferred.await(windowStarted);
+      assert.isTrue(shellCatalog().residence().localEnvironmentOnStartup);
       yield* Deferred.await(tokenRequested);
       // The backend spawns before menus, and its token is minted without waiting for the renderer.
       assert.deepEqual(
@@ -353,6 +355,7 @@ it.effect(
         registerLinuxUrlHandler: Effect.void,
       });
       yield* Deferred.await(windowStarted);
+      assert.isFalse(shellCatalog().residence().localEnvironmentOnStartup);
       yield* (yield* DesktopShutdown.DesktopShutdown).request;
       yield* Fiber.join(app);
 

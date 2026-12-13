@@ -47,6 +47,26 @@ export class ProviderInstanceRegistry extends Context.Service<
   }
 >()("@exodus/server/execution/provider/registry/ProviderInstanceRegistry") {}
 
+export const readProviderQuotas = Effect.fn("ProviderInstanceRegistry.readProviderQuotas")(
+  function* (registry: Pick<ProviderInstanceRegistry["Service"], "listInstances">) {
+    const instances = yield* registry.listInstances;
+    const results = yield* Effect.forEach(
+      instances,
+      (instance) =>
+        instance.enabled && instance.readQuotas ? instance.readQuotas : Effect.succeed([]),
+      { concurrency: 4 },
+    );
+    // The slowest provider can finish after another instance was replaced.
+    const active = new Set(yield* registry.listInstances);
+    return results.flatMap((rows, index) => {
+      const instance = instances[index];
+      return instance && active.has(instance)
+        ? rows.filter((row) => row.instanceId === instance.instanceId)
+        : [];
+    });
+  },
+);
+
 interface InstanceSecrets {
   readonly environment: ResolvedProviderInstanceEnvironment;
   readonly config: ReadonlyArray<SettingsSecretSlot & { readonly value: string }>;

@@ -30,6 +30,7 @@ import {
   WsRpcGroup,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
+  EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -354,6 +355,8 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_EXTERNAL_ACCOUNT_METHODS.beginAuthorization]: unavailable,
       [EXODUS_EXTERNAL_ACCOUNT_METHODS.completeAuthorization]: unavailable,
       [EXODUS_EXTERNAL_ACCOUNT_METHODS.testConnection]: unavailable,
+      [EXODUS_EXTERNAL_MCP_METHODS.list]: unavailable,
+      [EXODUS_EXTERNAL_MCP_METHODS.change]: unavailable,
       [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: unavailable,
       [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () =>
         Stream.fail({ _tag: "internal_fault" as const }),

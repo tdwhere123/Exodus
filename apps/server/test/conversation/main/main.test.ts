@@ -346,6 +346,15 @@ describe("main runtime unit and control contracts", () => {
           });
           expect((yield* main.getState(bot.botId))?.binding).toBeNull();
 
+          const empty = yield* Effect.flip(
+            main.send({
+              botId: bot.botId,
+              text: "  /COMPACT keep decisions",
+            }),
+          );
+          expect(empty.commandError._tag).toBe("target_invalidated");
+          expect((yield* main.getState(bot.botId))?.binding).toBeNull();
+
           const req1 = RequestId.make("req-send-1");
           const first = yield* main.send({
             requestId: req1,
@@ -381,6 +390,33 @@ describe("main runtime unit and control contracts", () => {
           const state = yield* main.getState(bot.botId);
           expect(state?.binding?.projectId).toBeNull();
           expect(state?.binding?.bindingId).toBe(first.result.bindingId);
+
+          const compact = {
+            botId: bot.botId,
+            expectedVersion: state!.binding!.version,
+            requestId: RequestId.make("manual-compact"),
+            text: "/compact keep decisions",
+          };
+          const stale = yield* Effect.flip(
+            main.send({
+              ...compact,
+              requestId: RequestId.make("stale-compact"),
+              expectedVersion: compact.expectedVersion + 1,
+            }),
+          );
+          expect(stale.commandError._tag).toBe("version_conflict");
+          const cannotSteer = yield* Effect.flip(
+            main.send({
+              ...compact,
+              requestId: RequestId.make("steer-compact"),
+              steerTargetRunId: RunId.make("active"),
+            }),
+          );
+          expect(cannotSteer.commandError._tag).toBe("target_invalidated");
+          const accepted = yield* main.send(compact);
+          expect(accepted.result.bindingCreated).toBe(false);
+          expect(accepted.result.bindingId).toBe(first.result.bindingId);
+          expect((yield* main.send(compact)).receipt.receiptId).toBe(accepted.receipt.receiptId);
 
           const activeRunId = RunId.make("run-active-1");
           const queuedRunId = RunId.make("run-queued-2");

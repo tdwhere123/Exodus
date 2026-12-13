@@ -90,6 +90,46 @@ function deviceTray(code: string, open = true, flowId = "fixture-flow") {
 }
 
 describe("provider authentication in Settings", () => {
+  it("shows a stored account without ready models and keeps its management actions", async () => {
+    const auth = authActions();
+    const items = buildUpstreamProviderAuthItems({
+      serverProvider: {
+        instanceId: ProviderInstanceId.make("pi"),
+        auth: { status: "authenticated" },
+        status: "ready",
+        models: [],
+        subProviders: [
+          { name: "anthropic", unavailableKind: "no_models" },
+          { name: "deepseek", unavailableKind: "credentials_missing" },
+        ],
+      },
+      authState: {
+        phase: "idle",
+        methods: [
+          {
+            id: "api-key:anthropic",
+            name: "Anthropic",
+            description: null,
+            type: "credentials",
+            canRemove: true,
+          },
+        ],
+      },
+    });
+    await using screen = await render(settings(auth, items), { router: false });
+    const anthropic = screen.getByTestId("provider-row-anthropic");
+    await expect.element(anthropic.getByText("No ready models", { exact: true })).toBeVisible();
+    await expect
+      .element(
+        screen.getByTestId("provider-row-deepseek").getByText("Needs sign-in", { exact: true }),
+      )
+      .toBeVisible();
+    await anthropic.getByRole("button", { name: /Anthropic/ }).click();
+    await expect
+      .element(anthropic.getByRole("button", { name: "Disconnect", exact: true }))
+      .toBeVisible();
+  });
+
   it("shows a catalog error, disables credential forms, and recovers to valid empty", async () => {
     const unavailable = buildUpstreamProviderAuthItems({
       authState: { phase: "idle", catalogStatus: "unavailable" },

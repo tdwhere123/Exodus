@@ -1,5 +1,5 @@
 import type { ProviderAuthMethod } from "@exodus/contracts/execution";
-import type { ServerProviderModel, ServerProviderSubProvider } from "@exodus/contracts/host";
+import type { ServerProviderSubProvider } from "@exodus/contracts/host";
 
 const PI_MAX_AUTH_METHODS = 32;
 const PI_CUSTOM_ENDPOINT_METHOD_ID = "custom-endpoint";
@@ -416,48 +416,50 @@ export function buildPiAuthMethods(
   return [...keptConfigured, ...remainingCurated.slice(0, remainingSlots), ...reservedTail];
 }
 
+export function unavailablePiSubProvider(
+  name: string,
+  unavailableKind: NonNullable<ServerProviderSubProvider["unavailableKind"]>,
+): ServerProviderSubProvider {
+  return {
+    name,
+    unavailableKind,
+    unavailableReason:
+      unavailableKind === "credentials_missing" ? "Credentials missing." : "No available models.",
+  };
+}
+
+/** Keep discovery authoritative; file metadata may explain unavailable entries but must not
+ * promote a configured model to an available one or infer a missing login. */
 export function buildPiSubProviders(input: {
-  readonly discoveredModels: ReadonlyArray<ServerProviderModel>;
+  readonly discovered: ReadonlyArray<ServerProviderSubProvider>;
   readonly storedCredentials: ReadonlyArray<PiStoredCredentialMeta>;
   readonly customProviders: ReadonlyArray<PiCustomProviderEntry>;
-  readonly unavailableActiveProvider?: string;
 }): ReadonlyArray<ServerProviderSubProvider> | undefined {
-  const discoveredNames: Array<string> = [];
-  const discoveredSet = new Set<string>();
-  for (const model of input.discoveredModels) {
-    if (!model.subProvider || discoveredSet.has(model.subProvider)) continue;
-    discoveredSet.add(model.subProvider);
-    discoveredNames.push(model.subProvider);
-  }
-
-  const subProviders: Array<ServerProviderSubProvider> = discoveredNames.map((name) => ({ name }));
-  const seen = new Set(discoveredNames);
+  const subProviders = input.discovered.filter(
+    (entry) => !entry.unavailableKind && !entry.unavailableReason,
+  );
+  const seen = new Set(subProviders.map((entry) => entry.name));
   const credentialSet = new Set(input.storedCredentials.map((entry) => entry.providerId));
 
   for (const custom of input.customProviders) {
     if (seen.has(custom.providerId)) continue;
     seen.add(custom.providerId);
     const hasAuth = custom.hasInlineApiKey || credentialSet.has(custom.providerId);
-    subProviders.push({
-      name: custom.providerId,
-      unavailableReason: hasAuth ? "No available models." : "Credentials missing.",
-    });
+    subProviders.push(
+      unavailablePiSubProvider(custom.providerId, hasAuth ? "no_models" : "credentials_missing"),
+    );
   }
 
   for (const cred of input.storedCredentials) {
     if (seen.has(cred.providerId)) continue;
     seen.add(cred.providerId);
-    subProviders.push({
-      name: cred.providerId,
-      unavailableReason: "No available models.",
-    });
+    subProviders.push(unavailablePiSubProvider(cred.providerId, "no_models"));
   }
 
-  if (input.unavailableActiveProvider && !seen.has(input.unavailableActiveProvider)) {
-    subProviders.push({
-      name: input.unavailableActiveProvider,
-      unavailableReason: "Not signed in.",
-    });
+  for (const entry of input.discovered) {
+    if (seen.has(entry.name)) continue;
+    seen.add(entry.name);
+    subProviders.push(entry);
   }
 
   return subProviders.length > 0 ? subProviders : undefined;

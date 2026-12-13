@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "../protocol/identity/baseSchemas.ts";
+import { ObservationSubscriptionId } from "../protocol/identity/ids.ts";
 import { SecretReference } from "../protocol/identity/secretReference.ts";
 import { IMAP_CONNECTOR_KIND } from "./imapSource.ts";
 import { ObservationInstant } from "./truth/sourceKind.ts";
@@ -20,6 +21,23 @@ const ScopeList = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(12
 export const ExternalAccountStatus = Schema.Literals(["pending", "active", "revoked"]);
 export type ExternalAccountStatus = typeof ExternalAccountStatus.Type;
 
+const ExternalCollectionHealth = Schema.Struct({
+  subscriptionId: ObservationSubscriptionId,
+  state: Schema.Literals([
+    "awaiting_sync",
+    "current",
+    "recovered",
+    "auth_failed",
+    "rate_limited",
+    "unavailable",
+    "paused",
+    "revoked",
+  ]),
+  lastSuccessAt: Schema.NullOr(ObservationInstant),
+  lastFailureAt: Schema.NullOr(ObservationInstant),
+  hasHistoryGap: Schema.Boolean,
+});
+
 export const ExternalAccountPublic = Schema.Struct({
   accountId: AccountId,
   connectorKind: ConnectorKind,
@@ -30,12 +48,22 @@ export const ExternalAccountPublic = Schema.Struct({
   createdAt: ObservationInstant,
   updatedAt: ObservationInstant,
   revokedAt: Schema.NullOr(ObservationInstant),
+  // Loaded with list only. Ordinary credential checks do not scan the subscription ledger.
+  collections: Schema.optionalKey(Schema.Array(ExternalCollectionHealth)),
+  // Settings only: absent = mailbox not verified, null = verified but the credential expired.
+  gmailGrantRevision: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 });
 export type ExternalAccountPublic = typeof ExternalAccountPublic.Type;
 
 export const ExternalAccountListRequest = Schema.Struct({});
 export const ExternalAccountListResponse = Schema.Struct({
   accounts: Schema.Array(ExternalAccountPublic),
+  gmailDesktop: Schema.optionalKey(
+    Schema.Struct({
+      configured: Schema.Boolean,
+      waitingFor: Schema.NullOr(AccountId),
+    }),
+  ),
 });
 
 export const ExternalAccountGetRequest = Schema.Struct({ accountId: AccountId });
@@ -84,7 +112,7 @@ export const ExternalAccountRevokeResponse = Schema.Struct({
   account: ExternalAccountPublic,
 });
 
-export const ExternalAccountBeginAuthorizationRequest = Schema.Struct({
+const ManualOAuthRequest = Schema.Struct({
   accountId: AccountId,
   authorizeUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
   tokenUrl: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
@@ -92,6 +120,14 @@ export const ExternalAccountBeginAuthorizationRequest = Schema.Struct({
   redirectUri: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
   scopes: ScopeList,
 });
+export const ExternalAccountBeginAuthorizationRequest = Schema.Union([
+  ManualOAuthRequest,
+  Schema.Struct({
+    accountId: AccountId,
+    callback: Schema.Literal("gmail_desktop"),
+    clientId: Schema.optionalKey(ManualOAuthRequest.fields.clientId),
+  }).annotate({ parseOptions: { onExcessProperty: "error" } }),
+]);
 export const ExternalAccountBeginAuthorizationResponse = Schema.Struct({
   authorizationUrl: TrimmedNonEmptyString,
   state: TrimmedNonEmptyString,

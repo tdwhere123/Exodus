@@ -249,10 +249,10 @@ export function SceneSettings({
         providerAuth={providerAuth}
         onChangeIdleCompaction={fixtures.setIdleCompaction}
         initialExpandedProviderId={initialExpandedProviderId}
-        onToggleModelVisibility={models.onToggleHidden}
-        onToggleModelFavorite={models.onToggleFavorite}
+        onToggleModelVisibility={({ id }, visible) => models.onToggleHidden(id, visible)}
+        onToggleModelFavorite={({ id }) => models.onToggleFavorite(id)}
         onAddCustomModel={onAddCustomModel}
-        onChangeDefaultModel={(id) => {
+        onChangeDefaultModel={({ id }) => {
           if (available.some((m) => m.slug === id)) fixtures.setDefaultModelId(id);
         }}
         onChangeReasoningEffort={(e) => models.onSelectEffort(e === "xhigh" ? "max" : e)}
@@ -297,9 +297,7 @@ export function SceneSettings({
           worktreeDefaults: fixtures.worktreeDefaults,
         }}
         onToggleProjectBotGrant={setGrant}
-        onUpdateWorktreeDefaults={(patch) =>
-          fixtures.setWorktreeDefaults((current) => ({ ...current, ...patch }))
-        }
+        onUpdateWorktreeDefaults={fixtures.updateWorktreeDefaults}
         onAddProjectFolder={() => {
           setValue("");
           setForm("project");

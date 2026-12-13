@@ -1,3 +1,4 @@
+import { ChatAttachmentId } from "@exodus/contracts/content";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
   ConversationId,
@@ -135,6 +136,56 @@ it("shows measured context below the surface and removes details when the limit 
   await expect
     .element(screen.getByRole("img", { name: "Context usage unavailable" }))
     .toBeVisible();
+});
+
+it("compacts the current Main without sending a draft or treating acceptance as completion", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  store.setDraftText(CONV_MAIN, "A draft, not a command");
+  store.addDraftAttachment(CONV_MAIN, {
+    id: ChatAttachmentId.make("draft-file"),
+    name: "note.txt",
+    mimeType: "text/plain",
+    sizeBytes: 1,
+  });
+  const draft = store.getDraft(CONV_MAIN);
+  const dispatch = vi.fn(async (_envelope: CommandEnvelope) => ({
+    kind: "accepted_running" as const,
+    accepted: true as const,
+    messageId: "compact-message",
+  }));
+  const view = (busy: boolean, projected: boolean) => (
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      contextUsage={null}
+      contextCompaction={{ busy, hasRun: (id) => projected && id === "compact-message" }}
+      onDispatchEnvelope={dispatch}
+      createRequestId={() => REQ_1}
+    />
+  );
+  await using screen = await render(view(true, false), { router: false });
+  await screen.getByRole("button", { name: /Context window/ }).click();
+  const details = page.getByRole("dialog", { name: "Context window" });
+  await expect.element(details.getByText("Context usage unavailable")).toBeVisible();
+  const compact = details.getByRole("button", { name: "Compact context" });
+  await expect.element(compact).toBeDisabled();
+  await screen.rerender(view(false, false));
+  await compact.click();
+  await expect
+    .element(details.getByRole("button", { name: "Compaction requested" }))
+    .toBeDisabled();
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+    command: "main.send",
+    requestId: REQ_1,
+    expectedVersion: MAIN_TARGET.expectedVersion,
+    payload: { botId: MAIN_TARGET.botId, text: "/compact" },
+  });
+  expect(store.getDraft(CONV_MAIN)).toEqual(draft);
+  await screen.rerender(view(true, true));
+  await expect.element(compact).toBeDisabled();
+  await screen.rerender(view(false, true));
+  await expect.element(compact).toBeEnabled();
+  expect(dispatch).toHaveBeenCalledTimes(1);
 });
 
 const STOP_ATTEMPT = RunAttemptId.make("stop-attempt");

@@ -21,7 +21,11 @@ import {
   wrapLazyAppLayer,
   type BuiltInAppDescriptor,
 } from "../../../src/composition/runtime/builtInApps/BuiltInAppRegistry.ts";
-import { builtInAppDescriptors } from "../../../src/composition/runtime/builtInApps/descriptors.ts";
+import { BundledApps } from "../../../src/host/settings/bundledApps.ts";
+import {
+  builtInAppDescriptors,
+  layerBuiltInAppRegistry,
+} from "../../../src/composition/runtime/builtInApps/descriptors.ts";
 import {
   layerLazyPreview,
   layerLazyTerminalManager,
@@ -729,6 +733,20 @@ describe("BuiltInAppRegistry lazy activation & idle TTL", () => {
           Effect.provideService(BuiltInAppRegistry, registry),
         );
       }),
+  );
+
+  it.effect("projects only the shipped catalog without waking any lazy app", () =>
+    Effect.gen(function* () {
+      const registry = yield* BuiltInAppRegistry;
+      const catalog = yield* BundledApps;
+      expect(catalog).toEqual(
+        builtInAppDescriptors.map(({ id, description, access }) => ({ id, description, access })),
+      );
+      expect(catalog?.length).toBe(registry.descriptors.size);
+      for (const id of registry.descriptors.keys()) {
+        expect((yield* registry.stats(id)).activations).toBe(0);
+      }
+    }).pipe(Effect.provide(layerBuiltInAppRegistry)),
   );
 
   it("declares static compile-time descriptors for all 8 built-in apps", () => {

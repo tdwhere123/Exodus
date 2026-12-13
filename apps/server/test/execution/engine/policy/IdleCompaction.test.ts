@@ -211,8 +211,10 @@ describe("idleCompactionWindow", () => {
     switched.thread = { ...switched.thread, providerInstanceId: ProviderInstanceId.make("codex") };
     expect(idleCompactionWindow(switched, NOW_MS)).toBeNull();
     const compacted = records(cache);
-    compacted.messages = [{ ...compacted.messages[0]!, text: "/compact" }];
-    expect(idleCompactionWindow(compacted, NOW_MS)).toBeNull();
+    for (const text of ["/compact", " /COMPACT keep details"]) {
+      compacted.messages = [{ ...compacted.messages[0]!, text }];
+      expect(idleCompactionWindow(compacted, NOW_MS)).toBeNull();
+    }
     const steered = records(cache);
     steered.runs = [
       ...steered.runs,

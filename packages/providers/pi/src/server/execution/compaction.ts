@@ -2,6 +2,7 @@ import type { RunId } from "@exodus/contracts/protocol/identity";
 import type {
   AgentRuntimeCompactOutcome,
   AgentRuntimeContextUsage,
+  AgentRuntimeEvent,
   ExecutionPermitContextAssembly,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { isCompactionThresholdMet } from "@exodus/shared/contextCompaction";
@@ -13,7 +14,7 @@ import * as Option from "effect/Option";
 import type { PiCompactCommand } from "../protocol/commands.ts";
 import {
   piRecordField as recordField,
-  piRecordNumber as recordNumber,
+  piRecordNonNegativeInteger as nonNegativeInteger,
   piRecordString as recordString,
   type PiRpcError,
   type PiRpcRecord,
@@ -25,15 +26,9 @@ import { loadPinnedPiPackage } from "./pinnedPiPackage.ts";
 export const PI_COMPACTING_PROMPT_REJECTION =
   "Cannot submit a prompt while compaction is in progress";
 
-export function nonNegativeInteger(value: unknown, key: string): number | undefined {
-  const n = recordNumber(value, key);
-  return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined;
-}
-
 export function compactRpcRecord(
   command: PiCompactCommand,
   context: ExecutionPermitContextAssembly | undefined,
-  includeAssemblyId = false,
 ): PiRpcRecord {
   const customInstructions =
     context?.dynamicContext !== undefined && context.currentRequest !== undefined
@@ -41,10 +36,45 @@ export function compactRpcRecord(
       : command.customInstructions;
   return {
     type: "compact",
-    ...(includeAssemblyId && context?.assemblyId !== undefined
-      ? { assemblyId: context.assemblyId }
-      : {}),
     ...(customInstructions === undefined ? {} : { customInstructions }),
+  };
+}
+
+type CompactEvent = Extract<AgentRuntimeEvent, { type: "compaction.completed" }>;
+
+export function piCompactionCompletion(
+  record: PiRpcRecord,
+  reason: CompactEvent["reason"],
+  timestamp: DateTime.Utc,
+  turnId?: string,
+): CompactEvent {
+  const result = recordField(record, "result");
+  const aborted = record["aborted"] === true;
+  const summary = recordString(result, "summary");
+  const errorMessage =
+    recordString(record, "errorMessage")?.trim() ||
+    (!aborted && !summary?.trim() ? "Pi did not confirm a compaction result." : undefined);
+  const completed = !aborted && !errorMessage;
+  const tokensBefore = nonNegativeInteger(result, "tokensBefore");
+  const tokensAfter = nonNegativeInteger(result, "estimatedTokensAfter");
+  const firstKeptEntryId = recordString(result, "firstKeptEntryId");
+  return {
+    type: "compaction.completed",
+    turnId,
+    timestamp,
+    reason,
+    aborted,
+    willRetry: record["willRetry"] === true,
+    ...(completed
+      ? {
+          summary,
+          ...(tokensBefore === undefined ? {} : { tokensBefore }),
+          ...(tokensAfter === undefined ? {} : { tokensAfter }),
+          ...(firstKeptEntryId ? { firstKeptEntryId } : {}),
+        }
+      : errorMessage
+        ? { errorMessage }
+        : {}),
   };
 }
 
@@ -147,7 +177,7 @@ export const readPiIdleCompactionLeaf = Effect.fn("PiCompaction.readIdleLeaf")(
       recordString(state, "sessionFile") !== sessionFile ||
       recordField(state, "isStreaming") !== false ||
       recordField(state, "isCompacting") !== false ||
-      recordNumber(state, "pendingMessageCount") !== 0
+      nonNegativeInteger(state, "pendingMessageCount") !== 0
     ) {
       return undefined;
     }

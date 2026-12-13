@@ -2,6 +2,10 @@ import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
 } from "@exodus/client-runtime/execution";
+import {
+  PrimaryConnectionTarget,
+  type EnvironmentCatalogState,
+} from "@exodus/client-runtime/host/connection";
 import { threadKey } from "@exodus/client-runtime/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import type { HostResourcesSnapshot, ResourceTelemetrySnapshot } from "@exodus/contracts/host";
@@ -61,6 +65,24 @@ export interface BenchmarkRuntimeTracker {
 
 export function createBenchmarkAtomStore(tracker: BenchmarkRuntimeTracker) {
   const ds = createBenchmarkDataset();
+  const catalog: EnvironmentCatalogState = {
+    isReady: true,
+    entries: new Map([
+      [
+        BENCHMARK_ENV_ID,
+        {
+          target: new PrimaryConnectionTarget({
+            environmentId: BENCHMARK_ENV_ID,
+            label: BENCHMARK_ENV_ID,
+            httpBaseUrl: "https://benchmark.example.test",
+            wsBaseUrl: "wss://benchmark.example.test",
+          }),
+          profile: Option.none(),
+          enabled: true,
+        },
+      ],
+    ]),
+  };
 
   const shellSnapshotAtom = Atom.writable(
     () => ds.shellSnapshot,
@@ -228,6 +250,7 @@ export function createBenchmarkAtomStore(tracker: BenchmarkRuntimeTracker) {
 
   return {
     envId: BENCHMARK_ENV_ID,
+    catalog,
     ds,
     providersMap,
     shellSnapshotAtom,

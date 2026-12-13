@@ -516,6 +516,7 @@ export type AgentRuntimeEvent =
       readonly willRetry: boolean;
       readonly summary?: string | undefined;
       readonly tokensBefore?: number | undefined;
+      readonly tokensAfter?: number | undefined;
       readonly firstKeptEntryId?: string | null | undefined;
       readonly errorMessage?: string | undefined;
     }

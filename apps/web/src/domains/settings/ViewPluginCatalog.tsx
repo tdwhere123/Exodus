@@ -21,9 +21,14 @@ import {
 } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
+import { Input } from "~/ui/primitives/input";
 import { Switch } from "~/ui/primitives/switch";
 import { VIEW_CATALOG_SPECS } from "./navigation/settingsNavigation";
-import type { ViewCapabilityIconId, ViewCapabilityToggle } from "./settingsTypes";
+import type {
+  SpacesSettingsData,
+  ViewCapabilityIconId,
+  ViewCapabilityToggle,
+} from "./settingsTypes";
 import "./settings.css";
 
 const ICONS: Readonly<Record<ViewCapabilityIconId, Icon>> = {
@@ -221,5 +226,100 @@ export function ViewPluginCatalog({
         </FormSection>
       ) : null}
     </>
+  );
+}
+
+export function BundledCapabilities({
+  bundle,
+}: {
+  readonly bundle: NonNullable<SpacesSettingsData["hostBundle"]>;
+}) {
+  const gt = useGT();
+  const [search, setSearch] = useState("");
+  const accessLabels: Record<(typeof bundle.apps)[number]["access"][number], string> = {
+    attachments: gt("Attachments"),
+    audio: gt("Audio"),
+    browser: gt("Browser"),
+    devices: gt("Devices"),
+    files: gt("Files"),
+    network: gt("Network"),
+    processes: gt("Processes"),
+    triggers: gt("Workflow triggers"),
+  };
+  const names = new Map([
+    ["documents", gt("Document text extraction")],
+    ["speech", gt("Speech recognition and synthesis")],
+    ["device", gt("Device management")],
+    ["terminal", gt("Terminal")],
+    ["preview", gt("Browser preview")],
+    ["workspace-files", gt("Workspace files")],
+    ["source-control", gt("Source control")],
+    ["workflow", gt("Workflows")],
+  ]);
+  const terms = search.toLowerCase().split(/\s+/u).filter(Boolean);
+  const matches = bundle.apps.filter((app) => {
+    const text = [
+      names.get(app.id),
+      app.id,
+      app.description,
+      ...app.access,
+      ...app.access.map((resource) => accessLabels[resource]),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
+  return (
+    <FormSection
+      title={gt("Built into {host}", { host: bundle.label })}
+      description={gt(
+        "Included with host version {version}. These capabilities update with the host, cannot be removed separately and do not grant access to neighbors.",
+        { version: bundle.version },
+      )}
+    >
+      {bundle.apps.length === 0 ? (
+        <FormRow label={gt("No built-in capabilities reported")} />
+      ) : (
+        <div data-slot="view-store-groups">
+          <details>
+            <summary>
+              <CaretRight size={12} aria-hidden="true" />
+              <span>{gt("Capabilities and access")}</span>
+              <span data-slot="view-group-preview">
+                {matches.map((app) => names.get(app.id) ?? app.description).join(" · ")}
+              </span>
+              <small aria-live="polite">
+                {terms.length ? `${matches.length}/${bundle.apps.length}` : bundle.apps.length}
+              </small>
+            </summary>
+            <div className="grid gap-2">
+              <Input
+                size="sm"
+                type="search"
+                aria-label={gt("Search capabilities or access")}
+                placeholder={gt("Search capabilities or access")}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {matches.length === 0 ? (
+                <p role="status">{gt("No matching built-in capabilities")}</p>
+              ) : (
+                <InsetGroup>
+                  {matches.map((app) => (
+                    <FormRow
+                      key={app.id}
+                      label={names.get(app.id) ?? app.description}
+                      description={gt("May use: {resources}", {
+                        resources: app.access.map((key) => accessLabels[key]).join(" · "),
+                      })}
+                    />
+                  ))}
+                </InsetGroup>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+    </FormSection>
   );
 }

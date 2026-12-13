@@ -1,10 +1,6 @@
+import * as Duration from "effect/Duration";
 import { paletteControls } from "~/appearance/deskPalette";
-import type {
-  ClientSettings,
-  GoogleProfile,
-  ServerProvider,
-  ServerSettings,
-} from "@exodus/contracts/host";
+import type { ClientSettings, GoogleProfile } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { useGT } from "gt-react";
@@ -39,7 +35,11 @@ import type {
   SpeechSettingsPatch,
   UserProfilePatch,
 } from "../../settingsTypes";
-import { reserveGoogleSignInPopup, type GoogleSignInPopup } from "../googleSignIn/popup";
+import type { UsagePreferencesPatch } from "../../fields/usagePreferences";
+import {
+  reserveGoogleSignInPopup,
+  type GoogleSignInPopup,
+} from "~/host/identity/googleAuthorizationPopup";
 import {
   feedbackForProfileRead,
   feedbackForSignInOutcome,
@@ -48,7 +48,6 @@ import {
   feedbackForWaitPollFailure,
   type GoogleSignInPhase,
 } from "../googleSignInFeedback";
-import { buildModelFavoritePatch, buildModelVisibilityPatch } from "../settingsProjection";
 
 export interface StatusCallbacks {
   readonly setSaving: () => void;
@@ -61,7 +60,7 @@ export const errorFromCause = (cause: Cause.Cause<unknown>, fallback: string) =>
   return err instanceof Error ? err.message : fallback;
 };
 
-export const pickDefined = <T extends object>(source: T, keys: ReadonlyArray<keyof T>) =>
+const pickDefined = <T extends object>(source: T, keys: ReadonlyArray<keyof T>) =>
   Object.fromEntries(
     keys.flatMap((k) => (source[k] === undefined ? [] : [[k, source[k]]])),
   ) as Record<string, unknown>;
@@ -96,10 +95,9 @@ export interface LocalGoogleAuthController {
 }
 
 interface UseSettingsPreferencesOptions extends StatusCallbacks {
+  readonly canEditGeneralHostSettings: boolean;
   readonly resolvedEnvId: EnvironmentId | null;
   readonly clientSettings: ClientSettings;
-  readonly environmentSettings: ServerSettings;
-  readonly serverProviders: ReadonlyArray<ServerProvider>;
   readonly themeState: AppearanceRuntimeSnapshot;
   readonly localGoogleAuth?: LocalGoogleAuthController | undefined;
   readonly onUpdateProfile: (patch: UserProfilePatch) => void;
@@ -402,6 +400,30 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     startHostGoogleOAuth,
     updateClientPref,
     handleSignInGoogle,
+    updateUsagePreferences: (patch: UsagePreferencesPatch) =>
+      applyPref({}, patch, gt("Could not update usage settings.")),
+    deviceApprovalHandlers: {
+      onToggleConnectDeviceApproval: (enabled: boolean) =>
+        applyPref(
+          {},
+          { requireConnectDeviceApproval: enabled },
+          gt("Could not update device approval setting."),
+        ),
+    },
+    backgroundHandlers: {
+      onChangeBackgroundActivityProfile: (profile: BackgroundActivityProfilePreference) =>
+        applyPref(
+          {},
+          { backgroundActivity: { profile: "custom", baseProfile: profile } },
+          gt("Could not update background activity profile."),
+        ),
+      onChangeAutomaticGitFetch: (intervalMs: number) =>
+        applyPref(
+          {},
+          { automaticGitFetchInterval: Duration.millis(intervalMs) },
+          gt("Could not update automatic Git fetch."),
+        ),
+    },
     surfaceHandlers: {
       onSignInGoogle: handleSignInGoogle,
       onConfigureGoogleClient: () => setG((c) => ({ ...c, dialogOpen: true })),
@@ -416,7 +438,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
       onChangeGeneral: (p: Partial<GeneralSettingsData>) =>
         applyPref(
           pickDefined(p, GEN_CLIENT),
-          pickDefined(p, GEN_SERVER),
+          o.canEditGeneralHostSettings ? pickDefined(p, GEN_SERVER) : {},
           gt("Could not update host setting."),
         ),
       onChangeAppearancePreference: (p: Partial<AppearanceSettingsData>) =>
@@ -444,25 +466,6 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         withSaved(persistCustomExodusTheme)(t, { activate: true }),
       onDeleteCustomTheme: (id: string) =>
         withSaved(removePersistedCustomExodusTheme)(id, o.themeState.presetThemeId),
-      onToggleModelVisibility: (modelId: string, visible: boolean) => {
-        const p = buildModelVisibilityPatch({
-          modelId,
-          visible,
-          providers: o.serverProviders,
-          serverSettings: o.environmentSettings,
-          clientSettings: o.clientSettings,
-        });
-        if (p) updateClientPref(p);
-      },
-      onToggleModelFavorite: (modelId: string) => {
-        const p = buildModelFavoritePatch({
-          modelId,
-          providers: o.serverProviders,
-          serverSettings: o.environmentSettings,
-          clientSettings: o.clientSettings,
-        });
-        if (p) updateClientPref(p);
-      },
       onToggleSpeech: (enabled: boolean) => updateClientPref({ speechStreaming: enabled }),
       onChangeSpeechSettings: (patch: SpeechSettingsPatch) => {
         const cp = pickDefined(patch, SPEECH_CLIENT);
@@ -481,18 +484,6 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
           gt("Could not update voice setting."),
         );
       },
-      onToggleConnectDeviceApproval: (enabled: boolean) =>
-        applyPref(
-          {},
-          { requireConnectDeviceApproval: enabled },
-          gt("Could not update device approval setting."),
-        ),
-      onChangeBackgroundActivityProfile: (profile: BackgroundActivityProfilePreference) =>
-        applyPref(
-          {},
-          { backgroundActivityProfile: profile },
-          gt("Could not update background activity profile."),
-        ),
     },
   };
 }

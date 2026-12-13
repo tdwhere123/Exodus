@@ -323,6 +323,8 @@ describe("PiProvider", () => {
   it.effect.each([
     {
       label: "a pinned model without credentials",
+      kind: "credentials_missing" as const,
+      reason: "Credentials missing.",
       version: "1.4.0",
       activeModel: { provider: "openai", id: "gpt-5" },
       authCheck: '{"status":"not_ready","provider":"openai","reason":"credentials_not_configured"}',
@@ -332,6 +334,8 @@ describe("PiProvider", () => {
     },
     {
       label: "a pinned model with a runtime --api-key",
+      kind: "no_models" as const,
+      reason: "No available models.",
       version: "1.4.0",
       launchArgs: "--provider openai --model gpt-5 --api-key fake-key",
       activeModel: { provider: "openai", id: "gpt-5" },
@@ -340,6 +344,8 @@ describe("PiProvider", () => {
     },
     {
       label: "a pinned model whose provider auth check cannot find",
+      kind: "no_models" as const,
+      reason: "No available models.",
       version: "1.4.0",
       activeModel: { provider: "openai", id: "gpt-5" },
       authCheck: '{"status":"not_ready","provider":"openai","reason":"provider_not_found"}',
@@ -385,6 +391,13 @@ describe("PiProvider", () => {
       );
       assert.equal(snapshot.status, "ready");
       assert.equal(snapshot.auth.status, "authenticated");
+      assert.deepEqual(snapshot.subProviders, [
+        { name: "anthropic" },
+        { name: "router" },
+        ...(row.reason
+          ? [{ name: "openai", unavailableKind: row.kind, unavailableReason: row.reason }]
+          : []),
+      ]);
       if (row.message === undefined) assert.isUndefined(snapshot.message);
       else assert.include(snapshot.message ?? "", row.message);
     }).pipe(Effect.provide(NodeServices.layer)),

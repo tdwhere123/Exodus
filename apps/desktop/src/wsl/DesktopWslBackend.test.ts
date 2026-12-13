@@ -88,6 +88,12 @@ describe("DesktopWslBackend", () => {
     let registeredSpec: DesktopBackendPool.BackendInstanceSpec | undefined;
     let registeredWsl: DesktopBackendPool.DesktopBackendInstance | undefined;
     let startCount = 0;
+    let legacySettings = {
+      ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+      wslBackendEnabled: true,
+      wslDistro: "Ubuntu",
+      wslOnly: false,
+    };
     const primary = makeStubInstance({
       id: DesktopBackendPool.PRIMARY_INSTANCE_ID,
       label: "Windows",
@@ -167,17 +173,16 @@ describe("DesktopWslBackend", () => {
       yield* clearFailure(new URL("http://127.0.0.1:41773"), 123);
       assert.deepEqual(yield* backend.lastPreflightError, Option.none());
       yield* recordOwnershipFailure();
-      const settings = yield* DesktopAppSettings.DesktopAppSettings;
-      yield* settings.setWslDistro("Debian");
+      legacySettings = { ...legacySettings, wslDistro: "Debian" };
       yield* backend.reconcile;
       assert.equal(startCount, 2);
       assert.deepEqual(yield* backend.lastPreflightError, Option.none());
       const nextSpec = registeredSpec;
       if (nextSpec?.onStateDirOwned === undefined) throw new Error("Expected ownership callback");
       yield* nextSpec.onStateDirOwned();
-      yield* settings.setWslBackendEnabled(false);
+      legacySettings = { ...legacySettings, wslBackendEnabled: false };
       yield* backend.reconcile;
-      yield* settings.setWslBackendEnabled(true);
+      legacySettings = { ...legacySettings, wslBackendEnabled: true };
       yield* backend.reconcile;
       assert.equal(startCount, 3);
       assert.deepEqual(yield* backend.lastPreflightError, Option.none());
@@ -189,11 +194,8 @@ describe("DesktopWslBackend", () => {
           Layer.provideMerge(layerServerExposure),
           Layer.provideMerge(layerNet),
           Layer.provideMerge(
-            DesktopAppSettings.layerTest({
-              ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
-              wslBackendEnabled: true,
-              wslDistro: "Ubuntu",
-              wslOnly: false,
+            Layer.mock(DesktopAppSettings.DesktopAppSettings, {
+              get: Effect.sync(() => legacySettings),
             }),
           ),
           Layer.provideMerge(DesktopWslEnvironment.layerTest({ isAvailable: true })),

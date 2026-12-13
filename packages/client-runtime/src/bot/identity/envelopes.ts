@@ -2,6 +2,8 @@ import {
   CreateBotCommand,
   RenameBotCommand,
   RetryFailedBotBatchCommand,
+  ManageSkillPackageCommand,
+  type ManageSkillPackagePayload,
   SetBotSkillEnabledCommand,
   SetBotSkillsConfigCommand,
   SetMainBotCommand,
@@ -118,6 +120,13 @@ export const makeSetMainBotEnvelope = (input: {
       botId: input.botId,
     },
   });
+
+export const makeManageSkillPackageEnvelope = (input: {
+  readonly requestId: string;
+  readonly expectedVersion: number | null;
+  readonly payload: ManageSkillPackagePayload;
+}): CommandEnvelope<typeof ManageSkillPackageCommand> =>
+  makeCommandEnvelope({ ...input, command: ManageSkillPackageCommand });
 
 export const makeSetBotSkillEnabledEnvelope = (input: {
   readonly requestId: string;

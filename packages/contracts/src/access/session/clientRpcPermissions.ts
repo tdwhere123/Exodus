@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { ManageSkillPackageCommand } from "../../bot/identity/bots.ts";
 import {
   GitPreparePullRequestThreadInput,
   GitRunStackedActionInput,
@@ -24,6 +25,7 @@ import { ORCHESTRATION_V2_WS_METHODS } from "../../execution/engine/orchestratio
 import { ObservationHumanCommands } from "../../automation/delivery/commands.ts";
 import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
+  EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -73,6 +75,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]: AuthOrchestrationReadScope,
+  [EXODUS_EXTERNAL_MCP_METHODS.list]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_MCP_METHODS.change]: AuthSettingsWriteScope,
   [EXODUS_EXTERNAL_ACCOUNT_METHODS.list]: AuthOrchestrationReadScope,
   [EXODUS_EXTERNAL_ACCOUNT_METHODS.get]: AuthOrchestrationReadScope,
   [EXODUS_EXTERNAL_ACCOUNT_METHODS.create]: AuthSettingsWriteScope,
@@ -103,6 +107,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
+  [WS_METHODS.serverGetProviderQuotas]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsRunAction]: AuthSourceControlWriteScope,
   [WS_METHODS.pullRequestsUpdate]: AuthSourceControlWriteScope,
@@ -193,10 +198,14 @@ export function clientRpcRequiredScopes(
     typeof input === "object" &&
     input !== null &&
     "command" in input &&
-    typeof input.command === "string" &&
-    observationHumanCommands.has(input.command)
+    typeof input.command === "string"
   ) {
-    return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
+    if (input.command === ManageSkillPackageCommand) {
+      return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope, AuthSettingsWriteScope];
+    }
+    if (observationHumanCommands.has(input.command)) {
+      return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
+    }
   }
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);

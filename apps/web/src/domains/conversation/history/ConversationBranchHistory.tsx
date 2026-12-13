@@ -10,7 +10,7 @@ import type {
   TimelineWindowAroundRequest,
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
-import type { BindingId, ConversationId, TurnItemId } from "@exodus/contracts/protocol/identity";
+import type { ConversationId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
@@ -138,37 +138,6 @@ function NarrowTurnPicker({
   );
 }
 
-export interface ChapterMarkTargetContext {
-  readonly bindingId: BindingId;
-  readonly turnItemId: TurnItemId | null;
-  readonly anchoredAtIso?: string;
-  readonly excerptText?: string;
-}
-
-export function useConversationChapterMarkState(enabled = true) {
-  const [chapterTarget, setChapterTarget] = useState<ChapterMarkTargetContext | null>(null);
-  const [popoverOpen, setPopoverOpen] = useState(false);
-
-  const onMarkChapterHere = enabled
-    ? (item: TimelineWindowItem) => {
-        setChapterTarget({
-          bindingId: item.bindingId,
-          turnItemId: item.turnItemId,
-          anchoredAtIso: item.createdAt,
-          excerptText: item.textPreview,
-        });
-        setPopoverOpen(true);
-      }
-    : undefined;
-
-  return {
-    chapterTarget,
-    popoverOpen,
-    onPopoverOpenChange: setPopoverOpen,
-    onMarkChapterHere,
-  };
-}
-
 export interface ConversationBranchHistoryProps {
   readonly conversationId: ConversationId;
   readonly activeBranchId?: string;
@@ -179,10 +148,6 @@ export interface ConversationBranchHistoryProps {
   readonly forkAnchors?: readonly ForkAnchorL1[];
   readonly visibleRange?: BranchRailVisibleRange | null;
   readonly visibleDisplayOrderRange?: { readonly start: number; readonly end: number } | null;
-  readonly isViewingHistory: boolean;
-  readonly chapterTarget?: ChapterMarkTargetContext | null;
-  readonly popoverOpen?: boolean | undefined;
-  readonly onPopoverOpenChange?: ((open: boolean) => void) | undefined;
   readonly userAuthorLabel?: string;
   readonly assistantAuthorLabel?: string;
   readonly timelineRef?: RefObject<HTMLElement | null> | undefined;
@@ -198,9 +163,7 @@ export interface ConversationBranchHistoryProps {
     target: HistoryRailTurnItemTarget | HistoryRailBucketTarget,
   ) => void;
   readonly onSwitchForkLayer?: (forkConversationId: ConversationId, anchor: ForkAnchorL1) => void;
-  readonly onBackToLatest?: () => void;
   readonly onChapterCommand?: (envelope: ChapterMarkCommandEnvelope) => void | Promise<unknown>;
-  readonly onOpenSearch?: () => void;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly selectedTurn?: TimelineWindowItem | null;
   readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
@@ -259,10 +222,6 @@ export function ConversationBranchHistory({
   forkAnchors,
   visibleRange,
   visibleDisplayOrderRange,
-  isViewingHistory: _isViewingHistory,
-  chapterTarget,
-  popoverOpen: controlledPopoverOpen,
-  onPopoverOpenChange,
   userAuthorLabel,
   assistantAuthorLabel,
   timelineRef,
@@ -272,7 +231,6 @@ export function ConversationBranchHistory({
   onJumpToAnchor,
   onJumpToTurnItem,
   onSwitchForkLayer,
-  onBackToLatest: _onBackToLatest,
   onChapterCommand,
   onForkFromHere,
   selectedTurn = null,
@@ -282,19 +240,15 @@ export function ConversationBranchHistory({
   const resolveMessage = useMessages();
   const rootRef = useRef<HTMLDivElement>(null);
   const [hostWidth, setHostWidth] = useState<number | null>(null);
-  const [uncontrolledPopoverOpen, setUncontrolledPopoverOpen] = useState(false);
+  const [popoverOpen, setOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [editingAnchorId, setEditingAnchorId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [chapterError, setChapterError] = useState<string | null>(null);
-  const [selectedForkItem, setSelectedForkItem] = useState<TimelineWindowItem | null>(null);
   const [chapterBusy, setChapterBusy] = useState(false);
-  const popoverOpen =
-    controlledPopoverOpen === undefined ? uncontrolledPopoverOpen : controlledPopoverOpen;
   const setPopoverOpen = (nextOpen: boolean) => {
     if (!nextOpen) setChapterError(null);
-    if (controlledPopoverOpen === undefined) setUncontrolledPopoverOpen(nextOpen);
-    onPopoverOpenChange?.(nextOpen);
+    setOpen(nextOpen);
   };
 
   const readingPaneRef = hostRef ?? timelineRef;
@@ -325,31 +279,25 @@ export function ConversationBranchHistory({
     resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null);
   const railHidden = hostWidth !== null && hostWidth < HIDE_BELOW_HOST_WIDTH;
   const showChapters = projection.chapterAnchors.length > 0 || !!onChapterCommand;
-  const canSelectTurn = !!(onSelectCommittedTurn || onChapterCommand || onForkFromHere);
-  const selectedChapterItem = committedTurn(selectedTurn) ?? committedTurn(selectedForkItem);
+  // Keep the selection, not the closure state from when a user message was first picked.
+  const selected = committedTurn(
+    selectedTurn &&
+      loadedItems.find(
+        (item) =>
+          item.turnItemId === selectedTurn.turnItemId &&
+          item.bindingId === selectedTurn.bindingId &&
+          item.bindingGeneration === selectedTurn.bindingGeneration,
+      ),
+  );
   const selectTurn = (item: TimelineWindowItem) => {
-    if (!committedTurn(item)) return;
-    setSelectedForkItem(item);
-    onSelectCommittedTurn?.(item);
+    if (committedTurn(item)) onSelectCommittedTurn?.(item);
   };
-  const creationContext =
-    chapterTarget ??
-    (selectedChapterItem
-      ? {
-          bindingId: selectedChapterItem.bindingId,
-          turnItemId: selectedChapterItem.turnItemId,
-          anchoredAtIso: selectedChapterItem.createdAt,
-          excerptText: selectedChapterItem.textPreview,
-        }
-      : null);
-  const forkTarget = canSelectTurn ? selectedChapterItem : null;
+  const forkTarget = onForkFromHere ? selected : null;
   const fallbackChapterTitle = gt("Chapter");
-  const defaultTitlePreview = creationContext
-    ? buildDefaultChapterTitle(
-        creationContext.anchoredAtIso ?? "",
-        creationContext.excerptText ?? "",
-        { fallbackTitle: fallbackChapterTitle },
-      )
+  const defaultTitlePreview = selected
+    ? buildDefaultChapterTitle(selected.createdAt, selected.textPreview, {
+        fallbackTitle: fallbackChapterTitle,
+      })
     : gt("Chapter title");
 
   const runChapterCommand = async (
@@ -388,20 +336,16 @@ export function ConversationBranchHistory({
 
   const handleCreateMark = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!creationContext || !onChapterCommand) return;
+    if (!selected || !onChapterCommand) return;
     const envelope = createChapterMarkCommand({
       requestId: createRequestId(),
       conversationId,
-      bindingId: creationContext.bindingId,
-      turnItemId: creationContext.turnItemId,
+      bindingId: selected.bindingId,
+      turnItemId: selected.turnItemId,
       title: newTitle,
       fallbackTitle: fallbackChapterTitle,
-      ...(creationContext.anchoredAtIso === undefined
-        ? {}
-        : { anchoredAtIso: creationContext.anchoredAtIso }),
-      ...(creationContext.excerptText === undefined
-        ? {}
-        : { excerptText: creationContext.excerptText }),
+      anchoredAtIso: selected.createdAt,
+      excerptText: selected.textPreview,
     });
     if (!envelope) return;
     const ok = await runChapterCommand(envelope, gt("Could not save chapter mark."));
@@ -475,12 +419,12 @@ export function ConversationBranchHistory({
           <span>{chapterError}</span>
         </div>
       ) : null}
-      {onChapterCommand && !creationContext ? (
+      {onChapterCommand && !selected ? (
         <p data-slot="chapter-create-hint">
           <T>Select a committed turn to mark a chapter.</T>
         </p>
       ) : null}
-      {onChapterCommand && creationContext ? (
+      {onChapterCommand && selected ? (
         <form data-slot="chapter-create-form" onSubmit={(event) => void handleCreateMark(event)}>
           <Input
             size="compact"
@@ -666,14 +610,10 @@ export function ConversationBranchHistory({
         </div>
       </div>
 
-      {railHidden && (canSelectTurn || showChapters) ? (
+      {railHidden && (onSelectCommittedTurn || showChapters) ? (
         <div data-slot="history-narrow-actions">
-          {canSelectTurn && (
-            <NarrowTurnPicker
-              items={loadedItems}
-              selectedTurn={selectedChapterItem}
-              onSelect={selectTurn}
-            />
+          {onSelectCommittedTurn && (
+            <NarrowTurnPicker items={loadedItems} selectedTurn={selected} onSelect={selectTurn} />
           )}
           {onForkFromHere && forkTarget ? (
             <Button

@@ -132,6 +132,7 @@ export const WS_METHODS = {
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
+  serverGetProviderQuotas: "server.getProviderQuotas",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
@@ -271,6 +272,11 @@ export const EXODUS_OBSERVATION_QUERY_METHODS = {
 
 export const EXODUS_OBSERVATION_SOURCE_QUERY_METHODS = {
   catalog: "exodus.observation.sources.catalog",
+} as const;
+
+export const EXODUS_EXTERNAL_MCP_METHODS = {
+  list: "exodus.externalMcp.list",
+  change: "exodus.externalMcp.change",
 } as const;
 
 export const EXODUS_EXTERNAL_ACCOUNT_METHODS = {

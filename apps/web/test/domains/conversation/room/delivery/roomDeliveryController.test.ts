@@ -33,6 +33,7 @@ import {
   coordinatorId,
   linId,
   makeDelivery,
+  makeInvitationState,
   makeRoomMember,
   makeRoomMessage,
   makeRoomState,
@@ -477,6 +478,53 @@ it("drops Room approval subjects after member removal, binding invalidation, or 
       },
     }),
   ).toBeUndefined();
+});
+
+it("matches peer approvals only to a live, published invitation and its exact recipient", () => {
+  const { state, invitation, receipt } = makeInvitationState();
+  const run = { ...makeRun(adaId), approvalRequestIds: [RuntimeRequestId.make("approval-ada")] };
+  const other = { ...makeRun(linId), approvalRequestIds: [RuntimeRequestId.make("approval-lin")] };
+  const runs = new Map([
+    [run.threadId, [run]],
+    [other.threadId, [other]],
+  ]);
+  const visible = (domain: typeof state) =>
+    projectRoomMessageDeliveries(domain, roomId, invitation.messageId, runs).flatMap(
+      ({ run }) => run?.approvalRequestIds ?? [],
+    );
+  expect(visible(state)).toEqual(run.approvalRequestIds);
+  expect(visible({ ...state, currentBindings: {} })).toEqual([]);
+  for (const botId of [coordinatorId, adaId]) {
+    expect(
+      visible({
+        ...state,
+        roomMembers: {
+          ...state.roomMembers,
+          [roomMemberKey(roomId, botId)]: makeRoomMember(botId, "removed"),
+        },
+      }),
+    ).toEqual([]);
+  }
+  for (const changed of [
+    { ...message, publicationStatus: "deleted" as const },
+    { ...invitation, mentions: [{ kind: "bot" as const, botId: linId }] },
+    { ...invitation, mentions: [], bodyText: "@Ada" },
+    { ...invitation, publicationStatus: "interrupted" as const },
+    { ...invitation, nativeSource: { threadId: run.threadId, runId: run.id, messageId: null } },
+  ]) {
+    expect(
+      visible({ ...state, roomMessages: { ...state.roomMessages, [changed.messageId]: changed } }),
+    ).toEqual([]);
+  }
+  for (const changed of [
+    { ...receipt, frozenInput: { ...receipt.frozenInput, sources: [] } },
+    { ...receipt, recipientBotId: linId },
+    { ...receipt, bindingId: makeDelivery(linId, "accepted").bindingId },
+  ]) {
+    expect(visible({ ...state, recipientDeliveries: { [receipt.deliveryId]: changed } })).toEqual(
+      [],
+    );
+  }
 });
 
 it("projects the exact promoted Room input instead of its cancelled queue container", () => {

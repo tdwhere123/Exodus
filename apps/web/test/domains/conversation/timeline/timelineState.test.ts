@@ -165,6 +165,8 @@ it("derives segment, model handoff, compaction, and a turn change summary from h
           ...turnItemBase("compaction", 2, secondBinding),
           type: "compaction",
           driver: null,
+          beforeTokenCount: 1500,
+          afterTokenCount: 0,
           summary: "Compacted context",
         },
       },
@@ -189,7 +191,15 @@ it("derives segment, model handoff, compaction, and a turn change summary from h
       handoff: { kind: "model-switch", modelLabel: "next-model", summary: "Carried context" },
       source: { target: { bindingId: firstBinding, turnItemId: first.turnItemId } },
     },
-    { handoff: { kind: "compaction", summary: "Compacted context" } },
+    {
+      handoff: {
+        kind: "compaction",
+        status: "completed",
+        beforeTokenCount: 1500,
+        afterTokenCount: 0,
+        summary: "Compacted context",
+      },
+    },
   ]);
   expect(rows.slice(-2)).toMatchObject([
     { kind: "item", item: reply },
@@ -301,7 +311,7 @@ it("propagates directional fromModelLabel and active compacting status into hand
     {
       handoff: {
         kind: "compaction",
-        compacting: true,
+        status: "running",
       },
     },
     { handoff: { kind: "segment-switch" } },

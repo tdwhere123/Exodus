@@ -27,6 +27,7 @@ import {
 import type { TerminalMetadataStreamEvent, TerminalSummary } from "@exodus/contracts/workspace";
 import { CodexProviderCapabilitiesV2 } from "../../../testkit/execution/testProviderCapabilities.ts";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as ServerConfig from "../../../../src/platform/config/ServerConfig.ts";
 import * as StorageCleanup from "../../../../src/composition/runtime/maintenance/storageCleanup.ts";
 import * as GitVcsDriver from "../../../../src/workspace/source-control/git/driver/GitVcsDriver.ts";
@@ -4082,6 +4083,45 @@ describe("storage cleanup reports and local file policies", () => {
 });
 
 describe("settled worktree rechecks", () => {
+  it.effect(
+    "respects a project opt-out during measurement and restores cleanup on inheritance",
+    () =>
+      runCleanupTest(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(NOW_MS);
+          const fixture = yield* pausedMeasurementFixture();
+          const policy = {
+            projectId: ProjectId.make("project-1"),
+            key: "worktreeCleanup",
+          } as const;
+          const host = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+            worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 8 } },
+          });
+          fixture.setSettings(host);
+          const run = yield* fixture.service.runNow.pipe(Effect.forkChild);
+          yield* Deferred.await(fixture.measuring);
+          const disabled = applyServerSettingsPatch(host, {
+            setProjectPreference: { ...policy, value: { mode: "off" } },
+          });
+          fixture.setSettings(disabled);
+          yield* Deferred.succeed(fixture.resume, undefined);
+          expect((yield* Fiber.join(run)).entries[0]).toMatchObject({
+            outcome: "kept",
+            reason: "Settings changed since check",
+          });
+          expect((yield* fixture.service.runNow).counts.removed).toBe(0);
+          expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
+          fixture.setSettings(
+            applyServerSettingsPatch(disabled, {
+              setProjectPreference: { ...policy, value: "inherit" },
+            }),
+          );
+          expect((yield* fixture.service.runNow).counts.removed).toBe(1);
+          expect(yield* fixture.fs.exists(fixture.worktree)).toBe(false);
+        }),
+      ),
+  );
+
   it.effect.each(["autoResumeLimitedThreads", "snoozeLimitedThreads"] as const)(
     "keeps a usage-limited checkout when %s is enabled during measurement",
     (preference) =>

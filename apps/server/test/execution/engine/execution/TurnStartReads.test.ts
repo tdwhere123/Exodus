@@ -322,7 +322,13 @@ it.effect.each(["sqlite"] as const)(
         yield* sql`UPDATE orchestration_v2_projection_turn_items
           SET payload_json = ${original[0]!.payload_json} WHERE turn_item_id = ${item.id}`;
       }
-      for (const text of ["/compact", " \t/COMPACT\n", "\u00a0/compact\u3000"]) {
+      for (const text of [
+        "/compact",
+        " \t/COMPACT\n",
+        "\u00a0/compact\u3000",
+        " /compact\tkeep decisions",
+        "/COMPACT\u3000摘要",
+      ]) {
         yield* store.apply({
           id: EventId.make("compact-input"),
           type: "message.updated",
@@ -333,6 +339,15 @@ it.effect.each(["sqlite"] as const)(
         });
         assert.isFalse((yield* store.getTurnStartContext(threadId, runId)).hasConversation);
       }
+      yield* store.apply({
+        id: EventId.make("non-compact-input"),
+        type: "message.updated",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: { ...message, text: "/compacted" },
+      });
+      assert.isTrue((yield* store.getTurnStartContext(threadId, runId)).hasConversation);
       const marker = {
         ...message,
         id: MessageId.make("old-compact"),

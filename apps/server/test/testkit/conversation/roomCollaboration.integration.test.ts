@@ -360,7 +360,7 @@ it.live(
         expect(pi.endpoint.requests).toHaveLength(3);
 
         // Retry only the failed recipient delivery; already succeeded Bot receives zero retries.
-        const retryReceipt = yield* dispatch({
+        const retry = {
           command: RoomRetryDeliveryCommand,
           requestId: RequestId.make("req-room-retry-failed"),
           payload: {
@@ -368,7 +368,8 @@ it.live(
             deliveryId: partialState.rejected.deliveryId,
             expectedVersion: partialState.rejected.version,
           },
-        } satisfies CommandEnvelope);
+        } satisfies CommandEnvelope;
+        const retryReceipt = yield* dispatch(retry);
         expect(retryReceipt.outcome.kind).toBe("success");
 
         yield* waitForExodusCondition(
@@ -384,6 +385,15 @@ it.live(
             return botReplyCount === 1 ? true : undefined;
           }),
         );
+        // Reconcile a lost retry acknowledgement after the delivery version has advanced.
+        const replay = yield* dispatch(retry);
+        expect(replay.receiptId).toBe(retryReceipt.receiptId);
+        expect(replay.outcome).toEqual(retryReceipt.outcome);
+        const retried = yield* readRoomDelivery({
+          roomId: room.roomId,
+          deliveryId: retry.payload.deliveryId,
+        });
+        expect(retried?.retryCount).toBe(1);
         expect(pi.endpoint.requests).toHaveLength(4);
 
         // Willow observes only committed official history prior to its triggering message.

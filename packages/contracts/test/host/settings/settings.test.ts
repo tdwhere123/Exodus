@@ -56,6 +56,30 @@ it("drops theme defaults from a client's settings patch", () => {
   ).toEqual({ newWorktreesStartFromOrigin: false });
 });
 
+it("accepts only targeted reply and cleanup preferences, including explicit inheritance", () => {
+  const projectId = ProjectId.make("project");
+  const write = (key: string, value: unknown) => ({
+    setProjectPreference: { projectId, key, value },
+  });
+  for (const patch of [
+    write("responseStreamingMode", "turn"),
+    write("responseStreamingMode", "inherit"),
+    write("worktreeCleanup", { mode: "custom", rules: { worktreeAfterDays: 8 } }),
+    write("worktreeCleanup", null),
+    write("worktreeCleanup", "inherit"),
+  ]) {
+    expect(encodeServerSettingsPatch(decodeClientServerSettingsPatch(patch))).toEqual(patch);
+  }
+  for (const patch of [
+    write("responseStreamingMode", "token"),
+    write("responseStreamingMode", null),
+    write("worktreeCleanup", { mode: "custom", rules: { worktreeAfterDays: 0 } }),
+    write("providerInstances", "inherit"),
+  ]) {
+    expect(() => decodeClientServerSettingsPatch(patch)).toThrow();
+  }
+});
+
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();

@@ -22,6 +22,7 @@ import {
   adaId,
   linId,
   makeDelivery,
+  makeInvitationState,
   makeRoomState,
   makeRun,
   roomId,
@@ -34,7 +35,7 @@ const domain = makeRoomState(people.map((id) => makeDelivery(id, "native_accepte
 const decided = Atom.make<readonly RuntimeRequestId[]>([]);
 const registry = AtomRegistry.make();
 const active = Atom.make(true);
-const state = { canOperate: true };
+const state = { canOperate: true, domain };
 
 function threadFor(threadId: ThreadId, resolved: readonly RuntimeRequestId[], inProgress = true) {
   const bot = people.find((id) => makeRun(id).threadId === threadId)!;
@@ -135,7 +136,7 @@ vi.mock("~/environments/access", () => ({
 vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => RequestId.make("user-action"),
   useExodusDispatchCommand: () => vi.fn(),
-  useExodusDomainProjection: () => ({ status: "ready", state: domain, error: null }),
+  useExodusDomainProjection: () => ({ status: "ready", state: state.domain, error: null }),
 }));
 vi.mock("~/environments/threads", () => ({
   environmentThreadDetails: {
@@ -246,5 +247,43 @@ it("does not show request contents or decisions when the current session cannot 
     expect(sendResponse).not.toHaveBeenCalled();
   } finally {
     state.canOperate = true;
+  }
+});
+
+it("declines an invited peer's request in the Room without acting on any other member", async () => {
+  const { state: invitationState, invitation } = makeInvitationState();
+  state.domain = invitationState;
+  registry.set(active, true);
+  registry.set(decided, []);
+  sendResponse.mockClear();
+  try {
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <GTProvider locale="en" translations={{ en: {} }}>
+          <ConnectedRoomDeliveryStrip
+            messageId={invitation.messageId}
+            environmentId={environmentId}
+            roomId={roomId}
+          />
+        </GTProvider>
+      </RegistryContext.Provider>,
+      { router: false },
+    );
+    await expect.element(screen.getByText("Review ada's fixture")).toBeVisible();
+    await expect.element(screen.getByText("Not this delivery")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Review lin's fixture")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Deny" }).click();
+    await expect.element(screen.getByText("Review ada's fixture")).not.toBeInTheDocument();
+    expect(sendResponse).toHaveBeenCalledTimes(1);
+    expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: makeRun(adaId).threadId,
+        requestId: "request-ada",
+        decision: "decline",
+        answeredBy: { kind: "user" },
+      }),
+    );
+  } finally {
+    state.domain = domain;
   }
 });

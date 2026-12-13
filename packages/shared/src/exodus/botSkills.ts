@@ -9,6 +9,7 @@ import {
   deriveBotSkillId,
   type AvailableSkillEntry,
   type BotSkillConfig,
+  type ManagedSkillPackage,
   type BotSkillScope,
 } from "@exodus/contracts/bot";
 
@@ -24,6 +25,8 @@ export interface DiscoveredBotSkill {
   readonly userInvocable?: boolean;
   readonly providerEnabled?: boolean;
 }
+
+export const isManagedSkill = (id: SkillId) => id.startsWith("managed:");
 
 export interface ResolvedBotSkills {
   readonly entries: ReadonlyArray<AvailableSkillEntry>;
@@ -122,8 +125,25 @@ export function resolveBotSkills(input: {
   readonly discovered: ReadonlyArray<DiscoveredBotSkill>;
   readonly configs: ReadonlyArray<Pick<BotSkillConfig, "skillId" | "enabled">>;
   readonly targetProjectId: ProjectId | null;
+  readonly managed?: ReadonlyArray<ManagedSkillPackage>;
 }): ResolvedBotSkills {
-  const inScope = input.discovered
+  // Host-managed Markdown is separate from Pi discovery. Existing global entries win a
+  // same-name collision; project overrides still take precedence over both.
+  const candidates = input.managed?.length
+    ? [
+        ...input.discovered,
+        ...input.managed.map((pkg): DiscoveredBotSkill => ({
+          skillId: pkg.skillId,
+          name: pkg.name,
+          description: pkg.description,
+          scope: "pi_global",
+          projectId: null,
+          path: pkg.skillId,
+          providerEnabled: pkg.enabled && pkg.supported,
+        })),
+      ]
+    : input.discovered;
+  const inScope = candidates
     .filter((skill) =>
       skill.scope === "pi_global"
         ? skill.projectId === null
@@ -156,7 +176,7 @@ export function resolveBotSkills(input: {
   for (const item of inScope) {
     const winner = winnersByName.get(item.name)!;
     const isWinner = winner.index === item.index;
-    const enabled = enabledById.get(item.skillId) ?? true;
+    const enabled = enabledById.get(item.skillId) ?? !isManagedSkill(item.skillId);
     const providerEnabled = item.providerEnabled ?? true;
     const effective = isWinner && providerEnabled && enabled;
     entries.push({

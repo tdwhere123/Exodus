@@ -15,6 +15,7 @@ initializeGT({ defaultLocale: "en", locales: ["en", "zh"], loadTranslations: asy
 
 const state = {
   platformSupported: true,
+  nativeOnlyPackage: false,
   mode: "auto",
   distro: null,
   effectiveBackend: "wsl2",
@@ -89,6 +90,58 @@ it("distinguishes a WSL1-only machine and a WSL startup failure from the selecte
   expect(onApply).toHaveBeenCalledTimes(1);
 });
 
+it("distinguishes a native-only package from a missing distribution", async () => {
+  await using screen = await render(
+    layout(
+      { ...state, nativeOnlyPackage: true, effectiveBackend: "windows", effectiveDistro: null },
+      vi.fn(),
+    ),
+    { router: false },
+  );
+  await expect
+    .element(
+      screen.getByText(
+        "This build runs on Windows only. Install the Windows + WSL2 build to use WSL2.",
+      ),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByRole("tab", { name: "WSL2" })).toBeDisabled();
+  await expect.element(screen.getByRole("tab", { name: "Windows" })).toBeEnabled();
+});
+
+it("can explicitly replace dual mode with Windows and re-reads a no-op change", async () => {
+  const windows = {
+    ...state,
+    mode: "windows",
+    effectiveBackend: "windows",
+    effectiveDistro: null,
+    available: true,
+  } as const;
+  const port = {
+    getWslState: vi
+      .fn()
+      .mockResolvedValueOnce({ ...windows, legacyDual: true })
+      .mockResolvedValue(windows),
+    setWindowsBackendMode: vi.fn(async () => ({ restartScheduled: false })),
+  };
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <WindowsBackendSettingsConnection port={port} />
+    </GTProvider>,
+    { router: false },
+  );
+  const apply = screen.getByRole("button", { name: "Apply and restart" });
+  await expect.element(screen.getByText("Additional WSL backend")).toBeVisible();
+  await apply.click();
+  expect(port.setWindowsBackendMode).toHaveBeenCalledExactlyOnceWith({
+    mode: "windows",
+    distro: null,
+  });
+  await expect.poll(() => port.getWslState.mock.calls.length).toBe(2);
+  await expect.element(screen.getByText("Additional WSL backend")).not.toBeInTheDocument();
+  await expect.element(apply).toBeDisabled();
+});
+
 it("does not offer a Windows backend selector on unrelated platforms", async () => {
   const onApply = vi.fn();
   await using screen = await render(layout({ ...state, platformSupported: false }, onApply), {
@@ -100,7 +153,7 @@ it("does not offer a Windows backend selector on unrelated platforms", async () 
 });
 
 it("does not reuse a settings snapshot received from an earlier desktop bridge", async () => {
-  const nativeState = { ...state, enabled: true, available: true, wslOnly: true };
+  const nativeState = { ...state, available: true };
   const first = Promise.withResolvers<typeof nativeState>();
   const stale = { getWslState: vi.fn(() => first.promise), setWindowsBackendMode: vi.fn() };
   const current = {

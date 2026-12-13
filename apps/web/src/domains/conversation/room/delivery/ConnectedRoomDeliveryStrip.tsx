@@ -18,6 +18,7 @@ import {
 import { environmentThreadDetails } from "~/environments/threads";
 import { InlineButton } from "~/ui/primitives/button";
 
+import { selectRoomMessageDeliveries } from "./roomDeliverySource";
 import { RoomPendingApprovals } from "./RoomPendingApprovals";
 import { RoomDeliveryStrip } from "../RoomDeliveryStrip";
 import type { RoomDelivery } from "../roomTypes";
@@ -33,7 +34,6 @@ import {
   resolveRoomReplyStatus,
   roomDeliveryActionKey,
   roomDeliveryAttemptSettled,
-  selectRoomMessageDeliveries,
   unresolvedRoomDeliveryAttempt,
   type RoomDeliveryRun,
   type RoomMemberDelivery,

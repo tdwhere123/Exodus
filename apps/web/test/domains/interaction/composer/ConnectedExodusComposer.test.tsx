@@ -30,6 +30,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
+  deriveComposerContextCompaction,
   deriveComposerModelSummary,
   deriveComposerTargetBinding,
   deriveMentionBotsFromProjection,
@@ -170,7 +171,7 @@ describe("ConnectedExodusComposer projection wiring", () => {
           identityColor: "ember",
           defaultModel: {
             instanceId: PROVIDER_MAIN,
-            model: "claude-sonnet-4",
+            model: "anthropic/claude-sonnet-4",
             effort: "medium",
           },
           lifecycle: "active",
@@ -179,6 +180,18 @@ describe("ConnectedExodusComposer projection wiring", () => {
           version: EntityVersion.make(1),
           createdAt: now,
           updatedAt: now,
+        },
+      },
+      botReadiness: {
+        [BOT_ALPHA]: {
+          botId: BOT_ALPHA,
+          status: "ready",
+          model: {
+            instanceId: PROVIDER_MAIN,
+            model: "anthropic/claude-sonnet-4",
+            effort: "medium",
+          },
+          reason: null,
         },
       },
       conversations: {
@@ -294,6 +307,46 @@ describe("ConnectedExodusComposer projection wiring", () => {
       projects: [{ id: scratchProjectId, title: "Internal Scratch", isScratch: true }],
     });
     expect(derivedScratchTarget?.projectId).toBeNull();
+    const liveThread = mockedConnectedState.threadState;
+    const scratchState = mockedConnectedState.domainState;
+    const compact = (
+      threadState: EnvironmentThreadState,
+      projects = mockedConnectedState.projects,
+    ) => deriveComposerContextCompaction(scratchState, derivedScratchTarget, threadState, projects);
+    expect(compact(liveThread)?.busy).toBe(false);
+    expect(compact(liveThread, [])).toBeUndefined(); // No grant for a regular project.
+    expect(compact({ ...liveThread, status: "cached" })).toBeUndefined();
+    expect(compact({ ...liveThread, error: Option.some("offline") })).toBeUndefined();
+    const withProjection = (fields: object) =>
+      compact({
+        ...liveThread,
+        data: Option.some({
+          ...liveThreadProjection,
+          ...fields,
+        } as OrchestrationV2ThreadProjection),
+      });
+    expect(
+      withProjection({ thread: { ...liveThreadProjection.thread, id: ThreadId.make("other") } }),
+    ).toBeUndefined();
+    expect(
+      withProjection({ thread: { ...liveThreadProjection.thread, activeProviderThreadId: null } }),
+    ).toBeUndefined();
+    expect(
+      withProjection({
+        thread: { ...liveThreadProjection.thread, queuePause: { hold: { reason: "user" } } },
+      })?.busy,
+    ).toBe(true);
+    expect(
+      withProjection({
+        visibleTurnItems: [
+          { item: { type: "compaction", providerThreadId: "current", status: "running" } },
+        ],
+      })?.busy,
+    ).toBe(true);
+    const accepted = withProjection({ runs: [{ status: "queued", userMessageId: "my-request" }] });
+    expect(accepted?.busy).toBe(true);
+    expect(accepted?.hasRun("my-request")).toBe(true);
+    expect(accepted?.hasRun("other")).toBe(false);
     expect(derivedScratchTarget?.projectName).toBeNull();
     expect(
       deriveMentionBotsFromProjection(mockedConnectedState.domainState, derivedScratchTarget),

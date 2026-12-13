@@ -72,6 +72,7 @@ function session(client: WsRpcProtocolClient): RpcSession {
 const makeConfigPersistenceHarness = Effect.fn("test.makeConfigPersistenceHarness")(function* (
   saveServerConfig: Persistence.EnvironmentCacheStore["Service"]["saveServerConfig"],
   machineCatalogs?: Stream.Stream<ReadonlyArray<FetchedMachineCatalog>>,
+  cached: ServerConfig = CONFIG,
 ) {
   const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
   const client = {
@@ -92,7 +93,7 @@ const makeConfigPersistenceHarness = Effect.fn("test.makeConfigPersistenceHarnes
     loadThread: () => Effect.succeedNone,
     saveThread: () => Effect.void,
     removeThread: () => Effect.void,
-    loadServerConfig: () => Effect.succeedSome(CONFIG),
+    loadServerConfig: () => Effect.succeedSome(cached),
     saveServerConfig,
     loadVcsRefs: () => Effect.succeedNone,
     saveVcsRefs: () => Effect.void,
@@ -215,7 +216,25 @@ it.effect(
     }),
 );
 
-it.effect("saves once across transient themes and stall updates", () =>
+it.effect("drops stale capabilities on cold load, not on a live Host reply", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const snapshot: ServerConfig = {
+        ...CONFIG,
+        managedSkillsSupported: true,
+        bundledApps: [{ id: "documents", description: "Document text", access: ["attachments"] }],
+      };
+      const h = yield* makeConfigPersistenceHarness(() => Effect.void, undefined, snapshot);
+      const current = Option.getOrThrow(yield* SubscriptionRef.get(h.state));
+      expect(current.config).toEqual(CONFIG);
+      expect(current.latestEvent).toEqual(snapshotEvent(CONFIG));
+      expect((yield* h.send(snapshotEvent(snapshot))).config).toEqual(snapshot);
+      expect((yield* h.send(snapshotEvent(CONFIG))).config).toEqual(CONFIG);
+    }),
+  ),
+);
+
+it.effect("caches settings but not live host bundles, themes or stall updates", () =>
   Effect.gen(function* () {
     const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
     yield* Effect.scoped(
@@ -242,6 +261,10 @@ it.effect("saves once across transient themes and stall updates", () =>
           },
           snapshotEvent({
             ...CONFIG,
+            managedSkillsSupported: true,
+            bundledApps: [
+              { id: "documents", description: "Document text", access: ["attachments"] },
+            ],
             lastEventLoopStall: {
               detectedAt: "2026-10-20T07:50:37.633Z",
               durationMs: 1000,
@@ -252,6 +275,8 @@ it.effect("saves once across transient themes and stall updates", () =>
         ] satisfies ReadonlyArray<ServerConfigStreamEvent>) {
           const projection = yield* h.send(event);
           expect(projection.latestEvent).toBe(event);
+          if (event.type === "snapshot")
+            expect(projection.config.bundledApps).toEqual(event.config.bundledApps);
           if (event.type === "environmentThemesUpdated")
             expect(projection.config.environmentThemes).toEqual(event.payload.themes);
           yield* TestClock.adjust("10 seconds");

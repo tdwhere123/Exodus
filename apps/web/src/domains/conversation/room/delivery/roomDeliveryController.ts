@@ -5,12 +5,10 @@ import {
   makeSendRoomMessageEnvelope,
   makeStopRoomMemberRunEnvelope,
   selectActiveRoomMembers,
-  selectDeliveriesForMessage,
   selectRoomCoordinator,
   selectRoomTimelineMessages,
 } from "@exodus/client-runtime/conversation";
 import {
-  grantKey,
   roomMemberKey,
   type DomainProjectionState,
 } from "@exodus/client-runtime/protocol/projection";
@@ -34,6 +32,8 @@ import type {
   RuntimeRequestId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
+
+import { currentMemberBinding, selectRoomMessageDeliveries } from "./roomDeliverySource";
 
 export function resolveRoomRecipientsState(
   state: DomainProjectionState,
@@ -261,17 +261,6 @@ export function roomDeliveryActionKey(
   ]);
 }
 
-export function selectRoomMessageDeliveries(
-  state: DomainProjectionState,
-  roomId: RoomId,
-  messageId: MessageId,
-) {
-  if (state.roomMessages[messageId]?.roomId !== roomId) return [];
-  return selectDeliveriesForMessage(state, messageId).filter(
-    (delivery) => delivery.roomId === undefined || delivery.roomId === roomId,
-  );
-}
-
 function nativeRunStatus(
   run: RoomDeliveryRun | undefined,
 ): "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted" | undefined {
@@ -323,18 +312,9 @@ export function projectRoomMessageDeliveries(
       binding.conversationId === state.rooms[roomId]?.conversationId &&
       binding.threadId === acceptance?.threadId;
 
-    const activeMember =
-      botId !== undefined &&
-      state.bots[botId]?.lifecycle === "active" &&
-      state.bots[botId]?.deletionBarrierAt == null &&
-      state.roomMembers[roomMemberKey(roomId, botId)]?.status === "active";
     const canShowLiveDetail =
       isRoomMemberBinding &&
-      binding.projectId === state.rooms[roomId]?.projectId &&
-      binding.status === "valid" &&
-      activeMember &&
-      (binding.projectId === null ||
-        state.grants[grantKey(binding.botId, binding.projectId)]?.status === "active");
+      currentMemberBinding(state, roomId, binding.botId)?.bindingId === binding.bindingId;
     const status = nativeRunStatus(run);
     return {
       delivery,

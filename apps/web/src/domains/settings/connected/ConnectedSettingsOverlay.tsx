@@ -5,12 +5,15 @@ import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
 } from "@exodus/contracts/access";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
 import { createBackupCommands } from "@exodus/client-runtime/host";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
+import { mapUsagePreferences } from "../fields/usagePreferences";
 import { makeWindow } from "@exodus/shared/usageFormat";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -26,6 +29,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { AdmissionSettingsPanel } from "~/domains/environment/resources/AdmissionSettingsPanel";
 import {
   useSettingsUsageAttribution,
+  useProviderQuotas,
   useUsage,
 } from "~/domains/settings/connected/controllers/useSettingsUsage";
 import { authEnvironment, useEnvironmentScope } from "~/environments/access";
@@ -217,7 +221,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   );
 
   const clientSettings = useClientSettings();
-  const projects = useProjects();
   const domainProjection = useExodusDomainProjection(envId);
   const physicalResource = useExodusPhysicalResource(envId);
   const providersByEnv = useEnvironmentProviders();
@@ -227,12 +230,27 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const loadedServerSettings = useAtomValue(
     envId ? serverEnvironment.settingsValueAtom(envId) : EMPTY_SERVER_SETTINGS_ATOM,
   );
-  // Other sections use defaults while unread; budgets explicitly gate on loadedServerSettings !== null.
+  // Do not offer worktree cleanup or budget edits from a fabricated snapshot.
   const envSettings = loadedServerSettings ?? DEFAULT_SERVER_SETTINGS;
+  const { hostProjects: projects, ...projectSettings } = mapProjectsFromState({
+    environmentId: envId,
+    projects: useProjects(),
+    domainProjection: domainProjection.state,
+    serverSettings: loadedServerSettings,
+    translate,
+  });
 
   const [usageWindowDays, setUsageWindowDays] = useState<UsageWindowDays>(90);
   const [usageWindow, setUsageWindow] = useState(() => makeWindow(90, undefined, "day"));
   const usageState = useUsage(usageWindow, envId ? new Set([envId]) : null);
+  const quotas = useProviderQuotas(
+    usageState.selectedEnvironments.some(
+      (env) => env.environmentId === envId && env.isConnected && env.canReadDiagnostics,
+    )
+      ? envId
+      : null,
+    serverProviders,
+  );
   const { activeAttribution, refreshAttribution } = useSettingsUsageAttribution(envId, usageWindow);
   const refreshUsageRates = useAtomCommand(serverEnvironment.refreshUsageRates, {
     reportFailure: false,
@@ -261,11 +279,18 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     onError: statusCallbacks.markError,
   });
 
+  const canWriteSettings = useEnvironmentScope(envId, AuthSettingsWriteScope);
+  const canManageProviders = useEnvironmentScope(envId, AuthProvidersManageScope);
+  const general = mapGeneralFromSettings({
+    clientSettings,
+    serverSettings: loadedServerSettings,
+    canWriteSettings,
+    isDesktop: typeof window !== "undefined" && Boolean(window.desktopBridge),
+  });
   const prefs = useSettingsPreferences({
+    canEditGeneralHostSettings: general.hostAccess === "editable",
     resolvedEnvId: envId,
     clientSettings,
-    environmentSettings: envSettings,
-    serverProviders,
     themeState,
     localGoogleAuth: props.localGoogleAuth,
     onUpdateProfile: handleUpdateProfile,
@@ -332,6 +357,9 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     dispatchCommand,
     serverProviders,
     environmentSettings: envSettings,
+    canWriteHostSettings: canWriteSettings && loadedServerSettings !== null,
+    canManageProviders: canManageProviders && loadedServerSettings !== null,
+    canManageProjects: envId !== null && canOperate,
     canWriteAccess,
     onUpdateProfile: handleUpdateProfile,
     ...statusCallbacks,
@@ -376,9 +404,19 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
                 title: gt("Skills"),
                 content: (
                   <ConnectedBotSkillsSection
-                    state={domainProjection.status === "ready" ? domainProjection.state : null}
-                    providers={serverProviders}
+                    state={
+                      serverCfg && domainProjection.status === "ready"
+                        ? domainProjection.state
+                        : null
+                    }
+                    providers={serverCfg ? serverProviders : EMPTY_SERVER_PROVIDERS}
                     onManage={props.onManageSkills}
+                    supported={serverCfg?.managedSkillsSupported}
+                    writer={
+                      envId && canWriteSettings && canOperate && canReadOrch
+                        ? { environmentId: envId, dispatchCommand }
+                        : undefined
+                    }
                   />
                 ),
               }
@@ -386,6 +424,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         }
         key={envId}
         {...prefs.surfaceHandlers}
+        {...(loadedServerSettings && canWriteAccess ? prefs.deviceApprovalHandlers : {})}
+        {...(loadedServerSettings && canWriteSettings ? prefs.backgroundHandlers : {})}
         {...actions.surfaceHandlers}
         rowNavigation={props.rowNavigation}
         activeSection={props.activeSection}
@@ -396,11 +436,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         automationsSlot={props.automationsSlot}
         onClose={props.onClose}
         autosaveStatus={autosaveStatus}
-        general={mapGeneralFromSettings({
-          clientSettings,
-          serverSettings: envSettings,
-          isDesktop: typeof window !== "undefined" && Boolean(window.desktopBridge),
-        })}
+        general={general}
         profile={{
           ...profile,
           stats: {
@@ -428,13 +464,22 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         }}
         models={mapModelsFromProviders({
           providers: serverProviders,
-          serverSettings: envSettings,
+          serverSettings: loadedServerSettings,
           clientSettings,
         })}
         providerDirectory={providerDirectory}
-        providerAuth={providerAuth}
+        providerAuth={canManageProviders ? providerAuth : undefined}
         onRefreshRuntime={onRefreshProviders}
-        spaces={mapSpacesFromStore(spaceSnapshot, store.registry, translate).spaces}
+        spaces={{
+          ...mapSpacesFromStore(spaceSnapshot, store.registry, translate).spaces,
+          hostBundle: serverCfg?.bundledApps
+            ? {
+                label: serverCfg.environment.label,
+                version: serverCfg.environment.serverVersion,
+                apps: serverCfg.bundledApps,
+              }
+            : undefined,
+        }}
         onRestoreDefaultSpaces={() => {
           controller.resetDefaultSpace();
           statusCallbacks.markSaved();
@@ -458,12 +503,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onToggleViewCapability={(id, on) =>
           isResourceRefKind(id) && controller.setViewEnabled(id, on) && statusCallbacks.markSaved()
         }
-        projects={mapProjectsFromState({
-          projects,
-          domainProjection: domainProjection.state,
-          serverSettings: envSettings,
-          translate,
-        })}
+        projects={projectSettings}
         issueTrackersSlot={
           envId === null ? null : <IssueTrackerSettingsSection environmentId={envId} />
         }
@@ -476,9 +516,15 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
             attribution: activeAttribution,
             botNames,
             providers: serverProviders,
+            quotaProbe: quotas.probe,
           }),
+          preferences: mapUsagePreferences(
+            loadedServerSettings,
+            canWriteSettings ? prefs.updateUsagePreferences : undefined,
+          ),
           budgets: hostBudgets.budgets,
         }}
+        onRefreshProviderQuotas={quotas.refresh}
         onChangeUsageWindow={(days: UsageWindowDays) => {
           setUsageWindowDays(days);
           setUsageWindow(makeWindow(days, undefined, "day"));
@@ -509,7 +555,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
           canPairClient: Boolean(envId && canWriteAccess),
           pairedDevices: mapPairedDevicesFromAccess(accessQuery.data, gt),
           clientSettings,
-          serverSettings: envSettings,
+          serverSettings: loadedServerSettings,
           translate,
         })}
         environmentId={envId}
@@ -538,7 +584,8 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         diagnosticsCopied={diagnosticsCopied}
       />
       <AddProjectFolderDialog
-        open={actions.addProjectOpen}
+        key={`project-folder:${envId}`}
+        open={canOperate && actions.addProjectOpen}
         onOpenChange={actions.setAddProjectOpen}
         existingProjects={projects}
         environmentId={envId}
@@ -548,7 +595,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
       />
       <ProviderConfigDialog
         key={JSON.stringify([envId, actions.configuringProvider?.instanceId])}
-        open={actions.configuringProvider !== null}
+        open={
+          canManageProviders &&
+          loadedServerSettings !== null &&
+          actions.configuringProvider !== null
+        }
         onOpenChange={(nextOpen) => !nextOpen && actions.setConfiguringProviderId(null)}
         environmentId={envId}
         provider={actions.configuringProvider}

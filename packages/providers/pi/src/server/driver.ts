@@ -19,6 +19,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { PiSettings } from "../settings.ts";
 import { buildPiSubProviders, sanitizeEndpointOrigin } from "./auth/authCatalog.ts";
 import { readPiAuthMetadata, readPiModelsSummary } from "./auth/authStorage.ts";
+import { readPiProviderQuotas } from "./auth/providerQuotas.ts";
 import { makePiAuthController } from "./auth/piAuthController.ts";
 import {
   piUsageReader,
@@ -84,14 +85,10 @@ const enrichPiSnapshotWithAuthFiles = Effect.fn("PiDriver.enrichSnapshotAuth")(f
     readPiAuthMetadata(agentDir),
     readPiModelsSummary(agentDir),
   ]);
-  const unavailableActive = snapshot.subProviders?.find(
-    (entry) => entry.unavailableReason !== undefined,
-  )?.name;
   const subProviders = buildPiSubProviders({
-    discoveredModels: snapshot.auth.status === "authenticated" ? snapshot.models : [],
+    discovered: snapshot.subProviders ?? [],
     storedCredentials,
     customProviders,
-    ...(unavailableActive === undefined ? {} : { unavailableActiveProvider: unavailableActive }),
   });
   const endpoint =
     customProviders.length === 1 ? sanitizeEndpointOrigin(customProviders[0]?.baseUrl) : undefined;
@@ -289,6 +286,13 @@ const createPiInstance = Effect.fn("PiDriver.create")(function* ({
     accentColor,
     enabled,
     snapshot: { ...snapshot, hydrateCachedStatus: false },
+    readQuotas: provideDriverServices(
+      snapshot.getSnapshot.pipe(
+        Effect.flatMap((catalog) =>
+          readPiProviderQuotas(agentDir, catalog, effectiveConfig.launchArgs),
+        ),
+      ),
+    ),
     snapshotForCwd: makePiSnapshotForCwd({
       instanceId,
       effectiveConfig,

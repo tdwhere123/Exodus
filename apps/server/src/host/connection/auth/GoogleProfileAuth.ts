@@ -1,6 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - This private loopback listener never logs OAuth callback URLs.
-import * as NodeHttp from "node:http";
-
 import {
   GoogleProfileAuthError,
   type GoogleProfile,
@@ -25,14 +22,20 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import {
+  GOOGLE_AUTHORIZE_URL,
+  GOOGLE_TOKEN_URL,
+  type GoogleCallback,
+  listenGoogleCallback,
+  respondToGoogleCallback,
+} from "../../../platform/http/googleOAuthLoopback.ts";
 import { ServerSecretStore } from "../../../platform/secrets/ServerSecretStoreTag.ts";
 
 const CLIENT_ID_KEY = "google-profile-client-id";
 const PROFILE_KEY = "google-profile";
-const CALLBACK_HOST = "127.0.0.1";
-const CALLBACK_PATH = "/callback";
+
 const GOOGLE_ENDPOINTS = {
-  tokenUrl: "https://oauth2.googleapis.com/token",
+  tokenUrl: GOOGLE_TOKEN_URL,
   userInfoUrl: "https://openidconnect.googleapis.com/v1/userinfo",
 };
 const encoder = new TextEncoder();
@@ -68,11 +71,6 @@ export class GoogleProfileAuth extends Context.Service<
   }
 >()("@exodus/server/host/connection/auth/GoogleProfileAuth") {}
 
-type Callback = {
-  readonly code: string | null;
-  readonly response: NodeHttp.ServerResponse;
-};
-
 const listenerError = () =>
   new GoogleProfileAuthError({
     reason: "listener",
@@ -83,80 +81,6 @@ const storageError = () =>
     reason: "storage",
     detail: "Could not access the saved Google account on this host.",
   });
-
-function respond(response: NodeHttp.ServerResponse, status: number, body: string) {
-  if (response.destroyed || response.writableEnded) return;
-  response
-    .writeHead(status, {
-      "Cache-Control": "no-store",
-      "Content-Type": "text/plain; charset=utf-8",
-      "Referrer-Policy": "no-referrer",
-      Connection: "close",
-    })
-    .end(body);
-}
-
-const listen = Effect.fn("GoogleProfileAuth.listen")(function* (
-  state: string,
-  callback: Deferred.Deferred<Callback>,
-) {
-  let accepted: NodeHttp.ServerResponse | undefined;
-  const server = yield* Effect.acquireRelease(
-    Effect.sync(() =>
-      NodeHttp.createServer((request, response) => {
-        const address = server.address();
-        if (
-          !address ||
-          typeof address === "string" ||
-          request.headers.host !== `${CALLBACK_HOST}:${address.port}` ||
-          request.method !== "GET" ||
-          !request.url?.startsWith(`${CALLBACK_PATH}?`)
-        ) {
-          respond(response, 404, "Unknown Google sign-in callback.");
-          return;
-        }
-        const params = new URLSearchParams(request.url.slice(CALLBACK_PATH.length + 1));
-        const code = params.get("code");
-        const denied = params.has("error");
-        if (
-          params.getAll("state").length !== 1 ||
-          params.get("state") !== state ||
-          params.getAll("code").length > 1 ||
-          (denied ? code !== null : !code)
-        ) {
-          respond(response, 400, "Invalid Google sign-in callback.");
-          return;
-        }
-        if (Deferred.doneUnsafe(callback, Effect.succeed({ code, response }))) {
-          accepted = response;
-        } else {
-          respond(response, 409, "This Google sign-in callback was already used.");
-        }
-      }),
-    ),
-    (server) =>
-      Effect.sync(() => {
-        if (accepted)
-          respond(accepted, 409, "Google sign-in was canceled. Return to Exodus to try again.");
-        server.close();
-        server.closeIdleConnections();
-      }),
-  );
-  server.setTimeout(15_000, (socket) => socket.destroy());
-  return yield* Effect.callback<string, GoogleProfileAuthError>((resume) => {
-    const onError = () => resume(Effect.fail(listenerError()));
-    server.once("error", onError);
-    server.listen(0, CALLBACK_HOST, () => {
-      const address = server.address();
-      resume(
-        address && typeof address !== "string"
-          ? Effect.succeed(`http://${CALLBACK_HOST}:${address.port}${CALLBACK_PATH}`)
-          : Effect.fail(listenerError()),
-      );
-    });
-    return Effect.sync(() => server.off("error", onError)).pipe(Effect.asVoid);
-  });
-});
 
 class GoogleExchangeError extends Schema.TaggedError<
   GoogleExchangeError,
@@ -271,7 +195,7 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
     const challenge = Base64Url.encode(
       yield* digest.digest(Digest.sha256, encoder.encode(verifier)),
     );
-    const callback = yield* Deferred.make<Callback>();
+    const callback = yield* Deferred.make<GoogleCallback>();
     const cancel = yield* Deferred.make<void>();
     const ready = yield* Deferred.make<GoogleSignInResult, GoogleProfileAuthError>();
     if (input.clientId !== undefined) yield* write(CLIENT_ID_KEY, input.clientId);
@@ -279,8 +203,10 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
     pending = { id: sessionId, cancel };
 
     const flow = Effect.gen(function* () {
-      const redirectUri = yield* listen(state, callback);
-      const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      const redirectUri = yield* listenGoogleCallback(() => state, callback).pipe(
+        Effect.mapError(listenerError),
+      );
+      const authUrl = new URL(GOOGLE_AUTHORIZE_URL);
       authUrl.search = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -296,7 +222,11 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
       const { code, response } = received.value;
       if (!code) {
         yield* Effect.sync(() =>
-          respond(response, 400, "Google sign-in was declined. Return to Exodus to try again."),
+          respondToGoogleCallback(
+            response,
+            400,
+            "Google sign-in was declined. Return to Exodus to try again.",
+          ),
         );
         return;
       }
@@ -322,7 +252,7 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
         Effect.orElseSucceed(() => false),
       );
       yield* Effect.sync(() =>
-        respond(
+        respondToGoogleCallback(
           response,
           result ? 200 : 502,
           result

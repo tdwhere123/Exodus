@@ -14,10 +14,7 @@ import {
   useForkFromTimelineItem,
 } from "~/domains/conversation/fork/connected/ForkLayerView";
 import { ConnectedConversationHeader } from "~/domains/conversation/header/ConversationHeader";
-import {
-  ConversationBranchHistory,
-  useConversationChapterMarkState,
-} from "~/domains/conversation/history/ConversationBranchHistory";
+import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import {
   ConversationSearchBar,
   conversationSearchOpenAnchor,
@@ -95,13 +92,11 @@ function useSharedTimelineSlotProps(input: {
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
   readonly domainState: DomainState;
-  readonly allowForkFromHere: boolean;
 }): Pick<
   TimelineSlotProps,
   | "onJumpToDiff"
   | "onOpenFile"
   | "onOpenHistoryLink"
-  | "onForkFromHere"
   | "renderWorkerDelegationSlot"
   | "renderRichContentSlot"
 > & { readonly onOpenForkLayer: (id: ConversationId) => boolean } {
@@ -113,19 +108,10 @@ function useSharedTimelineSlotProps(input: {
     );
   const { onJumpToSource, onOpenArtifactPreview, ...navigation } = useTimelineNavigation(input);
   const richViews = useConversationRichViews(input.environmentId, input.conversationId);
-  const onForkFromHere = useForkFromTimelineItem({
-    environmentId: input.environmentId,
-    conversationId: input.conversationId,
-    domainState: input.domainState,
-    enabled: input.allowForkFromHere,
-    captureFocus: captureWorkspaceFocus,
-    onFocusConversation: openFork,
-  });
 
   return {
     ...navigation,
     onOpenForkLayer: openFork,
-    onForkFromHere,
     renderWorkerDelegationSlot: ({ bindingId }) => (
       <ConnectedWorkerDelegation
         environmentId={input.environmentId}
@@ -246,22 +232,26 @@ function useWorkspaceBranchRail({
   enabled,
   bodyRef,
   assistantAuthorLabel,
-  onForkFromHere,
   onOpenForkLayer,
 }: Pick<WorkspaceProps, "environmentId" | "conversationId"> & {
   readonly domainState: DomainState;
   readonly enabled: boolean;
   readonly bodyRef: RefObject<HTMLDivElement | null>;
   readonly assistantAuthorLabel?: string | undefined;
-  readonly onForkFromHere: TimelineSlotProps["onForkFromHere"];
   readonly onOpenForkLayer: (id: ConversationId) => boolean;
-}): Pick<TimelineSlotProps, "onMarkChapterHere" | "selectedCommittedTurn" | "renderBranchRail"> {
+}): Pick<TimelineSlotProps, "selectedCommittedTurn" | "renderBranchRail"> {
   const dispatch = useExodusDispatchCommand({ reportFailure: false });
-  const chapterMarks = useConversationChapterMarkState(enabled);
+  const onForkFromHere = useForkFromTimelineItem({
+    environmentId,
+    conversationId,
+    domainState,
+    enabled,
+    captureFocus: captureWorkspaceFocus,
+    onFocusConversation: onOpenForkLayer,
+  });
   const [selectedTurn, setSelectedTurn] = useState<TimelineWindowItem | null>(null);
 
   return {
-    onMarkChapterHere: chapterMarks.onMarkChapterHere,
     selectedCommittedTurn: selectedTurn,
     renderBranchRail: enabled
       ? (controls) => (
@@ -270,16 +260,11 @@ function useWorkspaceBranchRail({
             ruler={controls.ruler}
             loadedItems={controls.items}
             projectionState={domainState}
-            isViewingHistory={controls.isViewingHistory}
             visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
             {...(assistantAuthorLabel ? { assistantAuthorLabel } : {})}
-            chapterTarget={chapterMarks.chapterTarget}
-            popoverOpen={chapterMarks.popoverOpen}
-            onPopoverOpenChange={chapterMarks.onPopoverOpenChange}
             timelineRef={bodyRef}
             onJumpToAnchor={(request) => openAnchorForRequest(controls, request)}
             onJumpToTurnItem={(request) => openAnchorForRequest(controls, request)}
-            onBackToLatest={controls.returnToLatest}
             onForkFromHere={onForkFromHere}
             selectedTurn={selectedTurn}
             onSelectCommittedTurn={setSelectedTurn}
@@ -305,10 +290,8 @@ function ForkWorkspace({
     environmentId,
     conversationId,
     domainState,
-    allowForkFromHere: true,
   });
   const branchRail = useWorkspaceBranchRail({
-    onForkFromHere: sharedSlots.onForkFromHere,
     onOpenForkLayer: sharedSlots.onOpenForkLayer,
     environmentId,
     conversationId,
@@ -451,10 +434,8 @@ function TimelineWorkspace({
     environmentId,
     conversationId,
     domainState,
-    allowForkFromHere: isMain,
   });
   const branchRail = useWorkspaceBranchRail({
-    onForkFromHere: sharedSlots.onForkFromHere,
     onOpenForkLayer: sharedSlots.onOpenForkLayer,
     environmentId,
     conversationId,

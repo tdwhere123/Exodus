@@ -820,7 +820,11 @@ it.layer(layerEffectOutboxProvided)("EffectOutbox process and claim behavior", (
         assert.equal(yield* outbox.pruneSettled, 0);
         yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run:retained-recovery'`;
         assert.equal(yield* outbox.pruneSettled, 1);
-      }).pipe(Effect.provide(layerIsolatedOutbox)),
+      }).pipe(
+        Effect.provide(layerIsolatedOutbox),
+        // The test asserts its own delete count; do not race the startup sweep.
+        Effect.provideService(ServerActivation, Effect.never),
+      ),
   );
 
   it.effect("wakes claimers when cancellation unblocks same-thread work", () =>

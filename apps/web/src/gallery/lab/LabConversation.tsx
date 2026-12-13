@@ -11,6 +11,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@exodus/contracts/protocol/identity";
+import { useMessages } from "gt-react";
 import * as DateTime from "effect/DateTime";
 import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import { CaretUp, GitFork, X } from "~/ui/icons";
@@ -120,6 +121,7 @@ export function LabConversation({
   readonly header?: ReactNode;
   readonly leftToolbarSlot?: ReactNode;
 }) {
+  const translate = useMessages();
   const { clock, locale } = context;
   const markdown = use(MarkdownHostContext);
   const { turns, target, playback, compact, setCompact } = useLabConversation();
@@ -201,7 +203,7 @@ export function LabConversation({
       const fork = forks.find(
         (f) => f.origin.conversationId === target.conversationId && f.cutOrder === row.displayOrder,
       );
-      const label = fork?.title[locale];
+      const label = fork?.title(translate);
       return (
         <button
           type="button"
@@ -432,7 +434,6 @@ function LabWindow({
             conversationId={conversationId}
             ruler={controls.ruler}
             loadedItems={controls.items}
-            isViewingHistory={controls.isViewingHistory}
             visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
             assistantAuthorLabel={target.targetLabel}
             timelineRef={bodyRef}
@@ -443,7 +444,6 @@ function LabWindow({
                   { revealLoaded: true },
                 );
             }}
-            onBackToLatest={controls.returnToLatest}
           />
         </>
       )}

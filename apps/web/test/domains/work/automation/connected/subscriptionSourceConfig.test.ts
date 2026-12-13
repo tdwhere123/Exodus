@@ -12,7 +12,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { bringObservationIntoConversation } from "~/domains/environment/observation/observationViewModel";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
-import { externalSignInState } from "~/domains/work/automation/sources/externalAccountModel";
+import {
+  externalSignInState,
+  gmailAttemptOutcome,
+  gmailDesktopUrl,
+  GOOGLE_AUTHORIZE_URL,
+} from "~/domains/work/automation/sources/externalAccountModel";
 import {
   buildNewsIdentity,
   buildWorkspaceFileIdentity,
@@ -180,7 +185,66 @@ describe("registry posture", () => {
 });
 
 describe("external sign-in availability", () => {
-  it("stays unavailable until an advanced client ID and redirect URI are present", () => {
+  it("does not mistake a retained grant for a successful Gmail renewal", () => {
+    const original = { status: "active", gmailGrantRevision: 10 } as const;
+    expect(gmailAttemptOutcome(undefined, original)).toBe("connected");
+    expect(gmailAttemptOutcome(10, original)).toBe("unchanged");
+    expect(gmailAttemptOutcome(null, original)).toBe("renewed");
+    expect(gmailAttemptOutcome(9, original)).toBe("renewed");
+    expect(gmailAttemptOutcome(10, { status: "pending", gmailGrantRevision: null })).toBe(
+      "unchanged",
+    );
+    expect(gmailAttemptOutcome(undefined, { status: "pending" })).toBe("failed");
+  });
+
+  it("chooses host or custom desktop clients only when a Gmail callback is supported", () => {
+    const input = { gmailDesktop: { configured: false }, clientId: "", redirectUri: "" };
+    expect(externalSignInState(input)).toBe("unavailable");
+    expect(externalSignInState({ ...input, gmailDesktop: { configured: true } })).toBe("desktop");
+    expect(externalSignInState({ ...input, clientId: "fixture.apps.googleusercontent.com" })).toBe(
+      "desktop",
+    );
+    expect(externalSignInState({ ...input, clientId: "invalid" })).toBe("invalid-desktop-client");
+    expect(
+      externalSignInState({
+        ...input,
+        clientId: "own",
+        redirectUri: "https://app.example/callback",
+      }),
+    ).toBe("ready");
+    expect(
+      externalSignInState({
+        ...input,
+        gmailDesktop: { configured: true },
+        redirectUri: "https://app.example/callback",
+      }),
+    ).toBe("unavailable");
+  });
+
+  it("opens only an exact Gmail readonly desktop callback for this attempt", () => {
+    const url = new URL(GOOGLE_AUTHORIZE_URL);
+    url.search = new URLSearchParams({
+      response_type: "code",
+      state: "current",
+      code_challenge: "fixture",
+      code_challenge_method: "S256",
+      scope: "https://www.googleapis.com/auth/gmail.readonly",
+      redirect_uri: "http://127.0.0.1:53010/callback",
+    }).toString();
+    expect(gmailDesktopUrl(url.href, "current")).toBe(url.href);
+    expect(gmailDesktopUrl(url.href, "other")).toBeUndefined();
+    expect(
+      gmailDesktopUrl(url.href.replace("accounts.google.com", "fixture.invalid"), "current"),
+    ).toBeUndefined();
+    expect(gmailDesktopUrl(url.href + "&state=current", "current")).toBeUndefined();
+    expect(
+      gmailDesktopUrl(url.href.replace("127.0.0.1", "example.test"), "current"),
+    ).toBeUndefined();
+    url.searchParams.set("scope", "openid");
+    expect(gmailDesktopUrl(url.href, "current")).toBeUndefined();
+  });
+
+  it("stays unavailable without a capable host until an advanced client ID and redirect URI are present", () => {
     expect(externalSignInState({ clientId: "", redirectUri: "" })).toBe("unavailable");
     expect(externalSignInState({ clientId: "client", redirectUri: "" })).toBe("needs-redirect");
     expect(

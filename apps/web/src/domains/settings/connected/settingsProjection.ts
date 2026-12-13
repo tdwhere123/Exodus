@@ -1,3 +1,8 @@
+import {
+  getBackgroundActivityPresetSettings,
+  resolveServerBackgroundActivitySettings,
+} from "@exodus/shared/backgroundActivitySettings";
+import * as Duration from "effect/Duration";
 import { resolveProviderInstanceDisplayName } from "@exodus/client-runtime/execution";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
@@ -9,12 +14,14 @@ import type {
 } from "@exodus/contracts/content";
 import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import { DEFAULT_CODE_FONT_SIZE } from "@exodus/contracts/host";
-import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   DEFAULT_KEYBINDINGS,
   parseKeybindingShortcut,
   parseKeybindingWhenExpression,
 } from "@exodus/shared/keybindings";
+import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
+import { resolveModelPreferences } from "@exodus/shared/serverSettings";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -26,8 +33,10 @@ import { mapServerModelToEntry } from "../providers/providerAuthModel";
 import {
   DEFAULT_GENERAL,
   UNKNOWN_METRIC,
+  worktreeDefaultsFromHost,
   type AppearanceSettingsData,
   type AuthorizedProjectItem,
+  type ProjectPreferences,
   type DevicesSettingsData,
   type GeneralSettingsData,
   type HostConnectionStatus,
@@ -95,12 +104,15 @@ const normCompaction = (v: unknown): NonNullable<ModelsSettingsData["idleCompact
 export const mapGeneralFromSettings = ({
   clientSettings: c,
   serverSettings: s,
+  canWriteSettings,
   isDesktop,
 }: {
   readonly clientSettings?: Partial<ClientSettings> | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly canWriteSettings?: boolean;
   readonly isDesktop?: boolean | undefined;
 }): GeneralSettingsData => ({
+  hostAccess: !s ? "pending" : canWriteSettings ? "editable" : "readOnly",
   sendShortcut: c?.sendShortcut ?? DEFAULT_GENERAL.sendShortcut,
   followUpBehavior: c?.followUpBehavior ?? DEFAULT_GENERAL.followUpBehavior,
   toolCallVisibility: c?.toolCallVisibility ?? DEFAULT_GENERAL.toolCallVisibility,
@@ -138,6 +150,27 @@ export const mapAppearanceFromSettings = ({
   diffIgnoreWhitespace: c?.diffIgnoreWhitespace ?? true,
 });
 
+/** The host is authoritative even when it explicitly cleared all preferences. */
+export function preferencesForInstance(
+  instanceId: ProviderInstanceId,
+  settings?: Partial<ServerSettings> | null,
+  client?: Partial<ClientSettings> | null,
+) {
+  const { favorites, providerModelPreferences } = resolveModelPreferences(
+    {
+      favorites: settings?.favorites ?? null,
+      providerModelPreferences: settings?.providerModelPreferences ?? null,
+    },
+    client ?? {},
+  );
+  return {
+    hiddenModelSlugs: new Set(providerModelPreferences[instanceId]?.hiddenModels ?? []),
+    favoriteModelSlugs: new Set(
+      favorites.filter((f) => f.provider === instanceId).map((f) => f.model),
+    ),
+  };
+}
+
 export function mapModelsFromProviders(input: {
   readonly providers?: ReadonlyArray<ServerProvider> | null | undefined;
   readonly serverSettings?: Partial<ServerSettings> | null | undefined;
@@ -145,21 +178,22 @@ export function mapModelsFromProviders(input: {
   readonly runtimeVersion?: string | null | undefined;
 }): ModelsSettingsData {
   const list = input.providers ?? [];
-  const favs = new Set(
-    (input.clientSettings?.favorites ?? []).map((e) => `${e.provider}:${e.model}`),
-  );
-  const prefs = input.clientSettings?.providerModelPreferences ?? {};
   const providers: ModelProviderItem[] = [];
   const availableModels: ModelOption[] = [];
 
   for (const sp of list) {
     const providerName = resolveProviderInstanceDisplayName(sp);
-    const hidden = new Set(prefs[sp.instanceId]?.hiddenModels ?? []);
+    const { hiddenModelSlugs: hidden, favoriteModelSlugs: favs } = preferencesForInstance(
+      sp.instanceId,
+      input.serverSettings,
+      input.clientSettings,
+    );
     const models: ProviderModelEntry[] = [];
     const seen = new Set<string>();
     const push = (e: ProviderModelEntry) => {
       models.push(e);
-      if (e.visible) availableModels.push({ id: e.id, label: e.name, providerName });
+      if (e.visible)
+        availableModels.push({ id: e.id, instanceId: sp.instanceId, label: e.name, providerName });
     };
     for (const mEntry of sp.models) {
       seen.add(mEntry.slug);
@@ -168,13 +202,14 @@ export function mapModelsFromProviders(input: {
     for (const c of readCustomModelsFromInstance(input.serverSettings, sp.instanceId)) {
       if (seen.has(c.slug)) continue;
       seen.add(c.slug);
-      push({
-        id: c.slug,
-        name: c.name,
-        visible: !hidden.has(c.slug),
-        favorite: favs.has(`${sp.instanceId}:${c.slug}`),
-        isCustom: true,
-      });
+      push(
+        mapServerModelToEntry(
+          { ...c, isCustom: true, capabilities: null },
+          hidden,
+          favs,
+          sp.instanceId,
+        ),
+      );
     }
     providers.push({
       id: sp.instanceId,
@@ -203,7 +238,10 @@ export function mapModelsFromProviders(input: {
     },
     providers,
     availableModels,
-    defaultModelId: sel?.model ?? availableModels[0]?.id ?? "",
+    hostPending: input.serverSettings === null,
+    defaultModelId: sel?.model ?? "",
+    defaultInstanceId: sel?.instanceId,
+    fallbackInstanceId: input.serverSettings?.fallbackModelSelection?.instanceId,
     fallbackModelId: input.serverSettings?.fallbackModelSelection?.model ?? null,
     reasoningEffort: normEffort(sel?.options?.find((o) => o.id === "reasoningEffort")?.value),
     idleCompaction: normCompaction(input.serverSettings?.idleCompaction),
@@ -281,18 +319,25 @@ export function mapSpacesFromStore(
 }
 
 export function mapProjectsFromState(input: {
+  readonly environmentId: EnvironmentId | null;
   readonly projects?: ReadonlyArray<EnvironmentProject> | null | undefined;
   readonly domainProjection?: DomainProjectionState | null | undefined;
-  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly serverSettings?: ServerSettings | null | undefined;
   readonly translate?: MessageResolver | undefined;
-}): ProjectsSettingsData {
+}): ProjectsSettingsData & { readonly hostProjects: ReadonlyArray<EnvironmentProject> } {
   const translate = input.translate ?? m;
+  // IDs may repeat on different hosts. Resolve the list once for grants, dialogs and writes.
+  const hostProjects = (input.projects ?? []).filter(
+    (p) => p.environmentId === input.environmentId,
+  );
   const grants = Object.values(input.domainProjection?.grants ?? {});
   const bots = Object.values(input.domainProjection?.bots ?? {})
     .filter((b) => b.lifecycle === "active")
     .sort((l, r) => (l.isMain !== r.isMain ? (l.isMain ? -1 : 1) : l.name.localeCompare(r.name)));
 
-  const folders: AuthorizedProjectItem[] = (input.projects ?? [])
+  const server = input.environmentId ? input.serverSettings : null;
+  const worktreeDefaults = server ? worktreeDefaultsFromHost(server) : undefined;
+  const folders: AuthorizedProjectItem[] = hostProjects
     .filter((p) => p.isScratch !== true)
     .map((p) => {
       const granted = new Set(
@@ -310,7 +355,26 @@ export function mapProjectsFromState(input: {
         botName: b.name,
         granted: granted.has(b.botId),
       }));
+      const stored = server?.projectSettingsOverrides[p.id];
+      const preferences: ProjectPreferences | undefined =
+        server && worktreeDefaults
+          ? {
+              projectId: p.id,
+              reply: stored?.responseStreamingMode ?? "inherit",
+              hostReply: server.responseStreamingMode,
+              cleanup:
+                stored?.worktreeCleanup === undefined
+                  ? "inherit"
+                  : (stored.worktreeCleanup?.mode ?? "storage"),
+              hostCleanup: worktreeDefaults.cleanupMode,
+              rules:
+                stored?.worktreeCleanup === undefined
+                  ? worktreeDefaults.cleanupRules
+                  : resolveWorktreeCleanup(server, p.id),
+            }
+          : undefined;
       return {
+        ...(preferences ? { preferences } : {}),
         id: p.id,
         name: p.title,
         path: p.workspaceRoot,
@@ -320,27 +384,10 @@ export function mapProjectsFromState(input: {
       };
     });
 
-  const server = input.serverSettings;
-  const cleanup = server?.worktreeCleanup;
   return {
+    hostProjects,
     folders,
-    ...(server
-      ? {
-          worktreeDefaults: {
-            worktreesDirectory: server.worktreesDirectory ?? "",
-            worktreeCleanupEnabled: cleanup?.mode === "custom",
-            worktreeCleanupAfterDays:
-              (cleanup?.mode === "custom" ? cleanup.rules.worktreeAfterDays : null) ?? 14,
-            defaultAutoPull: Boolean(server.defaultAutoPull),
-            newWorktreesStartFromOrigin: server.newWorktreesStartFromOrigin ?? true,
-            worktreeSubmodules: server.worktreeSubmodules ?? "inherit",
-            defaultThreadEnvMode:
-              server.defaultThreadEnvMode === "local" || server.defaultThreadEnvMode === "worktree"
-                ? server.defaultThreadEnvMode
-                : "inherit",
-          },
-        }
-      : {}),
+    worktreeDefaults,
   };
 }
 
@@ -352,12 +399,12 @@ export function mapDevicesFromHost(input: {
   readonly canPairClient?: boolean | undefined;
   readonly pairedDevices?: ReadonlyArray<PairedDeviceItem> | null | undefined;
   readonly clientSettings?: Partial<ClientSettings> | null | undefined;
-  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly serverSettings?: ServerSettings | null | undefined;
   readonly translate?: MessageResolver | undefined;
 }): DevicesSettingsData {
   const translate = input.translate ?? m;
   const { clientSettings: c, serverSettings: s } = input;
-  const bg = s?.backgroundActivityProfile;
+  const bg = s ? resolveServerBackgroundActivitySettings(s) : null;
   return {
     hostName: input.hostName?.trim() || translate(msg("Local host")),
     hostAddress: input.hostAddress?.trim() || UNKNOWN_METRIC,
@@ -365,11 +412,16 @@ export function mapDevicesFromHost(input: {
     ...(input.serverVersion !== undefined ? { serverVersion: input.serverVersion } : {}),
     ...(input.canPairClient !== undefined ? { canPairClient: input.canPairClient } : {}),
     pairedDevices: input.pairedDevices ?? [],
-    ...(s !== undefined && s !== null
+    ...(s && bg
       ? {
           requireConnectDeviceApproval: Boolean(s.requireConnectDeviceApproval),
-          backgroundActivityProfile:
-            bg === "performance" || bg === "battery-saver" ? bg : "balanced",
+          backgroundActivityProfile: bg.profile,
+          gitFetch: {
+            intervalMs: Duration.toMillis(bg.automaticGitFetchInterval),
+            presetMs: Duration.toMillis(
+              getBackgroundActivityPresetSettings(bg.profile).automaticGitFetchInterval,
+            ),
+          },
           speechModelId: s.speechModelId,
           speechAcceleration: s.speechAcceleration,
         }
@@ -389,61 +441,6 @@ export function mapDevicesFromHost(input: {
         }
       : {}),
   };
-}
-
-export const findModelProviderInstance = ({
-  modelId,
-  providers,
-  serverSettings,
-}: {
-  readonly modelId: string;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly serverSettings?: ServerSettings | undefined;
-}): ServerProvider | undefined =>
-  providers.find((p) => p.models.some((mEntry) => mEntry.slug === modelId)) ??
-  providers.find((p) =>
-    readCustomModelsFromInstance(serverSettings, p.instanceId).some((e) => e.slug === modelId),
-  );
-
-export function buildModelVisibilityPatch(input: {
-  readonly modelId: string;
-  readonly visible: boolean;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly serverSettings: ServerSettings;
-  readonly clientSettings: ClientSettings;
-}): Pick<ClientSettings, "providerModelPreferences"> | null {
-  const id = findModelProviderInstance(input)?.instanceId;
-  if (!id) return null;
-  const cur = input.clientSettings.providerModelPreferences[id] ?? {
-    hiddenModels: [],
-    modelOrder: [],
-  };
-  const hiddenModels = input.visible
-    ? cur.hiddenModels.filter((s) => s !== input.modelId)
-    : Array.from(new Set([...cur.hiddenModels, input.modelId]));
-  return {
-    providerModelPreferences: {
-      ...input.clientSettings.providerModelPreferences,
-      [id]: { hiddenModels, modelOrder: [...cur.modelOrder] },
-    },
-  };
-}
-
-export function buildModelFavoritePatch(input: {
-  readonly modelId: string;
-  readonly providers: ReadonlyArray<ServerProvider>;
-  readonly serverSettings?: ServerSettings | undefined;
-  readonly clientSettings: ClientSettings;
-}): Pick<ClientSettings, "favorites"> | null {
-  const id = findModelProviderInstance(input)?.instanceId;
-  if (!id) return null;
-  const hit = input.clientSettings.favorites.some(
-    (e) => e.provider === id && e.model === input.modelId,
-  );
-  const filtered = input.clientSettings.favorites.filter(
-    (e) => !(e.provider === id && e.model === input.modelId),
-  );
-  return { favorites: hit ? filtered : [...filtered, { provider: id, model: input.modelId }] };
 }
 
 export const resolveHostConnectionStatus = (phase: string | undefined): HostConnectionStatus =>

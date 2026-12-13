@@ -1,7 +1,11 @@
 import { projectComposerContextForProvider } from "@exodus/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@exodus/shared/assistantCitations";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@exodus/contracts/content";
-import { StartValidationFailure, type OrchestrationV2Run } from "@exodus/contracts/execution";
+import {
+  isCompactionCommandMessage,
+  StartValidationFailure,
+  type OrchestrationV2Run,
+} from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -107,7 +111,7 @@ export const prepareTurnStartPermit = Effect.fnUntraced(function* ({
     providerMessage.text.trimStart().startsWith("/")
   ) {
     const isEmptyCompaction =
-      providerMessage.text.trim().toLowerCase() === "/compact" && !projection.hasConversation;
+      isCompactionCommandMessage(providerMessage) && !projection.hasConversation;
     // Preparation may select a new provider; account commands still target the last native session.
     const nativeThreads = new Map(
       projection.providerThreads

@@ -1,8 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - PKCE uses unpadded base64url, which Node's crypto owns.
 import * as NodeCrypto from "node:crypto";
 
-import { IMAP_CONNECTOR_KIND } from "@exodus/contracts/observation";
 import {
+  GMAIL_CONNECTOR_KIND,
+  GMAIL_READONLY_SCOPE,
+  IMAP_CONNECTOR_KIND,
   ExternalAccountRejected,
   type ExternalAccountBeginAuthorizationRequest,
   type ExternalAccountBeginAuthorizationResponse,
@@ -15,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError } from "effect/sql/SqlError";
 
@@ -22,6 +25,7 @@ import {
   guardCredentialEndpoint,
   OutboundDnsLookup,
 } from "../../platform/http/outboundUrlGuard.ts";
+import { GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL } from "../../platform/http/googleOAuthLoopback.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
 import { publishLegacyExternalAccountCredentials } from "./legacyExternalAccountCredentials.ts";
@@ -30,6 +34,8 @@ import { ExternalAccountHttp, guardedHttpLayer } from "./oauthHttp.ts";
 export { ExternalAccountHttp, guardedHttpLayer };
 
 const REFRESH_SKEW_MS = 60_000;
+const GMAIL_PROFILE_PROBE =
+  "https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=historyId";
 
 const rejected = (reason: ExternalAccountRejected["reason"]) =>
   new ExternalAccountRejected({ reason });
@@ -89,6 +95,46 @@ const TokenResponse = Schema.Struct({
   refresh_token: Schema.optional(Schema.String),
   expires_in: Schema.Number,
   token_type: Schema.optional(Schema.String),
+  scope: Schema.optional(Schema.String),
+});
+
+const GMAIL_IDENTITY_URL =
+  "https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress";
+const decodeGmailProfile = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      emailAddress: Schema.String.check(
+        Schema.isMaxLength(320),
+        Schema.isPattern(/^[^@\s]+@[^@\s]+$/),
+      ),
+    }),
+  ),
+);
+
+// Compare a per-connection salted mailbox fingerprint, never a label, OAuth client ID or Personal Center profile.
+const gmailIdentity = Effect.fn("OAuthTokenManager.gmailIdentity")(function* (
+  http: ExternalAccountHttp["Service"],
+  accountId: string,
+  accessToken: string,
+  previous: string | null,
+) {
+  const response = yield* http.get({
+    configuredUrl: GMAIL_IDENTITY_URL,
+    url: GMAIL_IDENTITY_URL,
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+  if (response.status !== 200) return yield* rejected("connection_failed");
+  const { emailAddress } = yield* decodeGmailProfile(response.bodyText).pipe(
+    Effect.mapError(() => rejected("token_rejected")),
+  );
+  const salt = previous?.slice(0, 32) ?? NodeCrypto.randomBytes(16).toString("hex");
+  const fingerprint =
+    salt +
+    NodeCrypto.createHash("sha256")
+      .update(`gmail\0${salt}\0${accountId}\0${emailAddress.toLowerCase()}`)
+      .digest("hex");
+  if (previous !== null && previous !== fingerprint) return yield* rejected("token_rejected");
+  return fingerprint;
 });
 
 const encodeToken = Schema.encodeEffect(Schema.fromJsonString(TokenSecret));
@@ -97,15 +143,24 @@ const encodePending = Schema.encodeEffect(Schema.fromJsonString(PendingSecret));
 const decodePending = Schema.decodeUnknownEffect(Schema.fromJsonString(PendingSecret));
 const decodeTokenResponse = Schema.decodeEffect(Schema.fromJsonString(TokenResponse));
 
+type AuthorizationRequest = Exclude<
+  typeof ExternalAccountBeginAuthorizationRequest.Type,
+  { readonly callback: "gmail_desktop" }
+>;
+
 export class OAuthTokenManager extends Context.Service<
   OAuthTokenManager,
   {
     readonly beginAuthorization: (
-      request: typeof ExternalAccountBeginAuthorizationRequest.Type,
+      request: AuthorizationRequest,
     ) => Effect.Effect<
       typeof ExternalAccountBeginAuthorizationResponse.Type,
       ExternalAccountRejected
     >;
+    readonly discardPendingAuthorization: (
+      accountId: string,
+      state: string,
+    ) => Effect.Effect<void, ExternalAccountRejected>;
     readonly completeAuthorization: (
       request: typeof ExternalAccountCompleteAuthorizationRequest.Type,
     ) => Effect.Effect<void, ExternalAccountRejected>;
@@ -177,6 +232,8 @@ const make = Effect.gen(function* () {
   };
 
   type AccountCredential = {
+    readonly connectorKind: string;
+    readonly gmailIdentityHash: string | null;
     readonly status: "pending" | "active" | "revoked";
     readonly secretGeneration: number;
     readonly publishedGeneration: number | null;
@@ -188,6 +245,8 @@ const make = Effect.gen(function* () {
   const readAccount = (accountId: string) =>
     query(
       sql<{
+        readonly connectorKind: string;
+        readonly gmailIdentityHash: string | null;
         readonly status: AccountCredential["status"];
         readonly secretGeneration: number;
         readonly publishedGeneration: number | null;
@@ -195,8 +254,8 @@ const make = Effect.gen(function* () {
         readonly tokenUrl: string | null;
         readonly probeUrl: string | null;
       }>`
-        SELECT status, secret_generation AS secretGeneration,
-          published_generation AS publishedGeneration,
+        SELECT connector_kind AS connectorKind, status, secret_generation AS secretGeneration,
+          published_generation AS publishedGeneration, gmail_identity_hash AS gmailIdentityHash,
           authorize_url AS authorizeUrl, token_url AS tokenUrl, probe_url AS probeUrl
         FROM exodus_external_accounts WHERE account_id = ${accountId} AND connector_kind <> ${IMAP_CONNECTOR_KIND}
       `,
@@ -207,13 +266,20 @@ const make = Effect.gen(function* () {
         if (row.authorizeUrl === null || row.tokenUrl === null) {
           return Effect.fail(rejected("url_rejected"));
         }
+        if (
+          row.connectorKind === GMAIL_CONNECTOR_KIND &&
+          (row.authorizeUrl !== GOOGLE_AUTHORIZE_URL || row.tokenUrl !== GOOGLE_TOKEN_URL)
+        )
+          return Effect.fail(rejected("url_rejected"));
         return Effect.succeed({
+          connectorKind: row.connectorKind,
+          gmailIdentityHash: row.gmailIdentityHash,
           status: row.status,
           secretGeneration: row.secretGeneration,
           publishedGeneration: row.publishedGeneration,
           authorizeUrl: row.authorizeUrl,
           tokenUrl: row.tokenUrl,
-          probeUrl: row.probeUrl,
+          probeUrl: row.connectorKind === GMAIL_CONNECTOR_KIND ? GMAIL_PROFILE_PROBE : row.probeUrl,
         } satisfies AccountCredential);
       }),
     );
@@ -403,13 +469,20 @@ const make = Effect.gen(function* () {
       return yield* rejected("token_rejected");
     if (response.status < 200 || response.status >= 300)
       return yield* rejected("connection_failed");
-    return yield* decodeTokenResponse(response.bodyText).pipe(
+    const parsed = yield* decodeTokenResponse(response.bodyText).pipe(
       Effect.mapError(() => rejected("token_rejected")),
     );
+    if (
+      account.connectorKind === GMAIL_CONNECTOR_KIND &&
+      parsed.scope !== undefined &&
+      parsed.scope.trim() !== GMAIL_READONLY_SCOPE
+    )
+      return yield* rejected("token_rejected");
+    return parsed;
   });
 
   const beginAuthorization = Effect.fn("OAuthTokenManager.begin")(function* (
-    request: typeof ExternalAccountBeginAuthorizationRequest.Type,
+    request: AuthorizationRequest,
   ) {
     const account = yield* readAccount(request.accountId);
     if (account.status === "revoked") return yield* rejected("revoked");
@@ -419,6 +492,18 @@ const make = Effect.gen(function* () {
     ) {
       return yield* rejected("url_rejected");
     }
+    if (
+      account.connectorKind === GMAIL_CONNECTOR_KIND &&
+      (request.scopes.length !== 1 || request.scopes[0] !== GMAIL_READONLY_SCOPE)
+    ) {
+      return yield* rejected("invalid_request");
+    }
+    if (
+      account.connectorKind === GMAIL_CONNECTOR_KIND &&
+      account.gmailIdentityHash === null &&
+      account.status === "active"
+    )
+      return yield* rejected("invalid_request");
     yield* requireCredentialUrl(account.authorizeUrl);
     yield* requireCredentialUrl(account.tokenUrl);
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -452,13 +537,32 @@ const make = Effect.gen(function* () {
     url.searchParams.set("client_id", request.clientId);
     url.searchParams.set("redirect_uri", request.redirectUri);
     url.searchParams.set("scope", request.scopes.join(" "));
+    if (account.connectorKind === GMAIL_CONNECTOR_KIND) {
+      // Reauthorizing must issue a refresh token too; polling outlives the browser session.
+      url.searchParams.set("access_type", "offline");
+      url.searchParams.set("prompt", "consent");
+    }
     url.searchParams.set("state", state);
     url.searchParams.set("code_challenge", challenge);
     url.searchParams.set("code_challenge_method", "S256");
     return { authorizationUrl: url.toString(), state };
   });
 
-  const completeAuthorization = Effect.fn("OAuthTokenManager.complete")(function* (
+  const discardPendingAuthorization = Effect.fn("OAuthTokenManager.discardPending")(function* (
+    accountId: string,
+    state: string,
+  ) {
+    const generation = authorizationAttemptGeneration(state);
+    if (generation === undefined) return;
+    const name = externalAccountPendingSecretName(accountId, generation);
+    const saved = Option.getOrUndefined(yield* readNamed(name, decodePending));
+    if (saved?.state === state) yield* removeNamed(name);
+  });
+
+  // Take the verifier exactly once, even if clients submit the same callback concurrently.
+  // Only secret-store access is serialized, not the remote exchange.
+  const pendingLock = yield* Semaphore.make(1);
+  const takePending = Effect.fn("OAuthTokenManager.takePending")(function* (
     request: typeof ExternalAccountCompleteAuthorizationRequest.Type,
   ) {
     const generation = authorizationAttemptGeneration(request.state);
@@ -473,6 +577,14 @@ const make = Effect.gen(function* () {
       return yield* rejected("invalid_request");
     }
     yield* removeNamed(pendingName);
+    return pending;
+  }, pendingLock.withPermits(1));
+
+  const completeAuthorization = Effect.fn("OAuthTokenManager.complete")(function* (
+    request: typeof ExternalAccountCompleteAuthorizationRequest.Type,
+  ) {
+    const pending = yield* takePending(request);
+    const { generation } = pending;
     const parsed = yield* postToken(
       request.accountId,
       pending.tokenUrl,
@@ -486,6 +598,12 @@ const make = Effect.gen(function* () {
     );
     if (parsed.refresh_token === undefined) return yield* rejected("token_rejected");
     const before = yield* readAccount(request.accountId);
+    const gmail = before.connectorKind === GMAIL_CONNECTOR_KIND;
+    if (gmail && (before.status === "revoked" || before.secretGeneration !== generation))
+      return yield* rejectStaleWrite(before.status);
+    const identity = gmail
+      ? yield* gmailIdentity(http, request.accountId, parsed.access_token, before.gmailIdentityHash)
+      : null;
     const candidate = generation + 1;
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     yield* writeNamed(
@@ -507,8 +625,15 @@ const make = Effect.gen(function* () {
     }>`
       UPDATE exodus_external_accounts
       SET status = 'active', secret_generation = secret_generation + 1,
-          published_generation = secret_generation + 1, updated_at = ${updatedAt}, revoked_at = NULL
+          published_generation = secret_generation + 1, updated_at = ${updatedAt}, revoked_at = NULL,
+          gmail_identity_hash = ${identity}
       WHERE account_id = ${request.accountId} AND status <> 'revoked' AND secret_generation = ${generation}
+        AND (connector_kind <> ${GMAIL_CONNECTOR_KIND}
+          OR gmail_identity_hash = ${identity}
+          OR (gmail_identity_hash IS NULL AND status = 'pending' AND NOT EXISTS (
+            SELECT 1 FROM exodus_observation_subscriptions s
+            WHERE s.credential_scope_key = exodus_external_accounts.credential_scope_key
+          )))
       RETURNING secret_generation AS secretGeneration, published_generation AS publishedGeneration
     `);
     if (activated === undefined || activated.publishedGeneration !== candidate) {
@@ -616,6 +741,7 @@ const make = Effect.gen(function* () {
 
   return OAuthTokenManager.of({
     beginAuthorization,
+    discardPendingAuthorization,
     completeAuthorization,
     accessToken,
     clearSecrets,

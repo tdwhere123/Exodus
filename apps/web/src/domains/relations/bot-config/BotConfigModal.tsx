@@ -323,9 +323,12 @@ function skillRowDescription(
   gt: ReturnType<typeof useGT>,
 ): string | undefined {
   const parts: string[] = [];
-  if (s.shadowedByName)
+  if (s.managed) parts.push(gt("Installed on this host"));
+  if (s.shadowedByNative) parts.push(gt("Overridden by a Pi skill"));
+  else if (s.shadowedByName)
     parts.push(gt("Overridden by project skill {name}", { name: s.shadowedByName }));
-  if (s.providerEnabled === false) parts.push(gt("Disabled in Pi"));
+  if (s.providerEnabled === false)
+    parts.push(s.managed ? gt("Unavailable on this host") : gt("Disabled in Pi"));
   if (s.description) parts.push(s.description);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -374,7 +377,7 @@ function SkillGroup({
                 name={skill.name}
                 {...(description === undefined ? {} : { description })}
                 checked={skill.enabled}
-                disabled={disabled}
+                disabled={disabled || (skill.managed === true && skill.providerEnabled === false)}
                 onChange={(enabled) => onToggleSkill(skill.id, enabled)}
               />
             );

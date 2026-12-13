@@ -111,6 +111,18 @@ describe("regular-text steer admission", () => {
     }),
   );
 
+  it.effect("never interrupts an active prompt by steering a native compact command", () =>
+    Effect.gen(function* () {
+      const { session, sent, ctx } = yield* setup;
+      const rejected = yield* Effect.flip(
+        session.steer({ ...input, prompt: " /COMPACT keep notes" }),
+      );
+      assert.match(rejected.message, /separate turn/);
+      assert.isFalse(yield* Deferred.isDone(sent));
+      assert.strictEqual(ctx.activeTurn?.turnId, input.turnId);
+    }),
+  );
+
   it.effect("keeps command dispatch non-blocking and preserves send failure", () =>
     Effect.gen(function* () {
       const command = yield* setup;
@@ -150,7 +162,6 @@ const stoppingAtRegistration = Effect.fnUntraced(function* (prompt: string) {
     openInput: { ...ctx.openInput, executionIdentity: identity },
     activeTurn: null,
     idleMaintenance: null,
-    pendingCompacts: [],
     permit: {
       runIdentity: identity,
       barrierEndpoint: "local-test",
@@ -212,7 +223,6 @@ const stoppingAtRegistration = Effect.fnUntraced(function* (prompt: string) {
     assert.deepStrictEqual(finished, ["delivery"]);
     assert.isNull(runtime.activeTurn);
     assert.isEmpty(runtime.pendingPrompts);
-    assert.isEmpty(runtime.pendingCompacts);
   });
   return { runtime, session, aborting, acknowledge, releaseStart, sent };
 });

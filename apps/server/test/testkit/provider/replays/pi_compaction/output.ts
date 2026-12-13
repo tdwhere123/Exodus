@@ -81,6 +81,19 @@ export function assertPiCompactionOutput(
     field(compactionResult, "estimatedTokensAfter"),
   );
 
+  // The summary's request spend is distinct from the post-compaction context window.
+  assert.include(compactionTurn?.turnTokenUsage, {
+    usageStatus: "complete",
+    inputTokens: 693,
+    cachedInputTokens: 693,
+    outputTokens: 1003,
+    reasoningTokens: 660,
+  });
+  const refusal = projection.providerTurns.find(
+    (turn) => turn.runAttemptId === compactionRuns[0]?.activeAttemptId,
+  );
+  assert.isUndefined(refusal?.turnTokenUsage);
+
   const recall = projection.turnItems.findLast((item) => item.type === "assistant_message");
   assert.include(recall?.text, PI_COMPACTION_MARKER);
 }

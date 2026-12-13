@@ -139,7 +139,6 @@ export function SpaceWorkspace({
   const [outlets, setOutlets] = useState<ReadonlyMap<LayoutOutletSlot, HTMLElement>>(
     () => new Map(),
   );
-  const outletsRef = useRef(outlets);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [keepAliveController] = useState(() => createKeepAliveController());
@@ -211,27 +210,36 @@ export function SpaceWorkspace({
     });
   }, [activeEngine, effectiveLayout, effectivePresentation, snapshot.revision]);
 
-  const bindOutlet = (
-    slot: LayoutOutletSlot,
-    element: HTMLElement | null,
-    released?: HTMLElement | null,
-  ) => {
-    const previous = outletsRef.current.get(slot) ?? null;
-    if (element === null && released && previous !== released) {
-      if (slot !== "navigation") keepAliveController.evacuateOutlet(released);
-      return;
-    }
-    if (previous === element) return;
-    if (slot !== "navigation") {
-      const leaving = element === null ? (released ?? previous) : previous;
-      if (leaving) keepAliveController.evacuateOutlet(leaving);
-    }
-    const next = new Map(outletsRef.current);
-    if (element) next.set(slot, element);
-    else next.delete(slot);
-    outletsRef.current = next;
-    setOutlets(next);
-  };
+  // Ref callbacks and the external layout engine share a mount lifetime. A fresh
+  // navigation ref would detach and reattach on every outlet state update.
+  const [{ bindOutlet, bindNavigation }] = useState(() => {
+    let current = outlets;
+    const bindOutlet = (
+      slot: LayoutOutletSlot,
+      element: HTMLElement | null,
+      released?: HTMLElement | null,
+    ) => {
+      const previous = current.get(slot) ?? null;
+      if (element === null && released && previous !== released) {
+        if (slot !== "navigation") keepAliveController.evacuateOutlet(released);
+        return;
+      }
+      if (previous === element) return;
+      if (slot !== "navigation") {
+        const leaving = element === null ? (released ?? previous) : previous;
+        if (leaving) keepAliveController.evacuateOutlet(leaving);
+      }
+      const next = new Map(current);
+      if (element) next.set(slot, element);
+      else next.delete(slot);
+      current = next;
+      setOutlets(next);
+    };
+    return {
+      bindOutlet,
+      bindNavigation: (element: HTMLDivElement | null) => bindOutlet("navigation", element),
+    };
+  });
 
   const selectedExtra = getSelectedGroupView(effectiveLayout.activity.extras);
   // When the anchor moves away, expose the next tab without changing the saved anchor selection.
@@ -383,7 +391,7 @@ export function SpaceWorkspace({
         aria-label={gt("Navigation")}
       >
         <div data-ex-nav-rail-body="">
-          <div data-ex-outlet="navigation" ref={(el) => bindOutlet("navigation", el)} />
+          <div data-ex-outlet="navigation" ref={bindNavigation} />
           {!effectiveLayout.navigation.view ? (
             <div data-ex-empty-slot="">
               <T>No navigation view</T>

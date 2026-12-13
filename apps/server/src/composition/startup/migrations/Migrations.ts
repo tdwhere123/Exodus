@@ -18,15 +18,30 @@ import {
   type SqliteMigratorContract,
 } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import ExodusV010 from "./ExodusV010.ts";
+import GmailExternalAccountIdentity from "./GmailExternalAccountIdentity.ts";
+import ManagedSkillPackages from "./ManagedSkillPackages.ts";
+import { collectionHealthDdl } from "./settings/collectionHealth.ts";
+import { externalMcpDdl } from "./settings/externalMcp.ts";
 
 export const migrationManifest = [...releaseMigrationManifest];
 export const migrationHistoryConflicts = releaseHistoryConflicts;
 export const BUILD_MIGRATION_HEAD = migrationManifest.at(-1)![0];
-const initialize = Migrator.make({})({
-  loader: Migrator.fromRecord({ "1_ExodusV010": ExodusV010 }),
+const loader = Migrator.fromRecord({
+  "1_ExodusV010": ExodusV010,
+  "2_ExternalCollectionHealth": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    for (const ddl of collectionHealthDdl) yield* sql.unsafe(ddl);
+  }),
+  "3_ExternalMcpRegistry": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    for (const ddl of externalMcpDdl) yield* sql.unsafe(ddl);
+  }),
+  "4_ManagedSkillPackages": ManagedSkillPackages,
+  "5_GmailExternalAccountIdentity": GmailExternalAccountIdentity,
 });
+const migrate = Migrator.make({});
 
-const needsInitialization = Effect.gen(function* () {
+const needsInitializationUpTo = Effect.fn("needsInitializationUpTo")(function* (target: number) {
   const sql = yield* SqlClient.SqlClient;
   const objects = yield* sql<{
     name: string;
@@ -43,10 +58,13 @@ const needsInitialization = Effect.gen(function* () {
       recorded.length > 0 &&
       migrationHistoryConflicts(recorded).length === 0
     ) {
-      return recorded.length < migrationManifest.length;
+      return migrationManifest.slice(recorded.length).some(([id]) => id <= target);
     }
   }
-  return yield* new Migrator.MigrationError({ kind: "BadState", message: differentProfileMessage });
+  return yield* new Migrator.MigrationError({
+    kind: "BadState",
+    message: differentProfileMessage,
+  });
 });
 
 export const runMigrations = Effect.fn("runMigrations")(function* (
@@ -55,19 +73,22 @@ export const runMigrations = Effect.fn("runMigrations")(function* (
     readonly personaSeedStateDir?: string | undefined;
   } = {},
 ) {
-  if (!(yield* needsInitialization) || (options.toMigrationInclusive ?? Infinity) < 1) return [];
+  const target = options.toMigrationInclusive ?? BUILD_MIGRATION_HEAD;
+  if (target < 1 || !(yield* needsInitializationUpTo(target))) return [];
   const sql = yield* SqlClient.SqlClient;
   yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
   // Wrap Effect's creation of the migration ledger too: no empty ledger survives a failed baseline.
   const result = yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* sql.unsafe(`PRAGMA application_id = ${RELEASE_APPLICATION_ID}`);
-      const result = yield* initialize;
+      const result = yield* migrate({
+        loader: Effect.map(loader, (entries) => entries.filter(([id]) => id <= target)),
+      });
       const broken = yield* sql`PRAGMA foreign_key_check`;
       if (broken.length)
         return yield* new Migrator.MigrationError({
           kind: "BadState",
-          message: "Foreign key check failed in release baseline.",
+          message: "Foreign key check failed while migrating the release database.",
         });
       return result;
     }),
@@ -78,7 +99,7 @@ export const runMigrations = Effect.fn("runMigrations")(function* (
 const sqliteMigrator: SqliteMigratorContract = {
   buildMigrationHead: BUILD_MIGRATION_HEAD,
   migrationHistoryConflicts,
-  hasPendingMigrations: needsInitialization,
+  hasPendingMigrations: needsInitializationUpTo(BUILD_MIGRATION_HEAD),
   runMigrations,
 };
 registerDefaultSqliteMigrator(sqliteMigrator);

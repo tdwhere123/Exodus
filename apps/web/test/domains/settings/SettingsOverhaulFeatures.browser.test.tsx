@@ -1,16 +1,17 @@
-import { BotId } from "@exodus/contracts/protocol/identity";
+import { BotId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { SkillId } from "@exodus/contracts/execution";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../render";
 import "~/ui/tokens.css";
 import { OpenSourceLicensesDialog } from "~/domains/settings/OpenSourceLicensesDialog";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
-import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
-import { BotSkillsSection } from "~/domains/settings/sections/BotSkillsSection";
+import { BundledCapabilities, ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
+import { ManagedSkillPackages } from "~/domains/settings/sections/skills/ManagedSkillPackages";
+import { BotSkillsSection } from "~/domains/settings/sections/skills/BotSkillsSection";
 import {
   DiagnosticsSettingsSection,
   DevicesSettingsSection,
@@ -28,14 +29,54 @@ function localized(ui: ReactNode) {
 }
 
 describe("Settings overhaul interactive browser flows", () => {
+  const instanceId = ProviderInstanceId.make("pi");
+  it("confirms the selected SKILL.md and never treats receipt-only success as readback", async () => {
+    const write = vi.fn(async () => "accepted" as const);
+    await using screen = await render(
+      localized(
+        <ManagedSkillPackages supported installed={[]} assignments={[]} bots={[]} write={write} />,
+      ),
+    );
+    await screen.getByRole("button", { name: "Install SKILL.md" }).click();
+    const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const install = screen.getByRole("button", { name: "Install", exact: true });
+    const upload = async (name: string, document: string) => {
+      await userEvent.upload(input, new File([document], name, { type: "text/markdown" }));
+      await expect.element(install).toBeEnabled();
+      await install.click();
+    };
+    await upload("notes.md", "Wrong filename");
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    expect(write).not.toHaveBeenCalled();
+    const document = "---\nname: note\ndescription: Note\n---\nExample";
+    await upload("SKILL.md", document);
+    await expect.poll(() => write.mock.calls.length).toBe(1);
+    expect(write).toHaveBeenCalledExactlyOnceWith({ operation: "install", document }, null);
+    await expect.element(screen.getByText("No local skills installed")).toBeVisible();
+  });
+
   it("opens the chosen neighbor's skills using its stable identity", async () => {
     const onManage = vi.fn();
     const bots = [
-      { botId: BotId.make("a"), name: "Mira", avatar: "mira", status: "valid_empty", skills: [] },
-      { botId: BotId.make("b"), name: "Ren", avatar: "ren", status: "no-model", skills: [] },
+      {
+        instanceId,
+        botId: BotId.make("a"),
+        name: "Mira",
+        avatar: "mira",
+        status: "valid_empty",
+        skills: [],
+      },
+      {
+        instanceId: undefined,
+        botId: BotId.make("b"),
+        name: "Ren",
+        avatar: "ren",
+        status: "no-model",
+        skills: [],
+      },
     ] as const;
     await using screen = await render(
-      localized(<BotSkillsSection bots={bots} onManage={onManage} />),
+      localized(<BotSkillsSection catalogs={[]} bots={bots} onManage={onManage} />),
     );
     await screen.getByRole("button", { name: /Ren/ }).click();
     expect(onManage).toHaveBeenCalledExactlyOnceWith(bots[1]!.botId);
@@ -52,18 +93,39 @@ describe("Settings overhaul interactive browser flows", () => {
       effective: true,
     };
     const bots = [
-      { botId: BotId.make("a"), name: "Mira", avatar: "mira", status: "fresh", skills: [skill] },
       {
+        instanceId,
+        botId: BotId.make("a"),
+        name: "Mira",
+        avatar: "mira",
+        status: "fresh",
+        skills: [skill],
+      },
+      {
+        instanceId,
         botId: BotId.make("b"),
         name: "Ren",
         avatar: "ren",
         status: "fresh",
         skills: [{ ...skill, providerEnabled: false, effective: false }],
       },
-      { botId: BotId.make("c"), name: "Xi", avatar: "xi", status: "stale", skills: [skill] },
+      {
+        instanceId,
+        botId: BotId.make("c"),
+        name: "Xi",
+        avatar: "xi",
+        status: "stale",
+        skills: [skill],
+      },
     ] as const;
     await using screen = await render(
-      localized(<BotSkillsSection bots={bots} onManage={onManage} />),
+      localized(
+        <BotSkillsSection
+          catalogs={[{ instanceId, source: "Pi", status: "fresh", skills: [skill] }]}
+          bots={bots}
+          onManage={onManage}
+        />,
+      ),
     );
     const search = screen.getByRole("searchbox", { name: "Search skills" });
     await search.fill("missing");
@@ -73,6 +135,57 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.element(screen.getByText("Available to 1")).toBeVisible();
     await expect.element(screen.getByText("Catalog out of date")).toBeVisible();
     await screen.getByRole("button", { name: /Ren.*Disabled by provider/ }).click();
+    expect(onManage).toHaveBeenCalledExactlyOnceWith(bots[1].botId);
+  });
+
+  it("keeps matching skill paths on separate providers distinct when searching and managing", async () => {
+    const onManage = vi.fn();
+    const skill = {
+      skillId: SkillId.make("shared"),
+      name: "Shared guide",
+      enabled: true,
+      providerEnabled: true,
+      effective: true,
+    };
+    const second = ProviderInstanceId.make("second");
+    const bots = [
+      {
+        instanceId,
+        botId: BotId.make("home"),
+        name: "Home Bot",
+        avatar: null,
+        status: "fresh",
+        skills: [skill],
+      },
+      {
+        instanceId: second,
+        botId: BotId.make("work"),
+        name: "Work Bot",
+        avatar: null,
+        status: "fresh",
+        skills: [skill],
+      },
+    ] as const;
+    await using screen = await render(
+      localized(
+        <BotSkillsSection
+          catalogs={[
+            { instanceId, source: "Home", status: "fresh", skills: [skill] },
+            { instanceId: second, source: "Office", status: "fresh", skills: [skill] },
+          ]}
+          bots={bots}
+          onManage={onManage}
+        />,
+      ),
+    );
+    await expect.element(screen.getByText("Shared guide")).toHaveLength(2);
+    await screen.getByRole("searchbox", { name: "Search skills" }).fill("Office");
+    await screen.getByText("Discovered by Office").click();
+    await expect.element(screen.getByText("Available to 1")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /Home Bot.*Available globally/ }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: /Work Bot.*Available globally/ }).click();
     expect(onManage).toHaveBeenCalledExactlyOnceWith(bots[1].botId);
   });
 
@@ -213,6 +326,41 @@ describe("Settings overhaul interactive browser flows", () => {
 
     await screen.getByLabelText("Delete custom model Custom Model").click();
     expect(onDeleteCustomModel).toHaveBeenCalledWith("pi", "anthropic/custom-1");
+  });
+
+  it("finds host capabilities by permission or descriptor without offering installation controls", async () => {
+    await using screen = await render(
+      localized(
+        <BundledCapabilities
+          bundle={{
+            label: "Studio",
+            version: "0.1.0",
+            apps: [
+              { id: "terminal", description: "Interactive PTY", access: ["processes", "files"] },
+              { id: "speech", description: "Transcription", access: ["network", "audio"] },
+            ],
+          }}
+        />,
+      ),
+    );
+    await screen.getByText("Capabilities and access", { exact: true }).click();
+    const search = screen.getByRole("searchbox", { name: "Search capabilities or access" });
+    const terminal = screen.getByText("May use: Processes · Files", { exact: true });
+    const speech = screen.getByText("May use: Network · Audio", { exact: true });
+    await search.fill("  FILES  pty ");
+    await expect.element(terminal).toBeVisible();
+    await expect.element(speech).not.toBeInTheDocument();
+    await search.fill("network");
+    await expect.element(speech).toBeVisible();
+    await expect.element(terminal).not.toBeInTheDocument();
+    await search.fill("not present");
+    await expect
+      .element(screen.getByRole("status"))
+      .toHaveTextContent("No matching built-in capabilities");
+    await search.fill("");
+    await expect.element(terminal).toBeVisible();
+    await expect.element(speech).toBeVisible();
+    expect(screen.container.querySelector('[role="switch"],button')).toBeNull();
   });
 
   it("opens groups independently and reveals disabled views across groups", async () => {

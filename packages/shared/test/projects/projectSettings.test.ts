@@ -371,6 +371,72 @@ describe("projectSettingsOverrides patches", () => {
 });
 
 describe("resolveWorktreeCleanup", () => {
+  it("snapshots current cleanup rules for partial project edits without copying other settings", () => {
+    const policy = { projectId, key: "worktreeCleanup" } as const;
+    const custom = { ...policy, value: { mode: "custom", rules: {} } } as const;
+    const initial = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      storageCleanup: { worktreeAfterDays: 17, logsAfterDays: 2 },
+      worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 9, worktreeOnDelete: true } },
+      setProjectPreference: custom,
+    });
+    expect(initial).not.toHaveProperty("setProjectPreference");
+    expect(initial.projectSettingsOverrides[projectId]).toEqual({
+      worktreeCleanup: { mode: "custom", rules: resolveWorktreeCleanup(initial, null) },
+    });
+    expect(resolveWorktreeCleanup(initial, projectId)).not.toHaveProperty("logsAfterDays");
+    const edited = applyServerSettingsPatch(initial, {
+      worktreeCleanup: { mode: "off" },
+      setProjectPreference: {
+        ...policy,
+        value: { mode: "custom", rules: { worktreeSettledAfterDays: 0 } },
+      },
+    });
+    expect(resolveWorktreeCleanup(edited, projectId)).toMatchObject({
+      worktreeAfterDays: 9,
+      worktreeOnDelete: true,
+      worktreeSettledAfterDays: 0,
+    });
+    const storage = applyServerSettingsPatch(edited, {
+      setProjectPreference: { ...policy, value: null },
+    });
+    expect(resolveWorktreeCleanup(storage, projectId).worktreeAfterDays).toBe(17);
+    const inherited = applyServerSettingsPatch(storage, {
+      setProjectPreference: { ...policy, value: "inherit" },
+    });
+    expect(inherited.projectSettingsOverrides).toEqual({});
+    expect(resolveWorktreeCleanup(inherited, projectId).worktreeAfterDays).toBeNull();
+    const off = applyServerSettingsPatch(inherited, { setProjectPreference: custom });
+    expect(off.projectSettingsOverrides[projectId]?.worktreeCleanup).toEqual({
+      mode: "custom",
+      rules: resolveWorktreeCleanup(inherited, null),
+    });
+  });
+
+  it("targets only the requested key even alongside an intentional whole-entry replacement", () => {
+    const providerInstances = { [ProviderInstanceId.make("pi_1")]: { enabled: false } };
+    const other = { defaultAutoPull: true };
+    const before = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances, defaultAutoPull: true },
+        [otherProjectId]: other,
+      },
+    });
+    const next = applyServerSettingsPatch(before, {
+      projectSettingsOverrides: { [projectId]: { worktreeCleanup: { mode: "off" } } },
+      setProjectPreference: { projectId, key: "responseStreamingMode", value: "turn" },
+    });
+    expect(next.projectSettingsOverrides).toEqual({
+      [projectId]: {
+        worktreeCleanup: { mode: "off" },
+        providerInstances,
+        responseStreamingMode: "turn",
+      },
+      [otherProjectId]: other,
+    });
+    expect(next.projectAutoPullOverrides).toEqual({ [otherProjectId]: true });
+    expect(before.projectSettingsOverrides[projectId]?.defaultAutoPull).toBe(true);
+  });
+
   it("inherits machine rules, disables one project and keeps custom rules isolated", () => {
     const machine = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       storageCleanup: {

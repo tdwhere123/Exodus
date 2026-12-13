@@ -34,6 +34,8 @@ export function GeneralSettingsSection({
   const toolVisibility: GeneralSettingsData["toolCallVisibility"] =
     g.toolCallVisibility === "zen" ? "hideAll" : g.toolCallVisibility;
   const off = !onChangeGeneral;
+  const hostReady = g.hostAccess !== "pending";
+  const hostOff = off || !hostReady || g.hostAccess === "readOnly";
 
   const sw = (
     k:
@@ -47,7 +49,9 @@ export function GeneralSettingsSection({
     <SettingsSwitchRow
       label={label}
       description={description}
-      disabled={off}
+      disabled={
+        k === "promptSuggestionsEnabled" || k === "keepAwakeWhileAgentsWork" ? hostOff : off
+      }
       checked={g[k]}
       onCheckedChange={(v) => onChangeGeneral?.({ [k]: v })}
     />
@@ -97,18 +101,21 @@ export function GeneralSettingsSection({
       </SettingsGroup>
 
       <SettingsGroup title={<T>Conversation display</T>}>
-        <SettingsSegmentedRow<GeneralSettingsData["responseStreamingMode"]>
-          label={<T>Reply display</T>}
-          ariaLabel={gt("Reply display")}
-          description={<T>Read long replies as paragraphs arrive or wait for the full reply.</T>}
-          value={g.responseStreamingMode}
-          disabled={off}
-          items={[
-            ["paragraph", <T key="paragraph">By paragraph</T>],
-            ["turn", <T key="turn">Full reply</T>],
-          ]}
-          onValueChange={(responseStreamingMode) => onChangeGeneral?.({ responseStreamingMode })}
-        />
+        {hostReady ? (
+          <SettingsSegmentedRow<GeneralSettingsData["responseStreamingMode"]>
+            label={<T>Reply display</T>}
+            ariaLabel={gt("Reply display")}
+            description={<T>Read long replies as paragraphs arrive or wait for the full reply.</T>}
+            value={g.responseStreamingMode}
+            optimistic={false}
+            disabled={hostOff}
+            items={[
+              ["paragraph", <T key="paragraph">By paragraph</T>],
+              ["turn", <T key="turn">Full reply</T>],
+            ]}
+            onValueChange={(responseStreamingMode) => onChangeGeneral?.({ responseStreamingMode })}
+          />
+        ) : null}
         <SettingsSelectRow<GeneralSettingsData["toolCallVisibility"]>
           label={<T>Tool call visibility</T>}
           ariaLabel={gt("Tool call visibility")}
@@ -129,11 +136,12 @@ export function GeneralSettingsSection({
           ]}
           onValueChange={(toolCallVisibility) => onChangeGeneral?.({ toolCallVisibility })}
         />
-        {sw(
-          "promptSuggestionsEnabled",
-          <T>Prompt suggestions</T>,
-          <T>Suggest likely follow-up prompts after completed turns.</T>,
-        )}
+        {hostReady &&
+          sw(
+            "promptSuggestionsEnabled",
+            <T>Prompt suggestions</T>,
+            <T>Suggest likely follow-up prompts after completed turns.</T>,
+          )}
       </SettingsGroup>
 
       <SettingsGroup title={<T>Notifications</T>}>
@@ -188,15 +196,17 @@ export function GeneralSettingsSection({
         )}
       </SettingsGroup>
 
-      <SettingsDisclosure summary={<T>Power and background work</T>}>
-        <InsetGroup>
-          {sw(
-            "keepAwakeWhileAgentsWork",
-            <T>Keep host awake while agents work</T>,
-            <T>Prevents idle system sleep while a turn or worker is running.</T>,
-          )}
-        </InsetGroup>
-      </SettingsDisclosure>
+      {hostReady ? (
+        <SettingsDisclosure summary={<T>Power and background work</T>}>
+          <InsetGroup>
+            {sw(
+              "keepAwakeWhileAgentsWork",
+              <T>Keep host awake while agents work</T>,
+              <T>Prevents idle system sleep while a turn or worker is running.</T>,
+            )}
+          </InsetGroup>
+        </SettingsDisclosure>
+      ) : null}
     </>
   );
 }

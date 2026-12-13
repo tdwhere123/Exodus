@@ -4,7 +4,15 @@ import {
 } from "@exodus/client-runtime/execution";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 
-import { MessageId, RunAttemptId, RunId, ThreadId } from "@exodus/contracts/protocol/identity";
+import type { ServerProvider } from "@exodus/contracts/host";
+import {
+  MessageId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+} from "@exodus/contracts/protocol/identity";
 
 import type { OrchestrationV2ThreadProjection } from "@exodus/contracts/execution";
 import * as DateTime from "effect/DateTime";
@@ -343,6 +351,15 @@ describe("Composer text entry and projected queue state", () => {
     });
     expect(derivedQueue.openQuestionCount).toBe(1);
     expect(derivedQueue.queueState.activeRun?.canSteer).toBe(true);
+    const compacting = deriveConversationQueueStateFromThread({
+      target: MAIN_TARGET,
+      thread: {
+        ...fakeThread,
+        messages: [{ id: MessageId.make("msg-r1"), role: "user", text: "/compact" }],
+      } as unknown as OrchestrationV2ThreadProjection,
+      resourceWait: null,
+    });
+    expect(compacting.queueState.activeRun?.canSteer).toBe(false);
     const cached = deriveConversationQueueStateFromThread({
       target: MAIN_TARGET,
       threadId: fakeThread.thread.id,
@@ -634,4 +651,37 @@ describe("Composer text entry and projected queue state", () => {
       deriveConversationQueueStateFromThread({ ...input, thread: queued }).threadLoadState,
     ).toEqual({ status: "ready" });
   });
+});
+
+it("shows only visible models for each instance in the Main picker without dropping custom models", () => {
+  const secondary = ProviderInstanceId.make("secondary");
+  const providers: ServerProvider[] = [PROVIDER_MAIN, secondary].map((instanceId) => ({
+    instanceId,
+    driver: ProviderDriverKind.make("pi"),
+    enabled: true,
+    installed: true,
+    version: "1.0.0",
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-12-04T00:00:00Z",
+    models: [
+      { slug: "shared", name: "Shared", isCustom: false, capabilities: null },
+      { slug: "custom", name: "Custom", isCustom: true, capabilities: null },
+    ],
+    slashCommands: [],
+    skills: [],
+  }));
+  const options = deriveComposerModelSummary(
+    emptyDomainProjectionState,
+    MAIN_TARGET,
+    providers,
+    "Choose",
+    "dots",
+    { [PROVIDER_MAIN]: { hiddenModels: ["shared", "custom"], modelOrder: [] } },
+  )?.options;
+  expect(options?.map(({ instanceId, model }) => [instanceId, model])).toEqual([
+    [PROVIDER_MAIN, "custom"],
+    [secondary, "shared"],
+    [secondary, "custom"],
+  ]);
 });

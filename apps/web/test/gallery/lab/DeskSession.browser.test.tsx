@@ -15,6 +15,10 @@ it("keeps settings, edited documents and the selected conversation across langua
   await using screen = await openLab("collage", "celadon");
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   const queue = screen.getByRole("tab", { name: "排队发送" });
+  const note = screen.getByRole("tab", { name: "阅读笔记", exact: true });
+  const plan = screen.getByRole("tab", { name: "本周计划", exact: true });
+  await expect.element(note).toBeVisible();
+  await expect.element(plan).toBeVisible();
   await button("设置").click();
   await button("通用").click();
   await queue.click();
@@ -27,6 +31,7 @@ it("keeps settings, edited documents and the selected conversation across langua
   const desk = screen.getByTestId("lab-frame-celadon");
   await expect.element(desk.getByText("Where should I start tomorrow?")).toBeVisible();
   await expect.element(desk.getByRole("tab", { name: "Reading notes" })).toBeVisible();
+  await expect.element(desk.getByRole("tab", { name: "Weekly plan" })).toBeVisible();
   await expect.element(desk.getByRole("textbox", { name: "Note text" })).toHaveValue("湖边随笔");
   await screen.getByTestId("lab-option-split").click();
   await expect.element(screen.getByTestId("lab-frame-original")).toBeVisible();
@@ -36,6 +41,8 @@ it("keeps settings, edited documents and the selected conversation across langua
   await expect.element(desk.getByRole("checkbox", { name: /Merge duplicate/ })).toBeChecked();
   await screen.getByTestId("lab-option-single").click();
   await screen.getByTestId("lab-option-zh").click();
+  await expect.element(note).toBeVisible();
+  await expect.element(plan).toBeVisible();
   await expect.element(screen.getByRole("textbox", { name: "笔记正文" })).toHaveValue("湖边随笔");
   await expect.element(screen.getByRole("textbox", { name: "消息输入框" })).toHaveValue("问问 Ren");
   await button("设置").click();
@@ -67,6 +74,26 @@ it("isolates independently created neighbors with the same local ID and retains 
   await expect
     .element(screen.getByRole("textbox", { name: "Message composer" }))
     .toHaveValue("白露的草稿");
+});
+
+it("translates the preset branch tab and its source without remounting the draft", async () => {
+  await using screen = await openLab("work-log", "celadon");
+  const branch = screen.getByRole("tab", { name: "书摘怎么分类", exact: true });
+  const anchor = screen.getByRole("button", { name: "打开分支「书摘怎么分类」", exact: true });
+  const draft = screen.getByRole("textbox", { name: "消息输入框" }).nth(1);
+  await anchor.click();
+  await expect.element(branch).toHaveAttribute("aria-selected", "true");
+  await draft.fill("整理摘录");
+  await screen.getByTestId("lab-option-en").click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Organizing highlights", exact: true }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect
+    .element(screen.getByRole("button", { name: "Open branch Organizing highlights", exact: true }))
+    .toBeVisible();
+  await screen.getByTestId("lab-option-zh").click();
+  await expect.element(branch).toHaveAttribute("aria-selected", "true");
+  await expect.element(draft).toHaveValue("整理摘录");
 });
 
 it("keeps a new branch beside its source when switching language and comparing desks", async () => {

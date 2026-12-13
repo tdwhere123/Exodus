@@ -5,13 +5,16 @@ import { ProviderMark } from "~/ui/brand/ProviderMark";
 import { CaretRight } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { formatCountValue, type ProviderModelEntry } from "../settingsTypes";
-import type { ProviderAuthActions, UpstreamProviderAuthItem } from "./providerAuthModel";
+import type {
+  ProviderAuthActions,
+  UpstreamProviderAuthItem,
+  ProviderModelTarget,
+} from "./providerAuthModel";
 import { ProviderInlineSetupTray } from "./ProviderInlineSetupTray";
 import {
   ProviderAuthBadge,
   ProviderModelsPanel,
   renderProviderStatus,
-  useLocalModelOverrides,
 } from "./ProviderModelsAccordion";
 import "../settings.css";
 
@@ -22,11 +25,13 @@ interface ProviderAuthDirectoryProps {
   readonly items: ReadonlyArray<UpstreamProviderAuthItem>;
   readonly auth?: ProviderAuthActions | undefined;
   readonly mode?: "settings" | "onboarding" | undefined;
-  readonly defaultModelId?: string | undefined;
+  readonly defaultModelKey?: string | undefined;
   readonly searchQuery?: string | undefined;
-  readonly onChangeDefaultModel?: ((modelId: string) => void) | undefined;
-  readonly onToggleModelVisibility?: ((modelId: string, visible: boolean) => void) | undefined;
-  readonly onToggleModelFavorite?: ((modelId: string) => void) | undefined;
+  readonly onChangeDefaultModel?: ((model: ProviderModelTarget) => void) | undefined;
+  readonly onToggleModelVisibility?:
+    | ((model: ProviderModelTarget, visible: boolean) => void)
+    | undefined;
+  readonly onToggleModelFavorite?: ((model: ProviderModelTarget) => void) | undefined;
   readonly onAddCustomModel?: ((providerId: string, slug: string) => void) | undefined;
   readonly onDeleteCustomModel?: ((providerId: string, modelId: string) => void) | undefined;
   readonly initialExpandedProviderId?: string | null | undefined;
@@ -41,8 +46,6 @@ function ownsActiveFlow(item: UpstreamProviderAuthItem, auth: ProviderAuthAction
   );
 }
 
-type ModelOverrides = ReturnType<typeof useLocalModelOverrides>;
-
 function ProviderDirectoryRow({
   item,
   filteredModels,
@@ -50,8 +53,7 @@ function ProviderDirectoryRow({
   hasSearchFilter,
   mode,
   auth,
-  defaultModelId,
-  overrides,
+  defaultModelKey,
   dir,
   onToggleExpand,
 }: {
@@ -61,11 +63,14 @@ function ProviderDirectoryRow({
   readonly hasSearchFilter: boolean;
   readonly mode: "settings" | "onboarding";
   readonly auth?: ProviderAuthActions | undefined;
-  readonly defaultModelId: string;
-  readonly overrides: ModelOverrides;
+  readonly defaultModelKey: string;
   readonly dir: Pick<
     ProviderAuthDirectoryProps,
-    "onChangeDefaultModel" | "onAddCustomModel" | "onDeleteCustomModel"
+    | "onChangeDefaultModel"
+    | "onToggleModelVisibility"
+    | "onToggleModelFavorite"
+    | "onAddCustomModel"
+    | "onDeleteCustomModel"
   >;
   readonly onToggleExpand: () => void;
 }) {
@@ -172,14 +177,8 @@ function ProviderDirectoryRow({
                 filteredModels={filteredModels}
                 hasSearchFilter={hasSearchFilter}
                 allowCustomModel={item.connected}
-                defaultModelId={defaultModelId}
-                visibilityOverrides={overrides.visibilityOverrides}
-                favoriteOverrides={overrides.favoriteOverrides}
-                onChangeDefaultModel={dir.onChangeDefaultModel}
-                onToggleModelVisibility={overrides.handleToggleVisibility}
-                onToggleModelFavorite={overrides.handleToggleFavorite}
-                onAddCustomModel={dir.onAddCustomModel}
-                onDeleteCustomModel={dir.onDeleteCustomModel}
+                defaultModelKey={defaultModelKey}
+                {...dir}
               />
             </div>
           ) : null}
@@ -193,7 +192,7 @@ export function ProviderAuthDirectory({
   items,
   auth,
   mode = "settings",
-  defaultModelId = "",
+  defaultModelKey = "",
   searchQuery = "",
   onChangeDefaultModel,
   onToggleModelVisibility,
@@ -204,7 +203,6 @@ export function ProviderAuthDirectory({
 }: ProviderAuthDirectoryProps) {
   const [expandedId, setExpandedId] = useState<string | null>(initialExpandedProviderId);
   const [moreOpen, setMoreOpen] = useState(false);
-  const overrides = useLocalModelOverrides(onToggleModelVisibility, onToggleModelFavorite);
   const q = searchQuery.trim().toLowerCase();
   const hasSearchFilter = q.length > 0;
 
@@ -234,9 +232,14 @@ export function ProviderAuthDirectory({
       hasSearchFilter={hasSearchFilter}
       mode={mode}
       auth={auth}
-      defaultModelId={defaultModelId}
-      overrides={overrides}
-      dir={{ onChangeDefaultModel, onAddCustomModel, onDeleteCustomModel }}
+      defaultModelKey={defaultModelKey}
+      dir={{
+        onChangeDefaultModel,
+        onToggleModelVisibility,
+        onToggleModelFavorite,
+        onAddCustomModel,
+        onDeleteCustomModel,
+      }}
       onToggleExpand={() => setExpandedId((cur) => (cur === item.id ? null : item.id))}
     />
   );

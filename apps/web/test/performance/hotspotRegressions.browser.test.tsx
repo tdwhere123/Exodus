@@ -57,9 +57,7 @@ vi.mock("~/connection/catalog", async (importOriginal) => {
     ...actual,
     environmentCatalog: {
       ...actual.environmentCatalog,
-      catalogValueAtom: ReactivityAtom.make({
-        environments: [{ environmentId: "env-perf-baseline" as EnvironmentId, enabled: true }],
-      }),
+      catalogValueAtom: ReactivityAtom.make(() => mocked.api!.catalog),
     },
   };
 });

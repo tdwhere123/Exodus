@@ -25,7 +25,11 @@ import { useState, type ChangeEvent } from "react";
 import { authEnvironment } from "~/environments/access";
 import { newExodusRequestId } from "~/environments/exodus";
 import { serverEnvironment } from "~/environments/server";
-import { useUpdateEnvironmentSettings } from "~/environments/settings/clientSettings";
+import {
+  useUpdateEnvironmentSettings,
+  useUpdateEnvironmentModelPreferences,
+  useToggleEnvironmentModelFavorite,
+} from "~/environments/settings/clientSettings";
 import { shellEnvironment } from "~/environments/shell";
 import { projectEnvironment } from "~/environments/workspace/projects";
 import { newProjectId } from "~/host/identity/clientIds";
@@ -44,16 +48,11 @@ import type {
 import {
   canonicalShortcut,
   canonicalWhen,
-  findModelProviderInstance,
   readCustomModelsFromInstance,
 } from "../settingsProjection";
+import type { ProviderModelTarget } from "../../providers/providerAuthModel";
 import { resolvePrimaryPiProvider } from "./useProviderAuthController";
-import {
-  errorFromCause,
-  pickDefined,
-  saveEnvPatch,
-  type StatusCallbacks,
-} from "./useSettingsPreferences";
+import { errorFromCause, saveEnvPatch, type StatusCallbacks } from "./useSettingsPreferences";
 
 export type SettingsDispatchCommand = (
   environmentId: EnvironmentId,
@@ -180,6 +179,9 @@ interface UseSettingsActionsOptions extends StatusCallbacks {
   readonly serverProviders: ReadonlyArray<ServerProvider>;
   readonly environmentSettings: ServerSettings;
   readonly canWriteAccess: boolean;
+  readonly canWriteHostSettings: boolean;
+  readonly canManageProviders: boolean;
+  readonly canManageProjects: boolean;
   readonly onUpdateProfile: (patch: UserProfilePatch) => void;
   readonly onAddProjectFolderOverride?: (() => void) | undefined;
   readonly onOpenLogsOverride?: (() => void) | undefined;
@@ -201,6 +203,8 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
   const patchS = (p: Partial<typeof s>) => setS((c) => ({ ...c, ...p }));
   const envId = o.resolvedEnvId;
   const updateEnv = useUpdateEnvironmentSettings(envId);
+  const toggleFavorite = useToggleEnvironmentModelFavorite(envId);
+  const savePreferences = useUpdateEnvironmentModelPreferences(envId);
 
   const createProj = useAtomCommand(projectEnvironment.create, QUIET_CMD);
   const deleteProj = useAtomCommand(projectEnvironment.delete, QUIET_CMD);
@@ -393,25 +397,19 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
 
   const saveModelSlot = (
     field: "textGenerationModelSelection" | "fallbackModelSelection",
-    modelId: string | null,
+    target: ProviderModelTarget | null,
     errMsg: string,
   ) => {
     const cur = o.environmentSettings.textGenerationModelSelection;
-    const hit = modelId
-      ? findModelProviderInstance({
-          modelId,
-          providers: o.serverProviders,
-          serverSettings: o.environmentSettings,
-        })
-      : undefined;
+    if (target && !target.instanceId) return o.markError(errMsg);
     saveEnv(
       {
         [field]:
-          modelId === null
+          target === null
             ? null
             : {
-                instanceId: hit?.instanceId ?? cur.instanceId,
-                model: modelId,
+                instanceId: target.instanceId,
+                model: target.id,
                 ...(field === "textGenerationModelSelection" && cur.options !== undefined
                   ? { options: cur.options }
                   : {}),
@@ -420,6 +418,28 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
       errMsg,
     );
   };
+
+  const modelHandlers = o.canWriteHostSettings
+    ? {
+        onChangeDefaultModel: (target: ProviderModelTarget) =>
+          saveModelSlot(
+            "textGenerationModelSelection",
+            target,
+            gt("Could not update default model."),
+          ),
+        onChangeFallbackModel: (target: ProviderModelTarget | null) =>
+          saveModelSlot("fallbackModelSelection", target, gt("Could not update fallback model.")),
+        onToggleModelFavorite: ({ id, instanceId }: ProviderModelTarget) => {
+          if (instanceId) void toggleFavorite(instanceId, id);
+        },
+        onToggleModelVisibility: ({ id, instanceId }: ProviderModelTarget, visible: boolean) => {
+          if (instanceId)
+            void savePreferences({
+              setModelsHidden: [{ provider: instanceId, model: id, hidden: !visible }],
+            });
+        },
+      }
+    : {};
 
   const kbEntry = (command: string, key: string, when?: string) => ({
     key,
@@ -454,9 +474,7 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
     failMsg: string,
   ) => confirmEnv(prompt, run, failMsg, { onOk: o.onRefreshStorage });
 
-  const surfaceHandlers = {
-    avatarUploading: s.avatarUploading,
-    avatarError: s.avatarError,
+  const projectHandlers = {
     onAddProjectFolder: () => {
       if (o.onAddProjectFolderOverride) return o.onAddProjectFolderOverride();
       if (typeof window !== "undefined" && window.desktopBridge) {
@@ -546,74 +564,12 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
         gt("Could not remove project folder."),
       );
     },
-    onUpdateWorktreeDefaults: (patch) => {
-      const cur = o.environmentSettings.worktreeCleanup;
-      const r = cur?.mode === "custom" ? cur.rules : null;
-      const hasCleanup =
-        patch.worktreeCleanupEnabled !== undefined || patch.worktreeCleanupAfterDays !== undefined;
-      saveEnv(
-        {
-          ...pickDefined(patch, [
-            "worktreesDirectory",
-            "defaultAutoPull",
-            "newWorktreesStartFromOrigin",
-          ]),
-          ...(patch.worktreeSubmodules !== undefined && {
-            worktreeSubmodules:
-              patch.worktreeSubmodules === "inherit" ? null : patch.worktreeSubmodules,
-          }),
-          ...(patch.defaultThreadEnvMode !== undefined && {
-            defaultThreadEnvMode:
-              patch.defaultThreadEnvMode === "inherit" ? null : patch.defaultThreadEnvMode,
-          }),
-          ...(hasCleanup && {
-            worktreeCleanup: !(patch.worktreeCleanupEnabled ?? cur?.mode === "custom")
-              ? { mode: "off" }
-              : {
-                  mode: "custom",
-                  rules: {
-                    worktreeKeepWhen: r?.worktreeKeepWhen ?? "uncommitted-changes",
-                    worktreeAfterDays: patch.worktreeCleanupAfterDays ?? r?.worktreeAfterDays ?? 14,
-                    worktreeSettledAfterDays: r?.worktreeSettledAfterDays ?? null,
-                    worktreeOnMerge: r?.worktreeOnMerge ?? true,
-                    worktreeOnDelete: r?.worktreeOnDelete ?? true,
-                    worktreeUnchanged: r?.worktreeUnchanged ?? true,
-                  },
-                },
-          }),
-        },
-        gt("Could not update worktree defaults."),
-      );
-    },
-    onPairNewClient: () => patchS({ pairClientOpen: true }),
+  } satisfies Partial<SettingsSurfaceProps>;
+  const providerHandlers = {
     onConfigureProvider: (id) =>
       o.onConfigureProviderOverride
         ? o.onConfigureProviderOverride(id)
         : patchS({ configuringProviderId: id }),
-    onChangeDefaultModel: (id) =>
-      saveModelSlot("textGenerationModelSelection", id, gt("Could not update default model.")),
-    onChangeFallbackModel: (id) =>
-      saveModelSlot("fallbackModelSelection", id, gt("Could not update fallback model.")),
-    onChangeReasoningEffort: (effort: ReasoningEffortLevel) => {
-      const cur = o.environmentSettings.textGenerationModelSelection;
-      saveEnv(
-        {
-          textGenerationModelSelection: {
-            instanceId: cur.instanceId,
-            model: cur.model,
-            options: [
-              ...(cur.options ?? []).filter((e) => e.id !== "reasoningEffort"),
-              { id: "reasoningEffort", value: effort },
-            ],
-          },
-        },
-        gt("Could not update reasoning effort."),
-      );
-    },
-    onChangeIdleCompaction: (idleCompaction) =>
-      saveEnv({ idleCompaction }, gt("Could not update idle compaction policy.")),
-    onToggleProviderUpdateChecks: (enableProviderUpdateChecks) =>
-      saveEnv({ enableProviderUpdateChecks }, gt("Could not update runtime check setting.")),
     onAddCustomModel: (providerId, slug) => {
       const trimmed = slug.trim();
       if (!trimmed) return;
@@ -642,6 +598,56 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
       mutateCustomModels(providerId, gt("Could not remove custom model."), true, (cur) =>
         cur.filter((e) => rawSlug(e).trim() !== modelId),
       ),
+  } satisfies Partial<SettingsSurfaceProps>;
+  const generationHandlers = {
+    onChangeReasoningEffort: (effort: ReasoningEffortLevel) => {
+      const cur = o.environmentSettings.textGenerationModelSelection;
+      saveEnv(
+        {
+          textGenerationModelSelection: {
+            instanceId: cur.instanceId,
+            model: cur.model,
+            options: [
+              ...(cur.options ?? []).filter((e) => e.id !== "reasoningEffort"),
+              { id: "reasoningEffort", value: effort },
+            ],
+          },
+        },
+        gt("Could not update reasoning effort."),
+      );
+    },
+    onChangeIdleCompaction: (idleCompaction) =>
+      saveEnv({ idleCompaction }, gt("Could not update idle compaction policy.")),
+    onToggleProviderUpdateChecks: (enableProviderUpdateChecks) =>
+      saveEnv({ enableProviderUpdateChecks }, gt("Could not update the model catalog preference.")),
+  } satisfies Partial<SettingsSurfaceProps>;
+
+  const surfaceHandlers = {
+    avatarUploading: s.avatarUploading,
+    avatarError: s.avatarError,
+    ...(o.canManageProjects ? projectHandlers : {}),
+    ...(o.canManageProviders ? providerHandlers : {}),
+    ...(o.canWriteHostSettings ? generationHandlers : {}),
+    ...modelHandlers,
+    onUpdateWorktreeDefaults: o.canWriteHostSettings
+      ? (patch) => saveEnv(patch, gt("Could not update worktree defaults."))
+      : undefined,
+    onUpdateProjectPreference: o.canWriteHostSettings
+      ? (setProjectPreference) => {
+          if (
+            !o.projects.some(
+              (p) =>
+                p.environmentId === envId &&
+                !p.isScratch &&
+                p.id === setProjectPreference.projectId,
+            )
+          ) {
+            return o.markError(gt("Could not update project settings."));
+          }
+          saveEnv({ setProjectPreference }, gt("Could not update project settings."));
+        }
+      : undefined,
+    onPairNewClient: () => patchS({ pairClientOpen: true }),
     onRevokeDevice: (id) =>
       confirmEnv(
         gt("Revoke this paired client session?"),
