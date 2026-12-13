@@ -17,6 +17,7 @@ import type * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import type * as DirectEndpoints from "../../../host/connection/endpoints/DirectEndpoints.ts";
 import type * as RemoteOpenTargets from "../../../host/connection/endpoints/RemoteOpenTargets.ts";
 import type * as ServerEnvironment from "../../../host/connection/endpoints/ServerEnvironment.ts";
+import { BundledApps } from "../../../host/settings/bundledApps.ts";
 import type * as Keybindings from "../../../host/settings/keybindings.ts";
 import type * as EventLoopMonitor from "../../../host/diagnostics/metrics/EventLoopMonitor.ts";
 import type * as ManagedProjectFolders from "../../../workspace/project/store/ManagedProjectFolders.ts";
@@ -184,6 +185,7 @@ export function makeServerConfigLoader(deps: ServerConfigLoaderDeps) {
       driverMetadata,
     );
     const environment = yield* deps.serverEnvironment.getDescriptor;
+    const bundledApps = yield* BundledApps;
     const auth = yield* deps.serverAuth.getDescriptor();
     const scratchWorkspaceRoot = yield* deps.managedFolders.scratchRoot;
     const lastEventLoopStall = yield* deps.eventLoopMonitor.latestNoticeableStall;
@@ -200,6 +202,7 @@ export function makeServerConfigLoader(deps: ServerConfigLoaderDeps) {
 
     return {
       environment,
+      ...(bundledApps === undefined ? {} : { bundledApps }),
       auth,
       cwd: deps.config.cwd,
       databasePath: deps.config.dbPath,

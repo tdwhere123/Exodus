@@ -5,6 +5,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
 } from "@exodus/contracts/access";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
 import { createBackupCommands } from "@exodus/client-runtime/host";
@@ -217,7 +218,6 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   );
 
   const clientSettings = useClientSettings();
-  const projects = useProjects();
   const domainProjection = useExodusDomainProjection(envId);
   const physicalResource = useExodusPhysicalResource(envId);
   const providersByEnv = useEnvironmentProviders();
@@ -227,8 +227,15 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
   const loadedServerSettings = useAtomValue(
     envId ? serverEnvironment.settingsValueAtom(envId) : EMPTY_SERVER_SETTINGS_ATOM,
   );
-  // Other sections use defaults while unread; budgets explicitly gate on loadedServerSettings !== null.
+  // Do not offer worktree cleanup or budget edits from a fabricated snapshot.
   const envSettings = loadedServerSettings ?? DEFAULT_SERVER_SETTINGS;
+  const { hostProjects: projects, ...projectSettings } = mapProjectsFromState({
+    environmentId: envId,
+    projects: useProjects(),
+    domainProjection: domainProjection.state,
+    serverSettings: loadedServerSettings,
+    translate,
+  });
 
   const [usageWindowDays, setUsageWindowDays] = useState<UsageWindowDays>(90);
   const [usageWindow, setUsageWindow] = useState(() => makeWindow(90, undefined, "day"));
@@ -310,6 +317,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     useEnvironmentScope(envId, AuthOrchestrationOperateScope),
     useEnvironmentScope(envId, AuthOrchestrationReadScope),
   ];
+  const canWriteSettings = useEnvironmentScope(envId, AuthSettingsWriteScope);
   const backupActions = useBackupSettingsActions(envId, canMaintain && canOperate && canReadOrch);
   const accessQuery = useEnvironmentQuery(
     envId && canReadAccess
@@ -376,8 +384,12 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
                 title: gt("Skills"),
                 content: (
                   <ConnectedBotSkillsSection
-                    state={domainProjection.status === "ready" ? domainProjection.state : null}
-                    providers={serverProviders}
+                    state={
+                      serverCfg && domainProjection.status === "ready"
+                        ? domainProjection.state
+                        : null
+                    }
+                    providers={serverCfg ? serverProviders : EMPTY_SERVER_PROVIDERS}
                     onManage={props.onManageSkills}
                   />
                 ),
@@ -387,6 +399,9 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         key={envId}
         {...prefs.surfaceHandlers}
         {...actions.surfaceHandlers}
+        onUpdateWorktreeDefaults={
+          canWriteSettings ? actions.surfaceHandlers.onUpdateWorktreeDefaults : undefined
+        }
         rowNavigation={props.rowNavigation}
         activeSection={props.activeSection}
         defaultSection={props.defaultSection}
@@ -434,7 +449,16 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         providerDirectory={providerDirectory}
         providerAuth={providerAuth}
         onRefreshRuntime={onRefreshProviders}
-        spaces={mapSpacesFromStore(spaceSnapshot, store.registry, translate).spaces}
+        spaces={{
+          ...mapSpacesFromStore(spaceSnapshot, store.registry, translate).spaces,
+          hostBundle: serverCfg?.bundledApps
+            ? {
+                label: serverCfg.environment.label,
+                version: serverCfg.environment.serverVersion,
+                apps: serverCfg.bundledApps,
+              }
+            : undefined,
+        }}
         onRestoreDefaultSpaces={() => {
           controller.resetDefaultSpace();
           statusCallbacks.markSaved();
@@ -458,12 +482,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onToggleViewCapability={(id, on) =>
           isResourceRefKind(id) && controller.setViewEnabled(id, on) && statusCallbacks.markSaved()
         }
-        projects={mapProjectsFromState({
-          projects,
-          domainProjection: domainProjection.state,
-          serverSettings: envSettings,
-          translate,
-        })}
+        projects={projectSettings}
         issueTrackersSlot={
           envId === null ? null : <IssueTrackerSettingsSection environmentId={envId} />
         }
@@ -538,6 +557,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         diagnosticsCopied={diagnosticsCopied}
       />
       <AddProjectFolderDialog
+        key={`project-folder:${envId}`}
         open={actions.addProjectOpen}
         onOpenChange={actions.setAddProjectOpen}
         existingProjects={projects}

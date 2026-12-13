@@ -1,10 +1,15 @@
+import { DEFAULT_SERVER_SETTINGS } from "@exodus/contracts/host";
+import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import { useState } from "react";
+import {
+  worktreeDefaultsFromHost,
+  type WorktreeDefaultsPatch,
+} from "~/domains/settings/worktreePreferences";
 import { DEFAULT_GENERAL } from "~/domains/settings/settingsTypes";
 import { extensionCatalog, initialInstallations } from "./extensionCatalog";
 import type { UsagePeriodBudgetSettings } from "@exodus/contracts/execution";
 import type {
   ModelsSettingsData,
-  ProjectsSettingsData,
   DevicesSettingsData,
   UsageWindowDays,
   UserProfilePatch,
@@ -39,17 +44,7 @@ export function useSpecimenSettings(
   const [defaultModelId, setDefaultModelId] = useState<string | null>(null);
   const [idleCompaction, setIdleCompaction] =
     useState<NonNullable<ModelsSettingsData["idleCompaction"]>>("onReturn");
-  const [worktreeDefaults, setWorktreeDefaults] = useState<
-    NonNullable<ProjectsSettingsData["worktreeDefaults"]>
-  >({
-    worktreesDirectory: "",
-    worktreeCleanupEnabled: false,
-    worktreeCleanupAfterDays: 14,
-    defaultAutoPull: false,
-    newWorktreesStartFromOrigin: true,
-    worktreeSubmodules: "inherit",
-    defaultThreadEnvMode: "local",
-  });
+  const [worktreeSettings, setWorktreeSettings] = useState(DEFAULT_SERVER_SETTINGS);
   const [devicePreferences, setDevicePreferences] = useState<Partial<DevicesSettingsData>>({
     requireConnectDeviceApproval: true,
     backgroundActivityProfile: "balanced",
@@ -139,8 +134,9 @@ export function useSpecimenSettings(
     setBudgets,
     idleCompaction,
     setIdleCompaction,
-    worktreeDefaults,
-    setWorktreeDefaults,
+    worktreeDefaults: worktreeDefaultsFromHost(worktreeSettings),
+    updateWorktreeDefaults: (patch: WorktreeDefaultsPatch) =>
+      setWorktreeSettings((settings) => applyServerSettingsPatch(settings, patch)),
     devicePreferences,
     setDevicePreferences,
     scale,

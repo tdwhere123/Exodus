@@ -9,7 +9,7 @@ import type {
 } from "@exodus/contracts/content";
 import type { ClientSettings, ServerProvider, ServerSettings } from "@exodus/contracts/host";
 import { DEFAULT_CODE_FONT_SIZE } from "@exodus/contracts/host";
-import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import type { EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import {
   DEFAULT_KEYBINDINGS,
   parseKeybindingShortcut,
@@ -22,6 +22,7 @@ import { collectFloatingViews, collectResourcesViews, countSpaceViews } from "~/
 import type { SpaceStoreSnapshot } from "~/space/spaceStore";
 import { describeResourceKind, type ViewRegistry } from "~/space/viewRegistry";
 import { VIEW_CATALOG_SPECS } from "../navigation/settingsNavigation";
+import { worktreeDefaultsFromHost } from "../worktreePreferences";
 import { mapServerModelToEntry } from "../providers/providerAuthModel";
 import {
   DEFAULT_GENERAL,
@@ -281,18 +282,23 @@ export function mapSpacesFromStore(
 }
 
 export function mapProjectsFromState(input: {
+  readonly environmentId: EnvironmentId | null;
   readonly projects?: ReadonlyArray<EnvironmentProject> | null | undefined;
   readonly domainProjection?: DomainProjectionState | null | undefined;
-  readonly serverSettings?: Partial<ServerSettings> | null | undefined;
+  readonly serverSettings?: ServerSettings | null | undefined;
   readonly translate?: MessageResolver | undefined;
-}): ProjectsSettingsData {
+}): ProjectsSettingsData & { readonly hostProjects: ReadonlyArray<EnvironmentProject> } {
   const translate = input.translate ?? m;
+  // IDs may repeat on different hosts. Resolve the list once for grants, dialogs and writes.
+  const hostProjects = (input.projects ?? []).filter(
+    (p) => p.environmentId === input.environmentId,
+  );
   const grants = Object.values(input.domainProjection?.grants ?? {});
   const bots = Object.values(input.domainProjection?.bots ?? {})
     .filter((b) => b.lifecycle === "active")
     .sort((l, r) => (l.isMain !== r.isMain ? (l.isMain ? -1 : 1) : l.name.localeCompare(r.name)));
 
-  const folders: AuthorizedProjectItem[] = (input.projects ?? [])
+  const folders: AuthorizedProjectItem[] = hostProjects
     .filter((p) => p.isScratch !== true)
     .map((p) => {
       const granted = new Set(
@@ -320,27 +326,11 @@ export function mapProjectsFromState(input: {
       };
     });
 
-  const server = input.serverSettings;
-  const cleanup = server?.worktreeCleanup;
+  const server = input.environmentId ? input.serverSettings : null;
   return {
+    hostProjects,
     folders,
-    ...(server
-      ? {
-          worktreeDefaults: {
-            worktreesDirectory: server.worktreesDirectory ?? "",
-            worktreeCleanupEnabled: cleanup?.mode === "custom",
-            worktreeCleanupAfterDays:
-              (cleanup?.mode === "custom" ? cleanup.rules.worktreeAfterDays : null) ?? 14,
-            defaultAutoPull: Boolean(server.defaultAutoPull),
-            newWorktreesStartFromOrigin: server.newWorktreesStartFromOrigin ?? true,
-            worktreeSubmodules: server.worktreeSubmodules ?? "inherit",
-            defaultThreadEnvMode:
-              server.defaultThreadEnvMode === "local" || server.defaultThreadEnvMode === "worktree"
-                ? server.defaultThreadEnvMode
-                : "inherit",
-          },
-        }
-      : {}),
+    worktreeDefaults: server ? worktreeDefaultsFromHost(server) : undefined,
   };
 }
 

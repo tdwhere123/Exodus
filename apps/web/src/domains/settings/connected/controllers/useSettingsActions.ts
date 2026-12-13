@@ -48,12 +48,7 @@ import {
   readCustomModelsFromInstance,
 } from "../settingsProjection";
 import { resolvePrimaryPiProvider } from "./useProviderAuthController";
-import {
-  errorFromCause,
-  pickDefined,
-  saveEnvPatch,
-  type StatusCallbacks,
-} from "./useSettingsPreferences";
+import { errorFromCause, saveEnvPatch, type StatusCallbacks } from "./useSettingsPreferences";
 
 export type SettingsDispatchCommand = (
   environmentId: EnvironmentId,
@@ -546,45 +541,7 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
         gt("Could not remove project folder."),
       );
     },
-    onUpdateWorktreeDefaults: (patch) => {
-      const cur = o.environmentSettings.worktreeCleanup;
-      const r = cur?.mode === "custom" ? cur.rules : null;
-      const hasCleanup =
-        patch.worktreeCleanupEnabled !== undefined || patch.worktreeCleanupAfterDays !== undefined;
-      saveEnv(
-        {
-          ...pickDefined(patch, [
-            "worktreesDirectory",
-            "defaultAutoPull",
-            "newWorktreesStartFromOrigin",
-          ]),
-          ...(patch.worktreeSubmodules !== undefined && {
-            worktreeSubmodules:
-              patch.worktreeSubmodules === "inherit" ? null : patch.worktreeSubmodules,
-          }),
-          ...(patch.defaultThreadEnvMode !== undefined && {
-            defaultThreadEnvMode:
-              patch.defaultThreadEnvMode === "inherit" ? null : patch.defaultThreadEnvMode,
-          }),
-          ...(hasCleanup && {
-            worktreeCleanup: !(patch.worktreeCleanupEnabled ?? cur?.mode === "custom")
-              ? { mode: "off" }
-              : {
-                  mode: "custom",
-                  rules: {
-                    worktreeKeepWhen: r?.worktreeKeepWhen ?? "uncommitted-changes",
-                    worktreeAfterDays: patch.worktreeCleanupAfterDays ?? r?.worktreeAfterDays ?? 14,
-                    worktreeSettledAfterDays: r?.worktreeSettledAfterDays ?? null,
-                    worktreeOnMerge: r?.worktreeOnMerge ?? true,
-                    worktreeOnDelete: r?.worktreeOnDelete ?? true,
-                    worktreeUnchanged: r?.worktreeUnchanged ?? true,
-                  },
-                },
-          }),
-        },
-        gt("Could not update worktree defaults."),
-      );
-    },
+    onUpdateWorktreeDefaults: (patch) => saveEnv(patch, gt("Could not update worktree defaults.")),
     onPairNewClient: () => patchS({ pairClientOpen: true }),
     onConfigureProvider: (id) =>
       o.onConfigureProviderOverride

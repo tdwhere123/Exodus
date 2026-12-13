@@ -2088,15 +2088,22 @@
   "7527200c02c1419f": "Auto-pull default branch",
   "f7412498d5cc09fb": "Fetch and fast-forward default branches when creating worktrees.",
   "a5b7fe339c1c2901": "Automatic worktree cleanup",
-  "4760ec06a711bbb4": "Clean up merged and inactive worktrees automatically.",
-  "ade1bc34dd9feeaa": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "d"
-  ],
+  "8cbf486bb48f6f41": "Cleanup policy",
+  "b87a75d26d8e4d26": "Immediately",
+  "92d55fd526db8cea": "1 day",
+  "419bf8ab7ba47d49": "After inactivity",
+  "d530ea1e45f34521": "After a conversation settles",
+  "434a28504d82a935": "When the branch is merged",
+  "e4065d2aa6e6b4b5": "When the conversation is deleted",
+  "ff8fa007de2a5064": "Unchanged worktrees after completion or archiving",
+  "4e51bd7ad5bad23d": "Keep worktrees with",
+  "a899361f5deb3476": "Any local files",
+  "2a1edad49ada9eba": "Changes to tracked files",
+  "8c92f29a2b29adb5": "Uncommitted changes",
+  "80a502dba03b792f": "Cleanup policy",
+  "e698d158e870f803": "Applies to projects without their own cleanup rules.",
+  "a10a90582b1133ac": "Use storage defaults",
+  "e66b1a220bb156c2": "View inherited rules",
   "744b0d946ec5ea93": [
     {
       "i": 1,
@@ -6743,5 +6750,24 @@
   "16c7551d19998c6d": "Waiting to compact context…",
   "c88ed561ea1c8880": "Context compaction",
   "c0063bbb6fe26a3a": "Context compaction cancelled",
-  "6ea295b055cefff8": "{before} → {after} tokens"
+  "6ea295b055cefff8": "{before} → {after} tokens",
+  "93ade1a4fd485bc3": "Audio",
+  "795854feef8d2f52": "Browser",
+  "9cc48e5c9ee46026": "Devices",
+  "01fa9527ec549e71": "Network",
+  "e4681b602fff93da": "Processes",
+  "c21114abc33989a3": "Workflow triggers",
+  "7c796f06e90c1e6e": "Document text extraction",
+  "eb82db526046e4dc": "Speech recognition and synthesis",
+  "fe6fbd248adf97f1": "Device management",
+  "6994444f4fec4070": "Browser preview",
+  "a4380762611c94e4": "Source control",
+  "c9f7088032909765": "Built into {host}",
+  "d43799504d48017e": "Included with host version {version}. These capabilities do not grant access to neighbors.",
+  "a7fdf1cde7a158a5": "No built-in capabilities reported",
+  "93bb9b0373fab6c1": "Capabilities and access",
+  "cfbf11e262b3c9af": "May use: {resources}",
+  "90e5d92dcad8f448": "Discovered by {provider}",
+  "cfa6449db20acd8d": "Availability unknown",
+  "8bbdee146023f959": "No neighbor uses this skill provider"
 }

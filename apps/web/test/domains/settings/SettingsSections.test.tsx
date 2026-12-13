@@ -1,3 +1,7 @@
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { PI_DRIVER_KIND } from "@exodus/contracts/execution";
+import type { ServerProvider } from "@exodus/contracts/host";
+import { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,7 +13,11 @@ import { buildUpstreamProviderAuthItems } from "~/domains/settings/providers/pro
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { ThemeEditorDrawer } from "~/domains/settings/theme-editor/ThemeEditorDrawer";
 import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
-import { ProjectsSettingsSection } from "~/domains/settings/WorkspaceSections";
+import { ConnectedBotSkillsSection } from "~/domains/settings/connected/ConnectedBotSkillsSection";
+import {
+  ProjectsSettingsSection,
+  SpacesSettingsSection,
+} from "~/domains/settings/WorkspaceSections";
 
 initializeGT({
   defaultLocale: "en",
@@ -157,6 +165,79 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("Add custom model");
     expect(html).toContain('aria-label="Remove Claude Sonnet 4.6 from favorites"');
     expect(html).not.toContain('data-variant="outline"');
+  });
+
+  it("shows only reported host bundles and never turns them into view switches or grants", () => {
+    const spaces = { spaces: [], viewCapabilities: [] };
+    const unknown = renderEn(<SpacesSettingsSection spaces={spaces} />);
+    expect(unknown).not.toContain("Capabilities and access");
+    expect(unknown).not.toContain("No built-in capabilities reported");
+    const html = renderEn(
+      <SpacesSettingsSection
+        spaces={{
+          ...spaces,
+          hostBundle: {
+            label: "Studio",
+            version: "0.1.3",
+            apps: [
+              { id: "terminal", description: "Local terminal", access: ["files", "processes"] },
+            ],
+          },
+        }}
+      />,
+    );
+    expect(html).toContain("Built into Studio");
+    expect(html).toContain("Included with host version 0.1.3");
+    expect(html).toContain("May use: Files · Processes");
+    expect(html).not.toContain("Browser preview");
+    expect(html).not.toContain('role="switch"');
+  });
+
+  it("reads fresh global skills even without Bots, not project scopes or stale lists", () => {
+    const provider: ServerProvider = {
+      instanceId: ProviderInstanceId.make("pi"),
+      driver: PI_DRIVER_KIND,
+      enabled: true,
+      installed: true,
+      status: "ready",
+      version: "1.9.0",
+      auth: { status: "authenticated" },
+      displayName: "Studio provider",
+      checkedAt: "2026-12-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [
+        { name: "Reading guide", path: "/skills/read", enabled: true, scope: "user" },
+        {
+          name: "Private project guide",
+          path: "/repo/skills/read",
+          enabled: true,
+          scope: "workspace",
+        },
+      ],
+    };
+    const skills = (current: ServerProvider) =>
+      renderEn(
+        <ConnectedBotSkillsSection
+          state={emptyDomainProjectionState}
+          providers={[current]}
+          onManage={() => {}}
+        />,
+      );
+    const html = skills(provider);
+    expect(html).toContain("No Bots available");
+    expect(html).toContain("Reading guide");
+    expect(html).toContain("Discovered by Studio provider");
+    expect(html).not.toContain("Private project guide");
+    expect(html).not.toContain("/skills/read");
+    const stale = skills({ ...provider, catalogDigest: "new", loadedCatalogDigest: "old" });
+    expect(stale).toContain("Catalog out of date");
+    expect(stale).not.toContain("Reading guide");
+    const unknown = renderEn(
+      <ConnectedBotSkillsSection state={null} providers={[provider]} onManage={() => {}} />,
+    );
+    expect(unknown).toContain("Availability unknown");
+    expect(unknown).not.toContain("Available to 0");
   });
 
   it("groups workspace views by task with availability filters and optional version labels", () => {

@@ -2,7 +2,11 @@ import { Persona } from "@exodus/client-runtime/bot";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { USAGE_CONTRACT_VERSION, UsageDay, type UsageSummary } from "@exodus/contracts/execution";
-import { DEFAULT_CLIENT_SETTINGS, type ServerProvider } from "@exodus/contracts/host";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
+  type ServerProvider,
+} from "@exodus/contracts/host";
 import {
   BotId,
   EnvironmentId,
@@ -12,6 +16,11 @@ import {
   Revision,
 } from "@exodus/contracts/protocol/identity";
 import type { AttributedUsageSummary } from "@exodus/shared/exodusUsageAttribution";
+import {
+  clearProjectSettingsOverrides,
+  resolveWorktreeCleanup,
+} from "@exodus/shared/projectSettings";
+import { applyServerSettingsPatch } from "@exodus/shared/serverSettings";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -261,9 +270,14 @@ describe("settingsProjection", () => {
     };
 
     const mapped = mapProjectsFromState({
+      environmentId: envId,
       projects: [scratchProject, realProject],
       domainProjection: withGrants,
-      serverSettings: { newWorktreesStartFromOrigin: false, worktreeSubmodules: "none" },
+      serverSettings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        newWorktreesStartFromOrigin: false,
+        worktreeSubmodules: "none",
+      },
     });
     expect(mapped.worktreeDefaults).toMatchObject({
       newWorktreesStartFromOrigin: false,
@@ -276,8 +290,9 @@ describe("settingsProjection", () => {
     expect(mapped.folders[0]?.activeGrantCount).toBe(1);
 
     const revokedOnly = mapProjectsFromState({
+      environmentId: envId,
       projects: [realProject],
-      serverSettings: { worktreeSubmodules: null },
+      serverSettings: { ...DEFAULT_SERVER_SETTINGS, worktreeSubmodules: null },
       domainProjection: {
         ...projection,
         grants: {
@@ -285,9 +300,90 @@ describe("settingsProjection", () => {
         },
       },
     });
-    expect(revokedOnly.worktreeDefaults?.worktreeSubmodules).toBe("inherit");
+    expect(revokedOnly.worktreeDefaults?.worktreeSubmodules).toBeNull();
     expect(revokedOnly.folders[0]?.activeGrantCount).toBe(0);
     expect(revokedOnly.folders[0]?.scopeLabel).toBe("No Bots granted");
+  });
+
+  it("selects the same host for folder actions and visible grants, even when project IDs collide", () => {
+    const host = EnvironmentId.make("workstation");
+    const other = EnvironmentId.make("notebook");
+    const projects = [other, host].map(
+      (environmentId) =>
+        ({
+          id: ProjectId.make("same-id"),
+          environmentId,
+          title: String(environmentId),
+          workspaceRoot: "/" + environmentId,
+        }) as EnvironmentProject,
+    );
+    const current = mapProjectsFromState({ environmentId: host, projects, serverSettings: null });
+    expect(current.folders.map((folder) => folder.path)).toEqual(["/workstation"]);
+    expect(current.hostProjects).toEqual([projects[1]]);
+    expect(current.worktreeDefaults).toBeUndefined();
+    const unbound = mapProjectsFromState({
+      environmentId: null,
+      projects,
+      serverSettings: DEFAULT_SERVER_SETTINGS,
+    });
+    expect(unbound.folders).toHaveLength(0);
+    expect(unbound.hostProjects).toHaveLength(0);
+    expect(unbound.worktreeDefaults).toBeUndefined();
+  });
+
+  it("reads effective cleanup, isolated project overrides and resets without inventing retention or extra triggers", () => {
+    const environmentId = EnvironmentId.make("workstation");
+    const project = ProjectId.make("special");
+    const host = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      storageCleanup: {
+        worktreeAfterDays: null,
+        worktreeSettledAfterDays: 0,
+        worktreeOnMerge: true,
+        worktreeKeepWhen: "any-local-files",
+      },
+      projectSettingsOverrides: { [project]: { worktreeCleanup: { mode: "off" } } },
+    });
+    const read = (serverSettings: typeof host) =>
+      mapProjectsFromState({ environmentId, serverSettings }).worktreeDefaults;
+    expect(read(host)).toMatchObject({
+      cleanupMode: "inherit",
+      cleanupRules: {
+        worktreeAfterDays: null,
+        worktreeSettledAfterDays: 0,
+        worktreeOnMerge: true,
+      },
+    });
+    const edited = applyServerSettingsPatch(host, {
+      worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 23 } },
+    });
+    expect(read(edited)).toMatchObject({
+      cleanupMode: "custom",
+      cleanupRules: {
+        worktreeAfterDays: 23,
+        worktreeSettledAfterDays: 0,
+        worktreeOnMerge: true,
+        worktreeOnDelete: false,
+        worktreeUnchanged: false,
+        worktreeKeepWhen: "any-local-files",
+      },
+    });
+    expect(resolveWorktreeCleanup(edited, project).worktreeAfterDays).toBeNull();
+    const restored = applyServerSettingsPatch(edited, {
+      projectSettingsOverrides: {
+        [project]: clearProjectSettingsOverrides(edited, project, ["worktreeCleanup"]),
+      },
+    });
+    expect(resolveWorktreeCleanup(restored, project)).toEqual(read(edited)?.cleanupRules);
+    const off = applyServerSettingsPatch(restored, { worktreeCleanup: { mode: "off" } });
+    expect(read(off)).toMatchObject({
+      cleanupMode: "off",
+      cleanupRules: {
+        worktreeOnMerge: false,
+        worktreeAfterDays: null,
+        worktreeSettledAfterDays: null,
+      },
+    });
+    expect(read(applyServerSettingsPatch(off, { worktreeCleanup: null }))).toEqual(read(host));
   });
 
   it("maps Pi server providers, custom models, favorites, and visibility filters", () => {

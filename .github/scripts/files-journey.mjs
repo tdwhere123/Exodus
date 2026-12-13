@@ -347,8 +347,16 @@ async function openFile(page, markStage, phase) {
     if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
 
     markStage(`files-${phase}-add-menu`);
-    await page.getByRole("button", { name: "Add view", exact: true }).click();
-    const choice = page.getByRole("menuitem", { name: "File", exact: true });
+    // Activity and Resources each have their own Add view. The button is a
+    // sibling of the tab scroller; the popup is portalled outside that shell.
+    const resources = page.locator('[data-connected="tabbar-shell"]').filter({
+      has: page.getByRole("tablist", { name: "Resources", exact: true }),
+    });
+    await resources.getByRole("button", { name: "Add view", exact: true }).click();
+    markStage(`files-${phase}-file-menu-item`);
+    const choice = page
+      .getByRole("menu", { name: "Add view", exact: true })
+      .getByRole("menuitem", { name: "File", exact: true });
     await choice.waitFor();
     projectMenu = await choice.evaluate(
       (item, expectedFolder) => ({

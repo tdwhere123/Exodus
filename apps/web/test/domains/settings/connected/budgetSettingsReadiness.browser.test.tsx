@@ -1,7 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import type { EnvironmentProject } from "@exodus/client-runtime/workspace";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
-import { BotId, EnvironmentId, type Bot } from "@exodus/contracts/protocol/identity";
+import { BotId, EnvironmentId, ProjectId, type Bot } from "@exodus/contracts/protocol/identity";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider, initializeGT } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -17,6 +18,8 @@ const controls = vi.hoisted(() => ({
   settings: new Map<string, Atom.Writable<ServerSettings | null>>(),
   bots: {} as Record<string, Bot>,
   botsAtom: null as unknown,
+  projects: [] as EnvironmentProject[],
+  readOnlyHost: null as EnvironmentId | null,
 }));
 
 vi.mock(import("~/environments/server"), async (original) => {
@@ -36,8 +39,17 @@ vi.mock(import("~/environments/server"), async (original) => {
 
 vi.mock(import("~/environments/access"), async (original) => {
   const actual = await original();
-  return { ...actual, useEnvironmentScope: () => true };
+  return {
+    ...actual,
+    useEnvironmentScope: (id: EnvironmentId | null) => id !== controls.readOnlyHost,
+    readEnvironmentScope: (id: EnvironmentId | null) => id !== controls.readOnlyHost,
+  };
 });
+
+vi.mock(import("~/environments/entities"), async (original) => ({
+  ...(await original()),
+  useProjects: () => controls.projects,
+}));
 
 vi.mock(import("~/rpc/atomHooks"), async (original) => ({
   ...(await original()),
@@ -136,7 +148,7 @@ async function fillDayCost(input: HTMLInputElement, value: string) {
   await userEvent.fill(page.elementLocator(input), value);
 }
 
-async function openUsage(environmentId: EnvironmentId) {
+async function openSettings(environmentId: EnvironmentId, section: "usage" | "projects") {
   const stack = new AsyncDisposableStack();
   const registry = stack.adopt(AtomRegistry.make(), (current) => current.dispose());
   controls.patches.length = 0;
@@ -157,7 +169,7 @@ async function openUsage(environmentId: EnvironmentId) {
           >
             <ConnectedSettingsOverlay
               environmentId={nextEnvironmentId}
-              defaultSection="usage"
+              defaultSection={section}
               onClose={() => {}}
             />
           </div>
@@ -168,7 +180,8 @@ async function openUsage(environmentId: EnvironmentId) {
     else screen = stack.use(await render(tree, { router: false }));
   };
   await show(environmentId);
-  await userEvent.click(screen!.getByText("Budgets and spending limits", { exact: true }));
+  if (section === "usage")
+    await userEvent.click(screen!.getByText("Budgets and spending limits", { exact: true }));
   return {
     registry,
     screen: screen!,
@@ -182,7 +195,7 @@ describe("usage budget settings readiness", () => {
     const environmentId = EnvironmentId.make("budget-delayed");
     controls.bots = { [ada]: namedBot(ada, "Ada") };
     controls.settings.set(String(environmentId), Atom.make<ServerSettings | null>(null));
-    await using fixture = await openUsage(environmentId);
+    await using fixture = await openSettings(environmentId, "usage");
     const { registry, screen } = fixture;
 
     expect(screen.container.textContent).toContain("Budget settings are not loaded");
@@ -229,7 +242,7 @@ describe("usage budget settings readiness", () => {
       String(second),
       Atom.make<ServerSettings | null>(DEFAULT_SERVER_SETTINGS),
     );
-    await using fixture = await openUsage(first);
+    await using fixture = await openSettings(first, "usage");
     const { registry, screen, show } = fixture;
 
     expect(screen.container.textContent).toContain("No Bot to budget");
@@ -259,4 +272,91 @@ describe("usage budget settings readiness", () => {
     ).not.toContain("4");
     expect(usageBudgetPatches()).toEqual([]);
   });
+});
+
+it("scopes duplicate project IDs, cleanup reads, changes and resets to the selected host", async () => {
+  const first = EnvironmentId.make("worktree-host-a");
+  const second = EnvironmentId.make("worktree-host-b");
+  controls.bots = {};
+  controls.projects = [first, second].map(
+    (environmentId) =>
+      ({
+        id: ProjectId.make("project-1"),
+        environmentId,
+        title: String(environmentId),
+        workspaceRoot: "/" + environmentId,
+      }) as EnvironmentProject,
+  );
+  controls.readOnlyHost = second;
+  const settings = Atom.make<ServerSettings | null>(null);
+  controls.settings.set(first, settings);
+  controls.settings.set(
+    second,
+    Atom.make<ServerSettings | null>({
+      ...DEFAULT_SERVER_SETTINGS,
+      worktreeCleanup: { mode: "off" },
+    }),
+  );
+  await using fixture = await openSettings(first, "projects");
+  const { registry, screen } = fixture;
+  expect(screen.container.textContent).toContain("/worktree-host-a");
+  expect(screen.container.textContent).not.toContain("/worktree-host-b");
+  expect(screen.container.textContent).not.toContain("Automatic worktree cleanup");
+  const inherited = {
+    ...DEFAULT_SERVER_SETTINGS,
+    storageCleanup: {
+      ...DEFAULT_SERVER_SETTINGS.storageCleanup,
+      worktreeAfterDays: 23,
+      worktreeOnMerge: true,
+    },
+  };
+  await act(() => {
+    registry.set(settings, inherited);
+  });
+  const policy = screen.getByRole("combobox", { name: "Cleanup policy" });
+  const days = screen.getByRole("combobox", { name: "Worktree retention days" });
+  await expect.element(policy).toHaveTextContent("Use storage defaults");
+  await screen.getByText("View inherited rules").click();
+  await expect.element(days).toHaveTextContent("23 days");
+  await expect.element(days).toBeDisabled();
+  const saved = () =>
+    controls.patches
+      .filter(
+        (call) => (call as { label?: string }).label === "environment-data:server:update-settings",
+      )
+      .map((call) => (call as { input: unknown }).input);
+  await policy.click();
+  await page.getByRole("option", { name: "Custom", exact: true }).click();
+  expect(saved()).toEqual([
+    { environmentId: first, input: { patch: { worktreeCleanup: { mode: "custom", rules: {} } } } },
+  ]);
+  await act(() => {
+    registry.set(settings, {
+      ...inherited,
+      worktreeCleanup: {
+        mode: "custom",
+        rules: { ...inherited.storageCleanup, worktreeAfterDays: null },
+      },
+    });
+  });
+  await expect.element(days).toHaveTextContent("Never");
+  await days.click();
+  await page.getByRole("option", { name: "30 days", exact: true }).click();
+  expect(saved().at(-1)).toEqual({
+    environmentId: first,
+    input: { patch: { worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 30 } } } },
+  });
+  await policy.click();
+  await page.getByRole("option", { name: "Use storage defaults" }).click();
+  expect(saved().at(-1)).toEqual({
+    environmentId: first,
+    input: { patch: { worktreeCleanup: null } },
+  });
+  await fixture.show(second);
+  expect(screen.container.textContent).not.toContain("/worktree-host-a");
+  expect(screen.container.textContent).toContain("/worktree-host-b");
+  await expect.element(policy).toHaveTextContent("Off");
+  await expect.element(policy).toBeDisabled();
+  await expect.element(days).not.toBeInTheDocument();
+  expect(saved()).toHaveLength(3);
 });

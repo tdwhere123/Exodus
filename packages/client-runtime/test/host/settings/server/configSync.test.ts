@@ -215,7 +215,7 @@ it.effect(
     }),
 );
 
-it.effect("saves once across transient themes and stall updates", () =>
+it.effect("caches settings but not live host bundles, themes or stall updates", () =>
   Effect.gen(function* () {
     const saved = yield* Ref.make<ReadonlyArray<ServerConfig>>([]);
     yield* Effect.scoped(
@@ -242,6 +242,9 @@ it.effect("saves once across transient themes and stall updates", () =>
           },
           snapshotEvent({
             ...CONFIG,
+            bundledApps: [
+              { id: "documents", description: "Document text", access: ["attachments"] },
+            ],
             lastEventLoopStall: {
               detectedAt: "2026-10-20T07:50:37.633Z",
               durationMs: 1000,
@@ -252,6 +255,8 @@ it.effect("saves once across transient themes and stall updates", () =>
         ] satisfies ReadonlyArray<ServerConfigStreamEvent>) {
           const projection = yield* h.send(event);
           expect(projection.latestEvent).toBe(event);
+          if (event.type === "snapshot")
+            expect(projection.config.bundledApps).toEqual(event.config.bundledApps);
           if (event.type === "environmentThemesUpdated")
             expect(projection.config.environmentThemes).toEqual(event.payload.themes);
           yield* TestClock.adjust("10 seconds");

@@ -4,6 +4,7 @@ import type {
   UsagePeriodSet,
   UsageWindowBudget,
 } from "@exodus/contracts/execution";
+import type { ServerConfig } from "@exodus/contracts/host";
 import type { EnvironmentId, Revision } from "@exodus/contracts/protocol/identity";
 import type { ReactNode } from "react";
 
@@ -22,6 +23,7 @@ import type {
   UpstreamProviderAuthItem,
 } from "./providers/providerAuthModel";
 import type { BackupSettingsActions } from "./sections/BackupSettingsSection";
+import type { WorktreeDefaults, WorktreeDefaultsPatch } from "./worktreePreferences";
 
 export type {
   CustomExodusTheme,
@@ -237,6 +239,13 @@ export interface SpacesSettingsData {
     readonly viewCount: number;
   }>;
   readonly viewCapabilities: ReadonlyArray<ViewCapabilityToggle>;
+  readonly hostBundle?:
+    | {
+        readonly label: string;
+        readonly version: string;
+        readonly apps: NonNullable<ServerConfig["bundledApps"]>;
+      }
+    | undefined;
 }
 
 export interface AuthorizedProjectItem {
@@ -256,17 +265,7 @@ export interface AuthorizedProjectItem {
 
 export interface ProjectsSettingsData {
   readonly folders: ReadonlyArray<AuthorizedProjectItem>;
-  readonly worktreeDefaults?:
-    | {
-        readonly worktreesDirectory: string;
-        readonly worktreeCleanupEnabled: boolean;
-        readonly worktreeCleanupAfterDays: number;
-        readonly defaultAutoPull: boolean;
-        readonly newWorktreesStartFromOrigin: boolean;
-        readonly worktreeSubmodules: "inherit" | "recursive" | "top-level" | "none";
-        readonly defaultThreadEnvMode: "local" | "worktree" | "inherit";
-      }
-    | undefined;
+  readonly worktreeDefaults?: WorktreeDefaults | undefined;
 }
 
 export interface UsageBreakdownRow {
@@ -548,9 +547,7 @@ export interface SettingsSurfaceProps {
   readonly onToggleProjectBotGrant?: (projectId: string, botId: string, granted: boolean) => void;
   readonly onRevokeProjectFolder?: (projectId: string) => void;
   readonly onDeleteProjectFolder?: (projectId: string) => void;
-  readonly onUpdateWorktreeDefaults?: (
-    patch: Partial<NonNullable<ProjectsSettingsData["worktreeDefaults"]>>,
-  ) => void;
+  readonly onUpdateWorktreeDefaults?: ((patch: WorktreeDefaultsPatch) => void) | undefined;
   readonly usage?: UsageSettingsData | undefined;
   readonly onChangeUsageWindow?: ((days: UsageWindowDays) => void) | undefined;
   readonly onRefreshUsage?: (() => void) | undefined;

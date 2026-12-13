@@ -1,4 +1,4 @@
-import { BotId } from "@exodus/contracts/protocol/identity";
+import { BotId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { SkillId } from "@exodus/contracts/execution";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
@@ -28,14 +28,29 @@ function localized(ui: ReactNode) {
 }
 
 describe("Settings overhaul interactive browser flows", () => {
+  const instanceId = ProviderInstanceId.make("pi");
   it("opens the chosen neighbor's skills using its stable identity", async () => {
     const onManage = vi.fn();
     const bots = [
-      { botId: BotId.make("a"), name: "Mira", avatar: "mira", status: "valid_empty", skills: [] },
-      { botId: BotId.make("b"), name: "Ren", avatar: "ren", status: "no-model", skills: [] },
+      {
+        instanceId,
+        botId: BotId.make("a"),
+        name: "Mira",
+        avatar: "mira",
+        status: "valid_empty",
+        skills: [],
+      },
+      {
+        instanceId: undefined,
+        botId: BotId.make("b"),
+        name: "Ren",
+        avatar: "ren",
+        status: "no-model",
+        skills: [],
+      },
     ] as const;
     await using screen = await render(
-      localized(<BotSkillsSection bots={bots} onManage={onManage} />),
+      localized(<BotSkillsSection catalogs={[]} bots={bots} onManage={onManage} />),
     );
     await screen.getByRole("button", { name: /Ren/ }).click();
     expect(onManage).toHaveBeenCalledExactlyOnceWith(bots[1]!.botId);
@@ -52,18 +67,39 @@ describe("Settings overhaul interactive browser flows", () => {
       effective: true,
     };
     const bots = [
-      { botId: BotId.make("a"), name: "Mira", avatar: "mira", status: "fresh", skills: [skill] },
       {
+        instanceId,
+        botId: BotId.make("a"),
+        name: "Mira",
+        avatar: "mira",
+        status: "fresh",
+        skills: [skill],
+      },
+      {
+        instanceId,
         botId: BotId.make("b"),
         name: "Ren",
         avatar: "ren",
         status: "fresh",
         skills: [{ ...skill, providerEnabled: false, effective: false }],
       },
-      { botId: BotId.make("c"), name: "Xi", avatar: "xi", status: "stale", skills: [skill] },
+      {
+        instanceId,
+        botId: BotId.make("c"),
+        name: "Xi",
+        avatar: "xi",
+        status: "stale",
+        skills: [skill],
+      },
     ] as const;
     await using screen = await render(
-      localized(<BotSkillsSection bots={bots} onManage={onManage} />),
+      localized(
+        <BotSkillsSection
+          catalogs={[{ instanceId, source: "Pi", status: "fresh", skills: [skill] }]}
+          bots={bots}
+          onManage={onManage}
+        />,
+      ),
     );
     const search = screen.getByRole("searchbox", { name: "Search skills" });
     await search.fill("missing");
@@ -73,6 +109,57 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.element(screen.getByText("Available to 1")).toBeVisible();
     await expect.element(screen.getByText("Catalog out of date")).toBeVisible();
     await screen.getByRole("button", { name: /Ren.*Disabled by provider/ }).click();
+    expect(onManage).toHaveBeenCalledExactlyOnceWith(bots[1].botId);
+  });
+
+  it("keeps matching skill paths on separate providers distinct when searching and managing", async () => {
+    const onManage = vi.fn();
+    const skill = {
+      skillId: SkillId.make("shared"),
+      name: "Shared guide",
+      enabled: true,
+      providerEnabled: true,
+      effective: true,
+    };
+    const second = ProviderInstanceId.make("second");
+    const bots = [
+      {
+        instanceId,
+        botId: BotId.make("home"),
+        name: "Home Bot",
+        avatar: null,
+        status: "fresh",
+        skills: [skill],
+      },
+      {
+        instanceId: second,
+        botId: BotId.make("work"),
+        name: "Work Bot",
+        avatar: null,
+        status: "fresh",
+        skills: [skill],
+      },
+    ] as const;
+    await using screen = await render(
+      localized(
+        <BotSkillsSection
+          catalogs={[
+            { instanceId, source: "Home", status: "fresh", skills: [skill] },
+            { instanceId: second, source: "Office", status: "fresh", skills: [skill] },
+          ]}
+          bots={bots}
+          onManage={onManage}
+        />,
+      ),
+    );
+    await expect.element(screen.getByText("Shared guide")).toHaveLength(2);
+    await screen.getByRole("searchbox", { name: "Search skills" }).fill("Office");
+    await screen.getByText("Discovered by Office").click();
+    await expect.element(screen.getByText("Available to 1")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /Home Bot.*Available globally/ }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: /Work Bot.*Available globally/ }).click();
     expect(onManage).toHaveBeenCalledExactlyOnceWith(bots[1].botId);
   });
 

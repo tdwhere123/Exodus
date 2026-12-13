@@ -38,6 +38,7 @@ import {
   formatContextWindowLabel,
 } from "~/domains/settings/providers/providerAuthModel";
 import { UNKNOWN_METRIC } from "~/domains/settings/settingsTypes";
+import { worktreeDefaultsFromHost } from "~/domains/settings/worktreePreferences";
 
 initializeGT({
   defaultLocale: "en",
@@ -365,9 +366,8 @@ describe("General, Appearance & Editor, Projects & Worktrees, and Usage sections
             },
           ],
           worktreeDefaults: {
+            ...worktreeDefaultsFromHost(DEFAULT_SERVER_SETTINGS),
             worktreesDirectory: "/work/.worktrees",
-            worktreeCleanupEnabled: true,
-            worktreeCleanupAfterDays: 14,
             defaultAutoPull: true,
             newWorktreesStartFromOrigin: false,
             worktreeSubmodules: "top-level",

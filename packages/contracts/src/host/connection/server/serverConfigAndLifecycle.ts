@@ -55,8 +55,28 @@ export type ServerConfigIssue = typeof ServerConfigIssue.Type;
 
 const ServerConfigIssues = ForwardCompatibleArray(ServerConfigIssue);
 
+// A bundle describes the host build, not runtime activation, a Space view, or a Bot grant.
+const BundledHostApp = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  description: TrimmedNonEmptyString,
+  access: Schema.Array(
+    Schema.Literals([
+      "attachments",
+      "audio",
+      "browser",
+      "devices",
+      "files",
+      "network",
+      "processes",
+      "triggers",
+    ]),
+  ),
+});
+
 export const ServerConfig = Schema.Struct({
   environment: ExecutionEnvironmentDescriptor,
+  /** Shipped with environment.serverVersion. An absent catalog is unknown, not an empty host. */
+  bundledApps: Schema.optionalKey(Schema.Array(BundledHostApp)),
   auth: ServerAuthDescriptor,
   cwd: TrimmedNonEmptyString,
   databasePath: Schema.optionalKey(Schema.String),

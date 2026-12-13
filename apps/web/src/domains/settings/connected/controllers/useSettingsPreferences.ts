@@ -61,7 +61,7 @@ export const errorFromCause = (cause: Cause.Cause<unknown>, fallback: string) =>
   return err instanceof Error ? err.message : fallback;
 };
 
-export const pickDefined = <T extends object>(source: T, keys: ReadonlyArray<keyof T>) =>
+const pickDefined = <T extends object>(source: T, keys: ReadonlyArray<keyof T>) =>
   Object.fromEntries(
     keys.flatMap((k) => (source[k] === undefined ? [] : [[k, source[k]]])),
   ) as Record<string, unknown>;

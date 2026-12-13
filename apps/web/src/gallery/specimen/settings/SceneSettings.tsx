@@ -297,9 +297,7 @@ export function SceneSettings({
           worktreeDefaults: fixtures.worktreeDefaults,
         }}
         onToggleProjectBotGrant={setGrant}
-        onUpdateWorktreeDefaults={(patch) =>
-          fixtures.setWorktreeDefaults((current) => ({ ...current, ...patch }))
-        }
+        onUpdateWorktreeDefaults={fixtures.updateWorktreeDefaults}
         onAddProjectFolder={() => {
           setValue("");
           setForm("project");

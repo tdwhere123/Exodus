@@ -148,7 +148,9 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     ) {
       // A cached stall would read as a fresh freeze on the next launch, and
       // serverTime changes every connect, which would rewrite the cache each time.
+      // Bundles belong to the connected build; don't advertise them from a previous snapshot.
       const {
+        bundledApps: _bundledApps,
         environmentThemes: _themes,
         lastEventLoopStall: _stall,
         serverTime: _serverTime,

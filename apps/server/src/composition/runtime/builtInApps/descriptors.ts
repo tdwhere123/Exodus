@@ -1,14 +1,21 @@
+import type { ServerConfig } from "@exodus/contracts/host";
 import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
 
+import { BundledApps } from "../../../host/settings/bundledApps.ts";
 import {
   layerFromDescriptors,
   wrapLazyAppLayer,
   type BuiltInAppDescriptor,
+  type BuiltInAppId,
 } from "./BuiltInAppRegistry.ts";
 
-export const descriptorDocuments: BuiltInAppDescriptor<"documents"> = {
+type BundledDescriptor<Id extends BuiltInAppId = BuiltInAppId> = BuiltInAppDescriptor<Id> &
+  NonNullable<ServerConfig["bundledApps"]>[number];
+
+export const descriptorDocuments: BundledDescriptor<"documents"> = {
   id: "documents",
+  access: ["attachments"],
   idleTtl: Duration.minutes(5),
   description: "Attachment & document text extraction",
   lazyLayer: wrapLazyAppLayer(() =>
@@ -16,8 +23,9 @@ export const descriptorDocuments: BuiltInAppDescriptor<"documents"> = {
   ),
 };
 
-export const descriptorSpeech: BuiltInAppDescriptor<"speech"> = {
+export const descriptorSpeech: BundledDescriptor<"speech"> = {
   id: "speech",
+  access: ["audio", "files", "network"],
   idleTtl: Duration.minutes(5),
   description: "Speech-to-text, cloud transcription, model store, and TTS synthesis",
   lazyLayer: wrapLazyAppLayer(async () => {
@@ -33,8 +41,9 @@ export const descriptorSpeech: BuiltInAppDescriptor<"speech"> = {
   }),
 };
 
-const descriptorDevice: BuiltInAppDescriptor<"device"> = {
+const descriptorDevice: BundledDescriptor<"device"> = {
   id: "device",
+  access: ["devices", "network"],
   idleTtl: Duration.minutes(5),
   description: "Local and SSH device inspection & control",
   lazyLayer: wrapLazyAppLayer(() =>
@@ -42,8 +51,9 @@ const descriptorDevice: BuiltInAppDescriptor<"device"> = {
   ),
 };
 
-const descriptorTerminal: BuiltInAppDescriptor<"terminal"> = {
+const descriptorTerminal: BundledDescriptor<"terminal"> = {
   id: "terminal",
+  access: ["processes", "files"],
   idleTtl: Duration.minutes(10),
   description: "Interactive PTY terminal sessions",
   lazyLayer: wrapLazyAppLayer(async () => {
@@ -58,8 +68,9 @@ const descriptorTerminal: BuiltInAppDescriptor<"terminal"> = {
   }),
 };
 
-const descriptorPreview: BuiltInAppDescriptor<"preview"> = {
+const descriptorPreview: BundledDescriptor<"preview"> = {
   id: "preview",
+  access: ["browser", "network"],
   idleTtl: Duration.minutes(5),
   description: "Local port discovery, browser preview, automation, and preview tunnel",
   lazyLayer: wrapLazyAppLayer(async () => {
@@ -90,8 +101,9 @@ const descriptorPreview: BuiltInAppDescriptor<"preview"> = {
   }),
 };
 
-const descriptorWorkspaceFiles: BuiltInAppDescriptor<"workspace-files"> = {
+const descriptorWorkspaceFiles: BundledDescriptor<"workspace-files"> = {
   id: "workspace-files",
+  access: ["files"],
   idleTtl: Duration.minutes(5),
   description: "Workspace directory indexing, content search, and bounded file I/O",
   lazyLayer: wrapLazyAppLayer(async () => {
@@ -104,8 +116,9 @@ const descriptorWorkspaceFiles: BuiltInAppDescriptor<"workspace-files"> = {
   }),
 };
 
-const descriptorSourceControl: BuiltInAppDescriptor<"source-control"> = {
+const descriptorSourceControl: BundledDescriptor<"source-control"> = {
   id: "source-control",
+  access: ["files", "network", "processes"],
   idleTtl: Duration.minutes(10),
   description: "Git workflows, pull requests, issues, VCS status broadcasting, and review",
   lazyLayer: wrapLazyAppLayer(async () => {
@@ -229,8 +242,9 @@ const descriptorSourceControl: BuiltInAppDescriptor<"source-control"> = {
   }),
 };
 
-export const descriptorWorkflow: BuiltInAppDescriptor<"workflow"> = {
+export const descriptorWorkflow: BundledDescriptor<"workflow"> = {
   id: "workflow",
+  access: ["triggers"],
   idleTtl: Duration.minutes(10),
   description: "Durable workflows, triggers, and definition loading",
   lazyLayer: wrapLazyAppLayer(async () => {
@@ -242,7 +256,7 @@ export const descriptorWorkflow: BuiltInAppDescriptor<"workflow"> = {
   }),
 };
 
-export const builtInAppDescriptors: ReadonlyArray<BuiltInAppDescriptor> = [
+export const builtInAppDescriptors: ReadonlyArray<BundledDescriptor> = [
   descriptorDocuments,
   descriptorSpeech,
   descriptorDevice,
@@ -253,4 +267,10 @@ export const builtInAppDescriptors: ReadonlyArray<BuiltInAppDescriptor> = [
   descriptorWorkflow,
 ];
 
-export const layerBuiltInAppRegistry = layerFromDescriptors(builtInAppDescriptors);
+export const layerBuiltInAppRegistry = Layer.merge(
+  layerFromDescriptors(builtInAppDescriptors),
+  Layer.succeed(
+    BundledApps,
+    builtInAppDescriptors.map(({ id, description, access }) => ({ id, description, access })),
+  ),
+);

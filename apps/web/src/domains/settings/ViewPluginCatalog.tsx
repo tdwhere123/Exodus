@@ -23,7 +23,11 @@ import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/Seg
 import { Badge } from "~/ui/primitives/badge";
 import { Switch } from "~/ui/primitives/switch";
 import { VIEW_CATALOG_SPECS } from "./navigation/settingsNavigation";
-import type { ViewCapabilityIconId, ViewCapabilityToggle } from "./settingsTypes";
+import type {
+  SpacesSettingsData,
+  ViewCapabilityIconId,
+  ViewCapabilityToggle,
+} from "./settingsTypes";
 import "./settings.css";
 
 const ICONS: Readonly<Record<ViewCapabilityIconId, Icon>> = {
@@ -221,5 +225,70 @@ export function ViewPluginCatalog({
         </FormSection>
       ) : null}
     </>
+  );
+}
+
+export function BundledCapabilities({
+  bundle,
+}: {
+  readonly bundle: NonNullable<SpacesSettingsData["hostBundle"]>;
+}) {
+  const gt = useGT();
+  const accessLabels: Record<(typeof bundle.apps)[number]["access"][number], string> = {
+    attachments: gt("Attachments"),
+    audio: gt("Audio"),
+    browser: gt("Browser"),
+    devices: gt("Devices"),
+    files: gt("Files"),
+    network: gt("Network"),
+    processes: gt("Processes"),
+    triggers: gt("Workflow triggers"),
+  };
+  const names = new Map([
+    ["documents", gt("Document text extraction")],
+    ["speech", gt("Speech recognition and synthesis")],
+    ["device", gt("Device management")],
+    ["terminal", gt("Terminal")],
+    ["preview", gt("Browser preview")],
+    ["workspace-files", gt("Workspace files")],
+    ["source-control", gt("Source control")],
+    ["workflow", gt("Workflows")],
+  ]);
+  return (
+    <FormSection
+      title={gt("Built into {host}", { host: bundle.label })}
+      description={gt(
+        "Included with host version {version}. These capabilities do not grant access to neighbors.",
+        { version: bundle.version },
+      )}
+    >
+      {bundle.apps.length === 0 ? (
+        <FormRow label={gt("No built-in capabilities reported")} />
+      ) : (
+        <div data-slot="view-store-groups">
+          <details>
+            <summary>
+              <CaretRight size={12} aria-hidden="true" />
+              <span>{gt("Capabilities and access")}</span>
+              <span data-slot="view-group-preview">
+                {bundle.apps.map((app) => names.get(app.id) ?? app.description).join(" · ")}
+              </span>
+              <small>{bundle.apps.length}</small>
+            </summary>
+            <InsetGroup>
+              {bundle.apps.map((app) => (
+                <FormRow
+                  key={app.id}
+                  label={names.get(app.id) ?? app.description}
+                  description={gt("May use: {resources}", {
+                    resources: app.access.map((key) => accessLabels[key]).join(" · "),
+                  })}
+                />
+              ))}
+            </InsetGroup>
+          </details>
+        </div>
+      )}
+    </FormSection>
   );
 }
