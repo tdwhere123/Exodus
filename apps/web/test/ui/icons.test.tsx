@@ -119,6 +119,7 @@ const CURATED_ICON_NAMES = [
   "PlusCircle",
   "Presentation",
   "PushPin",
+  "PuzzlePiece",
   "Queue",
   "Robot",
   "RssSimple",

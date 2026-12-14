@@ -182,13 +182,12 @@ function InboxEntry({
   async function openSource() {
     if (!onOpen || opening.current) return;
     opening.current = true;
-    try {
-      setUnavailable((await onOpen()) === false);
-    } catch {
-      setUnavailable(true);
-    } finally {
-      opening.current = false;
-    }
+    // The callback can either throw synchronously or reject its response.
+    const didOpen = await Promise.resolve()
+      .then(onOpen)
+      .catch(() => false);
+    opening.current = false;
+    setUnavailable(didOpen === false);
   }
   if (item.tone === "gap")
     return (

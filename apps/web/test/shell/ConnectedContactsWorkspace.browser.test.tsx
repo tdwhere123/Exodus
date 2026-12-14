@@ -507,17 +507,34 @@ it("labels an unversioned notification as listener history and never requests a 
       },
     }),
   };
-  vi.mocked(openWorkspaceInboxTarget).mockClear().mockReturnValue(true);
+  const navigate = vi
+    .mocked(openWorkspaceInboxTarget)
+    .mockReset()
+    .mockImplementationOnce(() => {
+      throw new Error("Workspace navigation was temporarily unavailable");
+    })
+    .mockReturnValueOnce(false)
+    .mockReturnValue(true);
   source.resolve.mockReset();
   try {
     await using screen = await render(<ScopedDirectory registry={registry} />, { router: false });
     await screen.getByRole("button", { name: "Inbox", exact: true }).click();
     await screen.getByRole("button", { name: /Old workspace signal/ }).click();
-    await page.getByRole("button", { name: "View listener history", exact: true }).click();
-    expect(openWorkspaceInboxTarget).toHaveBeenCalledExactlyOnceWith({
-      kind: "observation",
-      subscriptionId: cold.subscriptionId,
-    });
+    const history = page.getByRole("button", { name: "View listener history", exact: true });
+    const failure = page.getByText("Access to this source is currently unavailable.");
+    await history.click();
+    await expect.element(failure).toBeVisible();
+    expect(navigate).toHaveBeenCalledTimes(1);
+    await history.click();
+    await expect.element(history).toBeVisible();
+    expect(navigate).toHaveBeenCalledTimes(2);
+    await history.click();
+    await expect.element(history).not.toBeInTheDocument();
+    expect(navigate.mock.calls).toEqual(
+      Array.from({ length: 3 }, () => [
+        { kind: "observation", subscriptionId: cold.subscriptionId },
+      ]),
+    );
     expect(source.resolve).not.toHaveBeenCalled();
     expect(snapshot.dispatch).not.toHaveBeenCalled();
   } finally {

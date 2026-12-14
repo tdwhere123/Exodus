@@ -58,16 +58,38 @@ it("keeps the editable mail example separate from authorization, subscriptions a
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("设置").click();
   await button("环境监听").click();
-  await screen.getByRole("button", { name: "Gmail", exact: true }).click();
-  await expect.element(button("开始登录")).toBeDisabled();
-  await screen.getByText("示例 · 只关注出版社发来的新邮件").click();
-  const label = screen.container.querySelector<HTMLInputElement>("#gmail-label")!;
-  expect(label.value).toBe("INBOX");
-  await expect.element(button("订阅")).toBeVisible();
+  const hostRequired = screen.getByText("连接到工作区主机后才能管理外部账号。", {
+    exact: true,
+  });
+  const signIn = button("开始登录");
+  const subscribe = button("订阅");
+  await expect.element(hostRequired).toBeVisible();
+  await expect.element(button("Gmail")).not.toBeInTheDocument();
+  await expect.element(signIn).not.toBeInTheDocument();
+
+  await screen.getByText("示例 · 只关注出版社发来的新邮件", { exact: true }).click();
+  const label = screen.getByRole("textbox", { name: "标签 ID（选填）", exact: true });
+  const sender = screen.getByRole("textbox", { name: "发件人（选填）", exact: true });
+  await expect
+    .element(screen.getByRole("combobox", { name: "已连接的 Gmail 账号", exact: true }))
+    .toHaveTextContent("示例邮箱");
+  await expect.element(label).toHaveValue("INBOX");
+  await expect.element(sender).toHaveValue("editor@example.com");
+  await label.fill("PUBLISHERS");
+  await expect.element(label).toHaveValue("PUBLISHERS");
+  await expect
+    .element(screen.getByText("邮件是个人观察来源。只有另行授权，Bot 才能读取。"))
+    .toBeVisible();
+  await expect.element(hostRequired).toBeVisible();
+  await expect.element(signIn).not.toBeInTheDocument();
+  await expect.element(subscribe).toBeVisible();
+
   await button("自动化").click();
   await expect.element(button("新建规则")).toBeVisible();
-  await expect.element(button("开始登录")).not.toBeInTheDocument();
-  await expect.element(button("订阅")).not.toBeInTheDocument();
+  await expect.element(hostRequired).not.toBeInTheDocument();
+  await expect.element(label).not.toBeInTheDocument();
+  await expect.element(signIn).not.toBeInTheDocument();
+  await expect.element(subscribe).not.toBeInTheDocument();
 });
 
 it("keeps the follow-up preference and usage window across section changes", async () => {

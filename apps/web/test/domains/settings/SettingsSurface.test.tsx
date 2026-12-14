@@ -501,7 +501,12 @@ describe("SettingsSurface sections and states", () => {
     expect(spacesHtml).toContain("Reading Room");
     expect(spacesHtml).toContain("Git workbench");
     expect(spacesHtml).toContain('data-slot="view-store-card"');
-    expect(spacesHtml).toContain("Turning it off stops the view without changing Bot permissions.");
+    expect(spacesHtml).toContain("Views in all spaces");
+    expect(spacesHtml).toContain("1 of 1 added");
+    expect(spacesHtml).toContain('aria-label="Git workbench added. Manage view"');
+    expect(spacesHtml).toContain(
+      "Screenshots use example data. Adding a view does not change Bot permissions.",
+    );
 
     const projectsHtml = renderEn(<SettingsSurface {...fixture} activeSection="projects" />);
     expect(projectsHtml).toContain("Add folder");

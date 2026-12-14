@@ -249,7 +249,7 @@ export function mapModelsFromProviders(input: {
   };
 }
 
-export function mapConfigurableWorkspaceViews(
+function mapConfigurableWorkspaceViews(
   registry: ViewRegistry,
   translate: MessageResolver = m,
 ): Array<ViewCapabilityToggle & { readonly disableable: true }> {
