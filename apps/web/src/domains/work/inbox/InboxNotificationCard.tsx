@@ -5,7 +5,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { Archive, ArrowBendUpLeft } from "~/ui/icons";
 import type { SaveArchive } from "./inboxArchiveController";
 import { InboxSourceMark } from "./cards/InboxSourceMark";
-import type { InboxObservedKind } from "./inboxTypes";
+import type { InboxBotSource, InboxHostPlatform, InboxObservedKind } from "./inboxTypes";
 import { useInboxArchiveSwipe } from "./useInboxArchiveSwipe";
 
 type ArchiveAction = {
@@ -19,6 +19,8 @@ export interface InboxNotificationCardProps {
   readonly kind?: InboxObservedKind | undefined;
   readonly archiveAction?: ArchiveAction | undefined;
   readonly sourceLabel: string;
+  readonly hostPlatform?: InboxHostPlatform | null | undefined;
+  readonly responsibleBot?: InboxBotSource | undefined;
   readonly onOpenSource?: (() => Promise<boolean>) | undefined;
   readonly onExpandGroup?: (() => void) | undefined;
   readonly groupControl?: ReactNode;
@@ -100,6 +102,8 @@ export function InboxNotificationCard({
   kind,
   archiveAction,
   sourceLabel,
+  hostPlatform,
+  responsibleBot,
   onOpenSource,
   onExpandGroup,
   groupControl,
@@ -114,6 +118,10 @@ export function InboxNotificationCard({
   const [state, setState] = useState<"idle" | "pending" | "conflict" | "failed">("idle");
   const wantArchive = archiveAction?.entry.archivedAt === null;
   const interactive = tucked === undefined && !hidden;
+  const visibleSource =
+    kind === "bot" && responsibleBot && responsibleBot.name !== sourceLabel
+      ? `${responsibleBot.name} · ${sourceLabel}`
+      : sourceLabel;
 
   async function commit() {
     const element = row.current;
@@ -197,25 +205,29 @@ export function InboxNotificationCard({
       >
         <div data-inbox-message-content="">
           <header>
-            <span data-inbox-source-chip="">
-              <InboxSourceMark kind={kind ?? "archive"} />
-              {sourceLabel}
-            </span>
-            <button
-              type="button"
-              data-inbox-text-action=""
-              data-inbox-single-toggle=""
-              aria-expanded={detail}
-              aria-controls={detailId}
-              aria-label={
-                detail
-                  ? gt("Collapse message: {title}", { title: message.summary })
-                  : gt("Expand message: {title}", { title: message.summary })
-              }
-              onClick={() => setDetail((current) => !current)}
-            >
-              {detail ? <T>Collapse</T> : <T>Expand</T>}
-            </button>
+            <span data-inbox-source-label="">{visibleSource}</span>
+            <div data-inbox-message-aux="">
+              <button
+                type="button"
+                data-inbox-text-action=""
+                data-inbox-single-toggle=""
+                aria-expanded={detail}
+                aria-controls={detailId}
+                aria-label={
+                  detail
+                    ? gt("Collapse message: {title}", { title: message.summary })
+                    : gt("Expand message: {title}", { title: message.summary })
+                }
+                onClick={() => setDetail((current) => !current)}
+              >
+                {detail ? <T>Collapse</T> : <T>Expand</T>}
+              </button>
+              <InboxSourceMark
+                kind={kind ?? "archive"}
+                hostPlatform={hostPlatform}
+                responsibleBot={responsibleBot}
+              />
+            </div>
           </header>
           <p data-notification-text="">{message.summary}</p>
           <NotificationDetail

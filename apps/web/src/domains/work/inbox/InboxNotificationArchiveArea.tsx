@@ -8,8 +8,12 @@ import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { Button } from "~/ui/primitives/button";
 import { InboxNotificationCard } from "./InboxNotificationCard";
 import { useArchivedInboxNotifications, type SaveArchive } from "./inboxArchiveController";
-import type { InboxActivityEntry, InboxObservedKind, InboxObservedSource } from "./inboxTypes";
-import { InboxSourceMark } from "./cards/InboxSourceMark";
+import type {
+  InboxActivityEntry,
+  InboxHostPlatform,
+  InboxObservedKind,
+  InboxObservedSource,
+} from "./inboxTypes";
 import "./inboxNotificationArchive.css";
 
 export interface ObservedNotification {
@@ -151,6 +155,7 @@ function NotificationDeck({
   onOpen,
   sourceLabel,
   kind,
+  hostPlatform,
 }: {
   readonly notices: readonly ObservedNotification[];
   readonly save: SaveArchive;
@@ -158,6 +163,7 @@ function NotificationDeck({
   readonly onOpen: (entryId: string) => Promise<boolean>;
   readonly sourceLabel: string;
   readonly kind: InboxObservedKind;
+  readonly hostPlatform: InboxHostPlatform | null;
 }) {
   const gt = useGT();
   const id = useId();
@@ -263,6 +269,8 @@ function NotificationDeck({
               kind={kind}
               archiveAction={notice.archive ? { entry: notice.archive, save, onSaved } : undefined}
               sourceLabel={sourceLabel}
+              hostPlatform={hostPlatform}
+              responsibleBot={notice.source.responsibleBot}
               onOpenSource={() => onOpen(notice.activity.id)}
               onExpandGroup={canToggle && !expanded ? toggleExpanded : undefined}
               groupControl={
@@ -313,11 +321,13 @@ function OrdinaryNotifications({
   save,
   onSaved,
   onOpen,
+  hostPlatform,
 }: {
   readonly notifications: readonly ObservedNotification[];
   readonly save: SaveArchive;
   readonly onSaved: (archived: boolean) => void;
   readonly onOpen: (entryId: string) => Promise<boolean>;
+  readonly hostPlatform: InboxHostPlatform | null;
 }) {
   const gt = useGT();
   const types = {
@@ -333,10 +343,7 @@ function OrdinaryNotifications({
     if (groups.length === 0) return null;
     return (
       <section data-inbox-category={kind} key={kind} aria-label={types[kind]}>
-        <div data-inbox-category-heading="">
-          <InboxSourceMark kind={kind} />
-          {types[kind]}
-        </div>
+        <div data-inbox-category-heading="">{types[kind]}</div>
         {groups.map(([id, group], index) => {
           const source = group[0]?.source;
           const label =
@@ -352,6 +359,7 @@ function OrdinaryNotifications({
             <NotificationDeck
               key={id}
               kind={kind}
+              hostPlatform={hostPlatform}
               sourceLabel={label}
               notices={group}
               save={save}
@@ -371,12 +379,14 @@ export function InboxNotificationArchiveArea({
   notifications,
   save,
   onOpen,
+  hostPlatform = null,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly generation: number;
   readonly notifications: readonly ObservedNotification[];
   readonly save: SaveArchive;
   readonly onOpen: (entryId: string) => Promise<boolean>;
+  readonly hostPlatform?: InboxHostPlatform | null;
 }) {
   const gt = useGT();
   const [archives, showArchives] = useState(false);
@@ -417,6 +427,7 @@ export function InboxNotificationArchiveArea({
             save={save}
             onSaved={onSaved}
             onOpen={onOpen}
+            hostPlatform={hostPlatform}
           />
         )}
       </div>

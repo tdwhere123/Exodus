@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  AppleLogo,
   Archive,
   ArrowBendUpLeft,
   ArrowClockwise,
@@ -56,6 +57,7 @@ import {
   Layout,
   Lightbulb,
   Link,
+  LinuxLogo,
   List,
   ListBullets,
   ListChecks,
@@ -68,6 +70,7 @@ import {
   Pause,
   Play,
   Presentation,
+  RssSimple,
   ShieldCheck,
   SignOut,
   Sliders,
@@ -87,6 +90,7 @@ import {
   Vault,
   Warning,
   WarningOctagon,
+  WindowsLogo,
   Wrench,
   XCircle,
 } from "@phosphor-icons/react";
@@ -136,6 +140,7 @@ export function ExodusIconProvider({
 export type { Icon, IconProps, IconWeight };
 
 export {
+  AppleLogo,
   Archive,
   ArrowBendUpLeft,
   ArrowClockwise,
@@ -188,6 +193,7 @@ export {
   Layout,
   Lightbulb,
   Link,
+  LinuxLogo,
   List,
   ListBullets,
   ListChecks,
@@ -200,6 +206,7 @@ export {
   Pause,
   Play,
   Presentation,
+  RssSimple,
   ShieldCheck,
   SignOut,
   Sliders,
@@ -219,6 +226,7 @@ export {
   Vault,
   Warning,
   WarningOctagon,
+  WindowsLogo,
   Wrench,
   XCircle,
 };

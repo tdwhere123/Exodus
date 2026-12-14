@@ -37,13 +37,13 @@
   --ex-code-bg: var(--code-background);
 
   --ex-inbox-gmail-ink: light-dark(#8a483f, #efb2a4);
-  --ex-inbox-gmail-paper: light-dark(#f4ddd4, #472e2d);
+  --ex-inbox-gmail-badge: light-dark(#f4ddd4, #472e2d);
   --ex-inbox-environment-ink: light-dark(#3e6047, #aeceb1);
-  --ex-inbox-environment-paper: light-dark(#dfebdf, #2b3c31);
+  --ex-inbox-environment-badge: light-dark(#dfebdf, #2b3c31);
   --ex-inbox-bot-ink: light-dark(#4c5286, #bec4eb);
-  --ex-inbox-bot-paper: light-dark(#e2e2f4, #35364e);
+  --ex-inbox-bot-badge: light-dark(#e2e2f4, #35364e);
   --ex-inbox-rss-ink: light-dark(#79551b, #e2c087);
-  --ex-inbox-rss-paper: light-dark(#f3e4c7, #453825);
+  --ex-inbox-rss-badge: light-dark(#f3e4c7, #453825);
 
   --ex-file-icon-violet-light: #a631be;
   --ex-file-icon-violet-dark: #d568ea;

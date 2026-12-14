@@ -89,7 +89,8 @@
   background-color: var(--ex-surface);
   box-shadow:
     inset 0 0 0 1px var(--ex-glass-border),
-    var(--ex-shadow-raised);
+    0 1px 2px color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent),
+    0 7px 16px -8px color-mix(in srgb, var(--ex-shadow-ink) 19%, transparent);
   transform: translateX(var(--inbox-swipe-x, 0px));
   transition: transform 230ms var(--ex-ease-crisp);
   overflow: clip;
@@ -108,7 +109,8 @@
     user-select: none;
   }
   > header {
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   time {
     color: var(--ex-text-muted);
@@ -126,11 +128,10 @@
   }
 }
 
-[data-inbox-source-chip] {
-  border-radius: var(--ex-radius-pill);
-  background: var(--ex-well-bg);
+[data-inbox-source-label] {
+  min-width: 0;
   color: var(--ex-text-muted);
-  padding: 2px 7px;
+  overflow-wrap: anywhere;
   font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-regular);
 }
@@ -231,26 +232,22 @@
   }
 }
 
-/* A colored source cue and lightly tinted paper, not a different surface for every control. */
-[data-inbox-category="gmail"],
-[data-inbox-kind="gmail"] {
-  --inbox-source-ink: var(--ex-inbox-gmail-ink);
-  --inbox-source-paper: var(--ex-inbox-gmail-paper);
+/* All cards use the same paper. Source color belongs to the corner mark only. */
+[data-inbox-source-mark][data-source-kind="gmail"] {
+  --inbox-mark-ink: var(--ex-inbox-gmail-ink);
+  --inbox-mark-bg: var(--ex-inbox-gmail-badge);
 }
-[data-inbox-category="environment"],
-[data-inbox-kind="environment"] {
-  --inbox-source-ink: var(--ex-inbox-environment-ink);
-  --inbox-source-paper: var(--ex-inbox-environment-paper);
+[data-inbox-source-mark][data-source-kind="environment"] {
+  --inbox-mark-ink: var(--ex-inbox-environment-ink);
+  --inbox-mark-bg: var(--ex-inbox-environment-badge);
 }
-[data-inbox-category="bot"],
-[data-inbox-kind="bot"] {
-  --inbox-source-ink: var(--ex-inbox-bot-ink);
-  --inbox-source-paper: var(--ex-inbox-bot-paper);
+[data-inbox-source-mark][data-source-kind="bot"] {
+  --inbox-mark-ink: var(--ex-inbox-bot-ink);
+  --inbox-mark-bg: var(--ex-inbox-bot-badge);
 }
-[data-inbox-category="rss"],
-[data-inbox-kind="rss"] {
-  --inbox-source-ink: var(--ex-inbox-rss-ink);
-  --inbox-source-paper: var(--ex-inbox-rss-paper);
+[data-inbox-source-mark][data-source-kind="rss"] {
+  --inbox-mark-ink: var(--ex-inbox-rss-ink);
+  --inbox-mark-bg: var(--ex-inbox-rss-badge);
 }
 
 [data-inbox-category] {
@@ -261,34 +258,46 @@
 [data-inbox-category-heading] {
   display: flex;
   align-items: center;
-  gap: 5px;
   min-height: 22px;
-  color: var(--inbox-source-ink);
+  padding-inline-start: 2px;
+  color: var(--ex-text-muted);
   font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-medium);
+}
+
+[data-inbox-message-aux] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: end;
+  gap: 5px;
 }
 
 [data-inbox-source-mark] {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  color: var(--inbox-source-ink, var(--ex-text-muted));
-  background: var(--inbox-source-paper, var(--ex-well-bg));
+  width: 23px;
+  height: 23px;
+  color: var(--inbox-mark-ink, var(--ex-text-muted));
+  background: var(--inbox-mark-bg, var(--ex-well-bg));
   border-radius: var(--ex-radius-control);
 }
 
-[data-inbox-notice][data-inbox-kind] [data-inbox-message-paper] {
-  background-color: color-mix(in srgb, var(--inbox-source-paper) 42%, var(--ex-surface));
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--inbox-source-ink) 23%, transparent),
-    0 1px 2px color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent),
-    0 7px 16px -8px color-mix(in srgb, var(--ex-shadow-ink) 18%, transparent);
+[data-inbox-source-mark][data-inbox-portrait="true"] {
+  overflow: clip;
 }
 
-[data-inbox-notice][data-inbox-kind][data-peek] [data-inbox-message-paper] {
-  background-color: color-mix(in srgb, var(--inbox-source-paper) 58%, var(--ex-surface));
+[data-inbox-source-mark][data-host-platform="wsl"] {
+  width: auto;
+  padding-inline: 4px;
+}
+
+[data-inbox-wsl-sign] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: var(--ex-weight-medium) var(--ex-text-micro)/1 var(--ex-font-sans);
 }
 
 [data-inbox-message-content] > [data-inbox-message-footer] {
@@ -298,16 +307,6 @@
   time {
     margin-inline-start: auto;
   }
-}
-
-[data-inbox-message-content] > header [data-inbox-source-chip] {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding: 0;
-  background: none;
-  color: var(--inbox-source-ink, var(--ex-text-muted));
 }
 
 [data-inbox-single-detail] {
@@ -340,7 +339,7 @@
   max-width: 100%;
   min-width: 32px;
   min-height: 32px;
-  color: var(--inbox-source-ink, var(--ex-text-muted));
+  color: var(--ex-text-muted);
   border: 0;
   border-radius: var(--ex-radius-control);
   padding: 3px 6px;

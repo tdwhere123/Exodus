@@ -1,19 +1,24 @@
+import { Room } from "@exodus/contracts/conversation";
 import { emptyObservationProjectionState } from "@exodus/client-runtime/observation";
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { ActivityFeedItem } from "@exodus/client-runtime/work";
 import { ObservationSubscription, normalizeMailFilter } from "@exodus/contracts/observation";
 import {
+  Bot,
+  Conversation,
   ObservationDeliveryId,
   ObservationEventId,
   Revision,
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef, ResourceRefResolution } from "@exodus/contracts/protocol/resource-ref";
-import { decodeUnknownSync } from "effect/Schema";
+import { decodeSync, decodeUnknownSync } from "effect/Schema";
 import { expect, it, vi } from "vite-plus/test";
 
 import { observedInboxSource } from "~/domains/work/inbox/sources/inboxObservedModel";
 import { openCurrentInboxSource } from "~/domains/work/inbox/sources/inboxSourceAccess";
+
+import { workItem } from "../attention/attentionFixtures";
 
 const stamp = "2026-12-14T03:56:00.000Z";
 const decode = decodeUnknownSync(ObservationSubscription);
@@ -155,4 +160,108 @@ it("never opens a denied, mismatched or old-Host source after an asynchronous pe
     }),
   ).resolves.toBe(true);
   expect(open).toHaveBeenCalledExactlyOnceWith(selected);
+});
+
+it("reads the current responsible Bot behind a Room result, never the known Room coordinator's avatar", () => {
+  const work = workItem("running");
+  const origin = work.origin;
+  if (origin.conversationId === null)
+    throw new Error("Expected a conversation-scoped work fixture");
+  const bot = decodeSync(Bot)({
+    botId: work.responsibleBotId,
+    name: "Reads research",
+    avatar: "ada",
+    identityColor: "sage",
+    defaultModel: null,
+    lifecycle: "active",
+    deletionBarrierAt: null,
+    isMain: false,
+    version: 1,
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  const coordinator = decodeSync(Bot)({
+    ...bot,
+    botId: "bot:coordinator",
+    name: "Coordinator",
+    avatar: "alan",
+  });
+  const room = decodeSync(Room)({
+    roomId: "room:research",
+    conversationId: "conversation:room",
+    name: "Research Room",
+    coordinatorBotId: coordinator.botId,
+    projectId: null,
+    nextSeq: 1,
+    revision: 1,
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  const conversation = decodeSync(Conversation)({
+    kind: "room",
+    roomId: room.roomId,
+    conversationId: room.conversationId,
+    version: 1,
+    createdAt: stamp,
+    updatedAt: stamp,
+  });
+  const item: ActivityFeedItem = {
+    id: "delivery:work",
+    kind: "work_delivery",
+    botId: bot.botId,
+    projectId: null,
+    subscriptionId: null,
+    title: "Result",
+    status: "result_published",
+    occurredAt: stamp,
+    wakesModel: false,
+    target: { kind: "background-work", filter: { workItemId: work.workItemId } },
+  };
+  const domain = {
+    ...emptyDomainProjectionState,
+    bots: { [bot.botId]: bot, [coordinator.botId]: coordinator },
+    rooms: { [room.roomId]: room },
+    conversations: { [conversation.conversationId]: conversation },
+    workItems: {
+      [work.workItemId]: {
+        ...work,
+        origin: { ...origin, conversationId: room.conversationId },
+      },
+    },
+  };
+  expect(observedInboxSource(item, domain, emptyObservationProjectionState)).toMatchObject({
+    kind: "bot",
+    label: "Research Room",
+    responsibleBot: { botId: bot.botId, name: "Reads research", avatar: "ada" },
+  });
+  expect(
+    observedInboxSource(
+      item,
+      {
+        ...domain,
+        bots: { ...domain.bots, [bot.botId]: { ...bot, avatar: "grace" } },
+      },
+      emptyObservationProjectionState,
+    )?.responsibleBot?.avatar,
+  ).toBe("grace");
+  expect(
+    observedInboxSource(
+      item,
+      {
+        ...domain,
+        bots: { [coordinator.botId]: coordinator },
+      },
+      emptyObservationProjectionState,
+    )?.responsibleBot,
+  ).toBeUndefined();
+  expect(
+    observedInboxSource(
+      {
+        ...item,
+        botId: coordinator.botId,
+      },
+      domain,
+      emptyObservationProjectionState,
+    )?.responsibleBot,
+  ).toBeUndefined();
 });
