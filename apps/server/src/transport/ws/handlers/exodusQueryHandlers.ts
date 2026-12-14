@@ -26,7 +26,10 @@ import {
 import { makeEvidenceQuery } from "../../../protocol/command/EvidenceQuery.ts";
 import { LifecycleService } from "../../../bot/lifecycle/lifecycleService.ts";
 import { MilestoneDeepLink } from "../../../observation/awareness/milestoneDeepLink.ts";
-import { makeObservationQueryHandlers } from "./observationQueryHandlers.ts";
+import {
+  makeObservationQueryHandlers,
+  makeInboxNotificationArchiveHandlers,
+} from "./observationQueryHandlers.ts";
 import { PersonaDocuments } from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../../bot/persona/service/PersonaQuery.ts";
 import { makeProjectionSubscription } from "../exodus/ProjectionStream.ts";
@@ -227,6 +230,9 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
   const physicalResourceProjection = yield* PhysicalResourceProjection;
   const externalAccounts = yield* makeExternalAccountHandlers();
   const externalMcp = yield* makeExternalMcpHandlers();
+  const inboxArchive = yield* makeInboxNotificationArchiveHandlers(
+    resolveVerifiedHostWsSession(deps),
+  );
 
   return {
     [EXODUS_WS_METHODS.subscribeProjection]: subscribeExodusProjection,
@@ -238,6 +244,7 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     ...observationHandlers,
     ...externalAccounts,
     ...externalMcp,
+    ...inboxArchive,
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),
     [EXODUS_USAGE_QUERY_METHODS.export]: Effect.fn("ws.handlers.exodusQuery.exportUsage")(
       function* (input) {

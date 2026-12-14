@@ -408,6 +408,8 @@ export class SessionStore extends Context.Service<
       readonly proofKeyThumbprint?: string;
       readonly runtimeModeCeiling?: RuntimeMode;
       readonly peerLink?: boolean;
+      /** Only set after the server consumes the desktop's actual bootstrap grant. */
+      readonly desktopBootstrapAttested?: true;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
@@ -746,6 +748,7 @@ const make = Effect.gen(function* () {
         claims.method === "bearer-access-token"
           ? { peerLinkAttested: true }
           : {}),
+        ...(input?.desktopBootstrapAttested === true ? { desktopBootstrapAttested: true } : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod

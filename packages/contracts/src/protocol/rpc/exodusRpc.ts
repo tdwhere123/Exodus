@@ -27,6 +27,7 @@ import {
 import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
+  EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -122,10 +123,17 @@ import {
   ObservationSourceCatalogRequest,
   ObservationSourceCatalogResponse,
 } from "../../observation/sourceCatalog.ts";
+import {
+  InboxNotificationArchiveListRequest,
+  InboxNotificationArchiveListResponse,
+  InboxNotificationSetArchivedRequest,
+  InboxNotificationSetArchivedResponse,
+} from "../../observation/inboxArchive.ts";
 
 export {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
+  EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -273,6 +281,19 @@ export const ExodusCommandRpcGroup = RpcGroup.make(
     success: CommandReceipt,
     error: ExodusCommandFaultError,
   }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+);
+
+export const InboxNotificationArchiveRpcGroup = RpcGroup.make(
+  Rpc.make(EXODUS_INBOX_NOTIFICATION_METHODS.list, {
+    payload: InboxNotificationArchiveListRequest,
+    success: InboxNotificationArchiveListResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_INBOX_NOTIFICATION_METHODS.setArchived, {
+    payload: InboxNotificationSetArchivedRequest,
+    success: InboxNotificationSetArchivedResponse,
+    error: ExodusReadFaultError,
+  }),
 );
 
 export const ExodusQueryRpcGroup = RpcGroup.make(
@@ -459,6 +480,6 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
     error: ExodusReadFaultError,
     stream: true,
   }),
-).merge(ExodusTimelineRpcGroup);
+).merge(ExodusTimelineRpcGroup, InboxNotificationArchiveRpcGroup);
 
 export const ExodusRpcGroup = ExodusCommandRpcGroup.merge(ExodusQueryRpcGroup);

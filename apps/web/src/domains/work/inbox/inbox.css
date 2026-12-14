@@ -324,15 +324,6 @@
   gap: 7px;
 }
 
-[data-slot="inbox-history-gap-icon"] {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  margin-block-start: 6px;
-  border-radius: var(--ex-radius-pill);
-  background: var(--ex-warning);
-}
-
 [data-slot="inbox-activity-footer"] {
   display: flex;
   justify-content: flex-end;

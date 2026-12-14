@@ -19,6 +19,7 @@ import { Atom } from "effect/reactivity";
 import { useLocale, useMessages } from "gt-react";
 
 import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
+import { useProjects } from "~/environments/entities";
 import { dispatchOrchestrationCommand } from "~/environments/access";
 import {
   useExodusDispatchCommand,
@@ -204,12 +205,20 @@ export function useAttentionController(environmentId?: EnvironmentId | null, vis
     return [buildAttentionThread(shellThread, detail)];
   });
 
+  const projects = useProjects();
+  const projectNames = new Map(
+    projects
+      .filter((project) => project.environmentId === target)
+      .map((project) => [project.id, project.title] as const),
+  );
+
   const projection = projectAttention({
     domainState: domain.state,
     observationState: observation.state,
     threads,
     ...(workflowQuestions === undefined ? {} : { workflowQuestions }),
     canAnswerWorkflowQuestions,
+    projectNames,
     locale,
     resolve,
   });

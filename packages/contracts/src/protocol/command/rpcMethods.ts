@@ -270,6 +270,11 @@ export const EXODUS_OBSERVATION_QUERY_METHODS = {
   ruleList: "exodus.automation.rule.list",
 } as const;
 
+export const EXODUS_INBOX_NOTIFICATION_METHODS = {
+  list: "exodus.inbox.notification.list",
+  setArchived: "exodus.inbox.notification.setArchived",
+} as const;
+
 export const EXODUS_OBSERVATION_SOURCE_QUERY_METHODS = {
   catalog: "exodus.observation.sources.catalog",
 } as const;

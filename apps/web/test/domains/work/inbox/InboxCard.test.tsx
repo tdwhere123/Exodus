@@ -52,7 +52,8 @@ it("marks an observation gap and offers the full activity view", () => {
     onViewAllActivity: () => {},
   });
 
-  expect(html).toContain('data-slot="inbox-history-gap-icon"');
+  expect(html).toContain("data-inbox-history-gap");
+  expect(html).toContain("History gap");
   expect(html).toContain("Some repository events could not be collected.");
   expect(html).toContain("View all activity</button>");
 });

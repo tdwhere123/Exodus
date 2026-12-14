@@ -20,6 +20,7 @@ import {
 } from "~/ui/overlays/FloatingDetailsCard";
 import { Button } from "~/ui/primitives/button";
 import { AnimatedHeight } from "~/ui/surfaces/AnimatedHeight";
+import { InboxHistoryGap } from "./InboxHistoryGap";
 import type {
   InboxActivityEntry,
   InboxPendingItem,
@@ -37,6 +38,7 @@ export interface InboxCardProps {
   readonly pendingItems: ReadonlyArray<InboxPendingItem>;
   readonly runningTasks: ReadonlyArray<InboxRunningTask>;
   readonly activityEntries: ReadonlyArray<InboxActivityEntry>;
+  readonly notificationArchive?: ReactNode | undefined;
   readonly status?: InboxCardStatus;
   readonly errorMessage?: string;
   readonly returnLabel?: string | null;
@@ -46,6 +48,7 @@ export interface InboxCardProps {
   readonly onReviewItem?: ((itemId: string) => void) | undefined;
   readonly onDismissItem?: ((itemId: string) => void) | undefined;
   readonly renderPendingActions?: ((itemId: string) => ReactNode) | undefined;
+  readonly renderPendingCard?: ((itemId: string) => ReactNode) | undefined;
   readonly onOpenRunningTask?: ((taskId: string) => void) | undefined;
   readonly onOpenActivityEntry?: ((entryId: string) => void) | undefined;
   readonly onViewAllActivity?: () => void;
@@ -55,7 +58,7 @@ export interface InboxCardProps {
 
 type InboxItemActions = Pick<
   InboxCardProps,
-  "onApproveItem" | "onReviewItem" | "onDismissItem" | "renderPendingActions"
+  "onApproveItem" | "onReviewItem" | "onDismissItem" | "renderPendingActions" | "renderPendingCard"
 >;
 
 export function InboxCard({
@@ -186,10 +189,12 @@ export function InboxPanel({
   pendingItems,
   runningTasks,
   activityEntries,
+  notificationArchive,
   onApproveItem,
   onReviewItem,
   onDismissItem,
   renderPendingActions,
+  renderPendingCard,
   onOpenRunningTask,
   onOpenActivityEntry,
 }: InboxItemActions &
@@ -201,6 +206,7 @@ export function InboxPanel({
     | "pendingItems"
     | "runningTasks"
     | "activityEntries"
+    | "notificationArchive"
     | "onOpenRunningTask"
     | "onOpenActivityEntry"
   > & { readonly tab: InboxTab }) {
@@ -233,6 +239,7 @@ export function InboxPanel({
     return (
       <InboxActivity
         activityEntries={activityEntries}
+        notificationArchive={notificationArchive}
         onOpenActivityEntry={onOpenActivityEntry}
         onOpenRunningTask={onOpenRunningTask}
         runningTasks={runningTasks}
@@ -247,6 +254,7 @@ export function InboxPanel({
       onReviewItem={onReviewItem}
       pendingItems={pendingItems}
       renderPendingActions={renderPendingActions}
+      renderPendingCard={renderPendingCard}
     />
   );
 }
@@ -262,6 +270,7 @@ function PendingList({
   onReviewItem,
   onDismissItem,
   renderPendingActions,
+  renderPendingCard,
 }: InboxItemActions & Pick<InboxCardProps, "pendingItems">) {
   const reducedMotion = useExodusReducedMotion();
   return (
@@ -275,6 +284,7 @@ function PendingList({
             onDismissItem={onDismissItem}
             onReviewItem={onReviewItem}
             renderPendingActions={renderPendingActions}
+            renderPendingCard={renderPendingCard}
           />
         ))}
       </AnimatePresence>
@@ -345,6 +355,7 @@ function InboxRowMeta({
 function PendingRow({
   item,
   renderPendingActions,
+  renderPendingCard,
   ...actions
 }: InboxItemActions & { readonly item: InboxPendingItem }) {
   const reducedMotion = useExodusReducedMotion();
@@ -373,20 +384,24 @@ function PendingRow({
             }
       }
     >
-      <div data-kind={item.kind} data-slot="inbox-pending-row">
-        <div data-slot="inbox-pending-head">
-          <span aria-hidden="true" data-slot="inbox-pending-dot" />
-          <div data-slot="inbox-pending-copy">
-            <span data-slot="inbox-row-summary">{item.summary}</span>
-            <InboxRowMeta source={item.sourceLabel} timestamp={item.timestampLabel} />
+      {renderPendingCard ? (
+        renderPendingCard(item.id)
+      ) : (
+        <div data-kind={item.kind} data-slot="inbox-pending-row">
+          <div data-slot="inbox-pending-head">
+            <span aria-hidden="true" data-slot="inbox-pending-dot" />
+            <div data-slot="inbox-pending-copy">
+              <span data-slot="inbox-row-summary">{item.summary}</span>
+              <InboxRowMeta source={item.sourceLabel} timestamp={item.timestampLabel} />
+            </div>
           </div>
+          {renderPendingActions ? (
+            renderPendingActions(item.id)
+          ) : (
+            <PendingActions {...actions} item={item} />
+          )}
         </div>
-        {renderPendingActions ? (
-          renderPendingActions(item.id)
-        ) : (
-          <PendingActions {...actions} item={item} />
-        )}
-      </div>
+      )}
     </motion.div>
   );
 }
@@ -445,13 +460,18 @@ function PendingActions({
 function InboxActivity({
   runningTasks,
   activityEntries,
+  notificationArchive,
   onOpenRunningTask,
   onOpenActivityEntry,
 }: Pick<
   InboxCardProps,
-  "runningTasks" | "activityEntries" | "onOpenRunningTask" | "onOpenActivityEntry"
+  | "runningTasks"
+  | "activityEntries"
+  | "notificationArchive"
+  | "onOpenRunningTask"
+  | "onOpenActivityEntry"
 >) {
-  if (!runningTasks.length && !activityEntries.length) {
+  if (!notificationArchive && !runningTasks.length && !activityEntries.length) {
     return <InboxState heading={<T>No recent activity</T>} />;
   }
   return (
@@ -480,7 +500,10 @@ function InboxActivity({
           ))}
         </FloatingDetailsSection>
       ) : null}
-      {runningTasks.length > 0 && activityEntries.length > 0 ? <FloatingDetailsDivider /> : null}
+      {runningTasks.length > 0 && (activityEntries.length > 0 || notificationArchive) ? (
+        <FloatingDetailsDivider />
+      ) : null}
+      {notificationArchive}
       {activityEntries.length > 0 ? (
         <div data-slot="inbox-activity-list">
           {activityEntries.map((entry) => (
@@ -496,10 +519,16 @@ function ActivityRow({
   entry,
   onOpenActivityEntry,
 }: Pick<InboxCardProps, "onOpenActivityEntry"> & { readonly entry: InboxActivityEntry }) {
+  if (entry.tone === "gap")
+    return (
+      <InboxHistoryGap
+        entry={entry}
+        onOpen={onOpenActivityEntry ? () => onOpenActivityEntry(entry.id) : undefined}
+      />
+    );
   const body = (
     <>
       <span data-slot="inbox-activity-summary">
-        {entry.tone === "gap" && <span aria-hidden="true" data-slot="inbox-history-gap-icon" />}
         <span data-slot="inbox-row-summary">{entry.summary}</span>
       </span>
       <InboxRowMeta source={entry.sourceLabel} timestamp={entry.timestampLabel} />

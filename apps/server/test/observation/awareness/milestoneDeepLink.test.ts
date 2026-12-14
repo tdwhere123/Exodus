@@ -668,12 +668,37 @@ it.effect(
 
       expect(yield* resolveForPrincipal(obsSourceRef)).toEqual({
         status: "allowed",
-        route: { resource: obsSourceRef, subscriptionId: subId, sourceId: privateSourceId },
+        route: {
+          resource: obsSourceRef,
+          subscriptionId: subId,
+          sourceId: privateSourceId,
+        },
       });
       expect(yield* resolveForPrincipal(obsEventRef)).toEqual({
         status: "allowed",
-        route: { resource: obsEventRef, subscriptionId: subId, sourceId: privateSourceId },
+        route: {
+          resource: obsEventRef,
+          subscriptionId: subId,
+          sourceId: privateSourceId,
+        },
       });
+      expect(
+        yield* resolveForPrincipal({ ...obsEventRef, sourceRevision: Revision.make(1) }),
+      ).toEqual({
+        status: "allowed",
+        route: {
+          resource: obsEventRef,
+          subscriptionId: subId,
+          sourceId: privateSourceId,
+          revision: Revision.make(1),
+        },
+      });
+      expect(
+        yield* resolveForPrincipal({ ...obsEventRef, sourceRevision: Revision.make(2) }),
+      ).toEqual({ status: "denied", reason: "not_found" });
+      expect(
+        yield* resolveForCaller({ ...obsEventRef, sourceRevision: Revision.make(1) }, mainCaller),
+      ).toEqual({ status: "denied", reason: "source_scope_denied" });
       expect(yield* resolveForCaller(obsSubRef, mainCaller)).toEqual({
         status: "denied",
         reason: "source_scope_denied",

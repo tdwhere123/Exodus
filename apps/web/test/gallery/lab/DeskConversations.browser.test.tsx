@@ -17,7 +17,8 @@ it("keeps the connected rail inside the conversation with a solid current stop",
   const rail = screen.getByRole("navigation", { name: "会话分支" });
   await expect.element(rail).toBeVisible();
   const paths = rail.element().querySelector('[data-branch-part="rail-paths"]')!;
-  expect(paths.querySelector("path")).not.toBeNull();
+  // The connector is drawn after measuring the rail, not when the shell first becomes visible.
+  await expect.poll(() => paths.querySelector("path")).not.toBeNull();
   expect(getComputedStyle(paths).display).not.toBe("none");
   const dot = rail.element().querySelector("[data-current] [data-branch-dot]")!;
   expect(dot.getBoundingClientRect().width).toBeCloseTo(dot.getBoundingClientRect().height);

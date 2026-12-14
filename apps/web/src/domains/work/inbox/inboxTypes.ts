@@ -1,3 +1,6 @@
+import type { InboxNotificationReference } from "@exodus/contracts/observation";
+import type { BotId } from "@exodus/contracts/protocol/identity";
+
 export type InboxTab = "needs-you" | "activity";
 
 export type RightDockSlot = "companion" | "inbox" | null;
@@ -30,12 +33,32 @@ export interface InboxRunningTask {
 
 export type InboxActivityTone = "neutral" | "completed" | "failed" | "gap";
 
+export type InboxObservedKind = "gmail" | "environment" | "bot" | "rss";
+
+export type InboxHostPlatform = "windows" | "darwin" | "linux" | "wsl";
+
+export interface InboxBotSource {
+  readonly botId: BotId;
+  readonly name: string;
+  readonly avatar: string | null;
+}
+
+export interface InboxObservedSource {
+  readonly kind: InboxObservedKind;
+  /** Stable, scoped source identity; not display text. */
+  readonly scope: string;
+  readonly label?: string;
+  readonly responsibleBot?: InboxBotSource;
+}
+
 export interface InboxActivityEntry {
   readonly id: string;
   readonly summary: string;
   readonly sourceLabel: string;
   readonly timestampLabel: string;
   readonly tone?: InboxActivityTone;
+  readonly inboxNotification?: InboxNotificationReference;
+  readonly observedSource?: InboxObservedSource;
 }
 
 export type InboxAnchorIndicator = "pending" | "running" | "idle";

@@ -26,6 +26,7 @@ import { ObservationHumanCommands } from "../../automation/delivery/commands.ts"
 import {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
+  EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -66,6 +67,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved]: AuthOrchestrationReadScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.save]: AuthOrchestrationOperateScope,
   [EXODUS_RICH_CONTENT_QUERY_METHODS.reuse]: AuthOrchestrationOperateScope,
+  [EXODUS_INBOX_NOTIFICATION_METHODS.list]: AuthOrchestrationReadScope,
+  [EXODUS_INBOX_NOTIFICATION_METHODS.setArchived]: AuthOrchestrationOperateScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.summary]: AuthOrchestrationReadScope,
