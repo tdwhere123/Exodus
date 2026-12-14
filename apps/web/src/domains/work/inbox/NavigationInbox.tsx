@@ -8,6 +8,7 @@ import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "~/ui/overla
 import { Button } from "~/ui/primitives/button";
 import type { AttentionProjection, AttentionRow } from "../attention/attentionController";
 import { InboxPanel, type InboxCardStatus } from "./InboxCard";
+import { InboxHistoryGap } from "./InboxHistoryGap";
 import type { InboxActivityEntry } from "./inboxTypes";
 import "./navigationInbox.css";
 
@@ -16,6 +17,7 @@ interface NavigationInboxProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly projection: AttentionProjection;
   readonly status: InboxCardStatus;
+  readonly notificationArchive?: ReactNode | undefined;
   readonly renderActions: (row: AttentionRow) => ReactNode;
   readonly onOpenSource: (row: AttentionRow) => void;
   readonly onOpenResource: (target: ResourceRef | undefined) => void;
@@ -80,6 +82,7 @@ function InboxContents({
   onOpenSource,
   renderActions,
   onOpenResource,
+  notificationArchive,
 }: Omit<NavigationInboxProps, "open" | "onOpenChange">) {
   const locale = useLocale();
   const { pendingItems, runningTasks, activityEntries } = projection.card;
@@ -135,6 +138,7 @@ function InboxContents({
           </ul>
         </section>
       )}
+      {notificationArchive}
       {activityEntries.length > 0 && (
         <section>
           <h3>
@@ -151,9 +155,12 @@ function InboxContents({
           </ul>
         </section>
       )}
-      {!pendingItems.length && !runningTasks.length && !activityEntries.length && (
-        <InboxPanel {...projection.card} status={status} tab="needs-you" />
-      )}
+      {!notificationArchive &&
+        !pendingItems.length &&
+        !runningTasks.length &&
+        !activityEntries.length && (
+          <InboxPanel {...projection.card} status={status} tab="needs-you" />
+        )}
       <Button
         size="compact"
         variant="ghost-muted"
@@ -189,14 +196,14 @@ function InboxEntry({
 }) {
   const gt = useGT();
   const row = useRef<HTMLLIElement>(null);
+  if (item.tone === "gap")
+    return (
+      <li data-tone="gap">
+        <InboxHistoryGap entry={item} onOpen={onOpen} />
+      </li>
+    );
   const status =
-    item.tone === "gap"
-      ? gt("History gap")
-      : item.tone === "failed"
-        ? gt("Failed")
-        : item.tone === "completed"
-          ? gt("Completed")
-          : null;
+    item.tone === "failed" ? gt("Failed") : item.tone === "completed" ? gt("Completed") : null;
   const sourceLabel = status ? `${item.sourceLabel} · ${status}` : item.sourceLabel;
   const source = (
     <span data-slot="navigation-inbox-source">

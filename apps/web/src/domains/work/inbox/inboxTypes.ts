@@ -1,3 +1,5 @@
+import type { InboxNotificationReference } from "@exodus/contracts/observation";
+
 export type InboxTab = "needs-you" | "activity";
 
 export type RightDockSlot = "companion" | "inbox" | null;
@@ -36,6 +38,7 @@ export interface InboxActivityEntry {
   readonly sourceLabel: string;
   readonly timestampLabel: string;
   readonly tone?: InboxActivityTone;
+  readonly inboxNotification?: InboxNotificationReference;
 }
 
 export type InboxAnchorIndicator = "pending" | "running" | "idle";

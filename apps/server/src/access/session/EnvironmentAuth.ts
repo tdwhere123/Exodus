@@ -92,6 +92,7 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "./store/AuthPairingLinks.ts";
 import { requestUrl } from "../../platform/http/requestUrl.ts";
+import { isLocalDesktopOwnerHost } from "./localDesktopOwner.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 
@@ -636,6 +637,11 @@ export const make = Effect.gen(function* () {
                     }
                   : {}),
                 ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
+                ...(grant.method === "desktop-bootstrap" &&
+                input?.proofKeyThumbprint === undefined &&
+                isLocalDesktopOwnerHost(config)
+                  ? { desktopBootstrapAttested: true }
+                  : {}),
                 replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
                 client: {
                   ...requestMetadata,

@@ -485,6 +485,23 @@ describe("client-runtime Exodus attention and activity feed selectors", () => {
       sourceId: obsEvent.sourceRef.sourceId,
       eventId,
     });
+    expect(feed[0]?.inboxNotification).toEqual({
+      deliveryId: obsDel.deliveryId,
+      eventId,
+      sourceRef: obsEvent.sourceRef,
+    });
+    expect(feed[1]?.inboxNotification).toBeUndefined();
+    const wrongEvidence = {
+      ...observationState,
+      events: {
+        ...observationState.events,
+        [eventId]: decodeEvent({ ...obsEvent, sourceRef: { ...obsEvent.sourceRef, revision: 2 } }),
+      },
+    };
+    expect(
+      activityFeedItems({ domainState, observationState: wrongEvidence, projectId: projOne })[0]
+        ?.inboxNotification,
+    ).toBeUndefined();
     expect(feed[1]?.kind).toBe("work_delivery");
     expect(feed[1]?.target).toEqual({
       kind: "background-work",

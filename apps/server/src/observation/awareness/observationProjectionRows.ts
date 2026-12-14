@@ -30,7 +30,7 @@ const OBSERVATION_SNAPSHOT_EVENT_LIMIT = 128;
 const OBSERVATION_SNAPSHOT_DELIVERY_LIMIT = 128;
 const OBSERVATION_SNAPSHOT_MAX_PAGINATED_LIMIT = 500;
 const OBSERVATION_SNAPSHOT_COVERAGE_LIMIT = 256;
-const PRIVATE_SUMMARY_TITLE = "Private observation event";
+export const PRIVATE_SUMMARY_TITLE = "Private observation event";
 const PRIVATE_REDACTED_PAYLOAD: Schema.Json = { redacted: true, ownerKind: "user_private" };
 
 const SubscriptionRow = Schema.Struct({

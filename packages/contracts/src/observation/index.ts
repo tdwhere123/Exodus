@@ -44,6 +44,16 @@ export {
 } from "./externalAccount.ts";
 
 export {
+  InboxNotificationReference,
+  InboxNotificationArchiveTarget,
+  InboxNotificationArchiveEntry,
+  InboxNotificationArchiveListRequest,
+  InboxNotificationArchiveListResponse,
+  InboxNotificationSetArchivedRequest,
+  InboxNotificationSetArchivedResponse,
+} from "./inboxArchive.ts";
+
+export {
   ObservationSourceCatalogEntry,
   ObservationSourceCatalogRequest,
   ObservationSourceCatalogResponse,

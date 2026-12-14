@@ -20,6 +20,7 @@ import {
 } from "~/ui/overlays/FloatingDetailsCard";
 import { Button } from "~/ui/primitives/button";
 import { AnimatedHeight } from "~/ui/surfaces/AnimatedHeight";
+import { InboxHistoryGap } from "./InboxHistoryGap";
 import type {
   InboxActivityEntry,
   InboxPendingItem,
@@ -37,6 +38,7 @@ export interface InboxCardProps {
   readonly pendingItems: ReadonlyArray<InboxPendingItem>;
   readonly runningTasks: ReadonlyArray<InboxRunningTask>;
   readonly activityEntries: ReadonlyArray<InboxActivityEntry>;
+  readonly notificationArchive?: ReactNode | undefined;
   readonly status?: InboxCardStatus;
   readonly errorMessage?: string;
   readonly returnLabel?: string | null;
@@ -186,6 +188,7 @@ export function InboxPanel({
   pendingItems,
   runningTasks,
   activityEntries,
+  notificationArchive,
   onApproveItem,
   onReviewItem,
   onDismissItem,
@@ -201,6 +204,7 @@ export function InboxPanel({
     | "pendingItems"
     | "runningTasks"
     | "activityEntries"
+    | "notificationArchive"
     | "onOpenRunningTask"
     | "onOpenActivityEntry"
   > & { readonly tab: InboxTab }) {
@@ -233,6 +237,7 @@ export function InboxPanel({
     return (
       <InboxActivity
         activityEntries={activityEntries}
+        notificationArchive={notificationArchive}
         onOpenActivityEntry={onOpenActivityEntry}
         onOpenRunningTask={onOpenRunningTask}
         runningTasks={runningTasks}
@@ -445,13 +450,18 @@ function PendingActions({
 function InboxActivity({
   runningTasks,
   activityEntries,
+  notificationArchive,
   onOpenRunningTask,
   onOpenActivityEntry,
 }: Pick<
   InboxCardProps,
-  "runningTasks" | "activityEntries" | "onOpenRunningTask" | "onOpenActivityEntry"
+  | "runningTasks"
+  | "activityEntries"
+  | "notificationArchive"
+  | "onOpenRunningTask"
+  | "onOpenActivityEntry"
 >) {
-  if (!runningTasks.length && !activityEntries.length) {
+  if (!notificationArchive && !runningTasks.length && !activityEntries.length) {
     return <InboxState heading={<T>No recent activity</T>} />;
   }
   return (
@@ -480,7 +490,10 @@ function InboxActivity({
           ))}
         </FloatingDetailsSection>
       ) : null}
-      {runningTasks.length > 0 && activityEntries.length > 0 ? <FloatingDetailsDivider /> : null}
+      {runningTasks.length > 0 && (activityEntries.length > 0 || notificationArchive) ? (
+        <FloatingDetailsDivider />
+      ) : null}
+      {notificationArchive}
       {activityEntries.length > 0 ? (
         <div data-slot="inbox-activity-list">
           {activityEntries.map((entry) => (
@@ -496,10 +509,16 @@ function ActivityRow({
   entry,
   onOpenActivityEntry,
 }: Pick<InboxCardProps, "onOpenActivityEntry"> & { readonly entry: InboxActivityEntry }) {
+  if (entry.tone === "gap")
+    return (
+      <InboxHistoryGap
+        entry={entry}
+        onOpen={onOpenActivityEntry ? () => onOpenActivityEntry(entry.id) : undefined}
+      />
+    );
   const body = (
     <>
       <span data-slot="inbox-activity-summary">
-        {entry.tone === "gap" && <span aria-hidden="true" data-slot="inbox-history-gap-icon" />}
         <span data-slot="inbox-row-summary">{entry.summary}</span>
       </span>
       <InboxRowMeta source={entry.sourceLabel} timestamp={entry.timestampLabel} />

@@ -31,6 +31,7 @@ import {
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
+  EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -348,6 +349,10 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: unavailable,
       [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: unavailable,
       [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]: unavailable,
+      [EXODUS_INBOX_NOTIFICATION_METHODS.list]: () =>
+        Effect.succeed({ kind: "unavailable" as const }),
+      [EXODUS_INBOX_NOTIFICATION_METHODS.setArchived]: () =>
+        Effect.succeed({ kind: "unavailable" as const }),
       [EXODUS_EXTERNAL_ACCOUNT_METHODS.list]: unavailable,
       [EXODUS_EXTERNAL_ACCOUNT_METHODS.get]: unavailable,
       [EXODUS_EXTERNAL_ACCOUNT_METHODS.create]: unavailable,

@@ -50,6 +50,7 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import type { InboxCardProps } from "../inbox/InboxCard";
 import type { InboxPendingItem, InboxPendingKind } from "../inbox/inboxTypes";
+import { formatActivitySourceKindLabel } from "../activity/activityAlertPreferences";
 
 export interface AttentionThread extends ThreadAttentionInput {
   readonly approvals?: ReadonlyArray<ThreadPendingApproval>;
@@ -273,9 +274,17 @@ export function projectAttention({
   const activityEntries: InboxCardProps["activityEntries"] = activity.map((item) => ({
     id: item.id,
     summary: item.title,
+    ...(item.inboxNotification === undefined ? {} : { inboxNotification: item.inboxNotification }),
     sourceLabel: botName(
       item.botId,
-      item.kind === "work_delivery" ? resolve(msg("Background work")) : resolve(msg("Observation")),
+      item.kind === "work_delivery"
+        ? resolve(msg("Background work"))
+        : item.subscriptionId === null
+          ? resolve(msg("Observation"))
+          : formatActivitySourceKindLabel(
+              observationState.subscriptions[item.subscriptionId]?.sourceKind,
+              resolve,
+            ),
     ),
     timestampLabel: timestamp.format(new Date(item.occurredAt)),
     tone:
