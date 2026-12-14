@@ -54,6 +54,7 @@ export interface GitChangesViewProps {
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onBringToConversation?: ((filePath: string) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
+  readonly onReleaseWidth?: (() => void) | undefined;
   readonly onRequestWiden?: ((minWidthPx: number) => void) | undefined;
   readonly appearance?: DiffSurfaceAppearance | undefined;
 }
@@ -84,6 +85,7 @@ export function GitChangesView({
   onOpenFile,
   onCopyPath,
   onRequestWiden,
+  onReleaseWidth,
   appearance,
   ...formProps
 }: GitChangesViewProps) {
@@ -142,7 +144,10 @@ export function GitChangesView({
         selectedFile={selectedFile}
         selectedPreview={selectedPreview?.fileId === selectedFile?.id ? selectedPreview : undefined}
         narrowDrilldown={narrowDrilldown}
-        onBack={() => setNarrowDrilldown(false)}
+        onBack={() => {
+          setNarrowDrilldown(false);
+          onReleaseWidth?.();
+        }}
         onBringToConversation={onBringToConversation}
         appearance={appearance}
         onOpenFile={onOpenFile}

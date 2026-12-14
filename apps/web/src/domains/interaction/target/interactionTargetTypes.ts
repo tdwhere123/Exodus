@@ -2,6 +2,7 @@ import { ChatAttachmentId } from "@exodus/contracts/content";
 import type { MainHeldQueueDisposition } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import {
+  BindingId,
   BotId,
   ConversationId,
   type EnvironmentId,
@@ -9,6 +10,7 @@ import {
   PositiveInt,
   type RequestId,
   TrimmedNonEmptyString,
+  TurnItemId,
 } from "@exodus/contracts/protocol/identity";
 import { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Option from "effect/Option";
@@ -53,6 +55,10 @@ const Selection = Schema.Struct({
   label: TrimmedNonEmptyString,
   excerpt: Schema.String,
   messageAnchor: Schema.optionalKey(TrimmedNonEmptyString),
+  // Local-only address for a quote outside the currently loaded history window.
+  messageLocation: Schema.optionalKey(
+    Schema.Struct({ bindingId: BindingId, turnItemId: TurnItemId }),
+  ),
   range: Schema.optionalKey(SelectionRange),
 });
 export type SelectionReference = typeof Selection.Type;

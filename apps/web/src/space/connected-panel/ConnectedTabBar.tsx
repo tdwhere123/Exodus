@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 
+import { flushSync } from "react-dom";
 import { observeResize } from "~/ui/dom/observeResize";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { X } from "~/ui/icons";
@@ -255,6 +256,7 @@ export function ConnectedTabBar({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     const tab = tabs[index];
     if (
       tab &&
@@ -276,9 +278,13 @@ export function ConnectedTabBar({
     }
     if ((event.key === "Delete" || event.key === "Backspace") && tab?.closable && onCloseTab) {
       event.preventDefault();
-      const neighbor = tabs[index + 1] ?? tabs[index - 1];
-      onCloseTab(tab.id);
-      if (neighbor) focusTab(neighbor.id);
+      if (event.repeat) return;
+      // The pane owns successor selection (the visible tabs can group several resources).
+      // Don't activate a second neighbor or dispatch into a restored temporary layer.
+      flushSync(() => onCloseTab(tab.id));
+      scroller
+        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        ?.focus({ preventScroll: true });
       return;
     }
     const rtl = scroller && getComputedStyle(scroller).direction === "rtl";
@@ -361,9 +367,9 @@ export function ConnectedTabBar({
                 {dropInsertIndex === index ? (
                   <span aria-hidden="true" data-connected="drop-indicator" data-position="before" />
                 ) : null}
-                {active && !solo && !textOnly ? (
+                {active && !solo && (!textOnly || tabs.length > 1) ? (
                   <ActiveFlare
-                    variant={variant}
+                    variant={textOnly ? "sheet" : variant}
                     layoutId={`${idBase}-active-${variant}`}
                     animated={animated}
                     activeTabId={activeTabId}

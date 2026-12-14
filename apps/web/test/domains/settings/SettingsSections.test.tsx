@@ -12,7 +12,7 @@ import { AppearanceSection } from "~/domains/settings/AppearanceSection";
 import { buildUpstreamProviderAuthItems } from "~/domains/settings/providers/providerAuthModel";
 import { ProvidersModelsSection } from "~/domains/settings/ProvidersModelsSection";
 import { ThemeEditorDrawer } from "~/domains/settings/theme-editor/ThemeEditorDrawer";
-import { ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
+import { BundledCapabilities, ViewPluginCatalog } from "~/domains/settings/ViewPluginCatalog";
 import { ConnectedBotSkillsSection } from "~/domains/settings/connected/ConnectedBotSkillsSection";
 import {
   ProjectsSettingsSection,
@@ -167,32 +167,24 @@ describe("Settings rich interactive sections", () => {
     expect(html).not.toContain('data-variant="outline"');
   });
 
-  it("shows only reported host bundles and never turns them into view switches or grants", () => {
-    const spaces = { spaces: [], viewCapabilities: [] };
-    const unknown = renderEn(<SpacesSettingsSection spaces={spaces} />);
-    expect(unknown).not.toContain("Capabilities and access");
-    expect(unknown).not.toContain("No built-in capabilities reported");
-    const html = renderEn(
-      <SpacesSettingsSection
-        spaces={{
-          ...spaces,
-          hostBundle: {
-            label: "Studio",
-            version: "0.1.3",
-            apps: [
-              { id: "terminal", description: "Local terminal", access: ["files", "processes"] },
-            ],
-          },
-        }}
-      />,
+  it("keeps views free of unrelated Host settings while the capability panel still explains its own bundle", () => {
+    const bundle = {
+      label: "Studio",
+      version: "0.1.3",
+      apps: [{ id: "terminal", description: "Local terminal", access: ["files", "processes"] }],
+    } as const;
+    const views = renderEn(
+      <SpacesSettingsSection spaces={{ spaces: [], viewCapabilities: [], hostBundle: bundle }} />,
     );
+    expect(views).not.toContain("Capabilities and access");
+    expect(views).not.toContain("External MCP services");
+    const html = renderEn(<BundledCapabilities bundle={bundle} />);
     expect(html).toContain("Built into Studio");
     expect(html).toContain("Included with host version 0.1.3");
     expect(html).toContain("cannot be removed separately");
     expect(html).toContain("do not grant access to neighbors");
     expect(html).toContain('aria-label="Search capabilities or access"');
     expect(html).toContain("May use: Files · Processes");
-    expect(html).not.toContain("Browser preview");
     expect(html).not.toContain('role="switch"');
   });
 
@@ -292,20 +284,19 @@ describe("Settings rich interactive sections", () => {
     );
 
     expect(html).toContain('aria-label="Filter workspace views"');
-    expect(html).toContain('data-slot="view-store-groups"');
+    expect(html).toContain('data-slot="view-store-grid"');
     expect(html).toContain('data-slot="view-store-card"');
     expect(html).toContain("Git workbench");
     expect(html).toContain("Browser preview");
     expect(html).not.toContain("Built-in");
-    expect(html).toContain("On-demand");
-    expect(html).toContain("Enabled");
-    expect(html).toContain("Disabled");
-    expect(html).toContain("v1.2");
-    expect(html).toContain("Turning it off stops the view without changing Bot permissions.");
+    expect(html).toContain('aria-label="Add Browser preview"');
+    expect(html).toContain('aria-label="Git workbench added. Manage view"');
+    expect(html).toContain('data-view-preview="git"');
+    expect(html).toContain("Adding a view does not change Bot permissions.");
     expect(html).not.toContain('opacity="0.2"');
   });
 
-  it("omits non-disableable core views, offers switches for Workflow and Device, and renders explicit coming-soon plugins", () => {
+  it("omits non-disableable core views, offers global add buttons for Workflow and Device, and renders explicit coming-soon plugins", () => {
     const html = renderEn(
       <ViewPluginCatalog
         capabilities={[
@@ -356,9 +347,9 @@ describe("Settings rich interactive sections", () => {
     expect(html).toContain("Mobile Devices");
     expect(html).toContain("In development");
     expect(html).toContain('data-coming-soon=""');
-    expect(html).toContain('aria-label="Workflows"');
-    expect(html).toContain('aria-label="Mobile Devices"');
-    expect(html).not.toContain('aria-label="Planned Lab"');
+    expect(html).toContain('aria-label="Add Workflows"');
+    expect(html).toContain('aria-label="Add Mobile Devices"');
+    expect(html).not.toContain('aria-label="Add Planned Lab"');
   });
 
   it("shows No Bots granted and hides Revoke when a folder has zero active Bot grants", () => {

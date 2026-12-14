@@ -1,8 +1,12 @@
+import "~/index.css";
+import "~/shell/workspaceAppearance.css";
+
 import type { CodeViewHandle } from "@pierre/diffs/react";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import { useState, type Ref } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp } from "vite-plus/test/browser";
+import { cdp, page } from "vite-plus/test/browser";
+import { applyAppearanceFontVariables } from "~/appearance/appearanceFonts";
 
 import { act, render } from "../../../render";
 
@@ -177,4 +181,63 @@ it("tells a screen reader which lines were removed and which were added", async 
     const text = await screenReaderText();
     expect(text).toContain("export const name = 1;Removedconst limit = 10;Addedconst limit = 20;");
   });
+});
+
+it("reads interface and code roles independently inside the Diff shadow DOM", async () => {
+  await page.viewport(372, 670);
+  const parsed = getRenderablePatch(
+    "diff --git a/theme.ts b/theme.ts\n--- a/theme.ts\n+++ b/theme.ts\n@@ -1 +1 @@\n-before\n+after\n",
+  );
+  if (parsed?.kind !== "files") throw new Error("Expected file diffs");
+  const root = document.documentElement;
+  const original = root.getAttribute("style");
+  const update = (sizeInterface: number, sizeCode: number) =>
+    applyAppearanceFontVariables(root, {
+      sans: "",
+      code: "",
+      composer: "",
+      sizeInterface,
+      sizePrompt: 14,
+      sizeCode,
+      separate: false,
+      smoothing: false,
+    });
+  try {
+    update(12, 12);
+    await using _screen = await render(
+      <div data-ex-desktop="" data-exodus-shell="" data-exodus-theme="dark">
+        <StyledDiffCodeView
+          className="h-[450px] w-full"
+          items={buildFileDiffEntries(parsed.files).map(({ fileDiff, fileKey, fileVersion }) => ({
+            type: "diff",
+            id: fileKey,
+            fileDiff,
+            version: fileVersion,
+          }))}
+          options={{ theme: "pierre-dark", diffStyle: "unified" }}
+        />
+      </div>,
+      { router: false },
+    );
+    const verify = (ui: number, code: number) => {
+      const shadow = document.querySelector("diffs-container")?.shadowRoot;
+      const header = shadow?.querySelector("[data-diffs-header]");
+      const body = shadow?.querySelector("[data-diff]");
+      expect(header).toBeTruthy();
+      expect(body).toBeTruthy();
+      if (!header || !body) throw new Error("Diff not rendered");
+      expect(getComputedStyle(header).fontSize).toBe(`${ui}px`);
+      expect(header.getBoundingClientRect().height).toBe(32);
+      expect(getComputedStyle(body).getPropertyValue("--diffs-font-size").trim()).toBe(`${code}px`);
+      expect(getComputedStyle(body).getPropertyValue("--diffs-line-height").trim()).not.toBe("");
+    };
+    await vi.waitFor(() => verify(12, 12));
+    update(20, 16);
+    await vi.waitFor(() => verify(20, 16));
+    update(20, 18);
+    await vi.waitFor(() => verify(20, 18));
+  } finally {
+    if (original === null) root.removeAttribute("style");
+    else root.setAttribute("style", original);
+  }
 });

@@ -31,6 +31,7 @@ import {
   CheckpointThreadNotFoundError,
   CheckpointTurnRangeUnavailableError,
   CheckpointWorkspacePathMissingError,
+  type CheckpointDiffOperation,
   type CheckpointServiceError,
 } from "./Errors.ts";
 
@@ -92,6 +93,69 @@ function repositoryDiffRange(
   const to = ready.at(-1);
   return from === undefined || to === undefined || from === to ? undefined : { from, to };
 }
+
+/** Match a pinned run by its full identity. Legacy turn ranges identify only the ordinal. */
+const resolveTurnCheckpoints = Effect.fnUntraced(function* (
+  projection: ProjectionCheckpointContext,
+  input: { readonly threadId: ThreadId; readonly toTurnCount: number },
+  target: Extract<OrchestrationGetTurnDiffInput, { readonly runId: unknown }> | null,
+  operation: CheckpointDiffOperation,
+) {
+  const completedRunIds = new Set(
+    projection.runs.filter((run) => run.status === "completed").map((run) => run.id),
+  );
+  // A thread folder that is not a Git repository records missing checkpoints; its turns still
+  // exist, for the repositories inside it and as an empty patch while none of them changed.
+  const turnCheckpoints = projection.checkpoints.filter(
+    (checkpoint) =>
+      (checkpoint.status === "ready" || checkpoint.status === "missing") &&
+      checkpoint.appRunOrdinal !== null &&
+      checkpoint.runId !== null &&
+      completedRunIds.has(checkpoint.runId),
+  );
+  const readyCheckpoints = turnCheckpoints.filter((checkpoint) => checkpoint.status === "ready");
+  const maxTurnCount = turnCheckpoints.reduce(
+    (max, checkpoint) => Math.max(max, checkpoint.appRunOrdinal ?? 0),
+    0,
+  );
+  if (input.toTurnCount > maxTurnCount) {
+    return yield* new CheckpointTurnRangeUnavailableError({
+      operation,
+      threadId: input.threadId,
+      requestedTurnCount: input.toTurnCount,
+      availableTurnCount: maxTurnCount,
+    });
+  }
+
+  const matches = turnCheckpoints.filter(
+    (checkpoint) =>
+      checkpoint.appRunOrdinal === input.toTurnCount &&
+      (target === null ||
+        (checkpoint.runId === target.runId &&
+          (target.checkpoint === null ||
+            (checkpoint.id === target.checkpoint.id &&
+              checkpoint.scopeId === target.checkpoint.scopeId)))),
+  );
+  const toCheckpoint = target !== null && matches.length !== 1 ? undefined : matches[0];
+  if (toCheckpoint === undefined) {
+    return yield* new CheckpointRefUnavailableError({
+      operation,
+      threadId: input.threadId,
+      turnCount: input.toTurnCount,
+      checkpoint: "to",
+    });
+  }
+
+  const toScope = projection.checkpointScopes.find((scope) => scope.id === toCheckpoint.scopeId);
+  if (toScope === undefined) {
+    return yield* new CheckpointWorkspacePathMissingError({
+      operation,
+      threadId: input.threadId,
+    });
+  }
+
+  return { readyCheckpoints, toCheckpoint, toScope };
+});
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -186,9 +250,50 @@ export const make = Effect.gen(function* () {
   });
 
   const getTurnDiff: CheckpointDiffQuery["Service"]["getTurnDiff"] = Effect.fn("getTurnDiff")(
-    function* (input) {
+    function* (request) {
       const operation = "CheckpointDiffQuery.getTurnDiff";
-      const ignoreWhitespace = input.ignoreWhitespace ?? true;
+      const ignoreWhitespace = request.ignoreWhitespace ?? true;
+
+      if ("fromTurnCount" in request && request.fromTurnCount === request.toTurnCount) {
+        const emptyDiff = buildTurnDiffResult(request, "");
+        if (!isTurnDiffResult(emptyDiff)) {
+          return yield* new CheckpointDiffResultInvalidError({
+            operation,
+            threadId: request.threadId,
+          });
+        }
+        return emptyDiff;
+      }
+
+      const projection = yield* projections.getCheckpointContext(request.threadId).pipe(
+        Effect.mapError(
+          () => new CheckpointThreadNotFoundError({ operation, threadId: request.threadId }),
+        ),
+        Effect.withSpan("checkpoint.turnDiff.lookupContext"),
+      );
+      // Resolve by run identity, never by a row index or by the current conversation binding.
+      const target = "runId" in request ? request : null;
+      const ordinal =
+        "toTurnCount" in request
+          ? request.toTurnCount
+          : projection.runs.find((run) => run.id === request.runId && run.status === "completed")
+              ?.ordinal;
+      if (ordinal === undefined || (target !== null && ordinal < 1)) {
+        return yield* new CheckpointRefUnavailableError({
+          operation,
+          threadId: request.threadId,
+          turnCount: 0,
+          checkpoint: "to",
+        });
+      }
+      const input =
+        "fromTurnCount" in request
+          ? request
+          : {
+              threadId: request.threadId,
+              fromTurnCount: ordinal - 1,
+              toTurnCount: ordinal,
+            };
       yield* Effect.annotateCurrentSpan({
         "checkpoint.thread_id": input.threadId,
         "checkpoint.from_turn_count": input.fromTurnCount,
@@ -196,79 +301,15 @@ export const make = Effect.gen(function* () {
         "checkpoint.ignore_whitespace": ignoreWhitespace,
       });
 
-      if (input.fromTurnCount === input.toTurnCount) {
-        const emptyDiff = buildTurnDiffResult(input, "");
-        if (!isTurnDiffResult(emptyDiff)) {
-          return yield* new CheckpointDiffResultInvalidError({
-            operation,
-            threadId: input.threadId,
-          });
-        }
-        return emptyDiff;
-      }
-
-      const projection = yield* projections.getCheckpointContext(input.threadId).pipe(
-        Effect.mapError(
-          () =>
-            new CheckpointThreadNotFoundError({
-              operation,
-              threadId: input.threadId,
-            }),
-        ),
-        Effect.withSpan("checkpoint.turnDiff.lookupContext"),
-      );
-      const completedRunIds = new Set(
-        projection.runs.filter((run) => run.status === "completed").map((run) => run.id),
-      );
       const hasRepositories = projection.checkpointScopes.some(
         (scope) => typeof scope.repositoryPath === "string",
       );
-      // A thread folder that is not a Git repository records missing checkpoints; its turns still
-      // exist, for the repositories inside it and as an empty patch while none of them changed.
-      const turnCheckpoints = projection.checkpoints.filter(
-        (checkpoint) =>
-          (checkpoint.status === "ready" || checkpoint.status === "missing") &&
-          checkpoint.appRunOrdinal !== null &&
-          checkpoint.runId !== null &&
-          completedRunIds.has(checkpoint.runId),
+      const { readyCheckpoints, toCheckpoint, toScope } = yield* resolveTurnCheckpoints(
+        projection,
+        input,
+        target,
+        operation,
       );
-      const readyCheckpoints = turnCheckpoints.filter(
-        (checkpoint) => checkpoint.status === "ready",
-      );
-      const maxTurnCount = turnCheckpoints.reduce(
-        (max, checkpoint) => Math.max(max, checkpoint.appRunOrdinal ?? 0),
-        0,
-      );
-      if (input.toTurnCount > maxTurnCount) {
-        return yield* new CheckpointTurnRangeUnavailableError({
-          operation,
-          threadId: input.threadId,
-          requestedTurnCount: input.toTurnCount,
-          availableTurnCount: maxTurnCount,
-        });
-      }
-
-      const toCheckpoint = turnCheckpoints.find(
-        (checkpoint) => checkpoint.appRunOrdinal === input.toTurnCount,
-      );
-      if (toCheckpoint === undefined) {
-        return yield* new CheckpointRefUnavailableError({
-          operation,
-          threadId: input.threadId,
-          turnCount: input.toTurnCount,
-          checkpoint: "to",
-        });
-      }
-
-      const toScope = projection.checkpointScopes.find(
-        (scope) => scope.id === toCheckpoint.scopeId,
-      );
-      if (toScope === undefined) {
-        return yield* new CheckpointWorkspacePathMissingError({
-          operation,
-          threadId: input.threadId,
-        });
-      }
 
       const nested = hasRepositories
         ? yield* nestedScopePaths([
@@ -308,7 +349,15 @@ export const make = Effect.gen(function* () {
             threadId: input.threadId,
           });
         }
-        return turnDiff;
+        if (target && toCheckpoint.status === "missing" && !repositories?.length) {
+          return yield* new CheckpointRefUnavailableError({
+            operation,
+            threadId: input.threadId,
+            turnCount: input.toTurnCount,
+            checkpoint: "to",
+          });
+        }
+        return target ? { ...turnDiff, runId: target.runId } : turnDiff;
       });
       if (toCheckpoint.status === "missing") return yield* withRepositories("");
 
@@ -328,20 +377,23 @@ export const make = Effect.gen(function* () {
         input.fromTurnCount === 0
           ? projection.checkpointScopes.find((scope) => scope.kind === "root_run")
           : undefined;
+      // Never compare a pinned run with a different scope if its predecessor was lost.
       const fromCheckpointRef =
-        input.fromTurnCount === 0
-          ? firstScope === undefined
-            ? undefined
-            : yield* checkpointRefForScopeOrdinal({
-                scopeId: firstScope.id,
-                ordinalWithinScope: 0,
-              }).pipe(Effect.provideService(Digest.Digest, digest))
-          : (
-              parentCheckpoint ??
-              readyCheckpoints.find(
-                (checkpoint) => checkpoint.appRunOrdinal === input.fromTurnCount,
-              )
-            )?.ref;
+        target !== null
+          ? parentCheckpoint?.ref
+          : input.fromTurnCount === 0
+            ? firstScope === undefined
+              ? undefined
+              : yield* checkpointRefForScopeOrdinal({
+                  scopeId: firstScope.id,
+                  ordinalWithinScope: 0,
+                }).pipe(Effect.provideService(Digest.Digest, digest))
+            : (
+                parentCheckpoint ??
+                readyCheckpoints.find(
+                  (checkpoint) => checkpoint.appRunOrdinal === input.fromTurnCount,
+                )
+              )?.ref;
       if (fromCheckpointRef === undefined) {
         return yield* new CheckpointRefUnavailableError({
           operation,

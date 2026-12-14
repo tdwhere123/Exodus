@@ -1,9 +1,12 @@
+import { AuthDiagnosticsReadScope, AuthEnvironmentMaintainScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 import { T, useGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 
-import { useExodusPhysicalResource } from "~/environments/exodus";
+import { useEnvironmentScope } from "~/environments/access";
+import { exodusStreams } from "~/environments/exodus";
+import { HOST_RESOURCE_HISTORY_INPUT, historyInput } from "~/environments/hostResourceHistory";
 import { serverEnvironment } from "~/environments/server";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
@@ -22,22 +25,16 @@ import {
 } from "~/ui/overlays/alert-dialog";
 import { Button } from "~/ui/primitives/button";
 import {
-  HOST_RESOURCE_HISTORY_BUCKET_MS,
-  HOST_RESOURCE_HISTORY_WINDOW_MS,
   mapHostResourcePanel,
   shouldMountHostResourceLive,
   type HostAlertRow,
   type HostProcessSampleInput,
   type HostResourcePanelModel,
-  type HostResourceSeriesInput,
 } from "../connected/diagnosticsProjection";
 import { UNKNOWN_METRIC } from "../settingsTypes";
+import { HostRssHistoryChart } from "./HostRssHistoryChart";
 import { MeasuredSparkline } from "./MeasuredSparkline";
 
-const HISTORY_INPUT = {
-  windowMs: HOST_RESOURCE_HISTORY_WINDOW_MS,
-  bucketMs: HOST_RESOURCE_HISTORY_BUCKET_MS,
-} as const;
 const METRICS_CLS =
   "inline-flex items-center gap-2.5 font-mono text-(length:--ex-text-caption) text-(--ex-text) tabular-nums";
 const ALERT_LABELS: Record<HostAlertRow["kind"], ReactNode> = {
@@ -54,12 +51,13 @@ const StateSection = (p: {
   title: ReactNode;
   description?: ReactNode;
   banner?: ReactNode;
+  action?: ReactNode;
   ready: boolean;
   emptyLabel: ReactNode;
   emptyDesc?: ReactNode;
   rows: ReactNode;
 }) => (
-  <FormSection title={p.title} description={p.description}>
+  <FormSection title={p.title} description={p.description} action={p.action}>
     {p.banner}
     <InsetGroup>
       {p.ready ? p.rows : <FormRow label={p.emptyLabel} description={p.emptyDesc} />}
@@ -83,13 +81,21 @@ const ChartBlock = (p: {
 export function HostResourcePanelView({
   model,
   onRetry,
+  onRefreshHistory,
+  onReadProcesses,
   onConfirmSignal,
   signalError,
+  historyPending = false,
+  processRequest = "settled",
 }: {
   readonly model: HostResourcePanelModel;
   readonly onRetry?: (() => void) | undefined;
+  readonly onRefreshHistory?: () => void;
+  readonly onReadProcesses?: () => void;
   readonly onConfirmSignal?: ((process: HostProcessSampleInput) => void) | undefined;
   readonly signalError?: string | null | undefined;
+  readonly historyPending?: boolean;
+  readonly processRequest?: "idle" | "pending" | "settled";
 }) {
   const gt = useGT();
   const [pending, setPending] = useState<HostProcessSampleInput | null>(null);
@@ -153,9 +159,14 @@ export function HostResourcePanelView({
           ) : undefined
         }
         action={
-          onRetry ? (
-            <Button size="xs" variant="ghost-muted" onClick={onRetry}>
-              <T>Retry telemetry</T>
+          onRefreshHistory ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={onRefreshHistory}
+              disabled={historyPending}
+            >
+              <T>Refresh history</T>
             </Button>
           ) : undefined
         }
@@ -164,40 +175,66 @@ export function HostResourcePanelView({
           <InsetGroup>
             <FormRow
               label={
-                model.historyState === "unknown" ? (
+                historyPending ? (
+                  <T>Reading process history…</T>
+                ) : model.historyState === "unknown" ? (
                   <T>Telemetry history is unknown</T>
                 ) : (
                   <T>No telemetry samples yet</T>
                 )
               }
               description={
-                model.historyState === "unknown" ? (
+                historyPending ? undefined : model.historyState === "unknown" ? (
                   <T>
                     Absent hardware and a failed sample stay unknown. They are not shown as zero.
                   </T>
                 ) : (
-                  <T>The host has not retained a memory or CPU sample in this window.</T>
+                  <T>The host did not return any memory or CPU samples in this window.</T>
                 )
+              }
+              control={
+                model.historyState === "unknown" && !historyPending && onRetry ? (
+                  <Button size="xs" variant="ghost-muted" onClick={onRetry}>
+                    <T>Retry telemetry</T>
+                  </Button>
+                ) : undefined
               }
             />
           </InsetGroup>
         ) : (
           <div className="grid gap-3">
+            {model.rssHistory ? (
+              <HostRssHistoryChart key={model.historySource} history={model.rssHistory} />
+            ) : null}
             <ChartBlock title={<T>CPU</T>} values={model.cpuSeries} ariaLabel={gt("CPU history")} />
-            <ChartBlock
-              title={<T>Peak resident memory (RSS)</T>}
-              values={model.memorySeries}
-              ariaLabel={gt("Peak resident memory history")}
-            />
           </div>
         )}
+        <p className="m-0 text-(length:--ex-text-caption) text-(--ex-text-muted)">
+          <T>Effective Host memory headroom has no history here. Process RSS is not free memory.</T>
+        </p>
       </FormSection>
 
       <StateSection
         title={<T>Processes</T>}
+        action={
+          onReadProcesses ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              onClick={onReadProcesses}
+              disabled={processRequest === "pending"}
+            >
+              <T>Read processes</T>
+            </Button>
+          ) : undefined
+        }
         ready={model.processState === "ready"}
         emptyLabel={
-          model.processState === "unknown" ? (
+          processRequest === "idle" ? (
+            <T>The process list is sampled only when you request it.</T>
+          ) : processRequest === "pending" ? (
+            <T>Reading processes…</T>
+          ) : model.processState === "unknown" ? (
             <T>Process sample is unknown</T>
           ) : (
             <T>No processes in this sample</T>
@@ -305,48 +342,42 @@ export function HostResourcePanelView({
   );
 }
 
-const historyInput = (
-  h: {
-    readonly retainedSampleCount: number;
-    readonly buckets: HostResourceSeriesInput["buckets"];
-    readonly health?: { readonly native: { readonly status: string } };
-  } | null,
-): HostResourceSeriesInput | null =>
-  h
-    ? {
-        retainedSampleCount: h.retainedSampleCount,
-        nativeStatus: h.health?.native.status ?? null,
-        buckets: h.buckets,
-      }
-    : null;
-
 function HostResourceLive({
   environmentId,
   botNames,
   runBotIds,
+  canMaintain,
 }: {
   environmentId: EnvironmentId;
   botNames: ReadonlyMap<string, string>;
   runBotIds: ReadonlyMap<string, string>;
+  canMaintain: boolean;
 }) {
   const gt = useGT();
   const histQ = useEnvironmentQuery(
-    serverEnvironment.resourceTelemetryHistory({ environmentId, input: HISTORY_INPUT }),
+    serverEnvironment.resourceTelemetryHistory({
+      environmentId,
+      input: HOST_RESOURCE_HISTORY_INPUT,
+    }),
   );
   const procHistQ = useEnvironmentQuery(
-    serverEnvironment.processResourceHistory({ environmentId, input: HISTORY_INPUT }),
+    serverEnvironment.processResourceHistory({ environmentId, input: HOST_RESOURCE_HISTORY_INPUT }),
   );
+  const [processesRequested, setProcessesRequested] = useState(false);
   const procQ = useEnvironmentQuery(
-    serverEnvironment.processDiagnostics({ environmentId, input: {} }),
+    processesRequested ? serverEnvironment.processDiagnostics({ environmentId, input: {} }) : null,
   );
-  const physical = useExodusPhysicalResource(environmentId);
+  // The snapshot reads existing admission state without retaining Host polling.
+  const admissionQ = useEnvironmentQuery(
+    exodusStreams.physicalResourceSnapshotQuery({ environmentId, input: {} }),
+  );
   const retry = useAtomCommand(serverEnvironment.retryResourceTelemetry, { reportFailure: false });
   const signal = useAtomCommand(serverEnvironment.signalProcess, { reportFailure: false });
   const [signalError, setSignalError] = useState<string | null>(null);
 
   const diag = procQ.data;
+  const admission = admissionQ.error === null ? admissionQ.data : null;
   const diagFailed = procQ.error !== null || Option.isSome(diag?.error ?? Option.none());
-  const snap = physical.admission.state;
   const model = mapHostResourcePanel({
     telemetryHistory: historyInput(histQ.data),
     telemetryHistoryFailed: histQ.error !== null,
@@ -367,9 +398,9 @@ function HostResourceLive({
         : null,
     localPiRoots: procQ.error === null ? diag?.localPiRoots : undefined,
     processSamplesFailed: diagFailed || (procQ.isPending && diag === null),
-    admissionStatus: physical.admission.status,
+    admissionStatus: admission === null ? "idle" : "ready",
     operations:
-      snap?.operations.map((op) => ({
+      admission?.operations.map((op) => ({
         operationId: op.operationId,
         phase: op.phase,
         waitReason: op.waitReason,
@@ -377,7 +408,7 @@ function HostResourceLive({
         runId: op.executionRef?.runId ?? null,
       })) ?? [],
     notices:
-      snap?.notices.map(({ noticeId, kind, summary, occurredAt }) => ({
+      admission?.notices.map(({ noticeId, kind, summary, occurredAt }) => ({
         noticeId,
         kind,
         summary,
@@ -387,35 +418,53 @@ function HostResourceLive({
     runBotIds,
   });
 
-  const refresh = () => {
+  const refreshHistory = () => {
     histQ.refresh();
     procHistQ.refresh();
-    procQ.refresh();
+    admissionQ.refresh();
   };
 
   return (
     <HostResourcePanelView
       model={model}
       signalError={signalError}
-      onRetry={() => void retry({ environmentId, input: {} }).then(refresh)}
-      onConfirmSignal={(proc) => {
-        if (proc.startTimeMs === null) return;
-        setSignalError(null);
-        void signal({
-          environmentId,
-          input: { pid: proc.pid, startTimeMs: proc.startTimeMs, signal: "SIGINT" },
-        }).then((res) => {
-          if (res._tag !== "Success" || res.value.signaled !== true) {
-            return setSignalError(
-              res._tag === "Success" && Option.isSome(res.value.message)
-                ? res.value.message.value
-                : gt("Could not signal the process."),
-            );
-          }
-          refresh();
-        });
-      }}
+      historyPending={histQ.isPending || procHistQ.isPending}
+      processRequest={!processesRequested ? "idle" : procQ.isPending ? "pending" : "settled"}
+      onRefreshHistory={refreshHistory}
+      onRetry={() => void retry({ environmentId, input: {} }).then(refreshHistory)}
+      onReadProcesses={() => (processesRequested ? procQ.refresh() : setProcessesRequested(true))}
+      onConfirmSignal={
+        canMaintain
+          ? (proc) => {
+              if (proc.startTimeMs === null) return;
+              setSignalError(null);
+              void signal({
+                environmentId,
+                input: { pid: proc.pid, startTimeMs: proc.startTimeMs, signal: "SIGINT" },
+              }).then((res) => {
+                if (res._tag !== "Success" || res.value.signaled !== true) {
+                  return setSignalError(
+                    res._tag === "Success" && Option.isSome(res.value.message)
+                      ? res.value.message.value
+                      : gt("Could not signal the process."),
+                  );
+                }
+                procQ.refresh();
+              });
+            }
+          : undefined
+      }
     />
+  );
+}
+
+function HostResourceAccess(props: Omit<Parameters<typeof HostResourceLive>[0], "canMaintain">) {
+  const enabled = useEnvironmentScope(props.environmentId, AuthDiagnosticsReadScope);
+  const canMaintain = useEnvironmentScope(props.environmentId, AuthEnvironmentMaintainScope);
+  return enabled ? (
+    <HostResourceLive {...props} canMaintain={canMaintain} />
+  ) : (
+    <FormRow label={<T>A connected session with diagnostics access is required.</T>} />
   );
 }
 
@@ -429,7 +478,7 @@ export function HostResourcePanel(p: {
     <FormSection
       title={<T>Host resources</T>}
       description={
-        <T>Telemetry history and process controls load only while this panel is open.</T>
+        <T>Read recent recordings on demand. Opening this panel does not start live sampling.</T>
       }
       action={
         <Button
@@ -450,7 +499,7 @@ export function HostResourcePanel(p: {
         </InsetGroup>
       ) : null}
       {shouldMountHostResourceLive(open, p.environmentId) && p.environmentId !== null ? (
-        <HostResourceLive
+        <HostResourceAccess
           key={p.environmentId}
           environmentId={p.environmentId}
           botNames={p.botNames}

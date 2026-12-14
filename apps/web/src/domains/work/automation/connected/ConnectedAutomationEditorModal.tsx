@@ -71,6 +71,7 @@ import {
   isCalDavDraft,
   isGoogleCalendarDraft,
   listEditorSourceKinds,
+  WORKSPACE_FILES_SOURCE_KIND,
   type SubscriptionSourceDraft,
 } from "../sources/subscriptionSourceConfig";
 import "../automation.css";
@@ -84,6 +85,7 @@ export interface ConnectedAutomationEditorModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly defaultKind?: AutomationKind | undefined;
+  readonly hideWorkspaceFiles?: boolean | undefined;
   readonly defaultResponsibleBotId?: BotId | null | undefined;
   readonly defaultProjectId?: ProjectId | null | undefined;
   readonly editingRuleId?: ObservationRuleId | null | undefined;
@@ -481,6 +483,7 @@ export function ConnectedAutomationEditorModal({
   open,
   onOpenChange,
   defaultKind = "rule",
+  hideWorkspaceFiles = false,
   defaultResponsibleBotId = null,
   defaultProjectId = null,
   editingRuleId = null,
@@ -496,8 +499,11 @@ export function ConnectedAutomationEditorModal({
 }: ConnectedAutomationEditorModalProps) {
   const environmentId = usePrimaryEnvironmentId();
   const loadedCatalog = useObservationSourceCatalog(open && sourceCatalogOverride === undefined);
-  const sourceCatalog =
+  const unfilteredSources =
     sourceCatalogOverride === undefined ? loadedCatalog.sources : sourceCatalogOverride;
+  const sourceCatalog = hideWorkspaceFiles
+    ? (unfilteredSources?.filter((source) => source.kind !== WORKSPACE_FILES_SOURCE_KIND) ?? null)
+    : unfilteredSources;
   const catalogStatus =
     sourceCatalogOverride === undefined
       ? loadedCatalog.status

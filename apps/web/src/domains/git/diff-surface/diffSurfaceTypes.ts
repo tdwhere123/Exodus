@@ -41,6 +41,8 @@ export interface DiffSurfaceProps {
   readonly emptyTitle?: ReactNode | undefined;
   readonly emptyDescription?: ReactNode | undefined;
   readonly renderFileActions?: ((file: DiffSurfaceFile) => ReactNode) | undefined;
+  /** In commit details, put the exact historical file reference in the existing file menu. */
+  readonly fileReferenceMenuLabel?: string | undefined;
   readonly onBringToConversation?: ((filePath: string) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;

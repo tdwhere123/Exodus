@@ -24,7 +24,7 @@ import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-  useExodusPhysicalResource,
+  useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 
 import { WorkerDelegationStack } from "../WorkerDelegationStack";
@@ -220,7 +220,7 @@ export function ConnectedWorkerDelegation(props: ConnectedWorkerDelegationProps)
   const environmentId =
     props.environmentId === undefined ? primaryEnvironmentId : props.environmentId;
   const domain = useExodusDomainProjection(environmentId);
-  const physicalResource = useExodusPhysicalResource(environmentId);
+  const physicalResource = useExodusPassivePhysicalResource(environmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
 
   const dispatchCommand: DispatchWorkerCommand | undefined =

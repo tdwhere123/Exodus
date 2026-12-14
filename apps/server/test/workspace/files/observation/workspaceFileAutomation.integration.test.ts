@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { GrantBotProjectCommand } from "@exodus/contracts/access";
+import { ObservationSubscriptionCreateCommand } from "@exodus/contracts/observation";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import {
   BindingId,
@@ -25,15 +26,7 @@ import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import {
-  createRuleInTx,
-  createSubscriptionInTx,
-  readSubscriptionInTx,
-} from "../../../../src/observation/truth/observationStore.ts";
-import {
-  readObservationLedgerBaselineState,
-  readObservationLedgerCursor,
-} from "../../../../src/observation/feed/ObservationFeedLive.ts";
+import { createRuleInTx } from "../../../../src/observation/truth/observationStore.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -45,21 +38,12 @@ import {
   workspaceFileFilterDigest,
   workspaceFileTargetKey,
 } from "../../../../src/workspace/files/observation/workspaceFileSource.ts";
-import {
-  startWorkspaceFileWatch,
-  stopWorkspaceFileWatch,
-} from "../../../../src/workspace/files/observation/workspaceFileWatch.ts";
+import { WorkspaceFileWatchReadout } from "../../../../src/workspace/files/observation/workspaceFileWatch.ts";
 import { operatorPrincipal } from "../../../access/session/Authorization.testkit.ts";
 import { grantObservationWorker } from "../../../automation/delivery/observationWorker.testkit.ts";
 import { productionPiLayer } from "../../../testkit/execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices } from "../../../testkit/pi/piTestHarness.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-
-const observationReads = {
-  readBaselineState: readObservationLedgerBaselineState,
-  readCursor: readObservationLedgerCursor,
-  readSubscription: readSubscriptionInTx,
-};
 
 const model = "local-contract/baseline";
 
@@ -103,7 +87,6 @@ it.live("starts an independent worker for an external file change and does not w
       ),
     );
     const subscriptionId = ObservationSubscriptionId.make("workspace-files-auto");
-    yield* Effect.addFinalizer(() => stopWorkspaceFileWatch(subscriptionId).pipe(Effect.orDie));
     yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       const work = yield* WorkService;
@@ -128,14 +111,13 @@ it.live("starts an independent worker for an external file change and does not w
         identityColor: "green",
         defaultModel: { instanceId: pi.instanceId, model, effort: "off" },
       });
-      const granted = yield* Effect.flatMap(makeCommandDispatch(operatorPrincipal), (dispatch) =>
-        dispatch({
-          requestId: RequestId.make(GrantBotProjectCommand),
-          command: GrantBotProjectCommand,
-          expectedVersion: null,
-          payload: { botId: bot.botId, projectId, reason: "Workspace file observation" },
-        }),
-      );
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      const granted = yield* dispatch({
+        requestId: RequestId.make(GrantBotProjectCommand),
+        command: GrantBotProjectCommand,
+        expectedVersion: null,
+        payload: { botId: bot.botId, projectId, reason: "Workspace file observation" },
+      });
       expect(granted.outcome.kind).toBe("success");
       yield* sql`
         INSERT INTO exodus_execution_bindings (
@@ -173,22 +155,22 @@ it.live("starts an independent worker for an external file change and does not w
         debounceMs: 80,
         respectGitignore: false,
       };
-      const subscription = yield* createSubscriptionInTx({
-        subscriptionId,
-        sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.workspaceFiles,
-        targetKey: workspaceFileTargetKey(config),
-        credentialScopeKey: projectId,
-        filterDigest: workspaceFileFilterDigest(config),
-        ownerKind: "project",
-        ownerId: projectId,
-        projectId,
-        exclusiveBotId: null,
-        schedule: null,
-        nextDueAt: null,
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
+      const created = yield* dispatch<typeof ObservationSubscriptionCreateCommand>({
+        command: ObservationSubscriptionCreateCommand,
+        requestId: RequestId.make("create-workspace-file-watch"),
+        payload: {
+          subscriptionId,
+          sourceKind: BUILTIN_OBSERVATION_SOURCE_KINDS.workspaceFiles,
+          targetKey: workspaceFileTargetKey(config),
+          credentialScopeKey: projectId,
+          filterDigest: workspaceFileFilterDigest(config),
+          ownerKind: "project",
+          ownerId: projectId,
+          projectId,
+        },
       });
+      if (created.outcome.kind !== "success") return yield* Effect.die(created.outcome);
+      const { subscription } = created.outcome.value;
       const { grantId, audience } = yield* grantObservationWorker({
         id: "grant:workspace-files",
         botId: bot.botId,
@@ -224,7 +206,14 @@ it.live("starts an independent worker for an external file change and does not w
         createdAt: now,
         updatedAt: now,
       });
-      yield* startWorkspaceFileWatch(subscription, observationReads);
+      // The production layer owns the native watch and initial cursor. A second
+      // instance here would race its baseline; wait for this subscription's mount instead.
+      const watch = yield* WorkspaceFileWatchReadout;
+      yield* Effect.promise(() =>
+        expect
+          .poll(() => watch.readReceipt(subscriptionId, subscription.version), { timeout: 10_000 })
+          .toMatchObject({ state: "watching" }),
+      );
       pi.endpoint.enqueue({ chunks: [{ text: "Observed the file." }] });
       yield* fs.writeFileString(path.join(root, "external.txt"), "outside");
       const deliveries = () =>

@@ -38,6 +38,8 @@ import "~/ui/crate.css";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 import zh from "~/i18n/translations/zh.json";
 import { render } from "../../../render";
+import { ConversationTimelineContent } from "~/domains/conversation/timeline/ConversationTimelineContent";
+import { timelineItem, timelineWindow } from "../timeline/timeline.test-fixtures";
 import { ConversationHeader } from "~/domains/conversation/header/ConversationHeader";
 import { RestartSummaryConfirmationCard } from "~/domains/conversation/header/RestartSegmentDialog";
 import type { HeaderProjectLike } from "~/domains/conversation/header/headerTypes";
@@ -188,6 +190,78 @@ function makeSwitchedReceipt(
 }
 
 describe("ConversationHeader interactive flows", () => {
+  it("parks one grant-aware menu beside the empty draft, then returns it without remounting the editor", async () => {
+    const onGrantRequired = vi.fn();
+    const dispatch = vi.fn();
+    const state = makeDomainState(null);
+    const layout = (empty: boolean) => (
+      <div data-exodus-shell="" style={{ width: 320, height: 440 }}>
+        <ConversationTimelineContent
+          conversationId={CONV_ID}
+          environmentId={null}
+          visible
+          source={
+            empty
+              ? { kind: "unbound" }
+              : {
+                  kind: "native",
+                  queries: {
+                    latest: async () =>
+                      timelineWindow(
+                        [
+                          {
+                            ...timelineItem("hello", 1, BIND_PROJECTLESS, { type: "user_message" }),
+                            conversationId: CONV_ID,
+                          },
+                        ],
+                        { conversationId: CONV_ID },
+                      ),
+                    windowAround: vi.fn(),
+                  },
+                }
+          }
+          readState={null}
+          requestId={() => "request"}
+          dispatch={dispatch}
+          renderHeader={() => (
+            <ConversationHeader
+              botId={BOT_ID}
+              domainState={state}
+              projects={PROJECTS}
+              onGrantRequired={onGrantRequired}
+              onDispatchEnvelope={dispatch}
+            />
+          )}
+          renderComposer={() => <textarea aria-label="Draft" />}
+        />
+      </div>
+    );
+    await using screen = await render(layout(true), { router: false });
+    const input = screen.getByRole("textbox", { name: "Draft" });
+    await input.fill("Keep this draft");
+    const editor = input.element();
+    const trigger = screen.getByRole("button", { name: "Attach project", exact: true });
+    await expect.element(trigger).toBeVisible();
+    expect(
+      trigger.element().closest('[data-slot="conversation-timeline-composer"]'),
+    ).not.toBeNull();
+    await trigger.click();
+    await userEvent.click(page.getByText("/work/restricted", { exact: true }));
+    expect(onGrantRequired).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: PROJ_UNGRANTED }),
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+    await screen.rerender(layout(false));
+    await expect.element(screen.getByText("hello")).toBeVisible();
+    await expect.element(trigger).toBeVisible();
+    expect(trigger.element().closest("header")).not.toBeNull();
+    expect(input.element()).toBe(editor);
+    await expect.element(input).toHaveValue("Keep this draft");
+    expect(
+      screen.container.querySelectorAll('[data-slot="conversation-header-project"]'),
+    ).toHaveLength(1);
+  });
+
   it("distinguishes same-name workspaces by path and requests access for the one selected", async () => {
     const onGrantRequired = vi.fn();
     const onDispatchEnvelope = vi.fn(async (envelope: CommandEnvelope) =>

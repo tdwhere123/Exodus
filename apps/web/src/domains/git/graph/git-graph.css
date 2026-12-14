@@ -1,4 +1,4 @@
-/* GitGraphView: < 460px drill-down, >= 460px master-detail split, 28px sliced SVG rows. */
+/* GitGraphView: < 460px drill-down, >= 460px master-detail split, 32px sliced SVG rows. */
 [data-slot="git-graph-view"] {
   flex-direction: column;
 }
@@ -17,6 +17,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  container: git-history / inline-size;
   background-color: var(--ex-surface);
 }
 
@@ -36,8 +37,8 @@
 @container git-workbench (min-width: 460px) {
   [data-slot="git-graph-view"][data-has-detail] [data-slot="git-graph-master"] {
     display: flex;
-    flex: 0 0 clamp(256px, 43%, 340px);
-    border-right: 1px solid var(--ex-border);
+    flex: 0 0 clamp(222px, 37%, 338px);
+    background-color: color-mix(in srgb, var(--ex-surface-subtle) 46%, var(--ex-surface));
   }
 }
 
@@ -48,10 +49,9 @@
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  height: 30px;
+  height: 36px;
   padding: 0 8px 0 10px;
-  border-bottom: 1px solid var(--ex-border);
-  background-color: var(--ex-surface);
+  background-color: color-mix(in srgb, var(--ex-surface-subtle) 46%, var(--ex-surface));
 }
 
 [data-slot="git-branch-dropdown-trigger"] {
@@ -61,7 +61,7 @@
   width: auto;
   max-width: 220px;
   min-width: 0;
-  height: 22px;
+  height: 26px;
   padding: 0 6px;
   border: 0;
   border-radius: var(--ex-radius-inline);
@@ -99,12 +99,14 @@
   font-size: var(--ex-text-micro);
 }
 
-/* Commit graph rows (28px sliced SVG lanes + quiet ref pills + single-line subject). */
+/* Commit graph rows (32px sliced SVG lanes + quiet ref pills + single-line subject). */
 [data-slot="git-graph-list"] {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding-block: 2px;
+  padding: 4px 6px 8px;
+  scroll-padding-block: 10px;
+  overscroll-behavior: contain;
 }
 
 [data-slot="git-graph-row"] {
@@ -112,9 +114,10 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  height: 28px;
-  padding: 0 10px 0 4px;
+  height: 32px;
+  padding: 0 10px 0 6px;
   border: 0;
+  border-radius: var(--ex-radius-inline);
   background: transparent;
   color: var(--ex-text);
   font-family: var(--ex-font-sans);
@@ -132,8 +135,10 @@
   background-color: var(--ex-selected-fill);
 }
 
-[data-slot="git-graph-row"]:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--ex-focus-rim);
+[data-slot="git-graph-row"]:focus-visible,
+[data-slot="git-branch-dropdown-trigger"]:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -2px;
 }
 
 [data-slot="git-graph-svg"] {
@@ -181,6 +186,9 @@
 }
 
 @media (forced-colors: active) {
+  [data-slot="git-graph-svg"] {
+    forced-color-adjust: none;
+  }
   [data-slot="git-graph-svg"] path {
     stroke: CanvasText;
     stroke-opacity: 1;
@@ -188,6 +196,13 @@
   [data-slot="git-graph-svg"] circle {
     stroke: CanvasText;
     fill: Canvas;
+  }
+  [data-slot="git-graph-row"]:not([data-head], [data-merge]) circle {
+    fill: CanvasText;
+  }
+  [data-slot="git-graph-row"][data-selected] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
   }
   [data-slot="git-graph-row"][data-head] circle:last-child {
     fill: Highlight;
@@ -232,4 +247,66 @@
   box-shadow:
     0 0 0 1px var(--ex-focus-rim),
     0 0 0 3px var(--ex-focus-halo);
+}
+
+[data-slot="git-ref-overflow"],
+[data-slot="git-graph-sha"],
+[data-slot="git-graph-author"],
+[data-slot="git-graph-date"],
+[data-slot="git-history-tail"] {
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-slot="git-history-tail"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  text-align: center;
+}
+
+[data-slot="git-graph-sha"],
+[data-slot="git-graph-author"],
+[data-slot="git-graph-date"] {
+  display: none;
+  flex: none;
+  text-align: end;
+  white-space: nowrap;
+}
+
+[data-slot="git-graph-sha"] {
+  font-family: var(--ex-font-mono);
+  width: 8ch;
+}
+
+[data-slot="git-graph-author"] {
+  overflow: hidden;
+  width: clamp(68px, 17%, 135px);
+  text-overflow: ellipsis;
+}
+
+[data-slot="git-graph-date"] {
+  width: 12ch;
+}
+
+@container git-history (min-width: 390px) {
+  [data-slot="git-graph-sha"] {
+    display: block;
+  }
+}
+
+@container git-history (min-width: 530px) {
+  [data-slot="git-graph-author"] {
+    display: block;
+  }
+}
+
+@container git-history (min-width: 680px) {
+  [data-slot="git-graph-date"] {
+    display: block;
+  }
 }

@@ -1058,7 +1058,7 @@
   "d6f6b0c536401f97": "Bildmall",
   "1def3827b7403ac6": "E-postmall",
   "9ed38458996c973a": "Slack-mall",
-  "207267a58d3542ba": "När du stoppar skickar {environment} inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. T3 begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl.",
+  "24560d8f73db0e99": "När du stoppar skickar {environment} inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. Exodus begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl.",
   "81b64c298285297c": "När du stoppar skickar {environment} din inspelning och dina ordförrådstips, inklusive projektnamn, till {provider}.",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "Gren",

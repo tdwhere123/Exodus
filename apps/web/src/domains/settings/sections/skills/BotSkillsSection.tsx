@@ -39,6 +39,7 @@ export interface HostSkillCatalog {
 
 interface CatalogItem {
   readonly source: string;
+  readonly partial: boolean;
   readonly key: string;
   readonly skill: HostSkillCatalog["skills"][number];
   readonly neighbors: { bot: SkillNeighbor; entry: Skill }[];
@@ -49,9 +50,13 @@ function collectCatalog(catalogs: readonly HostSkillCatalog[], bots: readonly Sk
   const items = new Map<string, CatalogItem>();
   for (const { source, status, instanceId, skills } of catalogs) {
     if (status !== "fresh") continue;
+    const partial = bots.some(
+      (bot) =>
+        bot.instanceId === instanceId && bot.status !== "fresh" && bot.status !== "valid_empty",
+    );
     for (const skill of skills) {
       const key = JSON.stringify([instanceId, skill.skillId]);
-      items.set(key, { key, source, skill, neighbors: [] });
+      items.set(key, { key, source, skill, partial, neighbors: [] });
     }
   }
   for (const bot of bots) {
@@ -104,14 +109,20 @@ function SkillDirectory({
 }) {
   const gt = useGT();
   const [search, setSearch] = useState("");
-  const term = search.trim().toLowerCase();
-  const filtered = items.filter(
-    ({ skill, source }) =>
-      !term ||
-      [source, skill.name, skill.displayName, skill.shortDescription, skill.description].some(
-        (text) => text?.toLowerCase().includes(term),
-      ),
-  );
+  const terms = search.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  const filtered = items.filter(({ skill, source, neighbors }) => {
+    const text = [
+      source,
+      skill.name,
+      skill.displayName,
+      skill.shortDescription,
+      skill.description,
+      ...neighbors.map(({ bot }) => bot.name),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
   return (
     <FormSection
       title={gt("Global skills")}
@@ -127,6 +138,12 @@ function SkillDirectory({
             placeholder={gt("Search skills")}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !search || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setSearch("");
+            }}
           />
         </div>
       }
@@ -135,7 +152,7 @@ function SkillDirectory({
         {filtered.length === 0 ? (
           <p role="status">{gt("No matching skills")}</p>
         ) : (
-          filtered.map(({ key, source, skill, neighbors }) => {
+          filtered.map(({ key, source, skill, neighbors, partial }) => {
             const available = neighbors.filter(({ entry }) => entry.effective);
             const description = skill.shortDescription ?? skill.description;
             return (
@@ -148,13 +165,14 @@ function SkillDirectory({
                     {description && <span>{description}</span>}
                   </span>
                   <span data-slot="skill-count" data-empty={!available.length || undefined}>
-                    {assignmentsKnown
+                    {assignmentsKnown && (!partial || available.length)
                       ? gt("Available to {count}", { count: available.length })
                       : gt("Availability unknown")}
                   </span>
                   <CaretRight size={12} aria-hidden="true" />
                 </summary>
-                {neighbors.length === 0 && assignmentsKnown && (
+                {partial && <p>{gt("Only neighbors with a current catalog are shown.")}</p>}
+                {neighbors.length === 0 && assignmentsKnown && !partial && (
                   <p>
                     {skill.providerEnabled
                       ? gt("No neighbor uses this skill provider")

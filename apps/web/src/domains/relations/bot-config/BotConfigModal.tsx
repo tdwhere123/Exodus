@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useState, type ReactNode } from "react";
-import { getNeighborAvatarById } from "~/assets/avatars/avatarCatalog";
+import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { WarningCircle } from "~/ui/icons";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
 import { FormRow } from "~/ui/form/FormRow";
@@ -194,8 +194,10 @@ function General({
 }: BotModalSettingsProps & { readonly readOnly: boolean }) {
   const gt = useGT();
   const nameId = useId();
-  const portrait =
-    bot.portraitSrc ?? (bot.avatarId && getNeighborAvatarById(bot.avatarId)?.headshot.src) ?? null;
+  const catalogPortrait = resolveNeighborPortrait(bot.avatarId);
+  const portrait = bot.portraitSrc ?? catalogPortrait.src;
+  const opticalCenter =
+    bot.opticalCenter ?? (!bot.portraitSrc ? catalogPortrait.opticalCenter : null);
   return (
     <FormSection
       title={<T>General</T>}
@@ -211,16 +213,15 @@ function General({
         </p>
       )}
       <div data-relation="config-identity">
-        <span data-ex-avatar-stage="" data-relation="config-portrait">
-          <PortraitStage
-            src={portrait}
-            alt={bot.displayName}
-            variant="headshot"
-            size={48}
-            shape="soft-round"
-            fallbackLabel={bot.displayName}
-          />
-        </span>
+        <PortraitStage
+          src={portrait}
+          alt={bot.displayName}
+          variant="headshot"
+          size={48}
+          shape="soft-round"
+          fallbackLabel={bot.displayName}
+          {...(opticalCenter ? { opticalCenter } : {})}
+        />
         <div data-relation="relation-field">
           <label htmlFor={nameId}>
             <T>Display name</T>

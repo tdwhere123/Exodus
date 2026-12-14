@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { createEnvironmentRpcCommand, runAtomCommand } from "@exodus/client-runtime/transport/rpc";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type {
   ExternalAccountPublic,
   ObservationSourceCatalogEntry,
@@ -62,12 +63,17 @@ export const testExternalAccountConnection = createEnvironmentRpcCommand(connect
 
 export type ObservationCatalogStatus = "idle" | "loading" | "ready" | "error" | "unavailable";
 
-export function useObservationSourceCatalog(enabled: boolean): {
+export function useObservationSourceCatalog(
+  enabled: boolean,
+  scopedEnvironmentId?: EnvironmentId | null,
+): {
   readonly status: ObservationCatalogStatus;
   readonly sources: readonly ObservationSourceCatalogEntry[] | null;
 } {
   const registry = useContext(RegistryContext);
-  const environmentId = usePrimaryEnvironmentId();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const environmentId =
+    scopedEnvironmentId === undefined ? primaryEnvironmentId : scopedEnvironmentId;
   const [loaded, setLoaded] = useState<{
     readonly environmentId: string;
     readonly status: "ready" | "error";

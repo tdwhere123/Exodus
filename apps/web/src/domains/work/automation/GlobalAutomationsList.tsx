@@ -315,3 +315,5 @@ function CreateAutomationAction({
     </Button>
   );
 }
+
+export { WorkspaceMonitoringSettings } from "./monitoring/WorkspaceMonitoringSettings";

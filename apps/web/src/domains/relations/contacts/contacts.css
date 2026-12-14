@@ -305,19 +305,12 @@
   flex: none;
   color: var(--ex-text-muted);
 }
-[data-relation="contact-needs-you-dot"] {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--ex-radius-pill);
-  background: var(--ex-warning);
-  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ex-warning) 18%, transparent);
-}
 [data-relation="contact-row"][data-attention="needs_you"] [data-relation="contact-indicator"] {
   color: var(--ex-warning);
 }
-[data-relation="contact-row"][data-attention="archived"],
-[data-relation="contact-row"][data-attention="deleting"] {
-  opacity: 0.65;
+[data-relation="contact-row"]:is([data-attention="archived"], [data-attention="deleting"])
+  [data-relation="contact-name"] {
+  color: var(--ex-text-muted);
 }
 [data-relation="contact-archived-group"] {
   margin-block-start: 6px;
@@ -354,9 +347,10 @@
   color: var(--ex-text);
   border-radius: var(--ex-radius-pill);
   min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  font-size: 11px;
+  min-height: 18px;
+  height: auto;
+  padding: 2px 5px;
+  font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-medium);
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -427,8 +421,12 @@
   [data-relation="contact-indicator"] {
   background: var(--ex-surface-subtle);
 }
-[data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-needs-you-dot"] {
-  box-shadow: 0 0 0 2px var(--ex-rail);
+@media (forced-colors: active) {
+  [data-relation="contact-row"][data-attention="needs_you"] [data-relation="contact-indicator"] {
+    color: ButtonText;
+    background: ButtonFace;
+    outline: 1px solid ButtonText;
+  }
 }
 [data-relation="contact-presence-card"] {
   min-width: 216px;

@@ -16,7 +16,7 @@ import type {
   InboxNotificationReference,
   ObservationDelivery,
 } from "@exodus/contracts/observation";
-import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import type { ResourceRef, ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
 import type { WorkWaitingReason } from "@exodus/contracts/work";
 import type { WorkflowQuestion } from "@exodus/contracts/workflow";
 import { readWorkflowQuestion } from "../../workflow/run/workflows.ts";
@@ -102,6 +102,7 @@ export interface ActivityFeedItem {
   readonly target: ResourceRef;
   readonly wakesModel: boolean;
   readonly inboxNotification?: InboxNotificationReference;
+  readonly inboxObservationTarget?: ResourceRefOf<"observation">;
 }
 
 const ATTENTION_KIND_PRIORITY: Record<PendingAttentionKind, number> = {
@@ -534,17 +535,23 @@ export function activityFeedItems(input: {
       const [eventId] = notice.eventIds;
       const [sourceRef] = notice.sourceRefs;
       const event = eventId === undefined ? undefined : observationState.events[eventId];
-      const inboxNotification =
+      const matchesEvent =
+        event !== undefined &&
+        sourceRef !== undefined &&
+        event.subscriptionId === notice.subscriptionId &&
+        event.sourceRef.sourceId === sourceRef.sourceId &&
+        event.sourceRef.revision === sourceRef.revision;
+      const exact =
         notice.status === "delivered" &&
         notice.eventIds.length === 1 &&
         notice.sourceRefs.length === 1 &&
         eventId !== undefined &&
         sourceRef !== undefined &&
-        event?.subscriptionId === notice.subscriptionId &&
-        event.sourceRef.sourceId === sourceRef.sourceId &&
-        event.sourceRef.revision === sourceRef.revision
+        (event === undefined || matchesEvent)
           ? { deliveryId: notice.deliveryId, eventId, sourceRef }
           : undefined;
+      // A cold event can be checked via its durable delivery, but that is not a client archive grant.
+      const inboxNotification = matchesEvent ? exact : undefined;
       items.push({
         id: `obs-notification:${notice.deliveryId}`,
         kind: "observation_notification",
@@ -559,6 +566,17 @@ export function activityFeedItems(input: {
           subscriptionId: notice.subscriptionId,
         },
         wakesModel: false,
+        inboxObservationTarget: {
+          kind: "observation",
+          subscriptionId: notice.subscriptionId,
+          ...(exact
+            ? {
+                eventId: exact.eventId,
+                sourceId: exact.sourceRef.sourceId,
+                sourceRevision: exact.sourceRef.revision,
+              }
+            : {}),
+        },
         ...(inboxNotification === undefined ? {} : { inboxNotification }),
       });
     }

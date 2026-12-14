@@ -11,6 +11,7 @@ import { useExodusObservationProjection } from "~/environments/exodus";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { Button } from "~/ui/primitives/button";
 import { readObservationHistory, useObservationSourceCatalog } from "./observationQueries";
+import { ObservationFocusedView } from "./observationFocus";
 import {
   bringObservationIntoConversation,
   historyFailureForEvent,
@@ -265,7 +266,11 @@ export function ObservationResourceBody({
 }
 
 export default function ObservationResourceView(props: ViewProps<"observation">) {
-  return <ObservationHistory key={props.resource.subscriptionId} {...props} />;
+  return props.resource.sourceRevision === undefined ? (
+    <ObservationHistory key={props.resource.subscriptionId} {...props} />
+  ) : (
+    <ObservationFocusedView {...props} />
+  );
 }
 
 function ObservationHistory({ resource, visible }: ViewProps<"observation">) {

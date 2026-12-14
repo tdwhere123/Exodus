@@ -338,7 +338,9 @@ describe("usage attribution projection", () => {
 });
 
 describe("host resource projection", () => {
-  const startedAt = DateTime.makeUnsafe("2026-12-04T01:02:03.000Z");
+  const after = (ms: number) => DateTime.makeUnsafe(Date.parse("2026-12-04T01:02:03.000Z") + ms);
+  const startedAt = after(0);
+  const range = { readAt: after(120_000), windowMs: 900_000, bucketMs: 30_000 };
 
   it("keeps unmeasured buckets as gaps and retains a measured zero", () => {
     const base = {
@@ -353,17 +355,30 @@ describe("host resource projection", () => {
       botNames: names,
       runBotIds: new Map(),
     };
-    const hole = { startedAt, sampleCount: 0, avgCpuPercent: 0, maxRssBytes: 0 };
-    const measuredZero = { ...hole, sampleCount: 1, maxRssBytes: 42 };
+    const hole = {
+      startedAt,
+      endedAt: after(30_000),
+      sampleCount: 0,
+      avgCpuPercent: 0,
+      maxRssBytes: 0,
+    };
+    const measuredZero = {
+      ...hole,
+      startedAt: after(30_000),
+      endedAt: after(60_000),
+      sampleCount: 1,
+      maxRssBytes: 42,
+    };
     const history = {
+      ...range,
       retainedSampleCount: 1,
       nativeStatus: "healthy",
-      buckets: [hole, measuredZero, hole],
+      buckets: [hole, measuredZero, { ...hole, startedAt: after(60_000), endedAt: after(90_000) }],
     };
     const model = mapHostResourcePanel({ ...base, telemetryHistory: history });
     expect(model.historyState).toBe("ready");
     expect(model.cpuSeries).toEqual([null, 0, null]);
-    expect(model.memorySeries).toEqual([null, 42, null]);
+    expect(model.rssHistory?.buckets.map((b) => b.bytes)).toEqual([null, 42, null]);
     expect(measuredSparklinePaths([null, 0])).toEqual(["M98.80,30.00 L100.00,30.00"]);
     expect(
       mapHostResourcePanel({
@@ -397,9 +412,18 @@ describe("host resource projection", () => {
       runBotIds: new Map(),
     };
     const history = (sampleCount: number, value: number) => ({
+      ...range,
       retainedSampleCount: sampleCount,
       nativeStatus: "healthy",
-      buckets: [{ startedAt, sampleCount, avgCpuPercent: value, maxRssBytes: value }],
+      buckets: [
+        {
+          startedAt,
+          endedAt: after(30_000),
+          sampleCount,
+          avgCpuPercent: value,
+          maxRssBytes: value,
+        },
+      ],
     });
     const tracked = mapHostResourcePanel({
       ...base,
@@ -449,6 +473,9 @@ describe("host resource projection", () => {
 
     const missing = mapHostResourcePanel({
       telemetryHistory: {
+        readAt: startedAt,
+        windowMs: 900_000,
+        bucketMs: 30_000,
         retainedSampleCount: 0,
         nativeStatus: "unavailable",
         buckets: [],
@@ -466,17 +493,44 @@ describe("host resource projection", () => {
     });
     expect(missing.historyState).toBe("unknown");
     expect(missing.cpuSeries).toEqual([]);
-    expect(missing.memorySeries).toEqual([]);
+    expect(missing.rssHistory).toBeNull();
     expect(missing.queueState).toBe("unknown");
     expect(missing.botShareState).toBe("unknown");
 
     const measured = mapHostResourcePanel({
       telemetryHistory: {
+        readAt: DateTime.makeUnsafe(DateTime.toEpochMillis(startedAt) + 120_000),
+        windowMs: 900_000,
+        bucketMs: 30_000,
         retainedSampleCount: 2,
         nativeStatus: "healthy",
         buckets: [
-          { startedAt, avgCpuPercent: 0, maxRssBytes: 2048 },
-          { startedAt, avgCpuPercent: 12.5, maxRssBytes: 4096 },
+          {
+            startedAt,
+            endedAt: DateTime.makeUnsafe(DateTime.toEpochMillis(startedAt) + 30_000),
+            sampleCount: 1,
+            avgCpuPercent: 0,
+            maxRssBytes: 0,
+          },
+          {
+            startedAt: DateTime.makeUnsafe(DateTime.toEpochMillis(startedAt) + 30_000),
+            endedAt: DateTime.makeUnsafe(DateTime.toEpochMillis(startedAt) + 60_000),
+            avgCpuPercent: 0,
+            maxRssBytes: 0,
+          },
+          {
+            startedAt: DateTime.makeUnsafe(DateTime.toEpochMillis(startedAt) + 60_000),
+            endedAt: DateTime.makeUnsafe(DateTime.toEpochMillis(startedAt) + 90_000),
+            sampleCount: 0,
+            avgCpuPercent: 0,
+            maxRssBytes: 0,
+          },
+          {
+            startedAt: DateTime.makeUnsafe(DateTime.toEpochMillis(startedAt) + 90_000),
+            endedAt: DateTime.makeUnsafe(DateTime.toEpochMillis(startedAt) + 120_000),
+            avgCpuPercent: 12.5,
+            maxRssBytes: 4096,
+          },
         ],
       },
       telemetryHistoryFailed: false,
@@ -528,8 +582,12 @@ describe("host resource projection", () => {
       runBotIds: new Map([["run-main", botId]]),
     });
     expect(measured.historyState).toBe("ready");
-    expect(measured.cpuSeries).toEqual([0, 12.5]);
-    expect(measured.memorySeries).toEqual([2048, 4096]);
+    expect(measured.cpuSeries).toEqual([0, null, null, 12.5]);
+    expect(measured.rssHistory?.buckets.map((b) => b.bytes)).toEqual([0, null, null, 4096]);
+    expect(measured.rssHistory?.buckets.at(-1)).toMatchObject({
+      startMs: DateTime.toEpochMillis(startedAt) + 90_000,
+      endMs: DateTime.toEpochMillis(startedAt) + 120_000,
+    });
     expect(measured.processes[0]?.cpuPercent).toBe(0);
     expect(measured.queue[0]).toMatchObject({
       botLabel: "Ada",

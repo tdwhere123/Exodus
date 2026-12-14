@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
-import { UploadSimple, WarningCircle } from "~/ui/icons";
+import { Check, UploadSimple, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import { Spinner } from "~/ui/layout/spinner";
 import { PortraitStage } from "~/ui/motion/PortraitStage";
@@ -76,7 +76,18 @@ export function PortraitPicker({
             aria-pressed={selected === avatar.id}
             onClick={() => onPick(avatar.id)}
           >
-            <img src={avatar.headshot.src} alt="" />
+            <PortraitStage
+              src={avatar.headshot.src}
+              size={44}
+              shape="soft-round"
+              opticalCenter={avatar.headshot.opticalCenter}
+              fallbackLabel={avatar.displayName}
+            />
+            {selected === avatar.id && (
+              <span data-relation="portrait-selected" aria-hidden="true">
+                <Check size={9} weight="bold" />
+              </span>
+            )}
           </button>
         ))}
       </div>

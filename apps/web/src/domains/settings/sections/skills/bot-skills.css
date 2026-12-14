@@ -54,7 +54,12 @@
 }
 [data-slot="skill-catalog"] {
   details + details {
-    border-top: 1px solid var(--ex-border);
+    margin-top: 2px;
+  }
+  details > p {
+    padding-inline: 38px 10px;
+    color: var(--ex-text-muted);
+    font-size: var(--ex-text-caption);
   }
   summary,
   button {
@@ -83,6 +88,8 @@
     text-overflow: ellipsis;
   }
   details[open] {
+    background: var(--ex-well-bg);
+    border-radius: var(--ex-radius-card);
     padding-bottom: 8px;
     summary > svg:last-child {
       transform: rotate(90deg);
@@ -108,7 +115,7 @@
   }
 }
 :is([data-slot="skill-neighbors"], [data-slot="skill-catalog"]) :is(button, summary):focus-visible {
-  outline: 2px solid var(--ex-focus-rim);
+  outline: 2px solid var(--ex-focus-ring);
   outline-offset: -2px;
 }
 
@@ -132,5 +139,48 @@
   }
   input {
     margin-top: 8px;
+  }
+}
+
+[data-slot="skill-package-name"] {
+  display: flex;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  strong {
+    font-weight: var(--ex-weight-medium);
+  }
+  > span {
+    font-size: var(--ex-text-caption);
+    color: var(--ex-text-muted);
+  }
+}
+[data-slot="skill-package-assignment"] {
+  display: block;
+  margin-block: 6px 2px;
+  color: var(--ex-text);
+}
+[data-slot="skill-package-origin"] {
+  summary {
+    width: fit-content;
+    cursor: pointer;
+  }
+  code {
+    overflow-wrap: anywhere;
+  }
+}
+@container form-section (max-width: 400px) {
+  [data-slot="skill-catalog"] summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 5px 10px;
+    > svg:last-child {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    [data-slot="skill-count"] {
+      grid-column: 2;
+      justify-self: start;
+    }
   }
 }

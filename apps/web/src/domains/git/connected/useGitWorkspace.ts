@@ -31,7 +31,7 @@ export interface UseGitWorkbenchOptions extends ViewProps<"git"> {
   readonly focusedWorktreePath?: string | null | undefined;
   readonly interactionStore?: DraftReferenceStore | undefined;
   readonly spaceStore?:
-    | Pick<SpaceStore, "openResourceInTemporaryLayer" | "getSnapshot" | "commitResourcesWidth">
+    | Pick<SpaceStore, "openResourceInTemporaryLayer" | "getSnapshot" | "requestResourcesWidth">
     | undefined;
   readonly onOpenCopyWorker?: ((copyId: string) => void) | undefined;
   readonly onOpenFile?: ((filePath: string) => void) | undefined;

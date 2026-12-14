@@ -6,6 +6,7 @@ import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { ArrowClockwise } from "~/ui/icons";
+import { SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
 import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
 import { Button } from "~/ui/primitives/button";
 import {
@@ -17,7 +18,11 @@ import {
 } from "./fields/SettingsFields";
 import { providerModelKey } from "./providers/providerAuthModel";
 import { ProviderAuthDirectory } from "./providers/ProviderAuthDirectory";
-import { ProviderModelsAccordion, StatusIndicator } from "./providers/ProviderModelsAccordion";
+import {
+  ProviderModelsAccordion,
+  StatusIndicator,
+  useProviderDisclosures,
+} from "./providers/ProviderModelsAccordion";
 import type {
   ModelOption,
   ModelProviderItem,
@@ -89,10 +94,6 @@ export function ProvidersModelsSection(p: PanelProps) {
   const runtimeInstanceId = models.providers[0]?.id ?? "pi";
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [expandedProviders, setExpandedProviders] = useState<ReadonlyArray<string>>(() => {
-    const initial = models.providers.find((x) => x.status === "connected") ?? models.providers[0];
-    return initial ? [initial.id] : [];
-  });
   const modelOptions = models.availableModels.map((option) => ({
     value: providerModelKey(option),
     label: (
@@ -112,9 +113,19 @@ export function ProvidersModelsSection(p: PanelProps) {
     models.availableModels.find((m) => providerModelKey(m) === key);
   const selectedDefault = optionByKey(defaultModelKey);
   const selectedFallback = optionByKey(fallbackKey);
+  const unavailableDefault =
+    !selectedDefault && models.defaultModelId
+      ? gt("Saved model unavailable: {model}", { model: models.defaultModelId })
+      : undefined;
 
   const q = searchQuery.trim().toLowerCase();
   const hasSearchFilter = q.length > 0;
+  const disclosure = useProviderDisclosures(
+    q,
+    models.providers.find((provider) => provider.status === "connected")?.id ??
+      models.providers[0]?.id,
+    "multiple",
+  );
   const entries = models.providers.map((provider) => {
     const providerModels = resolveProviderModels(provider, models.availableModels);
     const filteredModels = providerModels.filter(
@@ -137,11 +148,17 @@ export function ProvidersModelsSection(p: PanelProps) {
 
   return (
     <>
-      {models.hostPending ? null : (
+      {models.hostPending ? (
+        <p role="status" data-slot="settings-state-description">
+          {gt("Waiting for host preferences…")}
+        </p>
+      ) : (
         <SettingsGroup title={<T>Defaults</T>}>
           <FormRow
             label={<T>Default model</T>}
-            description={<T>Used to generate titles and Git text unless overridden.</T>}
+            description={
+              unavailableDefault ?? <T>Used to generate titles and Git text unless overridden.</T>
+            }
             control={
               models.availableModels.length > 0 ? (
                 <SettingsSelect
@@ -166,7 +183,11 @@ export function ProvidersModelsSection(p: PanelProps) {
             <FormRow
               label={<T>Fallback model</T>}
               description={
-                <T>For new project threads when the project default has reached a usage limit.</T>
+                models.fallbackModelId && !selectedFallback ? (
+                  gt("Saved model unavailable: {model}", { model: models.fallbackModelId })
+                ) : (
+                  <T>For new project threads when the project default has reached a usage limit.</T>
+                )
               }
               control={
                 <SettingsSelect
@@ -290,7 +311,11 @@ export function ProvidersModelsSection(p: PanelProps) {
       </SettingsGroup>
 
       <FormSection
-        title={<T>Model providers</T>}
+        title={
+          <SettingsJumpTarget id="model-providers">
+            <T>Model providers</T>
+          </SettingsJumpTarget>
+        }
         action={
           hasDirectory || models.providers.length > 0 ? (
             <ExpandableSearch
@@ -349,20 +374,9 @@ export function ProvidersModelsSection(p: PanelProps) {
                   provider={provider}
                   providerModels={providerModels}
                   filteredModels={filteredModels}
-                  expanded={
-                    hasSearchFilter
-                      ? filteredModels.length > 0
-                      : expandedProviders.includes(provider.id)
-                  }
+                  {...disclosure(provider.id, filteredModels.length > 0)}
                   hasSearchFilter={hasSearchFilter}
                   defaultModelKey={defaultModelKey}
-                  onToggleExpand={() =>
-                    setExpandedProviders((c) =>
-                      c.includes(provider.id)
-                        ? c.filter((id) => id !== provider.id)
-                        : [...c, provider.id],
-                    )
-                  }
                   onConfigureProvider={p.onConfigureProvider}
                   onChangeDefaultModel={onChangeDefaultModel}
                   onToggleModelVisibility={p.onToggleModelVisibility}

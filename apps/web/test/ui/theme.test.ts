@@ -137,9 +137,29 @@ describe("theme", () => {
     expect(NodeFS.existsSync(NodePath.join(fontsDir, "lxgw-wenkai-lite/OFL.txt"))).toBe(true);
   });
 
+  it("keeps fixed product text sizes in the shared scale, not in page styles", () => {
+    const excluded = new Set([
+      // The font specimen intentionally previews a range of concrete point sizes in its iframe.
+      "domains/files/preview-core/media/FontViewer.tsx",
+      "ui/typography.css",
+    ]);
+    const scattered = NodeFS.readdirSync(webSrcDir, { encoding: "utf8", recursive: true })
+      .filter((entry) => /\.(?:css|tsx)$/.test(entry))
+      .map((entry) => entry.replaceAll("\\", "/"))
+      .filter((entry) => !entry.startsWith("gallery/") && !excluded.has(entry))
+      .filter((entry) => {
+        const contents = NodeFS.readFileSync(NodePath.join(webSrcDir, entry), "utf8");
+        return /\bfont-size:\s*\d+(?:\.\d+)?(?:px|rem)\b|\btext-\[\d+(?:\.\d+)?(?:px|rem)\]/u.test(
+          contents,
+        );
+      });
+    expect(scattered).toEqual([]);
+  });
+
   it("defines the six typography steps and four-tier motion tokens", () => {
     const tokensCss = NodeFS.readFileSync(NodePath.join(uiDir, "tokens.css"), "utf8");
     const crateCss = NodeFS.readFileSync(NodePath.join(uiDir, "crate.css"), "utf8");
+    const typographyCss = NodeFS.readFileSync(NodePath.join(uiDir, "typography.css"), "utf8");
     const typography = {
       display: ["20px", "1.3"],
       title: ["16px", "1.4"],
@@ -149,8 +169,8 @@ describe("theme", () => {
       micro: ["11px", "1.4"],
     };
     for (const [step, [size, leading]] of Object.entries(typography)) {
-      expect(tokensCss).toContain(`--ex-text-${step}: ${size};`);
-      expect(tokensCss).toContain(`--ex-leading-${step}: ${leading};`);
+      expect(typographyCss).toContain(`--ex-text-${step}: ${size};`);
+      expect(typographyCss).toContain(`--ex-leading-${step}: ${leading};`);
     }
     for (const css of [tokensCss, crateCss]) {
       expect(css).toContain("--ex-duration-micro: 150ms;");

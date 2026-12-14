@@ -11,8 +11,8 @@ import {
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { cloudSpeechDisclosure } from "@exodus/shared/speechCopy";
 import * as Schema from "effect/Schema";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { useEffect, useState } from "react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { useEnvironmentScope } from "~/environments/access";
 import { FormRow } from "~/ui/form/FormRow";
@@ -116,26 +116,36 @@ export function EnvironmentSpeechSettings(props: {
         {error && snapshot.phase === "ready" ? (
           <FormRow label={<T>Speech models</T>} description={<span role="alert">{error}</span>} />
         ) : null}
-        {snapshot.models.map((model) => (
-          <SpeechModelRow
-            key={model.id}
-            model={model}
-            snapshot={snapshot}
-            canManage={canManage}
-            busy={busy}
-            confirmRemove={confirmRemoveId === model.id}
-            onDownload={() => void controller?.download(model.id)}
-            onCancel={() => void controller?.cancel(model.id)}
-            onSelect={() => void controller?.select(model.id)}
-            onPrepare={() => void controller?.prepare()}
-            onAskRemove={() => setConfirmRemoveId(model.id)}
-            onCancelRemove={() => setConfirmRemoveId(null)}
-            onRemove={() => {
-              setConfirmRemoveId(null);
-              void controller?.remove(model.id);
-            }}
-          />
-        ))}
+        {snapshot.phase === "ready" && (
+          <div data-slot="speech-inventory">
+            <h3 data-slot="form-section-title">
+              <T>Speech models</T>
+            </h3>
+            <SpeechModelCatalog
+              snapshot={snapshot}
+              renderModel={(model) => (
+                <SpeechModelRow
+                  key={model.id}
+                  model={model}
+                  snapshot={snapshot}
+                  canManage={canManage}
+                  busy={busy}
+                  confirmRemove={confirmRemoveId === model.id}
+                  onDownload={() => void controller?.download(model.id)}
+                  onCancel={() => void controller?.cancel(model.id)}
+                  onSelect={() => void controller?.select(model.id)}
+                  onPrepare={() => void controller?.prepare()}
+                  onAskRemove={() => setConfirmRemoveId(model.id)}
+                  onCancelRemove={() => setConfirmRemoveId(null)}
+                  onRemove={() => {
+                    setConfirmRemoveId(null);
+                    void controller?.remove(model.id);
+                  }}
+                />
+              )}
+            />
+          </div>
+        )}
         {status && status.supportsModelLinking !== false ? (
           <FormRow
             label={<T>Link model cache</T>}
@@ -313,6 +323,87 @@ export function EnvironmentSpeechSettings(props: {
         ) : null}
       </InsetGroup>
     </div>
+  );
+}
+
+const MODEL_PAGE_SIZE = 12;
+
+function SpeechModelCatalog({
+  snapshot,
+  renderModel,
+}: {
+  readonly snapshot: SpeechCatalogSnapshot;
+  readonly renderModel: (model: EnvironmentSpeechModel) => ReactNode;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(MODEL_PAGE_SIZE);
+  const pinned: EnvironmentSpeechModel[] = [];
+  const downloads: EnvironmentSpeechModel[] = [];
+  for (const model of snapshot.models) {
+    const inUse =
+      model.active || model.state !== "downloadable" || model.id === snapshot.download?.modelId;
+    (inUse ? pinned : downloads).push(model);
+  }
+  pinned.sort((a, b) => Number(b.active) - Number(a.active));
+  const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  const results = open
+    ? downloads.filter(({ name, id, languages }) => {
+        const text = [name, id, ...languages].join(" ").toLowerCase();
+        return terms.every((term) => text.includes(term));
+      })
+    : [];
+
+  return (
+    <>
+      {pinned.map(renderModel)}
+      {downloads.length > 0 && (
+        <details
+          data-slot="settings-secondary-disclosure"
+          data-speech-downloads=""
+          open={open}
+          onToggle={(event) => setOpen(event.currentTarget.open)}
+        >
+          <summary>
+            <T>
+              Models available to download (<Var>{downloads.length}</Var>)
+            </T>
+          </summary>
+          {open && (
+            <div data-slot="speech-download-catalog">
+              <Input
+                size="sm"
+                type="search"
+                aria-label={gt("Search models")}
+                placeholder={gt("Search models")}
+                value={query}
+                onValueChange={(value) => {
+                  setQuery(value);
+                  setLimit(MODEL_PAGE_SIZE);
+                }}
+              />
+              {results.length === 0 ? (
+                <p role="status">
+                  <T>No matching models</T>
+                </p>
+              ) : (
+                results.slice(0, limit).map(renderModel)
+              )}
+              {results.length > limit && (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => setLimit((n) => n + MODEL_PAGE_SIZE)}
+                >
+                  <T>Show more models</T>
+                </Button>
+              )}
+            </div>
+          )}
+        </details>
+      )}
+    </>
   );
 }
 

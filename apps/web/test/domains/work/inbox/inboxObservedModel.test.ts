@@ -160,7 +160,7 @@ it("never opens a denied, mismatched or old-Host source after an asynchronous pe
       open,
     }),
   ).resolves.toBe(true);
-  expect(open).toHaveBeenCalledExactlyOnceWith(selected);
+  expect(open).toHaveBeenCalledExactlyOnceWith({ ...selected, sourceRevision: sourceRef.revision });
 });
 
 it("reads the current responsible Bot behind a Room result, never the known Room coordinator's avatar", () => {

@@ -1,4 +1,15 @@
 import "~/index.css";
+import { RegistryContext } from "@effect/atom-react";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
+import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import {
+  ObservationSubscription,
+  ObservationEvent,
+  ObservationDelivery,
+} from "@exodus/contracts/observation";
+import type { ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
+import { AtomRegistry } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
@@ -11,6 +22,9 @@ import {
   subscribeConversationSearch,
 } from "~/domains/conversation/history/historyNavigation";
 import { ContactsRail } from "~/domains/relations/contacts/ContactsRail";
+import { ObservationFocusedView } from "~/domains/environment/observation/observationFocus";
+import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
+import { connectionAtomRuntime } from "~/connection/runtime";
 import type { ContactsViewProps } from "~/domains/relations/contacts/ContactsView";
 import { projectAttention } from "~/domains/work/attention/attentionController";
 import { useAttentionController } from "~/domains/work/attention/useAttentionController";
@@ -28,12 +42,42 @@ import { act, render } from "../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 const environmentId = EnvironmentId.make("directory");
+const source = vi.hoisted(() => ({ resolve: vi.fn() }));
+vi.mock("@exodus/client-runtime/transport/rpc", async (original) => {
+  const actual = await original<typeof import("@exodus/client-runtime/transport/rpc")>();
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Option = await import("effect/Option");
+  const generations = Atom.family((_id: string) => Atom.make(7));
+  const connections = Atom.family((id: string) =>
+    Atom.make(AsyncResult.success([{ phase: "connected" }, Option.some({ id })] as const)),
+  );
+  return {
+    ...actual,
+    environmentSessionGenerationAtom: (_runtime: unknown, id: string) => generations(id),
+    environmentConnectionAtom: (_runtime: unknown, id: string) => connections(id),
+  };
+});
+vi.mock("~/environments/primaryEnvironment", async (original) => {
+  const actual = await original<typeof import("~/environments/primaryEnvironment")>();
+  const { Atom } = await import("effect/reactivity");
+  return { ...actual, primaryEnvironmentIdAtom: Atom.make("directory") };
+});
+vi.mock("~/rpc/atomHooks", async (original) => {
+  const actual = await original<typeof import("~/rpc/atomHooks")>();
+  return {
+    ...actual,
+    useAtomCommand: (command: { label: string }) =>
+      command.label === "environment-data:exodus:resource-ref-open" ? source.resolve : vi.fn(),
+  };
+});
 vi.mock("~/environments/environments", async () => {
   const { Atom } = await import("effect/reactivity");
+  const { useAtomValue } = await import("@effect/atom-react");
+  const { primaryEnvironmentIdAtom: primary } = await import("~/environments/primaryEnvironment");
   const absentPresentation = Atom.make(null);
   return {
     environmentPresentations: { presentationAtom: () => absentPresentation },
-    usePrimaryEnvironmentId: () => environmentId,
+    usePrimaryEnvironmentId: () => useAtomValue(primary),
     // The directory fixture intentionally has no registered Host/archive connection.
     useEnvironment: () => undefined,
   };
@@ -236,4 +280,267 @@ it("keeps the inbox open on failed navigation and closes the drawer after openin
   await expect
     .element(screen.getByRole("button", { name: "Inbox, 1 waiting for you" }))
     .toBeVisible();
+});
+
+const decodeObservationSubscription = Schema.decodeSync(ObservationSubscription);
+const decodeObservationEvent = Schema.decodeSync(ObservationEvent);
+const decodeObservationDelivery = Schema.decodeSync(ObservationDelivery);
+const received = "2026-12-14T03:56:00.000Z";
+const newer = "2026-12-14T03:57:00.000Z";
+function coldAndHot() {
+  const subscription = decodeObservationSubscription({
+    subscriptionId: "subscription:cold",
+    sourceKind: "webhook",
+    targetKey: "Old workspace signal",
+    credentialScopeKey: "fixture",
+    filterDigest: "all",
+    ownerKind: "user_private",
+    ownerId: "user",
+    projectId: null,
+    exclusiveBotId: null,
+    schedule: null,
+    nextDueAt: null,
+    status: "active",
+    version: 1,
+    createdAt: received,
+    updatedAt: received,
+  });
+  const events = ["cold", "hot"].map((name) =>
+    decodeObservationEvent({
+      eventId: "event:" + name,
+      subscriptionId: subscription.subscriptionId,
+      dedupeKey: "fixture-" + name,
+      sourceRef: { sourceId: "source:" + name, revision: 1 },
+      occurredAt: name === "cold" ? received : newer,
+      receivedAt: newer,
+      relayReceivedAt: null,
+      summaryTitle: "Known " + name,
+      payload: {},
+      createdAt: newer,
+    }),
+  );
+  const deliveries = events.map((event) =>
+    decodeObservationDelivery({
+      deliveryId: "delivery:" + event.eventId,
+      subscriptionId: subscription.subscriptionId,
+      channel: "notification_view",
+      status: "delivered",
+      coalesceKey: event.eventId,
+      eventIds: [event.eventId],
+      sourceRefs: [event.sourceRef],
+      createdAt: event.occurredAt,
+      updatedAt: event.occurredAt,
+      ruleId: null,
+      ruleVersion: null,
+      grantId: null,
+      grantRevision: null,
+      sealedAction: null,
+      timingGeneration: null,
+      dueMonoMs: null,
+      claimGeneration: null,
+      claimedMonoMs: null,
+      executionRef: null,
+      reason: null,
+    }),
+  );
+  const cold = events[0]!;
+  const hot = events[1]!;
+  return {
+    cold,
+    hot,
+    deliveries,
+    state: {
+      ...emptyObservation,
+      subscriptions: { [subscription.subscriptionId]: subscription },
+      events: { [hot.eventId]: hot },
+      deliveries: Object.fromEntries(deliveries.map((delivery) => [delivery.deliveryId, delivery])),
+    },
+  };
+}
+
+function ScopedDirectory({ registry }: { readonly registry: AtomRegistry.AtomRegistry }) {
+  const [focused, setFocused] = useState<ResourceRefOf<"observation"> | null>(null);
+  vi.mocked(openWorkspaceInboxTarget).mockImplementation((resource) => {
+    if (resource.kind === "observation") setFocused(resource);
+    return true;
+  });
+  return (
+    <RegistryContext.Provider value={registry}>
+      <Directory />
+      {focused && <ObservationFocusedView container="resources" resource={focused} visible />}
+    </RegistryContext.Provider>
+  );
+}
+
+it.each(["cold", "hot"] as const)(
+  "verifies a %s notification on the current Host and reads its exact event once, without exposing it after re-pairing",
+  async (kind) => {
+    await page.viewport(1200, 900);
+    const { cold, hot, state } = coldAndHot();
+    const event = kind === "cold" ? cold : hot;
+    const title = kind === "cold" ? "Old workspace signal" : hot.summaryTitle;
+    const projection = projectAttention({
+      domainState: emptyDomainProjectionState,
+      observationState: state,
+    });
+    const notice = projection.card.activityEntries.find((item) => item.summary === title)!;
+    if (kind === "cold") expect(notice.inboxNotification).toBeUndefined();
+    else expect(notice.inboxNotification?.eventId).toBe(hot.eventId);
+    const exact = notice.inboxObservationTarget!;
+    const { sourceRevision, ...resource } = exact;
+    expect(exact).toEqual({
+      kind: "observation",
+      subscriptionId: event.subscriptionId,
+      eventId: event.eventId,
+      sourceId: event.sourceRef.sourceId,
+      sourceRevision: event.sourceRef.revision,
+    });
+    const successful = {
+      _tag: "Success",
+      value: {
+        status: "allowed",
+        route: {
+          resource,
+          sourceId: event.sourceRef.sourceId,
+          revision: sourceRevision,
+          observationEvent: {
+            eventId: event.eventId,
+            occurredAt: event.occurredAt,
+            summaryTitle: "Private observation event",
+          },
+        },
+      },
+    };
+    const missingRevision = {
+      ...successful,
+      value: { ...successful.value, route: { ...successful.value.route, revision: undefined } },
+    };
+    const pending = Promise.withResolvers<typeof successful>();
+    source.resolve
+      .mockReset()
+      .mockResolvedValueOnce({
+        _tag: "Success",
+        value: { status: "denied", reason: "source_scope_denied" },
+      })
+      .mockResolvedValueOnce(missingRevision)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(successful);
+    const registry = AtomRegistry.make();
+    snapshot = { environmentId, status: "ready", projection, dispatch: vi.fn(async () => true) };
+    vi.mocked(openWorkspaceInboxTarget).mockClear();
+    try {
+      await using screen = await render(<ScopedDirectory registry={registry} />, { router: false });
+      await screen.getByRole("button", { name: "Inbox", exact: true }).click({ timeout: 2500 });
+      await screen.getByRole("button", { name: "Expand group · 2 items" }).click({ timeout: 2500 });
+      await screen
+        .getByRole("button", { name: "Expand message: " + title })
+        .click({ timeout: 2500 });
+      const go = screen.getByRole("button", { name: "Go to source", exact: true });
+      await go.click({ timeout: 2500 });
+      await expect
+        .element(screen.getByText("Access to this source is currently unavailable."), {
+          timeout: 2500,
+        })
+        .toBeVisible();
+      await go.click({ timeout: 2500 });
+      await expect.poll(() => source.resolve.mock.calls.length, { timeout: 2500 }).toBe(2);
+      expect(openWorkspaceInboxTarget).not.toHaveBeenCalled();
+      await go.click({ timeout: 2500 });
+      const generation = environmentSessionGenerationAtom(
+        connectionAtomRuntime,
+        environmentId,
+      ) as ReturnType<typeof import("effect/reactivity").Atom.make<number>>;
+      await act(async () => {
+        registry.set(generation, 8);
+        pending.resolve(successful);
+        await pending.promise;
+      });
+      expect(openWorkspaceInboxTarget).not.toHaveBeenCalled();
+      await screen.getByRole("button", { name: "Expand group · 2 items" }).click({ timeout: 2500 });
+      await screen
+        .getByRole("button", { name: "Expand message: " + title })
+        .click({ timeout: 2500 });
+      await go.click({ timeout: 2500 });
+      await expect
+        .element(screen.getByText("Focused event: Private observation event"), { timeout: 2500 })
+        .toBeVisible();
+      expect(source.resolve.mock.calls).toEqual(
+        Array.from({ length: 4 }, () => [
+          {
+            environmentId,
+            input: { target: exact, includeObservationEvent: true },
+          },
+        ]),
+      );
+      expect(openWorkspaceInboxTarget).toHaveBeenCalledExactlyOnceWith(exact);
+      expect(screen.getByText("Fact history").elements()).toHaveLength(0);
+      const primary = primaryEnvironmentIdAtom as ReturnType<
+        typeof import("effect/reactivity").Atom.make<EnvironmentId | null>
+      >;
+      await act(() => registry.set(primary, EnvironmentId.make("different-host")));
+      await expect
+        .element(screen.getByText("Reopen this event from the inbox to verify its source."), {
+          timeout: 2500,
+        })
+        .toBeVisible();
+      expect(screen.getByText("Focused event: Private observation event").elements()).toHaveLength(
+        0,
+      );
+      expect(source.resolve).toHaveBeenCalledTimes(4);
+      expect(snapshot.dispatch).not.toHaveBeenCalled();
+    } finally {
+      registry.dispose();
+    }
+  },
+);
+
+it("labels an unversioned notification as listener history and never requests a single-event read", async () => {
+  const { deliveries, cold, state } = coldAndHot();
+  const delivery = deliveries[0]!;
+  const registry = AtomRegistry.make();
+  snapshot = {
+    environmentId,
+    status: "ready",
+    dispatch: vi.fn(async () => true),
+    projection: projectAttention({
+      domainState: emptyDomainProjectionState,
+      observationState: {
+        ...state,
+        deliveries: { [delivery.deliveryId]: { ...delivery, sourceRefs: [] } },
+      },
+    }),
+  };
+  const navigate = vi
+    .mocked(openWorkspaceInboxTarget)
+    .mockReset()
+    .mockImplementationOnce(() => {
+      throw new Error("Workspace navigation was temporarily unavailable");
+    })
+    .mockReturnValueOnce(false)
+    .mockReturnValue(true);
+  source.resolve.mockReset();
+  try {
+    await using screen = await render(<ScopedDirectory registry={registry} />, { router: false });
+    await screen.getByRole("button", { name: "Inbox", exact: true }).click();
+    await screen.getByRole("button", { name: /Old workspace signal/ }).click();
+    const history = page.getByRole("button", { name: "View listener history", exact: true });
+    const failure = page.getByText("Access to this source is currently unavailable.");
+    await history.click();
+    await expect.element(failure).toBeVisible();
+    expect(navigate).toHaveBeenCalledTimes(1);
+    await history.click();
+    await expect.element(history).toBeVisible();
+    expect(navigate).toHaveBeenCalledTimes(2);
+    await history.click();
+    await expect.element(history).not.toBeInTheDocument();
+    expect(navigate.mock.calls).toEqual(
+      Array.from({ length: 3 }, () => [
+        { kind: "observation", subscriptionId: cold.subscriptionId },
+      ]),
+    );
+    expect(source.resolve).not.toHaveBeenCalled();
+    expect(snapshot.dispatch).not.toHaveBeenCalled();
+  } finally {
+    registry.dispose();
+  }
 });

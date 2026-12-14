@@ -114,3 +114,23 @@ it("renders the Main timeline anchor with the Fork model, turn count, status, an
   expect(html).toContain("Branch model");
   expect(html).toContain("Open branch");
 });
+
+it("omits an unknown Fork turn count while keeping the known zero, model, and open action", () => {
+  function renderAnchor(turnCount: number | null) {
+    return render(
+      <ForkAnchorCard
+        title="Stable sorting"
+        turnCount={turnCount}
+        statusLabel="Native branch"
+        modelLabel="Branch model"
+        onOpenFork={() => {}}
+      />,
+    );
+  }
+  const unknown = renderAnchor(null);
+  expect(unknown).not.toContain("0 turns");
+  expect(unknown).toContain("Native branch");
+  expect(unknown).toContain("Branch model");
+  expect(unknown).toContain("Open branch");
+  expect(renderAnchor(0)).toContain("0 turns");
+});

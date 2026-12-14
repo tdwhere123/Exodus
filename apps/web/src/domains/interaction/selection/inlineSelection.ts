@@ -43,6 +43,7 @@ export interface InlineMessageOffer extends ExcerptSpan {
   readonly kind: "message";
   readonly conversationId: string;
   readonly anchor: string;
+  readonly messageLocation?: SelectionReference["messageLocation"];
   readonly label: string;
 }
 
@@ -177,6 +178,7 @@ export function selectionFromOffer(
       label,
       excerpt: offer.excerpt,
       messageAnchor: TrimmedNonEmptyString.make(messageAnchor),
+      ...(offer.messageLocation ? { messageLocation: offer.messageLocation } : {}),
       ...(offer.startLine === undefined || offer.endLine === undefined
         ? {}
         : { range: { startLine: offer.startLine, endLine: offer.endLine } }),

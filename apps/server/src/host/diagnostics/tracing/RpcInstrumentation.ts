@@ -56,6 +56,8 @@ const RPC_AGGREGATES = {
   [EXODUS_OBSERVATION_QUERY_METHODS.history]: "exodus",
   [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet]: "exodus",
   [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: "exodus",
+  [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview]: "exodus",
+  [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFileStatus]: "exodus",
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: "exodus",
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: "exodus",
   [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]: "exodus",

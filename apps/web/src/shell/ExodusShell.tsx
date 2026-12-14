@@ -23,7 +23,12 @@ import {
   resolveExodusThemeAttributes,
 } from "~/ui/theme";
 import type { ConnectedAddableView } from "../space/connected-panel/ConnectedTabBar";
-import { minimumDockWidth, RESOURCES_MIN_WIDTH_PX } from "../space/spaceLayout";
+import {
+  minimumDockWidth,
+  PANEL_GAP_PX,
+  PANEL_SEPARATOR_WIDTH_PX,
+  RESOURCES_DEFAULT_WIDTH_PX,
+} from "../space/spaceLayout";
 import { defaultSpaceStore, type SpaceStore } from "../space/spaceStore";
 import { SpaceWorkspace, type SpaceWorkspaceProps } from "../space/SpaceWorkspace";
 import { useMediaQuery } from "~/ui/hooks/useMediaQuery";
@@ -50,6 +55,9 @@ interface ExodusShellProps {
   readonly settingsOpen?: boolean;
   readonly onSettingsOpenChange?: (open: boolean) => void;
   readonly renderSettingsOverlay?: () => ReactNode;
+  readonly capabilitiesOpen?: boolean;
+  readonly onOpenCapabilities?: (() => void) | undefined;
+  readonly renderCapabilitiesOverlay?: () => ReactNode;
   readonly onboardingMode?: boolean;
   readonly children?: ReactNode;
 }
@@ -71,6 +79,9 @@ export function ExodusShell({
   settingsOpen = false,
   onSettingsOpenChange,
   renderSettingsOverlay,
+  capabilitiesOpen = false,
+  onOpenCapabilities,
+  renderCapabilitiesOverlay,
   onboardingMode = false,
   children,
 }: ExodusShellProps) {
@@ -78,16 +89,28 @@ export function ExodusShell({
   const overlayTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const { resources } = snapshot.effectiveLayout;
-  const dockWidth = freeformDocking && !resources.collapsed ? minimumDockWidth(resources.root) : 0;
+  // Borrow the rail for wide reading surfaces without changing the Space's navigation choice.
+  // Its normal width returns on tab switch. The toggle still opens a drawer at any size.
+  const dockWidth =
+    !resources.collapsed && snapshot.effectivePresentation === "dock"
+      ? Math.max(
+          minimumDockWidth(resources.root),
+          snapshot.requestedResourcesWidthPx ?? resources.preferredWidthPx,
+        )
+      : 0;
   const compact = useMediaQuery({
-    max: NAV_COMPACT_WIDTH + (dockWidth > RESOURCES_MIN_WIDTH_PX ? dockWidth : 0),
+    max:
+      NAV_COMPACT_WIDTH +
+      (dockWidth > RESOURCES_DEFAULT_WIDTH_PX
+        ? dockWidth + PANEL_SEPARATOR_WIDTH_PX + 2 * PANEL_GAP_PX
+        : 0),
   });
   const hideRail = useMediaQuery({ max: NAV_HIDE_RAIL_WIDTH });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [floatingDock, setFloatingDock] = useState<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   // The temporary drawer must stay closed after touching a different shell mode.
-  const canShowDrawer = compact && !settingsOpen && !onboardingMode;
+  const canShowDrawer = compact && !settingsOpen && !capabilitiesOpen && !onboardingMode;
   if (!canShowDrawer && drawerOpen) setDrawerOpen(false);
   const drawerVisible = canShowDrawer && drawerOpen;
   const navOverride = compact
@@ -112,7 +135,8 @@ export function ExodusShell({
     // The kept-alive Contacts view uses a portal, so React events do not
     // necessarily bubble through the rail. Let the active search handle Escape first.
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
+        return;
       const target = event.target;
       if (!(target instanceof Element)) return;
       const insideDrawer = target.closest("[data-ex-navigation-drawer]");
@@ -130,7 +154,11 @@ export function ExodusShell({
 
   const activeTempLayer = snapshot.temporaryStack.at(-1);
   const themeAttributes = resolveExodusThemeAttributes(theme);
-  const settingsOverlay = settingsOpen ? (renderSettingsOverlay?.() ?? null) : null;
+  const overlay = settingsOpen
+    ? (renderSettingsOverlay?.() ?? null)
+    : capabilitiesOpen
+      ? (renderCapabilitiesOverlay?.() ?? null)
+      : null;
 
   return (
     <>
@@ -153,7 +181,7 @@ export function ExodusShell({
                 snapshot={snapshot}
                 pendingCount={pendingCount}
                 wordmarkVariant={wordmarkVariant}
-                overlayMode={settingsOverlay !== null || onboardingMode}
+                overlayMode={overlay !== null || onboardingMode}
                 trailingSlot={topBarTrailingSlot}
                 navigationToggleSlot={compact ? undefined : navigationToggleSlot}
                 windowControlsSlot={windowControlsSlot}
@@ -161,7 +189,7 @@ export function ExodusShell({
 
               {!layoutMenu &&
               !onboardingMode &&
-              settingsOverlay === null &&
+              overlay === null &&
               snapshot.temporaryStack.length > 0 ? (
                 <div data-ex-temp-layer-bar="" data-testid="shell-temporary-layer-bar">
                   <div data-ex-temp-layer-meta="">
@@ -202,27 +230,32 @@ export function ExodusShell({
                     addableViews={addableViews}
                     freeformDocking={freeformDocking}
                     compactNavigation={navOverride}
-                    {...(onSettingsOpenChange && {
+                    {...((onSettingsOpenChange || onOpenCapabilities) && {
                       renderRailFooter: (expanded: boolean) => (
                         <ShellBottomCluster
                           expanded={expanded}
-                          onOpenSettings={() => onSettingsOpenChange(!settingsOpen)}
+                          onOpenSettings={
+                            onSettingsOpenChange
+                              ? () => onSettingsOpenChange(!settingsOpen)
+                              : undefined
+                          }
+                          onOpenCapabilities={onOpenCapabilities}
                         />
                       ),
                     })}
                   />
                 )}
                 <AnimatePresence>
-                  {settingsOverlay !== null ? (
+                  {overlay !== null ? (
                     <motion.div
-                      key="settings-overlay"
+                      key="workspace-overlay"
                       data-ex-stage-overlay="fullscreen"
                       initial={reducedMotion ? false : { opacity: 0, scale: 0.99 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
                       transition={overlayTransition}
                     >
-                      {settingsOverlay}
+                      {overlay}
                     </motion.div>
                   ) : null}
                 </AnimatePresence>

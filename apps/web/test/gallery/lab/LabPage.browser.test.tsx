@@ -517,8 +517,20 @@ describe("design lab", () => {
     await expect.element(screen.getByTestId("lab-frame-original")).toBeVisible();
     expect(rail()).toBe(getComputedStyle(document.body).getPropertyValue("--ex-rail"));
     await userEvent.keyboard("s");
+    const original = screen.getByTestId("lab-frame-original");
+    const sheet = original.getByRole("dialog", { name: "资源面板" });
+    const closeSheet = sheet.getByRole("button", { name: "收起面板" });
+    await expect.element(closeSheet).toHaveFocus();
+    // The narrower comparison frame turns its dock into a sheet. Global Lab
+    // shortcuts must not run while that workspace owns keyboard focus.
     await userEvent.keyboard("2");
-    await expect.element(screen.getByTestId("lab-frame-original")).toBeVisible();
+    await expect.element(screen.getByTestId("lab-frame-celadon")).toBeVisible();
+    await expect.element(screen.getByTestId("lab-frame-nightfall")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(sheet).not.toBeInTheDocument();
+    expect(document.activeElement?.closest('[role="dialog"]')).toBeNull();
+    await userEvent.keyboard("2");
+    await expect.element(original).toBeVisible();
     await expect.element(screen.getByTestId("lab-frame-nightfall")).toBeVisible();
     await expect.poll(() => screen.container.querySelectorAll("[data-lab-frame]").length).toBe(2);
   });

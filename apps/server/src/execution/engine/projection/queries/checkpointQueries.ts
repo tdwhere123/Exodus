@@ -124,7 +124,7 @@ export function makeCheckpointQueries(deps: {
               ORDER BY ordinal_within_parent ASC, scope_id ASC
             `,
             sql`
-              SELECT scope_id AS "scopeId", run_id AS "runId",
+              SELECT checkpoint_id AS id, scope_id AS "scopeId", run_id AS "runId",
                 ordinal_within_scope AS "ordinalWithinScope",
                 app_run_ordinal AS "appRunOrdinal", status,
                 json_extract(payload_json, '$.ref') AS ref

@@ -13,15 +13,11 @@ export function SettingsJumpTarget({ id, children }: { id: SettingsRowId; childr
   useLayoutEffect(() => {
     if (!request || !target.current) return;
     target.current.focus({ preventScroll: true });
-    target.current.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    target.current.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
   }, [request]);
+  if (!request) return children;
   return (
-    <span
-      ref={target}
-      tabIndex={request ? -1 : undefined}
-      data-settings-jump={id}
-      data-settings-jump-active={request ? "" : undefined}
-    >
+    <span ref={target} tabIndex={-1} data-settings-jump={id} data-settings-jump-active="">
       {children}
     </span>
   );

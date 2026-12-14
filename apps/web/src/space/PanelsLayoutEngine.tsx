@@ -44,6 +44,8 @@ import {
   type LayoutFrame,
   type LayoutOutletBinder,
   minimumDockWidth,
+  MIN_DOCKED_WORKSPACE_WIDTH_PX,
+  PANEL_GAP_PX,
   PANEL_SEPARATOR_WIDTH_PX,
   RESOURCES_MIN_WIDTH_PX,
   type SpaceLayout,
@@ -211,12 +213,23 @@ export function PanelsLayoutSurface({
     };
   }, [engine]);
 
-  // Reserve room for side-by-side panes without overwriting the user's single-column width.
-  const dockMinimum = clampResourcesWidth(minimumDockWidth(resources.root), availableWidthPx);
+  // Budget the two gutters in the group, not inside the reading columns. They can
+  // yield at the breakpoint; 420px of activity should mean 420px of visible content.
+  const gap = Math.max(
+    0,
+    Math.min(PANEL_GAP_PX, Math.floor((availableWidthPx - MIN_DOCKED_WORKSPACE_WIDTH_PX) / 2)),
+  );
+  const panelBudget = availableWidthPx - 2 * gap;
+  const dockMinimum = clampResourcesWidth(minimumDockWidth(resources.root), panelBudget);
   const clampedResourcesWidth = Math.max(
     dockMinimum,
-    clampResourcesWidth(resources.preferredWidthPx, availableWidthPx),
+    clampResourcesWidth(
+      effectiveFrame.requestedResourcesWidthPx ?? resources.preferredWidthPx,
+      panelBudget,
+    ),
   );
+  const resetWidth = () =>
+    engine.emitSurfaceChange({ kind: "reset-width", revision: effectiveFrame.revision });
   const {
     panelRef: dockPanelRef,
     columnRef: dockColumnRef,
@@ -240,10 +253,7 @@ export function PanelsLayoutSurface({
       : CENTER_ACTIVITY_MIN_WIDTH_PX;
   const resourcesMaxSize =
     availableWidthPx > 0
-      ? Math.max(
-          RESOURCES_MIN_WIDTH_PX,
-          availableWidthPx - activityMinSize - PANEL_SEPARATOR_WIDTH_PX,
-        )
+      ? Math.max(RESOURCES_MIN_WIDTH_PX, panelBudget - activityMinSize - PANEL_SEPARATOR_WIDTH_PX)
       : undefined;
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- applies a committed resource width after the panel group mounts
@@ -268,10 +278,9 @@ export function PanelsLayoutSurface({
     if (!meta.isUserInteraction || !showDockedResources) return;
     const pct = meta.requestedLayout?.resources ?? layout.resources;
     if (typeof pct !== "number" || !Number.isFinite(pct)) return;
-    const panelSpacePx =
-      availableWidthPx > 0 ? Math.max(0, availableWidthPx - PANEL_SEPARATOR_WIDTH_PX) : 0;
+    const panelSpacePx = Math.max(0, panelBudget - PANEL_SEPARATOR_WIDTH_PX);
     if (panelSpacePx <= 0) return;
-    const nextWidthPx = clampResourcesWidth((pct / 100) * panelSpacePx, availableWidthPx);
+    const nextWidthPx = clampResourcesWidth((pct / 100) * panelSpacePx, panelBudget);
     if (nextWidthPx === clampedResourcesWidth) return;
     engine.emitSurfaceChange({
       kind: "user-commit",
@@ -303,6 +312,8 @@ export function PanelsLayoutSurface({
         orientation="horizontal"
         groupRef={groupRef as RefObject<GroupImperativeHandle | null>}
         data-ex-panel-group=""
+        style={{ columnGap: gap }}
+        inert={showSheetResources || showFocusOverlay}
         resizeTargetMinimumSize={{ fine: 10, coarse: 20 }}
         onLayoutChanged={handleLayoutChanged}
       >
@@ -333,6 +344,22 @@ export function PanelsLayoutSurface({
             inert={!showDockedResources || dockMoving}
             data-ex-panel-separator=""
             aria-label={gt("Resize resource panel")}
+            aria-keyshortcuts="Enter"
+            aria-description={gt("Reset") + " · Enter"}
+            disableDoubleClick
+            onDoubleClick={resetWidth}
+            onKeyDownCapture={(event) => {
+              if (
+                event.key !== "Enter" ||
+                event.repeat ||
+                event.defaultPrevented ||
+                event.nativeEvent.isComposing
+              )
+                return;
+              event.preventDefault();
+              event.stopPropagation();
+              resetWidth();
+            }}
           />
         ) : null}
         {dockMounted ? (
@@ -391,9 +418,6 @@ export function PanelsLayoutSurface({
                   ? { opacity: 0, transition: INSTANT_TRANSITION }
                   : { y: "100%", opacity: 0.92, transition: CARD_EXIT_TRANSITION }
               }
-              onKeyDown={(event) => {
-                if (event.key === "Escape") onCloseSheet?.();
-              }}
             >
               <button
                 type="button"

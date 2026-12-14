@@ -101,7 +101,6 @@ export function applyAppearanceFontVariables(
   }
 
   const size = clampInterfaceFontSize(preferences.sizeInterface);
-  root.style.fontSize = `${Math.max(16, size)}px`;
   root.style.setProperty("--desk-ui-size", `${size}px`);
   root.style.setProperty(
     "--desk-reading-weight",
@@ -135,11 +134,12 @@ export function applyAppearanceFontVariables(
   } else root.style.removeProperty("--desk-code-family");
   root.style.setProperty(
     "--font-size-prompt",
-    preferences.separate ? `${clampPromptFontSize(preferences.sizePrompt)}px` : "var(--text-sm)",
+    preferences.separate
+      ? `${clampPromptFontSize(preferences.sizePrompt)}px`
+      : "var(--desk-ui-size)",
   );
   const code = clampCodeFontSize(preferences.sizeCode);
   root.style.setProperty("--font-size-code", `${code}px`);
-  root.style.setProperty("--diffs-font-size", `${code}px`);
 
   if (preferences.smoothing) {
     root.style.setProperty("-webkit-font-smoothing", "antialiased");

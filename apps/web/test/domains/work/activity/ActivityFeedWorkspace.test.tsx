@@ -106,7 +106,7 @@ vi.mock("~/environments/exodus", () => ({
     state: mocks.observationState ?? emptyObservationProjectionState,
     error: mocks.observationError,
   }),
-  useExodusPhysicalResource: () => ({
+  useExodusPassivePhysicalResource: () => ({
     admission: { status: "ready" as const, state: null, error: null },
     hostResources: { status: "ready" as const, state: null, error: null },
     telemetry: { status: "ready" as const, state: null, error: null },

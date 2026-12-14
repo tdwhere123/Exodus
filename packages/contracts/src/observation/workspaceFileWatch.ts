@@ -1,0 +1,98 @@
+import { ProjectId, TrimmedNonEmptyString } from "../protocol/identity/baseSchemas.ts";
+import { EntityVersion, ObservationSubscriptionId } from "../protocol/identity/ids.ts";
+import * as Schema from "effect/Schema";
+
+import { ObservationInstant } from "./truth/sourceKind.ts";
+
+const GlobList = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(256))).check(
+  Schema.isMaxLength(64),
+);
+
+/** Configuration shared by the existing workspace-file collector and the read-only preview. */
+export const WorkspaceFileSubscriptionConfig = Schema.Struct({
+  projectId: Schema.optionalKey(ProjectId),
+  directory: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1024))),
+  includeGlobs: Schema.optionalKey(GlobList),
+  excludeGlobs: Schema.optionalKey(GlobList),
+  respectGitignore: Schema.optionalKey(Schema.Boolean),
+  debounceMs: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 5_000 })),
+  ),
+})
+  .check(
+    Schema.makeFilter(
+      (config) => config.projectId !== undefined || config.directory !== undefined,
+      { expected: "a projectId or a managed directory" },
+    ),
+  )
+  .annotate({ parseOptions: { onExcessProperty: "error" } });
+export type WorkspaceFileSubscriptionConfig = typeof WorkspaceFileSubscriptionConfig.Type;
+
+export const WorkspaceFileWatchPreviewRequest = Schema.Struct({
+  config: WorkspaceFileSubscriptionConfig,
+  relativePath: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+}).annotate({ parseOptions: { onExcessProperty: "error" } });
+export type WorkspaceFileWatchPreviewRequest = typeof WorkspaceFileWatchPreviewRequest.Type;
+
+export const WorkspaceFileWatchPreviewResponse = Schema.Struct({
+  verdict: Schema.Literals([
+    "matches",
+    "ignored",
+    "excluded",
+    "not_included",
+    "path_unavailable",
+    "directory_unavailable",
+    "not_authorized",
+    "policy_unavailable",
+  ]),
+});
+export type WorkspaceFileWatchPreviewResponse = typeof WorkspaceFileWatchPreviewResponse.Type;
+
+export const WorkspaceFileWatchStatusRequest = Schema.Struct({
+  subscriptionId: ObservationSubscriptionId,
+});
+export type WorkspaceFileWatchStatusRequest = typeof WorkspaceFileWatchStatusRequest.Type;
+
+export const WorkspaceFileWatchFailure = Schema.Literals([
+  "invalid_config",
+  "directory_unavailable",
+  "not_authorized",
+  "watch_unavailable",
+  "baseline_failed",
+]);
+export type WorkspaceFileWatchFailure = typeof WorkspaceFileWatchFailure.Type;
+
+const WorkspaceFileWatchMount = Schema.Literals(["recursive", "directory_only"]);
+export type WorkspaceFileWatchMount = typeof WorkspaceFileWatchMount.Type;
+
+const WorkspaceFileCoverage = Schema.Struct({
+  coverageMode: Schema.Literals(["full_catchup", "latest_snapshot", "push_stream"]),
+  coveredFromAt: Schema.NullOr(ObservationInstant),
+  coveredThroughAt: Schema.NullOr(ObservationInstant),
+  syncedAt: ObservationInstant,
+  historyGap: Schema.NullOr(
+    Schema.Struct({
+      reason: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+      gapFromAt: Schema.NullOr(ObservationInstant),
+      gapThroughAt: Schema.NullOr(ObservationInstant),
+      detectedAt: ObservationInstant,
+    }),
+  ),
+});
+
+export const WorkspaceFileWatchStatusResponse = Schema.Struct({
+  subscriptionVersion: Schema.NullOr(EntityVersion),
+  state: Schema.Literals(["waiting", "watching", "failed", "paused", "unavailable"]),
+  mount: Schema.NullOr(WorkspaceFileWatchMount),
+  failure: Schema.NullOr(WorkspaceFileWatchFailure),
+  coverage: Schema.NullOr(WorkspaceFileCoverage),
+}).check(
+  Schema.makeFilter(
+    ({ subscriptionVersion, state, mount, failure }) =>
+      (subscriptionVersion !== null || state === "unavailable") &&
+      (state === "watching") === (mount !== null) &&
+      (state === "failed") === (failure !== null),
+    { expected: "a current, phase-consistent watcher receipt" },
+  ),
+);
+export type WorkspaceFileWatchStatusResponse = typeof WorkspaceFileWatchStatusResponse.Type;

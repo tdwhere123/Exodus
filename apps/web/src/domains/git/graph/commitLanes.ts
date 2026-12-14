@@ -116,3 +116,11 @@ export function computeCommitLanes(
     };
   });
 }
+
+/** Give ordinary rows a stable gutter without reserving an octopus merge's full width for every row. */
+export function minimumCommitLaneColumns(rows: ReadonlyArray<CommitLaneRowLayout>): number {
+  return Math.min(
+    4,
+    rows.reduce((max, row) => Math.max(max, row.laneCount), 1),
+  );
+}

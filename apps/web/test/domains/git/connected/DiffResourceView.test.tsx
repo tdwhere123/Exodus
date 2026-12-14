@@ -10,6 +10,7 @@ import {
   EntityVersion,
   EnvironmentId,
   ProjectId,
+  RunId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import type {
@@ -135,8 +136,11 @@ vi.mock("@exodus/client-runtime/transport/rpc", async (importOriginal) => {
         return ({
           input,
         }: {
-          input: { threadId: string; fromTurnCount: number; toTurnCount: number };
-        }) => `turnDiff:${input.threadId}:${input.fromTurnCount}:${input.toTurnCount}`;
+          input: { threadId: string; fromTurnCount: number; toTurnCount: number; runId?: string };
+        }) =>
+          input.runId
+            ? `run:${input.threadId}:${input.runId}`
+            : `turnDiff:${input.threadId}:${input.fromTurnCount}:${input.toTurnCount}`;
       }
       return actual.createEnvironmentRpcQueryAtomFamily(runtime as never, options as never);
     }) as typeof actual.createEnvironmentRpcQueryAtomFamily,
@@ -364,6 +368,74 @@ describe("DiffResourceView & ConnectedDiffView", () => {
     expect(errHtml).toContain("Failed status");
     capturedDiffSurfaceProps?.onRetry?.();
     expect(retrySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("selects the requested historical file and refuses missing paths, stale runs and foreign bindings", () => {
+    const runId = RunId.make("run-second");
+    const scope = {
+      kind: "turn" as const,
+      conversationId: CONV_ID,
+      environmentId: ENV_ID,
+      bindingId: BINDING_ID,
+      bindingGeneration: 1,
+      threadId: THREAD_ID,
+      runId,
+      checkpoint: null,
+      path: "src/ui/Second.tsx",
+    };
+    const resource = { kind: "diff" as const, projectId: PROJECT_ID, scope };
+    const props = { resource, container: "resources" as const, visible: true };
+    const response = {
+      threadId: THREAD_ID,
+      runId,
+      fromTurnCount: 8,
+      toTurnCount: 9,
+      diff: [SAMPLE_PATCH, SAMPLE_PATCH.replaceAll("Panel.tsx", "Second.tsx")].join("\n"),
+    };
+    const key = `run:${THREAD_ID}:${runId}`;
+    mockQueries.set(key, makeQuery(response));
+    renderDiffView(props);
+    expect(capturedDiffSurfaceProps?.files).toHaveLength(2);
+    expect(capturedDiffSurfaceProps?.selectedFileId).toBe(capturedDiffSurfaceProps?.files[1]?.id);
+    expect(capturedDiffSurfaceProps?.onOpenFile).toBeUndefined();
+    renderDiffView({ ...props, navigation: "headers" });
+    expect(capturedDiffSurfaceProps?.files[0]?.path).toBe(scope.path);
+    renderDiffView({
+      ...props,
+      resource: { ...resource, scope: { ...scope, path: "missing.txt" } },
+    });
+    expect(capturedDiffSurfaceProps?.error).toContain("not available");
+    renderDiffView({
+      ...props,
+      resource: { ...resource, scope: { ...scope, bindingGeneration: 2 } },
+    });
+    expect(capturedDiffSurfaceProps?.files).toHaveLength(0);
+    mockQueries.set(key, makeQuery({ ...response, runId: RunId.make("other") }));
+    renderDiffView(props);
+    expect(capturedDiffSurfaceProps?.error).toContain("unavailable");
+    expect(capturedDiffSurfaceProps?.files).toHaveLength(0);
+  });
+
+  it("keeps the commit SHA and exact path together in a historical file reference", () => {
+    const store = createInteractionTargetStore({ storage: null });
+    store.setExplicitTarget({ conversationId: CONV_ID }, "user-select");
+    const scope = { kind: "commit" as const, commitSha: "abc1234" };
+    renderDiffView({
+      resource: { kind: "diff", projectId: PROJECT_ID, scope },
+      container: "resources",
+      visible: true,
+      files: [
+        { id: "file", path: "src/ui/Panel.tsx", status: "modified", additions: 2, deletions: 1 },
+      ],
+      interactionStore: store,
+    });
+    capturedDiffSurfaceProps?.onBringToConversation?.("src/ui/Panel.tsx");
+    expect(store.getDraft(CONV_ID)?.selection?.resource).toEqual({
+      kind: "diff",
+      projectId: PROJECT_ID,
+      scope: { ...scope, path: "src/ui/Panel.tsx" },
+    });
+    expect(capturedDiffSurfaceProps?.onOpenFile).toBeUndefined();
   });
 
   it("renders turn-range diffs, respects rail/headers navigation & theme, and appends chat references without mutating activeTarget", () => {

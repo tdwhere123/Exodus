@@ -5,6 +5,8 @@ import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import {
   ProjectId,
   ThreadId,
+  RunId,
+  EnvironmentId,
   BindingId,
   BotId,
   ConversationId,
@@ -23,6 +25,17 @@ import { ExecutionSnapshotId } from "@exodus/contracts/execution";
 import { RichComponentId, RichViewId } from "@exodus/contracts/content";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
+import {
+  layer as observationQueryLayer,
+  ObservationQuery,
+  type ObservationHistoryQueryPage,
+} from "../../../src/observation/awareness/observationQuery.ts";
+import {
+  createSubscriptionInTx,
+  readCursorInTx,
+  recordObservationFactInTx,
+} from "../../../src/observation/truth/observationStore.ts";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -452,6 +465,34 @@ it.effect(
           projectId: projectA,
         },
       });
+      const pinned = {
+        kind: "diff" as const,
+        projectId: projectA,
+        scope: {
+          kind: "turn" as const,
+          environmentId: EnvironmentId.make("local"),
+          bindingId: mainCaller.bindingId,
+          bindingGeneration: mainCaller.generation,
+          conversationId: mainCaller.conversationId!,
+          threadId: mainCaller.threadId,
+          runId: RunId.make("recorded-run"),
+          checkpoint: null,
+        },
+      };
+      expect((yield* resolveForCaller(pinned, mainCaller)).status).toBe("allowed");
+      expect((yield* resolveForCaller(pinned, otherCaller)).status).toBe("denied");
+      expect(
+        (yield* resolveForPrincipal({
+          ...pinned,
+          scope: { ...pinned.scope, bindingGeneration: 2 },
+        })).status,
+      ).toBe("denied");
+      expect(
+        (yield* resolveForPrincipal({
+          ...pinned,
+          scope: { ...pinned.scope, threadId: otherCaller.threadId },
+        })).status,
+      ).toBe("denied");
       expect(yield* resolveForPrincipal(gitRef)).toEqual({
         status: "allowed",
         route: { resource: gitRef, projectId: projectA },
@@ -868,6 +909,13 @@ it.effect(
         artifactId: "report.md",
         sourceId: workArtSourceId,
       };
+      expect(
+        (yield* resolveForCaller({ ...sourceArtifactRef, revision: Revision.make(1) }, mainCaller))
+          .status,
+      ).toBe("allowed");
+      expect(
+        (yield* resolveForPrincipal({ ...sourceArtifactRef, revision: Revision.make(2) })).status,
+      ).toBe("denied");
       expect(yield* resolveForCaller(sourceArtifactRef, mainCaller)).toEqual({
         status: "allowed",
         route: {
@@ -949,4 +997,163 @@ it.effect(
         });
       }
     }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect(
+  "reads the original cold and hot observation by authorized exact tuple, without exposing private title or payload",
+  () =>
+    Effect.gen(function* () {
+      const query = yield* ObservationQuery;
+      const resolver = yield* MilestoneDeepLink.MilestoneDeepLink;
+      const sub = yield* createSubscriptionInTx({
+        subscriptionId: ObservationSubscriptionId.make("cold-durable-source"),
+        sourceKind: "webhook",
+        targetKey: "fixture-only",
+        credentialScopeKey: "test",
+        filterDigest: "all",
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+        exclusiveBotId: null,
+        status: "active",
+        schedule: null,
+        nextDueAt: null,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const append = Effect.fn("Test.observationFocus.append")(function* (
+        index: number,
+        notified: boolean,
+      ) {
+        const at = DateTime.formatIso(
+          DateTime.makeUnsafe(DateTime.makeUnsafe(now).epochMilliseconds + index),
+        );
+        const cursor = yield* readCursorInTx(sub.subscriptionId);
+        const { event } = yield* recordObservationFactInTx({
+          subscriptionId: sub.subscriptionId,
+          expectedSubscriptionVersion: sub.version,
+          dedupeKey: `event-${index}`,
+          occurredAt: at,
+          receivedAt: at,
+          relayReceivedAt: null,
+          summaryTitle: `Private title ${index}`,
+          payload: { body: "not returned" },
+          createdAt: at,
+          cursor: {
+            expectedVersion: cursor?.version ?? null,
+            cursorValue: String(index),
+            coverageMode: "latest_snapshot",
+            coveredFromAt: at,
+            coveredThroughAt: at,
+            gapReason: null,
+            lastSyncAt: at,
+          },
+          notificationView: notified,
+        });
+        return event;
+      });
+      const cold = yield* append(0, true);
+      yield* Effect.forEach(
+        Array.from({ length: 129 }, (_, index) => index + 1),
+        (index) => append(index, false),
+        { discard: true },
+      );
+      const hot = yield* append(130, true);
+      const snapshot = yield* query.snapshot();
+      expect(snapshot.events).toHaveLength(128);
+      expect(snapshot.events.some(({ eventId }) => eventId === cold.eventId)).toBe(false);
+      expect(snapshot.deliveries.flatMap(({ eventIds }) => eventIds)).toEqual(
+        expect.arrayContaining([cold.eventId, hot.eventId]),
+      );
+      let after: string | null = null;
+      for (let pageIndex = 1; pageIndex <= 7; pageIndex++) {
+        const page: ObservationHistoryQueryPage = yield* query.queryHistory({
+          kind: "events",
+          subscriptionId: sub.subscriptionId,
+          limit: 20,
+          after,
+        });
+        expect(page.kind).toBe("events");
+        expect(page.items.some((item) => "eventId" in item && item.eventId === cold.eventId)).toBe(
+          pageIndex === 7,
+        );
+        after = page.nextCursor;
+      }
+      const refFor = (event: typeof cold) => ({
+        kind: "observation" as const,
+        subscriptionId: sub.subscriptionId,
+        eventId: event.eventId,
+        sourceId: event.sourceRef.sourceId,
+        sourceRevision: event.sourceRef.revision,
+      });
+      for (const event of [cold, hot]) {
+        const target = refFor(event);
+        const { sourceRevision, ...resource } = target;
+        const principal = verifiedPrincipal();
+        expect(yield* resolver.resolveForPrincipal(target, principal, true)).toEqual({
+          status: "allowed",
+          route: {
+            resource,
+            subscriptionId: sub.subscriptionId,
+            sourceId: target.sourceId,
+            revision: sourceRevision,
+            observationEvent: {
+              eventId: event.eventId,
+              occurredAt: event.occurredAt,
+              summaryTitle: "Private observation event",
+            },
+          },
+        });
+        expect(yield* resolver.resolveForPrincipal(target, principal)).toEqual({
+          status: "allowed",
+          route: {
+            resource,
+            subscriptionId: sub.subscriptionId,
+            sourceId: target.sourceId,
+            revision: sourceRevision,
+          },
+        });
+        expect(yield* resolver.resolveForPrincipal(resource, principal, true)).toEqual({
+          status: "denied",
+          reason: "not_found",
+        });
+        expect(
+          yield* resolver.resolveForPrincipal(
+            { ...target, sourceRevision: Revision.make(2) },
+            principal,
+            true,
+          ),
+        ).toEqual({
+          status: "denied",
+          reason: "not_found",
+        });
+        expect(
+          yield* resolver.resolveForPrincipal(
+            target,
+            {
+              sessionId: "no-read-scope",
+              subject: "fixture",
+              scopes: [],
+            } as unknown as typeof principal,
+            true,
+          ),
+        ).toEqual({
+          status: "denied",
+          reason: "source_scope_denied",
+        });
+      }
+      expect(
+        yield* resolver.resolveForPrincipal(
+          { ...refFor(cold), eventId: hot.eventId },
+          verifiedPrincipal(),
+          true,
+        ),
+      ).toEqual({ status: "denied", reason: "not_found" });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE exodus_observation_subscriptions SET status='revoked' WHERE subscription_id=${sub.subscriptionId}`;
+      expect(yield* resolver.resolveForPrincipal(refFor(cold), verifiedPrincipal(), true)).toEqual({
+        status: "denied",
+        reason: "not_found",
+      });
+    }).pipe(Effect.provide(observationQueryLayer.pipe(Layer.provideMerge(testLayer)))),
 );

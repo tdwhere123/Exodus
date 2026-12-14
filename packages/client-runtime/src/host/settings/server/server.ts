@@ -1065,6 +1065,7 @@ export function createServerEnvironmentAtoms<R, E>(
     processDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-diagnostics",
       tag: WS_METHODS.serverGetProcessDiagnostics,
+      idleTtlMs: 0,
     }),
     hostResources: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:host-resources",
@@ -1077,7 +1078,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:process-resource-history",
       tag: WS_METHODS.serverGetProcessResourceHistory,
       staleTimeMs: 5_000,
-      refreshIntervalMs: 5_000,
       idleTtlMs: 0,
     }),
     ...createWorkflowEnvironmentAtoms(runtime),
@@ -1128,7 +1128,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:resource-telemetry-history",
       tag: WS_METHODS.serverGetResourceTelemetryHistory,
       staleTimeMs: 5_000,
-      refreshIntervalMs: 5_000,
       idleTtlMs: 0,
     }),
     configProjection,

@@ -6,6 +6,11 @@ import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversa
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
+  CheckpointId,
+  CheckpointScopeId,
+  NonNegativeInt,
+  RunId,
+  ThreadId,
   ConversationId,
   PositiveInt,
   ReceiptId,
@@ -615,6 +620,64 @@ describe("ConnectedConversationWorkspace", () => {
     mocked.addViewToResources.mockClear();
     onOpenFile?.({ item, path: "/etc/passwd" });
     expect(mocked.addViewToResources).not.toHaveBeenCalled();
+  });
+
+  it("opens changes by original run and checkpoint instead of using display order or the live tree", () => {
+    render(mainId);
+    const { onJumpToDiff } = lastTimelineProps();
+    const row = sampleForkReply;
+    const runId = RunId.make("run-7");
+    const threadId = ThreadId.make("thread-7");
+    const checkpointId = CheckpointId.make("cp:7");
+    const scopeId = CheckpointScopeId.make("scope:7");
+    const item: TimelineWindowItem = {
+      ...row,
+      conversationId: mainId,
+      messageId: null,
+      runId,
+      threadId,
+      bindingGeneration: PositiveInt.make(1),
+      displayOrder: NonNegativeInt.make(99),
+      item: {
+        id: row.turnItemId,
+        runId,
+        threadId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: NonNegativeInt.make(7),
+        status: "completed",
+        title: null,
+        startedAt: row.item.startedAt,
+        completedAt: row.item.completedAt,
+        updatedAt: row.item.updatedAt,
+        type: "checkpoint",
+        checkpointId,
+        scopeId,
+        files: [],
+      },
+    };
+    onJumpToDiff?.({ item, path: "src/app.ts" });
+    expect(mocked.addViewToResources).toHaveBeenCalledExactlyOnceWith({
+      kind: "diff",
+      projectId,
+      scope: {
+        kind: "turn",
+        conversationId: mainId,
+        bindingId: row.bindingId,
+        bindingGeneration: 1,
+        environmentId,
+        threadId,
+        runId,
+        checkpoint: { id: checkpointId, scopeId },
+        path: "src/app.ts",
+      },
+    });
+    onJumpToDiff?.({ item: { ...item, runId: null } });
+    onJumpToDiff?.({ item, path: "../outside.ts" });
+    expect(mocked.addViewToResources).toHaveBeenCalledTimes(1);
   });
 
   it("routes a confirmed Fork from the Main rail to the Fork conversation layer", async () => {

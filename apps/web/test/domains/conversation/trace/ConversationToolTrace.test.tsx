@@ -223,6 +223,38 @@ it("renders connected spine geometry and borderless recessed pads without rail b
   );
 });
 
+it("keeps signed line totals separate from the clip-prone path and optional details", () => {
+  const longPath = "Edited apps/web/src/domains/conversation/trace/ConversationToolTrace.tsx";
+  const html = render(
+    <ConversationToolTrace
+      summary="Edited 2 files"
+      defaultExpanded
+      steps={[
+        {
+          id: "edit",
+          kind: "edit",
+          label: longPath,
+          lineStats: { additions: 1250, deletions: 49 },
+          monoOutput: "diff content",
+        },
+        {
+          id: "partial",
+          kind: "edit",
+          label: "Edited src/second.ts",
+          lineStats: { additions: undefined, deletions: 0 },
+        },
+      ]}
+    />,
+  );
+  expect(html).toContain(longPath);
+  expect(html).toContain('data-slot="tool-trace-line-stats" dir="ltr"');
+  expect(html).toContain('data-lines="added">+1250<');
+  expect(html).toContain('data-lines="removed">−49<');
+  expect(html).toContain('data-lines="removed">−0<');
+  expect(html).not.toContain('data-lines="added">+0<');
+  expect(html).not.toContain('data-slot="tool-trace-inline-detail"');
+});
+
 it("prevents pointer focus on WorkLog disclosure buttons while preserving keyboard focusability", () => {
   type DivElement = ReactElement<{
     readonly onMouseDown?: (event: {

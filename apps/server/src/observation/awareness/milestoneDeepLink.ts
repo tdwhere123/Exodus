@@ -35,6 +35,7 @@ import { verifyWorkItemDisclosuresLiveInTx } from "../../access/disclosure/sourc
 import { findViewById } from "../../content/rich/richContentStore.ts";
 import { verifyLiveViewScope } from "../../content/rich/richViewAccess.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
+import { readExactObservationSummary } from "./observationFocus.ts";
 import {
   allowResolution as allow,
   asInternalFault as asFault,
@@ -72,6 +73,7 @@ export class MilestoneDeepLink extends Context.Service<
     readonly resolveForPrincipal: (
       target: ResourceRef,
       principal: HumanPrincipal.VerifiedHumanPrincipal,
+      includeObservationEvent?: true,
     ) => Effect.Effect<ResourceRefResolution, InternalFault>;
   }
 >()("@exodus/server/observation/awareness/milestoneDeepLink") {}
@@ -438,8 +440,14 @@ const make = Effect.gen(function* () {
   const resolveObservationResource = Effect.fn("MilestoneDeepLink.resolveObservation")(function* (
     target: ResourceRefOf<"observation">,
     actor: ResolverActor,
+    includeObservationEvent = false,
   ) {
     const { sourceRevision, ...resource } = target;
+    if (
+      includeObservationEvent &&
+      (sourceRevision === undefined || !target.eventId || !target.sourceId)
+    )
+      return deny("not_found");
     if (
       sourceRevision !== undefined &&
       target.sourceId === undefined &&
@@ -480,7 +488,12 @@ const make = Effect.gen(function* () {
       if (sourceRevision !== undefined && sourceRevision !== source.revision) {
         return deny("not_found");
       }
+      const observationEvent = includeObservationEvent
+        ? yield* readExactObservationSummary(sql, target)
+        : undefined;
+      if (includeObservationEvent && !observationEvent) return deny("not_found");
       return allow({
+        ...(observationEvent ? { observationEvent } : {}),
         resource,
         subscriptionId: target.subscriptionId,
         ...buildSourceRouteMetadata(source, actor),
@@ -564,6 +577,9 @@ const make = Effect.gen(function* () {
     target: ResourceRefOf<"artifact">,
     actor: ResolverActor,
   ) {
+    if (target.revision !== undefined && (!target.sourceId || target.viewId !== undefined)) {
+      return deny("not_found");
+    }
     if (target.viewId !== undefined)
       return yield* resolveViewArtifact(target, target.viewId, actor);
     if (target.sourceId === undefined) {
@@ -592,6 +608,9 @@ const make = Effect.gen(function* () {
     }
     const source = yield* lookupFormalSource(resolvedSourceId).pipe(Effect.catch(asFault));
     if (source === undefined || source.deletedAt !== null) return deny("not_found");
+    if (target.revision !== undefined && source.revision !== target.revision) {
+      return deny("not_found");
+    }
     if (target.workItemId !== undefined) {
       const matchesWorkItem =
         (source.owner.kind === "restricted_work" &&
@@ -613,15 +632,31 @@ const make = Effect.gen(function* () {
         const denied = yield* verifyCallerProjectAccess(actor.caller, target.projectId);
         if (denied !== undefined) return denied;
       }
-      if (target.kind === "diff" && target.scope.kind === "turn_range") {
+      if (
+        target.kind === "diff" &&
+        (target.scope.kind === "turn_range" || target.scope.kind === "turn")
+      ) {
         const convResolution = yield* resolveConversationResource(
           target,
           target.scope.conversationId,
           actor,
         );
-        return convResolution.status === "denied"
-          ? convResolution
-          : allow({ ...convResolution.route, projectId: target.projectId });
+        if (convResolution.status === "denied") return convResolution;
+        if (target.scope.kind === "turn") {
+          const { bindingId, bindingGeneration, threadId, conversationId } = target.scope;
+          if (actor.kind === "caller" && actor.caller.bindingId !== bindingId) {
+            return deny("source_scope_denied");
+          }
+          const [binding] = yield* sql`
+            SELECT 1 FROM exodus_execution_bindings
+            WHERE binding_id = ${bindingId} AND generation = ${bindingGeneration} AND status = 'valid'
+              AND thread_id = ${threadId} AND conversation_id = ${conversationId}
+              AND project_id = ${target.projectId}
+          `;
+          if (!binding) return deny("not_found");
+          return allow({ ...convResolution.route, bindingId, projectId: target.projectId });
+        }
+        return allow({ ...convResolution.route, projectId: target.projectId });
       }
       return allow({
         resource: target,
@@ -666,7 +701,10 @@ const make = Effect.gen(function* () {
   const resolveResourceInTx = Effect.fn("MilestoneDeepLink.resolveResourceInTx")(function* (
     target: ResourceRef,
     actorInput: ResolverActor,
+    includeObservationEvent?: true,
   ) {
+    if (includeObservationEvent && target.kind !== "observation")
+      return deny("unsupported_resource_kind");
     let actor = actorInput;
     if (actor.kind === "principal") {
       if (!HumanPrincipal.isVerifiedHumanPrincipal(actor.principal)) {
@@ -687,7 +725,7 @@ const make = Effect.gen(function* () {
       case "automation":
         return yield* resolveAutomationResource(target, actor);
       case "observation":
-        return yield* resolveObservationResource(target, actor);
+        return yield* resolveObservationResource(target, actor, includeObservationEvent);
       case "artifact":
         return yield* resolveArtifactResource(target, actor);
       case "file":
@@ -732,11 +770,12 @@ const make = Effect.gen(function* () {
         target.kind !== "observation" && target.kind !== "artifact",
       ),
     ),
-    resolveForPrincipal: Effect.fn("MilestoneDeepLink.resolveForPrincipal")((target, principal) =>
-      runInTransaction(
-        resolveResourceInTx(target, { kind: "principal", principal }),
-        target.kind !== "artifact",
-      ),
+    resolveForPrincipal: Effect.fn("MilestoneDeepLink.resolveForPrincipal")(
+      (target, principal, includeObservationEvent) =>
+        runInTransaction(
+          resolveResourceInTx(target, { kind: "principal", principal }, includeObservationEvent),
+          target.kind !== "artifact",
+        ),
     ),
   });
 });

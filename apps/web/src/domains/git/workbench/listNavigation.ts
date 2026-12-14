@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { observeResize } from "~/ui/dom/observeResize";
 
 /** Navigate visible list entries without activating a file or a repository action. */
 export function navigateListRows(event: KeyboardEvent<HTMLElement>) {
@@ -26,15 +27,31 @@ export function useDrilldownFocus(detailKey: string | null, closeButtonSlot: str
   const origin = useRef<HTMLElement | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Focus follows the visible pane after CSS hides or reveals the selected row.
   useLayoutEffect(() => {
-    if (!origin.current) return;
+    const row = origin.current;
+    const view = viewRef.current;
+    if (!row || !view) return;
     if (detailKey === null) {
-      origin.current.focus();
+      row.focus();
       origin.current = null;
-    } else if (!origin.current.getClientRects().length) {
-      viewRef.current
-        ?.querySelector<HTMLButtonElement>(`[data-slot="${closeButtonSlot}"]`)
-        ?.focus();
+      return;
     }
+    const focusDetail = () =>
+      view.querySelector<HTMLButtonElement>(`[data-slot="${closeButtonSlot}"]`)?.focus();
+    let rowVisible = row.getClientRects().length > 0;
+    if (!rowVisible) focusDetail();
+    // Container queries can hide the focused row without changing the selection. Don't
+    // steal focus when the user is editing elsewhere during the resize.
+    return observeResize(view, () => {
+      const visible = row.getClientRects().length > 0;
+      if (
+        rowVisible &&
+        !visible &&
+        view.getClientRects().length &&
+        (document.activeElement === row || document.activeElement === document.body)
+      )
+        focusDetail();
+      rowVisible = visible;
+    });
   }, [detailKey, closeButtonSlot]);
   function rememberRow(id: string) {
     origin.current =

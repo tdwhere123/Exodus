@@ -15,11 +15,18 @@ import {
   type CapacityReading,
 } from "~/domains/environment/resources/hostCapacity";
 import type { ExodusPhysicalResourceState } from "~/environments/exodus";
+import {
+  seriesFromHistory,
+  type HostResourceSeriesInput,
+  type HostRssHistory,
+} from "~/environments/hostResourceHistory";
 import { APP_DISPLAY_NAME, APP_VERSION } from "~/host/branding";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { formatBytes } from "~/ui/formatBytes";
 import { UNKNOWN_METRIC, type DiagnosticsSettingsData } from "../settingsTypes";
 import type { UsageProjectionResult } from "./personaProfileAdapter";
+
+export type { HostRssBucket, HostRssHistory } from "~/environments/hostResourceHistory";
 
 type StorageMetricRow = NonNullable<DiagnosticsSettingsData["extraMetrics"]>[number];
 
@@ -324,20 +331,6 @@ export function mapDiagnosticsFromResources(input: MapDiagnosticsInput): Diagnos
   };
 }
 
-export const HOST_RESOURCE_HISTORY_WINDOW_MS = 15 * 60_000;
-export const HOST_RESOURCE_HISTORY_BUCKET_MS = 30_000;
-
-export interface HostResourceSeriesInput {
-  readonly retainedSampleCount: number;
-  readonly nativeStatus: string | null;
-  readonly buckets: ReadonlyArray<{
-    readonly startedAt: DateTime.Utc;
-    readonly sampleCount?: number;
-    readonly avgCpuPercent: number;
-    readonly maxRssBytes: number;
-  }>;
-}
-
 export interface HostProcessSampleInput {
   readonly pid: number;
   readonly startTimeMs: number | null;
@@ -359,7 +352,7 @@ export interface HostResourcePanelModel {
   readonly historyState: "unknown" | "empty" | "ready";
   readonly historySource: "tracked-processes" | "backend-processes" | null;
   readonly cpuSeries: readonly (number | null)[];
-  readonly memorySeries: readonly (number | null)[];
+  readonly rssHistory: HostRssHistory | null;
   readonly processes: readonly HostProcessSampleInput[];
   readonly processState: "unknown" | "empty" | "ready";
   readonly botShareState: "unknown" | "local-roots";
@@ -383,34 +376,6 @@ export interface HostResourcePanelModel {
 
 const finiteOrNull = (v: number | null | undefined): number | null =>
   v !== null && v !== undefined && Number.isFinite(v) && v >= 0 ? v : null;
-
-function seriesFromHistory(history: HostResourceSeriesInput | null, failed: boolean) {
-  if (failed || history === null)
-    return {
-      state: "unknown" as const,
-      cpu: [] as (number | null)[],
-      memory: [] as (number | null)[],
-    };
-  if (
-    history.buckets.length === 0 ||
-    history.retainedSampleCount === 0 ||
-    history.buckets.every((b) => b.sampleCount === 0)
-  ) {
-    return {
-      state:
-        history.nativeStatus === "unavailable" || history.nativeStatus === "stopped"
-          ? ("unknown" as const)
-          : ("empty" as const),
-      cpu: [],
-      memory: [],
-    };
-  }
-  return {
-    state: "ready" as const,
-    cpu: history.buckets.map((b) => (b.sampleCount === 0 ? null : finiteOrNull(b.avgCpuPercent))),
-    memory: history.buckets.map((b) => (b.sampleCount === 0 ? null : finiteOrNull(b.maxRssBytes))),
-  };
-}
 
 export function mapHostResourcePanel(input: {
   readonly telemetryHistory: HostResourceSeriesInput | null;
@@ -493,7 +458,7 @@ export function mapHostResourcePanel(input: {
     historySource:
       history.state !== "ready" ? null : useFallback ? "backend-processes" : "tracked-processes",
     cpuSeries: history.cpu,
-    memorySeries: history.memory,
+    rssHistory: history.rss,
     processes,
     processState: processesReady ? (processes.length === 0 ? "empty" : "ready") : "unknown",
     botShareState: localPiRoots.length > 0 ? "local-roots" : "unknown",

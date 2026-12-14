@@ -106,6 +106,18 @@ function getRuntimeAnchorViewRef(
   });
 }
 
+function dismissResourceOverlay(store: SpaceStore) {
+  const snapshot = store.getSnapshot();
+  if (
+    snapshot.effectivePresentation !== "dock" ||
+    snapshot.temporaryStack.at(-1)?.openedResourceKey
+  ) {
+    store.popTemporaryLayer();
+  } else {
+    store.setResourcesCollapsed(true);
+  }
+}
+
 export function SpaceWorkspace({
   floatingDock,
   store = defaultSpaceStore,
@@ -141,6 +153,7 @@ export function SpaceWorkspace({
   );
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const lastWorkspaceFocus = useRef<HTMLElement | null>(null);
   const [keepAliveController] = useState(() => createKeepAliveController());
   const [internalEngine] = useState(() =>
     createPanelsLayoutEngineInstance(snapshot.effectiveLayout),
@@ -163,7 +176,7 @@ export function SpaceWorkspace({
   useLayoutEffect(() => {
     const stageEl = stageRef.current;
     if (!stageEl) return;
-    setStageWidthPx(stageEl.getBoundingClientRect().width);
+    setStageWidthPx(stageEl.clientWidth);
     return observeResize(stageEl, (entries) => {
       const entry = entries[0];
       if (entry) setStageWidthPx(entry.contentRect.width);
@@ -176,6 +189,8 @@ export function SpaceWorkspace({
       if (change.kind === "resize") setIsDraggingResize(change.active);
       else if (change.kind === "user-commit") {
         store.commitResourcesWidth(change.revision, change.preferredWidthPx);
+      } else if (change.kind === "reset-width") {
+        store.resetResourcesWidth(change.revision);
       } else if (change.kind === "split-commit") {
         store.setSplitRatio(change.splitId, change.ratio, change.revision);
       }
@@ -190,6 +205,69 @@ export function SpaceWorkspace({
         ? "sheet"
         : "dock";
 
+  const overlay =
+    resourcesOpen || effectivePresentation === "focus" ? effectivePresentation : "dock";
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- the active panel owns keyboard focus until its outlet is parked or returned to the dock
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || overlay === "dock") return;
+    const surface = stage.querySelector<HTMLElement>(
+      overlay === "sheet" ? "[data-ex-sheet-panel]" : "[data-ex-focus-stage]",
+    );
+    if (!surface) return;
+    const spaceId = store.getSnapshot().activeSpaceId;
+    const focused = document.activeElement;
+    const trigger =
+      focused instanceof HTMLElement && focused !== document.body
+        ? focused
+        : lastWorkspaceFocus.current;
+    const shell = stage.closest("[data-exodus-shell]");
+    if (!surface.contains(focused) && (focused === document.body || shell?.contains(focused))) {
+      const initial =
+        surface.querySelector<HTMLElement>(
+          '[role="tab"][aria-selected="true"], [data-connected="sheet-handle"]',
+        ) ?? surface.querySelector("button");
+      initial?.focus({ preventScroll: true });
+    }
+    // KeepAlive views are portals. Wait for their React handlers to consume the
+    // event before deciding whether Escape belongs to the sheet or Focus itself.
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
+        return;
+      if (
+        !(event.target instanceof Element) ||
+        event.target.closest('[role="dialog"], [data-ex-focus-stage]') !== surface
+      )
+        return;
+      event.preventDefault();
+      dismissResourceOverlay(store);
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => {
+      window.removeEventListener("keydown", onEscape);
+      if (!trigger) return;
+      // The old focus button is recreated with the dock. Wait for the portal transfer.
+      requestAnimationFrame(() => {
+        if (!stage.isConnected || store.getSnapshot().activeSpaceId !== spaceId) return;
+        if (document.activeElement !== document.body && !surface.contains(document.activeElement))
+          return;
+        const destination = trigger.isConnected
+          ? trigger
+          : trigger.hasAttribute("data-ex-focus-trigger")
+            ? stage.querySelector<HTMLElement>("[data-ex-focus-trigger]")
+            : null;
+        if (
+          !destination ||
+          !shell?.contains(destination) ||
+          destination.closest("[inert]") ||
+          !destination.getClientRects().length
+        )
+          return;
+        destination.focus({ preventScroll: true });
+      });
+    };
+  }, [overlay, store]);
+
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- notifies parent host when derived presentation mode changes
   useEffect(() => {
     onPresentationChange?.(effectivePresentation);
@@ -199,6 +277,7 @@ export function SpaceWorkspace({
     revision: snapshot.revision,
     layout: effectiveLayout,
     resourcePresentation: effectivePresentation,
+    requestedResourcesWidthPx: snapshot.requestedResourcesWidthPx,
   };
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- pushes latest LayoutFrame into LayoutEngine adapter when frame changes
@@ -207,8 +286,15 @@ export function SpaceWorkspace({
       revision: snapshot.revision,
       layout: effectiveLayout,
       resourcePresentation: effectivePresentation,
+      requestedResourcesWidthPx: snapshot.requestedResourcesWidthPx,
     });
-  }, [activeEngine, effectiveLayout, effectivePresentation, snapshot.revision]);
+  }, [
+    activeEngine,
+    effectiveLayout,
+    effectivePresentation,
+    snapshot.revision,
+    snapshot.requestedResourcesWidthPx,
+  ]);
 
   // Ref callbacks and the external layout engine share a mount lifetime. A fresh
   // navigation ref would detach and reattach on every outlet state update.
@@ -368,7 +454,10 @@ export function SpaceWorkspace({
     <div
       data-ex-space-workspace=""
       onPointerDownCapture={focusConversation}
-      onFocusCapture={focusConversation}
+      onFocusCapture={(event) => {
+        if (event.target instanceof HTMLElement) lastWorkspaceFocus.current = event.target;
+        focusConversation(event);
+      }}
       data-ex-presentation={effectivePresentation}
       data-ex-compact-nav={
         compactNavigation ? (compactNavigation.hideRail ? "hidden" : "rail") : undefined
@@ -444,7 +533,7 @@ export function SpaceWorkspace({
               paneChrome={paneChrome}
               showDockZones={dockDrag.isDragging}
               registerDockZone={dockDrag.registerZone}
-              onCloseSheet={() => store.setResourcesCollapsed(true)}
+              onCloseSheet={() => dismissResourceOverlay(store)}
             />
           )}
           {dockDrag.isDragging ? (

@@ -159,33 +159,32 @@ export function ResourceWaitBanner({
             <Cpu />
           </ComposerBanner.Icon>
           <ComposerBanner.Content role="status" className="flex-wrap">
-            <T>Waiting for host resources</T>
             {resourceWait.status === "stale" ? (
-              <span data-slot="conversation-queue-detail">
-                <ComposerBanner.Separator />
-                <T>Host telemetry is stale</T>
-              </span>
+              <T>Host telemetry is stale</T>
             ) : (
-              <span data-slot="conversation-queue-detail">
-                {resourceWait.containment === "unknown" && (
-                  <>
-                    <ComposerBanner.Separator />
-                    <T>Host resource limits are unknown</T>
-                  </>
-                )}
-                {memory !== null && (
-                  <>
-                    <ComposerBanner.Separator />
-                    {memory}
-                  </>
-                )}
-                {cpu !== null && (
-                  <>
-                    <ComposerBanner.Separator />
-                    {cpu}
-                  </>
-                )}
-              </span>
+              <>
+                <T>Waiting for host resources</T>
+                <span data-slot="conversation-queue-detail">
+                  {resourceWait.containment === "unknown" && (
+                    <>
+                      <ComposerBanner.Separator />
+                      <T>Host resource limits are unknown</T>
+                    </>
+                  )}
+                  {memory !== null && (
+                    <>
+                      <ComposerBanner.Separator />
+                      {memory}
+                    </>
+                  )}
+                  {cpu !== null && (
+                    <>
+                      <ComposerBanner.Separator />
+                      {cpu}
+                    </>
+                  )}
+                </span>
+              </>
             )}
           </ComposerBanner.Content>
         </ComposerBanner.Row>

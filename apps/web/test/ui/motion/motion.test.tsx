@@ -182,6 +182,10 @@ describe("PortraitStage", () => {
     expect(html).toContain('data-shape="open"');
     expect(html).toContain('src="/portraits/ada.webp"');
     expect(html).toContain("object-position:50% 20%");
+    expect(html).toContain("--portrait-inset:3.2px");
+    expect(renderEn(<PortraitStage src="/portraits/ada.webp" size={48} />)).toContain(
+      "--portrait-inset:3.84px",
+    );
     expect(html).not.toContain('data-fallback=""');
   });
 
@@ -215,7 +219,7 @@ describe("PortraitStage", () => {
       /\[data-slot="portrait-stage"\]\[data-variant="headshot"\]\s*\{[^}]*box-sizing:\s*border-box;[^}]*border-radius:\s*var\(--ex-radius-pill\)/s,
     );
     expect(css).toMatch(
-      /\[data-slot="portrait-stage"\]\[data-variant="headshot"\]:not\(\[data-fallback\]\)\s*\{[^}]*padding:\s*8%\s+8%\s+0/s,
+      /\[data-slot="portrait-stage"\]\[data-variant="headshot"\]:not\(\[data-fallback\]\)\s*\{[^}]*padding:\s*var\(--portrait-inset\)\s+var\(--portrait-inset\)\s+0/s,
     );
     expect(css).toMatch(
       /\[data-slot="portrait-stage"\]\[data-variant="headshot"\]\s+\[data-slot="portrait-stage-image"\]\s*\{[^}]*object-fit:\s*contain;[^}]*object-position:\s*center bottom/s,

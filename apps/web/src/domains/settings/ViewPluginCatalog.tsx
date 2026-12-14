@@ -1,325 +1,386 @@
 import { T, useGT, useMessages } from "gt-react";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
-import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
-import { InsetGroup } from "~/ui/form/InsetGroup";
-import {
-  Bug,
-  CaretRight,
-  DeviceMobile,
-  File,
-  FlowArrow,
-  GitBranch,
-  GitDiff,
-  GitPullRequest,
-  Globe,
-  Layout,
-  MagnifyingGlass,
-  TerminalWindow,
-  type Icon,
-} from "~/ui/icons";
+import { Check, Layout, MagnifyingGlass, Plus } from "~/ui/icons";
 import { SegmentedControl, type SegmentedControlItem } from "~/ui/navigation/SegmentedControl";
 import { Badge } from "~/ui/primitives/badge";
+import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
-import { Switch } from "~/ui/primitives/switch";
+import { SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
 import { VIEW_CATALOG_SPECS } from "./navigation/settingsNavigation";
-import type {
-  SpacesSettingsData,
-  ViewCapabilityIconId,
-  ViewCapabilityToggle,
-} from "./settingsTypes";
-import "./settings.css";
+import type { CatalogFilter, ViewCapabilityToggle } from "./settingsTypes";
+import { matchesCatalogTerms } from "./view-catalog/BundledCapabilities";
+import {
+  VIEW_PREVIEW_ORDER,
+  ViewCatalogPreview,
+  hasViewCatalogScreenshot,
+} from "./view-catalog/ViewCatalogPreview";
+import "./view-catalog/viewPluginCatalog.css";
 
-const ICONS: Readonly<Record<ViewCapabilityIconId, Icon>> = {
-  git: GitBranch,
-  diff: GitDiff,
-  pr: GitPullRequest,
-  issue: Bug,
-  terminal: TerminalWindow,
-  browser: Globe,
-  device: DeviceMobile,
-  files: File,
-  workflow: FlowArrow,
-  search: MagnifyingGlass,
-};
+export { BundledCapabilities } from "./view-catalog/BundledCapabilities";
 
-type GroupKey = "files" | "git" | "environment" | "activity";
+type Status = CatalogFilter["status"];
+type Category = Exclude<Status, "all" | "enabled">;
 
-function groupFor(cap: ViewCapabilityToggle): GroupKey {
+function categoryFor(cap: ViewCapabilityToggle): Category {
   const category = VIEW_CATALOG_SPECS[cap.id]?.[2] ?? cap.category;
-  if (category === "source-control") return "git";
   if (category === "workflow" || cap.id === "observation") return "activity";
-  if (category === "code-files" || category === "reading") return "files";
-  return "environment";
+  if (category === "runtime" || category === "preview") return "runtime";
+  return "code";
 }
 
-function ViewRow({
+const rank = new Map<string, number>(VIEW_PREVIEW_ORDER.map((id, index) => [id, index]));
+
+function ViewCard({
   cap,
+  description,
+  screenshot = false,
   onToggle,
 }: {
   readonly cap: ViewCapabilityToggle;
-  readonly onToggle?: ((checked: boolean) => void) | undefined;
+  readonly description: string;
+  readonly screenshot?: boolean;
+  readonly onToggle?: (button: HTMLButtonElement, enabled: boolean) => void;
 }) {
-  const tr = useMessages();
-  const descriptionId = useId();
-  const spec = VIEW_CATALOG_SPECS[cap.id];
-  const icon = cap.icon ?? spec?.[3];
-  const ViewIcon = icon ? ICONS[icon] : Layout;
+  const gt = useGT();
+  const detailId = useId();
+  const [step, setStep] = useState<"closed" | "details" | "confirm">("closed");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancelRemoval = useRef<HTMLButtonElement>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Focus the safe choice in the newly mounted, inline confirmation.
+  useLayoutEffect(() => {
+    if (step === "confirm") cancelRemoval.current?.focus();
+  }, [step]);
+  const showing = cap.enabled && step !== "closed";
+  const action = cap.enabled
+    ? gt("{view} added. Manage view", { view: cap.name })
+    : gt("Add {view}", { view: cap.name });
+  const closeDetails = () => {
+    setStep("closed");
+    trigger.current?.focus();
+  };
   return (
     <article
       data-slot="view-store-card"
-      data-coming-soon={cap.comingSoon ? "" : undefined}
       data-plugin-id={cap.id}
+      data-catalog-no-preview={!screenshot ? "" : undefined}
+      data-coming-soon={cap.comingSoon ? "" : undefined}
+      data-enabled={cap.enabled && !cap.comingSoon ? "" : undefined}
+      onKeyDown={(event) => {
+        if (
+          showing &&
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          !event.repeat &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeDetails();
+        }
+      }}
     >
-      <ViewIcon size={15} aria-hidden="true" />
-      <div className="min-w-0">
-        <h4>
-          {cap.name}
-          {!cap.comingSoon && (cap.builtIn === false || cap.versionLabel) ? (
-            <small>
-              {cap.builtIn === false ? <T>On-demand</T> : <T>Built-in</T>} {cap.versionLabel}
-            </small>
-          ) : null}
-        </h4>
-        <p id={descriptionId}>
-          {cap.description ??
-            (spec ? tr(spec[1]) : <T>Optional panel that loads on demand in your spaces.</T>)}
-        </p>
+      <div data-catalog-card-cover="">
+        {screenshot && <ViewCatalogPreview id={cap.id} />}
+        <div data-catalog-card-footer="">
+          <div data-slot="view-label">
+            <h3>{cap.name}</h3>
+            <p>{description}</p>
+          </div>
+          {cap.comingSoon ? (
+            <Badge size="sm" variant="secondary">
+              <T>In development</T>
+            </Badge>
+          ) : (
+            <button
+              ref={trigger}
+              type="button"
+              data-catalog-card-action=""
+              data-added={cap.enabled ? "" : undefined}
+              aria-label={action}
+              aria-expanded={cap.enabled ? showing : undefined}
+              aria-controls={showing ? detailId : undefined}
+              disabled={!cap.enabled && !onToggle}
+              onClick={(event) => {
+                if (cap.enabled) setStep(showing ? "closed" : "details");
+                else onToggle?.(event.currentTarget, true);
+              }}
+            >
+              {cap.enabled ? (
+                <>
+                  <Check size={13} aria-hidden="true" />
+                  <T>Added</T>
+                </>
+              ) : (
+                <Plus size={16} aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
       </div>
-      {cap.comingSoon ? (
-        <Badge size="sm" variant="secondary">
-          <T>In development</T>
-        </Badge>
-      ) : (
-        <Switch
-          size="sm"
-          checked={cap.enabled}
-          disabled={!onToggle}
-          aria-label={cap.name}
-          aria-describedby={descriptionId}
-          onCheckedChange={onToggle}
-        />
+      {showing && (
+        <div data-catalog-card-detail="" id={detailId}>
+          {step === "confirm" ? (
+            <>
+              <p>
+                <T>
+                  This makes the view unavailable in all spaces and may close an open view. Saved
+                  layouts and Bot permissions stay unchanged.
+                </T>
+              </p>
+              <div data-catalog-confirm-actions="">
+                <Button ref={cancelRemoval} size="xs" variant="ghost-muted" onClick={closeDetails}>
+                  <T>Cancel</T>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="destructive"
+                  onClick={() => {
+                    const button = trigger.current;
+                    closeDetails();
+                    if (button) onToggle?.(button, false);
+                  }}
+                >
+                  <T>Remove view</T>
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>
+                <T>Available in all spaces. This does not give a Bot access.</T>
+              </p>
+              {onToggle ? (
+                <Button size="xs" variant="ghost-muted" onClick={() => setStep("confirm")}>
+                  <T>Remove from global views</T>
+                </Button>
+              ) : null}
+            </>
+          )}
+        </div>
       )}
     </article>
   );
 }
 
-type Status = "all" | "enabled" | "available";
-
 export function ViewPluginCatalog({
   capabilities,
   onToggleViewCapability,
+  filter,
 }: {
   readonly capabilities: ReadonlyArray<ViewCapabilityToggle>;
   readonly onToggleViewCapability?: ((capabilityId: string, enabled: boolean) => void) | undefined;
+  readonly filter?: readonly [CatalogFilter, (next: CatalogFilter) => void] | undefined;
 }) {
   const gt = useGT();
-  const [status, setStatus] = useState<Status>("all");
-  const [pinned, setPinned] = useState<ReadonlySet<string>>(() => new Set());
-  const items = capabilities.filter((i) => i.disableable !== false);
-  const optional = items.filter((i) => !i.comingSoon);
-  const comingSoon = items.filter((i) => i.comingSoon);
-  const enabledCount = optional.filter((i) => i.enabled).length;
-  const filtered = optional.filter(
-    (i) => status === "all" || pinned.has(i.id) || i.enabled === (status === "enabled"),
+  const tr = useMessages();
+  const local = useState<CatalogFilter>({ query: "", status: "all" });
+  const [{ query, status }, setFilter] = filter ?? local;
+  const searchRef = useRef<HTMLInputElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const pendingRemoval = useRef<{ id: string; button: HTMLButtonElement } | null>(null);
+  const categories = {
+    code: gt("Code"),
+    runtime: gt("Run & preview"),
+    activity: gt("Activity"),
+  } satisfies Record<Category, string>;
+  const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean);
+  const configurable = capabilities.filter((cap) => cap.disableable !== false);
+  const total = configurable.filter((cap) => !cap.comingSoon).length;
+  const totalAdded = configurable.filter((cap) => !cap.comingSoon && cap.enabled).length;
+  const items = configurable.flatMap((cap) => {
+    const spec = VIEW_CATALOG_SPECS[cap.id];
+    const description =
+      cap.description ??
+      (spec ? tr(spec[1]) : gt("Optional panel that loads on demand in your spaces."));
+    const category = categoryFor(cap);
+    return matchesCatalogTerms(terms, [
+      cap.name,
+      cap.id,
+      description,
+      categories[category],
+      cap.versionLabel,
+    ])
+      ? [{ cap, description, category }]
+      : [];
+  });
+  const optional = items.filter(({ cap }) => !cap.comingSoon);
+  const comingSoon = items.filter(
+    ({ cap, category }) =>
+      cap.comingSoon && (status === "all" || status === "enabled" || category === status),
+  );
+  const filtered = optional
+    .filter(
+      ({ cap, category }) =>
+        status === "all" || (status === "enabled" ? cap.enabled : category === status),
+    )
+    .toSorted((a, b) => (rank.get(a.cap.id) ?? rank.size) - (rank.get(b.cap.id) ?? rank.size));
+  const photographed = filtered.filter(({ cap }) => hasViewCatalogScreenshot(cap.id));
+  const unphotographed = filtered.filter(({ cap }) => !hasViewCatalogScreenshot(cap.id));
+  const renderView = ({ cap, description }: (typeof filtered)[number], screenshot: boolean) => (
+    <ViewCard
+      key={cap.id}
+      cap={cap}
+      description={description}
+      screenshot={screenshot}
+      {...(onToggleViewCapability
+        ? {
+            onToggle: (button: HTMLButtonElement, enabled: boolean) => {
+              if (status === "enabled" && !enabled) pendingRemoval.current = { id: cap.id, button };
+              onToggleViewCapability(cap.id, enabled);
+            },
+          }
+        : {})}
+    />
   );
   const statusItems: ReadonlyArray<SegmentedControlItem<Status>> = [
-    { id: "all", label: <T>All</T>, count: optional.length },
-    { id: "enabled", label: <T>Enabled</T>, count: enabledCount },
-    { id: "available", label: gt("Disabled"), count: optional.length - enabledCount },
+    { id: "all", label: <T>All</T> },
+    { id: "code", label: categories.code },
+    { id: "runtime", label: categories.runtime },
+    { id: "activity", label: categories.activity },
+    { id: "enabled", label: <T>Added</T> },
   ];
-  const groups: readonly [GroupKey, string][] = [
-    ["files", gt("Read and edit")],
-    ["git", gt("Review and submit changes")],
-    ["environment", gt("Run and preview")],
-    ["activity", gt("Follow automated work")],
-  ];
+  const search = (next: string, scope: Status = status) => {
+    pendingRemoval.current = null;
+    setFilter({ query: next, status: scope });
+  };
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- The authoritative readback removed a focused card from Added; restore focus to the selected filter.
+  useLayoutEffect(() => {
+    const removed = pendingRemoval.current;
+    if (!removed || status !== "enabled" || filtered.some(({ cap }) => cap.id === removed.id))
+      return;
+    pendingRemoval.current = null;
+    if (document.activeElement === document.body || document.activeElement === removed.button) {
+      toolbarRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    }
+  });
 
   return (
     <>
       <FormSection
-        title={gt("Views in all spaces")}
+        data-view-catalog=""
+        title={
+          <>
+            <span data-catalog-kicker="" aria-hidden="true">
+              <T>Applies to all spaces</T>
+            </span>
+            <SettingsJumpTarget id="view-catalog">{gt("Views in all spaces")}</SettingsJumpTarget>
+          </>
+        }
         description={gt(
-          "Enable a view to use it across spaces. Turning it off stops the view without changing Bot permissions.",
+          "Screenshots use example data. Adding a view does not change Bot permissions.",
         )}
         action={
-          optional.length > 0 ? (
+          total ? (
+            <span data-catalog-ratio="" role="status" aria-atomic="true">
+              {gt("{enabled} of {total} added", { enabled: totalAdded, total })}
+            </span>
+          ) : undefined
+        }
+      >
+        <div data-slot="catalog-toolbar" ref={toolbarRef}>
+          {total > 0 && (
             <SegmentedControl
               variant="text"
               ariaLabel={gt("Filter workspace views")}
               items={statusItems}
               value={status}
-              onValueChange={(next) => {
-                setStatus(next);
-                setPinned(new Set());
+              onValueChange={(next) => search(query, next)}
+            />
+          )}
+          <div data-catalog-search="">
+            <MagnifyingGlass size={15} aria-hidden="true" />
+            <Input
+              ref={searchRef}
+              unstyled
+              size="sm"
+              type="search"
+              aria-label={gt("Search views")}
+              placeholder={gt("Search views")}
+              value={query}
+              onChange={(event) => search(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Escape" &&
+                  query &&
+                  !event.nativeEvent.isComposing &&
+                  !event.repeat
+                ) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  search("");
+                }
               }}
             />
-          ) : undefined
-        }
-      >
-        {!filtered.length ? (
-          <InsetGroup>
-            <FormRow
-              label={
-                !optional.length ? (
-                  <T>No configurable views</T>
-                ) : status === "available" ? (
-                  <T>All views are enabled</T>
-                ) : (
-                  <T>No views enabled</T>
-                )
-              }
-            />
-          </InsetGroup>
-        ) : (
-          <div data-slot="view-store-groups" key={status}>
-            {groups.map(([key, title]) => {
-              const views = filtered.filter((cap) => groupFor(cap) === key);
-              if (!views.length) return null;
-              return (
-                <details
-                  key={key}
-                  open={status !== "all" || optional.length <= 6 || groupFor(filtered[0]!) === key}
-                >
-                  <summary>
-                    <CaretRight size={12} aria-hidden="true" />
-                    <span>{title}</span>
-                    <span data-slot="view-group-preview">
-                      {views.map((view) => view.name).join(" · ")}
-                    </span>
-                    {status === "all" ? (
-                      <small>
-                        {gt("{enabled} of {total} enabled", {
-                          enabled: views.filter((view) => view.enabled).length,
-                          total: views.length,
-                        })}
-                      </small>
-                    ) : null}
-                  </summary>
-                  {views.map((cap) => (
-                    <ViewRow
-                      key={cap.id}
-                      cap={cap}
-                      onToggle={
-                        onToggleViewCapability
-                          ? (checked) => {
-                              if (status !== "all")
-                                setPinned((previous) => new Set(previous).add(cap.id));
-                              onToggleViewCapability(cap.id, checked);
-                            }
-                          : undefined
-                      }
-                    />
-                  ))}
-                </details>
-              );
-            })}
           </div>
+        </div>
+        {!filtered.length ? (
+          <div data-slot="catalog-empty">
+            <div data-catalog-empty-mark="" aria-hidden="true">
+              {terms.length ? <MagnifyingGlass size={23} /> : <Layout size={23} />}
+            </div>
+            <p role="status">
+              {status === "enabled" && optional.length ? (
+                <T>No views added</T>
+              ) : terms.length || optional.length ? (
+                <T>No matching views</T>
+              ) : (
+                <T>No configurable views</T>
+              )}
+            </p>
+            {terms.length > 0 || status !== "all" ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                onClick={() => {
+                  search("", "all");
+                  searchRef.current?.focus();
+                }}
+              >
+                <T>Clear filter</T>
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            {photographed.length > 0 && (
+              <div
+                data-slot="view-store-grid"
+                role="group"
+                aria-label={gt("Views with screenshots")}
+              >
+                {photographed.map((item) => renderView(item, true))}
+              </div>
+            )}
+            {unphotographed.length > 0 && (
+              <div data-catalog-quiet-section="">
+                <h3>
+                  <T>Other views</T>
+                </h3>
+                <div data-catalog-quiet-list="">
+                  {unphotographed.map((item) => renderView(item, false))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+        {filtered.length > 0 && onToggleViewCapability && (
+          <p data-catalog-hint="">
+            <T>Select an added view to manage its global availability.</T>
+          </p>
         )}
       </FormSection>
       {comingSoon.length ? (
-        <FormSection title={<T>Coming soon</T>}>
-          {comingSoon.map((cap) => (
-            <ViewRow key={cap.id} cap={cap} />
-          ))}
+        <FormSection data-view-catalog-planned="" title={<T>Coming soon</T>}>
+          <div data-catalog-quiet-list="">
+            {comingSoon.map(({ cap, description }) => (
+              <ViewCard key={cap.id} cap={cap} description={description} />
+            ))}
+          </div>
         </FormSection>
       ) : null}
     </>
-  );
-}
-
-export function BundledCapabilities({
-  bundle,
-}: {
-  readonly bundle: NonNullable<SpacesSettingsData["hostBundle"]>;
-}) {
-  const gt = useGT();
-  const [search, setSearch] = useState("");
-  const accessLabels: Record<(typeof bundle.apps)[number]["access"][number], string> = {
-    attachments: gt("Attachments"),
-    audio: gt("Audio"),
-    browser: gt("Browser"),
-    devices: gt("Devices"),
-    files: gt("Files"),
-    network: gt("Network"),
-    processes: gt("Processes"),
-    triggers: gt("Workflow triggers"),
-  };
-  const names = new Map([
-    ["documents", gt("Document text extraction")],
-    ["speech", gt("Speech recognition and synthesis")],
-    ["device", gt("Device management")],
-    ["terminal", gt("Terminal")],
-    ["preview", gt("Browser preview")],
-    ["workspace-files", gt("Workspace files")],
-    ["source-control", gt("Source control")],
-    ["workflow", gt("Workflows")],
-  ]);
-  const terms = search.toLowerCase().split(/\s+/u).filter(Boolean);
-  const matches = bundle.apps.filter((app) => {
-    const text = [
-      names.get(app.id),
-      app.id,
-      app.description,
-      ...app.access,
-      ...app.access.map((resource) => accessLabels[resource]),
-    ]
-      .join(" ")
-      .toLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
-  return (
-    <FormSection
-      title={gt("Built into {host}", { host: bundle.label })}
-      description={gt(
-        "Included with host version {version}. These capabilities update with the host, cannot be removed separately and do not grant access to neighbors.",
-        { version: bundle.version },
-      )}
-    >
-      {bundle.apps.length === 0 ? (
-        <FormRow label={gt("No built-in capabilities reported")} />
-      ) : (
-        <div data-slot="view-store-groups">
-          <details>
-            <summary>
-              <CaretRight size={12} aria-hidden="true" />
-              <span>{gt("Capabilities and access")}</span>
-              <span data-slot="view-group-preview">
-                {matches.map((app) => names.get(app.id) ?? app.description).join(" · ")}
-              </span>
-              <small aria-live="polite">
-                {terms.length ? `${matches.length}/${bundle.apps.length}` : bundle.apps.length}
-              </small>
-            </summary>
-            <div className="grid gap-2">
-              <Input
-                size="sm"
-                type="search"
-                aria-label={gt("Search capabilities or access")}
-                placeholder={gt("Search capabilities or access")}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              {matches.length === 0 ? (
-                <p role="status">{gt("No matching built-in capabilities")}</p>
-              ) : (
-                <InsetGroup>
-                  {matches.map((app) => (
-                    <FormRow
-                      key={app.id}
-                      label={names.get(app.id) ?? app.description}
-                      description={gt("May use: {resources}", {
-                        resources: app.access.map((key) => accessLabels[key]).join(" · "),
-                      })}
-                    />
-                  ))}
-                </InsetGroup>
-              )}
-            </div>
-          </details>
-        </div>
-      )}
-    </FormSection>
   );
 }

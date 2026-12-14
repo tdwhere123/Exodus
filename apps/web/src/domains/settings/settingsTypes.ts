@@ -239,6 +239,11 @@ export interface ViewCapabilityToggle {
   readonly builtIn?: boolean;
 }
 
+export interface CatalogFilter {
+  readonly query: string;
+  readonly status: "all" | "code" | "runtime" | "activity" | "enabled";
+}
+
 export interface SpacesSettingsData {
   readonly spaces: ReadonlyArray<{
     readonly id: string;
@@ -530,7 +535,11 @@ type KeybindingTarget = { readonly key: string; readonly command: string; readon
 
 export interface SettingsSurfaceProps {
   readonly extensionLibrary?:
-    | { title: string; content: ReactNode; initiallySelected?: boolean }
+    | {
+        title: string;
+        content: ReactNode;
+        initiallySelected?: boolean;
+      }
     | undefined;
   readonly sectionExample?: ReactNode;
   readonly locale?: "zh" | "en" | undefined;
@@ -656,6 +665,7 @@ export interface SettingsSurfaceProps {
   readonly onRetry?: () => void;
   readonly className?: string;
   readonly automationsSlot?: ReactNode;
+  readonly renderLocalMonitoring?: ((openHostDiagnostics: () => void) => ReactNode) | undefined;
   readonly automationsError?: string | null | undefined;
   readonly onRetryAutomations?: (() => void) | undefined;
   readonly onDismissAutomationsError?: (() => void) | undefined;

@@ -46,7 +46,7 @@ export {
   type SubscriptionIdentity,
 } from "./subscriptionRegistryWire";
 
-const WORKSPACE_FILES_SOURCE_KIND = "builtin.workspace-files";
+export const WORKSPACE_FILES_SOURCE_KIND = "builtin.workspace-files";
 const NEWS_SOURCE_KIND = "external.news";
 export const CALENDAR_SOURCE_KIND = "external.calendar";
 const NEWS_CREDENTIAL_SCOPE_KEY = "user:news";
@@ -159,6 +159,15 @@ function splitList(value: string): string[] {
     .filter((part) => part.length > 0);
 }
 
+interface CanonicalWorkspaceFileDraft {
+  readonly projectId?: string;
+  readonly directory?: string;
+  readonly includeGlobs: readonly string[];
+  readonly excludeGlobs: readonly string[];
+  readonly respectGitignore: boolean;
+  readonly debounceMs: number;
+}
+
 interface WorkspaceFileIdentity {
   readonly targetKey: string;
   readonly credentialScopeKey: string;
@@ -170,7 +179,11 @@ export function buildWorkspaceFileIdentity(input: {
   readonly subscriptionProjectId: string | null;
   readonly draft: SubscriptionSourceDraft;
 }):
-  | { readonly ok: true; readonly identity: WorkspaceFileIdentity }
+  | {
+      readonly ok: true;
+      readonly identity: WorkspaceFileIdentity;
+      readonly config: CanonicalWorkspaceFileDraft;
+    }
   | { readonly ok: false; readonly message: string } {
   const watchProject =
     input.ownerKind === "project"
@@ -216,6 +229,7 @@ export function buildWorkspaceFileIdentity(input: {
   });
   return {
     ok: true,
+    config: canonical,
     identity: {
       targetKey: JSON.stringify(canonical),
       credentialScopeKey: watchProject.length > 0 ? watchProject : directory,

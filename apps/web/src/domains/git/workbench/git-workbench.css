@@ -24,8 +24,7 @@
   flex-wrap: wrap;
   min-height: 36px;
   padding: 3px 8px 3px 10px;
-  border-bottom: 1px solid var(--ex-border);
-  background-color: var(--ex-surface);
+  background-color: color-mix(in srgb, var(--ex-surface-subtle) 46%, var(--ex-surface));
 }
 
 [data-slot="workspace-copy-selector"] {

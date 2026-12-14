@@ -566,16 +566,24 @@ function collectHostStatusEntries(
   const detailLabel =
     wait.status === "unavailable"
       ? null
-      : wait.cpuUtilization !== null
-        ? resolve(
-            msg("CPU {cpu}% · {processes} processes", {
-              cpu: String(Math.round(wait.cpuUtilization * 100)),
-              processes: String(wait.trackedProcessCount),
-            }),
-          )
-        : resolve(
-            msg("{processes} processes tracked", { processes: String(wait.trackedProcessCount) }),
-          );
+      : physicalResource.telemetry.state === null
+        ? wait.cpuUtilization === null
+          ? null
+          : resolve(
+              msg("CPU utilization {percent}", {
+                percent: `${Math.round(wait.cpuUtilization * 100)}%`,
+              }),
+            )
+        : wait.cpuUtilization !== null
+          ? resolve(
+              msg("CPU {cpu}% · {processes} processes", {
+                cpu: String(Math.round(wait.cpuUtilization * 100)),
+                processes: String(wait.trackedProcessCount),
+              }),
+            )
+          : resolve(
+              msg("{processes} processes tracked", { processes: String(wait.trackedProcessCount) }),
+            );
   const hostStatus: ActivityHostStatusSummary = { status: wait.status, statusLabel, detailLabel };
 
   if (

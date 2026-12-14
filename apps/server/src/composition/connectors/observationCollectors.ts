@@ -93,8 +93,8 @@ import {
 } from "./calendarObservationCollector.ts";
 import { workspaceFileSourceDefinition } from "../../workspace/files/observation/workspaceFileSource.ts";
 import {
-  startWorkspaceFileWatch,
-  stopWorkspaceFileWatch,
+  makeWorkspaceFileWatcher,
+  WorkspaceFileWatchReadout,
 } from "../../workspace/files/observation/workspaceFileWatch.ts";
 
 import {
@@ -274,7 +274,8 @@ const registerAutomation = Effect.fn("ObservationCollectors.registerAutomation")
   );
 });
 
-export const layerObservationCollectors = Layer.effectDiscard(
+export const layerObservationCollectors = Layer.effect(
+  WorkspaceFileWatchReadout,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const sink = yield* ObservationFactSink;
@@ -287,6 +288,7 @@ export const layerObservationCollectors = Layer.effectDiscard(
     const imapDriver = yield* makeImapObservationCollector();
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
+    const watch = makeWorkspaceFileWatcher();
     const pushSessions = new Map<
       ObservationSubscriptionId,
       { version: number; driver: PushObservationCollector }
@@ -438,27 +440,29 @@ export const layerObservationCollectors = Layer.effectDiscard(
       lifecycle: "push",
       definition: workspaceFileSourceDefinition,
       start: (subscription) =>
-        startWorkspaceFileWatch(subscription, {
-          readBaselineState: readObservationLedgerBaselineState,
-          readCursor: readObservationLedgerCursor,
-          readSubscription: readSubscriptionInTx,
-        }).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.provideService(ObservationFactSink, sink),
-          Effect.mapError(
-            (error) =>
-              new ObservationCollectorFailed({
-                detail:
-                  error._tag === "WorkspaceFileWatchRejected"
-                    ? error.detail
-                    : "Workspace file watch could not be started.",
-              }),
+        watch
+          .start(subscription, {
+            readBaselineState: readObservationLedgerBaselineState,
+            readCursor: readObservationLedgerCursor,
+            readSubscription: readSubscriptionInTx,
+          })
+          .pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.provideService(ObservationFactSink, sink),
+            Effect.mapError(
+              (error) =>
+                new ObservationCollectorFailed({
+                  detail:
+                    error._tag === "WorkspaceFileWatchRejected"
+                      ? error.detail
+                      : "Workspace file watch could not be started.",
+                }),
+            ),
           ),
-        ),
       stop: (subscriptionId) =>
-        stopWorkspaceFileWatch(subscriptionId).pipe(
-          Effect.mapError(() => new ObservationCollectorFailed({ detail: "stop failed" })),
-        ),
+        watch
+          .stop(subscriptionId)
+          .pipe(Effect.mapError(() => new ObservationCollectorFailed({ detail: "stop failed" }))),
     };
     const mounted: ReadonlyArray<MountedObservationCollector> = [
       ...builtinPolls,
@@ -514,17 +518,22 @@ export const layerObservationCollectors = Layer.effectDiscard(
 
     const supervisePush = Effect.fn("ObservationCollectors.supervisePush")(function* () {
       if (pushKinds.length === 0) return;
-      const rows = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
-        SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
-        WHERE status = 'active' AND source_kind IN ${sql.in(pushKinds)}
+      const rows = yield* sql<{
+        subscriptionId: ObservationSubscriptionId;
+        status: "active" | "paused";
+      }>`
+        SELECT subscription_id AS subscriptionId, status FROM exodus_observation_subscriptions
+        WHERE status IN ('active', 'paused') AND source_kind IN ${sql.in(pushKinds)}
           AND ${activeOwningBotsFilter(sql)}
         ORDER BY subscription_id
       `;
-      const live = new Set(rows.map(({ subscriptionId }) => subscriptionId));
+      const active = rows.filter(({ status }) => status === "active");
+      const live = new Set(active.map(({ subscriptionId }) => subscriptionId));
+      watch.pruneReceipts(live, new Set(rows.map(({ subscriptionId }) => subscriptionId)));
       for (const [subscriptionId, { driver }] of pushSessions) {
         if (!live.has(subscriptionId)) yield* stopForUpdate(subscriptionId, driver);
       }
-      for (const { subscriptionId } of rows) {
+      for (const { subscriptionId } of active) {
         const sub = yield* readLive(subscriptionId);
         if (sub === undefined) continue;
         const driver = selectObservationCollector(sub.sourceKind, pushDrivers);
@@ -637,5 +646,6 @@ export const layerObservationCollectors = Layer.effectDiscard(
     );
     yield* scheduler.register("workflow-pull-request-observation", collectWorkflowWaitsDue());
     yield* registerAutomation();
+    return { readReceipt: watch.readReceipt };
   }),
 );

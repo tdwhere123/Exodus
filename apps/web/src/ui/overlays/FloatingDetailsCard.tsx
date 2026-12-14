@@ -461,9 +461,9 @@ export function FloatingDetailsSection({
 }
 
 const detailsControlPartClasses = {
-  row: "h-8 w-full min-w-0 justify-start gap-2.5 px-2.5 text-left text-[13px] font-normal hover:bg-(--ex-hover-fill) tabular-nums text-(color:--ex-text) rounded-(--ex-radius-row) [&>svg]:text-(color:--ex-text-muted)",
+  row: "h-8 w-full min-w-0 justify-start gap-2.5 px-2.5 text-left text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-normal hover:bg-(--ex-hover-fill) tabular-nums text-(color:--ex-text) rounded-(--ex-radius-row) [&>svg]:text-(color:--ex-text-muted)",
   title:
-    "h-auto min-h-8 w-full min-w-0 justify-start items-start gap-2.5 px-2.5 pt-1.5 pb-0 text-left text-[13px] font-medium text-(color:--ex-text) rounded-(--ex-radius-row) disabled:opacity-100 [&>svg]:mt-px [&>svg]:text-(color:--ex-text-muted)",
+    "h-auto min-h-8 w-full min-w-0 justify-start items-start gap-2.5 px-2.5 pt-1.5 pb-0 text-left text-(length:--ex-text-ui) leading-(--ex-leading-ui) font-medium text-(color:--ex-text) rounded-(--ex-radius-row) disabled:opacity-100 [&>svg]:mt-px [&>svg]:text-(color:--ex-text-muted)",
   icon: "size-7 justify-center rounded-(--ex-radius-row) p-0 text-(color:--ex-text-muted) hover:text-(color:--ex-text)",
   meta: "h-6 gap-1 rounded-(--ex-radius-control) px-1.5 text-xs font-medium tabular-nums text-(color:--ex-text-muted)",
 } as const;

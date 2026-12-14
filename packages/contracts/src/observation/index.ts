@@ -54,6 +54,16 @@ export {
 } from "./inboxArchive.ts";
 
 export {
+  WorkspaceFileSubscriptionConfig,
+  WorkspaceFileWatchFailure,
+  WorkspaceFileWatchPreviewRequest,
+  WorkspaceFileWatchPreviewResponse,
+  WorkspaceFileWatchStatusRequest,
+  WorkspaceFileWatchStatusResponse,
+} from "./workspaceFileWatch.ts";
+export type { WorkspaceFileWatchMount } from "./workspaceFileWatch.ts";
+
+export {
   ObservationSourceCatalogEntry,
   ObservationSourceCatalogRequest,
   ObservationSourceCatalogResponse,

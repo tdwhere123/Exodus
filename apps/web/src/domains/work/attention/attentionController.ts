@@ -281,6 +281,9 @@ export function projectAttention({
       id: item.id,
       summary: item.title,
       ...(observedSource ? { observedSource } : {}),
+      ...(item.inboxObservationTarget
+        ? { inboxObservationTarget: item.inboxObservationTarget }
+        : {}),
       ...(item.inboxNotification === undefined
         ? {}
         : { inboxNotification: item.inboxNotification }),

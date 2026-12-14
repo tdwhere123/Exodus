@@ -620,7 +620,7 @@ describe("Visual north star specimen", () => {
     expect(qa(screen, '[data-slot="connected-right-panel"]')).toHaveLength(2);
   });
 
-  it("supports Theme Editor, live Provider models, and View Store cards in Settings", async () => {
+  it("supports Theme Editor, live Provider models, and global view management in Settings", async () => {
     await using screen = await openSpecimen();
     await clickId(screen, "specimen-option-en");
     await openScene(screen, "settings");
@@ -651,14 +651,34 @@ describe("Visual north star specimen", () => {
     await userEvent.click(opusSwitch);
     await expectAttr(opusSwitch, "aria-checked", "false");
     await clickBtn(screen, "空间与视图");
-    expect(qa(screen, '[data-slot="view-store-card"]')).toHaveLength(6);
-    const terminal = screen.getByRole("switch", { name: "终端" });
+    const views = screen.getByRole("region", { name: "全局视图", exact: true });
+    await expectVisible(views);
+    expect(views.element().querySelectorAll('[data-slot="view-store-card"]')).toHaveLength(6);
+    const addedCount = views.getByRole("status");
+    const terminal = views.getByRole("button", { name: "管理已添加视图：终端", exact: true });
+    const addTerminal = views.getByRole("button", { name: "添加终端", exact: true });
+    await expectText(addedCount, "已添加 5 / 6");
     await userEvent.click(terminal);
-    await expectAttr(terminal, "aria-checked", "false");
+    await expectAttr(terminal, "aria-expanded", "true");
+    await userEvent.click(views.getByRole("button", { name: "从全局视图移出", exact: true }));
+    await expectVisible(views.getByText(/保存的布局和 Bot 权限不变/));
+    await expectText(addedCount, "已添加 5 / 6");
+    await userEvent.click(views.getByRole("button", { name: "确认移出", exact: true }));
+    await expectVisible(addTerminal);
+    await expectAbsent(terminal);
+    await expectText(addedCount, "已添加 4 / 6");
+
     await openScene(screen, "study-chat");
     expect(q(screen, "[data-composer-effort-glyph]")).toBeTruthy();
     await clickId(screen, "shell-cluster-settings");
     await expectVisible(screen.getByText("Reading field journals."));
+    await clickBtn(screen, "空间与视图");
+    await expectVisible(addTerminal);
+    await expectText(addedCount, "已添加 4 / 6");
+    await userEvent.click(addTerminal);
+    await expectVisible(terminal);
+    await expectAttr(terminal, "aria-expanded", "false");
+    await expectText(addedCount, "已添加 5 / 6");
   });
 
   it.each(EXODUS_THEME_IDS)("opens the narrow inbox and workbench sheet in %s", async (theme) => {

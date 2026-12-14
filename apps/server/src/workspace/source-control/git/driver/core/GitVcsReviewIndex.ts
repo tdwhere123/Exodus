@@ -1,14 +1,21 @@
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Digest from "effect/crypto/Digest";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
-import { GitCommandError, type ReviewBranchCommitsInput } from "@exodus/contracts/workspace";
+import {
+  GitCommandError,
+  type ReviewBranchCommitsInput,
+  type ReviewBranchCommitsResult,
+} from "@exodus/contracts/workspace";
 import { gitCommandContext } from "../../admission/gitResourceAdmission.ts";
 import { isUnbornHeadStderr } from "./GitVcsExecFailure.ts";
 import {
+  REF_SNAPSHOT_MAX_OUTPUT_BYTES,
   REVIEW_METADATA_MAX_OUTPUT_BYTES,
   splitNullSeparatedGitStdoutPaths,
   type GitVcsExec,
@@ -26,6 +33,7 @@ const REVIEW_BRANCH_SUBJECT_LIMIT = 300;
 const REVIEW_BRANCH_COMMIT_MAX_OUTPUT_BYTES = 128 * 1024;
 
 export interface GitVcsReviewIndexDeps {
+  readonly digest: Digest.Digest["Service"];
   readonly exec: GitVcsExec;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
@@ -562,6 +570,7 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
     const endOfSubject = result.stdout.indexOf("\n");
     return {
       subject: result.stdout.slice(0, endOfSubject < 0 ? undefined : endOfSubject).slice(0, 300),
+      body: endOfSubject < 0 ? "" : result.stdout.slice(endOfSubject + 1).trim(),
     };
   });
 
@@ -583,6 +592,72 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
     return { worktreeRoot: repository.worktreeRoot, currentBranch };
   });
 
+  // Capture labels and walk tips from the same sorted set. Git log only receives verified
+  // object IDs, never moving branch names or user-provided revision expressions.
+  const historySnapshot = Effect.fn("GitVcsDriver.historySnapshot")(function* (
+    cwd: string,
+    history: NonNullable<ReviewBranchCommitsInput["history"]>,
+    headSha: string,
+  ) {
+    const { scope, branch } = history;
+    const output = yield* executeGit(
+      "GitVcsDriver.getReviewBranchCommits.refs",
+      cwd,
+      [
+        "for-each-ref",
+        "--sort=refname",
+        "--format=%(refname)%00%(objectname)%00%(*objectname)%00%(symref)%00%(HEAD)",
+        "refs/heads/",
+        "refs/remotes/",
+        "refs/tags/",
+      ],
+      { maxOutputBytes: REF_SNAPSHOT_MAX_OUTPUT_BYTES, env: { GIT_NO_LAZY_FETCH: "1" } },
+    );
+    if (output.stdoutTruncated)
+      return yield* reviewCommitError(cwd, "Cannot read all branch and tag references.");
+    // Frame each field independently: for-each-ref itself contains NUL separators.
+    const snapshotSource = [cwd, scope, branch ?? "", headSha, output.stdout]
+      .map((part) => `${part.length}:${part}`)
+      .join("");
+    const snapshot = yield* deps.digest
+      .digest(Digest.sha256, new TextEncoder().encode(snapshotSource))
+      .pipe(
+        Effect.map(Hex.encode),
+        Effect.mapError(() => reviewCommitError(cwd, "Unable to identify history snapshot.")),
+      );
+    type Ref = NonNullable<ReviewBranchCommitsResult["commits"][number]["refs"]>[number];
+    const refs = new Map<string, Ref[]>();
+    const tips = new Set<string>();
+    for (const line of output.stdout.split("\n")) {
+      if (!line) continue;
+      const [ref, object, peeled, symbolic, current] = line.split("\0");
+      if (!ref || symbolic) continue;
+      const sha = peeled || object;
+      if (!sha || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) {
+        return yield* reviewCommitError(cwd, "Could not resolve a branch or tag.");
+      }
+      const kind = ref.startsWith("refs/tags/")
+        ? "tag"
+        : ref.startsWith("refs/remotes/")
+          ? "remote"
+          : "local";
+      const name = ref.slice(ref.indexOf("/", 5) + 1);
+      const labels = refs.get(sha) ?? [];
+      if (current === "*" && kind === "local") {
+        if (sha !== headSha)
+          return yield* reviewCommitError(cwd, "HEAD changed while loading history.");
+        labels.unshift({ kind: "head", name });
+      } else labels.push({ kind, name });
+      refs.set(sha, labels);
+      if (kind === scope && (!branch || branch === name)) tips.add(sha);
+    }
+    if (headSha && !refs.get(headSha)?.some((label) => label.kind === "head")) {
+      refs.set(headSha, [{ kind: "head", name: "HEAD" }, ...(refs.get(headSha) ?? [])]);
+    }
+    if (scope === "local" && !branch && headSha) tips.add(headSha);
+    return { scope, ...(branch ? { branch } : {}), snapshot, tips, refs };
+  });
+
   const getReviewBranchCommits = Effect.fn("getReviewBranchCommits")(function* (
     input: ReviewBranchCommitsInput,
   ) {
@@ -601,26 +676,28 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
     }
     const headSha = head.stdout.trim();
     const revisions: string[] = [];
-    if (input.history) {
-      const { scope, branch } = input.history;
-      if (branch) {
-        const ref = `refs/${scope === "remote" ? "remotes" : "heads"}/${branch}`;
-        const selected = yield* executeGit(
-          "GitVcsDriver.getReviewBranchCommits.ref",
-          cwd,
-          ["show-ref", "--verify", "--hash", ref],
-          { allowNonZeroExit: true },
-        );
-        if (selected.exitCode !== 0) {
-          return yield* reviewCommitError(cwd, "Selected branch is no longer available.");
+    const cursor = input.history?.cursor;
+    const offset = cursor?.offset ?? 0;
+    const history = input.history ? yield* historySnapshot(cwd, input.history, headSha) : null;
+    const page = history
+      ? {
+          scope: history.scope,
+          ...(history.branch ? { branch: history.branch } : {}),
+          snapshot: history.snapshot,
+          offset,
+          nextCursor: null,
         }
-        revisions.push(selected.stdout.trim());
-      } else if (scope === "remote") {
-        revisions.push("--remotes");
-      } else {
-        revisions.push("--branches");
-        if (!unborn) revisions.push(headSha);
+      : null;
+    if (history && page) {
+      if (cursor && cursor.snapshot !== history.snapshot) {
+        return { commits: [], truncated: false, historyPage: { ...page, changed: true as const } };
       }
+      if (!history.tips.size) {
+        if (history.branch)
+          return yield* reviewCommitError(cwd, "Selected branch is no longer available.");
+        return { commits: [], truncated: false, historyPage: page };
+      }
+      revisions.push("--stdin");
     } else {
       if (unborn) return { commits: [], truncated: false };
       const { mergeBase } = yield* resolveReviewMergeBase(
@@ -640,13 +717,17 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
         "--no-show-signature",
         "--topo-order",
         "--format=%H%x00%s%x00%cI%x00%P%x00%an",
-        `--max-count=${REVIEW_BRANCH_COMMIT_LIMIT + 1}`,
+        `--max-count=${REVIEW_BRANCH_COMMIT_LIMIT + (cursor ? 2 : 1)}`,
+        ...(cursor ? [`--skip=${offset - 1}`] : []),
         ...revisions,
         "--",
       ],
       {
         maxOutputBytes: REVIEW_BRANCH_COMMIT_MAX_OUTPUT_BYTES,
         appendTruncationMarker: true,
+        ...(history
+          ? { stdin: [...history.tips].join("\n") + "\n", env: { GIT_NO_LAZY_FETCH: "1" } }
+          : {}),
       },
     );
     if (!result.stdoutTruncated && result.stdout.length > 0 && !result.stdout.endsWith("\0")) {
@@ -654,9 +735,13 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
     }
     const fields = result.stdout.split("\0");
     const completeFieldCount = fields.length - 1;
+    // Overlap the boundary by one to detect a changed shallow graph with unchanged tips.
+    if (cursor && page && fields[0] !== cursor.previousSha) {
+      return { commits: [], truncated: false, historyPage: { ...page, changed: true as const } };
+    }
     const commits = [];
     for (
-      let index = 0;
+      let index = cursor ? 5 : 0;
       index + 4 < completeFieldCount && commits.length <= REVIEW_BRANCH_COMMIT_LIMIT;
       index += 5
     ) {
@@ -682,15 +767,20 @@ export const makeGitVcsReviewIndex = (deps: GitVcsReviewIndexDeps) => {
         parents: parents ? parents.split(" ") : [],
         authorName,
         isHead: sha === headSha,
+        ...(history ? { refs: history.refs.get(sha) ?? [] } : {}),
       });
     }
     if (result.stdoutTruncated && commits.length === 0) {
       return yield* reviewCommitError(cwd, "Branch commit metadata exceeds the response limit.");
     }
-    return {
-      commits: commits.slice(0, REVIEW_BRANCH_COMMIT_LIMIT),
-      truncated: result.stdoutTruncated || commits.length > REVIEW_BRANCH_COMMIT_LIMIT,
-    };
+    const rows = commits.slice(0, REVIEW_BRANCH_COMMIT_LIMIT);
+    const truncated = result.stdoutTruncated || commits.length > REVIEW_BRANCH_COMMIT_LIMIT;
+    const last = rows.at(-1);
+    const nextCursor =
+      page && truncated && last
+        ? { snapshot: page.snapshot, offset: offset + rows.length, previousSha: last.sha }
+        : null;
+    return { commits: rows, truncated, ...(page ? { historyPage: { ...page, nextCursor } } : {}) };
   });
 
   return {
