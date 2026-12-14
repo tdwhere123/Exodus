@@ -32,6 +32,15 @@ export interface InboxRunningTask {
 
 export type InboxActivityTone = "neutral" | "completed" | "failed" | "gap";
 
+export type InboxObservedKind = "gmail" | "environment" | "bot" | "rss";
+
+export interface InboxObservedSource {
+  readonly kind: InboxObservedKind;
+  /** Stable, scoped source identity; not display text. */
+  readonly scope: string;
+  readonly label?: string;
+}
+
 export interface InboxActivityEntry {
   readonly id: string;
   readonly summary: string;
@@ -39,6 +48,7 @@ export interface InboxActivityEntry {
   readonly timestampLabel: string;
   readonly tone?: InboxActivityTone;
   readonly inboxNotification?: InboxNotificationReference;
+  readonly observedSource?: InboxObservedSource;
 }
 
 export type InboxAnchorIndicator = "pending" | "running" | "idle";

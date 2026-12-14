@@ -1,6 +1,6 @@
 import type { InboxNotificationArchiveEntry } from "@exodus/contracts/observation";
-import type { EnvironmentId, ObservationDeliveryId } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { T, useGT, useLocale } from "gt-react";
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import { Archive, CaretDown } from "~/ui/icons";
@@ -8,21 +8,28 @@ import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { Button } from "~/ui/primitives/button";
 import { InboxNotificationCard } from "./InboxNotificationCard";
 import { useArchivedInboxNotifications, type SaveArchive } from "./inboxArchiveController";
-import type { InboxActivityEntry } from "./inboxTypes";
+import type { InboxActivityEntry, InboxObservedKind, InboxObservedSource } from "./inboxTypes";
+import { InboxSourceMark } from "./cards/InboxSourceMark";
 import "./inboxNotificationArchive.css";
 
 export interface ObservedNotification {
   readonly activity: InboxActivityEntry;
-  readonly entry: InboxNotificationArchiveEntry;
+  readonly source: InboxObservedSource;
+  readonly archive?: InboxNotificationArchiveEntry;
 }
 
-function groupNotifications(notifications: readonly ObservedNotification[]) {
+const categories: readonly InboxObservedKind[] = ["gmail", "environment", "bot", "rss"];
+
+function groupNotifications(
+  notifications: readonly ObservedNotification[],
+  category: InboxObservedKind,
+) {
   const grouped = new Map<string, ObservedNotification[]>();
   for (const notice of notifications) {
-    const id = notice.entry.subscriptionId;
-    const group = grouped.get(id);
+    if (notice.source.kind !== category) continue;
+    const group = grouped.get(notice.source.scope);
     if (group) group.push(notice);
-    else grouped.set(id, [notice]);
+    else grouped.set(notice.source.scope, [notice]);
   }
   return grouped;
 }
@@ -39,6 +46,8 @@ function ArchivedMessages({
   readonly onSaved: (archived: boolean) => void;
 }) {
   const gt = useGT();
+  const locale = useLocale();
+  const timestamp = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   const [cursors, setCursors] = useState<readonly string[]>([]);
   const page = useArchivedInboxNotifications(environmentId, generation, cursors.at(-1) ?? null);
   if (page.status === "loading")
@@ -74,10 +83,12 @@ function ArchivedMessages({
         <ul data-inbox-deck="" data-open="">
           {page.entries.map((entry) => (
             <InboxNotificationCard
-              entry={entry}
+              message={{
+                summary: entry.summaryTitle,
+                timestampLabel: timestamp.format(new Date(entry.occurredAt)),
+              }}
               key={entry.target.deliveryId}
-              save={save}
-              onSaved={onSaved}
+              archiveAction={{ entry, save, onSaved }}
               sourceLabel={gt("Observation")}
             />
           ))}
@@ -138,11 +149,15 @@ function NotificationDeck({
   save,
   onSaved,
   onOpen,
+  sourceLabel,
+  kind,
 }: {
   readonly notices: readonly ObservedNotification[];
   readonly save: SaveArchive;
   readonly onSaved: (archived: boolean) => void;
-  readonly onOpen: (entryId: string) => void;
+  readonly onOpen: (entryId: string) => Promise<boolean>;
+  readonly sourceLabel: string;
+  readonly kind: InboxObservedKind;
 }) {
   const gt = useGT();
   const id = useId();
@@ -154,12 +169,12 @@ function NotificationDeck({
   } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [focused, setFocused] = useState(false);
-  const incoming = new Map(notices.map((notice) => [notice.entry.target.deliveryId, notice]));
+  const incoming = new Map(notices.map((notice) => [notice.activity.id, notice]));
   const incomingIds = [...incoming.keys()];
   const signature = JSON.stringify(incomingIds);
   const [sequence, setSequence] = useState<{
     readonly latest: string;
-    readonly shown: readonly ObservationDeliveryId[];
+    readonly shown: readonly string[];
     readonly waiting: boolean;
   }>({ latest: signature, shown: incomingIds, waiting: false });
   const held = sequence.shown.filter((row) => incoming.has(row));
@@ -207,6 +222,17 @@ function NotificationDeck({
   return (
     <section
       data-inbox-deck-group=""
+      aria-label={sourceLabel}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || !expanded) return;
+        const button = event.currentTarget.querySelector<HTMLButtonElement>(
+          "[data-inbox-group-toggle]",
+        );
+        if (!button) return;
+        event.preventDefault();
+        button.focus();
+        toggleExpanded();
+      }}
       onFocusCapture={(event) => {
         if (!event.target.closest("[data-inbox-notice]")) return;
         setFocused(true);
@@ -224,34 +250,40 @@ function NotificationDeck({
           setFocused(false);
       }}
     >
-      <div data-inbox-deck-header="">
-        <span>{notices[0]?.activity.sourceLabel}</span>
-        {visibleIds.length > 1 && (
-          <Button
-            aria-expanded={expanded}
-            aria-controls={id}
-            size="compact"
-            variant="ghost-muted"
-            onClick={toggleExpanded}
-          >
-            {expanded ? <T>Collapse</T> : gt("Show {count} more", { count: visibleIds.length - 1 })}
-            <CaretDown size={12} aria-hidden />
-          </Button>
-        )}
-      </div>
       <ul id={id} ref={list} data-inbox-deck="" data-open={expanded || undefined} style={styles}>
         {visibleIds.map((deliveryId, index) => {
           const notice = incoming.get(deliveryId);
           if (!notice) return null;
           const back = !expanded && index > 0;
+          const canToggle = index === 0 && visibleIds.length > 1;
           return (
             <InboxNotificationCard
               key={deliveryId}
-              entry={notice.entry}
-              sourceLabel={notice.activity.sourceLabel}
+              message={notice.activity}
+              kind={kind}
+              archiveAction={notice.archive ? { entry: notice.archive, save, onSaved } : undefined}
+              sourceLabel={sourceLabel}
               onOpenSource={() => onOpen(notice.activity.id)}
-              save={save}
-              onSaved={onSaved}
+              onExpandGroup={canToggle && !expanded ? toggleExpanded : undefined}
+              groupControl={
+                canToggle ? (
+                  <button
+                    data-inbox-text-action=""
+                    data-inbox-group-toggle=""
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls={id}
+                    onClick={toggleExpanded}
+                  >
+                    {expanded ? (
+                      <T>Collapse group</T>
+                    ) : (
+                      gt("Expand group · {count} items", { count: visibleIds.length })
+                    )}
+                    <CaretDown size={12} aria-hidden />
+                  </button>
+                ) : null
+              }
               tucked={back ? (index === 1 ? 1 : 2) : undefined}
               hidden={back && index > 2}
             />
@@ -276,6 +308,63 @@ function NotificationDeck({
   );
 }
 
+function OrdinaryNotifications({
+  notifications,
+  save,
+  onSaved,
+  onOpen,
+}: {
+  readonly notifications: readonly ObservedNotification[];
+  readonly save: SaveArchive;
+  readonly onSaved: (archived: boolean) => void;
+  readonly onOpen: (entryId: string) => Promise<boolean>;
+}) {
+  const gt = useGT();
+  const types = {
+    gmail: gt("Gmail"),
+    environment: gt("Environment"),
+    bot: gt("Bot"),
+    rss: gt("RSS"),
+  };
+  return categories.map((kind) => {
+    const groups = [...groupNotifications(notifications, kind)].sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+    if (groups.length === 0) return null;
+    return (
+      <section data-inbox-category={kind} key={kind} aria-label={types[kind]}>
+        <div data-inbox-category-heading="">
+          <InboxSourceMark kind={kind} />
+          {types[kind]}
+        </div>
+        {groups.map(([id, group], index) => {
+          const source = group[0]?.source;
+          const label =
+            kind === "gmail"
+              ? gt("Gmail account {number}", { number: index + 1 })
+              : source?.label
+                ? groups.filter(([, candidate]) => candidate[0]?.source.label === source.label)
+                    .length > 1
+                  ? gt("{source} · {number}", { source: source.label, number: index + 1 })
+                  : source.label
+                : gt("{source} · {number}", { source: types[kind], number: index + 1 });
+          return (
+            <NotificationDeck
+              key={id}
+              kind={kind}
+              sourceLabel={label}
+              notices={group}
+              save={save}
+              onSaved={onSaved}
+              onOpen={onOpen}
+            />
+          );
+        })}
+      </section>
+    );
+  });
+}
+
 export function InboxNotificationArchiveArea({
   environmentId,
   generation,
@@ -283,11 +372,11 @@ export function InboxNotificationArchiveArea({
   save,
   onOpen,
 }: {
-  readonly environmentId: EnvironmentId;
+  readonly environmentId: EnvironmentId | null;
   readonly generation: number;
   readonly notifications: readonly ObservedNotification[];
   readonly save: SaveArchive;
-  readonly onOpen: (entryId: string) => void;
+  readonly onOpen: (entryId: string) => Promise<boolean>;
 }) {
   const gt = useGT();
   const [archives, showArchives] = useState(false);
@@ -295,24 +384,27 @@ export function InboxNotificationArchiveArea({
   const onSaved = (archived: boolean) =>
     setAnnouncement(archived ? gt("Notification archived.") : gt("Notification unarchived."));
   const view = useId();
+  const showingArchive = archives && environmentId !== null;
   return (
     <section data-inbox-notifications="">
       <header>
-        <span>{archives ? <T>Archived notifications</T> : <T>Observed messages</T>}</span>
-        <Button
-          data-inbox-archive-view=""
-          aria-expanded={archives}
-          aria-controls={view}
-          variant="ghost-muted"
-          size="compact"
-          onClick={() => showArchives((current) => !current)}
-        >
-          <Archive size={14} aria-hidden />
-          {archives ? <T>Return to inbox</T> : <T>Archived</T>}
-        </Button>
+        <span>{showingArchive ? <T>Archived notifications</T> : <T>Observed messages</T>}</span>
+        {environmentId !== null && (
+          <button
+            type="button"
+            data-inbox-text-action=""
+            data-inbox-archive-view=""
+            aria-expanded={showingArchive}
+            aria-controls={view}
+            onClick={() => showArchives((current) => !current)}
+          >
+            <Archive size={14} aria-hidden />
+            {showingArchive ? <T>Return to inbox</T> : <T>Archived</T>}
+          </button>
+        )}
       </header>
       <div id={view}>
-        {archives ? (
+        {showingArchive ? (
           <ArchivedMessages
             environmentId={environmentId}
             generation={generation}
@@ -320,15 +412,12 @@ export function InboxNotificationArchiveArea({
             onSaved={onSaved}
           />
         ) : (
-          [...groupNotifications(notifications)].map(([id, group]) => (
-            <NotificationDeck
-              key={id}
-              notices={group}
-              save={save}
-              onSaved={onSaved}
-              onOpen={onOpen}
-            />
-          ))
+          <OrdinaryNotifications
+            notifications={notifications}
+            save={save}
+            onSaved={onSaved}
+            onOpen={onOpen}
+          />
         )}
       </div>
       <span role="status" className="sr-only">

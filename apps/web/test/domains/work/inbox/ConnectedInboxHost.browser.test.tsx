@@ -2,6 +2,7 @@ import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import { EntityVersion, EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../render";
 import { AttentionWorkspace } from "~/domains/work/attention/AttentionResourceView";
@@ -86,9 +87,16 @@ it("routes workflow questions from Attention and Inbox to the exact run and ques
     );
   };
   await using screen = await render(present(true));
-  const choices = screen.getByRole("button", { name: "Ship release" });
-  expect(choices.elements()).toHaveLength(2);
-  await choices.first().click();
+  const choices = page.getByRole("button", { name: "Ship release" });
+  expect(choices.elements()).toHaveLength(1);
+  const review = screen.getByRole("button", { name: "View question" });
+  const trigger = review.element();
+  if (trigger instanceof HTMLElement) trigger.focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("dialog", { name: "Ship the release?" });
+  await expect.element(dialog).toBeVisible();
+  expect(dispatch).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "Ship release" }).click();
   expect(dispatch).toHaveBeenCalledExactlyOnceWith({
     channel: "workflow",
     input: { runId: "release-3", name: "approve-release", choice: "Ship release" },
@@ -159,13 +167,15 @@ it.each(["Approve", "Deny"])(
       );
     };
     await using screen = await render(present(domainWithGrant));
-    const decisions = screen.getByRole("button", { name: label, exact: true });
-    expect(decisions.elements()).toHaveLength(2);
+    const decisions = page.getByRole("button", { name: label, exact: true });
+    expect(decisions.elements()).toHaveLength(1);
     expect(dispatch).not.toHaveBeenCalled();
-    await decisions.first().click();
+    await screen.getByRole("button", { name: "View approval" }).click();
+    expect(dispatch).not.toHaveBeenCalled();
+    await page.getByRole("dialog").getByRole("button", { name: label, exact: true }).click();
     expect(decisions.elements()).toHaveLength(2);
     await expect
-      .element(screen.getByRole("status"))
+      .element(page.getByRole("status"))
       .toHaveTextContent("Waiting for server confirmation…");
     expect(dispatch).toHaveBeenCalledExactlyOnceWith({
       channel: "exodus",
@@ -178,10 +188,17 @@ it.each(["Approve", "Deny"])(
         payload: { requestId: grantRequest.requestId, expectedVersion: grantRequest.version },
       },
     });
+    await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "View approval" }).click();
+    await expect
+      .element(page.getByRole("dialog").getByRole("button", { name: label, exact: true }))
+      .toBeDisabled();
+    expect(dispatch).toHaveBeenCalledOnce();
     await act(() => receipt.resolve(true));
     expect(decisions.elements()).toHaveLength(2);
     await expect
-      .element(screen.getByRole("status"))
+      .element(page.getByRole("status"))
       .toHaveTextContent("Confirmed. Waiting for the update…");
     await screen.rerender(
       present({
@@ -300,7 +317,8 @@ it("opens the same exact request from the live dock adapter", async () => {
         dock={{ mode: "docked", placement: { x: 500, right: 12, width: 300, y: 12, height: 540 } }}
       />,
     );
-    await screen.getByRole("button", { name: "Go to source" }).click();
+    await screen.getByRole("button", { name: "View question" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Go to source" }).click();
     expect(opened).toHaveBeenCalledExactlyOnceWith(projection.card.pendingItems[0]?.item.target);
     expect(closed).toHaveBeenCalledExactlyOnceWith(null);
     expect(readPendingHistoryJump(environmentId, binding.conversationId!)).toMatchObject({

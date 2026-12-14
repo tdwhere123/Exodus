@@ -7007,7 +7007,6 @@
   "5764ffec06628a6f": "Reference this file's changes",
   "d1b805b1f8d6a98f": "Reference entire commit",
   "b8f07b1c3e71a383": "This subscription’s history is incomplete. Some changes may be missing.",
-  "31e3e8d137ca1b40": "Show {count} more",
   "d22fed03e50ecf77": "{count} new notifications are waiting.",
   "2b6841ea037eab6a": "Show {count} new notifications",
   "ab7c8e5eca1cf824": "Notification archived.",
@@ -7026,5 +7025,17 @@
   "38bdf749c9ce6ac1": "Release to archive",
   "2d7cdf1c5ee9f0aa": "Archiving…",
   "8294e1a869dccf15": "This notification changed. Review it and try again.",
-  "179f7fd6497c053d": "Could not update this notification. Try again."
+  "179f7fd6497c053d": "Could not update this notification. Try again.",
+  "bdbd480de990dfc5": "Expand group · {count} items",
+  "3b2690770cec2379": "RSS",
+  "b628140fea5c18cd": "Gmail account {number}",
+  "73c6f437c1bed578": "{source} · {number}",
+  "e92850a5fec2ea4e": "Collapse group",
+  "3b845d18c950a8f2": "Collapse message: {title}",
+  "4b309d90dfa8ae73": "Expand message: {title}",
+  "0c252401efd39895": "Mail content is not shown in the inbox.",
+  "1a5318299f2c1f47": "Access to this source is currently unavailable.",
+  "afe4db9f5c5cecf2": "View approval",
+  "07779bd360308f1d": "View question",
+  "61e1f62a3bf8ac7f": "View details"
 }

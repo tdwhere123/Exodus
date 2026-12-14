@@ -5,7 +5,10 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { InboxCard } from "~/domains/work/inbox/InboxCard";
-import { InboxNotificationArchiveArea } from "~/domains/work/inbox/InboxNotificationArchiveArea";
+import {
+  InboxNotificationArchiveArea,
+  type ObservedNotification,
+} from "~/domains/work/inbox/InboxNotificationArchiveArea";
 import { InboxNotificationCard } from "~/domains/work/inbox/InboxNotificationCard";
 import { act, render } from "../../../render";
 
@@ -39,9 +42,10 @@ function entry(number: number, alreadyArchived = false) {
   });
 }
 
-function notice(number: number) {
+function notice(number: number): ObservedNotification {
   return {
-    entry: entry(number),
+    archive: entry(number),
+    source: { kind: "environment", scope: "calendar-test", label: "Calendar" },
     activity: {
       id: "obs-notification:delivery:" + number,
       summary: "Notification " + number,
@@ -53,7 +57,7 @@ function notice(number: number) {
 
 it("keeps the real second cards in the collapsed deck and queues arrivals while the reader is focused", async () => {
   const save = vi.fn(async () => "ok" as const);
-  const open = vi.fn();
+  const open = vi.fn(async () => true);
   const view = (ids: number[]) => (
     <InboxNotificationArchiveArea
       environmentId={environmentId}
@@ -67,18 +71,45 @@ it("keeps the real second cards in the collapsed deck and queues arrivals while 
   const node = screen.container.querySelectorAll("[data-inbox-notice]")[1];
   expect(node?.getAttribute("aria-hidden")).toBe("true");
   expect(node?.hasAttribute("inert")).toBe(true);
-  expect(screen.getByRole("button", { name: "Archive Notification 2" }).elements()).toHaveLength(0);
-  await screen.getByRole("button", { name: "Show 2 more" }).click();
+  expect(
+    screen.getByRole("button", { name: "Expand message: Notification 2" }).elements(),
+  ).toHaveLength(0);
+  await screen.getByRole("button", { name: "Expand message: Notification 3" }).click();
+  expect(screen.getByRole("button", { name: "Expand group · 3 items" }).element()).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(
+    screen.getByRole("button", { name: "Expand message: Notification 2" }).elements(),
+  ).toHaveLength(0);
+  await screen.getByText("Notification 3", { exact: true }).click();
+  expect(
+    screen.getByRole("button", { name: "Collapse message: Notification 3" }).element(),
+  ).toHaveAttribute("aria-expanded", "true");
   expect(screen.container.querySelectorAll("[data-inbox-notice]")[1]).toBe(node);
-  const oldAction = screen.getByRole("button", { name: "Archive Notification 2" }).element();
+  const oldAction = screen
+    .getByRole("button", { name: "Expand message: Notification 2" })
+    .element();
   if (oldAction instanceof HTMLElement) oldAction.focus();
   await screen.rerender(view([4, 3, 2, 1]));
-  expect(screen.getByRole("button", { name: "Archive Notification 2" }).element()).toHaveFocus();
-  expect(screen.getByRole("button", { name: "Archive Notification 4" }).elements()).toHaveLength(0);
+  expect(
+    screen.getByRole("button", { name: "Expand message: Notification 2" }).element(),
+  ).toHaveFocus();
+  expect(
+    screen.getByRole("button", { name: "Expand message: Notification 4" }).elements(),
+  ).toHaveLength(0);
   await screen.getByRole("button", { name: "Show 1 new notifications" }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Archive Notification 4" }))
+    .element(screen.getByRole("button", { name: "Expand message: Notification 4" }))
     .toBeVisible();
+  await screen.getByRole("button", { name: "Expand message: Notification 2" }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(screen.getByRole("button", { name: "Expand group · 4 items" }))
+    .toHaveFocus();
+  expect(
+    screen.getByRole("button", { name: "Expand message: Notification 2" }).elements(),
+  ).toHaveLength(0);
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -102,7 +133,7 @@ it("lets a keyboard user retry a failed receipt without losing the card or trigg
             generation={1}
             notifications={[notice(3)]}
             save={save}
-            onOpen={vi.fn()}
+            onOpen={vi.fn(async () => true)}
           />
           <button type="button" onClick={unrelatedApproval}>
             Approve example
@@ -111,6 +142,7 @@ it("lets a keyboard user retry a failed receipt without losing the card or trigg
       }
     />,
   );
+  await screen.getByRole("button", { name: "Expand message: Notification 3" }).click();
   const archive = screen.getByRole("button", { name: "Archive Notification 3" });
   const control = archive.element();
   if (control instanceof HTMLElement) control.focus();
@@ -133,13 +165,14 @@ it("requires a real horizontal release, and does not send again on the swipe cli
   await using screen = await render(
     <ul style={{ width: 350 }}>
       <InboxNotificationCard
-        entry={entry(3)}
+        message={notice(3).activity}
+        kind="environment"
         sourceLabel="Calendar"
-        save={save}
-        onSaved={changed}
+        archiveAction={{ entry: entry(3), save, onSaved: changed }}
       />
     </ul>,
   );
+  await screen.getByRole("button", { name: "Expand message: Notification 3" }).click();
   const row = screen.container.querySelector<HTMLElement>("[data-inbox-notice]");
   const hit = row?.querySelector<HTMLButtonElement>("[data-archive-notification]");
   const text = row?.querySelector<HTMLElement>("[data-notification-text]");
@@ -192,7 +225,7 @@ it("uses a separate history page for old archived rows and labels restoration wi
       generation={1}
       notifications={[notice(3)]}
       save={save}
-      onOpen={vi.fn()}
+      onOpen={vi.fn(async () => true)}
     />,
   );
   await screen.getByRole("button", { name: "Archived", exact: true }).click();

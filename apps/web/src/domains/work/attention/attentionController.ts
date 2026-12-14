@@ -37,6 +37,7 @@ import {
   CommandId,
   TurnItemId,
   type BindingId,
+  type ProjectId,
   type RequestId,
 } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
@@ -51,6 +52,7 @@ import { m, type MessageResolver } from "~/i18n/messages";
 import type { InboxCardProps } from "../inbox/InboxCard";
 import type { InboxPendingItem, InboxPendingKind } from "../inbox/inboxTypes";
 import { formatActivitySourceKindLabel } from "../activity/activityAlertPreferences";
+import { observedInboxSource } from "../inbox/sources/inboxObservedModel";
 
 export interface AttentionThread extends ThreadAttentionInput {
   readonly approvals?: ReadonlyArray<ThreadPendingApproval>;
@@ -192,6 +194,7 @@ export function projectAttention({
   threads = [],
   workflowQuestions = [],
   canAnswerWorkflowQuestions = true,
+  projectNames,
   resolve = m,
   locale,
   now = Date.now(),
@@ -201,6 +204,7 @@ export function projectAttention({
   readonly threads?: ReadonlyArray<AttentionThread>;
   readonly workflowQuestions?: ReadonlyArray<WorkflowQuestion>;
   readonly canAnswerWorkflowQuestions?: boolean;
+  readonly projectNames?: ReadonlyMap<ProjectId, string>;
   readonly resolve?: MessageResolver;
   readonly locale?: string;
   readonly now?: number;
@@ -271,31 +275,37 @@ export function projectAttention({
     };
   });
   const activity = activityFeedItems({ domainState, observationState, resolve });
-  const activityEntries: InboxCardProps["activityEntries"] = activity.map((item) => ({
-    id: item.id,
-    summary: item.title,
-    ...(item.inboxNotification === undefined ? {} : { inboxNotification: item.inboxNotification }),
-    sourceLabel: botName(
-      item.botId,
-      item.kind === "work_delivery"
-        ? resolve(msg("Background work"))
-        : item.subscriptionId === null
-          ? resolve(msg("Observation"))
-          : formatActivitySourceKindLabel(
-              observationState.subscriptions[item.subscriptionId]?.sourceKind,
-              resolve,
-            ),
-    ),
-    timestampLabel: timestamp.format(new Date(item.occurredAt)),
-    tone:
-      item.kind === "observation_gap"
-        ? "gap"
-        : item.status === "failed"
-          ? "failed"
-          : item.status === "result_published" || item.status === "completed"
-            ? "completed"
-            : "neutral",
-  }));
+  const activityEntries: InboxCardProps["activityEntries"] = activity.map((item) => {
+    const observedSource = observedInboxSource(item, domainState, observationState, projectNames);
+    return {
+      id: item.id,
+      summary: item.title,
+      ...(observedSource ? { observedSource } : {}),
+      ...(item.inboxNotification === undefined
+        ? {}
+        : { inboxNotification: item.inboxNotification }),
+      sourceLabel: botName(
+        item.botId,
+        item.kind === "work_delivery"
+          ? resolve(msg("Background work"))
+          : item.subscriptionId === null
+            ? resolve(msg("Observation"))
+            : formatActivitySourceKindLabel(
+                observationState.subscriptions[item.subscriptionId]?.sourceKind,
+                resolve,
+              ),
+      ),
+      timestampLabel: timestamp.format(new Date(item.occurredAt)),
+      tone:
+        item.kind === "observation_gap"
+          ? "gap"
+          : item.status === "failed"
+            ? "failed"
+            : item.status === "result_published" || item.status === "completed"
+              ? "completed"
+              : "neutral",
+    };
+  });
   const activityTargets = new Map(activity.map((item) => [item.id, item.target]));
   const runningTargets = new Map(
     running.map((item): [string, ResourceRef] => [

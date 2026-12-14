@@ -48,6 +48,7 @@ export interface InboxCardProps {
   readonly onReviewItem?: ((itemId: string) => void) | undefined;
   readonly onDismissItem?: ((itemId: string) => void) | undefined;
   readonly renderPendingActions?: ((itemId: string) => ReactNode) | undefined;
+  readonly renderPendingCard?: ((itemId: string) => ReactNode) | undefined;
   readonly onOpenRunningTask?: ((taskId: string) => void) | undefined;
   readonly onOpenActivityEntry?: ((entryId: string) => void) | undefined;
   readonly onViewAllActivity?: () => void;
@@ -57,7 +58,7 @@ export interface InboxCardProps {
 
 type InboxItemActions = Pick<
   InboxCardProps,
-  "onApproveItem" | "onReviewItem" | "onDismissItem" | "renderPendingActions"
+  "onApproveItem" | "onReviewItem" | "onDismissItem" | "renderPendingActions" | "renderPendingCard"
 >;
 
 export function InboxCard({
@@ -193,6 +194,7 @@ export function InboxPanel({
   onReviewItem,
   onDismissItem,
   renderPendingActions,
+  renderPendingCard,
   onOpenRunningTask,
   onOpenActivityEntry,
 }: InboxItemActions &
@@ -252,6 +254,7 @@ export function InboxPanel({
       onReviewItem={onReviewItem}
       pendingItems={pendingItems}
       renderPendingActions={renderPendingActions}
+      renderPendingCard={renderPendingCard}
     />
   );
 }
@@ -267,6 +270,7 @@ function PendingList({
   onReviewItem,
   onDismissItem,
   renderPendingActions,
+  renderPendingCard,
 }: InboxItemActions & Pick<InboxCardProps, "pendingItems">) {
   const reducedMotion = useExodusReducedMotion();
   return (
@@ -280,6 +284,7 @@ function PendingList({
             onDismissItem={onDismissItem}
             onReviewItem={onReviewItem}
             renderPendingActions={renderPendingActions}
+            renderPendingCard={renderPendingCard}
           />
         ))}
       </AnimatePresence>
@@ -350,6 +355,7 @@ function InboxRowMeta({
 function PendingRow({
   item,
   renderPendingActions,
+  renderPendingCard,
   ...actions
 }: InboxItemActions & { readonly item: InboxPendingItem }) {
   const reducedMotion = useExodusReducedMotion();
@@ -378,20 +384,24 @@ function PendingRow({
             }
       }
     >
-      <div data-kind={item.kind} data-slot="inbox-pending-row">
-        <div data-slot="inbox-pending-head">
-          <span aria-hidden="true" data-slot="inbox-pending-dot" />
-          <div data-slot="inbox-pending-copy">
-            <span data-slot="inbox-row-summary">{item.summary}</span>
-            <InboxRowMeta source={item.sourceLabel} timestamp={item.timestampLabel} />
+      {renderPendingCard ? (
+        renderPendingCard(item.id)
+      ) : (
+        <div data-kind={item.kind} data-slot="inbox-pending-row">
+          <div data-slot="inbox-pending-head">
+            <span aria-hidden="true" data-slot="inbox-pending-dot" />
+            <div data-slot="inbox-pending-copy">
+              <span data-slot="inbox-row-summary">{item.summary}</span>
+              <InboxRowMeta source={item.sourceLabel} timestamp={item.timestampLabel} />
+            </div>
           </div>
+          {renderPendingActions ? (
+            renderPendingActions(item.id)
+          ) : (
+            <PendingActions {...actions} item={item} />
+          )}
         </div>
-        {renderPendingActions ? (
-          renderPendingActions(item.id)
-        ) : (
-          <PendingActions {...actions} item={item} />
-        )}
-      </div>
+      )}
     </motion.div>
   );
 }

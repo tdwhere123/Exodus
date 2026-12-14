@@ -2,7 +2,6 @@ import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useLocale } from "gt-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
-import { ApprovalDescription } from "~/domains/interaction/approval/ApprovalPrompt";
 import { CaretLeft, Tray, X } from "~/ui/icons";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
@@ -18,8 +17,7 @@ interface NavigationInboxProps {
   readonly projection: AttentionProjection;
   readonly status: InboxCardStatus;
   readonly notificationArchive?: ReactNode | undefined;
-  readonly renderActions: (row: AttentionRow) => ReactNode;
-  readonly onOpenSource: (row: AttentionRow) => void;
+  readonly renderPendingCard: (row: AttentionRow) => ReactNode;
   readonly onOpenResource: (target: ResourceRef | undefined) => void;
 }
 
@@ -79,8 +77,7 @@ export function NavigationInbox({ open, onOpenChange, ...content }: NavigationIn
 function InboxContents({
   projection,
   status,
-  onOpenSource,
-  renderActions,
+  renderPendingCard,
   onOpenResource,
   notificationArchive,
 }: Omit<NavigationInboxProps, "open" | "onOpenChange">) {
@@ -110,14 +107,12 @@ function InboxContents({
           </h3>
           <ul>
             {rows.map((row) => (
-              <InboxEntry
-                key={row.id}
-                item={{ ...row, timestampLabel: time.format(new Date(row.item.occurredAt)) }}
-                detail={<PendingDetail row={row} />}
-                onOpen={row.item.target.kind === "attention" ? undefined : () => onOpenSource(row)}
-              >
-                {renderActions(row)}
-              </InboxEntry>
+              <li key={row.id} data-inbox-review-row="">
+                {renderPendingCard({
+                  ...row,
+                  timestampLabel: time.format(new Date(row.item.occurredAt)),
+                })}
+              </li>
             ))}
           </ul>
         </section>
@@ -172,27 +167,12 @@ function InboxContents({
   );
 }
 
-function PendingDetail({ row }: { readonly row: AttentionRow }) {
-  if (row.action?.kind === "approval") return <ApprovalDescription request={row.action.request} />;
-  if (row.action?.kind === "question")
-    return row.action.request.questions.map((question) => (
-      <p key={question.id}>{question.question}</p>
-    ));
-  if (row.item.kind === "work_waiting")
-    return row.action?.kind === "work" ? <p>{row.action.work.goal}</p> : null;
-  return row.item.detail ? <p>{row.item.detail}</p> : null;
-}
-
 function InboxEntry({
   item,
-  detail,
   onOpen,
-  children,
 }: {
   readonly item: InboxActivityEntry;
-  readonly detail?: ReactNode;
   readonly onOpen: (() => void) | undefined;
-  readonly children?: ReactNode;
 }) {
   const gt = useGT();
   const row = useRef<HTMLLIElement>(null);
@@ -212,7 +192,7 @@ function InboxEntry({
     </span>
   );
   return (
-    <li ref={row} data-tone={item.tone} data-pending={children ? "" : undefined}>
+    <li ref={row} data-tone={item.tone}>
       <Popover>
         <PopoverTrigger
           data-slot="navigation-inbox-message"
@@ -237,7 +217,6 @@ function InboxEntry({
               </PopoverClose>
             </header>
             <h3>{item.summary}</h3>
-            {detail}
             {onOpen && (
               <Button size="compact" variant="ghost-muted" onClick={onOpen}>
                 <T>Go to source</T>
@@ -246,7 +225,6 @@ function InboxEntry({
           </article>
         </PopoverPopup>
       </Popover>
-      {children}
     </li>
   );
 }

@@ -127,9 +127,9 @@ export function useInboxNotificationArchive(
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const target = connected && canOperate ? environmentId : null;
   const generationAtom =
-    target === null
+    environmentId === null
       ? idleGeneration
-      : environmentSessionGenerationAtom(connectionAtomRuntime, target);
+      : environmentSessionGenerationAtom(connectionAtomRuntime, environmentId);
   const generation = useAtomValue(generationAtom);
   const scope = ownerScope(target, generation);
   const registry = useContext(RegistryContext);
