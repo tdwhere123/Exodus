@@ -10,6 +10,7 @@ import {
   EntityVersion,
   ObservationSubscriptionId,
   ProjectId,
+  RequestId,
 } from "@exodus/contracts/protocol/identity";
 import {
   AuthorizedExodusQueryRpcGroup,
@@ -32,6 +33,7 @@ import { vi } from "vite-plus/test";
 import * as RpcAuthorization from "../../../../src/access/session/RpcAuthorization.ts";
 import { ObservationQuery } from "../../../../src/observation/awareness/observationQuery.ts";
 import { readWorkspaceFileWatchStatus } from "../../../../src/observation/awareness/workspaceFileWatchStatus.ts";
+import { setSubscriptionStatus } from "../../../../src/observation/subscription/subscriptionCrud.ts";
 import * as ObservationFactSinkLive from "../../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import {
@@ -79,11 +81,14 @@ const setup = Effect.fn("WorkspaceFileWatchControlsTest.setup")(function* (name:
     INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
     VALUES (${projectId}, 'Files', ${root}, '[]', ${at}, ${at})
   `;
-  const seed = Effect.fn("WorkspaceFileWatchControlsTest.seed")(function* (directory?: string) {
+  const seed = Effect.fn("WorkspaceFileWatchControlsTest.seed")(function* (
+    directory?: string,
+    respectGitignore = false,
+  ) {
     const config = {
       projectId,
       ...(directory === undefined ? {} : { directory }),
-      respectGitignore: false,
+      respectGitignore,
       debounceMs: 80,
     };
     return yield* createSubscriptionInTx({
@@ -264,6 +269,179 @@ it.live("does not present an invalid managed directory as an installed watcher",
       coverage: null,
     });
   }).pipe(Effect.provide(layer)),
+);
+
+it.live.each([
+  ["error", "durable gap"],
+  ["close", "durable gap"],
+  ["error", "temporarily unavailable gap ledger"],
+] as const)(
+  "persists a native %s without scanning the outage and recovers on pause/resume (%s)",
+  (termination, ledger) =>
+    Effect.gen(function* () {
+      const { fs, path, sql, root, subscriptionId, seed } = yield* setup(
+        "native-" + termination + "-" + ledger,
+      );
+      const original = yield* seed(undefined, true);
+      const require = NodeModule.createRequire(import.meta.url);
+      const nodeFs = require("node:fs") as typeof import("node:fs");
+      const nodePromises = require("node:fs/promises") as typeof import("node:fs/promises");
+      const nativeWatch = vi.spyOn(nodeFs, "watch");
+      const opens = vi.spyOn(nodePromises, "open");
+      const listings = vi.spyOn(nodePromises, "readdir");
+      NodeModule.syncBuiltinESMExports();
+      const watch = makeWorkspaceFileWatcher();
+      yield* Effect.addFinalizer(() =>
+        watch.stop(subscriptionId).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              nativeWatch.mockRestore();
+              opens.mockRestore();
+              listings.mockRestore();
+              NodeModule.syncBuiltinESMExports();
+            }),
+          ),
+        ),
+      );
+      const read = readWorkspaceFileWatchStatus({ subscriptionId }, watch);
+      const observedEvents = () =>
+        sql<{ readonly payload: string }>`
+          SELECT payload_json AS payload FROM exodus_observation_events
+          WHERE subscription_id = ${subscriptionId} AND is_baseline = 0 ORDER BY rowid
+        `;
+      const writeFailed = yield* Deferred.make<void>();
+      const readDuringMount =
+        ledger === "durable gap"
+          ? reads
+          : {
+              ...reads,
+              readCursor: () =>
+                Deferred.succeed(writeFailed, undefined).pipe(
+                  Effect.andThen(Effect.die("controlled unavailable gap ledger")),
+                ),
+            };
+      yield* watch.start(original, readDuringMount);
+      const before = yield* read;
+      expect(before.state).toBe("watching");
+      expect(before.coverage).not.toBeNull();
+      const isOuterMount = ([filename, options]: readonly unknown[]) =>
+        String(filename) === root &&
+        typeof options === "object" &&
+        options !== null &&
+        "recursive" in options &&
+        options.recursive === true;
+      const mountedAt = nativeWatch.mock.calls.findIndex(isOuterMount);
+      const nativeCount = nativeWatch.mock.calls.length;
+      const result = nativeWatch.mock.results[mountedAt];
+      if (result?.type !== "return")
+        return yield* Effect.die("fixture native handle did not mount");
+      const native = result.value;
+      opens.mockClear();
+      listings.mockClear();
+      // A notification already waiting in the debounce queue isn't history after the handle dies.
+      native.emit("change", "change", "queued.txt");
+      if (termination === "error") native.emit("error", new Error("controlled inotify loss"));
+      else
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              native.once("close", resolve);
+              native.close();
+            }),
+        );
+      expect(yield* read).toMatchObject({
+        subscriptionVersion: original.version,
+        state: "failed",
+        mount: null,
+        failure: "watch_unavailable",
+      });
+      const offlinePath = path.join(root, "offline.txt");
+      yield* fs.writeFileString(offlinePath, "must not be emitted later");
+      yield* watch.start(original, reads); // A same-version pass must not remount or probe the folder.
+      if (ledger !== "durable gap") yield* Deferred.await(writeFailed);
+      const loss =
+        ledger === "durable gap"
+          ? yield* waitForExodusCommit(
+              read,
+              (status) => status.coverage?.historyGap != null,
+              "8 seconds",
+            ).pipe(Effect.timeout("2 seconds"))
+          : yield* read;
+      expect(loss.coverage).toMatchObject({
+        syncedAt: before.coverage?.syncedAt,
+        coveredFromAt: before.coverage?.coveredFromAt,
+        coveredThroughAt: before.coverage?.coveredThroughAt,
+        historyGap:
+          ledger === "durable gap"
+            ? { reason: "native watch interrupted", gapThroughAt: null }
+            : null,
+      });
+      expect(yield* observedEvents()).toEqual([]);
+      expect(nativeWatch).toHaveBeenCalledTimes(nativeCount);
+      expect(opens).not.toHaveBeenCalled();
+      expect(listings).not.toHaveBeenCalled();
+
+      const paused = yield* setSubscriptionStatus(
+        {
+          command: "observation.subscription.pause",
+          requestId: RequestId.make("native-watch-pause-" + termination),
+          expectedVersion: original.version,
+          payload: { subscriptionId },
+        },
+        at,
+        undefined,
+      );
+      yield* watch.stop(subscriptionId);
+      expect((yield* read).state).toBe("paused");
+      const resumed = yield* setSubscriptionStatus(
+        {
+          command: "observation.subscription.resume",
+          requestId: RequestId.make("native-watch-resume-" + termination),
+          expectedVersion: paused.subscription.version,
+          payload: { subscriptionId },
+        },
+        at,
+        undefined,
+      );
+      yield* watch.start(resumed.subscription, reads);
+      expect(nativeWatch.mock.calls.filter(isOuterMount)).toHaveLength(2);
+      const nowWatching = yield* read;
+      expect(nowWatching).toMatchObject({
+        state: "watching",
+        subscriptionVersion: resumed.subscription.version,
+      });
+      expect(nowWatching.coverage?.historyGap).toMatchObject({
+        reason: "native watch interrupted",
+        ...(loss.coverage?.historyGap ? { detectedAt: loss.coverage.historyGap.detectedAt } : {}),
+        gapThroughAt: expect.any(String),
+      });
+      expect(yield* observedEvents()).toEqual([]);
+      yield* fs.writeFileString(path.join(root, "online.txt"), "real event after remount");
+      const events = yield* waitForExodusCommit(
+        observedEvents(),
+        (rows) => rows.length > 0,
+        "8 seconds",
+      );
+      expect(events).toHaveLength(1);
+      expect(JSON.parse(events[0]!.payload)).toMatchObject({ relativePath: "online.txt" });
+      const coverage = (yield* read).coverage;
+      const remountedAt = nativeWatch.mock.calls.findLastIndex(isOuterMount);
+      const remounted = nativeWatch.mock.results[remountedAt];
+      if (remounted?.type !== "return") return yield* Effect.die("fixture remount missing");
+      remounted.value.emit("error", new Error("second controlled loss"));
+      const secondLoss = yield* waitForExodusCommit(
+        read,
+        (status) => status.coverage?.historyGap?.gapThroughAt === null,
+        "8 seconds",
+      ).pipe(Effect.timeout("2 seconds"));
+      expect(secondLoss.coverage?.historyGap).toMatchObject({
+        reason: "native watch interrupted",
+        gapFromAt: coverage?.coveredThroughAt,
+      });
+      expect(secondLoss.coverage?.historyGap?.detectedAt).not.toBe(
+        nowWatching.coverage?.historyGap?.detectedAt,
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.live(

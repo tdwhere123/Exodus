@@ -209,6 +209,69 @@ it("waits for the saved version, exposes degraded coverage, and returns through 
   expect(api.preview).not.toHaveBeenCalled();
 });
 
+it("keeps a failed native watcher stopped until the owner uses Pause and Resume", async () => {
+  const api = ports();
+  api.status.mockResolvedValue({
+    state: "failed",
+    subscriptionVersion: EntityVersion.make(2),
+    mount: null,
+    failure: "watch_unavailable",
+    coverage: null,
+  });
+  api.dispatch.mockImplementation(async (command) => {
+    const pauses = command.command === "observation.subscription.pause";
+    const version = EntityVersion.make(pauses ? 3 : 4);
+    api.status.mockResolvedValue({
+      state: pauses ? "paused" : "waiting",
+      subscriptionVersion: version,
+      mount: null,
+      failure: null,
+      coverage: null,
+    });
+    return {
+      command: command.command,
+      requestId: command.requestId,
+      outcome: {
+        kind: "success",
+        value: {
+          subscription: fixtureSubscription({
+            status: pauses ? "paused" : "active",
+            version,
+          }),
+        },
+      },
+    };
+  });
+  await using screen = await render(
+    fixtureView({ ports: api, subscriptions: [fixtureSubscription()] }),
+    { router: false },
+  );
+  await screen.getByRole("button", { name: /Registered work/ }).click();
+  await expect.element(screen.getByText("Listener not running")).toBeVisible();
+  await expect
+    .element(screen.getByText("Pause, then resume this listener to try again."))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Check status" }).click();
+  await expect.element(screen.getByText("Listener not running")).toBeVisible();
+  expect(api.dispatch).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Pause listener" }).click();
+  await expect.element(screen.getByText("Listening paused")).toBeVisible();
+  await screen.getByRole("button", { name: "Resume listener" }).click();
+  await expect.element(screen.getByText("Waiting for the listener")).toBeVisible();
+  expect(api.dispatch.mock.calls.map(([command]) => command)).toEqual([
+    expect.objectContaining({
+      command: "observation.subscription.pause",
+      payload: { subscriptionId },
+      expectedVersion: 2,
+    }),
+    expect.objectContaining({
+      command: "observation.subscription.resume",
+      payload: { subscriptionId },
+      expectedVersion: 3,
+    }),
+  ]);
+});
+
 it("keeps existing source access when setup is read-only", async () => {
   const api = ports();
   const openSource = vi.fn(() => true);

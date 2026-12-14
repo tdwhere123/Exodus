@@ -27,7 +27,7 @@ export function WatchTimestamp({ value }: { readonly value: number | string }) {
 const WATCH_STATE_LABELS = {
   waiting: msg("Waiting for the listener"),
   watching: msg("Listener installed"),
-  failed: msg("Listener failed to install"),
+  failed: msg("Listener not running"),
   paused: msg("Listening paused"),
   unavailable: msg("Listener status unavailable"),
 } satisfies Record<WorkspaceFileWatchStatusResponse["state"], ReturnType<typeof msg>>;
@@ -44,12 +44,14 @@ export function WorkspaceWatchReadback({
   subscription,
   readStatus,
   events,
+  canRestart,
   onOpenEvent,
   onOpenActivity,
 }: {
   readonly subscription: ObservationSubscription;
   readonly readStatus: WorkspaceWatchPorts["status"];
   readonly events: readonly ObservationEvent[];
+  readonly canRestart: boolean;
   readonly onOpenEvent: (event: ObservationEvent) => boolean;
   readonly onOpenActivity: () => boolean;
 }) {
@@ -125,6 +127,11 @@ export function WorkspaceWatchReadback({
         </InlineButton>
       </div>
       {checked?.failure && <p>{t(WATCH_FAILURE_LABELS[checked.failure])}</p>}
+      {checked?.failure === "watch_unavailable" && canRestart && (
+        <p>
+          <T>Pause, then resume this listener to try again.</T>
+        </p>
+      )}
       {checked?.state === "watching" && (
         <p>
           <T>The listener waits for changes in the selected folder.</T>

@@ -4943,7 +4943,6 @@
   "f1d8b1110e39f198": "Telemetry history is unknown",
   "ab46c84c8371e8e6": "Absent hardware and a failed sample stay unknown. They are not shown as zero.",
   "62ec8d5c52422851": "No telemetry samples yet",
-  "d4c193f90d92b964": "The host has not retained a memory or CPU sample in this window.",
   "965c943eed7e2529": "Processes",
   "eace202a7a29d2d1": "Process sample is unknown",
   "a2b7238c7e32c83a": "No processes in this sample",
@@ -4958,7 +4957,6 @@
   "02d300d83e2096a3": "No operational alerts",
   "3f6172264e5333e1": "Send SIGINT",
   "12d394f75dda1393": "Host resources",
-  "d268c664a08df1c4": "Telemetry history and process controls load only while this panel is open.",
   "666ca092876da69e": "Close host resources",
   "4d7dba946e7dbfb7": "Open host resources",
   "0e9a297ec18813e8": "Host resources are unavailable until this workspace is connected.",
@@ -7084,7 +7082,6 @@
   "4ed868be766b5006": "Save listener configuration",
   "d69314c8103dc2cc": "Waiting for the listener",
   "c7421f752579872a": "Listener installed",
-  "a5f54bdc5630614f": "Listener failed to install",
   "f0883251be0cac2a": "Listening paused",
   "1287977638f2b4d0": "Listener status unavailable",
   "97f1f35475d24fb2": "Checking the listener",
@@ -7132,7 +7129,6 @@
   "00b4392984738538": "This connection cannot verify the selected workspace.",
   "6da262ba0294368d": "The Host could not verify the file policy.",
   "1bf81b3a9029e027": "The saved configuration is invalid.",
-  "df73473211413b60": "The Host could not install a file watcher.",
   "a58dfa7bdf046a2e": "The Host could not read a baseline for this folder.",
   "1117d69c561d3997": "Capabilities",
   "dd62d6992f6458ef": "Connected capabilities",
@@ -7164,5 +7160,8 @@
   "b8bc923e07e8c767": "Last sampled bucket",
   "52bcd2dfbf4065b0": "No samples in this range",
   "363d3eee1869ced2": "Hatched spans have no sample",
-  "c7711a89b1bb88cb": "Point or use the arrow keys to inspect a bucket."
+  "c7711a89b1bb88cb": "Point or use the arrow keys to inspect a bucket.",
+  "dd634028365bc2c5": "Listener not running",
+  "8ccea9885323890a": "Pause, then resume this listener to try again.",
+  "52850e7e8a782b73": "The Host has no active file watcher for this folder."
 }

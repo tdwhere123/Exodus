@@ -105,6 +105,7 @@ import {
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
 
+export { ConnectedWorkspaceCapabilityDirectory } from "./ConnectedWorkspaceCapabilityDirectory";
 export { saveAboutMeProfile } from "./profileAutosave";
 export type { LocalGoogleAuthController };
 

@@ -518,18 +518,22 @@ export const layerObservationCollectors = Layer.effect(
 
     const supervisePush = Effect.fn("ObservationCollectors.supervisePush")(function* () {
       if (pushKinds.length === 0) return;
-      const rows = yield* sql<{ subscriptionId: ObservationSubscriptionId }>`
-        SELECT subscription_id AS subscriptionId FROM exodus_observation_subscriptions
-        WHERE status = 'active' AND source_kind IN ${sql.in(pushKinds)}
+      const rows = yield* sql<{
+        subscriptionId: ObservationSubscriptionId;
+        status: "active" | "paused";
+      }>`
+        SELECT subscription_id AS subscriptionId, status FROM exodus_observation_subscriptions
+        WHERE status IN ('active', 'paused') AND source_kind IN ${sql.in(pushKinds)}
           AND ${activeOwningBotsFilter(sql)}
         ORDER BY subscription_id
       `;
-      const live = new Set(rows.map(({ subscriptionId }) => subscriptionId));
-      watch.pruneFailures(live);
+      const active = rows.filter(({ status }) => status === "active");
+      const live = new Set(active.map(({ subscriptionId }) => subscriptionId));
+      watch.pruneReceipts(live, new Set(rows.map(({ subscriptionId }) => subscriptionId)));
       for (const [subscriptionId, { driver }] of pushSessions) {
         if (!live.has(subscriptionId)) yield* stopForUpdate(subscriptionId, driver);
       }
-      for (const { subscriptionId } of rows) {
+      for (const { subscriptionId } of active) {
         const sub = yield* readLive(subscriptionId);
         if (sub === undefined) continue;
         const driver = selectObservationCollector(sub.sourceKind, pushDrivers);

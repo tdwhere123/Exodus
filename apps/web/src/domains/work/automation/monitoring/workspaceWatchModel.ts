@@ -203,7 +203,7 @@ export const WATCH_FAILURE_LABELS = {
   invalid_config: msg("The saved configuration is invalid."),
   directory_unavailable: msg("The directory cannot be reached on this Host."),
   not_authorized: msg("This connection cannot verify the selected workspace."),
-  watch_unavailable: msg("The Host could not install a file watcher."),
+  watch_unavailable: msg("The Host has no active file watcher for this folder."),
   baseline_failed: msg("The Host could not read a baseline for this folder."),
 } satisfies Record<
   NonNullable<WorkspaceFileWatchStatusResponse["failure"]>,

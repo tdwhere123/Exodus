@@ -66,7 +66,7 @@ function commandFailure(result: {
   return null;
 }
 
-export { AccountRow };
+export { AccountRow, ExternalMcpHost };
 export { SubscriptionSourceFields } from "./SubscriptionSourceFields";
 export { emptySubscriptionSourceDraft } from "./subscriptionSourceConfig";
 

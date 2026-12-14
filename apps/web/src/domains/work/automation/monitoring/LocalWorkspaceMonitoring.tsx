@@ -336,6 +336,7 @@ export function LocalWorkspaceMonitoring({
                 subscription={focused}
                 readStatus={ports.status}
                 events={events}
+                canRestart={writable && focused.status === "active"}
                 onOpenEvent={(event) => openSource(focused.subscriptionId, event)}
                 onOpenActivity={() => openActivity(focused.subscriptionId)}
               />
