@@ -67,6 +67,8 @@ export const CreateAuthSessionInput = Schema.Struct({
   proofKeyThumbprint: Schema.optionalKey(Schema.String),
   /** Set only for newly issued server-signed inbound peer credentials. */
   peerLinkAttested: Schema.optionalKey(Schema.Literal(true)),
+  /** Server-only provenance of a successful desktop bootstrap bearer exchange. */
+  desktopBootstrapAttested: Schema.optionalKey(Schema.Literal(true)),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -266,7 +268,8 @@ export const make = Effect.gen(function* () {
           expires_at,
           revoked_at,
           proof_key_thumbprint,
-          peer_link_attested
+          peer_link_attested,
+          desktop_bootstrap_attested
         )
         VALUES (
           ${input.sessionId},
@@ -283,7 +286,8 @@ export const make = Effect.gen(function* () {
           ${input.expiresAt},
           NULL,
           ${input.proofKeyThumbprint ?? null},
-          ${input.peerLinkAttested === true ? 1 : 0}
+          ${input.peerLinkAttested === true ? 1 : 0},
+          ${input.desktopBootstrapAttested === true ? 1 : 0}
         )
         ${ignoreExisting ? sql`ON CONFLICT(session_id) DO NOTHING` : sql``}
       `,

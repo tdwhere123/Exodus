@@ -28,7 +28,16 @@ import { act, render } from "../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 const environmentId = EnvironmentId.make("directory");
-vi.mock("~/environments/environments", () => ({ usePrimaryEnvironmentId: () => environmentId }));
+vi.mock("~/environments/environments", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const absentPresentation = Atom.make(null);
+  return {
+    environmentPresentations: { presentationAtom: () => absentPresentation },
+    usePrimaryEnvironmentId: () => environmentId,
+    // The directory fixture intentionally has no registered Host/archive connection.
+    useEnvironment: () => undefined,
+  };
+});
 vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => RequestId.make("inbox-decision"),
 }));
@@ -172,15 +181,22 @@ it("opens details from the portrait rail and waits for the authoritative decisio
   await using screen = await render(<Directory expanded={false} />, { router: false });
   await screen.getByRole("button", { name: "Inbox, 1 waiting for you" }).click();
   const row = projection.card.pendingItems[0]!;
-  const message = screen.getByRole("button", { name: row.sourceLabel + " · " + row.summary });
+  const message = screen.getByRole("button", { name: "View approval", exact: true });
+  expect(screen.container.querySelector("[data-inbox-pending-summary]")?.textContent).toBe(
+    row.summary,
+  );
   await message.click();
   const details = page.getByRole("dialog", { name: row.summary });
-  await expect.element(details.getByText(grantRequest.projectId, { exact: true })).toBeVisible();
+  await expect.element(details).toBeVisible();
+  expect(details.element().textContent).toContain("Project " + grantRequest.projectId);
   expect(dispatch).not.toHaveBeenCalled();
   await userEvent.keyboard("{Escape}");
-  await expect.element(details).not.toBeInTheDocument();
-  await expect.element(message).toBeVisible();
-  const approve = screen.getByRole("button", { name: "Approve", exact: true });
+  await expect.element(details, { timeout: 2000 }).not.toBeInTheDocument();
+  await expect.element(message, { timeout: 2000 }).toBeVisible();
+  expect(dispatch).not.toHaveBeenCalled();
+
+  await message.click();
+  const approve = details.getByRole("button", { name: "Approve", exact: true });
   await approve.click();
   expect(dispatch).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
@@ -210,7 +226,7 @@ it("keeps the inbox open on failed navigation and closes the drawer after openin
   await using screen = await render(<Directory />, { router: false });
   await screen.getByRole("button", { name: "Inbox, 1 waiting for you" }).click();
   const row = projection.card.pendingItems[0]!;
-  await screen.getByRole("button", { name: row.sourceLabel + " · " + row.summary }).click();
+  await screen.getByRole("button", { name: "View approval", exact: true }).click();
   const source = page.getByRole("button", { name: "Go to source" });
   await source.click();
   expect(openWorkspaceInboxTarget).toHaveBeenCalledWith(row.item.target);

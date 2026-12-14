@@ -439,6 +439,14 @@ const make = Effect.gen(function* () {
     target: ResourceRefOf<"observation">,
     actor: ResolverActor,
   ) {
+    const { sourceRevision, ...resource } = target;
+    if (
+      sourceRevision !== undefined &&
+      target.sourceId === undefined &&
+      target.eventId === undefined
+    ) {
+      return deny("not_found");
+    }
     if (target.sourceId !== undefined || target.eventId !== undefined) {
       let resolvedSourceId = target.sourceId;
       if (resolvedSourceId === undefined) {
@@ -469,10 +477,15 @@ const make = Effect.gen(function* () {
       if (sub !== undefined && sub.status === "deleted") return deny("not_found");
       const denied = yield* authorizeFormalSourceForActor(authorization, source, actor);
       if (denied !== undefined) return denied;
+      if (sourceRevision !== undefined && sourceRevision !== source.revision) {
+        return deny("not_found");
+      }
       return allow({
-        resource: target,
+        resource,
         subscriptionId: target.subscriptionId,
         ...buildSourceRouteMetadata(source, actor),
+        // Only a client requesting this check receives versioned route metadata.
+        ...(sourceRevision !== undefined ? { revision: source.revision } : {}),
       });
     }
     const [sub] = yield* sql<{

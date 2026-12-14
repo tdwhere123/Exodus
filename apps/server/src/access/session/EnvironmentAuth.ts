@@ -92,6 +92,7 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "./store/AuthPairingLinks.ts";
 import { requestUrl } from "../../platform/http/requestUrl.ts";
+import { desktopBootstrapSessionOptions } from "./localDesktopOwner.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 
@@ -618,8 +619,7 @@ export const make = Effect.gen(function* () {
             if (grantedScopes.length === 0) {
               return yield* new ServerAuthScopeNotGrantedError({});
             }
-            // Only plain pairing links renew. T3 Connect, CLI, desktop and peer sessions keep
-            // their own lifetimes, so unlinking Connect or rotating a credential still cuts off.
+            // Plain DPoP pairing renews; T3 Connect, CLI, desktop and peer tokens keep their own lifetimes.
             const renewable =
               input?.proofKeyThumbprint !== undefined &&
               grant.method === "one-time-token" &&
@@ -636,7 +636,7 @@ export const make = Effect.gen(function* () {
                     }
                   : {}),
                 ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
-                replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
+                ...desktopBootstrapSessionOptions(config, grant.method, input?.proofKeyThumbprint),
                 client: {
                   ...requestMetadata,
                   ...(grant.label ? { label: grant.label } : {}),

@@ -12,7 +12,10 @@ import type {
   RuntimeRequestId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import type { ObservationDelivery } from "@exodus/contracts/observation";
+import type {
+  InboxNotificationReference,
+  ObservationDelivery,
+} from "@exodus/contracts/observation";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { WorkWaitingReason } from "@exodus/contracts/work";
 import type { WorkflowQuestion } from "@exodus/contracts/workflow";
@@ -98,6 +101,7 @@ export interface ActivityFeedItem {
   readonly occurredAt: string;
   readonly target: ResourceRef;
   readonly wakesModel: boolean;
+  readonly inboxNotification?: InboxNotificationReference;
 }
 
 const ATTENTION_KIND_PRIORITY: Record<PendingAttentionKind, number> = {
@@ -527,6 +531,20 @@ export function activityFeedItems(input: {
       ],
     });
     for (const notice of notificationFeed) {
+      const [eventId] = notice.eventIds;
+      const [sourceRef] = notice.sourceRefs;
+      const event = eventId === undefined ? undefined : observationState.events[eventId];
+      const inboxNotification =
+        notice.status === "delivered" &&
+        notice.eventIds.length === 1 &&
+        notice.sourceRefs.length === 1 &&
+        eventId !== undefined &&
+        sourceRef !== undefined &&
+        event?.subscriptionId === notice.subscriptionId &&
+        event.sourceRef.sourceId === sourceRef.sourceId &&
+        event.sourceRef.revision === sourceRef.revision
+          ? { deliveryId: notice.deliveryId, eventId, sourceRef }
+          : undefined;
       items.push({
         id: `obs-notification:${notice.deliveryId}`,
         kind: "observation_notification",
@@ -541,6 +559,7 @@ export function activityFeedItems(input: {
           subscriptionId: notice.subscriptionId,
         },
         wakesModel: false,
+        ...(inboxNotification === undefined ? {} : { inboxNotification }),
       });
     }
   }

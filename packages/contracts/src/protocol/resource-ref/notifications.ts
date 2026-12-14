@@ -18,6 +18,7 @@ import {
   ObservationRuleId,
   ObservationSubscriptionId,
   RoomId,
+  Revision,
   SourceId,
   WorkItemId,
 } from "../identity/ids.ts";
@@ -278,6 +279,7 @@ export const ObservationResourceRef = strictNotificationStruct({
   subscriptionId: ObservationSubscriptionId,
   eventId: Schema.optionalKey(ObservationEventId),
   sourceId: Schema.optionalKey(SourceId),
+  sourceRevision: Schema.optionalKey(Revision),
 });
 export type ObservationResourceRef = typeof ObservationResourceRef.Type;
 
@@ -317,6 +319,7 @@ export const ResourceRefRoute = strictNotificationStruct({
   roomId: Schema.optionalKey(RoomId),
   workItemId: Schema.optionalKey(WorkItemId),
   sourceId: Schema.optionalKey(SourceId),
+  revision: Schema.optionalKey(Revision),
   viewId: Schema.optionalKey(RichViewId),
   subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
   ruleId: Schema.optionalKey(ObservationRuleId),

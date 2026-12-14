@@ -103,6 +103,14 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "client_runtime",
     binding: "createExodusAutomationRuleListCommand",
   },
+  "exodus.inbox.notification.list": {
+    kind: "server_only",
+    reason: "The desktop owner's web inbox reads the Host's durable archive directly.",
+  },
+  "exodus.inbox.notification.setArchived": {
+    kind: "server_only",
+    reason: "The desktop owner's web inbox writes archive state directly to the Host.",
+  },
   "exodus.observation.sources.catalog": {
     kind: "server_only",
     reason: "FE-23 reads the source catalog. This card exposes the server method only.",

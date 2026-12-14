@@ -19,6 +19,7 @@ import {
 } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import ExodusV010 from "./ExodusV010.ts";
 import GmailExternalAccountIdentity from "./GmailExternalAccountIdentity.ts";
+import InboxNotificationArchive from "./InboxNotificationArchive.ts";
 import ManagedSkillPackages from "./ManagedSkillPackages.ts";
 import { collectionHealthDdl } from "./settings/collectionHealth.ts";
 import { externalMcpDdl } from "./settings/externalMcp.ts";
@@ -38,6 +39,7 @@ const loader = Migrator.fromRecord({
   }),
   "4_ManagedSkillPackages": ManagedSkillPackages,
   "5_GmailExternalAccountIdentity": GmailExternalAccountIdentity,
+  "6_InboxNotificationArchive": InboxNotificationArchive,
 });
 const migrate = Migrator.make({});
 
