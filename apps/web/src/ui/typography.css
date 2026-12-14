@@ -86,7 +86,7 @@ body[data-exodus-shell]:has([data-ex-desktop][data-exodus-shell]) {
   --ex-text-ui: var(--desk-ui-size);
   --ex-text-body: var(--ex-text-ui);
   --ex-text-title: calc(var(--ex-text-ui) + 1px);
-  --ex-text-display: calc(var(--ex-text-ui) + 4px);
+  --ex-text-display: var(--ex-text-title);
   --ex-text-caption: calc(var(--ex-text-ui) - 1px);
   --ex-text-micro: var(--ex-text-caption);
 }
