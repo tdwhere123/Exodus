@@ -173,13 +173,16 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     notice: null as string | null,
   });
   const preferenceWrite = useRef(0);
-  // SettingsSurface is keyed by host, but this controller survives a host switch.
-  useLayoutEffect(
-    () => () => {
-      preferenceWrite.current += 1;
-    },
-    [o.resolvedEnvId],
-  );
+  const preferenceReceiptScope = useRef<{
+    readonly environmentId: EnvironmentId | null;
+    readonly lifetime: AbortController;
+  } | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Shut off externally pending persistence receipts when this Host scope closes or unmounts.
+  useLayoutEffect(() => {
+    const scope = { environmentId: o.resolvedEnvId, lifetime: new AbortController() };
+    preferenceReceiptScope.current = scope;
+    return () => scope.lifetime.abort();
+  }, [o.resolvedEnvId]);
   const waitingRef = useRef(false);
   const popupRef = useRef<GoogleSignInPopup | null>(null);
 
@@ -285,9 +288,14 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         failureMessage: failMsg,
       });
     }
-    if (writes.length === 0) return;
+    const scope = preferenceReceiptScope.current;
+    if (writes.length === 0 || scope?.environmentId !== o.resolvedEnvId) return;
     const attempt = ++preferenceWrite.current;
-    void settlePreferenceWrites(writes, o, () => preferenceWrite.current === attempt);
+    void settlePreferenceWrites(
+      writes,
+      o,
+      () => !scope.lifetime.signal.aborted && preferenceWrite.current === attempt,
+    );
   };
   const updateClientPref = (patch: ClientSettingsPatch) => applyPref(patch, {}, "");
   const withSaved =
