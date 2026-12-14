@@ -85,7 +85,7 @@
 
 [data-inbox-message-paper] {
   --inbox-fog-face: light-dark(
-    color-mix(in srgb, var(--ex-canvas) 93%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-canvas) 95.55%, var(--ex-text)),
     color-mix(in srgb, var(--ex-canvas) 76%, var(--ex-text))
   );
   --inbox-card-quiet: light-dark(
@@ -96,8 +96,16 @@
   border-radius: inherit;
   background-color: var(--inbox-fog-face);
   box-shadow:
-    0 2px 6px -2px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent),
-    0 9px 17px -10px color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent);
+    0 2px 6px -2px
+      light-dark(
+        color-mix(in srgb, var(--ex-shadow-ink) 9%, transparent),
+        color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent)
+      ),
+    0 9px 17px -10px
+      light-dark(
+        color-mix(in srgb, var(--ex-shadow-ink) 8%, transparent),
+        color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent)
+      );
   transform: translateX(var(--inbox-swipe-x, 0px));
   transition: transform 230ms var(--ex-ease-crisp);
   overflow: clip;
@@ -106,14 +114,14 @@
 /* The rear layers are the actual cards, not borders or duplicate silhouettes. */
 [data-inbox-notice][data-peek="1"] [data-inbox-message-paper] {
   background-color: light-dark(
-    color-mix(in srgb, var(--ex-canvas) 88%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-canvas) 91.4%, var(--ex-text)),
     color-mix(in srgb, var(--ex-canvas) 80.5%, var(--ex-text))
   );
 }
 
 [data-inbox-notice][data-peek="2"] [data-inbox-message-paper] {
   background-color: light-dark(
-    color-mix(in srgb, var(--ex-canvas) 83%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-canvas) 87.2%, var(--ex-text)),
     color-mix(in srgb, var(--ex-canvas) 85%, var(--ex-text))
   );
 }

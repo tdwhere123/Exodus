@@ -158,6 +158,11 @@ it.each(["ember", "dark"])(
       expect(style.boxShadow).not.toContain("inset");
       return luminance(panelFill, peakSheen, style.backgroundColor);
     });
+    if (theme === "ember") {
+      // Reject the older, heavier gray face and backing even if their separation passed.
+      expect(front!).toBeGreaterThan(0.83);
+      expect(rear!).toBeGreaterThan(0.69);
+    }
     const direction = theme === "dark" ? 1 : -1;
     const minimumTierGap = theme === "dark" ? 0.009 : 0.06;
     expect(front! - middle!).toBeGreaterThan(minimumTierGap);
