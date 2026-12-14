@@ -21,6 +21,7 @@ import {
 import {
   attachCommitReferenceToActiveTargetDraft,
   attachFileReferenceToActiveTargetDraft,
+  attachHistoricalFileToActiveTargetDraft,
   buildGitCommitDetail,
   mapBranchCommitsToSummaries,
   mapVcsRefsToBranches,
@@ -220,13 +221,15 @@ export function useGitWorkbench(
       : undefined;
 
   const commitSource =
-    commitDiffQuery.data?.sources.find((source) => source.kind === "commit") ??
-    commitDiffQuery.data?.sources[0] ??
-    null;
+    commitDiffQuery.data?.sources.find(
+      (source) => source.kind === "commit" && source.headRef === effectiveSelectedCommit?.hash,
+    ) ?? null;
   const commitDetailError =
     commitDiffQuery.error !== null
       ? formatGitErrorDetail(commitDiffQuery.error, gt("Unable to load commit changes."))
-      : null;
+      : commitDiffQuery.data && !commitSource
+        ? gt("Unable to load commit changes.")
+        : null;
   const commitDetail =
     effectiveSelectedCommit !== null
       ? buildGitCommitDetail({
@@ -304,6 +307,17 @@ export function useGitWorkbench(
   };
 
   const handleBringToConversation = (filePath: string) => {
+    if (activeTab === "graph") {
+      if (projectId && effectiveSelectedCommit) {
+        attachHistoricalFileToActiveTargetDraft(
+          interactionStore,
+          projectId,
+          { kind: "commit", commitSha: effectiveSelectedCommit.hash },
+          filePath,
+        );
+      }
+      return;
+    }
     attachFileReferenceToActiveTargetDraft(interactionStore, projectId, filePath);
   };
 
@@ -428,7 +442,6 @@ export function useGitWorkbench(
     selectedCommitHash: effectiveSelectedCommit?.hash ?? null,
     onSelectCommit: (hash: string | null) => setSelectedCommitHash(hash),
     commitDetail,
-    onCopySha: (commit) => copyTextToClipboard(commit.hash),
     onCreateBranch: gitActions.handleRequestCreateBranch,
     onCherryPick: (commit) => void gitActions.handleCherryPick(commit),
     onCheckoutCommit: (commit) => void gitActions.handleCheckoutCommit(commit),

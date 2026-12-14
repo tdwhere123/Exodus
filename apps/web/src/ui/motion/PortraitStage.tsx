@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 
 import { cn } from "../cn";
 import { UserCircle } from "../icons";
@@ -91,7 +91,13 @@ export function PortraitStage({
       data-shape={shape}
       data-fallback={showFallback ? "" : undefined}
       className={cn(className)}
-      style={{ width: resolvedWidth, height: resolvedHeight }}
+      style={
+        {
+          width: resolvedWidth,
+          height: resolvedHeight,
+          "--portrait-inset": `${Math.min(resolvedWidth, resolvedHeight) * 0.08}px`,
+        } as CSSProperties
+      }
     >
       {showFallback ? (
         <span

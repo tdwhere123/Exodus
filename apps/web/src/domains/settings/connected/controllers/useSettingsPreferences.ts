@@ -4,7 +4,7 @@ import type { ClientSettings, GoogleProfile } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
 import { useGT } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { CustomExodusTheme } from "~/appearance/themeEngine";
 import {
@@ -21,9 +21,11 @@ import {
 } from "~/appearance/themeRuntime";
 import { serverEnvironment } from "~/environments/server";
 import {
-  updateClientSettings,
+  persistClientSettingsUpdate,
   useUpdateEnvironmentSettings,
 } from "~/environments/settings/clientSettings";
+import type { ClientSettingsPatch } from "@exodus/contracts/host/settings";
+import { settlePreferenceWrites } from "./settingsWriteReceipt";
 import { readLocalApi } from "~/host/localApi";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { isExodusThemeId, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
@@ -170,6 +172,14 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     waiting: false,
     notice: null as string | null,
   });
+  const preferenceWrite = useRef(0);
+  // SettingsSurface is keyed by host, but this controller survives a host switch.
+  useLayoutEffect(
+    () => () => {
+      preferenceWrite.current += 1;
+    },
+    [o.resolvedEnvId],
+  );
   const waitingRef = useRef(false);
   const popupRef = useRef<GoogleSignInPopup | null>(null);
 
@@ -258,15 +268,28 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     };
   }, [g.waiting, o.resolvedEnvId]);
 
-  const applyPref = (cp: Record<string, unknown>, sp: Record<string, unknown>, failMsg: string) => {
+  const applyPref = (cp: ClientSettingsPatch, sp: Record<string, unknown>, failMsg: string) => {
+    const writes: Parameters<typeof settlePreferenceWrites>[0][number][] = [];
     if (Object.keys(cp).length > 0) {
-      void updateClientSettings(cp as Parameters<typeof updateClientSettings>[0]);
-      o.markSaved();
+      writes.push({
+        save: () => persistClientSettingsUpdate((current) => ({ ...current, ...cp })),
+        failureMessage: gt("Could not save this setting on this device."),
+      });
     }
-    saveEnvPatch(o.resolvedEnvId, sp, failMsg, o, updateEnv);
+    if (o.resolvedEnvId && Object.keys(sp).length > 0) {
+      writes.push({
+        save: () =>
+          new Promise<void>((resolve, reject) =>
+            updateEnv(sp, { onSaved: resolve, onFailed: reject }),
+          ),
+        failureMessage: failMsg,
+      });
+    }
+    if (writes.length === 0) return;
+    const attempt = ++preferenceWrite.current;
+    void settlePreferenceWrites(writes, o, () => preferenceWrite.current === attempt);
   };
-  const updateClientPref = (patch: Parameters<typeof updateClientSettings>[0]) =>
-    applyPref(patch, {}, "");
+  const updateClientPref = (patch: ClientSettingsPatch) => applyPref(patch, {}, "");
   const withSaved =
     <A extends unknown[]>(fn: (...args: A) => void) =>
     (...args: A) => {

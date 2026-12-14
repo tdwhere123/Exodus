@@ -2395,7 +2395,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -2407,7 +2410,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -6357,7 +6363,6 @@
   "dd5ddef27d5a5319": "Failed to load automations from host environment.",
   "dc812ae160ef8a59": "Unable to load delegated Workers.",
   "2f2050d69fbce413": "Could not confirm the Worker action.",
-  "1586a340a3d0dd50": "Artifact reference: {label}",
   "d4b90e93332d4587": "{count}h",
   "85ce028962cd1aea": "Low available host memory headroom",
   "c52ee2488a53fd47": "All host execution slots are currently busy",
@@ -6936,5 +6941,15 @@
   "cfbf11e262b3c9af": "May use: {resources}",
   "90e5d92dcad8f448": "Discovered by {provider}",
   "cfa6449db20acd8d": "Availability unknown",
-  "8bbdee146023f959": "No neighbor uses this skill provider"
+  "8bbdee146023f959": "No neighbor uses this skill provider",
+  "5aa2551f76aadd12": "Turn changes",
+  "111295a2a33c6725": "Turn diff unavailable",
+  "d5bd552691707357": "Delivery record",
+  "27b6df757f91ba81": "The original file is not available for preview. This record identifies the delivered version.",
+  "e5641be847382f0f": "Revision",
+  "6e3df767c4b7bba0": "Could not copy SHA.",
+  "4e70f54e7d735736": "The snapshot for this turn is unavailable. The working tree was not opened.",
+  "7353c6315483ea5d": "This file is not available in the requested snapshot.",
+  "6b36ce3cce36a70a": "Could not save this setting on this device.",
+  "1bf84b847197a046": "Delivery record unavailable."
 }

@@ -93,9 +93,9 @@ describe("Contacts rail", () => {
       ],
     });
     expect(html).toContain('data-attention="needs_you"');
-    expect(html).toContain(
-      '<span aria-label="Waiting for you" data-relation="contact-indicator" role="img"><span data-relation="contact-needs-you-dot" aria-hidden="true"></span></span>',
-    );
+    expect(html).toContain('aria-label="Waiting for you" data-relation="contact-indicator"');
+    expect(html).toContain('data-relation="contact-needs-you-icon"');
+    expect(html).not.toContain('data-relation="contact-needs-you-dot"');
     expect(html).toContain("Needs project access");
     expect(html).not.toContain("99+");
     expect(html).not.toContain("Notes are ready");

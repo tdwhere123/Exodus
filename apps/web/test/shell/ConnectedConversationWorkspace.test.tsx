@@ -6,6 +6,10 @@ import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversa
 import type { ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
+  CheckpointId,
+  CheckpointScopeId,
+  RunId,
+  ThreadId,
   ConversationId,
   PositiveInt,
   ReceiptId,
@@ -615,6 +619,52 @@ describe("ConnectedConversationWorkspace", () => {
     mocked.addViewToResources.mockClear();
     onOpenFile?.({ item, path: "/etc/passwd" });
     expect(mocked.addViewToResources).not.toHaveBeenCalled();
+  });
+
+  it("opens changes by original run and checkpoint instead of using display order or the live tree", () => {
+    render(mainId);
+    const { onJumpToDiff } = lastTimelineProps();
+    const row = toolRow(undefined);
+    const runId = RunId.make("run-7");
+    const threadId = ThreadId.make("thread-7");
+    const checkpointId = CheckpointId.make("cp:7");
+    const scopeId = CheckpointScopeId.make("scope:7");
+    const item: TimelineWindowItem = {
+      ...row,
+      runId,
+      threadId,
+      bindingGeneration: 1,
+      displayOrder: 99,
+      item: {
+        ...row.item,
+        runId,
+        threadId,
+        status: "completed",
+        type: "checkpoint",
+        checkpointId,
+        scopeId,
+        files: [],
+      },
+    };
+    onJumpToDiff?.({ item, path: "src/app.ts" });
+    expect(mocked.addViewToResources).toHaveBeenCalledExactlyOnceWith({
+      kind: "diff",
+      projectId,
+      scope: {
+        kind: "turn",
+        conversationId: mainId,
+        bindingId: row.bindingId,
+        bindingGeneration: 1,
+        environmentId,
+        threadId,
+        runId,
+        checkpoint: { id: checkpointId, scopeId },
+        path: "src/app.ts",
+      },
+    });
+    onJumpToDiff?.({ item: { ...item, runId: null } });
+    onJumpToDiff?.({ item, path: "../outside.ts" });
+    expect(mocked.addViewToResources).toHaveBeenCalledTimes(1);
   });
 
   it("routes a confirmed Fork from the Main rail to the Fork conversation layer", async () => {

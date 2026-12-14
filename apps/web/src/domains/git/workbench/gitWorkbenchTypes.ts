@@ -129,7 +129,7 @@ export interface GitWorkbenchProps {
   readonly selectedCommitHash?: string | null | undefined;
   readonly onSelectCommit?: ((hash: string | null) => void) | undefined;
   readonly commitDetail?: GitCommitDetail | null | undefined;
-  readonly onCopySha?: ((commit: GitCommitSummary) => void) | undefined;
+  readonly onCopySha?: ((commit: GitCommitSummary) => void | Promise<void>) | undefined;
   readonly onCreateBranch?: ((commit: GitCommitSummary) => void) | undefined;
   readonly onCherryPick?: ((commit: GitCommitSummary) => void) | undefined;
   readonly onCheckoutCommit?: ((commit: GitCommitSummary) => void) | undefined;

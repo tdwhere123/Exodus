@@ -27,7 +27,7 @@ export interface CommitDetailPaneProps {
   readonly detail: GitCommitDetail;
   readonly fileDetailsAvailable?: boolean;
   readonly onClose: () => void;
-  readonly onCopySha?: ((commit: GitCommitSummary) => void) | undefined;
+  readonly onCopySha?: ((commit: GitCommitSummary) => void | Promise<void>) | undefined;
   readonly onCreateBranch?: ((commit: GitCommitSummary) => void) | undefined;
   readonly onCherryPick?: ((commit: GitCommitSummary) => void) | undefined;
   readonly onCheckoutCommit?: ((commit: GitCommitSummary) => void) | undefined;
@@ -107,18 +107,18 @@ function CommitMessage({
   onCopySha,
 }: Pick<CommitDetailPaneProps, "onCopySha"> & { commit: GitCommitSummary }) {
   const gt = useGT();
-  const [copiedHash, setCopiedHash] = useState<string | null>(null);
+  const [copyState, setCopyState] = useState<"idle" | "pending" | "copied" | "failed">("idle");
   const locale = useLocale();
-  const justCopied = copiedHash === commit.hash;
+  const justCopied = copyState === "copied";
   const bodyBlocks = parseCommitBodyBlocks(commit.body);
   const handleCopySha = async () => {
-    onCopySha?.(commit);
+    setCopyState("pending");
     try {
-      if (!navigator.clipboard) return;
-      await navigator.clipboard.writeText(commit.hash);
-      setCopiedHash(commit.hash);
+      if (onCopySha) await onCopySha(commit);
+      else await navigator.clipboard.writeText(commit.hash);
+      setCopyState("copied");
     } catch {
-      setCopiedHash(null);
+      setCopyState("failed");
     }
   };
   return (
@@ -149,6 +149,7 @@ function CommitMessage({
           type="button"
           data-slot="commit-detail-inline-copy"
           aria-label={justCopied ? gt("SHA copied") : gt("Copy full SHA")}
+          disabled={copyState === "pending"}
           onClick={handleCopySha}
         >
           {justCopied ? (
@@ -157,6 +158,11 @@ function CommitMessage({
             <Copy size={11} aria-hidden="true" />
           )}
         </button>
+        {copyState === "failed" && (
+          <span role="alert">
+            <T>Could not copy SHA.</T>
+          </span>
+        )}
         <span data-slot="commit-detail-author">{commit.authorName}</span>
         <time data-slot="commit-detail-time" className="tabular-nums">
           {formatCommitTimestamp(commit.timestamp, locale)}

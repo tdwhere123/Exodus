@@ -551,6 +551,9 @@ const make = Effect.gen(function* () {
     target: ResourceRefOf<"artifact">,
     actor: ResolverActor,
   ) {
+    if (target.revision !== undefined && (!target.sourceId || target.viewId !== undefined)) {
+      return deny("not_found");
+    }
     if (target.viewId !== undefined)
       return yield* resolveViewArtifact(target, target.viewId, actor);
     if (target.sourceId === undefined) {
@@ -579,6 +582,9 @@ const make = Effect.gen(function* () {
     }
     const source = yield* lookupFormalSource(resolvedSourceId).pipe(Effect.catch(asFault));
     if (source === undefined || source.deletedAt !== null) return deny("not_found");
+    if (target.revision !== undefined && source.revision !== target.revision) {
+      return deny("not_found");
+    }
     if (target.workItemId !== undefined) {
       const matchesWorkItem =
         (source.owner.kind === "restricted_work" &&
@@ -600,15 +606,31 @@ const make = Effect.gen(function* () {
         const denied = yield* verifyCallerProjectAccess(actor.caller, target.projectId);
         if (denied !== undefined) return denied;
       }
-      if (target.kind === "diff" && target.scope.kind === "turn_range") {
+      if (
+        target.kind === "diff" &&
+        (target.scope.kind === "turn_range" || target.scope.kind === "turn")
+      ) {
         const convResolution = yield* resolveConversationResource(
           target,
           target.scope.conversationId,
           actor,
         );
-        return convResolution.status === "denied"
-          ? convResolution
-          : allow({ ...convResolution.route, projectId: target.projectId });
+        if (convResolution.status === "denied") return convResolution;
+        if (target.scope.kind === "turn") {
+          const { bindingId, bindingGeneration, threadId, conversationId } = target.scope;
+          if (actor.kind === "caller" && actor.caller.bindingId !== bindingId) {
+            return deny("source_scope_denied");
+          }
+          const [binding] = yield* sql`
+            SELECT 1 FROM exodus_execution_bindings
+            WHERE binding_id = ${bindingId} AND generation = ${bindingGeneration} AND status = 'valid'
+              AND thread_id = ${threadId} AND conversation_id = ${conversationId}
+              AND project_id = ${target.projectId}
+          `;
+          if (!binding) return deny("not_found");
+          return allow({ ...convResolution.route, bindingId, projectId: target.projectId });
+        }
+        return allow({ ...convResolution.route, projectId: target.projectId });
       }
       return allow({
         resource: target,

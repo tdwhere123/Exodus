@@ -260,7 +260,6 @@ function WorkbenchView({
       onBringToConversation={props.onBringToConversation}
       onBringCommitToConversation={props.onBringCommitToConversation}
       onCopyPath={props.onCopyPath}
-      onOpenFile={props.onOpenFile}
       appearance={props.appearance}
     />
   );

@@ -12,15 +12,36 @@ export default function ArtifactResourceView({ resource, visible }: ViewProps<"a
       aria-label={resource.artifactId}
     >
       <h2 className="text-sm font-medium">
-        <T>Artifact</T>
+        {resource.revision ? <T>Delivery record</T> : <T>Artifact</T>}
       </h2>
+      {resource.revision ? (
+        <p className="text-sm text-(color:--ex-text-muted)">
+          <T>
+            The original file is not available for preview. This record identifies the delivered
+            version.
+          </T>
+        </p>
+      ) : null}
       <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-sm">
-        <dt className="text-(color:--ex-text-muted)">
-          <T>Id</T>
-        </dt>
-        <dd className="wrap-anywhere">
-          <Var>{resource.artifactId}</Var>
-        </dd>
+        {resource.revision ? (
+          <>
+            <dt className="text-(color:--ex-text-muted)">
+              <T>Revision</T>
+            </dt>
+            <dd className="tabular-nums">
+              <Var>{resource.revision}</Var>
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-(color:--ex-text-muted)">
+              <T>Id</T>
+            </dt>
+            <dd className="wrap-anywhere">
+              <Var>{resource.artifactId}</Var>
+            </dd>
+          </>
+        )}
         {resource.sourceId ? (
           <>
             <dt className="text-(color:--ex-text-muted)">

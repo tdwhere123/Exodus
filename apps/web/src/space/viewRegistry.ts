@@ -382,6 +382,8 @@ export function describeResourceTitle(ref: ResourceRef, translate: MessageResolv
           return `${diff} · ${scope.baseRef ?? translate(msg("Branch"))}`;
         case "commit":
           return `${diff} · ${scope.commitSha.slice(0, 7)}`;
+        case "turn":
+          return translate(msg("Turn changes"));
         case "turn_range":
           return `${translate(msg("Conversation"))} · ${diff} ${scope.fromTurnCount}–${scope.toTurnCount}`;
       }

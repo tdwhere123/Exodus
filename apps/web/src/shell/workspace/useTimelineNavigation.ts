@@ -10,7 +10,11 @@ import {
   type RichContentReplayResponse,
 } from "@exodus/contracts/content";
 import type { ConversationId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
-import { FileResourceRef, type ResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import {
+  DiffResourceRef,
+  FileResourceRef,
+  type ResourceRef,
+} from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 
@@ -26,6 +30,7 @@ import { toastManager } from "~/ui/layout/toast";
 import { useOpenWorkspaceHistory } from "./historyWorkspaceNavigation";
 import { captureWorkspaceFocus } from "./useExodusWorkspaceActions";
 
+const isDiffResourceRef = Schema.is(DiffResourceRef);
 const isFileResourceRef = Schema.is(FileResourceRef);
 
 function openResource(resource: ResourceRef | null) {
@@ -93,7 +98,40 @@ export function useTimelineNavigation({
   }
 
   return {
-    onJumpToDiff: (target) => openResource(diffResourceForProject(target.item.projectId)),
+    onJumpToDiff: ({ item: row, path }) => {
+      const { item } = row;
+      if (item.type !== "checkpoint" && item.type !== "file_change") {
+        openResource(diffResourceForProject(row.projectId));
+        return;
+      }
+      const resource = {
+        kind: "diff",
+        projectId: row.projectId,
+        scope: {
+          kind: "turn",
+          environmentId,
+          conversationId: row.conversationId,
+          bindingId: row.bindingId,
+          bindingGeneration: row.bindingGeneration,
+          threadId: row.threadId,
+          runId: row.runId,
+          checkpoint:
+            item.type === "checkpoint" ? { id: item.checkpointId, scopeId: item.scopeId } : null,
+          ...(path === undefined ? {} : { path }),
+        },
+      };
+      if (
+        row.conversationId !== conversationId ||
+        item.status !== "completed" ||
+        item.threadId !== row.threadId ||
+        item.runId !== row.runId ||
+        !isDiffResourceRef(resource)
+      ) {
+        toastManager.add({ type: "error", title: gt("Turn diff unavailable") });
+        return;
+      }
+      openResource(resource);
+    },
     onOpenFile: (target) =>
       openResource(fileResourceForProject(target.item.projectId, target.path)),
     onOpenHistoryLink,

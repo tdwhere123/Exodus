@@ -26,6 +26,7 @@ import type {
 } from "../diff-surface/diffSurfaceTypes";
 import {
   attachFileReferenceToActiveTargetDraft,
+  attachHistoricalFileToActiveTargetDraft,
   resolveGitProjectScope,
   resolveTurnRangeThreadId,
   type DraftReferenceStore,
@@ -84,6 +85,7 @@ function scopeEmptyCopy(scope: DiffScope) {
         title: <T>No changes in commit</T>,
         description: <T>This commit recorded no file modifications.</T>,
       };
+    case "turn":
     case "turn_range":
       return {
         title: <T>No file changes in turn</T>,
@@ -117,7 +119,13 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
   const readyProject = projectScope.status === "ready" ? projectScope.project : null;
 
   const { scope } = props.resource;
-  const isTurnRangeScope = scope.kind === "turn_range";
+  const isTurnRangeScope = scope.kind === "turn_range" || scope.kind === "turn";
+  const historical = scope.kind === "turn" || scope.kind === "commit";
+  const requestedPath = historical ? scope.path : undefined;
+  const [selection, setSelection] = useState<{
+    resource: typeof props.resource;
+    fileId: string;
+  } | null>(null);
 
   const domainProjection = useExodusDomainProjection(isTurnRangeScope ? readyEnvId : null);
 
@@ -184,20 +192,27 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
           domainState: domainProjection.state,
           conversationId: scope.conversationId,
           projectId: readyProject.id,
+          environmentId: readyProject.environmentId,
+          ...(scope.kind === "turn" ? { turn: scope } : {}),
         })
       : null;
 
   const turnDiffQuery = useEnvironmentQuery(
-    readyEnvId !== null &&
-      isTurnRangeScope &&
-      turnThreadResolution?.status === "ready" &&
-      scope.kind === "turn_range"
+    readyEnvId !== null && isTurnRangeScope && turnThreadResolution?.status === "ready"
       ? turnDiffQueryAtom({
           environmentId: readyEnvId,
           input: {
             threadId: turnThreadResolution.threadId,
-            fromTurnCount: scope.fromTurnCount,
-            toTurnCount: scope.toTurnCount,
+            ...(scope.kind === "turn"
+              ? {
+                  runId: scope.runId,
+                  checkpoint: scope.checkpoint,
+                  ignoreWhitespace: false,
+                }
+              : {
+                  fromTurnCount: scope.fromTurnCount,
+                  toTurnCount: scope.toTurnCount,
+                }),
           },
         })
       : null,
@@ -208,7 +223,16 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
 
   let resolvedFiles: readonly DiffSurfaceFile[] = props.files ?? [];
   if (!hasExplicitFiles && isTurnRangeScope) {
-    resolvedFiles = mapTurnDiffToDiffFiles(turnDiffQuery.data, readyProject?.title ?? "");
+    if (
+      turnThreadResolution?.status === "ready" &&
+      turnDiffQuery.data?.threadId === turnThreadResolution.threadId &&
+      (scope.kind === "turn"
+        ? turnDiffQuery.data.runId === scope.runId
+        : turnDiffQuery.data.fromTurnCount === scope.fromTurnCount &&
+          turnDiffQuery.data.toTurnCount === scope.toTurnCount)
+    ) {
+      resolvedFiles = mapTurnDiffToDiffFiles(turnDiffQuery.data, readyProject?.title ?? "");
+    }
   } else if (!hasExplicitFiles && isGitRepo) {
     const targetKind =
       scope.kind === "working_tree"
@@ -217,16 +241,27 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
           ? "branch-range"
           : "commit";
     const matchedSource =
-      reviewDiffQuery.data?.sources.find((source) => source.kind === targetKind) ??
-      reviewDiffQuery.data?.sources[0] ??
-      null;
+      reviewDiffQuery.data?.sources.find(
+        (source) =>
+          source.kind === targetKind &&
+          (scope.kind !== "commit" || source.headRef === scope.commitSha),
+      ) ?? null;
     resolvedFiles = mapReviewSourceToDiffFiles(matchedSource, {
       omittedPatchLabel,
     });
   }
 
   const handleBringToConversation = (filePath: string) => {
-    attachFileReferenceToActiveTargetDraft(interactionStore, props.resource.projectId, filePath);
+    if (historical) {
+      attachHistoricalFileToActiveTargetDraft(
+        interactionStore,
+        props.resource.projectId,
+        scope,
+        filePath,
+      );
+    } else {
+      attachFileReferenceToActiveTargetDraft(interactionStore, props.resource.projectId, filePath);
+    }
   };
 
   const handleOpenFile = (file: DiffSurfaceFile) => {
@@ -278,9 +313,18 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
           <T>Could not locate the conversation session associated with this turn range.</T>
         );
       } else if (turnDiffQuery.error !== null) {
-        error = formatDiffErrorDetail(turnDiffQuery.error, gt("Unable to load turn diff."));
+        error =
+          scope.kind === "turn"
+            ? gt("The snapshot for this turn is unavailable. The working tree was not opened.")
+            : formatDiffErrorDetail(turnDiffQuery.error, gt("Unable to load turn diff."));
       } else if (turnDiffQuery.isPending && turnDiffQuery.data === null) {
         loading = true;
+      } else if (
+        scope.kind === "turn" &&
+        (turnDiffQuery.data?.runId !== scope.runId ||
+          turnDiffQuery.data.threadId !== scope.threadId)
+      ) {
+        error = gt("Turn diff unavailable");
       }
     } else {
       if (statusQuery.error !== null) {
@@ -296,8 +340,27 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
     }
   }
 
+  const matches =
+    requestedPath === undefined ? [] : resolvedFiles.filter((file) => file.path === requestedPath);
+  const requestedFile = matches.length === 1 ? matches[0] : undefined;
+  if (
+    requestedPath !== undefined &&
+    !requestedFile &&
+    !loading &&
+    !error &&
+    (hasExplicitFiles ||
+      (readyProject && (!isTurnRangeScope || turnThreadResolution?.status === "ready")))
+  ) {
+    error = gt("This file is not available in the requested snapshot.");
+  }
+  const selected = selection?.resource === props.resource ? selection.fileId : requestedFile?.id;
+  // In compact mode render the requested file first, while retaining the other inline sections.
   const navigation: DiffSurfaceNavigation =
     props.navigation ?? (isNarrowWidth ? "headers" : "rail");
+  const files =
+    navigation === "headers" && requestedFile
+      ? [requestedFile, ...resolvedFiles.filter((file) => file !== requestedFile)]
+      : resolvedFiles;
 
   return (
     <div
@@ -308,7 +371,9 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col"
     >
       <DiffSurface
-        files={resolvedFiles}
+        files={files}
+        selectedFileId={selected}
+        onSelectFile={(fileId) => setSelection({ resource: props.resource, fileId })}
         navigation={navigation}
         appearance={theme.appearance}
         defaultViewMode={props.defaultViewMode}
@@ -320,7 +385,7 @@ export function ConnectedDiffView(props: ConnectedDiffViewProps) {
         emptyDescription={emptyDescription}
         onBringToConversation={handleBringToConversation}
         onCopyPath={(file) => copyPathToClipboard(file.path)}
-        onOpenFile={handleOpenFile}
+        onOpenFile={historical ? undefined : handleOpenFile}
       />
     </div>
   );

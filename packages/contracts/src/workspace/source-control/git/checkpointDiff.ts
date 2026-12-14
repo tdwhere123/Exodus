@@ -3,6 +3,9 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import * as Struct from "effect/Struct";
 
 import {
+  CheckpointId,
+  CheckpointScopeId,
+  RunId,
   NonNegativeInt,
   ThreadId,
   TrimmedNonEmptyString,
@@ -40,6 +43,7 @@ export type ThreadTurnRepositoryDiff = typeof ThreadTurnRepositoryDiff.Type;
 export const ThreadTurnDiff = TurnCountRange.mapFields(
   Struct.assign({
     threadId: ThreadId,
+    runId: Schema.optionalKey(RunId),
     /** The thread folder's own patch; empty when that folder is not a Git repository. */
     diff: Schema.String,
     /** Tracked repositories that changed in the range. Absent when the thread has none. */
@@ -48,13 +52,21 @@ export const ThreadTurnDiff = TurnCountRange.mapFields(
   { unsafePreserveChecks: true },
 );
 
-export const OrchestrationGetTurnDiffInput = TurnCountRange.mapFields(
-  Struct.assign({
+export const OrchestrationGetTurnDiffInput = Schema.Union([
+  Schema.Struct({
     threadId: ThreadId,
+    runId: RunId,
+    checkpoint: Schema.NullOr(Schema.Struct({ id: CheckpointId, scopeId: CheckpointScopeId })),
     ignoreWhitespace: Schema.optionalKey(Schema.Boolean),
   }),
-  { unsafePreserveChecks: true },
-);
+  TurnCountRange.mapFields(
+    Struct.assign({
+      threadId: ThreadId,
+      ignoreWhitespace: Schema.optionalKey(Schema.Boolean),
+    }),
+    { unsafePreserveChecks: true },
+  ),
+]);
 export type OrchestrationGetTurnDiffInput = typeof OrchestrationGetTurnDiffInput.Type;
 
 export const OrchestrationGetTurnDiffResult = ThreadTurnDiff;

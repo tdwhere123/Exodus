@@ -210,7 +210,7 @@
 }
 
 [data-slot="portrait-stage"][data-variant="headshot"]:not([data-fallback]) {
-  padding: 8% 8% 0;
+  padding: var(--portrait-inset) var(--portrait-inset) 0;
 }
 
 [data-slot="portrait-stage-image"] {

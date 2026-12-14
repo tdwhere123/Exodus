@@ -101,6 +101,41 @@ beforeEach(() => {
 });
 
 describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
+  it("opens the exact delivery record instead of the same-named file in the main copy", () => {
+    const workItemId = WorkItemId.make("isolated-worker");
+    const artifact = {
+      sourceId: SourceId.make(`worker-artifact:att-${workItemId}:README.md`),
+      revision: Revision.make(3),
+    };
+    const openResourceInTemporaryLayer = vi.fn(() => true);
+    render(
+      <WorkerLayerSurface
+        domainState={{
+          ...makeWorkerBaseDomainState(),
+          workItems: {
+            [workItemId]: makeWorkerItem({
+              workItemId,
+              status: "completed",
+              artifacts: [artifact],
+            }),
+          },
+          workAttempts: { [`att-${workItemId}`]: makeWorkerAttempt(workItemId) },
+        }}
+        workItemId={workItemId}
+        spaceStore={{ openResourceInTemporaryLayer, popTemporaryLayer: vi.fn() }}
+      />,
+    );
+    capturedReadOnlyProps?.onOpenArtifact?.(`${artifact.sourceId}@2`);
+    expect(openResourceInTemporaryLayer).not.toHaveBeenCalled();
+    capturedReadOnlyProps?.onOpenArtifact?.(`${artifact.sourceId}@3`);
+    expect(openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith({
+      kind: "artifact",
+      artifactId: `${artifact.sourceId}@3`,
+      ...artifact,
+      workItemId,
+    });
+  });
+
   it("updates delegation in place without incrementing Main unread and inserts draft reference without mutating activeTarget", () => {
     const workId = WorkItemId.make("work-inline");
     const store = createInteractionTargetStore({ storage: null });

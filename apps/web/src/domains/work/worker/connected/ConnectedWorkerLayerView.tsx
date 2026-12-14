@@ -7,10 +7,8 @@ import type {
   RuntimeRequestId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
-import { FileResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -264,23 +262,29 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
       }
     : undefined;
 
-  const isFileResourceRef = Schema.is(FileResourceRef);
   const handleOpenArtifact = (artifactId: string) => {
+    const work = projected.delegation.workItem;
+    // Publication verifies content at delivery; a source revision isn't permission to open
+    // today's same-named file in the main checkout (the Worker can use an isolated copy).
+    const source = work.artifacts.find(
+      (entry) => `${entry.sourceId}@${entry.revision}` === artifactId,
+    );
+    if (!source || loadStatus !== "ready") {
+      setActionError(gt("Delivery record unavailable."));
+      return;
+    }
     if (props.onOpenArtifact) {
       props.onOpenArtifact(artifactId);
       return;
     }
-    const artifact = projected.result?.artifacts?.find((entry) => entry.id === artifactId);
-    const label = artifact?.label ?? artifactId;
-    const projectId = projected.delegation.workItem.projectId;
-    if (projectId !== null) {
-      const candidate = { kind: "file" as const, projectId, path: label };
-      if (isFileResourceRef(candidate) && spaceStore.openResourceInTemporaryLayer(candidate)) {
-        return;
-      }
-    }
-    setActionError(null);
-    setActionStatus(gt("Artifact reference: {label}", { label }));
+    const opened = spaceStore.openResourceInTemporaryLayer({
+      kind: "artifact",
+      artifactId,
+      sourceId: source.sourceId,
+      revision: source.revision,
+      workItemId: work.workItemId,
+    });
+    if (!opened) setActionError(gt("Delivery record unavailable."));
   };
 
   const requestsWithSubmitting = projected.requests.map((request) =>

@@ -5,6 +5,8 @@ import { IssueTrackerKind } from "@exodus/contracts/workspace";
 import {
   ProjectId,
   ThreadId,
+  RunId,
+  EnvironmentId,
   BindingId,
   BotId,
   ConversationId,
@@ -452,6 +454,34 @@ it.effect(
           projectId: projectA,
         },
       });
+      const pinned = {
+        kind: "diff" as const,
+        projectId: projectA,
+        scope: {
+          kind: "turn" as const,
+          environmentId: EnvironmentId.make("local"),
+          bindingId: mainCaller.bindingId,
+          bindingGeneration: mainCaller.generation,
+          conversationId: mainCaller.conversationId!,
+          threadId: mainCaller.threadId,
+          runId: RunId.make("recorded-run"),
+          checkpoint: null,
+        },
+      };
+      expect((yield* resolveForCaller(pinned, mainCaller)).status).toBe("allowed");
+      expect((yield* resolveForCaller(pinned, otherCaller)).status).toBe("denied");
+      expect(
+        (yield* resolveForPrincipal({
+          ...pinned,
+          scope: { ...pinned.scope, bindingGeneration: 2 },
+        })).status,
+      ).toBe("denied");
+      expect(
+        (yield* resolveForPrincipal({
+          ...pinned,
+          scope: { ...pinned.scope, threadId: otherCaller.threadId },
+        })).status,
+      ).toBe("denied");
       expect(yield* resolveForPrincipal(gitRef)).toEqual({
         status: "allowed",
         route: { resource: gitRef, projectId: projectA },
@@ -843,6 +873,13 @@ it.effect(
         artifactId: "report.md",
         sourceId: workArtSourceId,
       };
+      expect(
+        (yield* resolveForCaller({ ...sourceArtifactRef, revision: Revision.make(1) }, mainCaller))
+          .status,
+      ).toBe("allowed");
+      expect(
+        (yield* resolveForPrincipal({ ...sourceArtifactRef, revision: Revision.make(2) })).status,
+      ).toBe("denied");
       expect(yield* resolveForCaller(sourceArtifactRef, mainCaller)).toEqual({
         status: "allowed",
         route: {

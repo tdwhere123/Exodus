@@ -11,6 +11,8 @@ import type {
   WorkAttemptId,
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
+import { DiffResourceRef, type DiffScope } from "@exodus/contracts/protocol/resource-ref";
+import * as Schema from "effect/Schema";
 import type {
   ReviewBranchCommitsResult,
   ReviewDiffPreviewSource,
@@ -442,34 +444,34 @@ export function resolveTurnRangeThreadId(input: {
   readonly domainState: DomainProjectionState | null | undefined;
   readonly conversationId: ConversationId;
   readonly projectId: ProjectId;
+  readonly environmentId?: EnvironmentId;
+  readonly turn?: Extract<DiffScope, { kind: "turn" }>;
 }): TurnRangeThreadResolution {
-  const { domainState, conversationId, projectId } = input;
+  const { domainState, conversationId, projectId, turn } = input;
   if (!domainState) return { status: "unavailable" };
-
-  const currentForConv = Object.values(domainState.currentBindings).find(
-    (entry) => entry.scope.kind === "conversation" && entry.scope.conversationId === conversationId,
-  );
-  if (currentForConv) {
-    const binding = domainState.bindings[currentForConv.bindingId];
-    if (binding && (binding.projectId === projectId || binding.projectId === null)) {
-      return { status: "ready", threadId: binding.threadId };
-    }
+  if (turn) {
+    const binding = domainState.bindings[turn.bindingId];
+    if (
+      !binding ||
+      binding.status !== "valid" ||
+      binding.threadId !== turn.threadId ||
+      binding.generation !== turn.bindingGeneration ||
+      binding.projectId !== projectId ||
+      turn.environmentId !== input.environmentId ||
+      binding.conversationId !== conversationId ||
+      turn.conversationId !== conversationId
+    )
+      return { status: "unavailable" };
+    return { status: "ready", threadId: binding.threadId };
   }
-
-  const matchingBindings = Object.values(domainState.bindings).filter(
+  // An unpinned range must not silently pick a different project, Room member or generation.
+  const matches = Object.values(domainState.bindings).filter(
     (binding) => binding.conversationId === conversationId && binding.projectId === projectId,
   );
-  const validMatch = matchingBindings.find((binding) => binding.status === "valid");
-  const fallbackMatch =
-    matchingBindings[0] ??
-    Object.values(domainState.bindings).find(
-      (binding) => binding.conversationId === conversationId,
-    );
-
-  if (!validMatch && !fallbackMatch) {
-    return { status: "unavailable" };
-  }
-  return { status: "ready", threadId: (validMatch ?? fallbackMatch)!.threadId };
+  const only = matches.length === 1 ? matches[0] : undefined;
+  return only?.status === "valid"
+    ? { status: "ready", threadId: only.threadId }
+    : { status: "unavailable" };
 }
 
 /** Formats a repository file path as a structured composer mention link. */
@@ -583,4 +585,27 @@ export function attachCommitReferenceToActiveTargetDraft(
 
   const reference = formatChatCommitReference(trimmedSha, subject);
   return reference ? appendReferenceToActiveTargetDraft(store, reference) : null;
+}
+
+const isDiffReference = Schema.is(DiffResourceRef);
+
+/** A historical file is not the current project file. Preserve the exact revision in the draft. */
+export function attachHistoricalFileToActiveTargetDraft(
+  store: DraftReferenceStore,
+  projectId: ProjectId,
+  scope: Extract<DiffScope, { kind: "commit" | "turn" }>,
+  path: string,
+): ConversationId | null {
+  const target = store.getActiveTarget();
+  const resource = { kind: "diff" as const, projectId, scope: { ...scope, path } };
+  if (!target || !isDiffReference(resource)) return null;
+  const version = scope.kind === "commit" ? scope.commitSha : scope.runId;
+  const excerpt = `${scope.kind} ${version} · ${path}`;
+  if (!store.setDraftSelection) return appendReferenceToActiveTargetDraft(store, excerpt);
+  store.setDraftSelection(target.conversationId, {
+    resource,
+    label: `${version.slice(0, 7)} · ${path}`,
+    excerpt,
+  });
+  return target.conversationId;
 }
