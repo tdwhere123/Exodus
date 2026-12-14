@@ -272,12 +272,12 @@ it.live("does not present an invalid managed directory as an installed watcher",
 );
 
 it.live.each([
-  ["error", "durable gap"],
-  ["close", "durable gap"],
-  ["error", "temporarily unavailable gap ledger"],
+  { termination: "error", ledger: "durable gap" },
+  { termination: "close", ledger: "durable gap" },
+  { termination: "error", ledger: "temporarily unavailable gap ledger" },
 ] as const)(
-  "persists a native %s without scanning the outage and recovers on pause/resume (%s)",
-  (termination, ledger) =>
+  "persists a native $termination without scanning the outage and recovers on pause/resume ($ledger)",
+  ({ termination, ledger }) =>
     Effect.gen(function* () {
       const { fs, path, sql, root, subscriptionId, seed } = yield* setup(
         "native-" + termination + "-" + ledger,

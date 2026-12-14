@@ -309,11 +309,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const prior = yield* reads.readBaselineState(id);
   if (!isCurrentActive(yield* reads.readSubscription(id), subscription)) return;
   let cursor = prior.cursor;
-  const scope = JSON.stringify([
-    subscription.targetKey,
-    subscription.credentialScopeKey,
-    subscription.filterDigest,
-  ]);
+  const scope = [subscription.targetKey, subscription.credentialScopeKey, subscription.filterDigest]
+    .map((part) => `${part.length}:${part}`)
+    .join("");
   const rememberedLoss = state.interruptions.get(id);
   if (rememberedLoss && rememberedLoss.scope !== scope) state.interruptions.delete(id);
   const recovery = openNativeWatchGap(cursor) ?? state.interruptions.get(id)?.gap ?? null;
