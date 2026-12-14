@@ -22,7 +22,7 @@ import { defaultInteractionTargetStore } from "~/domains/interaction/target/inte
 import { useActiveInteractionTarget } from "~/domains/interaction/target/useInteractionTarget";
 import type { BotConfigModalProps } from "~/domains/relations/bot-config/botConfigTypes";
 import { ConnectedOnboardingFlow } from "~/domains/relations/onboarding/ConnectedOnboardingFlow";
-import type { SettingsRowNavigation, SettingsSectionId } from "~/domains/settings/settingsTypes";
+import type { SettingsSectionId } from "~/domains/settings/settingsTypes";
 import { registerAutomationReportL1Card } from "~/domains/work/automation/connected/AutomationReportCardL1";
 import { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { RightDockSlot } from "~/domains/work/inbox/inboxTypes";
@@ -48,6 +48,7 @@ import {
 import { ExodusShell } from "./ExodusShell";
 import { renderWorkspaceCompanion, WorkspaceRightDock } from "./workspace/WorkspaceRightDock";
 import { WorkspaceSettingsOverlay } from "./workspace/WorkspaceSettingsOverlay";
+import { useWorkspaceSurfaceNavigation } from "./workspace/useWorkspaceSurfaceNavigation";
 import {
   WorkspaceBotBatchResultCard,
   WorkspaceContactActions,
@@ -137,11 +138,6 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
   const { theme, setTheme } = useTheme();
   const projects = useProjects();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [settingsRoute, setSettingsSection] = useState<
-    SettingsSectionId | SettingsRowNavigation | null
-  >(null);
-  const settingsSection =
-    typeof settingsRoute === "object" ? (settingsRoute?.section ?? null) : settingsRoute;
   const [rightDockSlot, setRightDockSlot] = useState<RightDockSlot>(null);
   const [onboardingDismissal, setOnboardingDismissal] = useState<
     | { readonly environmentKey: string; readonly kind: "created"; readonly botId: BotId }
@@ -174,16 +170,18 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
       : // Let users read/restore the current archives, not bypass subsequent archive cycles.
         archivedBots.length > 0 && onboardingDismissal.revision === archiveRevision);
   const showOnboarding = onboardingRequired && !onboardingDismissed;
+  const { settingsRoute, settingsSection, setSettingsSection, capabilitySurface } =
+    useWorkspaceSurfaceNavigation(environmentId, showOnboarding);
 
   useCommandPaletteShortcut({
     open: commandPaletteOpen,
     onOpenChange: setCommandPaletteOpen,
-    enabled: !showOnboarding,
+    enabled: !showOnboarding && !capabilitySurface.capabilitiesOpen,
   });
   useWorkspaceSettingsShortcut(() => {
     if (showOnboarding) return;
     setCommandPaletteOpen(false);
-    setSettingsSection((current) => current ?? DEFAULT_SETTINGS_SECTION);
+    setSettingsSection(settingsRoute ?? DEFAULT_SETTINGS_SECTION);
   });
 
   const activeConversationId = activeTarget?.conversationId ?? null;
@@ -370,6 +368,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
         windowControlsSlot={linuxDesktopWindow() ? <LinuxWindowControls /> : undefined}
         activeConversationId={activeConversationId}
         onboardingMode={showOnboarding}
+        {...capabilitySurface}
         onSettingsOpenChange={(open) => setSettingsSection(open ? DEFAULT_SETTINGS_SECTION : null)}
         addableViews={addableViews}
         freeformDocking={freeformDocking}

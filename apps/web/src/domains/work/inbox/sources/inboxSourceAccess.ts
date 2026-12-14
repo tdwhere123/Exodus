@@ -40,5 +40,9 @@ export async function openCurrentInboxSource({
     (route.sourceId !== expectedSource.sourceId || route.revision !== expectedSource.revision)
   )
     return false;
-  return open(route.resource) !== false;
+  const resource =
+    route.resource.kind === "observation" && expectedSource
+      ? { ...route.resource, sourceRevision: expectedSource.revision }
+      : route.resource;
+  return open(resource) !== false;
 }

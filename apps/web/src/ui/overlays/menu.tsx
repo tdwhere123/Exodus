@@ -9,6 +9,7 @@ import { Input, type InputProps } from "../primitives/input";
 import { renderClosingPositioner } from "./popover";
 
 const Menu = MenuPrimitive.Root;
+const MENU_ACTION_TYPE = "text-(length:--ex-text-ui) leading-(--ex-leading-ui)";
 
 function MenuTrigger({ className, children, ...props }: MenuPrimitive.Trigger.Props) {
   return (
@@ -122,12 +123,13 @@ function MenuItem({
   return (
     <MenuPrimitive.Item
       className={cn(
-        "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-(--ex-radius-control) px-2 py-1 text-base text-(color:--ex-text) outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-(--ex-hover-fill) data-inset:ps-8 data-[variant=destructive]:text-(color:--ex-error) data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-(color:--ex-text-muted) data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0",
+        MENU_ACTION_TYPE,
+        "[&>svg]:-mx-0.5 flex min-h-8 cursor-pointer select-none items-center gap-2 rounded-(--ex-radius-control) px-2 py-1 text-(color:--ex-text) outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-(--ex-hover-fill) data-inset:ps-8 data-[variant=destructive]:text-(color:--ex-error) data-disabled:opacity-64 sm:min-h-7 [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-(color:--ex-text-muted) data-[variant=destructive]:[&>svg:not([class*='text-'])]:text-current [&>svg]:pointer-events-none [&>svg]:shrink-0",
         variant === "ghost" &&
           buttonVariants({
             variant: "ghost",
             size: "compact",
-            className: "h-auto min-h-7 w-full sm:text-xs",
+            className: "h-auto min-h-7 w-full",
           }),
         density === "touch" && "min-h-10 sm:min-h-10",
         density === "two-line" && "py-1.5",
@@ -161,7 +163,8 @@ function MenuCheckboxItem({
     <MenuPrimitive.CheckboxItem
       checked={checked}
       className={cn(
-        "grid min-h-8 cursor-pointer items-center gap-2 rounded-(--ex-radius-control) py-1 ps-2 text-base text-(color:--ex-text) outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-(--ex-hover-fill) data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        MENU_ACTION_TYPE,
+        "grid min-h-8 cursor-pointer items-center gap-2 rounded-(--ex-radius-control) py-1 ps-2 text-(color:--ex-text) outline-none data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-(--ex-hover-fill) data-disabled:opacity-64 sm:min-h-7 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         variant === "switch" ? "grid-cols-2 gap-4 pe-1.5" : "grid-cols-2 pe-4",
         className,
       )}
@@ -205,7 +208,8 @@ function MenuRadioItem({
   return (
     <MenuPrimitive.RadioItem
       className={cn(
-        "[&_svg]:-mx-0.5 flex min-h-8 cursor-pointer items-center rounded-(--ex-radius-control) px-2 py-1 text-base text-(color:--ex-text) outline-none data-checked:bg-(--ex-selected-fill) data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-(--ex-hover-fill) data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        MENU_ACTION_TYPE,
+        "[&_svg]:-mx-0.5 flex min-h-8 cursor-pointer items-center rounded-(--ex-radius-control) px-2 py-1 text-(color:--ex-text) outline-none data-checked:bg-(--ex-selected-fill) data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-highlighted:bg-(--ex-hover-fill) data-disabled:opacity-64 sm:min-h-7 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className,
       )}
       data-slot="menu-radio-item"
@@ -303,7 +307,8 @@ function MenuSubTrigger({
   return (
     <MenuPrimitive.SubmenuTrigger
       className={cn(
-        "flex min-h-8 cursor-pointer items-center gap-2 rounded-(--ex-radius-control) px-2 py-1 text-base text-(color:--ex-text) outline-none data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-(--ex-hover-fill) data-popup-open:bg-(--ex-hover-fill) data-inset:ps-8 data-disabled:opacity-64 sm:min-h-7 sm:text-sm [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-(color:--ex-text-muted) [&_svg]:pointer-events-none [&>svg]:shrink-0",
+        MENU_ACTION_TYPE,
+        "flex min-h-8 cursor-pointer items-center gap-2 rounded-(--ex-radius-control) px-2 py-1 text-(color:--ex-text) outline-none data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-highlighted:bg-(--ex-hover-fill) data-popup-open:bg-(--ex-hover-fill) data-inset:ps-8 data-disabled:opacity-64 sm:min-h-7 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-(color:--ex-text-muted) [&_svg]:pointer-events-none [&>svg]:shrink-0",
         density === "touch" && "min-h-10 sm:min-h-10",
         className,
       )}

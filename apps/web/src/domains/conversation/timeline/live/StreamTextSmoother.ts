@@ -7,13 +7,21 @@ export interface StreamTextSmootherOptions {
   readonly isReducedMotion?: () => boolean;
 }
 
-function clampSurrogateBoundary(text: string, index: number): number {
-  if (index <= 0 || index >= text.length) return index;
-  const previousCode = text.charCodeAt(index - 1);
-  if (previousCode >= 0xd800 && previousCode <= 0xdbff) {
-    return index + 1;
+let graphemes: Intl.Segmenter | undefined;
+
+/** Reveal the entire user-perceived character at a cut (emoji sequences, marks, flags).
+ *  Most cuts in plain text never enter ICU. Segment only the unrevealed suffix. */
+function clampRevealBoundary(text: string, start: number, index: number): number {
+  if (index <= start || index >= text.length) return index;
+  const before = text.charCodeAt(index - 1);
+  const after = text.charCodeAt(index);
+  if (before < 128 && after < 128) return before === 13 && after === 10 ? index + 1 : index;
+  if (typeof Intl.Segmenter !== "function") {
+    return before >= 0xd800 && before <= 0xdbff ? index + 1 : index;
   }
-  return index;
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const cluster = graphemes.segment(text.slice(start)).containing(index - start - 1);
+  return cluster ? start + cluster.index + cluster.segment.length : index;
 }
 
 /**
@@ -119,8 +127,9 @@ export class StreamTextSmoother {
       this.lastFrameTime === null ? 16 : Math.max(1, Math.min(timestamp - this.lastFrameTime, 48));
     this.lastFrameTime = timestamp;
     const step = Math.max(2, Math.ceil((backlog * dt) / 85));
-    const nextEnd = clampSurrogateBoundary(
+    const nextEnd = clampRevealBoundary(
       this.target,
+      this.displayed.length,
       Math.min(this.target.length, this.displayed.length + step),
     );
     const nextDisplayed = this.target.slice(0, nextEnd);

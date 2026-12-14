@@ -282,10 +282,11 @@ vi.mock("~/space/spaceStore", () => ({
       revision: "rev-1",
       activeSpace: { saved: { resources: { preferredWidthPx: 420 } } },
     }),
-    commitResourcesWidth: vi.fn(),
+    requestResourcesWidth: vi.fn(),
   },
 }));
 
+const { readHistoryWindow } = await import("~/domains/git/connected/useCommitHistory");
 const GitWorkbenchViewModule = await import("~/domains/git/connected/GitWorkbenchView");
 const { default: GitWorkbenchView, ConnectedGitWorkbench } = GitWorkbenchViewModule;
 
@@ -1009,4 +1010,43 @@ describe("GitWorkbenchView & ConnectedGitWorkbench", () => {
     expect(paths).not.toContain("/task/9");
     expect(capturedWorkbenchProps?.workspaceCopies?.length).toBeGreaterThan(8);
   });
+});
+
+it("does not splice a delayed branch response or a changed snapshot into the loaded prefix", () => {
+  const filter = { scope: "local" as const, branch: null };
+  const cursor = { snapshot: "a".repeat(64), previousSha: "deadbeef123456", offset: 1 };
+  const prefix = { commits: SAMPLE_COMMITS.commits, cursor };
+  const first = {
+    ...SAMPLE_COMMITS,
+    truncated: true,
+    historyPage: { scope: filter.scope, snapshot: cursor.snapshot, nextCursor: cursor, offset: 0 },
+  };
+  const page = {
+    commits: [
+      {
+        ...SAMPLE_COMMITS.commits[0]!,
+        sha: "older",
+        refs: [{ kind: "tag" as const, name: "release" }],
+      },
+    ],
+    truncated: false,
+    historyPage: { ...first.historyPage, nextCursor: null, offset: 1 },
+  };
+  expect(readHistoryWindow(filter, first, prefix, page).commits.map((item) => item.sha)).toEqual([
+    "deadbeef123456",
+    "older",
+  ]);
+  expect(readHistoryWindow(filter, first, prefix, null).commits).toBe(prefix.commits);
+  for (const stale of [
+    { ...page, historyPage: { ...page.historyPage, scope: "remote" as const } },
+    { ...page, historyPage: { ...page.historyPage, branch: "other" } },
+    { ...page, historyPage: { ...page.historyPage, offset: 0 } },
+    { ...page, historyPage: { ...page.historyPage, snapshot: "b".repeat(64) } },
+    { ...page, commits: first.commits },
+  ]) {
+    const result = readHistoryWindow(filter, first, prefix, stale);
+    expect(result.changed).toBe(true);
+    expect(result.commits).toBe(prefix.commits);
+    expect(result.nextCursor).toBeNull();
+  }
 });

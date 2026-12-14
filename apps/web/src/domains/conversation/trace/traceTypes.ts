@@ -19,12 +19,18 @@ export interface ToolTraceStep {
   readonly kind: "thinking" | "read" | "edit" | "command" | "search" | "delegate";
   readonly label: string;
   readonly detail?: string;
+  readonly lineStats?: {
+    readonly additions: number | undefined;
+    readonly deletions: number | undefined;
+  };
   readonly monoOutput?: string;
   /** An empty array is a decoded result with no history entries. */
   readonly historyCitations?: readonly HistoryTraceCitation[] | undefined;
   readonly historyDetailRequest?: OrchestrationV2GetTurnItemInput;
   readonly onOpenHistoryLink?: ((target: HistoryLinkTarget) => void) | undefined;
   readonly status?: ToolTraceStatus;
+  /** Preserve distinctions the coarse visibility state intentionally groups together. */
+  readonly phase?: "pending" | "waiting" | "cancelled" | "interrupted";
   readonly actionLabel?: string;
   readonly onAction?: () => void;
 }

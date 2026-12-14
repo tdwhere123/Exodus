@@ -210,7 +210,7 @@
 }
 
 [data-slot="portrait-stage"][data-variant="headshot"]:not([data-fallback]) {
-  padding: 8% 8% 0;
+  padding: var(--portrait-inset) var(--portrait-inset) 0;
 }
 
 [data-slot="portrait-stage-image"] {
@@ -224,6 +224,45 @@
 [data-slot="portrait-stage"][data-variant="headshot"] [data-slot="portrait-stage-image"] {
   object-fit: contain;
   object-position: center bottom;
+}
+
+[data-slot="portrait-stage-paint"] {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  container-type: size;
+}
+
+[data-slot="portrait-stage-paint"][data-compact] {
+  /* Give the face more of a list-sized frame without cutting off the forehead. */
+  scale: 1.11;
+  transform-origin: center 39%;
+}
+
+[data-slot="portrait-eye-art"] {
+  display: none;
+}
+
+@supports (width: 1cqw) and (container-type: size) {
+  [data-slot="portrait-eye-art"] {
+    --art-width: min(100cqw, calc(100cqh * var(--portrait-art-ratio)));
+    --art-height: min(100cqh, calc(100cqw / var(--portrait-art-ratio)));
+    display: block;
+    position: absolute;
+    width: var(--art-width);
+    height: var(--art-height);
+    /* Same contain/object-position math as the image, in physical artwork coordinates. */
+    left: calc((100cqw - var(--art-width)) * var(--portrait-art-position-x));
+    top: calc((100cqh - var(--art-height)) * var(--portrait-art-position-y));
+    pointer-events: none;
+    forced-color-adjust: none;
+  }
+}
+
+[data-slot="portrait-eye-ink"] {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 [data-slot="portrait-stage-fallback"] {

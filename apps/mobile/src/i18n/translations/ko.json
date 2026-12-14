@@ -1058,7 +1058,7 @@
   "d6f6b0c536401f97": "이미지 템플릿",
   "1def3827b7403ac6": "이메일 템플릿",
   "9ed38458996c973a": "Slack 템플릿",
-  "207267a58d3542ba": "녹음을 멈추면 {environment}이(가) 녹음을 OpenRouter로 보냅니다. 모델을 실행할 곳은 OpenRouter가 정합니다. T3는 데이터 보존 안 함을 요청하지만, OpenRouter 계정 설정에 따라 안전 목적 보존이 허용될 수 있습니다.",
+  "24560d8f73db0e99": "녹음을 멈추면 {environment}이(가) 녹음을 OpenRouter로 보냅니다. 모델을 실행할 곳은 OpenRouter가 정합니다. Exodus는 데이터 보존 안 함을 요청하지만, OpenRouter 계정 설정에 따라 안전 목적 보존이 허용될 수 있습니다.",
   "81b64c298285297c": "녹음을 멈추면 {environment}이(가) 녹음과 프로젝트 이름 등 어휘 힌트를 {provider}(으)로 보냅니다.",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "브랜치",

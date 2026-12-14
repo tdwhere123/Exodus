@@ -22,6 +22,9 @@ import {
 import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
 import type { AuthenticatedSession } from "../../../protocol/auth/EnvironmentAuthTag.ts";
 import { ObservationQuery } from "../../../observation/awareness/observationQuery.ts";
+import { readWorkspaceFileWatchStatus } from "../../../observation/awareness/workspaceFileWatchStatus.ts";
+import { previewWorkspaceFileWatch } from "../../../workspace/files/observation/workspaceFilePreview.ts";
+import { WorkspaceFileWatchReadout } from "../../../workspace/files/observation/workspaceFileWatch.ts";
 import type { ServerExodusQueryRpcGroup } from "../session/rpcSessionSetup.ts";
 
 const decodeObservationSummary = Schema.decodeUnknownEffect(ObservationSummaryResponse);
@@ -33,6 +36,15 @@ export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQu
   internalFault: InternalFault,
 ) {
   const observationQuery = yield* ObservationQuery;
+  const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
+  const watch = Option.getOrUndefined(yield* Effect.serviceOption(WorkspaceFileWatchReadout));
+  const readHost = <A, E>(request: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    sql === undefined
+      ? Effect.fail(internalFault)
+      : request.pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(() => internalFault),
+        );
   return {
     [EXODUS_OBSERVATION_QUERY_METHODS.snapshot]: (input) => observationQuery.snapshot(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.subscribe]: (input) =>
@@ -63,6 +75,10 @@ export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQu
       observationQuery.getSubscription(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: (input) =>
       observationQuery.listSubscriptions(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview]: (input) =>
+      readHost(previewWorkspaceFileWatch(input)),
+    [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFileStatus]: (input) =>
+      readHost(readWorkspaceFileWatchStatus(input, watch)),
     [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: (input) => observationQuery.getRule(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: (input) => observationQuery.listRules(input),
   } satisfies Pick<

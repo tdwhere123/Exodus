@@ -43,8 +43,12 @@ export function requiresServerResourceResolution(ref: ResourceRef): boolean {
 
 export function makeMilestoneDeepLinkOpenRequest(
   target: ResourceRef,
+  includeObservationEvent = false,
 ): MilestoneDeepLinkOpenRequest {
-  return decodeOpenRequest({ target });
+  return decodeOpenRequest({
+    target,
+    ...(includeObservationEvent ? { includeObservationEvent: true } : {}),
+  });
 }
 
 export function createResourceRefResolutionInvoker<E = ResourceRefQueryFailure>(
@@ -109,6 +113,6 @@ export function resourceRefIdentityKey(ref: ResourceRef): string {
     case "device":
       return `device:${ref.hostId}:${ref.deviceId}`;
     case "observation":
-      return `observation:${ref.subscriptionId}:${ref.eventId ?? ""}:${ref.sourceId ?? ""}`;
+      return `observation:${ref.subscriptionId}:${ref.eventId ?? ""}:${ref.sourceId ?? ""}${ref.sourceRevision === undefined ? "" : `:${ref.sourceRevision}`}`;
   }
 }

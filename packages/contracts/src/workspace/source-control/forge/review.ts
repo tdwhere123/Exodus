@@ -1,5 +1,9 @@
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "../../../protocol/identity/baseSchemas.ts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  TrimmedNonEmptyString,
+} from "../../../protocol/identity/baseSchemas.ts";
 import { GitCommandError } from "../git/git.ts";
 import { VcsError } from "../git/vcs.ts";
 
@@ -45,14 +49,25 @@ export const ReviewDiffPreviewInput = Schema.Struct({
 });
 export type ReviewDiffPreviewInput = typeof ReviewDiffPreviewInput.Type;
 
+const HistoryFilter = {
+  scope: Schema.Literals(["local", "remote"]),
+  branch: Schema.optionalKey(TrimmedNonEmptyString),
+};
+const HistorySnapshot = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
+const HistoryCursor = Schema.Struct({
+  snapshot: HistorySnapshot,
+  offset: PositiveInt,
+  previousSha: Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)),
+});
+
 export const ReviewBranchCommitsInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   baseRef: Schema.optional(TrimmedNonEmptyString),
   /** Omitted for a branch review (merge base to HEAD). History never checks out a ref. */
   history: Schema.optionalKey(
     Schema.Struct({
-      scope: Schema.Literals(["local", "remote"]),
-      branch: Schema.optionalKey(TrimmedNonEmptyString),
+      ...HistoryFilter,
+      cursor: Schema.optionalKey(HistoryCursor),
     }),
   ),
 });
@@ -65,11 +80,28 @@ export const ReviewBranchCommitsResult = Schema.Struct({
       parents: Schema.Array(Schema.String),
       authorName: Schema.String,
       isHead: Schema.Boolean,
+      refs: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            kind: Schema.Literals(["head", "local", "remote", "tag"]),
+            name: Schema.String,
+          }),
+        ),
+      ),
       subject: Schema.String,
       committedAt: Schema.String,
     }),
   ),
   truncated: Schema.Boolean,
+  historyPage: Schema.optionalKey(
+    Schema.Struct({
+      ...HistoryFilter,
+      snapshot: HistorySnapshot,
+      offset: NonNegativeInt,
+      nextCursor: Schema.NullOr(HistoryCursor),
+      changed: Schema.optionalKey(Schema.Literal(true)),
+    }),
+  ),
 });
 export type ReviewBranchCommitsResult = typeof ReviewBranchCommitsResult.Type;
 
@@ -97,6 +129,7 @@ export const ReviewDiffPreviewSource = Schema.Struct({
   comparison: Schema.optionalKey(ReviewDiffFileComparison),
   title: TrimmedNonEmptyString,
   commitSubject: Schema.optionalKey(TrimmedNonEmptyString),
+  commitBody: Schema.optionalKey(Schema.String),
   baseRef: Schema.NullOr(TrimmedNonEmptyString),
   headRef: Schema.NullOr(TrimmedNonEmptyString),
   // Branch-range only; older servers omit it.

@@ -100,12 +100,13 @@ it.layer(layerTest)("GitVcsDriver review integration", (it) => {
       yield* git(cwd, ["checkout", "-b", "feature/elsewhere", initialBranch]);
       yield* writeTextFile(cwd, "elsewhere.txt", "elsewhere\n");
       yield* git(cwd, ["add", "elsewhere.txt"]);
-      yield* git(cwd, ["commit", "-m", "elsewhere change"]);
+      yield* git(cwd, ["commit", "-m", "elsewhere change", "-m", "Details on their own line."]);
       const elsewhereSha = yield* git(cwd, ["rev-parse", "HEAD"]);
       yield* git(cwd, ["checkout", "feature/merge-preview"]);
       yield* writeTextFile(cwd, "README.md", "# dirty tree\n");
 
       const elsewhere = yield* driver.getReviewDiffPreview({ cwd, commitSha: elsewhereSha });
+      assert.equal(elsewhere.sources[0]?.commitBody, "Details on their own line.");
       assert.deepStrictEqual(
         elsewhere.sources
           .find((candidate) => candidate.kind === "commit")

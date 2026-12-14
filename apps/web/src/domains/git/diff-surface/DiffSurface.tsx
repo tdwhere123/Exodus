@@ -224,6 +224,7 @@ function DiffFiles({
         collapsed={navigation === "headers" && collapsedFiles.has(file.id)}
         onToggleCollapsed={() => toggleFile(file.id)}
         actionsSlot={props.renderFileActions?.(file)}
+        fileReferenceMenuLabel={props.fileReferenceMenuLabel}
         onBringToConversation={props.onBringToConversation}
         onCopyPath={props.onCopyPath}
         onOpenFile={props.onOpenFile}

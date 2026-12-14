@@ -281,6 +281,38 @@ export function ProviderModelsPanel({
   );
 }
 
+/** Matching providers open by default, but search never overwrites the unfiltered layout. */
+export function useProviderDisclosures(
+  query: string,
+  initialId: string | null | undefined,
+  mode: "single" | "multiple",
+) {
+  const [opened, setOpened] = useState<readonly string[]>(() => (initialId ? [initialId] : []));
+  const [manual, setManual] = useState<{
+    query: string;
+    choices: ReadonlyMap<string, boolean>;
+  } | null>(null);
+  if (manual && manual.query !== query) setManual(null);
+
+  return (id: string, hasMatches: boolean) => {
+    const expanded = query ? (manual?.choices.get(id) ?? hasMatches) : opened.includes(id);
+    const onToggleExpand = () => {
+      if (query) {
+        setManual({ query, choices: new Map(manual?.choices).set(id, !expanded) });
+      } else {
+        setOpened(
+          expanded
+            ? opened.filter((entry) => entry !== id)
+            : mode === "single"
+              ? [id]
+              : [...opened, id],
+        );
+      }
+    };
+    return { expanded, onToggleExpand };
+  };
+}
+
 export function ProviderModelsAccordion(
   props: ModelPanelSharedProps & {
     readonly provider: ModelProviderItem;

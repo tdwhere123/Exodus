@@ -519,6 +519,7 @@ function ActivityRow({
   entry,
   onOpenActivityEntry,
 }: Pick<InboxCardProps, "onOpenActivityEntry"> & { readonly entry: InboxActivityEntry }) {
+  const gt = useGT();
   if (entry.tone === "gap")
     return (
       <InboxHistoryGap
@@ -531,7 +532,14 @@ function ActivityRow({
       <span data-slot="inbox-activity-summary">
         <span data-slot="inbox-row-summary">{entry.summary}</span>
       </span>
-      <InboxRowMeta source={entry.sourceLabel} timestamp={entry.timestampLabel} />
+      <InboxRowMeta
+        source={
+          entry.inboxObservationTarget && entry.inboxObservationTarget.sourceRevision === undefined
+            ? `${entry.sourceLabel} · ${gt("View listener history")}`
+            : entry.sourceLabel
+        }
+        timestamp={entry.timestampLabel}
+      />
     </>
   );
   return onOpenActivityEntry ? (

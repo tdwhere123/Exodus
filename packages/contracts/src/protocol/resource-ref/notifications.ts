@@ -3,6 +3,11 @@ import * as SchemaAST from "effect/SchemaAST";
 
 import { DeviceHostId, DeviceId } from "../../workspace/device/device.ts";
 import {
+  CheckpointId,
+  CheckpointScopeId,
+  EnvironmentId,
+  RunId,
+  ThreadId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
@@ -24,6 +29,7 @@ import {
 } from "../identity/ids.ts";
 import { RichViewId } from "../../content/rich/identifiers.ts";
 import { WorkItemStatus } from "../../work/item/work.ts";
+import { ObservationInstant } from "../../observation/truth/sourceKind.ts";
 
 const buildStrictObjectsAst = (
   baseAst: SchemaAST.Objects,
@@ -193,6 +199,22 @@ export const DiffScope = Schema.Union([
   strictNotificationStruct({
     kind: Schema.Literal("commit"),
     commitSha: TrimmedNonEmptyString,
+    path: Schema.optionalKey(SafeProjectFilePath),
+  }),
+  // A timeline item's position is not a turn ordinal. Keep the original binding and let
+  // the Host locate this run and its immediate baseline in one checkpoint projection.
+  strictNotificationStruct({
+    kind: Schema.Literal("turn"),
+    environmentId: EnvironmentId,
+    conversationId: ConversationId,
+    bindingId: BindingId,
+    bindingGeneration: PositiveInt,
+    threadId: ThreadId,
+    runId: RunId,
+    checkpoint: Schema.NullOr(
+      strictNotificationStruct({ id: CheckpointId, scopeId: CheckpointScopeId }),
+    ),
+    path: Schema.optionalKey(SafeProjectFilePath),
   }),
   strictNotificationStruct({
     kind: Schema.Literal("turn_range"),
@@ -236,6 +258,7 @@ export const ArtifactResourceRef = strictNotificationStruct({
   kind: Schema.Literal("artifact"),
   artifactId: TrimmedNonEmptyString,
   sourceId: Schema.optionalKey(SourceId),
+  revision: Schema.optionalKey(Revision),
   viewId: Schema.optionalKey(RichViewId),
   workItemId: Schema.optionalKey(WorkItemId),
 });
@@ -320,6 +343,13 @@ export const ResourceRefRoute = strictNotificationStruct({
   workItemId: Schema.optionalKey(WorkItemId),
   sourceId: Schema.optionalKey(SourceId),
   revision: Schema.optionalKey(Revision),
+  observationEvent: Schema.optionalKey(
+    strictNotificationStruct({
+      eventId: ObservationEventId,
+      occurredAt: ObservationInstant,
+      summaryTitle: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+    }),
+  ),
   viewId: Schema.optionalKey(RichViewId),
   subscriptionId: Schema.optionalKey(ObservationSubscriptionId),
   ruleId: Schema.optionalKey(ObservationRuleId),
@@ -349,5 +379,6 @@ export type DeepLinkResolution = ResourceRefResolution;
 
 export const MilestoneDeepLinkOpenRequest = strictNotificationStruct({
   target: ResourceRef,
+  includeObservationEvent: Schema.optionalKey(Schema.Literal(true)),
 });
 export type MilestoneDeepLinkOpenRequest = typeof MilestoneDeepLinkOpenRequest.Type;

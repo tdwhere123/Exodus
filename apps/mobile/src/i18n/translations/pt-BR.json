@@ -1058,7 +1058,7 @@
   "d6f6b0c536401f97": "Modelo de imagem",
   "1def3827b7403ac6": "Modelo de e-mail",
   "9ed38458996c973a": "Modelo do Slack",
-  "207267a58d3542ba": "Depois que você parar, {environment} envia a gravação para o OpenRouter. O OpenRouter escolhe quem executa seu modelo. O T3 solicita retenção zero de dados; sua conta do OpenRouter pode permitir retenção por segurança.",
+  "24560d8f73db0e99": "Depois que você parar, {environment} envia a gravação para o OpenRouter. O OpenRouter escolhe quem executa seu modelo. O Exodus solicita retenção zero de dados; sua conta do OpenRouter pode permitir retenção por segurança.",
   "81b64c298285297c": "Depois que você parar, {environment} envia sua gravação e as dicas de vocabulário, incluindo nomes de projetos, para {provider}.",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "Branch",

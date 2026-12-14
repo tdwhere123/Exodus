@@ -2,6 +2,7 @@
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 @import "./ui/tokens.css";
+@import "./ui/typography.css";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
@@ -113,8 +114,16 @@
 @theme inline {
   --font-sans: var(--ex-font-sans);
   --font-mono: var(--ex-font-mono);
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: calc(1 / 0.6875);
+  --text-2xs: var(--ex-text-micro);
+  --text-2xs--line-height: var(--ex-leading-micro);
+  --text-xs: var(--ex-text-caption);
+  --text-xs--line-height: var(--ex-leading-caption);
+  --text-sm: var(--ex-text-ui);
+  --text-sm--line-height: var(--ex-leading-ui);
+  --text-base: var(--ex-text-body);
+  --text-base--line-height: var(--ex-leading-ui);
+  --text-lg: var(--ex-text-title);
+  --text-lg--line-height: var(--ex-leading-title);
   --text-3xs: 0.625rem;
   --text-3xs--line-height: calc(0.875 / 0.625);
   --text-4xs: 0.5rem;

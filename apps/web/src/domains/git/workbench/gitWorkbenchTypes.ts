@@ -73,6 +73,10 @@ export interface GitWorkspaceCopy {
   readonly responsibleBotPortraitSrc?: string;
 }
 
+export type GitHistoryTail =
+  | { readonly kind: "more" | "retry" | "changed"; readonly onAction: () => void }
+  | { readonly kind: "loading" };
+
 export interface GitWorkbenchProps {
   readonly workspaceCopies?: readonly GitWorkspaceCopy[];
   readonly activeWorkspaceCopyId?: string;
@@ -117,11 +121,13 @@ export interface GitWorkbenchProps {
   readonly onUnstageAll?: (() => void) | undefined;
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
+  readonly onReleaseWidth?: (() => void) | undefined;
   readonly onRequestWiden?: ((minWidthPx: number) => void) | undefined;
   readonly commits?: ReadonlyArray<GitCommitSummary> | undefined;
   readonly historyLoading?: boolean;
   readonly historyError?: string | null;
   readonly historyTruncated?: boolean;
+  readonly historyTail?: GitHistoryTail | undefined;
   readonly branchScope?: GitBranchScope | undefined;
   readonly onBranchScopeChange?: ((scope: GitBranchScope) => void) | undefined;
   readonly selectedBranchFilter?: string | null | undefined;
@@ -129,7 +135,7 @@ export interface GitWorkbenchProps {
   readonly selectedCommitHash?: string | null | undefined;
   readonly onSelectCommit?: ((hash: string | null) => void) | undefined;
   readonly commitDetail?: GitCommitDetail | null | undefined;
-  readonly onCopySha?: ((commit: GitCommitSummary) => void) | undefined;
+  readonly onCopySha?: ((commit: GitCommitSummary) => void | Promise<void>) | undefined;
   readonly onCreateBranch?: ((commit: GitCommitSummary) => void) | undefined;
   readonly onCherryPick?: ((commit: GitCommitSummary) => void) | undefined;
   readonly onCheckoutCommit?: ((commit: GitCommitSummary) => void) | undefined;

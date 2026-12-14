@@ -101,6 +101,7 @@ function captureRegistered(element: HTMLElement, layout: SpaceLayout): InlineSel
       kind: "message",
       conversationId,
       anchor,
+      ...(source.messageLocation ? { messageLocation: source.messageLocation } : {}),
       label,
       ...span,
     };

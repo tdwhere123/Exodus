@@ -183,17 +183,15 @@ function mapFileChangeStep(
             : resolve(msg("Failed to edit {path}", { path }))
         : resolve(msg("Edited {path}", { path }));
 
-  const changePaths =
+  const detail =
     item.changes && item.changes.length > 1
       ? item.changes
           .map((change) => formatWorkspaceRelativePath(change.path, options.workspaceRoot))
           .join("\n")
       : undefined;
-  const stats =
-    item.additions !== undefined || item.deletions !== undefined
-      ? `+${item.additions ?? 0} -${item.deletions ?? 0}`
-      : undefined;
-  const detail = changePaths ?? stats;
+  const { additions, deletions } = item;
+  const lineStats =
+    additions !== undefined || deletions !== undefined ? { additions, deletions } : undefined;
   const monoOutput = item.diffStr?.trim() ? item.diffStr.trim() : undefined;
 
   // Expose file/diff navigation only after finalization; never mutate Composer target or CWD.
@@ -220,6 +218,7 @@ function mapFileChangeStep(
       kind: "edit",
       label,
       ...(detail ? { detail } : {}),
+      ...(lineStats ? { lineStats } : {}),
       ...(monoOutput !== undefined ? { monoOutput } : {}),
       ...(action ? { actionLabel: action.actionLabel, onAction: action.onAction } : {}),
       status,
@@ -329,7 +328,7 @@ function mapWebSearchStep(
   };
 }
 
-export function projectExecutionStep(
+function mapExecutionStep(
   item: ExecutionTraceTurnItem,
   options: TraceActionHooks,
   resolve: MessageResolver,
@@ -355,4 +354,42 @@ export function projectExecutionStep(
     case "todo_list":
       return mapTodoListStep(item, status, resolve);
   }
+}
+
+export function projectExecutionStep(
+  item: ExecutionTraceTurnItem,
+  options: TraceActionHooks,
+  resolve: MessageResolver,
+): ProjectedStepEntry {
+  const entry = mapExecutionStep(item, options, resolve);
+  const phase = item.status === "idle" ? "pending" : item.status;
+  if (
+    phase !== "waiting" &&
+    phase !== "pending" &&
+    phase !== "cancelled" &&
+    phase !== "interrupted"
+  )
+    return entry;
+  // Waiting is not execution and a cancellation is not a failed attempt. Keep
+  // the provider's subject, but let the receipt carry the lifecycle verb.
+  const subject =
+    item.type === "command_execution"
+      ? commandProgramName(item.input)
+      : item.type === "file_change"
+        ? formatWorkspaceRelativePath(item.fileName, options.workspaceRoot)
+        : item.type === "dynamic_tool"
+          ? item.toolName
+          : item.type === "file_search"
+            ? item.pattern
+            : item.type === "web_search"
+              ? item.patterns?.join(", ")
+              : undefined;
+  return {
+    ...entry,
+    step: {
+      ...entry.step,
+      phase,
+      label: subject?.trim() || item.title?.trim() || resolve(msg("Tool activity")),
+    },
+  };
 }

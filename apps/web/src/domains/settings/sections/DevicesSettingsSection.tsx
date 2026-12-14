@@ -196,10 +196,38 @@ export function DevicesSettingsSection(
       source: "default" as const,
     }));
   const hostStatus = HOST_STATUS[d.hostStatus];
+  const prefix = useId();
+  const sections = [
+    { id: prefix + "-host", label: <T>Local host</T> },
+    { id: prefix + "-voice", label: <T>Voice & dictation</T> },
+    { id: prefix + "-keys", label: <T>Keyboard shortcuts</T> },
+  ] as const;
+  const anchor = (id: string, label: ReactNode) => (
+    <span id={id} data-slot="settings-device-anchor" tabIndex={-1}>
+      {label}
+    </span>
+  );
 
   return (
     <>
-      <SettingsGroup title={<T>Local host</T>}>
+      <nav aria-label={gt("On this page")} data-slot="settings-device-index">
+        {sections.map(({ id, label }) => (
+          <Button
+            key={id}
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => {
+              const heading = document.getElementById(id);
+              heading?.focus({ preventScroll: true });
+              heading?.scrollIntoView({ block: "start", inline: "nearest" });
+            }}
+          >
+            {label}
+          </Button>
+        ))}
+      </nav>
+      <SettingsGroup title={anchor(sections[0].id, sections[0].label)}>
         <FormRow
           label={d.hostName}
           description={
@@ -328,6 +356,7 @@ export function DevicesSettingsSection(
 
       {p.deviceHostsSlot}
       <VoiceSettingsSection
+        title={anchor(sections[1].id, sections[1].label)}
         devices={d}
         environmentId={p.environmentId}
         environmentLabel={p.environmentLabel}
@@ -338,7 +367,7 @@ export function DevicesSettingsSection(
       <FormSection
         title={
           <SettingsJumpTarget id="keyboard-shortcuts">
-            <T>Keyboard shortcuts</T>
+            {anchor(sections[2].id, sections[2].label)}
           </SettingsJumpTarget>
         }
       >

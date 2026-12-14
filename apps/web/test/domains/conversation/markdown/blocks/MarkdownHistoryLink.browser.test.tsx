@@ -72,7 +72,8 @@ it("renders inline assistant citations as a Kokonut monogram chip with a portale
   const trigger = screen.getByRole("button", { name: "Architecture note" });
   const chipEl = screen.container.querySelector('[data-slot="markdown-inline-citation-chip"]');
   expect(chipEl).not.toBeNull();
-  expect(window.getComputedStyle(chipEl!).fontSize).toBe("11px");
+  const chipTypography = getComputedStyle(chipEl!);
+  expect(chipTypography.fontSize).toBe(chipTypography.getPropertyValue("--ex-text-micro").trim());
   expect(window.getComputedStyle(chipEl!).borderTopWidth).toBe("0px");
 
   await trigger.click();
@@ -90,7 +91,10 @@ it("renders inline assistant citations as a Kokonut monogram chip with a portale
   expect(previewCard).not.toBeNull();
   expect(previewText).not.toBeNull();
   expect(previewCard!.getBoundingClientRect().width).toBeLessThanOrEqual(260.5);
-  expect(window.getComputedStyle(previewText!).fontSize).toBe("11.5px");
+  const previewTypography = getComputedStyle(previewText!);
+  expect(previewTypography.fontSize).toBe(
+    previewTypography.getPropertyValue("--ex-text-caption").trim(),
+  );
 });
 
 it("renders Markdown blockquotes as a bar-free warm literary pad while keeping [!NOTE] callouts separate", async () => {

@@ -22,7 +22,7 @@
   min-height: 0;
   height: 100%;
   background-color: var(--ex-rail);
-  transition: width var(--ex-duration-panel) var(--ex-ease-spatial);
+  /* Reflow the reading surface once. The contact labels handle the transition. */
   overflow: hidden;
 }
 
@@ -30,16 +30,8 @@
   width: 248px;
 }
 
-[data-exodus-shell] [data-ex-layout-animation-suppressed="true"] [data-ex-nav-rail] {
-  transition: none;
-}
-
 [data-exodus-shell] [data-ex-nav-rail][data-expanded="false"] {
   width: 54px;
-}
-
-[data-ex-space-workspace][data-ex-compact-nav] > [data-ex-nav-rail] {
-  transition: none;
 }
 
 [data-ex-space-workspace][data-ex-compact-nav="rail"]:has([data-ex-navigation-drawer]) {
@@ -65,7 +57,6 @@
   inset-inline-start: 0;
   z-index: 51;
   width: min(248px, 90%);
-  transition: none;
   border-inline-end: 1px solid var(--ex-border);
 }
 
@@ -146,6 +137,10 @@
   flex-direction: column;
   overflow: hidden;
   background: var(--ex-rail);
+}
+
+/* The fullscreen Settings overlay already has one Motion transition. */
+[data-exodus-shell] [data-ex-stage-overlay=""] {
   transition:
     opacity var(--ex-duration-panel) var(--ex-ease-spatial),
     transform var(--ex-duration-panel) var(--ex-ease-spatial);
@@ -238,6 +233,13 @@
   @starting-style {
     opacity: 0;
   }
+}
+
+/* Include the visible gutter in click-to-reset, without widening the measured rule. */
+[data-exodus-shell] [data-ex-panel-separator]::before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
 }
 
 [data-exodus-shell] [data-ex-split-separator] {
@@ -384,8 +386,10 @@
   align-items: flex-end;
   justify-content: flex-end;
   background-color: var(--ex-backdrop-scrim);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  @media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+  }
 }
 
 [data-exodus-shell] [data-ex-sheet-panel] {
@@ -651,6 +655,19 @@
   color: var(--ex-text);
 }
 
+/* Only the raised frame can pick up context. Text, code and previews stay opaque. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+    [data-exodus-shell] [data-ex-floating-pane] {
+      background: var(--ex-glass-sheen), color-mix(in srgb, var(--ex-glass-base) 86%, transparent);
+      border-color: var(--ex-glass-border);
+      box-shadow: var(--ex-glass-specular), var(--ex-shadow-floating);
+      backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+      -webkit-backdrop-filter: blur(var(--ex-glass-blur)) saturate(var(--ex-glass-saturation));
+    }
+  }
+}
+
 [data-exodus-shell] [data-ex-floating-title] {
   touch-action: none;
   display: flex;
@@ -689,12 +706,18 @@
   cursor: pointer;
 }
 
+[data-exodus-shell] [data-ex-floating-title-actions] button:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -2px;
+}
+
 [data-exodus-shell] [data-ex-floating-title-actions] button:is(:hover, [aria-pressed="true"]) {
   background: var(--ex-hover-fill);
   color: var(--ex-text);
 }
 
 [data-exodus-shell] [data-ex-floating-body] {
+  background: var(--ex-surface);
   display: flex;
   min-height: 0;
   flex: 1;

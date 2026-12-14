@@ -113,6 +113,29 @@ describe("StreamTextSmoother", () => {
     }
   });
 
+  it("reveals whole grapheme clusters across mixed Chinese, combining accents and joined emoji", () => {
+    const frames = createManualFrames();
+    const smoother = new StreamTextSmoother("", {
+      requestFrame: frames.requestFrame,
+      cancelFrame: frames.cancelFrame,
+      isReducedMotion: () => false,
+    });
+    const text = "看👩🏽‍💻和🇨🇳，café · café · 👩‍👩‍👦‍👦，下一行。";
+    const boundaries = new Set(
+      [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)].map(
+        ({ index, segment }) => index + segment.length,
+      ),
+    );
+    smoother.setTarget(text);
+    for (let tick = 16; frames.pendingCount() && tick < 500; tick += 16) {
+      frames.stepAll(tick);
+      const displayed = smoother.getSnapshot();
+      expect(text.startsWith(displayed)).toBe(true);
+      expect(boundaries.has(displayed.length)).toBe(true);
+    }
+    expect(smoother.getSnapshot()).toBe(text);
+  });
+
   it("snaps immediately on prefers-reduced-motion, flush(), and prefix replacement", () => {
     const frames = createManualFrames();
     let reducedMotion = false;

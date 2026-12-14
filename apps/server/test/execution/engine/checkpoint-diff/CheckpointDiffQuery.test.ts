@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, vi } from "@effect/vitest";
 import {
+  CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
   RunId,
@@ -223,6 +224,73 @@ it.effect.each([false, true])(
         { checkpoint: stoppedTurnError.checkpoint, turnCount: stoppedTurnError.turnCount },
         { checkpoint: "to", turnCount: 2 },
       );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "reopens a pinned completed run with its own parent and rejects stale checkpoint identity",
+  () => {
+    const projection = makeProjectionAfterStoppedRun(true);
+    const runId = projection.runs[2]!.id;
+    const checkpoint = { id: CheckpointId.make("snapshot-3"), scopeId: firstScopeId };
+    const diffCheckpoints = vi.fn((_input: VcsDriver.VcsDiffCheckpointsInput) =>
+      Effect.succeed("original patch"),
+    );
+    const layer = layerFor({
+      projection: Effect.succeed({
+        ...projection,
+        checkpoints: projection.checkpoints.map((record) =>
+          record.runId === runId ? { ...record, id: checkpoint.id } : record,
+        ),
+      }),
+      diffCheckpoints,
+    });
+    return Effect.gen(function* () {
+      const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+      const result = yield* query.getTurnDiff({ threadId, runId, checkpoint });
+      assert.deepEqual(result, {
+        threadId,
+        runId,
+        fromTurnCount: 2,
+        toTurnCount: 3,
+        diff: "original patch",
+      });
+      assert.equal(diffCheckpoints.mock.calls[0]?.[0].fromCheckpointRef, "refs/t3/test/ordinal/2");
+      for (const request of [
+        { runId, checkpoint: { ...checkpoint, id: CheckpointId.make("replaced") } },
+        { runId, checkpoint: { ...checkpoint, scopeId: secondScopeId } },
+        { runId: secondRunId, checkpoint: null },
+      ]) {
+        const error = yield* query.getTurnDiff({ threadId, ...request }).pipe(Effect.flip);
+        assert.instanceOf(error, CheckpointRefUnavailableError);
+      }
+      assert.lengthOf(diffCheckpoints.mock.calls, 1);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each(["missing", "orphan"] as const)(
+  "never substitutes the current tree for a %s snapshot",
+  (reason) => {
+    const projection = makeProjection();
+    const layer = layerFor({
+      projection: Effect.succeed({
+        ...projection,
+        checkpoints: projection.checkpoints.map((checkpoint) => ({
+          ...checkpoint,
+          status: reason === "missing" ? ("missing" as const) : ("ready" as const),
+        })),
+      }),
+      diffCheckpoints: () => Effect.die("a missing baseline must not reach Git"),
+    });
+    return Effect.gen(function* () {
+      const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+      const error = yield* query
+        .getTurnDiff({ threadId, runId: secondRunId, checkpoint: null })
+        .pipe(Effect.flip);
+      assert.instanceOf(error, CheckpointRefUnavailableError);
+      assert.equal(error.checkpoint, reason === "missing" ? "to" : "from");
     }).pipe(Effect.provide(layer));
   },
 );

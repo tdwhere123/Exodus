@@ -581,31 +581,34 @@ describe("forkController eligibility and envelopes", () => {
       modelLabel: "openai/gpt-5 (high)",
     });
 
-    expect(
-      projectForkAnchorCardState({
-        anchor: {
-          anchorId: AnchorId.make("anchor-1"),
-          conversationId: CONV_MAIN,
-          bindingId: BIND_MAIN,
-          threadId: THREAD_MAIN,
-          turnItemId: ITEM_DONE,
-          kind: "fork_cut_point",
-          title: "Latency investigation",
-          projectId: PROJ_A,
-          displayOrder: NonNegativeInt.make(4),
-          anchoredAt: T0,
-          forkConversationId: CONV_FORK,
-          forkBindingId: BIND_FORK,
-          forkThreadId: THREAD_FORK,
-          botId: BOT_MAIN,
-          forkProjectId: PROJ_A,
-          originCutRunId: RUN_DONE,
-          mode: "native_fork",
-          status: "active",
-        },
-        domainState: makeState(),
-        turnCount: 3,
-      }),
-    ).toMatchObject({ branchRailNodeId: `fork:${CONV_FORK}:anchor-1`, turnCount: 3 });
+    const anchor = {
+      anchorId: AnchorId.make("anchor-1"),
+      conversationId: CONV_MAIN,
+      bindingId: BIND_MAIN,
+      threadId: THREAD_MAIN,
+      turnItemId: ITEM_DONE,
+      kind: "fork_cut_point",
+      title: "Latency investigation",
+      projectId: PROJ_A,
+      displayOrder: NonNegativeInt.make(4),
+      anchoredAt: T0,
+      forkConversationId: CONV_FORK,
+      forkBindingId: BIND_FORK,
+      forkThreadId: THREAD_FORK,
+      botId: BOT_MAIN,
+      forkProjectId: PROJ_A,
+      originCutRunId: RUN_DONE,
+      mode: "native_fork",
+      status: "active",
+    } as const;
+    const projection = { anchor, domainState: makeState() };
+    expect(projectForkAnchorCardState({ ...projection, turnCount: 3 })).toMatchObject({
+      branchRailNodeId: `fork:${CONV_FORK}:anchor-1`,
+      turnCount: 3,
+    });
+    expect(projectForkAnchorCardState(projection).turnCount).toBeNull();
+    expect(projectForkAnchorCardState({ ...projection, turnCount: 0 }).turnCount).toBe(0);
+    const emptyThread = projectForkAnchorCardState({ ...projection, forkThread: { runs: [] } });
+    expect(emptyThread.turnCount).toBe(0);
   });
 });

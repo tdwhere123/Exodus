@@ -15,6 +15,7 @@ import {
   ProviderAuthBadge,
   ProviderModelsPanel,
   renderProviderStatus,
+  useProviderDisclosures,
 } from "./ProviderModelsAccordion";
 import "../settings.css";
 
@@ -49,7 +50,7 @@ function ownsActiveFlow(item: UpstreamProviderAuthItem, auth: ProviderAuthAction
 function ProviderDirectoryRow({
   item,
   filteredModels,
-  expanded,
+  expanded: requestedOpen,
   hasSearchFilter,
   mode,
   auth,
@@ -75,6 +76,8 @@ function ProviderDirectoryRow({
   readonly onToggleExpand: () => void;
 }) {
   const panelId = useId();
+  const pending = ownsActiveFlow(item, auth);
+  const expanded = requestedOpen || pending;
   const subtitle =
     item.accountLabel || (item.modelCount === 0 ? item.unavailableReason : undefined);
 
@@ -92,6 +95,7 @@ function ProviderDirectoryRow({
         data-slot="provider-row-trigger"
         aria-expanded={expanded}
         aria-controls={panelId}
+        disabled={pending}
         onClick={onToggleExpand}
       >
         <span
@@ -144,26 +148,28 @@ function ProviderDirectoryRow({
             </span>
           ) : null}
           {renderProviderStatus(item.status)}
-          <span
-            className="inline-flex h-6 items-center rounded-(--ex-radius-pill) bg-(--ex-btn-surface-bg) px-2.5 text-(length:--ex-text-micro) font-medium whitespace-nowrap text-(--ex-text) group-hover/trig:bg-(--ex-btn-surface-hover-bg)"
-            data-slot="provider-row-cue"
-          >
-            {expanded ? (
-              <T>Close</T>
-            ) : auth?.catalogUnavailable ? (
-              <T>View</T>
-            ) : item.connected ? (
-              <T>Manage</T>
-            ) : (
-              <T>Connect</T>
-            )}
-          </span>
+          {!pending && (
+            <span
+              className="inline-flex h-6 items-center rounded-(--ex-radius-pill) bg-(--ex-btn-surface-bg) px-2.5 text-(length:--ex-text-micro) font-medium whitespace-nowrap text-(--ex-text) group-hover/trig:bg-(--ex-btn-surface-hover-bg)"
+              data-slot="provider-row-cue"
+            >
+              {expanded ? (
+                <T>Close</T>
+              ) : !auth || auth.catalogUnavailable ? (
+                <T>View</T>
+              ) : item.connected ? (
+                <T>Manage</T>
+              ) : (
+                <T>Connect</T>
+              )}
+            </span>
+          )}
         </span>
       </button>
 
       <RevealDisclosure open={expanded} id={panelId}>
         <div className="px-2.5 pb-2.5" data-slot="provider-row-body">
-          {auth && (!auth.catalogUnavailable || ownsActiveFlow(item, auth)) ? (
+          {auth && (!auth.catalogUnavailable || pending) ? (
             <ProviderInlineSetupTray provider={item} auth={auth} open={expanded} />
           ) : null}
           {mode === "settings" && (item.models.length > 0 || item.connected) ? (
@@ -201,10 +207,10 @@ export function ProviderAuthDirectory({
   onDeleteCustomModel,
   initialExpandedProviderId = null,
 }: ProviderAuthDirectoryProps) {
-  const [expandedId, setExpandedId] = useState<string | null>(initialExpandedProviderId);
   const [moreOpen, setMoreOpen] = useState(false);
   const q = searchQuery.trim().toLowerCase();
   const hasSearchFilter = q.length > 0;
+  const disclosure = useProviderDisclosures(q, initialExpandedProviderId, "single");
 
   const projected = items.map((item) => {
     const filteredModels = item.models.filter(
@@ -224,11 +230,7 @@ export function ProviderAuthDirectory({
       key={item.id}
       item={item}
       filteredModels={filteredModels}
-      expanded={
-        expandedId === item.id ||
-        ownsActiveFlow(item, auth) ||
-        (hasSearchFilter && mode === "settings" && filteredModels.length > 0)
-      }
+      {...disclosure(item.id, mode === "settings" && filteredModels.length > 0)}
       hasSearchFilter={hasSearchFilter}
       mode={mode}
       auth={auth}
@@ -240,17 +242,23 @@ export function ProviderAuthDirectory({
         onAddCustomModel,
         onDeleteCustomModel,
       }}
-      onToggleExpand={() => setExpandedId((cur) => (cur === item.id ? null : item.id))}
     />
   );
 
-  const matching = hasSearchFilter ? projected.filter((e) => e.matches) : null;
+  // A filter must not hide a pending sign-in or its cancellation control.
+  const matching = hasSearchFilter
+    ? projected.filter((e) => e.matches || ownsActiveFlow(e.item, auth))
+    : null;
   const mainEntries = matching
     ? []
-    : projected.filter(({ item }) => item.tier !== "more" || item.connected);
+    : projected.filter(
+        ({ item }) => item.tier !== "more" || item.connected || ownsActiveFlow(item, auth),
+      );
   const moreEntries = matching
     ? []
-    : projected.filter(({ item }) => item.tier === "more" && !item.connected);
+    : projected.filter(
+        ({ item }) => item.tier === "more" && !item.connected && !ownsActiveFlow(item, auth),
+      );
 
   return (
     <div
@@ -263,47 +271,40 @@ export function ProviderAuthDirectory({
           <T>Could not read provider authentication settings.</T>
         </p>
       ) : null}
-      {matching ? (
-        matching.length > 0 ? (
-          matching.map(renderRow)
-        ) : (
-          <p className={EMPTY_MSG_CLS} data-slot="provider-directory-empty">
-            <T>No matching providers or models.</T>
-          </p>
-        )
-      ) : (
-        <>
-          {mainEntries.map(renderRow)}
-          {moreEntries.length > 0 ? (
-            <div className="mt-1" data-slot="provider-directory-more">
-              <button
-                type="button"
-                className="inline-flex items-center gap-1.25 rounded-(--ex-radius-control) px-2.5 py-1 text-(length:--ex-text-caption) font-medium whitespace-nowrap text-(--ex-text-muted) transition-colors duration-(--ex-duration-micro) ease-(--ex-ease-crisp) hover:text-(--ex-text)"
-                data-slot="provider-directory-more-toggle"
-                aria-expanded={moreOpen}
-                onClick={() => setMoreOpen((c) => !c)}
-              >
-                <CaretRight
-                  size={11}
-                  weight="regular"
-                  aria-hidden="true"
-                  data-slot="provider-disclosure-caret"
-                  data-expanded={moreOpen ? "" : undefined}
-                />
-                <span>
-                  <T>
-                    More providers (<Var>{moreEntries.length}</Var>)
-                  </T>
-                </span>
-              </button>
-              <RevealDisclosure open={moreOpen}>
-                <div className="flex flex-col gap-1 pt-1" data-slot="provider-directory-more-list">
-                  {moreEntries.map(renderRow)}
-                </div>
-              </RevealDisclosure>
+      {matching?.length === 0 && (
+        <p className={EMPTY_MSG_CLS} data-slot="provider-directory-empty">
+          <T>No matching providers or models.</T>
+        </p>
+      )}
+      {(matching ?? mainEntries).map(renderRow)}
+      {moreEntries.length > 0 && (
+        <div className="mt-1" data-slot="provider-directory-more">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.25 rounded-(--ex-radius-control) px-2.5 py-1 text-(length:--ex-text-caption) font-medium whitespace-nowrap text-(--ex-text-muted) transition-colors duration-(--ex-duration-micro) ease-(--ex-ease-crisp) hover:text-(--ex-text)"
+            data-slot="provider-directory-more-toggle"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((c) => !c)}
+          >
+            <CaretRight
+              size={11}
+              weight="regular"
+              aria-hidden="true"
+              data-slot="provider-disclosure-caret"
+              data-expanded={moreOpen ? "" : undefined}
+            />
+            <span>
+              <T>
+                More providers (<Var>{moreEntries.length}</Var>)
+              </T>
+            </span>
+          </button>
+          <RevealDisclosure open={moreOpen}>
+            <div className="flex flex-col gap-1 pt-1" data-slot="provider-directory-more-list">
+              {moreEntries.map(renderRow)}
             </div>
-          ) : null}
-        </>
+          </RevealDisclosure>
+        </div>
       )}
     </div>
   );

@@ -101,7 +101,7 @@ function makeReport(overrides: Partial<ClientActivityReportInput> = {}): ClientA
 
 describe("HostResources and BackgroundPolicy idle gating", () => {
   it.effect(
-    "pauses background host sampling when idle and resumes immediately on subscriber attach or heavy activity",
+    "does not sample for projection observers; resumes for real demand and parks when it ends",
     () =>
       Effect.gen(function* () {
         yield* runMigrations();
@@ -122,35 +122,29 @@ describe("HostResources and BackgroundPolicy idle gating", () => {
         }
         assert.strictEqual((yield* perception.history).length, 1);
 
-        // Attaching a projection subscriber wakes sampling immediately and runs periodically until closed.
-        assert.isDefined(perception.changes);
-        if (perception.changes === undefined) return;
-        const waitSample = yield* perception.changes.pipe(
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkChild,
-        );
         const fiber = yield* projection
           .subscribeSnapshot()
           .pipe(Stream.runDrain, Effect.forkScoped);
-        yield* TestClock.adjust("1 second");
-        yield* Fiber.join(waitSample);
-        const countAfterSubscribe = (yield* perception.history).length;
-        assert.isAbove(countAfterSubscribe, 1);
+        for (let i = 0; i < 7; i += 1) yield* TestClock.adjust("1 second");
+        assert.strictEqual((yield* perception.history).length, 1);
+        // A passive reader signals old measurements, not freshly sampled values.
+        assert.strictEqual(
+          (yield* projection.readSnapshot()).hostResources.freshness.status,
+          "stale",
+        );
 
-        yield* TestClock.adjust("6 seconds");
-        yield* Effect.yieldNow;
-        const countWhileSubscribed = (yield* perception.history).length;
-        assert.isAbove(countWhileSubscribed, countAfterSubscribe);
+        // Real admission work resumes sampling, independently of any open page.
+        yield* perception.setHeavyActivity(true);
+        for (let i = 0; i < 7; i += 1) yield* TestClock.adjust("1 second");
+        assert.isAbove((yield* perception.history).length, 1);
 
-        // Detaching subscriber parks sampling cleanly back to 0 ticks.
-        yield* Fiber.interrupt(fiber);
-        yield* Effect.yieldNow;
+        // Leave the projection reader open; completing the work still parks sampling.
+        yield* perception.setHeavyActivity(false);
+        yield* TestClock.adjust("2 seconds");
         const settledCount = (yield* perception.history).length;
-        for (let i = 0; i < 65; i += 1) {
-          yield* TestClock.adjust("1 second");
-        }
+        for (let i = 0; i < 65; i += 1) yield* TestClock.adjust("1 second");
         assert.strictEqual((yield* perception.history).length, settledCount);
+        yield* Fiber.interrupt(fiber);
       }).pipe(
         Effect.scoped,
         Effect.provide(

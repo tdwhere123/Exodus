@@ -308,6 +308,7 @@ export function buildResourcePaneChrome({
             <button
               type="button"
               data-connected="action"
+              data-ex-focus-trigger=""
               aria-label={gt("Focus mode")}
               onClick={() =>
                 store.openFocusMode(undefined, resolveViewTitle(active, registry, translate))
@@ -316,7 +317,7 @@ export function buildResourcePaneChrome({
               <ArrowsOutSimple size={14} weight="regular" aria-hidden="true" />
             </button>
           ) : null}
-          {(!freeformDocking || presentation !== "focus") && (
+          {presentation === "dock" && (
             <button
               type="button"
               data-connected="action"

@@ -57,11 +57,24 @@ function TestConversationView({ resource, visible }: ViewProps<"conversation">) 
 }
 
 function TestFileView({ resource }: ViewProps<"file">) {
+  const [reading, setReading] = useState(false);
   return (
     <div
       data-testid={`file-scroll-${resource.path}`}
       style={{ height: 180, overflowY: "auto", padding: 12 }}
     >
+      <button
+        type="button"
+        onClick={() => setReading(true)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && reading) {
+            event.preventDefault();
+            setReading(false);
+          }
+        }}
+      >
+        {reading ? "Reading detail" : "Browse details"}
+      </button>
       <div style={{ height: 1000 }}>{resource.path}</div>
     </div>
   );
@@ -562,6 +575,110 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       expect(screen.getByTestId("conv-scroll-main").element()).toBe(originalNode);
       expect((screen.getByTestId("conv-scroll-main").element() as HTMLElement).scrollTop).toBe(240);
     });
+  });
+
+  it("reserves net reading space, returns the rail and resets a manual width without changing the draft", async () => {
+    await page.viewport(1200, 820);
+    const manifests = testViewManifests().map((manifest) =>
+      manifest.kind === "file"
+        ? { ...manifest, widthHint: { preferredPx: 640, minPx: 520 } }
+        : manifest,
+    );
+    using fixture = createDisposableSpaceStore(manifests);
+    const { store } = fixture;
+    const file = { kind: "file", projectId: "proj" as ProjectId, path: "reading.md" } as const;
+    const terminal = { kind: "terminal", terminalId: "standard" } as const;
+    await using screen = await render(
+      <ExodusShell store={store} activeConversationId={"paper" as ConversationId} />,
+      { container: fullViewportContainer() },
+    );
+    const draft = screen.getByRole("textbox", { name: "Draft paper" });
+    await userEvent.fill(draft, "还在输入");
+    const original = draft.element();
+    const width = (selector: string) =>
+      screen.container.querySelector(selector)?.getBoundingClientRect().width;
+    const activity = () => width("[data-ex-activity-column]");
+    const dock = () => width("[data-ex-resources-column]");
+    const navigation = () => width("[data-ex-nav-rail]");
+    store.addViewToResources(file);
+    await expect.poll(navigation).toBe(54);
+    await expect.poll(dock).toBeCloseTo(640, 0);
+    expect(activity()).toBeGreaterThanOrEqual(420);
+    expect(store.getSnapshot().effectiveLayout.navigation.expanded).toBe(true);
+    await screen.getByRole("button", { name: "Expand navigation" }).click();
+    await expect.poll(navigation).toBe(248);
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(navigation).toBe(54);
+
+    store.addViewToResources(terminal);
+    await expect.poll(navigation).toBe(248);
+    await expect.poll(dock).toBeCloseTo(360, 0);
+    store.activateView("resources", resourceRefIdentityKey(file));
+    await expect.poll(dock).toBeCloseTo(640, 0);
+    store.commitResourcesWidth(store.getSnapshot().revision, 395);
+    await expect.poll(dock).toBeCloseTo(395, 0);
+    const separator = screen.getByRole("separator", { name: "Resize resource panel" });
+    (separator.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(dock).toBeCloseTo(640, 0);
+
+    for (const viewport of [1120, 980, 765]) {
+      await page.viewport(viewport, 820);
+      await expect.poll(activity).toBeCloseTo(420, 0);
+      expect(activity()).toBeGreaterThanOrEqual(420);
+      expect(dock()).toBeGreaterThanOrEqual(280);
+      expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBe(640);
+    }
+    await page.viewport(764, 820);
+    await expect.element(screen.getByRole("dialog", { name: "Resource panel" })).toBeVisible();
+    await page.viewport(1440, 820);
+    await expect.poll(navigation).toBe(248);
+    await expect.poll(dock).toBeCloseTo(640, 0);
+    expect(draft.element()).toBe(original);
+    await expect.element(draft).toHaveValue("还在输入");
+  });
+
+  it("lets the portal handle Escape first and restores the editor, selection and scroll after the sheet", async () => {
+    await page.viewport(800, 720);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    await using screen = await render(
+      <ExodusShell store={store} activeConversationId={"paper" as ConversationId} />,
+      { container: fullViewportContainer() },
+    );
+    const draft = screen.getByRole("textbox", { name: "Draft paper" });
+    await userEvent.fill(draft, "unfinished paragraph");
+    const original = draft.element() as HTMLInputElement;
+    original.setSelectionRange(2, 7);
+    const scroller = screen.getByTestId("conv-scroll-paper").element();
+    scroller.scrollTop = 170;
+    const saved = store.getSnapshot().activeSpace.saved;
+    store.openResourceInTemporaryLayer({
+      kind: "file",
+      projectId: "proj" as ProjectId,
+      path: "note.md",
+    });
+    const panel = screen.getByRole("dialog", { name: "Resource panel" });
+    await expect.element(panel).toBeVisible();
+    expect(original.closest("[inert]")).not.toBeNull();
+    const inner = screen.getByRole("button", { name: "Browse details" });
+    await userEvent.click(inner);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(inner).toBeVisible();
+    for (const option of [{ isComposing: true }, { repeat: true }]) {
+      inner
+        .element()
+        .dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape", ...option }));
+      expect(store.getSnapshot().temporaryStack).toHaveLength(1);
+    }
+    await userEvent.keyboard("{Escape}");
+    await expect.element(panel).not.toBeInTheDocument();
+    expect(store.getSnapshot().effectiveLayout).toBe(saved);
+    expect(draft.element()).toBe(original);
+    await expect.element(draft).toHaveFocus();
+    expect([original.selectionStart, original.selectionEnd]).toEqual([2, 7]);
+    await expect.element(draft).toHaveValue("unfinished paragraph");
+    expect(scroller.scrollTop).toBe(170);
   });
 
   it("enforces center >= 420px floor, degrades to Sheet cleanly without ResizeObserver errors, and keeps disabled components unloaded until enabled", async () => {

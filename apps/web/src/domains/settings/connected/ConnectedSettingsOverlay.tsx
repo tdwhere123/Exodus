@@ -9,7 +9,10 @@ import {
   AuthSettingsWriteScope,
 } from "@exodus/contracts/access";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@exodus/contracts/host";
-import { createBackupCommands } from "@exodus/client-runtime/host";
+import {
+  createBackupCommands,
+  selectPhysicalResourceWaitSummary,
+} from "@exodus/client-runtime/host";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
 import { ResourceRefKind } from "@exodus/contracts/protocol/resource-ref";
@@ -32,13 +35,14 @@ import {
   useProviderQuotas,
   useUsage,
 } from "~/domains/settings/connected/controllers/useSettingsUsage";
+import { WorkspaceMonitoringSettings } from "~/domains/work/automation/GlobalAutomationsList";
 import { authEnvironment, useEnvironmentScope } from "~/environments/access";
 import { useProjects } from "~/environments/entities";
 import { useEnvironmentProviders, useEnvironments } from "~/environments/environments";
 import {
   useExodusDispatchCommand,
   useExodusDomainProjection,
-  useExodusPhysicalResource,
+  type ExodusPhysicalResourceState,
 } from "~/environments/exodus";
 import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/environments/server";
@@ -101,6 +105,7 @@ import {
 } from "./settingsProjection";
 import { createSpacesController, type SpacesController } from "./spacesController";
 
+export { ConnectedWorkspaceCapabilityDirectory } from "./ConnectedWorkspaceCapabilityDirectory";
 export { saveAboutMeProfile } from "./profileAutosave";
 export type { LocalGoogleAuthController };
 
@@ -222,7 +227,24 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
 
   const clientSettings = useClientSettings();
   const domainProjection = useExodusDomainProjection(envId);
-  const physicalResource = useExodusPhysicalResource(envId);
+  const canReadOrch = useEnvironmentScope(envId, AuthOrchestrationReadScope);
+  // This RPC returns the last retained sample. Do not mount live admission or telemetry
+  // streams on every settings page: their subscriptions can wake the Host sampler.
+  const hostRead = useEnvironmentQuery(
+    activeEnv && envId && canReadOrch
+      ? serverEnvironment.hostResources({ environmentId: envId, input: {} })
+      : null,
+    translate,
+  );
+  const hostSnapshot = hostRead.isSuccess ? hostRead.data : null;
+  const physicalResource: ExodusPhysicalResourceState | null = hostSnapshot
+    ? {
+        admission: { status: "idle", state: null, error: null },
+        telemetry: { status: "idle", state: null, error: null },
+        hostResources: { status: "ready", state: hostSnapshot, error: null },
+        waitSummary: selectPhysicalResourceWaitSummary(hostSnapshot, null),
+      }
+    : null;
   const providersByEnv = useEnvironmentProviders();
   const serverProviders = envId
     ? (providersByEnv.get(envId) ?? EMPTY_SERVER_PROVIDERS)
@@ -323,17 +345,16 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     environmentId: envId,
     settings: loadedServerSettings,
     bots: domainProjection.state.bots,
-    host: physicalResource.hostResources.state,
+    host: hostSnapshot,
     dispatchCommand,
     ...statusCallbacks,
   });
 
-  const [canReadAccess, canWriteAccess, canMaintain, canOperate, canReadOrch] = [
+  const [canReadAccess, canWriteAccess, canMaintain, canOperate] = [
     useEnvironmentScope(envId, AuthAccessReadScope),
     useEnvironmentScope(envId, AuthAccessWriteScope),
     useEnvironmentScope(envId, AuthEnvironmentMaintainScope),
     useEnvironmentScope(envId, AuthOrchestrationOperateScope),
-    useEnvironmentScope(envId, AuthOrchestrationReadScope),
   ];
   const backupActions = useBackupSettingsActions(envId, canMaintain && canOperate && canReadOrch);
   const accessQuery = useEnvironmentQuery(
@@ -433,6 +454,13 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onSelectSection={props.onSelectSection}
         onSelectNavSection={props.onSelectNavSection}
         autosaveError={autosaveError}
+        renderLocalMonitoring={(openHostDiagnostics) => (
+          <WorkspaceMonitoringSettings
+            environmentId={envId}
+            onOpenHostDiagnostics={openHostDiagnostics}
+            hostSnapshot={hostSnapshot}
+          />
+        )}
         automationsSlot={props.automationsSlot}
         onClose={props.onClose}
         autosaveStatus={autosaveStatus}
@@ -470,16 +498,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         providerDirectory={providerDirectory}
         providerAuth={canManageProviders ? providerAuth : undefined}
         onRefreshRuntime={onRefreshProviders}
-        spaces={{
-          ...mapSpacesFromStore(spaceSnapshot, store.registry, translate).spaces,
-          hostBundle: serverCfg?.bundledApps
-            ? {
-                label: serverCfg.environment.label,
-                version: serverCfg.environment.serverVersion,
-                apps: serverCfg.bundledApps,
-              }
-            : undefined,
-        }}
+        spaces={mapSpacesFromStore(spaceSnapshot, store.registry, translate).spaces}
         onRestoreDefaultSpaces={() => {
           controller.resetDefaultSpace();
           statusCallbacks.markSaved();

@@ -1,4 +1,4 @@
-import { BotId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { BotId, ProviderInstanceId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import { SkillId } from "@exodus/contracts/execution";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
@@ -31,7 +31,19 @@ function localized(ui: ReactNode) {
 describe("Settings overhaul interactive browser flows", () => {
   const instanceId = ProviderInstanceId.make("pi");
   it("confirms the selected SKILL.md and never treats receipt-only success as readback", async () => {
-    const write = vi.fn(async () => "accepted" as const);
+    const item = {
+      name: "note",
+      description: "Note",
+      skillId: SkillId.make("managed:1"),
+      release: "1.0",
+      digest: "d".repeat(64),
+      source: "local_markdown",
+      enabled: false,
+      supported: true,
+      version: EntityVersion.make(1),
+      updatedAt: "2026-12-13T00:00:00.000Z",
+    } as const;
+    const write = vi.fn(async () => ({ skillId: item.skillId, version: item.version }));
     await using screen = await render(
       localized(
         <ManagedSkillPackages supported installed={[]} assignments={[]} bots={[]} write={write} />,
@@ -53,6 +65,29 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.poll(() => write.mock.calls.length).toBe(1);
     expect(write).toHaveBeenCalledExactlyOnceWith({ operation: "install", document }, null);
     await expect.element(screen.getByText("No local skills installed")).toBeVisible();
+    const installSkill = screen.getByRole("button", { name: "Install SKILL.md" });
+    await expect.element(installSkill).toBeDisabled();
+    const show = (skillId: typeof item.skillId) =>
+      screen.rerender(
+        localized(
+          <ManagedSkillPackages
+            supported
+            installed={[{ ...item, skillId }]}
+            assignments={[]}
+            bots={[]}
+            write={write}
+          />,
+        ),
+      );
+    await show(SkillId.make("managed:other"));
+    await expect.element(installSkill).toBeDisabled();
+    await expect
+      .element(screen.getByRole("status"))
+      .toHaveTextContent("Waiting for the host to update the skill list…");
+    await show(item.skillId);
+    await expect.element(installSkill).toBeEnabled();
+    await expect.element(screen.getByText("Not assigned")).toBeVisible();
+    expect(write).toHaveBeenCalledTimes(1);
   });
 
   it("opens the chosen neighbor's skills using its stable identity", async () => {
@@ -130,7 +165,7 @@ describe("Settings overhaul interactive browser flows", () => {
     const search = screen.getByRole("searchbox", { name: "Search skills" });
     await search.fill("missing");
     await expect.element(screen.getByText("No matching skills")).toBeVisible();
-    await search.fill("BOOKS");
+    await search.fill("BOOKS Mira");
     await screen.getByText("Reading guide").click();
     await expect.element(screen.getByText("Available to 1")).toBeVisible();
     await expect.element(screen.getByText("Catalog out of date")).toBeVisible();
@@ -363,24 +398,65 @@ describe("Settings overhaul interactive browser flows", () => {
     expect(screen.container.querySelector('[role="switch"],button')).toBeNull();
   });
 
-  it("opens groups independently and reveals disabled views across groups", async () => {
+  it("shows a matching static view preview and waits for the global availability readback", async () => {
+    const onToggle = vi.fn();
+    const catalog = (enabled: boolean) =>
+      localized(
+        <ViewPluginCatalog
+          capabilities={[
+            { id: "git", name: "Git Workbench", enabled, builtIn: true },
+            { id: "terminal", name: "Terminal", enabled: true },
+          ]}
+          onToggleViewCapability={onToggle}
+        />,
+      );
+    await using screen = await render(catalog(false));
+    const search = screen.getByRole("searchbox", { name: "Search views" });
+    await search.fill("GIT branches");
+    await expect.element(screen.getByRole("heading", { name: "Terminal" })).not.toBeInTheDocument();
+    await screen.getByRole("heading", { name: "Git Workbench" }).click();
+    expect(onToggle).not.toHaveBeenCalled();
+    const add = screen.getByRole("button", { name: "Add Git Workbench" });
+    await add.click();
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith("git", true);
+    await expect.element(add).toBeVisible();
+    await screen.rerender(catalog(true));
+    const manage = screen.getByRole("button", { name: /^Git Workbench added/ });
+    await expect.element(manage).toBeVisible();
+    await manage.click();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(manage).toHaveFocus();
+    await expect.element(manage).toHaveAttribute("aria-expanded", "false");
+    await expect.element(search).toHaveValue("GIT branches");
+    await search.fill("MCP");
+    await expect.element(screen.getByText("No matching views")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /External MCP services/ }))
+      .not.toBeInTheDocument();
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters the static cards by work family without closing or changing any view", async () => {
     const capabilities = ["file", "diff", "git", "pr", "issue", "workflow", "terminal"].map(
       (id) => ({ id, name: id, enabled: id !== "workflow" }),
     );
+    const onToggle = vi.fn();
     await using screen = await render(
-      localized(<ViewPluginCatalog capabilities={capabilities} onToggleViewCapability={vi.fn()} />),
+      localized(
+        <ViewPluginCatalog capabilities={capabilities} onToggleViewCapability={onToggle} />,
+      ),
     );
-    await expect.element(screen.getByRole("switch", { name: "file" })).toBeVisible();
-    await expect.element(screen.getByRole("switch", { name: "git" })).not.toBeInTheDocument();
-    await screen.getByText("Review and submit changes", { exact: true }).click();
-    await expect.element(screen.getByRole("switch", { name: "git" })).toBeVisible();
-    await expect.element(screen.getByRole("switch", { name: "file" })).toBeVisible();
-    await screen.getByRole("tab", { name: /Disabled/ }).click();
-    await expect.element(screen.getByRole("switch", { name: "workflow" })).toBeVisible();
-    await expect.element(screen.getByRole("switch", { name: "git" })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("heading", { name: "git" })).toBeVisible();
+    await screen.getByRole("tab", { name: "Run & preview" }).click();
+    await expect.element(screen.getByRole("heading", { name: "terminal" })).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "git" })).not.toBeInTheDocument();
+    await screen.getByRole("tab", { name: "Activity" }).click();
+    await expect.element(screen.getByRole("button", { name: "Add workflow" })).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "terminal" })).not.toBeInTheDocument();
+    expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it("keeps toggled plugin cards in place under filtered tabs and shows Coming soon items", async () => {
+  it("retains the readback state under Added and shows Coming soon items", async () => {
     const onToggle = vi.fn();
     await using screen = await render(
       localized(
@@ -413,11 +489,15 @@ describe("Settings overhaul interactive browser flows", () => {
       ),
     );
 
-    await screen.getByRole("tab", { name: /Enabled/i }).click();
-    await screen.getByRole("switch", { name: "Git Workbench" }).click();
-    expect(onToggle).toHaveBeenCalledWith("git", false);
-    // Card remains visible in place rather than abruptly unmounting mid-toggle.
-    await expect.element(screen.getByRole("switch", { name: "Git Workbench" })).toBeVisible();
+    await screen.getByRole("tab", { name: "Added", exact: true }).click();
+    const manage = screen.getByRole("button", { name: /^Git Workbench added/ });
+    await manage.click();
+    await screen.getByRole("button", { name: "Remove from global views" }).click();
+    expect(onToggle).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Remove view", exact: true }).click();
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith("git", false);
+    // No optimistic removal while the source still reports Added.
+    await expect.element(manage).toBeVisible();
     await expect.element(screen.getByText("Coming soon")).toBeVisible();
     await expect.element(screen.getByText("Workflows")).toBeVisible();
     await expect.element(screen.getByText("Mobile Devices")).toBeVisible();

@@ -1,5 +1,6 @@
 import type { InboxNotificationReference } from "@exodus/contracts/observation";
 import type { BotId } from "@exodus/contracts/protocol/identity";
+import type { ResourceRefOf } from "@exodus/contracts/protocol/resource-ref";
 
 export type InboxTab = "needs-you" | "activity";
 
@@ -58,6 +59,7 @@ export interface InboxActivityEntry {
   readonly timestampLabel: string;
   readonly tone?: InboxActivityTone;
   readonly inboxNotification?: InboxNotificationReference;
+  readonly inboxObservationTarget?: ResourceRefOf<"observation">;
   readonly observedSource?: InboxObservedSource;
 }
 

@@ -80,6 +80,9 @@ it("shows the Room approval action before its parameters and decision buttons", 
   const title = html.indexOf("Allow mcp__exodus__exodus_ui?");
   expect(title).toBeGreaterThan(-1);
   expect(title).toBeLessThan(html.indexOf("Room rich choice"));
-  expect(title).toBeLessThan(html.indexOf(">Approve</button>"));
+  const approveButton = [...html.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)].find(
+    ([markup]) => markup.replace(/<[^>]*>/g, "").trim() === "Approve",
+  );
+  expect(approveButton?.index).toBeGreaterThan(title);
   expect(dispatch).not.toHaveBeenCalled();
 });

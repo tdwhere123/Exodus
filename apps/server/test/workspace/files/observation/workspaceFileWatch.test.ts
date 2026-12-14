@@ -741,14 +741,19 @@ describe("workspace file observation", { concurrent: false }, () => {
       );
       yield* startWorkspaceFileWatch(sub, observationReads);
       yield* stopWorkspaceFileWatch(sub.subscriptionId);
+      let holdFlush = false;
       yield* startWorkspaceFileWatch(sub, {
         ...observationReads,
         readSubscription: (id) =>
-          Deferred.succeed(inCommit, undefined).pipe(
-            Effect.andThen(Deferred.await(proceed)),
-            Effect.andThen(observationReads.readSubscription(id)),
-          ),
+          holdFlush
+            ? Deferred.succeed(inCommit, undefined).pipe(
+                Effect.andThen(Deferred.await(proceed)),
+                Effect.andThen(observationReads.readSubscription(id)),
+              )
+            : observationReads.readSubscription(id),
       });
+      // This fixture must block the event flush, not the mount's current-version probe.
+      holdFlush = true;
       yield* fs.writeFileString(path.join(root, "change.txt"), "content");
       yield* Deferred.await(inCommit);
       const stopping = yield* stopWorkspaceFileWatch(sub.subscriptionId).pipe(

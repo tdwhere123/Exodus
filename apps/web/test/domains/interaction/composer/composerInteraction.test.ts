@@ -40,6 +40,7 @@ import {
   deriveComposerTargetBinding,
   deriveConversationQueueStateFromThread,
   deriveMentionBotsFromProjection,
+  hasLiveComposerResourceDemand,
   resolveComposerThreadId,
 } from "~/domains/interaction/composer/composerProjection";
 import {
@@ -344,6 +345,30 @@ describe("Composer text entry and projected queue state", () => {
       runtimeRequests: [{ status: "pending", kind: "user_input" }],
     } as unknown as OrchestrationV2ThreadProjection;
 
+    const live = {
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live" as const,
+      data: Option.some(fakeThread),
+    };
+    expect(hasLiveComposerResourceDemand(MAIN_TARGET, live)).toBe(true);
+    expect(hasLiveComposerResourceDemand(MAIN_TARGET, { ...live, status: "cached" })).toBe(false);
+    expect(hasLiveComposerResourceDemand(null, live)).toBe(false);
+    // A held queue with no active run must not wake the Host sampler.
+    expect(
+      hasLiveComposerResourceDemand(MAIN_TARGET, {
+        ...live,
+        data: Option.some({
+          ...fakeThread,
+          runs: fakeThread.runs.filter((run) => run.status === "queued"),
+        }),
+      }),
+    ).toBe(false);
+    expect(
+      hasLiveComposerResourceDemand(MAIN_TARGET, {
+        ...live,
+        data: Option.some({ ...fakeThread, runs: [] }),
+      }),
+    ).toBe(false);
     const derivedQueue = deriveConversationQueueStateFromThread({
       target: MAIN_TARGET,
       thread: fakeThread,

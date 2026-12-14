@@ -7,11 +7,15 @@ import {
   type UncontrolledCodeViewProps,
 } from "@pierre/diffs/react";
 /* oxlint-enable eslint/no-restricted-imports */
-import { useGT } from "gt-react";
-import type { Ref } from "react";
+import { i18n as diffI18n } from "@pierre/diffs";
+import { useGT, useLocale } from "gt-react";
+import { useLayoutEffect, type Ref } from "react";
 
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
+
+const DIFF_HEADER_HEIGHT = 32;
+const DIFF_HUNK_HEIGHT = 24;
 
 const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 /* A 1fr track's automatic minimum grows with the currently mounted lines. In split
@@ -102,13 +106,13 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
   background-color: var(--code-background) !important;
   border-bottom-color: transparent !important;
   align-items: center !important;
-  font-family: var(--font-sans) !important;
-  font-size: 12px !important;
+  font-family: var(--ex-font-sans) !important;
+  font-size: var(--ex-text-ui) !important;
   line-height: 1 !important;
   /* Collapsed items are never remeasured: the painted header must match diffHeaderHeight.
      Center controls in that height instead of adding padding to their intrinsic height. */
-  height: 32px !important;
-  min-height: 32px !important;
+  height: ${DIFF_HEADER_HEIGHT}px !important;
+  min-height: ${DIFF_HEADER_HEIGHT}px !important;
   padding-block: 0 !important;
   padding-inline: 8px 12px !important;
 }
@@ -125,15 +129,16 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
    read as quiet controls; hover brings them forward. */
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) {
   /* Exact and margin-free: the virtualizer places rows from hunkSeparatorHeight below. */
-  height: 24px !important;
+  height: ${DIFF_HUNK_HEIGHT}px !important;
   margin-block: 0 !important;
   --diffs-bg-separator: color-mix(in srgb, var(--code-background) 97%, var(--code-foreground));
 }
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-content] {
   color: color-mix(in srgb, var(--code-foreground) 50%, var(--code-background)) !important;
-  font-family: var(--font-sans) !important;
-  font-size: 11px !important;
+  font-family: var(--ex-font-sans) !important;
+  font-size: var(--ex-text-micro) !important;
+  line-height: min(calc(1em * var(--ex-leading-micro)), ${DIFF_HUNK_HEIGHT - 2}px) !important;
   text-decoration: none !important;
 }
 
@@ -159,7 +164,7 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 /* Pierre clips file names with overflow: hidden for its start ellipsis. A 1em line box cuts off
    descenders; give the clipped names room inside the fixed-height header. */
 [data-diffs-header] :is([data-title], [data-prev-name]) {
-  line-height: 16px !important;
+  line-height: var(--ex-leading-ui) !important;
 }
 
 [data-diffs-header] [data-metadata] {
@@ -170,8 +175,8 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 
 [data-diffs-header] [data-additions-count],
 [data-diffs-header] [data-deletions-count] {
-  font-family: var(--font-mono) !important;
-  font-size: 11px !important;
+  font-family: var(--ex-font-mono) !important;
+  font-size: var(--ex-text-micro) !important;
   font-variant-numeric: tabular-nums;
   line-height: 1 !important;
 }
@@ -185,7 +190,7 @@ const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 [data-title] {
   cursor: pointer;
   transition: color 120ms ease;
-  font-family: var(--font-sans) !important;
+  font-family: var(--ex-font-sans) !important;
 }
 
 [data-title]:hover {
@@ -237,6 +242,24 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
   const gt = useGT();
+  const locale = useLocale();
+  // Keep Pierre's count placeholder for hunk expansion inside its own shadow DOM.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- synchronize the external viewer's message registry with the app locale before paint.
+  useLayoutEffect(() => {
+    diffI18n.set(
+      locale === "en"
+        ? {}
+        : {
+            locale,
+            messages: {
+              unmodifiedLines: gt("Unchanged lines: {count}", { count: "{count}" }),
+              unknownUnmodifiedLines: gt("More unchanged context may be available"),
+              expandAll: gt("Expand all"),
+              noNewlineAtEndOfFile: gt("No newline at end of file"),
+            },
+          },
+    );
+  }, [gt, locale]);
   // The change bars are colour alone; this names each changed line for screen readers.
   const lineKindCss = `[data-indicators="bars"] [data-line][data-line-type="change-deletion"]::before {
   content: "" / ${JSON.stringify(gt("Removed", { $context: "diff line, read by screen readers" }))};
@@ -268,8 +291,8 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
             ? `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}\n${unsafeCSSExtra}`
             : `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}`,
           itemMetrics: {
-            diffHeaderHeight: 32,
-            hunkSeparatorHeight: 24,
+            diffHeaderHeight: DIFF_HEADER_HEIGHT,
+            hunkSeparatorHeight: DIFF_HUNK_HEIGHT,
             // Zero both spacing and paddingTop; Pierre's expanded-file fallback otherwise adds an 8px header
             // gap.
             spacing: 0,

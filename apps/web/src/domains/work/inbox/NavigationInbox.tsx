@@ -1,6 +1,6 @@
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import { T, useGT, useLocale } from "gt-react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { CaretLeft, Tray, X } from "~/ui/icons";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
@@ -19,6 +19,7 @@ interface NavigationInboxProps {
   readonly notificationArchive?: ReactNode | undefined;
   readonly renderPendingCard: (row: AttentionRow) => ReactNode;
   readonly onOpenResource: (target: ResourceRef | undefined) => void;
+  readonly onOpenActivityEntry: (entry: InboxActivityEntry) => boolean | Promise<boolean>;
 }
 
 export function NavigationInbox({ open, onOpenChange, ...content }: NavigationInboxProps) {
@@ -79,6 +80,7 @@ function InboxContents({
   status,
   renderPendingCard,
   onOpenResource,
+  onOpenActivityEntry,
   notificationArchive,
 }: Omit<NavigationInboxProps, "open" | "onOpenChange">) {
   const locale = useLocale();
@@ -141,11 +143,7 @@ function InboxContents({
           </h3>
           <ul>
             {activityEntries.map((entry) => (
-              <InboxEntry
-                key={entry.id}
-                item={entry}
-                onOpen={() => onOpenResource(projection.activityTargets.get(entry.id))}
-              />
+              <InboxEntry key={entry.id} item={entry} onOpen={() => onOpenActivityEntry(entry)} />
             ))}
           </ul>
         </section>
@@ -172,10 +170,26 @@ function InboxEntry({
   onOpen,
 }: {
   readonly item: InboxActivityEntry;
-  readonly onOpen: (() => void) | undefined;
+  readonly onOpen: (() => boolean | Promise<boolean> | void) | undefined;
 }) {
   const gt = useGT();
   const row = useRef<HTMLLIElement>(null);
+  const opening = useRef(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const listenerHistory =
+    item.inboxObservationTarget !== undefined &&
+    item.inboxObservationTarget.sourceRevision === undefined;
+  async function openSource() {
+    if (!onOpen || opening.current) return;
+    opening.current = true;
+    try {
+      setUnavailable((await onOpen()) === false);
+    } catch {
+      setUnavailable(true);
+    } finally {
+      opening.current = false;
+    }
+  }
   if (item.tone === "gap")
     return (
       <li data-tone="gap">
@@ -218,9 +232,14 @@ function InboxEntry({
             </header>
             <h3>{item.summary}</h3>
             {onOpen && (
-              <Button size="compact" variant="ghost-muted" onClick={onOpen}>
-                <T>Go to source</T>
+              <Button size="compact" variant="ghost-muted" onClick={() => void openSource()}>
+                {listenerHistory ? <T>View listener history</T> : <T>Go to source</T>}
               </Button>
+            )}
+            {unavailable && (
+              <p role="status">
+                <T>Access to this source is currently unavailable.</T>
+              </p>
             )}
           </article>
         </PopoverPopup>

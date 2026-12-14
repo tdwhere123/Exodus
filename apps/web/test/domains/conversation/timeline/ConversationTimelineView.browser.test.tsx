@@ -33,11 +33,14 @@ import * as Effect from "effect/Effect";
 import { GTProvider } from "gt-react";
 import type { ComponentProps, CSSProperties } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/space/space.css";
 import "~/domains/interaction/composer/composer.css";
 
 import { act, render } from "../../../render";
+import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import { MAIN_TARGET, makeMemoryStorage } from "../../interaction/composer/composer.test-fixtures";
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import { ConversationSearchBar } from "~/domains/conversation/history/ConversationSearchBar";
 import { conversationSearchOpenAnchor } from "~/domains/conversation/history/conversationSearchLogic";
@@ -1383,4 +1386,92 @@ it("a real click to the first Room row supersedes a clamped retained-viewport re
   await screen.getByRole("button", { name: "Jump to first Room message" }).click();
   expect(intents).toEqual([120, undefined]);
   await expect.element(screen.getByText("Room restore message 1", { exact: true })).toBeVisible();
+});
+
+it("opens a quoted message outside the loaded window in the original binding and returns to the same draft", async () => {
+  using view = fixture();
+  const current = timelineItem("Current reply", 5, secondBinding);
+  const historic = timelineItem("Historic passage", 1, firstBinding);
+  const store = createInteractionTargetStore({ storage: makeMemoryStorage() });
+  const messageLocation = { bindingId: firstBinding, turnItemId: historic.turnItemId };
+  store.setDraftText(conversationId, "A follow-up");
+  store.setDraftSelection(conversationId, {
+    resource: { kind: "conversation", conversationId },
+    label: "Message from Lin",
+    excerpt: "Historic passage",
+    messageAnchor: historic.messageId!,
+    messageLocation,
+  });
+  const latest = vi.fn(async () => timelineWindow([current]));
+  const windowAround = vi.fn().mockResolvedValue(timelineWindow([historic], { hasNewer: true }));
+  await using screen = await render(
+    view.timeline({
+      source: { kind: "native", queries: { latest, windowAround } },
+      readState: null,
+      renderComposer: () => (
+        <ExodusComposer target={{ ...MAIN_TARGET, conversationId }} store={store} />
+      ),
+    }),
+  );
+  await expect.element(screen.getByText("Current reply")).toBeVisible();
+  const editor = screen.getByRole("textbox", { name: "Message composer" });
+  await expect.element(editor).toHaveValue("A follow-up");
+  await screen.getByRole("button", { name: "Preview Message from Lin" }).click();
+  expect(windowAround).not.toHaveBeenCalled();
+  await page.getByRole("button", { name: "View source" }).click();
+  await expect.element(screen.getByText("Historic passage", { exact: true })).toBeVisible();
+  expect(windowAround.mock.calls[0]?.[0]).toEqual(
+    makeTimelineWindowAroundTurnItemRequest({ conversationId, ...messageLocation }),
+  );
+  await screen.getByRole("button", { name: "Return to latest" }).click();
+  await expect.element(screen.getByText("Current reply")).toBeVisible();
+  await expect.element(editor).toHaveValue("A follow-up");
+  expect(store.getDraft(conversationId)?.selection?.messageLocation).toEqual(messageLocation);
+  expect(view.dispatch).not.toHaveBeenCalled();
+});
+
+it("preserves each changed file's source and discloses long lists without a working-tree fallback", async () => {
+  using view = fixture();
+  const onJumpToDiff = vi.fn();
+  const edits = Array.from({ length: 9 }, (_, index) => {
+    const id = "edit-" + index;
+    return {
+      ...timelineItem(id, index),
+      messageId: null,
+      item: {
+        ...turnItemBase(id, index),
+        type: "file_change" as const,
+        fileName: "src/components/" + index + "/index.ts",
+        additions: index + 1,
+        deletions: index,
+      },
+    };
+  });
+  const rows = [...edits, timelineItem("Review the changes", 9)];
+  await using screen = await render(
+    view.timeline(
+      {
+        source: {
+          kind: "native",
+          queries: { latest: async () => timelineWindow(rows), windowAround: vi.fn() },
+        },
+        readState: null,
+        onJumpToDiff,
+      },
+      340,
+    ),
+  );
+  await screen.getByRole("button", { name: "9 files", exact: true }).click();
+  const files = () =>
+    screen.container.querySelectorAll<HTMLButtonElement>('[data-slot="turn-change-file"]');
+  await expect.poll(() => files().length).toBe(7);
+  expect(files()[0]?.textContent).toContain("index.ts");
+  expect(files()[0]?.textContent).toContain("src/components/0");
+  await userEvent.click(files()[0]!);
+  expect(onJumpToDiff).toHaveBeenCalledWith({ item: edits[0], path: edits[0]!.item.fileName });
+  await screen.getByRole("button", { name: "Show 2 more" }).click();
+  await expect.poll(() => files().length).toBe(9);
+  await userEvent.click(files()[8]!);
+  expect(onJumpToDiff).toHaveBeenLastCalledWith({ item: edits[8], path: edits[8]!.item.fileName });
+  expect(view.dispatch).not.toHaveBeenCalled();
 });

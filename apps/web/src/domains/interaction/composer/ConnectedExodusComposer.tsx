@@ -23,6 +23,7 @@ import {
 import { useComposerPathSearch } from "~/environments/workspace/filesystem";
 import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/environments/threads";
 import { useAtomCommand } from "~/rpc/atomHooks";
+import { defaultSpaceStore } from "~/space/spaceStore";
 import { WarningCircle } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
@@ -50,6 +51,7 @@ import {
   deriveComposerTargetBinding,
   deriveConversationQueueStateFromThread,
   deriveMentionBotsFromProjection,
+  hasLiveComposerResourceDemand,
   resolveComposerSkillTargets,
   resolveComposerThreadId,
 } from "./composerProjection";
@@ -153,7 +155,6 @@ function ConnectedExodusComposerLive({
   const providersByEnvironment = useEnvironmentProviders();
   const domainProjection = useExodusDomainProjection(resolvedEnvironmentId);
   const domainState = domainProjection.state;
-  const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(resolvedEnvironmentId);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
@@ -294,6 +295,9 @@ function ConnectedExodusComposerLive({
 
   const threadId = resolveComposerThreadId(domainState, target);
   const threadState = useEnvironmentThread(resolvedEnvironmentId, threadId, { quiet: true });
+  const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(
+    hasLiveComposerResourceDemand(target, threadState) ? resolvedEnvironmentId : null,
+  );
   const { queueState, openQuestionCount, threadLoadState } = deriveConversationQueueStateFromThread(
     {
       target,
@@ -548,6 +552,18 @@ function ConnectedExodusComposerLive({
       <ExodusComposer
         target={target}
         environmentId={resolvedEnvironmentId}
+        onOpenSelection={({ resource, label }) => {
+          // Preview the quoted project, never whichever project happens to be active.
+          if (
+            resolvedEnvironmentId === null ||
+            resolvedEnvironmentId !== primaryEnvironmentId ||
+            (resource.kind !== "file" &&
+              !(resource.kind === "diff" && resource.scope.kind === "commit")) ||
+            !envProjects.some((project) => project.id === resource.projectId)
+          )
+            return false;
+          return defaultSpaceStore.openResourceInTemporaryLayer(resource, { label });
+        }}
         attachmentUploadTarget={
           resolvedEnvironmentId === null
             ? undefined

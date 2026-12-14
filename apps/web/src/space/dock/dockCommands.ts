@@ -240,7 +240,6 @@ export function applyDockCommandToLayout(
       layout,
       view,
       pane ? resourcePanes(layout.resources).indexOf(pane) : command.paneIndex,
-      layout.resources.preferredWidthPx,
       command.targetIndex,
     );
   }
@@ -258,13 +257,7 @@ export function applyDockCommandToLayout(
     const pane =
       (command.paneId ? panes.find((entry) => entry.id === command.paneId) : undefined) ?? panes[0];
     if (!pane) return null;
-    return dockFloatingViewInLayout(
-      layout,
-      view.identityKey,
-      pane.id,
-      layout.resources.preferredWidthPx,
-      command.targetIndex,
-    );
+    return dockFloatingViewInLayout(layout, view.identityKey, pane.id, command.targetIndex);
   }
 
   return allowsViewContainer(view, "resources", registry)

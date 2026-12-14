@@ -32,7 +32,7 @@ export function ConnectedBotSkillsSection({
     | undefined;
   readonly state: DomainProjectionState | null;
   readonly providers: readonly ServerProvider[];
-  readonly onManage: (botId: BotId) => void;
+  readonly onManage?: (botId: BotId) => void;
 }) {
   const catalogs = providers
     .filter((provider) => provider.driver === PI_DRIVER_KIND)
@@ -73,6 +73,7 @@ export function ConnectedBotSkillsSection({
       {state && supported !== undefined && (
         <ManagedSkillPackages
           supported={supported}
+          includeNeighborGuide={onManage !== undefined}
           installed={Object.values(state.managedSkills)}
           assignments={Object.values(state.skillConfigs).filter((config) => config.enabled)}
           bots={bots ?? []}
@@ -98,13 +99,18 @@ export function ConnectedBotSkillsSection({
                       outcome.error._tag === "target_invalidated"
                       ? "stale"
                       : "rejected";
-                  return "accepted";
+                  if (outcome.value) {
+                    return { skillId: outcome.value.skillId, version: outcome.value.version };
+                  }
+                  return payload.operation === "remove"
+                    ? { skillId: payload.skillId, version: null }
+                    : "unknown";
                 }
               : undefined
           }
         />
       )}
-      <BotSkillsSection bots={bots} catalogs={catalogs} onManage={onManage} />
+      {onManage && <BotSkillsSection bots={bots} catalogs={catalogs} onManage={onManage} />}
     </>
   );
 }

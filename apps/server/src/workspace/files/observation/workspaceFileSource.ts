@@ -1,11 +1,9 @@
 import { RELEASE_HOME_NAME } from "@exodus/shared/devHome";
-import type { ObservationInstant } from "@exodus/contracts/observation";
 import {
-  EntityVersion,
-  ProjectId,
-  Revision,
-  TrimmedNonEmptyString,
-} from "@exodus/contracts/protocol/identity";
+  WorkspaceFileSubscriptionConfig,
+  type ObservationInstant,
+} from "@exodus/contracts/observation";
+import { EntityVersion, ProjectId, Revision } from "@exodus/contracts/protocol/identity";
 import type {
   NormalizedObservationFactInput,
   ObservationBaselineSnapshot,
@@ -27,28 +25,7 @@ export const WORKSPACE_FILE_SCAN_BUDGET = 8_000;
 export const WORKSPACE_FILE_DIGEST_MAX_BYTES = 64 * 1024;
 export const WORKSPACE_FILE_FACT_LIMIT = 64;
 
-const GlobList = Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(256))).check(
-  Schema.isMaxLength(64),
-);
-
-export const WorkspaceFileSubscriptionConfig = Schema.Struct({
-  projectId: Schema.optionalKey(ProjectId),
-  directory: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(1024))),
-  includeGlobs: Schema.optionalKey(GlobList),
-  excludeGlobs: Schema.optionalKey(GlobList),
-  respectGitignore: Schema.optionalKey(Schema.Boolean),
-  debounceMs: Schema.optionalKey(
-    Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 5_000 })),
-  ),
-})
-  .check(
-    Schema.makeFilter(
-      (config) => config.projectId !== undefined || config.directory !== undefined,
-      { expected: "a projectId or a managed directory" },
-    ),
-  )
-  .annotate({ parseOptions: { onExcessProperty: "error" } });
-export type WorkspaceFileSubscriptionConfig = typeof WorkspaceFileSubscriptionConfig.Type;
+export { WorkspaceFileSubscriptionConfig } from "@exodus/contracts/observation";
 
 export interface CanonicalWorkspaceFileConfig {
   readonly projectId?: ProjectId;
@@ -62,7 +39,7 @@ export interface CanonicalWorkspaceFileConfig {
 const uniqueSorted = (values: ReadonlyArray<string> | undefined) =>
   [...new Set(values ?? [])].toSorted((left, right) => left.localeCompare(right));
 
-const canonicalWorkspaceFileConfig = (
+export const canonicalWorkspaceFileConfig = (
   config: WorkspaceFileSubscriptionConfig,
 ): CanonicalWorkspaceFileConfig => ({
   ...(config.projectId === undefined ? {} : { projectId: config.projectId }),
@@ -195,20 +172,29 @@ const ignoredByRules = (
   return false;
 };
 
-export const passesWorkspaceFileFilter = (
+export const workspaceFileFilterDecision = (
   config: CanonicalWorkspaceFileConfig,
   rules: ReadonlyArray<IgnoreRule>,
   relativePath: string,
   isDirectory: boolean,
 ) => {
-  if (!pathWithinRoot(relativePath)) return false;
-  if (config.respectGitignore && ignoredByRules(rules, relativePath, isDirectory)) return false;
+  if (!pathWithinRoot(relativePath)) return "not_authorized";
+  if (config.respectGitignore && ignoredByRules(rules, relativePath, isDirectory)) return "ignored";
   if (config.excludeGlobs.some((pattern) => globMatches(compileGlob(pattern), relativePath)))
-    return false;
+    return "excluded";
   // Include globs select files. Directories still have to be entered to reach those files.
-  if (isDirectory || config.includeGlobs.length === 0) return true;
-  return config.includeGlobs.some((pattern) => globMatches(compileGlob(pattern), relativePath));
+  if (
+    !isDirectory &&
+    config.includeGlobs.length > 0 &&
+    !config.includeGlobs.some((pattern) => globMatches(compileGlob(pattern), relativePath))
+  )
+    return "not_included";
+  return "matches";
 };
+
+export const passesWorkspaceFileFilter = (
+  ...input: Parameters<typeof workspaceFileFilterDecision>
+) => workspaceFileFilterDecision(...input) === "matches";
 
 export const workspaceFileSummary = (kind: WorkspaceFileChangeKind, relativePath: string) => {
   const summary = `${kind} ${relativePath}`;

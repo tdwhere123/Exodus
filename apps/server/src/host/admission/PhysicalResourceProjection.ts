@@ -271,28 +271,24 @@ const make = Effect.gen(function* () {
   const readSnapshot = () =>
     SubscriptionRef.get(admission.snapshot).pipe(Effect.flatMap(projectSnapshot));
 
-  const subscribeSnapshot = () =>
-    Stream.unwrap(
-      Effect.gen(function* () {
-        if (hostResources.perception?.retainSubscriber !== undefined) {
-          yield* hostResources.perception.retainSubscriber;
-        }
-        const snapshotChanges = SubscriptionRef.changes(admission.snapshot);
-        const updates =
-          hostResources.perception?.changes === undefined
-            ? snapshotChanges
-            : Stream.merge(
-                snapshotChanges,
-                hostResources.perception.changes.pipe(
-                  Stream.flatMap(() => Stream.fromEffect(SubscriptionRef.get(admission.snapshot))),
-                ),
-              );
-        return updates.pipe(
-          Stream.mapEffect(projectSnapshot),
-          Stream.catch(() => Stream.fail(internalFault)),
-        );
-      }),
+  const subscribeSnapshot = () => {
+    // A projection consumer observes existing samples; only real admission work
+    // or an explicit diagnostics action should increase the collection rate.
+    const snapshotChanges = SubscriptionRef.changes(admission.snapshot);
+    const updates =
+      hostResources.perception?.changes === undefined
+        ? snapshotChanges
+        : Stream.merge(
+            snapshotChanges,
+            hostResources.perception.changes.pipe(
+              Stream.flatMap(() => Stream.fromEffect(SubscriptionRef.get(admission.snapshot))),
+            ),
+          );
+    return updates.pipe(
+      Stream.mapEffect(projectSnapshot),
+      Stream.catch(() => Stream.fail(internalFault)),
     );
+  };
 
   return PhysicalResourceProjection.of({ readSnapshot, subscribeSnapshot });
 });

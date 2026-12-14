@@ -25,6 +25,7 @@ import {
   GlobalAutomationsList,
 } from "../GlobalAutomationsList";
 import type { AutomationKind } from "../automationTypes";
+import { WORKSPACE_FILES_SOURCE_KIND } from "../sources/subscriptionSourceConfig";
 import {
   BotAutomationGroupSection,
   ObservationSubscriptions,
@@ -432,7 +433,7 @@ export function ConnectedGlobalAutomations({
             subscriptions={[
               ...grouped.unassignedGroup.standaloneSubscriptions,
               ...grouped.botGroups.flatMap((group) => group.subscriptions),
-            ]}
+            ].filter((sub) => sub.subscription.sourceKind !== WORKSPACE_FILES_SOURCE_KIND)}
             handlers={handlers}
             onCreate={() => openCreateModal("subscription")}
           />
@@ -525,6 +526,7 @@ export function ConnectedGlobalAutomations({
         open={editorState.open}
         onOpenChange={(open) => setEditorState((prev) => ({ ...prev, open }))}
         defaultKind={editorState.defaultKind}
+        hideWorkspaceFiles={monitoring}
         defaultResponsibleBotId={defaultResponsibleBotId}
         editingRuleId={editorState.editingRuleId}
         editingSubscriptionId={editorState.editingSubscriptionId}

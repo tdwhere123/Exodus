@@ -214,7 +214,18 @@ export function mapTurnDiffToDiffFiles(
       idPrefix: section.key,
       truncated: false,
     });
-    files.push(...sectionFiles);
+    // Keep sibling repositories' identically named files distinct in both the rail and references.
+    for (const file of sectionFiles) {
+      files.push(
+        section.relativePath
+          ? {
+              ...file,
+              path: `${section.relativePath}/${file.path}`,
+              ...(file.oldPath ? { oldPath: `${section.relativePath}/${file.oldPath}` } : {}),
+            }
+          : file,
+      );
+    }
   }
   return files;
 }

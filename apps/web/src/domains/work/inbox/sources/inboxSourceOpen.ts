@@ -7,7 +7,7 @@ import {
   environmentSessionGenerationAtom,
 } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
+import type { ResourceRef, ResourceRefRoute } from "@exodus/contracts/protocol/resource-ref";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 import { RegistryContext } from "@effect/atom-react";
 import { getOrNull } from "effect/Option";
@@ -17,6 +17,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { primaryEnvironmentIdAtom } from "~/environments/primaryEnvironment";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { openCurrentInboxSource } from "./inboxSourceAccess";
+import { openWithVerifiedObservationFocus } from "~/environments/observationFocusReceipts";
 
 const resolveSource = createResolveResourceRefCommand(connectionAtomRuntime);
 
@@ -51,6 +52,9 @@ export function useInboxSourceOpen(environmentId: EnvironmentId | null, generati
     }
     const session = establishedSession();
     if (session === null) return false;
+    const includeEvent = target.kind === "observation" && expectedSource !== undefined;
+    if (includeEvent && !target.eventId) return false;
+    let summary: ResourceRefRoute["observationEvent"];
     return openCurrentInboxSource({
       target,
       expectedSource,
@@ -66,11 +70,26 @@ export function useInboxSourceOpen(environmentId: EnvironmentId | null, generati
             target.kind === "observation" && expectedSource
               ? { ...target, sourceRevision: expectedSource.revision }
               : target,
+            includeEvent,
           ),
         });
-        return result._tag === "Success" ? result.value : undefined;
+        if (result._tag !== "Success") return undefined;
+        if (includeEvent && result.value.status === "allowed") {
+          summary = result.value.route.observationEvent;
+          if (!summary || target.kind !== "observation" || summary.eventId !== target.eventId)
+            return undefined;
+        }
+        return result.value;
       },
-      open,
+      open: (resource) =>
+        summary && resource.kind === "observation"
+          ? openWithVerifiedObservationFocus(
+              registry,
+              resource,
+              { environmentId, generation, session, summary },
+              () => open(resource),
+            )
+          : open(resource),
     });
   };
 }

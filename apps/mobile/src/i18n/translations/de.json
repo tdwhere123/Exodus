@@ -1058,7 +1058,7 @@
   "d6f6b0c536401f97": "Bildvorlage",
   "1def3827b7403ac6": "E-Mail-Vorlage",
   "9ed38458996c973a": "Slack-Vorlage",
-  "207267a58d3542ba": "Wenn du stoppst, sendet {environment} die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. T3 fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen.",
+  "24560d8f73db0e99": "Wenn du stoppst, sendet {environment} die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. Exodus fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen.",
   "81b64c298285297c": "Wenn du stoppst, sendet {environment} deine Aufnahme und Vokabelhinweise, einschließlich Projektnamen, an {provider}.",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "Branch",

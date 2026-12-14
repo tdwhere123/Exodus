@@ -1,7 +1,7 @@
 import { GTProvider, initializeGT } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
@@ -12,18 +12,24 @@ import type { HostResourcePanelModel } from "~/domains/settings/connected/diagno
 import { render } from "../../render";
 import "~/ui/tokens.css";
 
-const mounts = vi.hoisted(() => ({ live: 0 }));
+const mounts = vi.hoisted(() => ({ live: 0, canReadDiagnostics: true }));
+
+vi.mock("~/environments/access", () => ({
+  useEnvironmentScope: () => mounts.canReadDiagnostics,
+}));
 
 vi.mock("~/rpc/environmentQuery", async () => {
   const React = await import("react");
   return {
-    useEnvironmentQuery: () => {
+    useEnvironmentQuery: (atom: { label: string } | null) => {
+      const label = atom?.label;
       React.useEffect(() => {
+        if (!label) return;
         mounts.live += 1;
         return () => {
           mounts.live -= 1;
         };
-      }, []);
+      }, [label]);
       return {
         data: null,
         dataUpdatedAt: 0,
@@ -51,40 +57,18 @@ vi.mock(
     }) as never,
 );
 
-vi.mock(
-  "~/environments/exodus",
-  () =>
-    ({
-      useExodusPhysicalResource: () => ({
-        admission: { status: "idle", state: null, error: null },
-        hostResources: { status: "idle", state: null, error: null },
-        telemetry: { status: "idle", state: null, error: null },
-        waitSummary: {
-          status: "unknown",
-          containment: "unknown",
-          memoryDomain: "unknown",
-          freshnessStatus: "unknown",
-          availableBytes: null,
-          totalBytes: null,
-          limitingHeadroomBytes: null,
-          cpuUtilization: null,
-          cpuQuotaPercent: null,
-          trackedProcessCount: 0,
-        },
-      }),
-    }) as never,
-);
+vi.mock("~/environments/exodus", () => ({
+  exodusStreams: {
+    physicalResourceSnapshotQuery: () => ({ label: "admission-snapshot" }),
+  },
+}));
 
-vi.mock(
-  "~/rpc/atomHooks",
-  () =>
-    ({
-      useAtomCommand: () => async () => ({
-        _tag: "Success",
-        value: { signaled: true, message: { _tag: "None" } },
-      }),
-    }) as never,
-);
+vi.mock("~/rpc/atomHooks", () => ({
+  useAtomCommand: () => async () => ({
+    _tag: "Success",
+    value: { signaled: true, message: { _tag: "None" } },
+  }),
+}));
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -96,11 +80,25 @@ function localized(ui: ReactNode) {
   );
 }
 
+const readAtMs = Date.parse("2026-12-14T01:15:00Z");
+const MiB = 1024 ** 2;
+const rssHistory = {
+  readAtMs,
+  windowMs: 900_000,
+  bucketMs: 30_000,
+  buckets: [
+    { startMs: readAtMs - 900_000, endMs: readAtMs - 870_000, bytes: 50 * MiB },
+    { startMs: readAtMs - 90_000, endMs: readAtMs - 60_000, bytes: 100 * MiB },
+    { startMs: readAtMs - 60_000, endMs: readAtMs - 30_000, bytes: null },
+    { startMs: readAtMs - 30_000, endMs: readAtMs, bytes: 200 * MiB },
+  ],
+} as const;
+
 const model: HostResourcePanelModel = {
   historyState: "ready",
   historySource: "tracked-processes",
   cpuSeries: [0, 8],
-  memorySeries: [1024, 2048],
+  rssHistory,
   processState: "ready",
   processes: [
     {
@@ -224,6 +222,82 @@ describe("host resource panel", () => {
     await expect.element(screen.getByRole("alert")).toHaveTextContent(rejected);
   });
 
+  it("draws bucket gaps, supports keyboard inspection and shows a newly read history", async () => {
+    function Fixture() {
+      const [current, setCurrent] = useState(rssHistory as HostResourcePanelModel["rssHistory"]);
+      return (
+        <>
+          <button
+            onClick={() =>
+              setCurrent({
+                ...rssHistory,
+                readAtMs: readAtMs + 30_000,
+                buckets: [
+                  ...rssHistory.buckets,
+                  { startMs: readAtMs, endMs: readAtMs + 30_000, bytes: 250 * MiB },
+                ],
+              })
+            }
+          >
+            Refresh history fixture
+          </button>
+          <HostResourcePanelView model={{ ...model, rssHistory: current }} />
+        </>
+      );
+    }
+    await using screen = await render(localized(<Fixture />));
+    const chart = screen.container.querySelector("[data-slot='host-rss-history']")!;
+    const peak = () => chart.querySelector("[data-slot='rss-peak']")!.textContent;
+    const series = () => Array.from(chart.querySelectorAll("[data-rss-segment]"));
+    expect(peak()).toBe("200");
+    expect(series()).toHaveLength(3);
+    expect(chart.querySelectorAll("[data-rss-gap]")).toHaveLength(2);
+
+    const slider = screen.getByRole("slider", { name: "Inspect memory samples" });
+    (chart.querySelector("input") as HTMLInputElement).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect
+      .element(slider)
+      .toHaveAttribute("aria-valuetext", "01:14:00–01:14:30 UTC: No sample");
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect
+      .element(slider)
+      .toHaveAttribute("aria-valuetext", "01:13:30–01:14:00 UTC: 100 MiB");
+
+    await screen.getByRole("button", { name: "5 min" }).click();
+    expect(series()).toHaveLength(2);
+    const originalPaths = series().map((node) => node.innerHTML);
+    expect(peak()).toBe("200");
+    await screen.getByRole("button", { name: "Refresh history fixture" }).click();
+    expect(peak()).toBe("250");
+    expect(series().map((node) => node.innerHTML)).not.toEqual(originalPaths);
+    await expect.element(screen.getByText("History read at 01:15:30 UTC")).toBeVisible();
+  });
+
+  it("does not request diagnostics or expose samples on a connection without diagnostics access", async () => {
+    mounts.canReadDiagnostics = false;
+    try {
+      await using screen = await render(
+        localized(
+          <HostResourcePanel
+            environmentId={EnvironmentId.make("env-1")}
+            botNames={new Map()}
+            runBotIds={new Map()}
+          />,
+        ),
+        { router: false },
+      );
+      await screen.getByRole("button", { name: "Open host resources" }).click();
+      await expect
+        .element(screen.getByText("A connected session with diagnostics access is required."))
+        .toBeVisible();
+      expect(mounts.live).toBe(0);
+      expect(screen.container.querySelector("[data-slot='host-resource-live']")).toBeNull();
+    } finally {
+      mounts.canReadDiagnostics = true;
+    }
+  });
+
   it("releases telemetry subscriptions when the panel closes", async () => {
     mounts.live = 0;
     await using screen = await render(
@@ -243,6 +317,11 @@ describe("host resource panel", () => {
     await screen.getByRole("button", { name: "Open host resources" }).click();
     await expect.element(screen.getByText("Telemetry history is unknown")).toBeVisible();
     expect(mounts.live).toBe(3);
+    await expect
+      .element(screen.getByText("The process list is sampled only when you request it."))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Read processes" }).click();
+    expect(mounts.live).toBe(4);
 
     await screen.getByRole("button", { name: "Close host resources" }).click();
     expect(screen.container.querySelector("[data-slot='host-resource-live']")).toBeNull();

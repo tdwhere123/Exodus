@@ -31,6 +31,7 @@ import {
   type PersistedSpacesPayload,
   type ResourcePresentation,
   type ResourcesSplitOrientation,
+  type ResourcesSlotLayout,
   type ScrollAnchor,
   type SpaceLayout,
   type SpaceRecord,
@@ -282,6 +283,18 @@ function decodeV2SpaceLayout(
   });
 }
 
+function decodeManualWidths(raw: unknown): ResourcesSlotLayout["manualWidthsPx"] | null {
+  if (raw === undefined) return undefined;
+  if (!isPlainRecord(raw)) return null;
+  const widths: Record<string, number> = {};
+  for (const [key, width] of Object.entries(raw)) {
+    if (key !== "shared" && key !== "split" && !KNOWN_RESOURCE_KINDS.has(key)) return null;
+    if (typeof width !== "number" || !Number.isFinite(width) || width <= 0) return null;
+    widths[key] = Math.max(RESOURCES_MIN_WIDTH_PX, Math.round(width));
+  }
+  return widths;
+}
+
 function decodeV3SpaceLayout(
   raw: Record<string, unknown>,
   navigation: NavigationSlotLayout,
@@ -299,7 +312,7 @@ function decodeV3SpaceLayout(
   if (!extras) return null;
   if (
     !isPlainRecord(raw.resources) ||
-    !hasOnlyKeys(raw.resources, ["root", "collapsed", "preferredWidthPx"])
+    !hasOnlyKeys(raw.resources, ["root", "collapsed", "preferredWidthPx", "manualWidthsPx"])
   ) {
     return null;
   }
@@ -311,6 +324,8 @@ function decodeV3SpaceLayout(
   ) {
     return null;
   }
+  const manualWidthsPx = decodeManualWidths(raw.resources.manualWidthsPx);
+  if (manualWidthsPx === null) return null;
   const budget = { panes: 0 };
   const root = decodeLayoutNode(raw.resources.root, seenKeys, budget, new Set());
   if (!root || budget.panes < 1 || budget.panes > MAX_RESOURCE_PANES) return null;
@@ -330,6 +345,7 @@ function decodeV3SpaceLayout(
     root,
     collapsed: raw.resources.collapsed,
     preferredWidthPx: Math.max(RESOURCES_MIN_WIDTH_PX, Math.round(raw.resources.preferredWidthPx)),
+    manualWidthsPx,
     floating,
     composer,
   });
@@ -341,6 +357,7 @@ function assembleLayout(input: {
   readonly root: LayoutNode;
   readonly collapsed: boolean;
   readonly preferredWidthPx: number;
+  readonly manualWidthsPx?: ResourcesSlotLayout["manualWidthsPx"];
   readonly floating?: readonly FloatingPane[];
   readonly composer?: ComposerSlotLayout;
 }): SpaceLayout {
@@ -352,6 +369,7 @@ function assembleLayout(input: {
       root: input.root,
       collapsed: input.collapsed,
       preferredWidthPx: input.preferredWidthPx,
+      ...(input.manualWidthsPx && { manualWidthsPx: input.manualWidthsPx }),
     },
     floating: input.floating ?? [],
     composer: input.composer ?? { mode: "docked" },

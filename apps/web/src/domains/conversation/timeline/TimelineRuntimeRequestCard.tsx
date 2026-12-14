@@ -7,13 +7,16 @@ import type {
 } from "@exodus/contracts/execution";
 import type { RuntimeRequestId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 
 import { CaretDown } from "~/ui/icons";
-import { Spinner } from "~/ui/layout/spinner";
-import { CRISP_TRANSITION, INSTANT_TRANSITION } from "~/ui/motion/motionTokens";
-import { Button } from "~/ui/primitives/button";
+import { ApprovalChoices } from "~/domains/interaction/approval/ApprovalPrompt";
+import {
+  CRISP_TRANSITION,
+  INSTANT_TRANSITION,
+  useExodusReducedMotion,
+} from "~/ui/motion/motionTokens";
 
 import { TimelineUserInputBody } from "./requests/TimelineUserInputBody";
 import "./timeline.css";
@@ -172,6 +175,28 @@ async function runRequestSubmission(
   }
 }
 
+// Pending controls leave immediately when another surface resolves the request.
+// Only move focus if it was still inside that exact card at unmount.
+function useRequestFocus() {
+  const [focus] = useState(() => {
+    let restore = false;
+    return {
+      pending(node: HTMLDivElement | null) {
+        if (!node) return;
+        return () => {
+          restore = node.contains(node.ownerDocument.activeElement);
+        };
+      },
+      receipt(node: HTMLDivElement | null) {
+        if (!node || !restore) return;
+        restore = false;
+        (node.querySelector<HTMLButtonElement>("button") ?? node).focus({ preventScroll: true });
+      },
+    };
+  });
+  return focus;
+}
+
 function ApprovalRequestCard({
   row,
   runtimeRequestStatus,
@@ -182,7 +207,8 @@ function ApprovalRequestCard({
   readonly onRespondApproval: TimelineRuntimeRequestCardProps["onRespondApproval"];
 }) {
   const gt = useGT();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
+  const { pending: pendingRef, receipt: receiptRef } = useRequestFocus();
   const [status, setStatus] = useState<SubmissionStatus>("idle");
   const [activeDecision, setActiveDecision] = useState<ProviderApprovalDecision | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -223,13 +249,13 @@ function ApprovalRequestCard({
     submittingRef.current = false;
   };
 
-  const isResolved = item.status === "completed" || authoritativeStatus === "resolved";
+  const isResolved = displayStatus === "completed" || displayStatus === "resolved";
   const receiptTone =
     displayStatus === "expired"
       ? "expired"
       : isResolved
         ? "resolved"
-        : item.status === "failed"
+        : displayStatus === "failed"
           ? "failed"
           : "closed";
 
@@ -241,15 +267,16 @@ function ApprovalRequestCard({
       data-folded={!isPending ? "true" : undefined}
       aria-label={heading}
     >
-      <AnimatePresence initial={false} mode="wait">
+      <AnimatePresence initial={false}>
         {!isPending ? (
           <motion.div
             key="folded"
+            ref={receiptRef}
+            tabIndex={-1}
             layout="position"
             data-slot="timeline-request-folded"
             initial={reducedMotion ? false : { opacity: 0, y: -3 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
             transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
           >
             <div data-slot="timeline-request-receipt">
@@ -270,6 +297,10 @@ function ApprovalRequestCard({
                     <T>Expired</T>
                   ) : displayStatus === "cancelled" ? (
                     <T>Cancelled</T>
+                  ) : displayStatus === "failed" ? (
+                    <T>Failed</T>
+                  ) : displayStatus === "interrupted" ? (
+                    <T>Interrupted</T>
                   ) : isResolved ? (
                     <T>Resolved</T>
                   ) : (
@@ -305,81 +336,45 @@ function ApprovalRequestCard({
               </div>
             ) : null}
           </motion.div>
-        ) : (
-          <motion.div
-            key="pending"
-            layout="position"
-            data-slot="timeline-request-surface"
-            initial={reducedMotion ? false : { opacity: 0, y: 3 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99, y: -3 }}
-            transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
-          >
-            <header data-slot="timeline-runtime-request-header">
-              <span data-slot="timeline-runtime-request-title">{heading}</span>
-              {item.appName ? (
-                <span data-slot="timeline-runtime-request-app">{item.appName}</span>
-              ) : null}
-            </header>
-
-            {item.prompt ? (
-              <div data-slot="timeline-runtime-request-detail">
-                <span data-slot="timeline-runtime-request-prompt-prefix" aria-hidden="true">
-                  $
-                </span>
-                <span data-slot="timeline-runtime-request-command">{item.prompt}</span>
-              </div>
-            ) : null}
-            {item.reason ? <p data-slot="timeline-runtime-request-reason">{item.reason}</p> : null}
-
-            {status === "error" ? (
-              <p data-slot="timeline-runtime-request-error" role="alert">
-                <T>The response could not be confirmed.</T>
-              </p>
-            ) : null}
-
-            {onRespondApproval ? (
-              <div data-slot="timeline-runtime-request-actions">
-                {item.options && item.options.length > 0 ? (
-                  item.options.map((option, index) => (
-                    <Button
-                      key={option.decision}
-                      size="compact"
-                      variant={index === 0 ? "default" : "secondary"}
-                      disabled={disabled}
-                      onClick={() => void handleDecision(option.decision)}
-                    >
-                      {isBusy && activeDecision === option.decision ? <Spinner size="xs" /> : null}
-                      {option.label}
-                    </Button>
-                  ))
-                ) : (
-                  <>
-                    <Button
-                      size="compact"
-                      variant="secondary"
-                      disabled={disabled}
-                      onClick={() => void handleDecision("decline")}
-                    >
-                      {isBusy && activeDecision === "decline" ? <Spinner size="xs" /> : null}
-                      <T>Deny</T>
-                    </Button>
-                    <Button
-                      size="compact"
-                      variant="default"
-                      disabled={disabled}
-                      onClick={() => void handleDecision("accept")}
-                    >
-                      {isBusy && activeDecision === "accept" ? <Spinner size="xs" /> : null}
-                      <T>Approve</T>
-                    </Button>
-                  </>
-                )}
-              </div>
-            ) : null}
-          </motion.div>
-        )}
+        ) : null}
       </AnimatePresence>
+      {isPending && (
+        <div data-slot="timeline-request-surface" ref={pendingRef}>
+          <header data-slot="timeline-runtime-request-header">
+            <span data-slot="timeline-runtime-request-title">{heading}</span>
+            {item.appName ? (
+              <span data-slot="timeline-runtime-request-app">{item.appName}</span>
+            ) : null}
+          </header>
+
+          {item.prompt ? (
+            <div data-slot="timeline-runtime-request-detail">
+              <span data-slot="timeline-runtime-request-prompt-prefix" aria-hidden="true">
+                $
+              </span>
+              <span data-slot="timeline-runtime-request-command">{item.prompt}</span>
+            </div>
+          ) : null}
+          {item.reason ? <p data-slot="timeline-runtime-request-reason">{item.reason}</p> : null}
+
+          {status === "error" ? (
+            <p data-slot="timeline-runtime-request-error" role="alert">
+              <T>The response could not be confirmed.</T>
+            </p>
+          ) : null}
+
+          {onRespondApproval ? (
+            <div data-slot="timeline-runtime-request-actions">
+              <ApprovalChoices
+                request={item}
+                disabled={disabled}
+                busyDecision={isBusy ? activeDecision : null}
+                onChoose={(decision) => void handleDecision(decision)}
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }
@@ -394,7 +389,8 @@ function UserInputRequestCard({
   readonly onRespondUserInput: TimelineRuntimeRequestCardProps["onRespondUserInput"];
 }) {
   const gt = useGT();
-  const reducedMotion = useReducedMotion() === true;
+  const reducedMotion = useExodusReducedMotion();
+  const { pending: pendingRef, receipt: receiptRef } = useRequestFocus();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const item = row.item;
   if (item.type !== "user_input_request") return null;
@@ -425,15 +421,16 @@ function UserInputRequestCard({
       data-folded={!isPending ? "true" : undefined}
       aria-label={heading}
     >
-      <AnimatePresence initial={false} mode="wait">
+      <AnimatePresence initial={false}>
         {!isPending ? (
           <motion.div
             key="folded"
+            ref={receiptRef}
+            tabIndex={-1}
             layout="position"
             data-slot="timeline-request-folded"
             initial={reducedMotion ? false : { opacity: 0, y: -3 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
             transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
           >
             <div data-slot="timeline-request-receipt">
@@ -492,25 +489,18 @@ function UserInputRequestCard({
               </div>
             ) : null}
           </motion.div>
-        ) : (
-          <motion.div
-            key="pending"
-            layout="position"
-            data-slot="timeline-request-surface"
-            initial={reducedMotion ? false : { opacity: 0, y: 3 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99, y: -3 }}
-            transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
-          >
-            <TimelineUserInputBody
-              row={row}
-              item={item}
-              heading={heading}
-              onRespondUserInput={onRespondUserInput}
-            />
-          </motion.div>
-        )}
+        ) : null}
       </AnimatePresence>
+      {isPending && (
+        <div data-slot="timeline-request-surface" ref={pendingRef}>
+          <TimelineUserInputBody
+            row={row}
+            item={item}
+            heading={heading}
+            onRespondUserInput={onRespondUserInput}
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -532,6 +522,7 @@ export function TimelineRuntimeRequestCard({
         : undefined);
     return (
       <ApprovalRequestCard
+        key={item.requestId}
         row={row}
         runtimeRequestStatus={runtimeRequestStatus}
         onRespondApproval={respondApproval}
@@ -547,6 +538,7 @@ export function TimelineRuntimeRequestCard({
         : undefined);
     return (
       <UserInputRequestCard
+        key={item.requestId}
         row={row}
         runtimeRequestStatus={runtimeRequestStatus}
         onRespondUserInput={respondUserInput}

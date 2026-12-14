@@ -150,10 +150,49 @@ it("shows memory, CPU, or stale telemetry in an independent informational banner
   expect(stale).toContain('data-variant="warning"');
   expect(stale).toContain('data-variant="info"');
   expect(stale).toContain("Host telemetry is stale");
+  expect(stale).not.toContain("Waiting for host resources");
   expect(stale).not.toContain("Memory headroom");
   expect(render(<ResourceWaitBanner resourceWait={{ ...resourceWait, status: "healthy" }} />)).toBe(
     "",
   );
+});
+
+it("does not put an environment resource banner above an idle, running, or manually paused queue", () => {
+  const ready = { ...state, activeRun: null, resourceWait };
+  const constrainedQueue = (queueState: ConversationQueueState, queueAuthoritative = true) =>
+    render(
+      <ComposerQueueSection
+        queueState={queueState}
+        queueAuthoritative={queueAuthoritative}
+        inFlight={false}
+        queueFailure={undefined}
+        pendingRunIds={undefined}
+        itemFailures={new Map()}
+        openQuestionCount={0}
+        activeDispositionPrompt={null}
+        createRequestId={() => RequestId.make("queue-action")}
+        onDispatchAction={vi.fn()}
+        onDisposition={vi.fn()}
+        onCancelDisposition={vi.fn()}
+      />,
+    );
+
+  expect(constrainedQueue(ready)).toContain("Waiting for host resources");
+  expect(
+    constrainedQueue({ ...ready, resourceWait: { ...resourceWait, status: "stale" } }),
+  ).toContain("Host telemetry is stale");
+  for (const queue of [
+    { ...ready, queuedItems: [] },
+    { ...ready, activeRun: state.activeRun },
+    { ...ready, pausedQueue },
+    { ...ready, queuedItems: [{ ...queuedItem, status: "starting" as const }] },
+  ]) {
+    expect(constrainedQueue(queue)).not.toContain("Waiting for host resources");
+    expect(
+      constrainedQueue({ ...queue, resourceWait: { ...resourceWait, status: "stale" } }),
+    ).not.toContain("Host telemetry is stale");
+  }
+  expect(constrainedQueue(ready, false)).not.toContain("Waiting for host resources");
 });
 
 it("collapses multiple pending rows and excludes a run that has started", () => {

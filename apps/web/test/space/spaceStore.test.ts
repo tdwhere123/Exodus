@@ -13,6 +13,7 @@ import {
   RESOURCES_DEFAULT_WIDTH_PX,
   type SpaceLayout,
 } from "~/space/spaceLayout";
+import { EXODUS_VIEW_MANIFESTS } from "~/space/exodusViewManifests";
 import { decodePersistedSpaces } from "~/space/spaceLayoutCodec";
 import { createSpaceLayoutServerPort } from "~/space/persistence/spaceLayoutServerPort";
 import type { SpaceLayoutServerDocument, SpaceLayoutServerPort } from "~/space/spaceStore";
@@ -245,6 +246,92 @@ describe("spaceStore", () => {
     unsubscribe();
   });
 
+  it("switches, closes and reopens resources with independent per-Space reading widths", () => {
+    const storage = createMemoryStorage();
+    const options = { storage, viewManifests: EXODUS_VIEW_MANIFESTS, persistDebounceMs: 0 };
+    using store = createDisposableStore(options);
+    const device = { kind: "device", hostId: "local", deviceId: "emulator" } as const;
+    const terminal = { kind: "terminal", terminalId: "term-1" } as const;
+    const width = () => store.getSnapshot().effectiveLayout.resources.preferredWidthPx;
+    const drag = (size: number) => store.commitResourcesWidth(store.getSnapshot().revision, size);
+    store.addViewToResources(GIT_REF);
+    expect(width()).toBe(640);
+    store.addViewToResources(device);
+    expect(width()).toBe(460);
+    drag(390);
+    store.openViewInPane(GIT_REF, { container: "resources", paneId: DEFAULT_RESOURCES_PANE_ID });
+    expect(width()).toBe(640);
+    drag(728);
+    store.openViewInPane(terminal, {
+      container: "resources",
+      alongsideIdentityKey: resourceRefIdentityKey(device),
+    });
+    expect(width()).toBe(RESOURCES_DEFAULT_WIDTH_PX);
+    drag(415);
+    store.addViewToResources({ kind: "attention" });
+    expect(width()).toBe(415);
+    store.activateView("resources", resourceRefIdentityKey(device));
+    expect(width()).toBe(390);
+    store.activateView("resources", resourceRefIdentityKey(GIT_REF));
+    expect(width()).toBe(728);
+    store.closeView("resources", resourceRefIdentityKey(GIT_REF));
+    expect(width()).toBe(390);
+    store.createSpace({ name: "Clean", mode: "blank" });
+    store.addViewToResources(device);
+    expect(width()).toBe(460);
+    store.switchSpace(DEFAULT_SPACE_ID);
+    store.flushPersistence();
+    using reloaded = createDisposableStore(options);
+    reloaded.addViewToResources(GIT_REF);
+    expect(reloaded.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBe(728);
+    reloaded.resetResourcesWidth(reloaded.getSnapshot().revision);
+    expect(reloaded.getSnapshot().effectiveLayout.resources).toMatchObject({
+      preferredWidthPx: 640,
+      manualWidthsPx: { device: 390, shared: 415 },
+    });
+    expect(reloaded.getSnapshot().effectiveLayout.resources.manualWidthsPx).not.toHaveProperty(
+      "git",
+    );
+  });
+
+  it("borrows room for the active detail only, without pinning, persisting or overriding a drag", () => {
+    const storage = createMemoryStorage();
+    using store = createDisposableStore({
+      storage,
+      viewManifests: EXODUS_VIEW_MANIFESTS,
+      persistDebounceMs: 0,
+    });
+    store.addViewToResources(GIT_REF);
+    const before = store.getSnapshot();
+    const saved = storage.data.get(SPACES_STORAGE_KEY);
+    const request = (width: number | null) =>
+      store.requestResourcesWidth(store.getSnapshot().revision, GIT_REF, width);
+    expect(store.requestResourcesWidth(before.revision, FILE_REF, 860)).toBe(false);
+    expect(request(800)).toBe(true);
+    expect(store.getSnapshot().requestedResourcesWidthPx).toBe(800);
+    expect(store.getSnapshot().effectiveLayout).toBe(before.effectiveLayout);
+    expect(store.commitResourcesWidth(before.revision, 780)).toBe(false);
+    request(null);
+    expect(store.getSnapshot().requestedResourcesWidthPx).toBeUndefined();
+    request(812);
+    store.openResourceInTemporaryLayer(FILE_REF);
+    expect(store.getSnapshot().requestedResourcesWidthPx).toBeUndefined();
+    store.addViewToResources(GIT_REF);
+    request(852);
+    store.commitResourcesWidth(store.getSnapshot().revision, 450);
+    expect(store.getSnapshot().requestedResourcesWidthPx).toBeUndefined();
+    expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBe(450);
+    expect(store.popTemporaryLayer()).toBe(true);
+    expect(store.getSnapshot().effectiveLayout).toBe(before.effectiveLayout);
+    expect(storage.data.get(SPACES_STORAGE_KEY)).toBe(saved);
+    request(802);
+    store.addViewToResources(FILE_REF);
+    expect(store.getSnapshot().requestedResourcesWidthPx).toBeUndefined();
+    store.activateView("resources", resourceRefIdentityKey(GIT_REF));
+    expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBe(640);
+    expect(store.getSnapshot().requestedResourcesWidthPx).toBeUndefined();
+  });
+
   it("rejects old resize revisions across Space and layer changes and applies only current width", () => {
     using store = createDisposableStore({ storage: null });
     const original = store.getSnapshot();
@@ -259,7 +346,11 @@ describe("spaceStore", () => {
     expect(store.commitResourcesWidth(current.revision, 480)).toBe(true);
     expect(store.getSnapshot().effectiveLayout).toEqual({
       ...current.effectiveLayout,
-      resources: { ...current.effectiveLayout.resources, preferredWidthPx: 480 },
+      resources: {
+        ...current.effectiveLayout.resources,
+        preferredWidthPx: 480,
+        manualWidthsPx: { shared: 480 },
+      },
     });
     expect(store.getSnapshot().activeSpace.saved).toBe(blank.saved);
   });

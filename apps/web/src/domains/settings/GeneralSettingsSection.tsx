@@ -73,6 +73,7 @@ export function GeneralSettingsSection({
           onValueChange={(next) => onLocaleChange?.(next)}
         />
         <SettingsSegmentedRow
+          rowKey="send-shortcut"
           label={<T>Send shortcut</T>}
           ariaLabel={gt("Send shortcut")}
           description={<T>Choose which key combination submits a message from the composer.</T>}
@@ -100,7 +101,16 @@ export function GeneralSettingsSection({
         />
       </SettingsGroup>
 
-      <SettingsGroup title={<T>Conversation display</T>}>
+      <SettingsGroup
+        title={<T>Conversation display</T>}
+        description={
+          !hostReady
+            ? gt("Waiting for host preferences…")
+            : g.hostAccess === "readOnly"
+              ? gt("Reply display and prompt suggestions are read-only on this host.")
+              : undefined
+        }
+      >
         {hostReady ? (
           <SettingsSegmentedRow<GeneralSettingsData["responseStreamingMode"]>
             label={<T>Reply display</T>}
@@ -117,6 +127,7 @@ export function GeneralSettingsSection({
           />
         ) : null}
         <SettingsSelectRow<GeneralSettingsData["toolCallVisibility"]>
+          rowKey="tool-visibility"
           label={<T>Tool call visibility</T>}
           ariaLabel={gt("Tool call visibility")}
           description={<T>Control how much tool activity stays visible in the conversation.</T>}
@@ -146,6 +157,7 @@ export function GeneralSettingsSection({
 
       <SettingsGroup title={<T>Notifications</T>}>
         <SettingsSelectRow<GeneralSettingsData["notificationMode"]>
+          rowKey="notification-mode"
           label={<T>Notification mode</T>}
           ariaLabel={gt("Notification mode")}
           description={<T>Controls desktop alerts and sound when a turn needs your attention.</T>}

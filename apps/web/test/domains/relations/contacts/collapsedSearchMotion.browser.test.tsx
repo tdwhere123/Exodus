@@ -154,7 +154,8 @@ it.each(["pointer", "keyboard-reduced"] as const)(
         ),
       ).toBe(true);
     } else {
-      expect(frames.some(({ railWidth }) => railWidth > 54 && railWidth < 248)).toBe(true);
+      // Transition the search field, not the rail's layout, so nearby content reflows once.
+      expect(frames.every(({ railWidth }) => railWidth === 248)).toBe(true);
     }
     await search.fill("sample");
     await userEvent.keyboard("{Escape}");

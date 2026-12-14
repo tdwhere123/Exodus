@@ -3,11 +3,11 @@
 /* Standalone conversation Markdown styles derived strictly from --ex-* semantic tokens. */
 
 .chat-markdown {
-  line-height: 1.7;
+  line-height: var(--ex-leading-reading);
 }
 
 .chat-markdown.user-message-markdown {
-  line-height: 1.55;
+  line-height: var(--ex-leading-compact-prose);
 }
 
 .chat-markdown > :first-child {
@@ -34,27 +34,28 @@
 .chat-markdown h5,
 .chat-markdown h6 {
   margin: 1.25rem 0 0.5rem;
-  font-weight: 600;
-  line-height: 1.3;
+  font-weight: var(--ex-weight-semibold);
+  line-height: var(--ex-leading-title);
   color: var(--ex-text);
 }
 
 .chat-markdown h1 {
-  font-size: 1.25rem;
+  font-size: var(--ex-text-display);
+  line-height: var(--ex-leading-display);
 }
 
 .chat-markdown h2 {
-  font-size: 1.125rem;
+  font-size: var(--ex-text-title);
 }
 
 .chat-markdown h3 {
-  font-size: 1rem;
+  font-size: var(--ex-text-body);
 }
 
 .chat-markdown h4,
 .chat-markdown h5,
 .chat-markdown h6 {
-  font-size: 0.875rem;
+  font-size: var(--ex-text-body);
 }
 
 .chat-markdown h6 {
@@ -182,7 +183,7 @@
   inset-inline-start: 10px;
   inset-block-start: 5px;
   font-family: Georgia, "Times New Roman", var(--ex-font-reading);
-  font-size: 23px;
+  font-size: var(--ex-text-display);
   line-height: 1;
   font-weight: 600;
   color: color-mix(in srgb, var(--ex-accent) 52%, var(--ex-text-muted));
@@ -224,7 +225,7 @@
   background: var(--ex-well-bg);
   color: var(--ex-text-muted);
   font-family: var(--ex-font-sans);
-  font-size: 11px;
+  font-size: var(--ex-text-micro);
   font-weight: 500;
   line-height: 1;
   vertical-align: baseline;
@@ -264,7 +265,7 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   border-radius: var(--ex-radius-pill, 9999px);
   background: var(--ex-surface-subtle);
   color: var(--ex-text-muted);
-  font-size: 9px;
+  font-size: var(--ex-text-monogram);
   font-weight: 600;
   line-height: 1;
   text-transform: uppercase;
@@ -318,7 +319,7 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   background: var(--ex-surface-subtle);
   color: var(--ex-text-muted);
   font-family: var(--ex-font-sans);
-  font-size: 9px;
+  font-size: var(--ex-text-monogram);
   font-weight: 600;
   line-height: 1;
   text-transform: uppercase;
@@ -329,7 +330,7 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   overflow: hidden;
   color: var(--ex-text);
   font-family: var(--ex-font-sans);
-  font-size: 0.6875rem;
+  font-size: var(--ex-text-micro);
   font-weight: 500;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -341,7 +342,7 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   margin-inline-start: auto;
   color: var(--ex-text-muted);
   font-family: var(--ex-font-mono);
-  font-size: 10.5px;
+  font-size: var(--ex-text-micro);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
@@ -354,7 +355,7 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   -webkit-line-clamp: 4;
   color: var(--ex-text-muted);
   font-family: var(--ex-font-sans);
-  font-size: 0.71875rem;
+  font-size: var(--ex-text-caption);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -365,7 +366,7 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   border-top: 1px solid var(--ex-border);
   padding-top: 0.75rem;
   color: var(--ex-text-muted);
-  font-size: 0.75rem;
+  font-size: var(--ex-text-caption);
 }
 
 .chat-markdown section[data-footnotes] ol {
@@ -384,7 +385,7 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   justify-content: center;
   border-radius: 0.25rem;
   text-decoration: none;
-  font-size: 0.6875rem;
+  font-size: var(--ex-text-micro);
   font-weight: 600;
 }
 
@@ -452,7 +453,7 @@ button[data-slot="markdown-history-chip"]:focus-visible,
   border-collapse: collapse;
   overflow-wrap: normal;
   word-break: normal;
-  font-size: 0.875rem;
+  font-size: var(--ex-text-body);
 }
 
 .chat-markdown th,

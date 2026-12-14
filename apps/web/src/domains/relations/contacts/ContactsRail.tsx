@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } f
 import {
   CaretDown,
   CircleNotch,
+  Clock,
   Crown,
   MagnifyingGlass,
   Plus,
@@ -242,7 +243,12 @@ function ContactRow({
               contact.unreadCount
             )
           ) : attention === "needs_you" ? (
-            <span data-relation="contact-needs-you-dot" aria-hidden="true" />
+            <Clock
+              data-relation="contact-needs-you-icon"
+              size={13}
+              weight="bold"
+              aria-hidden="true"
+            />
           ) : attention === "failed" ? (
             <WarningCircle size={13} weight="fill" aria-hidden="true" />
           ) : (

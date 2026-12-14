@@ -1597,6 +1597,18 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         );
         assert.include(lastTurn.repositories?.[0]?.diff, "b/src/main.ts");
         assert.notInclude(lastTurn.repositories?.[0]?.diff, "README.md");
+        // Reopening an earlier run must use the recorded Git objects, not today's disk content.
+        const original = context.checkpoints.find((record) => record.appRunOrdinal === 1)!;
+        assert.isDefined(original.id);
+        yield* thread.write(`${root}/api/README.md`, "# overwritten later\n");
+        const reopened = yield* thread.diffs.getTurnDiff({
+          threadId: thread.threadId,
+          runId: original.runId!,
+          checkpoint: { id: original.id!, scopeId: original.scopeId },
+        });
+        assert.include(reopened.repositories?.[0]?.diff, "# first");
+        assert.notInclude(reopened.repositories?.[0]?.diff, "overwritten later");
+        yield* thread.write(`${root}/api/README.md`, "# first\n");
         // The whole thread: both of `api`'s turns, and `docs` from the turn it joined.
         const wholeThread = yield* thread.diffs.getFullThreadDiff({
           threadId: thread.threadId,

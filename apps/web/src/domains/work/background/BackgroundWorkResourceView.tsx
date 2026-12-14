@@ -23,7 +23,7 @@ import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-  useExodusPhysicalResource,
+  useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 import { useEnvironmentThread } from "~/environments/threads";
 import { Clock, WarningCircle } from "~/ui/icons";
@@ -47,7 +47,11 @@ import {
 } from "~/ui/primitives/select";
 
 import type { DispatchWorkerCommand } from "../worker/connected/ConnectedWorkerDelegation";
-import { WorkerLayerSurface } from "../worker/connected/ConnectedWorkerLayerView";
+import {
+  WorkerLayerSurface,
+  useWorkerArtifactReadback,
+  type ReadWorkerArtifact,
+} from "../worker/connected/ConnectedWorkerLayerView";
 import {
   bringWorkerIntoConversationDraft,
   buildCancelWorkerEnvelope,
@@ -62,6 +66,7 @@ import { BackgroundWorkSection } from "./BackgroundWorkList";
 import "./background-work.css";
 
 export interface BackgroundWorkWorkspaceProps {
+  readonly readArtifact?: ReadWorkerArtifact | undefined;
   readonly domainState: DomainProjectionState;
   readonly status?: "loading" | "ready" | "error" | undefined;
   readonly errorMessage?: string | undefined;
@@ -142,6 +147,7 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
 
     return (
       <WorkerLayerSurface
+        readArtifact={props.readArtifact}
         domainState={props.domainState}
         workItemId={selectedWorkItemId}
         status={loadStatus}
@@ -420,8 +426,9 @@ export function BackgroundWorkWorkspace(props: BackgroundWorkWorkspaceProps) {
 export default function BackgroundWorkResourceView(props: ViewProps<"background-work">) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const targetEnvironmentId: EnvironmentId | null = props.visible ? primaryEnvironmentId : null;
+  const readArtifact = useWorkerArtifactReadback(targetEnvironmentId);
   const domain = useExodusDomainProjection(targetEnvironmentId);
-  const physicalResource = useExodusPhysicalResource(targetEnvironmentId);
+  const physicalResource = useExodusPassivePhysicalResource(targetEnvironmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
   const [selectedWorkItemId, setSelectedWorkItemId] = useState<WorkItemId | null>(
     props.resource.filter.workItemId ?? null,
@@ -469,6 +476,7 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
 
   return (
     <BackgroundWorkWorkspace
+      readArtifact={readArtifact}
       domainState={domain.state}
       status={status}
       initialFilter={props.resource.filter}

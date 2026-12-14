@@ -160,50 +160,73 @@ describe("External accounts", () => {
     ).toEqual([at]);
   });
 
-  it("keeps sign-in unavailable on the default atom registry", async () => {
-    await using _screen = await render(
+  it("shows the connection prompt without account actions until a Host is selected", async () => {
+    await using screen = await render(
       <GTProvider locale="en" translations={{ en: {} }}>
         <ExternalAccountsSettingsGate />
       </GTProvider>,
     );
-    await expect
-      .element(page.getByText("Sign-in is unavailable", { exact: false }))
-      .not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Gmail", exact: true }).click();
-    await expect.element(page.getByText("Sign-in is unavailable", { exact: false })).toBeVisible();
-    await expect
-      .element(page.getByText("Connect to a workspace host", { exact: false }))
-      .toBeVisible();
+    const expectUnbound = async () => {
+      await expect
+        .element(screen.getByText("Connect to a workspace host to manage external accounts."))
+        .toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: "Gmail", exact: true }))
+        .not.toBeInTheDocument();
+      await expect
+        .element(screen.getByRole("button", { name: "Begin sign-in", exact: true }))
+        .not.toBeInTheDocument();
+      expect(controls.list).not.toHaveBeenCalled();
+      expect(controls.create).not.toHaveBeenCalled();
+      expect(controls.begin).not.toHaveBeenCalled();
+      expect(controls.popup).not.toHaveBeenCalled();
+    };
+    await expectUnbound();
+    await screen.rerender(settings());
+    await expectUnbound();
   });
 
-  it("keeps sign-in unavailable and hides the client ID until advanced settings", async () => {
-    await using _screen = await render(
-      <GTProvider locale="en" translations={{ en: {} }}>
-        <AppAtomRegistryProvider>
-          <ExternalAccountsSettingsGate />
-        </AppAtomRegistryProvider>
-      </GTProvider>,
-    );
-
+  it("offers the advanced OAuth fields for a selected Host but cannot sign in without a client", async () => {
+    const environmentId = EnvironmentId.make("synthetic-gmail-unconfigured");
+    using _host = mockAccountHost(environmentId);
+    controls.list.mockResolvedValue({
+      _tag: "Success",
+      value: { gmailDesktop: { configured: false, waitingFor: null }, accounts: [] },
+    });
+    await using screen = await render(settings());
     await expect
-      .element(page.getByText("Sign-in is unavailable", { exact: false }))
+      .element(screen.getByText("No external accounts yet.", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByText("Sign-in is unavailable", { exact: false }))
       .not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Gmail", exact: true }).click();
-    await expect.element(page.getByText("Sign-in is unavailable", { exact: false })).toBeVisible();
-    await expect.element(page.getByText("gmail.readonly", { exact: true })).toBeVisible();
-    expect(
-      page.getByText("Calendar and mail collection is not registered", { exact: false }).query(),
-    ).toBeNull();
-    expect(
-      page.getByRole("button", { name: "Begin sign-in" }).element().hasAttribute("disabled"),
-    ).toBe(true);
-    expect(page.getByLabelText("Client ID").query()).toBeNull();
-    expect(page.getByText("No external accounts yet.").query()).toBeNull();
-    expect(controls.list).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Gmail", exact: true }).click();
+    await expect
+      .element(screen.getByText("Sign-in is unavailable", { exact: false }))
+      .toBeVisible();
+    await expect.element(screen.getByText("gmail.readonly", { exact: true })).toBeVisible();
+    const signIn = screen.getByRole("button", { name: "Begin sign-in", exact: true });
+    const advanced = screen.getByRole("button", { name: "Advanced settings", exact: true });
+    await expect.element(signIn).toBeDisabled();
+    await expect.element(advanced).toHaveAttribute("aria-expanded", "false");
+    await expect.element(screen.getByLabelText("Client ID")).not.toBeInTheDocument();
+    await expect.element(screen.getByLabelText("Redirect URI")).not.toBeInTheDocument();
 
-    await page.getByRole("button", { name: "Advanced settings" }).click();
-    await expect.element(page.getByLabelText("Client ID")).toBeVisible();
-    await expect.element(page.getByLabelText("Redirect URI")).toBeVisible();
+    await advanced.click();
+    await expect.element(advanced).toHaveAttribute("aria-expanded", "true");
+    for (const label of ["Client ID", "Redirect URI", "Account label"]) {
+      const field = screen.getByLabelText(label, { exact: true });
+      await expect.element(field).toBeVisible();
+      await expect.element(field).toHaveValue("");
+    }
+    await expect.element(signIn).toBeDisabled();
+    expect(controls.list).toHaveBeenCalledExactlyOnceWith(
+      { environmentId, input: {} },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(controls.create).not.toHaveBeenCalled();
+    expect(controls.begin).not.toHaveBeenCalled();
+    expect(controls.popup).not.toHaveBeenCalled();
   });
 
   it("hands Gmail to a reserved tab and waits for the host, not the popup, to confirm it", async () => {

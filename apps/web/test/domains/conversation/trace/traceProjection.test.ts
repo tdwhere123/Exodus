@@ -196,10 +196,37 @@ describe("traceProjection", () => {
     ]);
     expect(first.steps[0]?.label).toBe("Inspecting order");
     expect(first.steps[2]?.label).toBe("Edited exodus/src/sort.ts");
+    expect(first.steps[2]?.lineStats).toEqual({ additions: 5, deletions: 2 });
     expect(first.steps[5]?.label).toBe("Read exodus/src/sort.ts");
+    expect(first.steps[5]?.detail).toBeUndefined();
     expect(first.steps[6]?.monoOutput).toBe("All edge cases covered");
     expect(first.steps[7]?.label).toBe("Checkpoint (1 file)");
     expect(first.steps[8]?.label).toBe("Updated task list (1/2)");
+  });
+
+  it("only omits the read path already in the title, retaining alternate targets and other evidence", () => {
+    const path = "/work/exodus/src/sort.ts";
+    const item: OrchestrationV2TurnItem = {
+      ...baseFields("read-targets", 0),
+      type: "dynamic_tool",
+      toolName: "read_file",
+      input: {
+        path,
+        filePath: "/work/exodus/src/alternate/sort.ts",
+        locations: [{ path: "/work/exodus/src/sort.test.ts" }],
+        offset: 20,
+        note: path,
+      },
+      output: "export const sort = new Intl.Collator();",
+    };
+    const step = projectTurnItemsToToolTrace([item], { workspaceRoot: "/work/exodus" })?.steps[0];
+    expect(step?.label).toBe("Read exodus/src/sort.ts +2 more");
+    expect(step?.detail).not.toMatch(/^path: /m);
+    expect(step?.detail).toContain("filePath: /work/exodus/src/alternate/sort.ts");
+    expect(step?.detail).toContain("src/sort.test.ts");
+    expect(step?.detail).toContain("offset: 20");
+    expect(step?.detail).toContain(`note: ${path}`);
+    expect(step?.monoOutput).toBe(item.output);
   });
 
   it("never maps streaming or partial items (including missing completedAt) to done or completed copy", () => {
@@ -482,3 +509,40 @@ describe("traceProjection", () => {
     expect(errorHtml).toContain('aria-label="Tool activity"');
   });
 });
+
+it("counts only active operations and never hides earlier failures behind a later running command", () => {
+  const entries = ["failed", "completed", "running"].map((status, index) => ({
+    ...baseFields("cmd-" + index, index, {
+      status: status as "failed" | "completed" | "running",
+      completedAt: status === "running" ? null : END_DT,
+    }),
+    type: "command_execution" as const,
+    input: "pnpm test",
+  }));
+  const projection = projectTurnItemsToToolTrace(entries)!;
+  expect(projection.summary).toBe("Running 1 command");
+  const html = renderWithLocale(
+    createElement(TurnToolTraceGroup, { items: entries, visibility: "hideAll" }),
+  );
+  expect(html).toContain("1 of 3 failed");
+  expect(html).toContain('aria-label="Running"');
+});
+
+it.each(["waiting", "pending", "cancelled", "interrupted"] as const)(
+  "keeps the %s phase distinct from active execution or failure",
+  (status) => {
+    const item = {
+      ...baseFields("cmd", 0, { status, completedAt: null }),
+      type: "command_execution" as const,
+      input: "pnpm test",
+    };
+    const html = renderWithLocale(
+      createElement(TurnToolTraceGroup, { items: [item], defaultExpanded: true }),
+    );
+    expect(html).toContain('data-phase="' + status + '"');
+    expect(html).toContain("pnpm");
+    expect(html).not.toContain("Running");
+    expect(html).not.toContain('data-slot="activity-shimmer"');
+    expect(html).not.toContain(">Failed<");
+  },
+);

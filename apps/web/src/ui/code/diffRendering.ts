@@ -333,8 +333,10 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
 [data-file],
 [data-error-wrapper],
 [data-virtualizer-buffer] {
-  --diffs-header-font-family: var(--font-sans) !important;
-  --diffs-font-family: var(--font-mono) !important;
+  --diffs-header-font-family: var(--ex-font-sans) !important;
+  --diffs-font-family: var(--ex-font-mono) !important;
+  --diffs-font-size: var(--ex-text-code);
+  --diffs-line-height: var(--ex-code-row-height);
   --diffs-bg: var(--code-background) !important;
   --diffs-light-bg: var(--code-background) !important;
   --diffs-dark-bg: var(--code-background) !important;

@@ -16,7 +16,7 @@ import {
   exodusStreams,
   useExodusDomainProjection,
   useExodusObservationProjection,
-  useExodusPhysicalResource,
+  useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 import { updateClientSettings, useClientSettings } from "~/environments/settings/clientSettings";
 import { useAtomCommand } from "~/rpc/atomHooks";
@@ -53,7 +53,7 @@ export default function ActivityFeedResourceView({
 
   const domain = useExodusDomainProjection(environmentId);
   const observation = useExodusObservationProjection(environmentId, observationInput);
-  const physicalResource = useExodusPhysicalResource(environmentId);
+  const physicalResource = useExodusPassivePhysicalResource(environmentId);
 
   const alertPreferences = useSyncExternalStore(
     defaultActivityAlertPreferencesStore.subscribe,

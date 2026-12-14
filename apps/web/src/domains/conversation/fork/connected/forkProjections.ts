@@ -80,7 +80,7 @@ export interface ForkAnchorCardProjection {
   readonly forkConversationId: ConversationId;
   readonly branchRailNodeId: string;
   readonly title: string;
-  readonly turnCount: number;
+  readonly turnCount: number | null;
   readonly mode: ForkMode;
   readonly status: ForkStatus;
   readonly modeLabel: string;
@@ -220,11 +220,11 @@ export function projectForkAnchorCardState(input: {
 
   const status = fork?.status ?? anchor.status;
   const mode = fork?.mode ?? anchor.mode;
+  // Main anchors do not subscribe to the child thread. Missing evidence is not an empty Fork.
   const derivedTurns =
     input.turnCount ??
-    (input.forkThread !== undefined && input.forkThread !== null
-      ? input.forkThread.runs.filter((run) => run.status !== "rolled_back").length
-      : 0);
+    input.forkThread?.runs.filter((run) => run.status !== "rolled_back").length ??
+    null;
 
   return {
     anchorId: anchor.anchorId,

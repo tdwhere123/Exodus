@@ -5,7 +5,7 @@ import {
 } from "@exodus/contracts/content";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
 import type {
   DevicesSettingsData,
@@ -55,6 +55,7 @@ function engineValue(engine: SpeechEngine): string {
 }
 
 export interface VoiceSettingsSectionProps {
+  readonly title?: ReactNode;
   readonly devices: DevicesSettingsData;
   readonly environmentId?: EnvironmentId | null | undefined;
   readonly environmentLabel?: string | undefined;
@@ -63,6 +64,7 @@ export interface VoiceSettingsSectionProps {
 }
 
 export function VoiceSettingsSection({
+  title,
   devices,
   environmentId = null,
   environmentLabel,
@@ -183,7 +185,7 @@ export function VoiceSettingsSection({
   };
 
   return (
-    <FormSection title={<T>Voice & dictation</T>}>
+    <FormSection title={title ?? <T>Voice & dictation</T>}>
       <InsetGroup>
         <FormRow
           label={<T>Dictation</T>}

@@ -1,7 +1,13 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { createContext, useLayoutEffect, useRef, type ReactNode } from "react";
 
+import type { SelectionReference } from "../target/interactionTargetTypes";
 import { fileLabel, type ExcerptSpan } from "./inlineSelection";
 import { readRenderedMarkdownSpan } from "./renderedMarkdownSelection";
+
+/** Independent composers can inspect quotes; a mounted timeline also lets a draft locate its source. */
+export const DraftMessageJump = createContext<((selection: SelectionReference) => boolean) | null>(
+  null,
+);
 
 export interface InlineSelectionSource {
   readonly kind: "file" | "message" | "attachment";
@@ -10,6 +16,7 @@ export interface InlineSelectionSource {
   readonly projectId?: string | undefined;
   readonly conversationId?: string | undefined;
   readonly anchor?: string | undefined;
+  readonly messageLocation?: SelectionReference["messageLocation"];
   readonly getText: () => string;
   readonly readRenderedSpan?:
     | ((root: HTMLElement, range: Range, source: string) => ExcerptSpan | null)
@@ -70,6 +77,7 @@ export function attachmentInlineSelectionSource(input: {
 export function messageInlineSelectionSource(input: {
   readonly conversationId: string;
   readonly anchor: string;
+  readonly messageLocation?: SelectionReference["messageLocation"];
   readonly getText: () => string;
   readonly label?: string | undefined;
 }): InlineSelectionSource {
@@ -79,6 +87,7 @@ export function messageInlineSelectionSource(input: {
     readRenderedSpan: readRenderedMarkdownSpan,
     conversationId: input.conversationId,
     anchor,
+    messageLocation: input.messageLocation,
     label: input.label?.trim() ?? "",
     getText: input.getText,
   };

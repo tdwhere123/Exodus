@@ -391,9 +391,9 @@ describe("DiffSurface", () => {
       />,
     );
     for (const graph of [html, mainFirst]) {
-      expect(graph).toContain('d="M 9 14 H 13 A 10 10 0 0 1 23 24 V 42"');
-      expect(graph).toContain('d="M 23 14 V 32 A 10 10 0 0 1 13 42 H 9"');
-      expect(graph).toContain('d="M 9 14 V 42"');
+      expect(graph).toContain('d="M 9 16 H 13 A 10 10 0 0 1 23 26 V 48"');
+      expect(graph).toContain('d="M 23 16 V 38 A 10 10 0 0 1 13 48 H 9"');
+      expect(graph).toContain('d="M 9 16 V 48"');
     }
     expect(html).toContain('vector-effect="non-scaling-stroke"');
     expect(html).toContain("File changes unavailable");
@@ -407,6 +407,11 @@ describe("DiffSurface", () => {
         hour12: false,
       }),
     );
+    const day = new Date(commits[2]!.timestamp);
+    const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+      .map((v) => String(v).padStart(2, "0"))
+      .join("-");
+    expect(html).toContain(`data-slot="git-graph-date" dateTime="${date}"`);
     expect(html).not.toContain(commits[2]!.timestamp);
     expect(html).not.toContain("No file changes in this commit");
     const empty = renderEn(

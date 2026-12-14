@@ -1,0 +1,224 @@
+[data-rss="chart"] {
+  --rss-ink: var(--ex-accent);
+  --rss-label: color-mix(in srgb, var(--ex-text-muted) 85%, var(--ex-text));
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 8px 0 4px;
+  color: var(--ex-text);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-rss="summary"],
+[data-rss="controls"],
+[data-rss="meta"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+[data-rss="summary"] {
+  margin-bottom: 7px;
+}
+
+[data-rss="controls"] {
+  gap: 2px 8px;
+}
+
+[data-rss="ranges"] {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--ex-radius-row);
+  background: var(--ex-surface-subtle);
+}
+
+[data-rss="ranges"] button[aria-pressed="true"] {
+  background: var(--ex-surface);
+  color: var(--ex-text);
+  box-shadow: var(--ex-shadow-subtle);
+  font-weight: 650;
+}
+
+[data-rss="controls"] button:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -1px;
+}
+
+[data-rss="title"] {
+  color: var(--rss-label);
+  font-size: var(--ex-text-caption);
+}
+
+[data-rss="reading"] {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin: 3px 0 2px;
+}
+
+[data-rss="reading"] strong {
+  font-size: clamp(30px, 6cqw, 47px);
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+[data-rss="reading"] > span,
+[data-rss="muted"],
+[data-rss="meta"],
+[data-rss="ticks"],
+[data-rss="time"] {
+  color: var(--rss-label);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-rss="muted"] {
+  margin: 0;
+}
+
+[data-rss="frame"] {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px 8px;
+  min-width: 0;
+}
+
+[data-rss="ticks"] {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: end;
+  margin-block: -0.65em;
+}
+
+[data-rss="plot"] {
+  position: relative;
+  min-width: 0;
+  height: clamp(125px, 31cqw, 220px);
+  border-radius: 4px;
+  background: linear-gradient(color-mix(in srgb, var(--rss-ink) 4%, transparent), transparent 80%);
+}
+
+[data-rss="plot"] svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  color: var(--rss-ink);
+}
+
+[data-rss="line"] {
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 2.2;
+}
+
+[data-rss="gridline"] {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ex-text-muted) 21%, transparent);
+  stroke-width: 1;
+}
+
+[data-rss="hatch"] {
+  stroke: color-mix(in srgb, var(--ex-text-muted) 35%, transparent);
+  stroke-width: 0.8;
+}
+
+[data-rss="time"] {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+[data-rss="plot"] input {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+[data-rss="plot"]:has(input:focus-visible) {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: 3px;
+}
+
+[data-rss="dot"],
+[data-rss="cursor"]::before {
+  position: absolute;
+  left: var(--rss-x);
+  pointer-events: none;
+}
+
+[data-rss="dot"] {
+  top: var(--rss-y);
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--rss-ink);
+  border-radius: 50%;
+  background: var(--ex-surface);
+  transform: translate(-50%, -50%);
+}
+
+[data-rss-latest] {
+  outline: 3px solid color-mix(in srgb, var(--rss-ink) 18%, transparent);
+}
+
+[data-rss="cursor"] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+[data-rss="cursor"]::before {
+  content: "";
+  inset-block: 0;
+  border-inline-start: 1px dashed var(--rss-label);
+}
+
+[data-rss="tooltip"] {
+  position: absolute;
+  top: 7px;
+  left: clamp(0px, calc(var(--rss-x) - 77px), max(0px, calc(100% - 154px)));
+  display: grid;
+  width: min(154px, 100%);
+  gap: 2px;
+  padding: 5px 8px;
+  border: 1px solid var(--ex-border);
+  border-radius: var(--ex-radius-row);
+  background: var(--ex-surface);
+  color: var(--rss-label);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+}
+
+[data-rss="tooltip"] strong {
+  color: var(--ex-text);
+  font-weight: var(--ex-weight-semibold);
+}
+
+@media (forced-colors: active) {
+  [data-rss="plot"]:has(input:focus-visible),
+  [data-rss="controls"] button:focus-visible {
+    outline-color: Highlight;
+  }
+
+  [data-rss="line"],
+  [data-rss="hatch"] {
+    stroke: CanvasText;
+  }
+
+  [data-rss="ranges"] button[aria-pressed="true"] {
+    border: 1px solid Highlight;
+  }
+}

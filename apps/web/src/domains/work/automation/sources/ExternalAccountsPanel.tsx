@@ -66,32 +66,27 @@ function commandFailure(result: {
   return null;
 }
 
-export { AccountRow };
+export { AccountRow, ExternalMcpHost };
+export type { ExternalMcpInventory } from "./ExternalMcpSettings";
 export { SubscriptionSourceFields } from "./SubscriptionSourceFields";
 export { emptySubscriptionSourceDraft } from "./subscriptionSourceConfig";
 
-export function ExternalAccountsSettingsGate() {
+export function ExternalAccountsSettingsGate({
+  environmentId,
+}: {
+  readonly environmentId?: EnvironmentId | null | undefined;
+}) {
   const registry = useContext(RegistryContext);
-  if (registry == null) {
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const selected = environmentId === undefined ? primaryEnvironmentId : environmentId;
+  if (registry == null || selected === null) {
     return (
       <p role="status">
         <T>Connect to a workspace host to manage external accounts.</T>
       </p>
     );
   }
-  return <ExternalAccountsPanel />;
-}
-
-function ExternalAccountsPanel() {
-  const environmentId = usePrimaryEnvironmentId();
-  return (
-    <>
-      <ExternalAccountsForHost key={environmentId ?? "unbound"} environmentId={environmentId} />
-      {environmentId && (
-        <ExternalMcpHost key={`mcp:${environmentId}`} environmentId={environmentId} />
-      )}
-    </>
-  );
+  return <ExternalAccountsForHost key={selected} environmentId={selected} />;
 }
 
 function ExternalAccountsForHost({
@@ -101,7 +96,7 @@ function ExternalAccountsForHost({
 }) {
   const t = useMessages();
   const observation = useExodusObservationProjection(environmentId);
-  const catalog = useObservationSourceCatalog(environmentId !== null);
+  const catalog = useObservationSourceCatalog(environmentId !== null, environmentId);
   const serverConfig = useAtomValue(
     environmentId === null ? nullConfig : serverEnvironment.configValueAtom(environmentId),
   );

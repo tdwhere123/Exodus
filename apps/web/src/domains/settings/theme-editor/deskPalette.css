@@ -129,7 +129,7 @@
     grid-column: 1/-1;
     display: flex;
     flex-direction: row;
-    font-size: var(--desk-ui-size);
+    font-size: var(--ex-text-ui);
     font-family: var(--desk-ui-family);
     align-items: center;
     gap: 12px;

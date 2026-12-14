@@ -196,6 +196,7 @@ function Message({
         <MessageText
           conversationId={selectionConversationId}
           anchor={row.messageId || row.turnItemId}
+          messageLocation={{ bindingId: row.bindingId, turnItemId: row.turnItemId }}
           text={rawText}
           label={label}
         >
@@ -249,6 +250,7 @@ function SmoothedChatMarkdown({
 
 function MessageText({
   conversationId,
+  messageLocation,
   anchor,
   text,
   label,
@@ -256,6 +258,7 @@ function MessageText({
 }: {
   readonly conversationId: ConversationId | undefined;
   readonly anchor: string;
+  readonly messageLocation?: Pick<TimelineWindowItem, "bindingId" | "turnItemId">;
   readonly text: string;
   readonly label: string;
   readonly children: ReactNode;
@@ -267,6 +270,7 @@ function MessageText({
       source={messageInlineSelectionSource({
         conversationId,
         anchor: trimmed,
+        messageLocation,
         label,
         getText: () => text,
       })}
@@ -459,7 +463,16 @@ export function TimelineRow({
           additions={additions}
           deletions={deletions}
           files={files}
-          onOpenDiff={(path) => onJumpToDiff({ item, ...(path === undefined ? {} : { path }) })}
+          onOpenDiff={(path) =>
+            onJumpToDiff(
+              path === undefined
+                ? { item }
+                : {
+                    item: files.find((file) => file.path === path)?.source ?? item,
+                    path,
+                  },
+            )
+          }
         />
       );
     }

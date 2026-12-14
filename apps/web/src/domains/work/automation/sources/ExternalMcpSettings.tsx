@@ -6,7 +6,7 @@ import { RequestId, type BotId, type EnvironmentId } from "@exodus/contracts/pro
 import type { ExternalMcpChange, ExternalMcpServer } from "@exodus/contracts/protocol/mcp";
 import { EXODUS_EXTERNAL_MCP_METHODS } from "@exodus/contracts/protocol/rpc";
 import { T, msg, useMessages } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useExodusDomainProjection } from "~/environments/exodus";
@@ -15,6 +15,7 @@ import { randomUUID } from "~/host/identity/clientIds";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { FormRow } from "~/ui/form/FormRow";
 import { FormSection } from "~/ui/form/FormSection";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { Button } from "~/ui/primitives/button";
 import { Checkbox } from "~/ui/primitives/checkbox";
@@ -45,13 +46,30 @@ const statuses = {
   disconnected: msg("Disconnected"),
 } satisfies Record<ExternalMcpServer["state"], unknown>;
 
-export function ExternalMcpHost({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export interface ExternalMcpInventory {
+  readonly services: readonly {
+    readonly serverId: string;
+    readonly name: string;
+    readonly endpoint: string;
+    readonly state: ExternalMcpServer["state"];
+    readonly status: string;
+    readonly toolCount: number | null;
+  }[];
+  readonly error: string | null;
+  readonly busy: boolean;
+  readonly refresh: () => void;
+}
+
+export function ExternalMcpHost({
+  environmentId,
+  title,
+  renderInventory,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly title?: ReactNode;
+  readonly renderInventory?: (inventory: ExternalMcpInventory) => ReactNode;
+}) {
   const t = useMessages();
-  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const sources = config ? configuredSecretSources(config.settings.secretProviders, t) : [];
-  const bots = selectActiveBots(useExodusDomainProjection(environmentId).state).filter(
-    (bot) => bot.deletionBarrierAt === null,
-  );
   const read = useAtomCommand(listServers, { reportFailure: false });
   const write = useAtomCommand(changeServer, { reportFailure: false });
   const [servers, setServers] = useState<readonly ExternalMcpServer[]>([]);
@@ -75,7 +93,11 @@ export function ExternalMcpHost({ environmentId }: { readonly environmentId: Env
         if (signal.aborted) return false;
         if (current._tag !== "Success") {
           setServers([]);
-          setError(t(msg("Could not refresh MCP services. Check the host and retry.")));
+          setError(
+            result?._tag === "Success"
+              ? t(msg("The host accepted the change. Refresh to confirm the current MCP services."))
+              : t(msg("Could not refresh MCP services. Check the host and retry.")),
+          );
           return result?._tag === "Success";
         }
         setServers(current.value.servers);
@@ -119,11 +141,27 @@ export function ExternalMcpHost({ environmentId }: { readonly environmentId: Env
     const timer = window.setTimeout(refresh, next - now + 1);
     return () => window.clearTimeout(timer);
   }, [servers, busy]);
+  const refreshInventory = useStableCallback(() => void sync());
+  if (renderInventory) {
+    return renderInventory({
+      services: servers.map(({ serverId, name, endpoint, state, tools }) => ({
+        serverId,
+        name,
+        endpoint,
+        state,
+        status: t(statuses[state]),
+        toolCount: state === "available" ? tools.length : null,
+      })),
+      error,
+      busy,
+      refresh: refreshInventory,
+    });
+  }
   return (
-    <ExternalMcpSection
+    <ExternalMcpManagement
+      environmentId={environmentId}
+      title={title}
       servers={servers}
-      bots={bots}
-      sources={sources}
       error={error}
       busy={busy}
       refresh={() => void sync()}
@@ -139,7 +177,23 @@ export function ExternalMcpHost({ environmentId }: { readonly environmentId: Env
   );
 }
 
+function ExternalMcpManagement({
+  environmentId,
+  ...section
+}: Omit<Parameters<typeof ExternalMcpSection>[0], "bots" | "sources"> & {
+  readonly environmentId: EnvironmentId;
+}) {
+  const t = useMessages();
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const sources = config ? configuredSecretSources(config.settings.secretProviders, t) : [];
+  const bots = selectActiveBots(useExodusDomainProjection(environmentId).state).filter(
+    (bot) => bot.deletionBarrierAt === null,
+  );
+  return <ExternalMcpSection {...section} bots={bots} sources={sources} />;
+}
+
 export function ExternalMcpSection({
+  title,
   servers,
   bots,
   sources,
@@ -148,6 +202,7 @@ export function ExternalMcpSection({
   refresh,
   edit,
 }: {
+  readonly title?: ReactNode;
   readonly servers: readonly ExternalMcpServer[];
   readonly bots: readonly Bot[];
   readonly sources: readonly SecretRequestSource[];
@@ -159,7 +214,7 @@ export function ExternalMcpSection({
   const [adding, setAdding] = useState(false);
   return (
     <FormSection
-      title={<T>External MCP services</T>}
+      title={title ?? <T>External MCP services</T>}
       description={
         <T>
           Check a service, then choose which tools each Bot may use. Grants apply to new runs. Check
@@ -183,7 +238,17 @@ export function ExternalMcpSection({
         </div>
       }
     >
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : busy ? (
+        <p role="status">
+          <T>Checking host settings…</T>
+        </p>
+      ) : !servers.length && !adding ? (
+        <p>
+          <T>No MCP services configured on this host.</T>
+        </p>
+      ) : null}
       <RevealDisclosure open={adding}>
         <ExternalMcpForm
           server={undefined}
@@ -309,6 +374,15 @@ function McpRow({
               ]}
               disabled={disabled || bots.length === 0}
             />
+            <p role="status">
+              {bot
+                ? t(msg("{name} · {count} of {total} tools allowed"), {
+                    name: bot.name,
+                    count: server.tools.filter((tool) => granted.includes(tool)).length,
+                    total: server.tools.length,
+                  })
+                : t(msg("Select a Bot to see its tool permissions."))}
+            </p>
             <ul className="max-h-60 space-y-2 overflow-y-auto">
               {server.tools.map((tool) => (
                 <li key={tool} className="flex items-center gap-2 break-all">

@@ -62,7 +62,8 @@ export function observedInboxSource(
   }
   if (
     item.kind !== "observation_notification" ||
-    item.inboxNotification === undefined ||
+    (item.inboxObservationTarget?.sourceRevision === undefined &&
+      item.inboxNotification === undefined) ||
     item.subscriptionId === null
   )
     return undefined;

@@ -484,3 +484,10 @@
     transition: none;
   }
 }
+
+[data-ex-reduced-motion="true"] [data-connected="tab"],
+[data-ex-reduced-motion="true"] [data-connected="tab"]::before,
+[data-ex-reduced-motion="true"] [data-connected="tab-close"],
+[data-ex-reduced-motion="true"] [data-connected="action"] {
+  transition: none;
+}

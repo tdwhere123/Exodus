@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 
 import {
@@ -11,7 +11,7 @@ import {
 import { previewCustomExodusThemeDom } from "~/appearance/themeRuntime";
 import { ColorPicker } from "~/ui/color-picker/ColorPicker";
 import { ArrowCounterClockwise, CaretDown, DotsSixVertical, Palette, X } from "~/ui/icons";
-import { EXODUS_EASE_SMOOTH } from "~/ui/motion/motionTokens";
+import { EXODUS_EASE_SMOOTH, useExodusReducedMotion } from "~/ui/motion/motionTokens";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { SegmentedControl } from "~/ui/navigation/SegmentedControl";
 import { Button } from "~/ui/primitives/button";
@@ -87,7 +87,7 @@ export function ThemeEditorDrawer({
   readonly onSave: (theme: CustomExodusTheme) => void;
 }) {
   const gt = useGT();
-  const rm = useReducedMotion();
+  const rm = useExodusReducedMotion();
   const titleId = useId();
   const nameId = useId();
   const cssId = useId();
@@ -99,7 +99,14 @@ export function ThemeEditorDrawer({
     showAdv: hasAdv(initialTheme),
     offset: { x: 0, y: 0 },
   }));
-  const drag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const drag = useRef<{
+    id: number;
+    sx: number;
+    sy: number;
+    ox: number;
+    oy: number;
+    rect: DOMRect;
+  } | null>(null);
   const committed = useRef(false);
   const restoreRef = useRef(onRestorePreview);
 
@@ -142,7 +149,12 @@ export function ThemeEditorDrawer({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.querySelector('[data-slot="popover-popup"]')) return;
+      if (
+        e.isComposing ||
+        e.key !== "Escape" ||
+        document.querySelector('[data-slot="popover-popup"]')
+      )
+        return;
       e.preventDefault();
       e.stopImmediatePropagation();
       onCancel();
@@ -188,9 +200,12 @@ export function ThemeEditorDrawer({
           transition={enter}
         >
           <div
-            className="flex cursor-grab items-center justify-between gap-2 border-b border-(--ex-border) px-3.5 py-3 select-none active:cursor-grabbing"
+            className="flex cursor-grab touch-none items-center justify-between gap-2 px-3.5 py-3 select-none active:cursor-grabbing"
             onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
-              if ((e.target as HTMLElement).closest("button")) return;
+              if (e.button !== 0 || !e.isPrimary || (e.target as HTMLElement).closest("button"))
+                return;
+              const rect = e.currentTarget.parentElement?.getBoundingClientRect();
+              if (!rect) return;
               e.currentTarget.setPointerCapture(e.pointerId);
               drag.current = {
                 id: e.pointerId,
@@ -198,6 +213,7 @@ export function ThemeEditorDrawer({
                 sy: e.clientY,
                 ox: state.offset.x,
                 oy: state.offset.y,
+                rect,
               };
             }}
             onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
@@ -205,10 +221,25 @@ export function ThemeEditorDrawer({
               if (o && o.id === e.pointerId)
                 setState((s) => ({
                   ...s,
-                  offset: { x: o.ox + (e.clientX - o.sx), y: o.oy + (e.clientY - o.sy) },
+                  offset: {
+                    x:
+                      o.ox +
+                      Math.max(
+                        8 - o.rect.left,
+                        Math.min(e.clientX - o.sx, window.innerWidth - o.rect.right - 8),
+                      ),
+                    y:
+                      o.oy +
+                      Math.max(
+                        8 - o.rect.top,
+                        Math.min(e.clientY - o.sy, window.innerHeight - o.rect.bottom - 8),
+                      ),
+                  },
                 }));
             }}
-            onPointerUp={(e) => drag.current?.id === e.pointerId && (drag.current = null)}
+            onLostPointerCapture={(e) => {
+              if (drag.current?.id === e.pointerId) drag.current = null;
+            }}
           >
             <div className="inline-flex min-w-0 items-center gap-1.5 text-(--ex-text)">
               <DotsSixVertical

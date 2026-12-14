@@ -40,6 +40,18 @@ type OpenInboxResource = (resource: ResourceRef) => boolean | void;
 
 type InboxArchive = ReturnType<typeof useInboxNotificationArchive>;
 
+function inboxSourceRequest(
+  entry: InboxActivityEntry | undefined,
+  fallback: ResourceRef | undefined,
+) {
+  const observation = entry?.inboxObservationTarget;
+  const expected =
+    observation?.sourceId && observation.sourceRevision !== undefined
+      ? { sourceId: observation.sourceId, revision: observation.sourceRevision }
+      : entry?.inboxNotification?.sourceRef;
+  return [observation ?? fallback, expected] as const;
+}
+
 function groupedInboxSlots(
   fallback: readonly InboxActivityEntry[],
   environmentId: EnvironmentId | null,
@@ -101,18 +113,18 @@ export function ConnectedNavigationInbox({
   }
   const openObservedSource = useInboxSourceOpen(open ? environmentId : null, archive.generation);
   const hostPlatform = useInboxHostPlatform(open ? environmentId : null);
+  const activity = new Map(projection.card.activityEntries.map((item) => [item.id, item]));
+  const resolveObserved = (id: string) =>
+    openObservedSource(
+      ...inboxSourceRequest(activity.get(id), projection.activityTargets.get(id)),
+      navigate,
+    );
   const { activityEntries, notificationArchive } = groupedInboxSlots(
     projection.card.activityEntries,
     environmentId,
     archive,
     hostPlatform,
-    (id) =>
-      openObservedSource(
-        projection.activityTargets.get(id),
-        projection.card.activityEntries.find((item) => item.id === id)?.inboxNotification
-          ?.sourceRef,
-        navigate,
-      ),
+    resolveObserved,
   );
   return (
     <NavigationInbox
@@ -129,6 +141,11 @@ export function ConnectedNavigationInbox({
         />
       )}
       onOpenResource={navigate}
+      onOpenActivityEntry={(entry) =>
+        entry.inboxObservationTarget?.sourceRevision !== undefined
+          ? resolveObserved(entry.id)
+          : navigate(entry.inboxObservationTarget ?? projection.activityTargets.get(entry.id))
+      }
     />
   );
 }
@@ -265,7 +282,13 @@ export function ConnectedInboxControllerView({
               );
             }}
             onOpenRunningTask={(id) => open(projection.runningTargets.get(id))}
-            onOpenActivityEntry={(id) => open(projection.activityTargets.get(id))}
+            onOpenActivityEntry={(id) => {
+              const observation = projection.card.activityEntries.find(
+                (entry) => entry.id === id,
+              )?.inboxObservationTarget;
+              if (observation?.sourceRevision !== undefined) void onOpenObserved?.(id, open);
+              else open(observation ?? projection.activityTargets.get(id));
+            }}
             onViewAllActivity={() => {
               if (onViewAllActivity() !== false) onActiveSlotChange(null);
             }}
@@ -316,9 +339,10 @@ export function ConnectedInboxHost({
       observedHostPlatform={hostPlatform}
       onOpenObserved={(id, open) =>
         openObservedSource(
-          controller.projection.activityTargets.get(id),
-          controller.projection.card.activityEntries.find((item) => item.id === id)
-            ?.inboxNotification?.sourceRef,
+          ...inboxSourceRequest(
+            controller.projection.card.activityEntries.find((item) => item.id === id),
+            controller.projection.activityTargets.get(id),
+          ),
           open,
         )
       }

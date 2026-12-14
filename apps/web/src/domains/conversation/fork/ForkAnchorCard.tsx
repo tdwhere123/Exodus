@@ -6,7 +6,7 @@ import "./fork.css";
 
 interface ForkAnchorCardProps {
   readonly title: string;
-  readonly turnCount: number;
+  readonly turnCount: number | null;
   readonly statusLabel?: string;
   readonly modelLabel: string;
   readonly onOpenFork: () => void;
@@ -20,7 +20,6 @@ export function ForkAnchorCard({
   onOpenFork,
 }: ForkAnchorCardProps) {
   const gt = useGT();
-  const turnLabel = turnCount === 1 ? gt("1 turn") : gt("{count} turns", { count: turnCount });
 
   return (
     <div data-slot="fork-anchor">
@@ -28,8 +27,14 @@ export function ForkAnchorCard({
         <span data-slot="fork-anchor-dot" aria-hidden="true" />
         <p data-slot="fork-anchor-title">{title}</p>
         <div data-slot="fork-meta" data-anchor="">
-          <span aria-hidden="true">·</span>
-          <span>{turnLabel}</span>
+          {turnCount !== null ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                {turnCount === 1 ? gt("1 turn") : gt("{count} turns", { count: turnCount })}
+              </span>
+            </>
+          ) : null}
           {statusLabel ? (
             <>
               <span aria-hidden="true">·</span>

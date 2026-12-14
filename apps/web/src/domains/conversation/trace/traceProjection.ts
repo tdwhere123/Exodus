@@ -216,8 +216,17 @@ function summarizeTraceGroup(
   isStreaming: boolean,
   resolve: MessageResolver,
 ): string {
-  const nonThinking = entries.filter((entry) => entry.bucket !== "thinking");
-  const targetEntries = nonThinking.length > 0 ? nonThinking : entries;
+  // A finished read, a queued operation and a failed write are not three
+  // running actions. The adjacent receipt accounts for non-success outcomes.
+  const current = entries.filter(({ status, step }) =>
+    isStreaming ? status === "running" && !step.phase : status === "done",
+  );
+  if (current.length === 0) {
+    const paused = entries.findLast(({ status }) => status === "running");
+    return paused?.step.label ?? entries.at(-1)?.step.label ?? resolve(msg("Tool activity"));
+  }
+  const nonThinking = current.filter((entry) => entry.bucket !== "thinking");
+  const targetEntries = nonThinking.length > 0 ? nonThinking : current;
   const groups = new Map<SummaryBucket, ProjectedStepEntry[]>();
 
   for (const entry of targetEntries) {
@@ -227,13 +236,12 @@ function summarizeTraceGroup(
   }
 
   const summarized = [...groups].map(([bucket, bucketEntries], index) => {
-    const hasActive = bucketEntries.some((entry) => entry.status === "running");
     const count = bucketCount(bucket, bucketEntries);
     return {
       index,
       count: bucketEntries.length,
-      priority: hasActive ? -1 : BUCKET_PRIORITY[bucket],
-      label: bucketClause(bucket, count, hasActive, resolve),
+      priority: BUCKET_PRIORITY[bucket],
+      label: bucketClause(bucket, count, isStreaming, resolve),
     };
   });
 
