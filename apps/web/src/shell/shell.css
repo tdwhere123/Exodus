@@ -535,11 +535,13 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 [data-ex-bottom-cluster] {
   display: flex;
   align-items: center;
+  gap: 4px;
   width: 100%;
   font-family: var(--ex-font-sans);
 }
 
 [data-ex-bottom-cluster][data-expanded="false"] {
+  flex-direction: column;
   justify-content: center;
 }
 
@@ -565,7 +567,9 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 }
 
 [data-ex-cluster-btn][data-expanded="true"] {
-  width: 100%;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
   justify-content: flex-start;
   padding: 0 8px;
 }

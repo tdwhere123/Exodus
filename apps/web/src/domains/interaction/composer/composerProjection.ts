@@ -356,6 +356,27 @@ function resolveThreadLoadState(input: {
   return { loadState: { status: "loading" }, thread: undefined };
 }
 
+// Host admission already samples when work requires it. Merely reading a conversation
+// (including a cached run from a disconnected Host) must not hold a sampler open.
+export function hasLiveComposerResourceDemand(
+  target: ComposerTargetBinding | null,
+  threadState: EnvironmentThreadState,
+): boolean {
+  if (
+    target === null ||
+    threadState.status !== "live" ||
+    Option.isSome(threadState.error) ||
+    Option.isNone(threadState.data)
+  ) {
+    return false;
+  }
+  const thread = threadState.data.value;
+  return (
+    resolveActiveThreadRun(thread) !== null ||
+    thread.runs.some((run) => run.status === "queued" && thread.thread.queuePause?.hold == null)
+  );
+}
+
 export function deriveConversationQueueStateFromThread(input: {
   readonly target: ComposerTargetBinding | null;
   readonly threadId?: ThreadId | null | undefined;

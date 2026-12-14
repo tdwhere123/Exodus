@@ -95,6 +95,14 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "client_runtime",
     binding: "createExodusObservationSubscriptionListCommand",
   },
+  "exodus.observation.workspaceFiles.preview": {
+    kind: "server_only",
+    reason: "Web observation settings invokes the generic environment command for one path.",
+  },
+  "exodus.observation.workspaceFiles.status": {
+    kind: "server_only",
+    reason: "Web observation settings reads the selected Host's mount receipt directly.",
+  },
   "exodus.automation.rule.get": {
     kind: "client_runtime",
     binding: "createExodusAutomationRuleGetCommand",

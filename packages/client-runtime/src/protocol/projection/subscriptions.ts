@@ -14,11 +14,13 @@ import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
 import {
+  createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
 } from "../../transport/rpc/runtime.ts";
+import { requestGuarded } from "../../transport/rpc/client.ts";
 import { createExodusDispatchCommand } from "../command/command.ts";
 import { subscribeObservationProjection } from "../../observation/feed/subscription.ts";
 import { subscribePhysicalResourceAdmission } from "../../host/admission/subscription.ts";
@@ -57,6 +59,12 @@ export function createExodusEnvironmentStreams<R, E>(
     physicalResourceSnapshot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:physical-resource-snapshot",
       tag: EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot,
+    }),
+    physicalResourceSnapshotQuery: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:exodus:physical-resource-snapshot-read",
+      idleTtlMs,
+      execute: (input: Record<string, never>) =>
+        requestGuarded(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot, input),
     }),
     hostResources: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:exodus:host-resources",

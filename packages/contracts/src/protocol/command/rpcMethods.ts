@@ -266,6 +266,8 @@ export const EXODUS_OBSERVATION_QUERY_METHODS = {
   history: "exodus.observation.history",
   subscriptionGet: "exodus.observation.subscription.get",
   subscriptionList: "exodus.observation.subscription.list",
+  workspaceFilePreview: "exodus.observation.workspaceFiles.preview",
+  workspaceFileStatus: "exodus.observation.workspaceFiles.status",
   ruleGet: "exodus.automation.rule.get",
   ruleList: "exodus.automation.rule.list",
 } as const;

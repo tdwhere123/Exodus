@@ -274,9 +274,8 @@ const make = Effect.gen(function* () {
   const subscribeSnapshot = () =>
     Stream.unwrap(
       Effect.gen(function* () {
-        if (hostResources.perception?.retainSubscriber !== undefined) {
-          yield* hostResources.perception.retainSubscriber;
-        }
+        // A projection consumer observes existing samples; only real admission work
+        // or an explicit diagnostics action should increase the collection rate.
         const snapshotChanges = SubscriptionRef.changes(admission.snapshot);
         const updates =
           hostResources.perception?.changes === undefined

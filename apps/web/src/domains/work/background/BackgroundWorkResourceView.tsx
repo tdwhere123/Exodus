@@ -23,7 +23,7 @@ import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-  useExodusPhysicalResource,
+  useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 import { useEnvironmentThread } from "~/environments/threads";
 import { Clock, WarningCircle } from "~/ui/icons";
@@ -428,7 +428,7 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
   const targetEnvironmentId: EnvironmentId | null = props.visible ? primaryEnvironmentId : null;
   const readArtifact = useWorkerArtifactReadback(targetEnvironmentId);
   const domain = useExodusDomainProjection(targetEnvironmentId);
-  const physicalResource = useExodusPhysicalResource(targetEnvironmentId);
+  const physicalResource = useExodusPassivePhysicalResource(targetEnvironmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
   const [selectedWorkItemId, setSelectedWorkItemId] = useState<WorkItemId | null>(
     props.resource.filter.workItemId ?? null,

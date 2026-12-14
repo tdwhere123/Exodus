@@ -51,6 +51,7 @@ import {
   deriveComposerTargetBinding,
   deriveConversationQueueStateFromThread,
   deriveMentionBotsFromProjection,
+  hasLiveComposerResourceDemand,
   resolveComposerSkillTargets,
   resolveComposerThreadId,
 } from "./composerProjection";
@@ -154,7 +155,6 @@ function ConnectedExodusComposerLive({
   const providersByEnvironment = useEnvironmentProviders();
   const domainProjection = useExodusDomainProjection(resolvedEnvironmentId);
   const domainState = domainProjection.state;
-  const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(resolvedEnvironmentId);
   const dispatchCommand = useExodusDispatchCommand({ reportFailure: false });
   const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
@@ -295,6 +295,9 @@ function ConnectedExodusComposerLive({
 
   const threadId = resolveComposerThreadId(domainState, target);
   const threadState = useEnvironmentThread(resolvedEnvironmentId, threadId, { quiet: true });
+  const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(
+    hasLiveComposerResourceDemand(target, threadState) ? resolvedEnvironmentId : null,
+  );
   const { queueState, openQuestionCount, threadLoadState } = deriveConversationQueueStateFromThread(
     {
       target,

@@ -185,16 +185,9 @@ const physicalResourceWaitSummaryAtomFamily = Atom.family((environmentId: Enviro
         get(exodusStreams.physicalResource({ environmentId, input: EMPTY_INPUT })),
         null,
       );
-    const hostResources = mapAsyncResultToProjectionStatus<HostResourcesSnapshot | null>(
-      get(exodusStreams.hostResources({ environmentId, input: EMPTY_INPUT })),
-      null,
-    );
-    const telemetry = mapAsyncResultToProjectionStatus<ResourceTelemetrySnapshot | null>(
-      get(exodusStreams.resourceTelemetry({ environmentId, input: EMPTY_INPUT })),
-      null,
-    );
-    const effectiveHostResources = hostResources.state ?? admission.state?.hostResources ?? null;
-    const next = selectPhysicalResourceWaitSummary(effectiveHostResources, telemetry.state);
+    // Its authoritative admission projection already includes the Host snapshot.
+    // A conversation does not need to retain native per-process telemetry.
+    const next = selectPhysicalResourceWaitSummary(admission.state?.hostResources ?? null, null);
     const previous = Option.getOrNull(get.self<PhysicalResourceWaitSummary>());
     return previous !== null && samePhysicalResourceWaitSummary(previous, next) ? previous : next;
   }).pipe(Atom.withLabel(`web-exodus-wait-summary:${environmentId}`)),
@@ -208,6 +201,23 @@ export function useExodusPhysicalResourceWaitSummary(
       ? physicalResourceWaitSummaryAtomFamily(environmentId)
       : IDLE_WAIT_SUMMARY_ATOM,
   );
+}
+
+/** Receives existing admission updates without starting process diagnostics. */
+export function useExodusPassivePhysicalResource(
+  environmentId: EnvironmentId | null,
+): ExodusPhysicalResourceState {
+  const admission = useExodusPhysicalResourceAdmission(environmentId);
+  const hostResources = {
+    ...admission,
+    state: admission.state?.hostResources ?? null,
+  };
+  return {
+    admission,
+    hostResources,
+    telemetry: { status: "idle", state: null, error: null },
+    waitSummary: selectPhysicalResourceWaitSummary(hostResources.state, null),
+  };
 }
 
 export function useExodusPhysicalResource(

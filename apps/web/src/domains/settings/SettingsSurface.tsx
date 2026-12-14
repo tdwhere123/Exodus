@@ -437,6 +437,7 @@ function SettingsPane({
   if (section === "diagnostics") return <DiagnosticsSettingsSection {...settings} />;
   return (
     <AutomationSettingsContext value={section}>
+      {section === "observation" && settings.renderLocalMonitoring?.(() => onOpen("diagnostics"))}
       {section === "observation" && (
         <div data-slot="settings-accounts-section">
           <ExternalAccountsSettingsGate

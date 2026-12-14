@@ -1,19 +1,22 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the watch handle and inotify ceiling are host filesystem operations
 import * as NodeFS from "node:fs";
-import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { ObservationInstant, type ObservationSubscription } from "@exodus/contracts/observation";
-import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import {
+  ObservationInstant,
+  type ObservationSubscription,
+  type WorkspaceFileWatchFailure,
+  type WorkspaceFileWatchMount,
+} from "@exodus/contracts/observation";
+import type { EntityVersion, ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import { NormalizedObservationFactInput } from "@exodus/observation-core/collector";
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import type { ObservationCursor, ObservationHistoryGap } from "@exodus/observation-core/source";
 import * as KeyedLock from "@exodus/shared/KeyedLock";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
@@ -26,14 +29,16 @@ import {
   WORKSPACE_FILE_FACT_LIMIT,
   WORKSPACE_FILE_SCAN_BUDGET,
   buildWorkspaceFileBatch,
-  isDeniedWatchRoot,
   pathWithinRoot,
   readWorkspaceFileEntityState,
   workspaceFileCollectionConfig,
   workspaceFileSourceDefinition,
-  type CanonicalWorkspaceFileConfig,
   type WorkspaceFileEntityState,
 } from "./workspaceFileSource.ts";
+import {
+  resolveWorkspaceFileWatchRoot,
+  WorkspaceFileWatchRejected,
+} from "./workspaceFileWatchRoot.ts";
 
 /** Observation owns the authoritative reads; workspace only owns the filesystem watch. */
 export interface WorkspaceFileObservationReads {
@@ -59,13 +64,6 @@ export interface WorkspaceFileObservationReads {
 }
 
 const decodeFact = Schema.decodeUnknownOption(NormalizedObservationFactInput);
-const decodeStoredJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
-
-export class WorkspaceFileWatchRejected extends Schema.TaggedError<WorkspaceFileWatchRejected>()(
-  "WorkspaceFileWatchRejected",
-  { detail: Schema.String },
-) {}
-
 export interface WorkspaceFileWatchOptions {
   readonly directoryBudget?: number;
   readonly fileBudget?: number;
@@ -78,23 +76,52 @@ interface NativeWatchEvent {
 
 interface WatchMount {
   readonly close: () => void;
+  readonly isOpen: () => boolean;
 }
 
-let handles = 0;
-const sessions = new Map<
-  string,
-  { readonly version: number; readonly close: () => Promise<void> }
->();
-// Sessions are process-local; start and stop must observe the same per-subscription order.
-// Constructing the lock mounts nothing. Idle keys and interrupted waiters are released.
-const sessionLocks = Effect.runSync(KeyedLock.make<ObservationSubscriptionId>());
+type WatchReceipt =
+  | { readonly state: "watching"; readonly mount: WorkspaceFileWatchMount }
+  | { readonly state: "failed"; readonly failure: WorkspaceFileWatchFailure };
+interface WatchSession {
+  readonly version: EntityVersion;
+  readonly close: () => Promise<void>;
+  readonly receipt: () => WatchReceipt | undefined;
+}
+const makeWatchState = () => ({
+  handles: 0,
+  sessions: new Map<ObservationSubscriptionId, WatchSession>(),
+  failures: new Map<
+    ObservationSubscriptionId,
+    {
+      readonly version: EntityVersion;
+      readonly failure: WorkspaceFileWatchFailure;
+    }
+  >(),
+  // Start and stop must observe the same per-subscription order within a Host.
+  locks: Effect.runSync(KeyedLock.make<ObservationSubscriptionId>()),
+});
+type WatchState = ReturnType<typeof makeWatchState>;
+
+// The standalone entry points are retained for focused watcher/ledger tests. The
+// scheduler creates a separate state and shares only its readout with its Host.
+const standaloneWatch = makeWatchState();
+
+export class WorkspaceFileWatchReadout extends Context.Service<
+  WorkspaceFileWatchReadout,
+  {
+    readonly readReceipt: (
+      id: ObservationSubscriptionId,
+      version: EntityVersion,
+    ) => WatchReceipt | undefined;
+  }
+>()("@exodus/server/workspace/files/WorkspaceFileWatchReadout") {}
 
 // Once a close owns the key, drain its in-flight commit before a replacement reads its cursor.
 // Waiting for the key (including a queued stop) remains interruptible.
 const drainClose = (close: () => Promise<void>) => Effect.uninterruptible(Effect.promise(close));
 
 /** Native watcher handles held for active subscriptions. Loading this module mounts none. */
-export const workspaceFileWatchHandleCount = () => handles;
+export const workspaceFileWatchHandleCount = () => standaloneWatch.handles;
 
 const workspaceFileDirectoryBudget = (override?: number) => {
   if (override !== undefined) return override;
@@ -115,16 +142,6 @@ const toPosix = (relative: string) => relative.split(NodePath.sep).join("/");
 const relativeFrom = (root: string, candidate: string) => {
   const relative = toPosix(NodePath.relative(root, candidate));
   return pathWithinRoot(relative) ? relative : undefined;
-};
-
-const within = (root: string, candidate: string) => {
-  const relative = NodePath.relative(root, candidate);
-  return (
-    relative === "" ||
-    (relative !== ".." &&
-      !relative.startsWith(`..${NodePath.sep}`) &&
-      !NodePath.isAbsolute(relative))
-  );
 };
 
 const historyGap = (
@@ -151,90 +168,19 @@ const mountFsWatch = (
       if (!pathWithinRoot(relative)) return;
       onEvents([{ kind: "modified", path: NodePath.join(root, relative) }]);
     });
-    watcher.on("error", () => onEvents([{ kind: "rescan", path: root }]));
-    return { close: () => watcher.close() };
+    let open = true;
+    watcher.on("error", () => {
+      open = false;
+      onEvents([{ kind: "rescan", path: root }]);
+    });
+    watcher.on("close", () => {
+      open = false;
+    });
+    return { close: () => watcher.close(), isOpen: () => open };
   } catch {
     return undefined;
   }
 };
-
-const realPath = (candidate: string) => NodeFSP.realpath(candidate).catch(() => undefined);
-
-const readProjectRoots = Effect.fn("WorkspaceFileWatch.readProjectRoots")(function* (
-  projectId: string | undefined,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ workspaceRoot: string; trackedFolders: string | null }>`
-    SELECT workspace_root AS workspaceRoot, tracked_folders_json AS trackedFolders
-    FROM projection_projects
-    WHERE deleted_at IS NULL
-      ${projectId === undefined ? sql`` : sql`AND project_id = ${projectId}`}
-  `;
-});
-
-const resolveWatchRoot = Effect.fn("WorkspaceFileWatch.resolveRoot")(function* (
-  config: CanonicalWorkspaceFileConfig,
-  subscription: ObservationSubscription,
-) {
-  if (
-    config.projectId !== undefined &&
-    subscription.projectId !== null &&
-    config.projectId !== subscription.projectId
-  ) {
-    return yield* new WorkspaceFileWatchRejected({
-      detail: "The file subscription project does not match its watch configuration",
-    });
-  }
-  const rows = yield* readProjectRoots(config.projectId);
-  const home = NodeOS.homedir();
-  const authorized: string[] = [];
-  const notedRoots = new Set<string>();
-  for (const row of rows) {
-    notedRoots.add(NodePath.resolve(row.workspaceRoot));
-    const root = yield* Effect.promise(() => realPath(row.workspaceRoot));
-    if (root !== undefined) {
-      authorized.push(root);
-      notedRoots.add(root);
-    }
-    if (row.trackedFolders === null) continue;
-    const parsed = Option.getOrUndefined(decodeStoredJson(row.trackedFolders));
-    if (!Array.isArray(parsed)) continue;
-    for (const folder of parsed) {
-      if (typeof folder !== "object" || folder === null || !("path" in folder)) continue;
-      const folderPath = (folder as { readonly path?: unknown }).path;
-      if (typeof folderPath !== "string") continue;
-      notedRoots.add(NodePath.resolve(folderPath));
-      const real = yield* Effect.promise(() => realPath(folderPath));
-      if (real !== undefined) {
-        authorized.push(real);
-        notedRoots.add(real);
-      }
-    }
-  }
-  const requested = config.directory ?? rows[0]?.workspaceRoot;
-  if (requested === undefined) {
-    return yield* new WorkspaceFileWatchRejected({
-      detail: "The file subscription does not name a registered project or managed directory",
-    });
-  }
-  notedRoots.add(NodePath.resolve(requested));
-  const real = yield* Effect.promise(() => realPath(requested));
-  if (real === undefined) {
-    return yield* new WorkspaceFileWatchRejected({ detail: "The watch directory does not exist" });
-  }
-  notedRoots.add(real);
-  if (real === NodePath.parse(real).root || isDeniedWatchRoot(real, home, NodePath.sep)) {
-    return yield* new WorkspaceFileWatchRejected({
-      detail: "The watch directory is outside the authorized workspace set",
-    });
-  }
-  if (!authorized.some((root) => within(root, real))) {
-    return yield* new WorkspaceFileWatchRejected({
-      detail: "The watch directory is not a registered project or managed workspace",
-    });
-  }
-  return { root: real, roots: notedRoots };
-});
 
 const decodeStoredEntities = Effect.fn("WorkspaceFileWatch.decodeEntities")(function* (
   entities: ReadonlyArray<{ readonly entityKey: string; readonly state: unknown }>,
@@ -244,7 +190,10 @@ const decodeStoredEntities = Effect.fn("WorkspaceFileWatch.decodeEntities")(func
   for (const row of entities) {
     const state = readWorkspaceFileEntityState(row.state);
     if (state === undefined || stored.has(state.relativePath)) {
-      return yield* new WorkspaceFileWatchRejected({ detail: "Invalid workspace file baseline" });
+      return yield* new WorkspaceFileWatchRejected({
+        reason: "baseline_failed",
+        detail: "Invalid workspace file baseline",
+      });
     }
     stored.set(state.relativePath, state);
     if (row.entityKey !== workspaceEntityKey(state.relativePath)) needsRekey = true;
@@ -331,23 +280,44 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (
   return cursor;
 });
 
-export const startWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.start")(function* (
+const isCurrentActive = (
+  live: ObservationSubscription | undefined,
+  expected: ObservationSubscription,
+) =>
+  live?.status === "active" &&
+  live.sourceKind === expected.sourceKind &&
+  live.version === expected.version;
+
+const startWorkspaceFileWatchIn = Effect.fn("WorkspaceFileWatch.start")(function* (
+  state: WatchState,
   subscription: ObservationSubscription,
   reads: WorkspaceFileObservationReads,
   options?: WorkspaceFileWatchOptions,
 ) {
   if (subscription.sourceKind !== workspaceFileSourceDefinition.kind) {
     return yield* new WorkspaceFileWatchRejected({
+      reason: "invalid_config",
       detail: "The subscription is not a workspace file source",
     });
   }
-  yield* sessionLocks.withLock(
-    subscription.subscriptionId,
-    startWorkspaceFileSession(subscription, reads, options),
+  const id = subscription.subscriptionId;
+  yield* state.locks.withLock(
+    id,
+    startWorkspaceFileSession(state, subscription, reads, options).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          state.failures.set(id, {
+            version: subscription.version,
+            failure: error._tag === "WorkspaceFileWatchRejected" ? error.reason : "baseline_failed",
+          });
+        }),
+      ),
+    ),
   );
 });
 
 const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(function* (
+  state: WatchState,
   subscription: ObservationSubscription,
   reads: WorkspaceFileObservationReads,
   options?: WorkspaceFileWatchOptions,
@@ -355,11 +325,12 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const config = workspaceFileCollectionConfig(subscription.targetKey, subscription.filterDigest);
   if (config === undefined) {
     return yield* new WorkspaceFileWatchRejected({
+      reason: "invalid_config",
       detail: "The workspace file subscription config is invalid",
     });
   }
-  const resolved = yield* resolveWatchRoot(config, subscription);
-  const current = sessions.get(subscription.subscriptionId);
+  const resolved = yield* resolveWorkspaceFileWatchRoot(config, subscription.projectId);
+  const current = state.sessions.get(subscription.subscriptionId);
   if (current?.version === subscription.version) return;
   if (current !== undefined) yield* drainClose(current.close);
 
@@ -370,7 +341,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
   const clock = yield* Clock.Clock;
   const directoryBudget = workspaceFileDirectoryBudget(options?.directoryBudget);
   const fileBudget = options?.fileBudget ?? WORKSPACE_FILE_SCAN_BUDGET;
-  let { rules } = yield* Effect.promise(() =>
+  let { rules, complete: ignorePolicyComplete } = yield* Effect.promise(() =>
     readIgnorePolicy(resolved.root, directoryBudget, config),
   );
   // Preserve the pre-mount directory cap on recursive native listeners.
@@ -380,6 +351,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget, "capacity"),
     )).truncated !== "directories";
   const prior = yield* reads.readBaselineState(subscription.subscriptionId);
+  if (!isCurrentActive(yield* reads.readSubscription(subscription.subscriptionId), subscription))
+    return;
   let cursor = prior.cursor;
   const inodes = new Map<string, string>();
   let index = new Map<string, WorkspaceFileEntityState>();
@@ -576,9 +549,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     try {
       mount?.close();
     } finally {
-      if (counted) handles -= 1;
+      if (counted) state.handles -= 1;
       counted = false;
-      sessions.delete(subscription.subscriptionId);
+      state.sessions.delete(subscription.subscriptionId);
       await chain;
     }
   };
@@ -590,8 +563,17 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       degraded = mount !== undefined;
     }
     counted = mount !== undefined;
-    if (counted) handles += 1;
-    sessions.set(subscription.subscriptionId, { version: subscription.version, close });
+    if (counted) state.handles += 1;
+    state.sessions.set(subscription.subscriptionId, {
+      version: subscription.version,
+      close,
+      receipt: () =>
+        !ready || closed
+          ? undefined
+          : mount?.isOpen() === true
+            ? { state: "watching", mount: degraded ? "directory_only" : "recursive" }
+            : { state: "failed", failure: "watch_unavailable" },
+    });
     // The mounted listener buffers invalidations until the authoritative snapshot commits.
     const scanned = yield* Effect.promise(() =>
       scanWorkspaceFileRoot(resolved.root, config, rules, directoryBudget, fileBudget),
@@ -615,7 +597,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           ? "baseline scan exceeded the safe file limit"
           : scanned.unreadable.length > 0
             ? "directory read failed"
-            : null;
+            : !ignorePolicyComplete
+              ? "ignore rules could not be read completely"
+              : null;
     const gap =
       gapReason === null || (scanned.truncated === null && (cursor?.historyGap ?? null) !== null)
         ? null
@@ -677,19 +661,60 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           ),
         })) ?? cursor;
     }
+    const live = yield* reads.readSubscription(subscription.subscriptionId);
+    if (!isCurrentActive(live, subscription)) {
+      yield* drainClose(close);
+      return;
+    }
+    state.failures.delete(subscription.subscriptionId);
     ready = true;
     if (dirtyTicks.size > 0 || overflowGeneration > 0) schedule();
   }).pipe(Effect.onError(() => drainClose(close)));
 });
 
-export const stopWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.stop")(function* (
+const stopWorkspaceFileWatchIn = Effect.fn("WorkspaceFileWatch.stop")(function* (
+  state: WatchState,
   subscriptionId: ObservationSubscriptionId,
 ) {
-  yield* sessionLocks.withLock(
+  yield* state.locks.withLock(
     subscriptionId,
     Effect.suspend(() => {
-      const session = sessions.get(subscriptionId);
+      state.failures.delete(subscriptionId);
+      const session = state.sessions.get(subscriptionId);
       return session === undefined ? Effect.void : drainClose(session.close);
     }),
   );
 });
+
+export const startWorkspaceFileWatch = (
+  subscription: ObservationSubscription,
+  reads: WorkspaceFileObservationReads,
+  options?: WorkspaceFileWatchOptions,
+) => startWorkspaceFileWatchIn(standaloneWatch, subscription, reads, options);
+export const stopWorkspaceFileWatch = (subscriptionId: ObservationSubscriptionId) =>
+  stopWorkspaceFileWatchIn(standaloneWatch, subscriptionId);
+
+export function makeWorkspaceFileWatcher() {
+  const state = makeWatchState();
+  return {
+    start: (
+      subscription: ObservationSubscription,
+      reads: WorkspaceFileObservationReads,
+      options?: WorkspaceFileWatchOptions,
+    ) => startWorkspaceFileWatchIn(state, subscription, reads, options),
+    stop: (subscriptionId: ObservationSubscriptionId) =>
+      stopWorkspaceFileWatchIn(state, subscriptionId),
+    pruneFailures: (activeIds: ReadonlySet<ObservationSubscriptionId>) => {
+      for (const id of state.failures.keys()) if (!activeIds.has(id)) state.failures.delete(id);
+    },
+    readReceipt: (
+      id: ObservationSubscriptionId,
+      version: EntityVersion,
+    ): WatchReceipt | undefined => {
+      const session = state.sessions.get(id);
+      if (session?.version === version) return session.receipt();
+      const failed = state.failures.get(id);
+      return failed?.version === version ? { state: "failed", failure: failed.failure } : undefined;
+    },
+  };
+}

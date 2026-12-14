@@ -249,6 +249,30 @@ export function mapModelsFromProviders(input: {
   };
 }
 
+export function mapConfigurableWorkspaceViews(
+  registry: ViewRegistry,
+  translate: MessageResolver = m,
+): Array<ViewCapabilityToggle & { readonly disableable: true }> {
+  return registry.list().flatMap((manifest) => {
+    if (!manifest.disableable) return [];
+    const spec = VIEW_CATALOG_SPECS[manifest.kind];
+    return [
+      {
+        id: manifest.kind,
+        name: translate(spec?.[0] ?? describeResourceKind(manifest.kind).label),
+        description: spec
+          ? translate(spec[1])
+          : translate(msg("Optional panel that loads on demand in your spaces.")),
+        enabled: registry.isEnabled(manifest.kind),
+        category: spec?.[2] ?? "runtime",
+        icon: spec?.[3] ?? "files",
+        builtIn: true,
+        disableable: true as const,
+      },
+    ];
+  });
+}
+
 export function mapSpacesFromStore(
   snapshot: SpaceStoreSnapshot,
   registry: ViewRegistry,
@@ -281,10 +305,8 @@ export function mapSpacesFromStore(
       readonly permissionNote: string;
     }
   > = {};
-  const viewCapabilities: Array<ViewCapabilityToggle & { readonly disableable: boolean }> = [];
 
   for (const manifest of registry.list()) {
-    const enabled = registry.isEnabled(manifest.kind);
     metadataByKind[manifest.kind] = {
       kind: manifest.kind,
       disableable: manifest.disableable,
@@ -300,21 +322,8 @@ export function mapSpacesFromStore(
             ),
       ),
     };
-    if (!manifest.disableable) continue;
-    const spec = VIEW_CATALOG_SPECS[manifest.kind];
-    viewCapabilities.push({
-      id: manifest.kind,
-      name: translate(spec?.[0] ?? describeResourceKind(manifest.kind).label),
-      description: spec
-        ? translate(spec[1])
-        : translate(msg("Optional panel that loads on demand in your spaces.")),
-      enabled,
-      category: spec?.[2] ?? "runtime",
-      icon: spec?.[3] ?? "files",
-      builtIn: true,
-      disableable: true,
-    });
   }
+  const viewCapabilities = mapConfigurableWorkspaceViews(registry, translate);
   return { spaces: { spaces, viewCapabilities }, viewCapabilities, metadataByKind };
 }
 

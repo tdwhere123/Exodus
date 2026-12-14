@@ -328,14 +328,31 @@ export const HOST_RESOURCE_HISTORY_WINDOW_MS = 15 * 60_000;
 export const HOST_RESOURCE_HISTORY_BUCKET_MS = 30_000;
 
 export interface HostResourceSeriesInput {
+  readonly readAt: DateTime.Utc;
+  readonly windowMs: number;
+  readonly bucketMs: number;
   readonly retainedSampleCount: number;
   readonly nativeStatus: string | null;
   readonly buckets: ReadonlyArray<{
     readonly startedAt: DateTime.Utc;
+    readonly endedAt: DateTime.Utc;
     readonly sampleCount?: number;
     readonly avgCpuPercent: number;
     readonly maxRssBytes: number;
   }>;
+}
+
+export interface HostRssBucket {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly bytes: number | null;
+}
+
+export interface HostRssHistory {
+  readonly readAtMs: number;
+  readonly windowMs: number;
+  readonly bucketMs: number;
+  readonly buckets: readonly HostRssBucket[];
 }
 
 export interface HostProcessSampleInput {
@@ -359,7 +376,7 @@ export interface HostResourcePanelModel {
   readonly historyState: "unknown" | "empty" | "ready";
   readonly historySource: "tracked-processes" | "backend-processes" | null;
   readonly cpuSeries: readonly (number | null)[];
-  readonly memorySeries: readonly (number | null)[];
+  readonly rssHistory: HostRssHistory | null;
   readonly processes: readonly HostProcessSampleInput[];
   readonly processState: "unknown" | "empty" | "ready";
   readonly botShareState: "unknown" | "local-roots";
@@ -385,30 +402,39 @@ const finiteOrNull = (v: number | null | undefined): number | null =>
   v !== null && v !== undefined && Number.isFinite(v) && v >= 0 ? v : null;
 
 function seriesFromHistory(history: HostResourceSeriesInput | null, failed: boolean) {
-  if (failed || history === null)
-    return {
-      state: "unknown" as const,
-      cpu: [] as (number | null)[],
-      memory: [] as (number | null)[],
-    };
-  if (
-    history.buckets.length === 0 ||
-    history.retainedSampleCount === 0 ||
-    history.buckets.every((b) => b.sampleCount === 0)
-  ) {
-    return {
-      state:
-        history.nativeStatus === "unavailable" || history.nativeStatus === "stopped"
-          ? ("unknown" as const)
-          : ("empty" as const),
-      cpu: [],
-      memory: [],
-    };
+  const unknown = { state: "unknown" as const, cpu: [], rss: null };
+  if (failed || history === null || history.windowMs <= 0 || history.bucketMs <= 0) return unknown;
+  const readAtMs = DateTime.toEpochMillis(history.readAt);
+  const buckets = history.buckets.flatMap((b) => {
+    const startMs = DateTime.toEpochMillis(b.startedAt);
+    const endMs = DateTime.toEpochMillis(b.endedAt);
+    if (startMs >= endMs || startMs < readAtMs - history.windowMs || endMs > readAtMs) return [];
+    // Legacy peers used zero-filled buckets without sampleCount. Positive RSS
+    // implies a sample; zero on its own does not.
+    const seen = b.sampleCount === undefined ? b.maxRssBytes > 0 : b.sampleCount > 0;
+    return [
+      {
+        startMs,
+        endMs,
+        bytes: seen ? finiteOrNull(b.maxRssBytes) : null,
+        cpuPercent: seen ? finiteOrNull(b.avgCpuPercent) : null,
+      },
+    ];
+  });
+  if (history.retainedSampleCount === 0 || !buckets.some((bucket) => bucket.bytes !== null)) {
+    return history.nativeStatus === "unavailable" || history.nativeStatus === "stopped"
+      ? unknown
+      : { state: "empty" as const, cpu: [], rss: null };
   }
   return {
     state: "ready" as const,
-    cpu: history.buckets.map((b) => (b.sampleCount === 0 ? null : finiteOrNull(b.avgCpuPercent))),
-    memory: history.buckets.map((b) => (b.sampleCount === 0 ? null : finiteOrNull(b.maxRssBytes))),
+    cpu: buckets.map((b) => b.cpuPercent),
+    rss: {
+      readAtMs,
+      windowMs: history.windowMs,
+      bucketMs: history.bucketMs,
+      buckets,
+    },
   };
 }
 
@@ -493,7 +519,7 @@ export function mapHostResourcePanel(input: {
     historySource:
       history.state !== "ready" ? null : useFallback ? "backend-processes" : "tracked-processes",
     cpuSeries: history.cpu,
-    memorySeries: history.memory,
+    rssHistory: history.rss,
     processes,
     processState: processesReady ? (processes.length === 0 ? "empty" : "ready") : "unknown",
     botShareState: localPiRoots.length > 0 ? "local-roots" : "unknown",

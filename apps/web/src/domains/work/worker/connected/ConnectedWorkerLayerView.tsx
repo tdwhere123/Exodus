@@ -26,7 +26,7 @@ import {
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
-  useExodusPhysicalResource,
+  useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 import { useEnvironmentThread } from "~/environments/threads";
 import { useSurfaceTheme } from "~/ui/useSurfaceTheme";
@@ -424,7 +424,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
     props.environmentId === undefined ? primaryEnvironmentId : props.environmentId;
   const readArtifact = useWorkerArtifactReadback(environmentId);
   const domain = useExodusDomainProjection(environmentId);
-  const physicalResource = useExodusPhysicalResource(environmentId);
+  const physicalResource = useExodusPassivePhysicalResource(environmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
 
   const workItem = domain.state.workItems[props.workItemId];

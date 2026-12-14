@@ -36,7 +36,7 @@ import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments
 import {
   useExodusDomainProjection,
   useExodusObservationProjection,
-  useExodusPhysicalResource,
+  useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 import { Skeleton } from "~/ui/layout/skeleton";
 import { ContactsRail } from "./ContactsRail";
@@ -151,7 +151,7 @@ export default function ContactsView({
   const targetEnvironmentId = environmentId === undefined ? primaryEnvironmentId : environmentId;
   const domain = useExodusDomainProjection(targetEnvironmentId);
   const observation = useExodusObservationProjection(targetEnvironmentId);
-  const physicalResource = useExodusPhysicalResource(targetEnvironmentId);
+  const physicalResource = useExodusPassivePhysicalResource(targetEnvironmentId);
   const providersByEnvironment = useEnvironmentProviders();
   const allProjects = useProjects();
   const allThreadShells = useQuietThreadShells();

@@ -680,6 +680,7 @@ export interface SettingsSurfaceProps {
   readonly onRetry?: () => void;
   readonly className?: string;
   readonly automationsSlot?: ReactNode;
+  readonly renderLocalMonitoring?: ((openHostDiagnostics: () => void) => ReactNode) | undefined;
   readonly automationsError?: string | null | undefined;
   readonly onRetryAutomations?: (() => void) | undefined;
   readonly onDismissAutomationsError?: (() => void) | undefined;
