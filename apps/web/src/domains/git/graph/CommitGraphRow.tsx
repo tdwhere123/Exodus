@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { CSSProperties } from "react";
 
 import { GitBranch, Globe, Tag } from "~/ui/icons";
@@ -5,7 +6,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { GitCommitSummary } from "../workbench/gitWorkbenchTypes";
 import { getGraphLaneColor, type CommitLaneRowLayout } from "./commitLanes";
 
-const ROW_HEIGHT = 28;
+const ROW_HEIGHT = 32;
 const CENTER_Y = ROW_HEIGHT / 2;
 const LANE_PITCH = 14;
 const TURN_RADIUS = 10;
@@ -57,12 +58,23 @@ function LaneSegment(props: LaneSegmentProps) {
   );
 }
 
+// Keep the day in the same local timezone as the date and time in the detail pane.
+function localCommitDate(timestamp: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(timestamp)) return null;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.valueOf())) return null;
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 export interface CommitGraphRowProps {
   readonly commit: GitCommitSummary;
   readonly layout: CommitLaneRowLayout;
   readonly next: CommitLaneRowLayout | undefined;
   readonly columnLaneCount: number;
   readonly selected: boolean;
+  readonly tabStop?: boolean;
   readonly onSelect: (hash: string) => void;
 }
 
@@ -72,9 +84,23 @@ export function CommitGraphRow({
   next,
   columnLaneCount,
   selected,
+  tabStop = true,
   onSelect,
 }: CommitGraphRowProps) {
+  const gt = useGT();
   const refs = commit.refs ?? [];
+  const date = localCommitDate(commit.timestamp);
+  const label = [
+    commit.subject,
+    commit.shortHash,
+    layout.isHead && "HEAD",
+    layout.isMerge && gt("Merge commit"),
+    ...refs.map((ref) => ref.name),
+    commit.authorName,
+    date,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const nodeColor = getGraphLaneColor(layout.colorIndex);
   return (
     <button
@@ -82,6 +108,9 @@ export function CommitGraphRow({
       data-slot="git-graph-row"
       data-selected={selected ? "" : undefined}
       data-row-id={commit.hash}
+      data-merge={layout.isMerge ? "" : undefined}
+      tabIndex={tabStop ? 0 : -1}
+      aria-label={label}
       data-list-row=""
       data-head={layout.isHead ? "" : undefined}
       aria-current={selected ? "true" : undefined}
@@ -90,7 +119,7 @@ export function CommitGraphRow({
       <CommitGraphLanes layout={layout} next={next} columnLaneCount={columnLaneCount} />
 
       <span data-slot="git-graph-row-content">
-        {refs.map((ref) => (
+        {refs.slice(0, 1).map((ref) => (
           <Tooltip key={`${ref.kind}:${ref.name}`}>
             <TooltipTrigger
               render={
@@ -110,11 +139,19 @@ export function CommitGraphRow({
               )}
               <span data-slot="git-ref-label">{ref.name}</span>
             </TooltipTrigger>
-            <TooltipPopup variant="glass">{ref.name}</TooltipPopup>
+            <TooltipPopup variant="glass">{refs.map((item) => item.name).join(" · ")}</TooltipPopup>
           </Tooltip>
         ))}
+        {refs.length > 1 && <span data-slot="git-ref-overflow">+{refs.length - 1}</span>}
         <span data-slot="git-graph-subject">{commit.subject}</span>
       </span>
+      <span data-slot="git-graph-author">{commit.authorName}</span>
+      {date && (
+        <time data-slot="git-graph-date" dateTime={date}>
+          {date}
+        </time>
+      )}
+      <code data-slot="git-graph-sha">{commit.shortHash}</code>
     </button>
   );
 }

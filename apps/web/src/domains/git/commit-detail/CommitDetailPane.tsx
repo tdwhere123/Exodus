@@ -12,6 +12,8 @@ import {
   GitBranch,
   GitCommit,
   GitFork,
+  Globe,
+  Tag,
   List,
   TreeStructure,
   X,
@@ -102,15 +104,13 @@ function formatCommitTimestamp(timestamp: string, locale: string) {
   }).format(instant);
 }
 
-function CommitMessage({
+function CommitHash({
   commit,
   onCopySha,
 }: Pick<CommitDetailPaneProps, "onCopySha"> & { commit: GitCommitSummary }) {
   const gt = useGT();
   const [copyState, setCopyState] = useState<"idle" | "pending" | "copied" | "failed">("idle");
-  const locale = useLocale();
   const justCopied = copyState === "copied";
-  const bodyBlocks = parseCommitBodyBlocks(commit.body);
   const handleCopySha = async () => {
     setCopyState("pending");
     try {
@@ -122,8 +122,63 @@ function CommitMessage({
     }
   };
   return (
+    <span data-slot="commit-detail-hash">
+      <button
+        type="button"
+        data-slot="commit-detail-inline-copy"
+        aria-label={justCopied ? gt("SHA copied") : gt("Copy full SHA")}
+        disabled={copyState === "pending"}
+        onClick={handleCopySha}
+      >
+        <code>{commit.shortHash}</code>
+        {justCopied ? (
+          <Check size={12} aria-hidden="true" />
+        ) : (
+          <Copy size={12} aria-hidden="true" />
+        )}
+      </button>
+      {copyState === "failed" && (
+        <span role="alert">
+          <T>Could not copy SHA.</T>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function CommitMessage({ commit }: { commit: GitCommitSummary }) {
+  const locale = useLocale();
+  const bodyBlocks = parseCommitBodyBlocks(commit.body);
+  return (
     <div data-slot="commit-detail-meta">
       <h3 data-slot="commit-detail-subject">{commit.subject}</h3>
+      {Boolean(commit.refs?.length) && (
+        <div data-slot="commit-detail-refs">
+          {commit.refs?.map((ref) => (
+            <span key={`${ref.kind}:${ref.name}`} data-kind={ref.kind}>
+              {ref.kind === "tag" ? (
+                <Tag size={12} aria-hidden />
+              ) : ref.kind === "remote" ? (
+                <Globe size={12} aria-hidden />
+              ) : (
+                <GitBranch size={12} aria-hidden />
+              )}
+              <span>
+                {ref.kind === "head" && ref.name !== "HEAD" && <code>HEAD → </code>}
+                {ref.name}
+              </span>
+            </span>
+          ))}
+        </div>
+      )}
+      {commit.parents.length > 1 && (
+        <div data-slot="commit-detail-parents">
+          <T>Merge commit</T>
+          {commit.parents.map((sha) => (
+            <code key={sha}>{sha.slice(0, 7)}</code>
+          ))}
+        </div>
+      )}
 
       {bodyBlocks.length > 0 ? (
         <div data-slot="commit-detail-body">
@@ -144,25 +199,6 @@ function CommitMessage({
       ) : null}
 
       <div data-slot="commit-detail-footer">
-        <code data-slot="commit-detail-footer-hash">{commit.shortHash}</code>
-        <button
-          type="button"
-          data-slot="commit-detail-inline-copy"
-          aria-label={justCopied ? gt("SHA copied") : gt("Copy full SHA")}
-          disabled={copyState === "pending"}
-          onClick={handleCopySha}
-        >
-          {justCopied ? (
-            <Check size={11} aria-hidden="true" />
-          ) : (
-            <Copy size={11} aria-hidden="true" />
-          )}
-        </button>
-        {copyState === "failed" && (
-          <span role="alert">
-            <T>Could not copy SHA.</T>
-          </span>
-        )}
         <span data-slot="commit-detail-author">{commit.authorName}</span>
         <time data-slot="commit-detail-time" className="tabular-nums">
           {formatCommitTimestamp(commit.timestamp, locale)}
@@ -188,7 +224,7 @@ function CommitFiles({
   const toggleLabel = tree ? gt("Switch to flat file list") : gt("Switch to file tree");
   return (
     <>
-      {files.length > 0 && (
+      {files.length > 1 && (
         <>
           <div data-slot="commit-files-bar">
             <span data-slot="commit-files-summary">
@@ -265,7 +301,7 @@ export function CommitDetailPane({
   return (
     <aside data-slot="commit-detail-pane" aria-label={gt("Commit details")}>
       <div data-slot="commit-detail-header">
-        <code data-slot="commit-detail-hash">{detail.commit.shortHash}</code>
+        <CommitHash key={detail.commit.hash} commit={detail.commit} onCopySha={onCopySha} />
         <div data-slot="commit-detail-header-actions">
           {onBringCommitToConversation && (
             <Button
@@ -274,7 +310,7 @@ export function CommitDetailPane({
               onClick={() => onBringCommitToConversation(detail.commit.hash)}
             >
               <ChatCircle size={13} aria-hidden />
-              <T>Reference in chat</T>
+              <T>Reference commit</T>
             </Button>
           )}
           <CommitActionsMenu
@@ -301,7 +337,7 @@ export function CommitDetailPane({
         </div>
       </div>
       <div data-slot="commit-detail-scroll">
-        <CommitMessage commit={detail.commit} onCopySha={onCopySha} />
+        <CommitMessage commit={detail.commit} />
         <CommitFiles key={detail.commit.hash} detail={detail} {...fileActions} />
       </div>
     </aside>

@@ -10,6 +10,7 @@ import type {
   GitBranchScope,
   GitCommitDetail,
   GitCommitSummary,
+  GitHistoryTail,
 } from "../workbench/gitWorkbenchTypes";
 import { navigateListRows, useDrilldownFocus } from "../workbench/listNavigation";
 import { BranchFilterBar } from "./BranchFilterBar";
@@ -20,6 +21,7 @@ import "./git-graph.css";
 export interface GitGraphViewProps {
   readonly commits: ReadonlyArray<GitCommitSummary>;
   readonly truncated?: boolean | undefined;
+  readonly tail?: GitHistoryTail | undefined;
   readonly branches: ReadonlyArray<GitBranchItem>;
   readonly scope?: GitBranchScope | undefined;
   readonly onScopeChange?: ((scope: GitBranchScope) => void) | undefined;
@@ -54,6 +56,7 @@ export function GitGraphView({
   commitDetail,
   loading = false,
   truncated,
+  tail,
   error = null,
   onRetry,
   ...detailProps
@@ -94,6 +97,7 @@ export function GitGraphView({
           <CommitHistory
             commits={commits}
             truncated={truncated}
+            tail={tail}
             loading={loading}
             error={error}
             onRetry={onRetry}
@@ -120,19 +124,29 @@ export function GitGraphView({
 
 function CommitHistory({
   truncated,
+  tail,
   commits,
   loading,
   error,
   onRetry,
   selectedHash,
   onSelect,
-}: Pick<GitGraphViewProps, "commits" | "loading" | "error" | "onRetry" | "truncated"> & {
+}: Pick<GitGraphViewProps, "commits" | "loading" | "error" | "onRetry" | "truncated" | "tail"> & {
   selectedHash: string | null;
   onSelect: (hash: string) => void;
 }) {
   const gt = useGT();
+  const [focused, setFocused] = useState<string | null>(null);
+  const tabStop =
+    commits.find((commit) => commit.hash === focused)?.hash ??
+    commits.find((commit) => commit.hash === selectedHash)?.hash ??
+    commits[0]?.hash;
   const laneRows = computeCommitLanes(commits);
-  const maxLaneCount = laneRows.reduce((max, row) => Math.max(max, row.laneCount), 1);
+  // Don't reserve a past octopus merge's full width for every single-lane row.
+  const maxLaneCount = Math.min(
+    4,
+    laneRows.reduce((max, row) => Math.max(max, row.laneCount), 1),
+  );
   return loading ? (
     <div data-slot="git-graph-loading" aria-busy="true" aria-label={gt("Loading commit history")}>
       <span data-slot="git-skeleton-row" />
@@ -166,6 +180,10 @@ function CommitHistory({
       data-slot="git-graph-list"
       role="list"
       onKeyDown={navigateListRows}
+      onFocus={(event) => {
+        const id = event.target.getAttribute("data-row-id");
+        if (id) setFocused(id);
+      }}
       aria-label={gt("Commit history")}
     >
       {commits.map((commit, index) => (
@@ -175,16 +193,46 @@ function CommitHistory({
             layout={laneRows[index]!}
             next={laneRows[index + 1]}
             columnLaneCount={maxLaneCount}
+            tabStop={commit.hash === tabStop}
             selected={commit.hash === selectedHash}
             onSelect={onSelect}
           />
         </div>
       ))}
-      {truncated && (
-        <div role="listitem" className="px-3 py-2 text-xs text-(--ex-text-muted)">
+      {tail ? (
+        <div role="listitem" data-slot="git-history-tail">
+          {tail.kind === "retry" && (
+            <span role="alert">
+              <T>Unable to load older commits.</T>
+            </span>
+          )}
+          {tail.kind === "changed" && (
+            <span role="status">
+              <T>History changed. Reload to see the latest commits.</T>
+            </span>
+          )}
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={tail.kind === "loading"}
+            onClick={tail.kind === "loading" ? undefined : tail.onAction}
+          >
+            {tail.kind === "changed" ? (
+              <T>Reload history</T>
+            ) : tail.kind === "retry" ? (
+              <T>Retry</T>
+            ) : tail.kind === "loading" ? (
+              <T>Loading older commits…</T>
+            ) : (
+              <T>Load older commits</T>
+            )}
+          </Button>
+        </div>
+      ) : truncated ? (
+        <div role="listitem" data-slot="git-history-tail">
           <T>Results are truncated.</T>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

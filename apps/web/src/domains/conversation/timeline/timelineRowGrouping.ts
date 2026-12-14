@@ -30,12 +30,14 @@ export interface TimelineFileTarget {
 export interface TimelineChanges {
   readonly item: TimelineWindowItem;
   readonly fileCount: number;
-  readonly additions: number;
-  readonly deletions: number;
+  readonly additions: number | null;
+  readonly deletions: number | null;
   readonly files: readonly {
+    /** Without a checkpoint each file links to its own receipt, not the last edit of the run. */
+    readonly source?: TimelineWindowItem;
     readonly path: string;
-    readonly additions: number;
-    readonly deletions: number;
+    readonly additions: number | null;
+    readonly deletions: number | null;
   }[];
 }
 
@@ -62,7 +64,10 @@ export type TimelineDisplayRow =
 
 export function buildTurnChanges(rows: readonly TimelineWindowItem[]): TimelineChanges | null {
   const checkpoint = rows.findLast(
-    (row) => row.item.type === "checkpoint" && row.item.status === "completed",
+    (row) =>
+      row.item.type === "checkpoint" &&
+      row.item.status === "completed" &&
+      row.item.completedAt !== null,
   );
   if (checkpoint?.item.type === "checkpoint") {
     const { files, filesTotal } = checkpoint.item;
@@ -81,24 +86,37 @@ export function buildTurnChanges(rows: readonly TimelineWindowItem[]): TimelineC
   let source: TimelineWindowItem | undefined;
   for (const row of rows) {
     const item = row.item;
-    if (item.type !== "file_change" || item.status !== "completed") continue;
+    if (item.type !== "file_change" || item.status !== "completed" || item.completedAt === null)
+      continue;
     source = row;
-    const { fileName: path, additions = 0, deletions = 0 } = item;
+    const { fileName: path, additions, deletions } = item;
     const previous = files.get(path);
     files.set(path, {
       path,
-      additions: (previous?.additions ?? 0) + additions,
-      deletions: (previous?.deletions ?? 0) + deletions,
+      source: row,
+      additions:
+        additions === undefined || previous?.additions === null
+          ? null
+          : (previous?.additions ?? 0) + additions,
+      deletions:
+        deletions === undefined || previous?.deletions === null
+          ? null
+          : (previous?.deletions ?? 0) + deletions,
     });
   }
   if (!source) return null;
   const values = [...files.values()];
+  const sum = (key: "additions" | "deletions") =>
+    values.reduce<number | null>(
+      (total, file) => (total === null || file[key] === null ? null : total + file[key]),
+      0,
+    );
   return {
     item: source,
     fileCount: values.length,
     files: values,
-    additions: values.reduce((sum, file) => sum + file.additions, 0),
-    deletions: values.reduce((sum, file) => sum + file.deletions, 0),
+    additions: sum("additions"),
+    deletions: sum("deletions"),
   };
 }
 

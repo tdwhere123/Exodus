@@ -462,11 +462,10 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 32px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: 0 10px 6px 14px;
   flex: 0 0 auto;
-  background-color: var(--ex-surface-subtle);
-  border-bottom: 1px solid var(--ex-border);
+  background-color: var(--ex-rail);
   font-size: var(--ex-text-caption);
 }
 
@@ -479,6 +478,9 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 }
 
 [data-exodus-shell] [data-ex-temp-layer-meta] > strong {
+  color: var(--ex-text);
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-medium);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -496,6 +498,18 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   gap: 6px;
   flex: none;
   white-space: nowrap;
+}
+
+/* Preserve the full status and both actions even with large type on a narrow window. */
+@media (max-width: 399px) {
+  [data-exodus-shell] [data-ex-temp-layer-meta] {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  [data-exodus-shell] [data-ex-temp-layer-meta] > strong {
+    max-width: 100%;
+  }
 }
 
 @media (max-width: 520px) {
@@ -561,4 +575,15 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ex-shell-topbar] button,
+  [data-ex-bottom-cluster] button {
+    transition: none;
+  }
+}
+
+[data-ex-reduced-motion="true"] :is([data-ex-shell-topbar], [data-ex-bottom-cluster]) button {
+  transition: none;
 }

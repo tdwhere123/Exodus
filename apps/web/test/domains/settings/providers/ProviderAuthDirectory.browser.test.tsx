@@ -90,6 +90,54 @@ function deviceTray(code: string, open = true, flowId = "fixture-flow") {
 }
 
 describe("provider authentication in Settings", () => {
+  it.each(["directory", "compact"] as const)(
+    "keeps provider matches collapsible and restores the previous %s layout",
+    async (mode) => {
+      const provider = {
+        ...directory.find((item) => item.id === "anthropic")!,
+        status: "connected",
+        connected: true,
+        modelCount: 1,
+        models: [{ id: "sonnet", name: "Sonnet", visible: true }],
+      } as const;
+      const { id, name, status, modelCount, models } = provider;
+      await using screen = await render(
+        localized(
+          <ProvidersModelsSection
+            models={{ ...emptyModels, providers: [{ id, name, status, modelCount, models }] }}
+            providerDirectory={mode === "directory" ? [provider] : undefined}
+            initialExpandedProviderId={provider.id}
+          />,
+        ),
+        { router: false },
+      );
+      const row = screen.getByRole("button", { name: /Anthropic/ });
+      await expect.element(row).toHaveAttribute("aria-expanded", "true");
+      await screen.getByRole("button", { name: "Filter models" }).click();
+      const search = screen.getByRole("searchbox", { name: "Filter models" });
+      await search.fill("son");
+      await row.click();
+      await expect.element(row).toHaveAttribute("aria-expanded", "false");
+      await search.fill("sonnet");
+      await expect.element(row).toHaveAttribute("aria-expanded", "true");
+      await row.click();
+      await expect.element(row).toHaveAttribute("aria-expanded", "false");
+      await search.fill("");
+      await expect.element(row).toHaveAttribute("aria-expanded", "true");
+    },
+  );
+
+  it("keeps a pending sign-in and its cancel action visible during an unrelated model search", async () => {
+    const auth = authActions({ activeFlow: browserFlow });
+    await using screen = await render(settings(auth), { router: false });
+    await screen.getByRole("button", { name: "Filter models" }).click();
+    await screen.getByRole("searchbox", { name: "Filter models" }).fill("unrelated model");
+    const row = screen.getByTestId("provider-row-openai");
+    await expect.element(row.getByRole("button", { name: /OpenAI \/ Codex/ })).toBeDisabled();
+    await row.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(auth.onCancelFlow).toHaveBeenCalledExactlyOnceWith("openai", "browser-flow");
+  });
+
   it("shows a stored account without ready models and keeps its management actions", async () => {
     const auth = authActions();
     const items = buildUpstreamProviderAuthItems({

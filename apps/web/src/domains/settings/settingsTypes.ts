@@ -1,3 +1,4 @@
+import type { ManagedSkillPackage } from "@exodus/contracts/bot";
 import type {
   ServerSettings,
   ServerSettingsPatch,
@@ -237,6 +238,24 @@ export interface ViewCapabilityToggle {
   readonly icon?: ViewCapabilityIconId;
   readonly versionLabel?: string;
   readonly builtIn?: boolean;
+}
+
+export interface CatalogFilter {
+  readonly query: string;
+  readonly status: "all" | "enabled" | "available";
+}
+
+export interface CatalogDestinations {
+  readonly filter?: readonly [CatalogFilter, (next: CatalogFilter) => void];
+  readonly skills?:
+    | {
+        readonly title: string;
+        readonly installed?:
+          | ReadonlyArray<Pick<ManagedSkillPackage, "name" | "description" | "release">>
+          | undefined;
+      }
+    | undefined;
+  readonly open: (section: "extensions" | "observation", row?: "external-mcp") => void;
 }
 
 export interface SpacesSettingsData {
@@ -530,7 +549,12 @@ type KeybindingTarget = { readonly key: string; readonly command: string; readon
 
 export interface SettingsSurfaceProps {
   readonly extensionLibrary?:
-    | { title: string; content: ReactNode; initiallySelected?: boolean }
+    | {
+        title: string;
+        content: ReactNode;
+        initiallySelected?: boolean;
+        installed?: NonNullable<CatalogDestinations["skills"]>["installed"];
+      }
     | undefined;
   readonly sectionExample?: ReactNode;
   readonly locale?: "zh" | "en" | undefined;

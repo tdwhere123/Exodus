@@ -4,8 +4,10 @@ import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { useState, type ReactNode, type Ref } from "react";
+import { use, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 
+import { FirstMessageProjectSlot } from "./firstMessageProjectSlot";
 import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -151,6 +153,8 @@ export function ConversationHeader({
     projection !== null ? (projection.currentProject?.title ?? null) : (projectNameProp ?? null);
   // Main search still lives on Cmd/Ctrl+F and is not duplicated in the header.
   const isMainSubject = subject.kind === "bot";
+  const firstMessageSlot = use(FirstMessageProjectSlot);
+  const projectSlot = isMainSubject ? firstMessageSlot : null;
   const showRightSearch = !isMainSubject && onOpenSearch !== undefined;
   const showSegmentMenu = projection?.canManageSegments === true;
 
@@ -230,6 +234,49 @@ export function ConversationHeader({
     />
   );
 
+  const projectMenu =
+    projection !== null && (currentProjectTitle !== null || isMainSubject) ? (
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              type="button"
+              data-slot="conversation-header-project"
+              data-projectless={currentProjectTitle === null ? "true" : undefined}
+              aria-label={
+                currentProjectTitle === null
+                  ? undefined
+                  : gt("Project context: {name}", { name: currentProjectTitle })
+              }
+            />
+          }
+        >
+          <FolderSimple size={13} aria-hidden="true" />
+          <span data-slot="conversation-header-project-name">
+            {currentProjectTitle ?? <T>Attach project</T>}
+          </span>
+          <CaretDown size={11} aria-hidden="true" />
+        </MenuTrigger>
+        <MenuPopup
+          align="start"
+          side={projectSlot ? "top" : "bottom"}
+          className="w-[min(22rem,calc(100vw-1rem))]"
+        >
+          <HeaderProjectMenuItems
+            projection={projection}
+            actionPending={actionPending}
+            onSelectProject={handleSelectProject}
+            onReturnToProjectless={handleReturnToProjectless}
+          />
+        </MenuPopup>
+      </Menu>
+    ) : currentProjectTitle !== null ? (
+      <span data-slot="conversation-header-project">
+        <FolderSimple size={13} aria-hidden="true" />
+        <span data-slot="conversation-header-project-name">{currentProjectTitle}</span>
+      </span>
+    ) : null;
+
   return (
     <>
       <header
@@ -256,43 +303,7 @@ export function ConversationHeader({
 
           {!island && subjectControl}
 
-          {projection !== null && (currentProjectTitle !== null || isMainSubject) ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <button
-                    type="button"
-                    data-slot="conversation-header-project"
-                    data-projectless={currentProjectTitle === null ? "true" : undefined}
-                    aria-label={
-                      currentProjectTitle === null
-                        ? undefined
-                        : gt("Project context: {name}", { name: currentProjectTitle })
-                    }
-                  />
-                }
-              >
-                <FolderSimple size={13} aria-hidden="true" />
-                <span data-slot="conversation-header-project-name">
-                  {currentProjectTitle ?? <T>Attach project</T>}
-                </span>
-                <CaretDown size={11} aria-hidden="true" />
-              </MenuTrigger>
-              <MenuPopup align="start" side="bottom" className="w-[min(22rem,calc(100vw-1rem))]">
-                <HeaderProjectMenuItems
-                  projection={projection}
-                  actionPending={actionPending}
-                  onSelectProject={handleSelectProject}
-                  onReturnToProjectless={handleReturnToProjectless}
-                />
-              </MenuPopup>
-            </Menu>
-          ) : currentProjectTitle !== null ? (
-            <span data-slot="conversation-header-project">
-              <FolderSimple size={13} aria-hidden="true" />
-              <span data-slot="conversation-header-project-name">{currentProjectTitle}</span>
-            </span>
-          ) : null}
+          {projectSlot && projectMenu ? createPortal(projectMenu, projectSlot) : projectMenu}
 
           {contextSlot ? <div data-slot="conversation-header-context">{contextSlot}</div> : null}
         </div>

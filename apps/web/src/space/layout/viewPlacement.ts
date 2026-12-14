@@ -26,10 +26,9 @@ export function openViewInPaneLayout(
   const key = created.identityKey;
   const existing = findViewLocation(layout, key);
   const view = existing ? (findViewRefInLayout(layout, key) ?? created) : created;
-  const retainWidth = (_view: ViewRef, width: number) => width;
   if (target.container === "activity") {
     return existing?.container === "activity"
-      ? activateViewInLayout(layout, "activity", key, undefined, retainWidth)
+      ? activateViewInLayout(layout, "activity", key, undefined)
       : placeViewInActivityLayout(layout, view);
   }
 
@@ -40,7 +39,7 @@ export function openViewInPaneLayout(
     const visible = layout.resources.collapsed
       ? { ...layout, resources: { ...layout.resources, collapsed: false } }
       : layout;
-    return activateViewInLayout(visible, "resources", key, existing.paneIndex, retainWidth);
+    return activateViewInLayout(visible, "resources", key, existing.paneIndex);
   }
   const panes = resourcePanes(layout.resources);
   const index = alongside
@@ -50,5 +49,5 @@ export function openViewInPaneLayout(
       )
     : panes.findIndex((p) => p.id === target.paneId);
   if (index < 0) return null;
-  return placeViewInResourcesLayout(layout, view, index, layout.resources.preferredWidthPx);
+  return placeViewInResourcesLayout(layout, view, index);
 }

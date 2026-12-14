@@ -402,6 +402,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
           props.onManageSkills
             ? {
                 title: gt("Skills"),
+                installed:
+                  serverCfg?.managedSkillsSupported !== undefined &&
+                  domainProjection.status === "ready"
+                    ? Object.values(domainProjection.state.managedSkills)
+                    : undefined,
                 content: (
                   <ConnectedBotSkillsSection
                     state={

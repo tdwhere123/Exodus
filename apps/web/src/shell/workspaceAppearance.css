@@ -168,7 +168,14 @@ body[data-exodus-shell]:has(
   }
 }
 
-/* Keep the measured separator centered in the gutter, including during a resize. */
+/* The stage is paper, not a floating card. Contrast modes retain the physical edges. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-ex-desktop][data-exodus-shell] [data-ex-workspace-stage] {
+    border-color: transparent;
+  }
+}
+
+/* The group owns equal gutters around the separator, including during resize. */
 [data-ex-desktop][data-exodus-shell] [data-ex-workspace-stage]:has([data-ex-resources-panel]) {
   background: var(--ex-rail);
   border-color: transparent;
@@ -176,19 +183,14 @@ body[data-exodus-shell]:has(
   [data-ex-activity-column],
   [data-ex-resources-panel] [data-connected="panel"][data-pane-id] {
     border-radius: var(--ex-radius-floating);
-    outline: 1px solid color-mix(in srgb, var(--ex-border) 75%, transparent);
-    outline-offset: -1px;
-    border-top: 1px solid var(--desk-rim);
     overflow: clip;
-  }
-
-  [data-ex-activity-column] {
-    width: calc(100% - 5px);
+    @media (forced-colors: active), (prefers-contrast: more) {
+      outline: 1px solid var(--ex-text);
+      outline-offset: -1px;
+    }
   }
 
   [data-ex-resources-column] {
-    width: calc(100% - 5px);
-    margin-inline-start: 5px;
     background: transparent;
   }
 
@@ -197,7 +199,12 @@ body[data-exodus-shell]:has(
     min-width: 240px;
   }
 
-  :is([data-ex-panel-separator], [data-ex-split-separator]) {
+  :is([data-ex-panel-separator], [data-ex-split-separator]):not(
+    :hover,
+    :focus-visible,
+    [data-separator="hover"],
+    [data-separator="active"]
+  ) {
     background-color: transparent;
   }
 
@@ -306,12 +313,12 @@ body[data-exodus-shell]:has(
   }
 
   [data-ex-floating-title] {
-    height: 46px;
-    padding-inline: 20px 12px;
+    height: 42px;
+    padding-inline: 14px;
   }
 
   [data-connected="tab"][data-closable] [data-connected="tab-trigger"] {
-    padding-inline: 10px 20px;
+    padding-inline: 10px 24px;
   }
 
   [data-connected="tab-trigger"][aria-selected="true"],
@@ -320,13 +327,25 @@ body[data-exodus-shell]:has(
     font-weight: var(--ex-weight-medium);
   }
 
+  /* A single title needs no frame. When tabs compete, a soft wash tracks the
+   * current surface, including the close target, with no extra divider. */
+  [data-connected="sheet-pill"] {
+    inset-block: 2px;
+    border-radius: var(--ex-radius-row);
+    background-color: color-mix(in srgb, var(--ex-text) 6%, var(--ex-canvas));
+  }
   [data-connected="tab"]::before {
-    display: none;
+    inset-block: 2px;
+    border-radius: var(--ex-radius-row);
+  }
+  [data-connected="tab-trigger"]:focus-visible {
+    border-radius: var(--ex-radius-row);
+    box-shadow: inset 0 0 0 1.5px var(--ex-focus-ring);
   }
 
   [data-connected="tab-close"] {
-    inset-inline-end: 1px;
-    width: 18px;
+    inset-inline-end: 2px;
+    width: 20px;
     height: 24px;
     svg {
       width: 10px;
@@ -352,13 +371,10 @@ body[data-exodus-shell]:has(
   }
 
   :is([data-connected="tab-close"], [data-pane-close]) {
-    color: color-mix(in srgb, var(--ex-text-muted) 68%, transparent);
+    color: var(--ex-text-muted);
     background: transparent;
-    transition:
-      color var(--ex-duration-micro) var(--ex-ease-crisp),
-      opacity var(--ex-duration-micro) var(--ex-ease-crisp);
     &:is(:hover, :focus-visible) {
-      background: transparent;
+      background: var(--ex-hover-fill-strong);
       color: var(--ex-text);
     }
   }

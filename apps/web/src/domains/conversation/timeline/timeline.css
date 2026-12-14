@@ -52,6 +52,30 @@
   pointer-events: auto;
 }
 
+/* Park the same project control above the first draft. Its own row keeps the
+   send/stop button reachable even with long project names or enlarged type. */
+[data-slot="first-message-project"]:not(:empty) {
+  display: flex;
+  padding: 0 8px 6px;
+  pointer-events: none;
+}
+
+[data-slot="first-message-project"] > button[data-slot="conversation-header-project"] {
+  pointer-events: auto;
+  max-inline-size: min(100%, 28rem);
+  min-block-size: 28px;
+}
+
+[data-slot="first-message-project"] > button:not(:focus-visible, :hover, [aria-expanded="true"]) {
+  box-shadow: none;
+  opacity: 1;
+  background: var(--ex-surface-subtle);
+}
+
+[data-slot="first-message-project"] svg {
+  flex: none;
+}
+
 /* The timeline already supplies the shared inline gutters. */
 [data-slot="conversation-timeline-composer"] [data-slot="composer-shell"] {
   padding-inline: 0;

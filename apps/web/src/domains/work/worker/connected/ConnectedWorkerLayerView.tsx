@@ -1,4 +1,6 @@
 import type { ProviderUserInputAnswers } from "@exodus/contracts/execution";
+import { makeMilestoneDeepLinkOpenRequest } from "@exodus/client-runtime/protocol/resource-ref";
+import type { ArtifactResourceRef, ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type {
@@ -10,15 +12,17 @@ import type {
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   defaultInteractionTargetStore,
   type InteractionTargetStore,
 } from "~/domains/interaction/target/interactionTargetStore";
 import { defaultSpaceStore, type SpaceStore } from "~/space/spaceStore";
-import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "~/environments/environments";
 import {
+  exodusStreams,
   newExodusRequestId,
   useExodusDispatchCommand,
   useExodusDomainProjection,
@@ -43,7 +47,27 @@ import {
   type WorkerThreadDetailInput,
 } from "./workerProjection";
 
+export type ReadWorkerArtifact = (target: ArtifactResourceRef) => Promise<ResourceRef | null>;
+
+export function useWorkerArtifactReadback(environmentId: EnvironmentId | null): ReadWorkerArtifact {
+  const open = useAtomCommand(exodusStreams.openDeepLink, { reportFailure: false });
+  return async (target) => {
+    if (!environmentId || readPrimaryEnvironmentId() !== environmentId) return null;
+    const revision = defaultSpaceStore.getSnapshot().revision;
+    const result = await open({ environmentId, input: makeMilestoneDeepLinkOpenRequest(target) });
+    if (
+      result._tag !== "Success" ||
+      result.value.status !== "allowed" ||
+      readPrimaryEnvironmentId() !== environmentId ||
+      defaultSpaceStore.getSnapshot().revision !== revision
+    )
+      return null;
+    return result.value.route.resource;
+  };
+}
+
 export interface WorkerLayerSurfaceProps {
+  readonly readArtifact?: ReadWorkerArtifact | undefined;
   readonly domainState: DomainProjectionState;
   readonly workItemId: WorkItemId;
   readonly status?: "loading" | "ready" | "error" | undefined;
@@ -110,6 +134,15 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     resolve: resolveMessages,
   });
 
+  const artifactRead = useRef(0);
+  const delivery = loadStatus === "ready" ? projected?.delegation.workItem : null;
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- invalidate pending Host reads when leaving this delivery, including a changed revision or a hidden view.
+  useLayoutEffect(() => {
+    if (!delivery) return;
+    return () => {
+      artifactRead.current++;
+    };
+  }, [delivery]);
   const { dispatchCommand } = props;
   const unviewedDelivery = loadStatus === "ready" ? (projected?.unviewedDelivery ?? null) : null;
 
@@ -262,29 +295,42 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
       }
     : undefined;
 
-  const handleOpenArtifact = (artifactId: string) => {
+  const handleOpenArtifact = async (artifactId: string) => {
+    const attempt = ++artifactRead.current;
     const work = projected.delegation.workItem;
     // Publication verifies content at delivery; a source revision isn't permission to open
     // today's same-named file in the main checkout (the Worker can use an isolated copy).
     const source = work.artifacts.find(
       (entry) => `${entry.sourceId}@${entry.revision}` === artifactId,
     );
-    if (!source || loadStatus !== "ready") {
+    if (!source || loadStatus !== "ready" || !props.readArtifact) {
       setActionError(gt("Delivery record unavailable."));
       return;
     }
-    if (props.onOpenArtifact) {
-      props.onOpenArtifact(artifactId);
-      return;
-    }
-    const opened = spaceStore.openResourceInTemporaryLayer({
+    const target: ArtifactResourceRef = {
       kind: "artifact",
       artifactId,
       sourceId: source.sourceId,
       revision: source.revision,
       workItemId: work.workItemId,
-    });
-    if (!opened) setActionError(gt("Delivery record unavailable."));
+    };
+    const route = await props.readArtifact(target).catch(() => null);
+    if (attempt !== artifactRead.current) return;
+    if (
+      route?.kind !== "artifact" ||
+      route.artifactId !== artifactId ||
+      route.sourceId !== source.sourceId ||
+      route.revision !== source.revision ||
+      route.workItemId !== work.workItemId ||
+      route.viewId !== undefined
+    ) {
+      setActionError(gt("Delivery record unavailable."));
+      return;
+    }
+    setActionError(null);
+    if (props.onOpenArtifact) props.onOpenArtifact(artifactId);
+    else if (!spaceStore.openResourceInTemporaryLayer(target))
+      setActionError(gt("Delivery record unavailable."));
   };
 
   const requestsWithSubmitting = projected.requests.map((request) =>
@@ -376,6 +422,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId =
     props.environmentId === undefined ? primaryEnvironmentId : props.environmentId;
+  const readArtifact = useWorkerArtifactReadback(environmentId);
   const domain = useExodusDomainProjection(environmentId);
   const physicalResource = useExodusPhysicalResource(environmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
@@ -421,6 +468,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   return (
     <WorkerLayerSurface
       key={environmentId}
+      readArtifact={readArtifact}
       domainState={domain.state}
       workItemId={props.workItemId}
       status={status}

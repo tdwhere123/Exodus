@@ -7,8 +7,9 @@ import {
   type UncontrolledCodeViewProps,
 } from "@pierre/diffs/react";
 /* oxlint-enable eslint/no-restricted-imports */
-import { useGT } from "gt-react";
-import type { Ref } from "react";
+import { i18n as diffI18n } from "@pierre/diffs";
+import { useGT, useLocale } from "gt-react";
+import { useLayoutEffect, type Ref } from "react";
 
 import { DIFF_SURFACE_THEME_UNSAFE_CSS, resolveDiffThemeName } from "~/ui/code/diffRendering";
 import { DiffWorkerPoolProvider } from "~/ui/code/DiffWorkerPoolProvider";
@@ -237,6 +238,24 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
   const gt = useGT();
+  const locale = useLocale();
+  // Keep Pierre's count placeholder for hunk expansion inside its own shadow DOM.
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- synchronize the external viewer's message registry with the app locale before paint.
+  useLayoutEffect(() => {
+    diffI18n.set(
+      locale === "en"
+        ? {}
+        : {
+            locale,
+            messages: {
+              unmodifiedLines: gt("Unchanged lines: {count}", { count: "{count}" }),
+              unknownUnmodifiedLines: gt("More unchanged context may be available"),
+              expandAll: gt("Expand all"),
+              noNewlineAtEndOfFile: gt("No newline at end of file"),
+            },
+          },
+    );
+  }, [gt, locale]);
   // The change bars are colour alone; this names each changed line for screen readers.
   const lineKindCss = `[data-indicators="bars"] [data-line][data-line-type="change-deletion"]::before {
   content: "" / ${JSON.stringify(gt("Removed", { $context: "diff line, read by screen readers" }))};

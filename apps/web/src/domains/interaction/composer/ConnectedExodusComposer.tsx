@@ -23,6 +23,7 @@ import {
 import { useComposerPathSearch } from "~/environments/workspace/filesystem";
 import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/environments/threads";
 import { useAtomCommand } from "~/rpc/atomHooks";
+import { defaultSpaceStore } from "~/space/spaceStore";
 import { WarningCircle } from "~/ui/icons";
 import { toastManager } from "~/ui/layout/toast";
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
@@ -548,6 +549,18 @@ function ConnectedExodusComposerLive({
       <ExodusComposer
         target={target}
         environmentId={resolvedEnvironmentId}
+        onOpenSelection={({ resource, label }) => {
+          // Preview the quoted project, never whichever project happens to be active.
+          if (
+            resolvedEnvironmentId === null ||
+            resolvedEnvironmentId !== primaryEnvironmentId ||
+            (resource.kind !== "file" &&
+              !(resource.kind === "diff" && resource.scope.kind === "commit")) ||
+            !envProjects.some((project) => project.id === resource.projectId)
+          )
+            return false;
+          return defaultSpaceStore.openResourceInTemporaryLayer(resource, { label });
+        }}
         attachmentUploadTarget={
           resolvedEnvironmentId === null
             ? undefined

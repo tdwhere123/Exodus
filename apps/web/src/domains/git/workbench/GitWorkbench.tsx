@@ -236,6 +236,7 @@ function WorkbenchView({
       onCopyPath={props.onCopyPath}
       onBringToConversation={props.onBringToConversation}
       onRequestWiden={props.onRequestWiden}
+      onReleaseWidth={props.onReleaseWidth}
       appearance={props.appearance}
     />
   ) : (
@@ -244,6 +245,7 @@ function WorkbenchView({
       loading={props.historyLoading}
       error={props.historyError}
       truncated={props.historyTruncated}
+      tail={props.historyTail}
       onRetry={props.onRetry}
       branches={props.branches ?? EMPTY}
       scope={props.branchScope}

@@ -167,8 +167,8 @@ function DiffOptions({
   const gt = useGT();
   const { filename } = splitDisplayPath(file.path);
   const handleCopyPath = () => {
-    void navigator.clipboard?.writeText(file.path).catch(() => {});
-    onCopyPath?.(file);
+    if (onCopyPath) onCopyPath(file);
+    else void navigator.clipboard?.writeText(file.path).catch(() => {});
   };
   return (
     <Menu>

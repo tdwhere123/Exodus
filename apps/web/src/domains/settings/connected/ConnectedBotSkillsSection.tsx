@@ -98,7 +98,12 @@ export function ConnectedBotSkillsSection({
                       outcome.error._tag === "target_invalidated"
                       ? "stale"
                       : "rejected";
-                  return "accepted";
+                  if (outcome.value) {
+                    return { skillId: outcome.value.skillId, version: outcome.value.version };
+                  }
+                  return payload.operation === "remove"
+                    ? { skillId: payload.skillId, version: null }
+                    : "unknown";
                 }
               : undefined
           }

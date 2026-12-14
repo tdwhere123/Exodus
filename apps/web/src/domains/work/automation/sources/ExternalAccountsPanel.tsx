@@ -9,7 +9,7 @@ import {
 } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, msg, useMessages } from "gt-react";
-import { useContext, useState } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 
@@ -70,7 +70,7 @@ export { AccountRow };
 export { SubscriptionSourceFields } from "./SubscriptionSourceFields";
 export { emptySubscriptionSourceDraft } from "./subscriptionSourceConfig";
 
-export function ExternalAccountsSettingsGate() {
+export function ExternalAccountsSettingsGate({ mcpTitle }: { readonly mcpTitle?: ReactNode }) {
   const registry = useContext(RegistryContext);
   if (registry == null) {
     return (
@@ -79,16 +79,20 @@ export function ExternalAccountsSettingsGate() {
       </p>
     );
   }
-  return <ExternalAccountsPanel />;
+  return <ExternalAccountsPanel mcpTitle={mcpTitle} />;
 }
 
-function ExternalAccountsPanel() {
+function ExternalAccountsPanel({ mcpTitle }: { readonly mcpTitle?: ReactNode }) {
   const environmentId = usePrimaryEnvironmentId();
   return (
     <>
       <ExternalAccountsForHost key={environmentId ?? "unbound"} environmentId={environmentId} />
       {environmentId && (
-        <ExternalMcpHost key={`mcp:${environmentId}`} environmentId={environmentId} />
+        <ExternalMcpHost
+          title={mcpTitle}
+          key={`mcp:${environmentId}`}
+          environmentId={environmentId}
+        />
       )}
     </>
   );

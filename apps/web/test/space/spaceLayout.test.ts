@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
   clampResourcesWidth,
+  createDefaultSpaceLayout,
   createViewRef,
   DEFAULT_RESOURCES_PANE_ID,
   DEFAULT_SPACE_ID,
@@ -44,6 +45,26 @@ describe("spaceLayout v2 and v1 migration", () => {
       900 - CENTER_ACTIVITY_MIN_WIDTH_PX - PANEL_SEPARATOR_WIDTH_PX,
     );
     expect(clampResourcesWidth(120, 1200)).toBe(RESOURCES_MIN_WIDTH_PX);
+  });
+
+  it("admits only finite positive manual widths for known layout roles", () => {
+    const layout = createDefaultSpaceLayout();
+    const decode = (manualWidthsPx: unknown) =>
+      decodeSpaceLayout({ ...layout, resources: { ...layout.resources, manualWidthsPx } });
+    expect(decode({ split: 701, shared: 1, git: 604.7 })?.resources.manualWidthsPx).toEqual({
+      split: 701,
+      shared: RESOURCES_MIN_WIDTH_PX,
+      git: 605,
+    });
+    for (const invalid of [
+      null,
+      [],
+      { unknown: 480 },
+      { file: -1 },
+      { git: NaN },
+      { shared: "auto" },
+    ])
+      expect(decode(invalid)).toBeNull();
   });
 
   it("migrates version 1 layouts and persisted collections seamlessly to version 2", () => {

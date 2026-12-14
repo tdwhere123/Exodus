@@ -422,3 +422,34 @@ it("emits inline fork-anchor rows and groups parallel worker_dispatch anchors by
     expect(workerRow.anchors).toHaveLength(2);
   }
 });
+
+it("does not announce partial file writes or synthesize zero counts for missing line totals", () => {
+  const file = (id: string, index: number, complete: boolean, additions?: number) => ({
+    ...timelineItem(id, index),
+    item: {
+      ...turnItemBase(id, index, firstBinding, complete ? {} : { completedAt: null }),
+      type: "file_change" as const,
+      fileName: "src/test.ts",
+      ...(additions === undefined ? {} : { additions }),
+      deletions: 2,
+    },
+  });
+  const partial = file("pending", 0, false, 6);
+  const changes = (rows: readonly ReturnType<typeof file>[]) =>
+    buildTimelineRows(openTimelineWindow(timelineWindow(rows), "live"), () => undefined).filter(
+      (row) => row.kind === "changes",
+    );
+  expect(changes([partial])).toEqual([]);
+  const known = file("known", 1, true, 3);
+  const missing = file("missing", 2, true);
+  expect(changes([partial, known, missing])).toMatchObject([
+    {
+      changes: {
+        fileCount: 1,
+        additions: null,
+        deletions: 4,
+        files: [{ source: missing, additions: null, deletions: 4 }],
+      },
+    },
+  ]);
+});

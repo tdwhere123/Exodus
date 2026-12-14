@@ -1,4 +1,4 @@
-import { BotId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { BotId, ProviderInstanceId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import { SkillId } from "@exodus/contracts/execution";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ReactNode } from "react";
@@ -31,7 +31,19 @@ function localized(ui: ReactNode) {
 describe("Settings overhaul interactive browser flows", () => {
   const instanceId = ProviderInstanceId.make("pi");
   it("confirms the selected SKILL.md and never treats receipt-only success as readback", async () => {
-    const write = vi.fn(async () => "accepted" as const);
+    const item = {
+      name: "note",
+      description: "Note",
+      skillId: SkillId.make("managed:1"),
+      release: "1.0",
+      digest: "d".repeat(64),
+      source: "local_markdown",
+      enabled: false,
+      supported: true,
+      version: EntityVersion.make(1),
+      updatedAt: "2026-12-13T00:00:00.000Z",
+    } as const;
+    const write = vi.fn(async () => ({ skillId: item.skillId, version: item.version }));
     await using screen = await render(
       localized(
         <ManagedSkillPackages supported installed={[]} assignments={[]} bots={[]} write={write} />,
@@ -53,6 +65,29 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.poll(() => write.mock.calls.length).toBe(1);
     expect(write).toHaveBeenCalledExactlyOnceWith({ operation: "install", document }, null);
     await expect.element(screen.getByText("No local skills installed")).toBeVisible();
+    const installSkill = screen.getByRole("button", { name: "Install SKILL.md" });
+    await expect.element(installSkill).toBeDisabled();
+    const show = (skillId: typeof item.skillId) =>
+      screen.rerender(
+        localized(
+          <ManagedSkillPackages
+            supported
+            installed={[{ ...item, skillId }]}
+            assignments={[]}
+            bots={[]}
+            write={write}
+          />,
+        ),
+      );
+    await show(SkillId.make("managed:other"));
+    await expect.element(installSkill).toBeDisabled();
+    await expect
+      .element(screen.getByRole("status"))
+      .toHaveTextContent("Waiting for the host to update the skill list…");
+    await show(item.skillId);
+    await expect.element(installSkill).toBeEnabled();
+    await expect.element(screen.getByText("Not assigned")).toBeVisible();
+    expect(write).toHaveBeenCalledTimes(1);
   });
 
   it("opens the chosen neighbor's skills using its stable identity", async () => {
@@ -130,7 +165,7 @@ describe("Settings overhaul interactive browser flows", () => {
     const search = screen.getByRole("searchbox", { name: "Search skills" });
     await search.fill("missing");
     await expect.element(screen.getByText("No matching skills")).toBeVisible();
-    await search.fill("BOOKS");
+    await search.fill("BOOKS Mira");
     await screen.getByText("Reading guide").click();
     await expect.element(screen.getByText("Available to 1")).toBeVisible();
     await expect.element(screen.getByText("Catalog out of date")).toBeVisible();
@@ -361,6 +396,53 @@ describe("Settings overhaul interactive browser flows", () => {
     await expect.element(terminal).toBeVisible();
     await expect.element(speech).toBeVisible();
     expect(screen.container.querySelector('[role="switch"],button')).toBeNull();
+  });
+
+  it("opens a matching view without switching it or granting access and restores focus on Escape", async () => {
+    const onToggle = vi.fn();
+    const open = vi.fn();
+    const catalog = (enabled: boolean) =>
+      localized(
+        <ViewPluginCatalog
+          capabilities={[
+            { id: "git", name: "Git Workbench", enabled, builtIn: true },
+            { id: "terminal", name: "Terminal", enabled: true },
+          ]}
+          onToggleViewCapability={onToggle}
+          destinations={{
+            open,
+            skills: {
+              title: "Skills",
+              installed: [{ name: "Read books", description: "Chapter notes", release: "1.0" }],
+            },
+          }}
+        />,
+      );
+    await using screen = await render(catalog(false));
+    const search = screen.getByRole("searchbox", { name: "Search capabilities or access" });
+    await search.fill("GIT branches");
+    await expect.element(screen.getByRole("switch", { name: "Terminal" })).not.toBeInTheDocument();
+    const details = screen.getByRole("button", { name: "Details for Git Workbench" });
+    await details.click();
+    await expect.element(screen.getByText("Disabled in all spaces")).toBeVisible();
+    expect(onToggle).not.toHaveBeenCalled();
+    const toggle = screen.getByRole("switch", { name: "Git Workbench" });
+    await toggle.click();
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith("git", true);
+    await expect.element(screen.getByText("Disabled in all spaces")).toBeVisible();
+    await screen.rerender(catalog(true));
+    await expect.element(screen.getByText("Enabled in all spaces")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(details).toHaveFocus();
+    await expect.element(details).toHaveAttribute("aria-expanded", "false");
+    await expect.element(search).toHaveValue("GIT branches");
+    await search.fill("chapter");
+    await screen.getByRole("button", { name: /Read books/ }).click();
+    expect(open).toHaveBeenCalledExactlyOnceWith("extensions");
+    await search.fill("MCP");
+    await screen.getByRole("button", { name: /External MCP services/ }).click();
+    expect(open).toHaveBeenLastCalledWith("observation", "external-mcp");
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
   it("opens groups independently and reveals disabled views across groups", async () => {

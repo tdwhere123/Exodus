@@ -12,11 +12,13 @@ import { SettingsGroup, SettingsSegmentedRow, SettingsSwitchRow } from "./fields
 import {
   formatCountValue,
   type AuthorizedProjectItem,
+  type CatalogDestinations,
   type SettingsSurfaceProps,
   type SpacesSettingsData,
 } from "./settingsTypes";
 import { ProjectPreferenceFields, WorktreeCleanupSection } from "./sections/WorktreeCleanupSection";
-import { BundledCapabilities, ViewPluginCatalog } from "./ViewPluginCatalog";
+import { SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
+import { ViewPluginCatalog } from "./ViewPluginCatalog";
 import "./settings.css";
 
 export { DevicesSettingsSection } from "./sections/DevicesSettingsSection";
@@ -120,6 +122,7 @@ function SpaceRow({
 }
 
 export function SpacesSettingsSection({
+  destinations,
   spaces,
   onRestoreDefaultSpaces,
   onRenameSpace,
@@ -128,7 +131,7 @@ export function SpacesSettingsSection({
 }: Pick<
   SettingsSurfaceProps,
   "spaces" | "onRestoreDefaultSpaces" | "onRenameSpace" | "onDeleteSpace" | "onToggleViewCapability"
->) {
+> & { readonly destinations?: CatalogDestinations }) {
   const gt = useGT();
   return (
     <>
@@ -164,9 +167,10 @@ export function SpacesSettingsSection({
       </SettingsGroup>
       <ViewPluginCatalog
         capabilities={spaces.viewCapabilities}
+        bundle={spaces.hostBundle}
+        destinations={destinations}
         onToggleViewCapability={onToggleViewCapability}
       />
-      {spaces.hostBundle && <BundledCapabilities bundle={spaces.hostBundle} />}
     </>
   );
 }
@@ -215,7 +219,18 @@ function ProjectFolderRow({
             folder.name
           )
         }
-        description={<span data-slot="settings-mono-value">{folder.path}</span>}
+        description={
+          <>
+            <span data-slot="settings-mono-value">{folder.path}</span>
+            {folder.preferences && (
+              <span className="block">
+                {folder.preferences.reply === "inherit" && folder.preferences.cleanup === "inherit"
+                  ? gt("Reply display and cleanup follow the host")
+                  : gt("This project overrides host preferences")}
+              </span>
+            )}
+          </>
+        }
         control={
           <>
             {noGrants || folder.scopeLabel ? (
@@ -322,7 +337,11 @@ export function ProjectsSettingsSection({
   return (
     <>
       <SettingsGroup
-        title={<T>Authorized folders</T>}
+        title={
+          <SettingsJumpTarget id="authorized-folders">
+            <T>Authorized folders</T>
+          </SettingsJumpTarget>
+        }
         description={<T>Folders bots can access when attached to a conversation.</T>}
         action={
           onAddProjectFolder ? (

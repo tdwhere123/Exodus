@@ -36,6 +36,10 @@ import {
 import {
   clampResourcesWidth,
   type ContainerKind,
+  getActivePaneView,
+  resourcePanes,
+  type ResourcesSlotLayout,
+  type ResourcesWidthKey,
   RESOURCES_DEFAULT_WIDTH_PX,
   RESOURCES_MIN_WIDTH_PX,
   type ViewRef,
@@ -133,40 +137,37 @@ export function isViewEnabled(
   return manifest.disableable ? (override ?? manifest.defaultEnabled) : manifest.defaultEnabled;
 }
 
-export function resolvePreferredResourcesWidth(
-  activeView: ViewRef | ResourceRef | null | undefined,
+export function resourcesWidthKey(
+  resources: ResourcesSlotLayout,
   registry: Pick<ViewRegistry, "get">,
-  currentWidthPx: number,
-  availableWorkspaceWidthPx = 0,
-): number {
-  const baseWidth =
-    Number.isFinite(currentWidthPx) && currentWidthPx > 0
-      ? Math.round(currentWidthPx)
-      : RESOURCES_DEFAULT_WIDTH_PX;
-  const kind = activeView
-    ? "resource" in activeView
-      ? activeView.resource.kind
-      : activeView.kind
-    : null;
-  const hint = kind ? registry.get(kind)?.widthHint : undefined;
-  if (!hint) {
-    return clampResourcesWidth(baseWidth, availableWorkspaceWidthPx);
-  }
+): ResourcesWidthKey {
+  if (resources.root.kind === "split") return "split";
+  const kind = getActivePaneView(resources.root)?.resource.kind;
+  return kind && registry.get(kind)?.widthHint ? kind : "shared";
+}
 
-  const minPx =
-    hint.minPx !== undefined && Number.isFinite(hint.minPx)
-      ? Math.max(RESOURCES_MIN_WIDTH_PX, Math.round(hint.minPx))
-      : RESOURCES_MIN_WIDTH_PX;
-  const maxPx =
-    hint.maxPx !== undefined && Number.isFinite(hint.maxPx)
-      ? Math.max(minPx, Math.round(hint.maxPx))
-      : Number.POSITIVE_INFINITY;
-  const target =
-    hint.preferredPx !== undefined && Number.isFinite(hint.preferredPx)
-      ? Math.max(baseWidth, Math.round(hint.preferredPx))
-      : baseWidth;
-  const constrained = Math.min(maxPx, Math.max(minPx, target));
-  return clampResourcesWidth(constrained, availableWorkspaceWidthPx);
+/** A hint describes this surface, not a minimum to accumulate across successive tabs. */
+export function resolvePreferredResourcesWidth(
+  resources: ResourcesSlotLayout,
+  registry: Pick<ViewRegistry, "get">,
+): number {
+  const manual = resources.manualWidthsPx?.[resourcesWidthKey(resources, registry)];
+  if (manual !== undefined) return manual;
+  const widths = resourcePanes(resources).map((pane) => {
+    const kind = getActivePaneView(pane)?.resource.kind;
+    const hint = kind && registry.get(kind)?.widthHint;
+    if (!hint) return RESOURCES_DEFAULT_WIDTH_PX;
+    const min = clampResourcesWidth(hint.minPx ?? RESOURCES_MIN_WIDTH_PX, 0);
+    const max =
+      hint.maxPx !== undefined && Number.isFinite(hint.maxPx)
+        ? Math.max(min, hint.maxPx)
+        : Infinity;
+    return Math.min(
+      max,
+      Math.max(min, clampResourcesWidth(hint.preferredPx ?? RESOURCES_DEFAULT_WIDTH_PX, 0)),
+    );
+  });
+  return Math.max(...widths);
 }
 
 export function createViewRegistry(

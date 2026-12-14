@@ -74,6 +74,7 @@ export function ExodusComposer({
   modelFavorites,
   onToggleModelFavorite,
   onManageModels,
+  onOpenSelection,
   onCursorOffsetChange,
   topSlot,
   extraBanners = [],
@@ -534,6 +535,7 @@ export function ExodusComposer({
             <ComposerDraftChips
               key={conversationId}
               onResumeWriting={focusInput}
+              onOpenSelection={onOpenSelection}
               draft={draft}
               uploads={uploads}
               environmentId={environmentId}

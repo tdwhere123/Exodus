@@ -8,11 +8,7 @@ import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import { reviewEnvironment, vcsEnvironment } from "~/environments/workspace/sourceControl";
 import type { useGitWorkspace, UseGitWorkbenchOptions } from "./useGitWorkspace";
 
-import type {
-  GitBranchScope,
-  GitChangeFile,
-  GitWorkbenchProps,
-} from "../workbench/gitWorkbenchTypes";
+import type { GitChangeFile, GitWorkbenchProps } from "../workbench/gitWorkbenchTypes";
 import {
   partitionWorkingTreeChanges,
   resolveWorkingTreeFilePreview,
@@ -23,10 +19,10 @@ import {
   attachFileReferenceToActiveTargetDraft,
   attachHistoricalFileToActiveTargetDraft,
   buildGitCommitDetail,
-  mapBranchCommitsToSummaries,
   mapVcsRefsToBranches,
   normalizeGitPath,
 } from "./gitProjection";
+import { useCommitHistory } from "./useCommitHistory";
 import { formatGitErrorDetail, useGitWorkbenchActions } from "./useGitWorkbenchActions";
 
 function copyTextToClipboard(text: string): void {
@@ -79,8 +75,6 @@ export function useGitWorkbench(
   } = workspace;
   const [selectedChangeFileId, setSelectedChangeFileId] = useState<string | null>(null);
   const [amend, setAmend] = useState(false);
-  const [branchScope, setBranchScope] = useState<GitBranchScope>("local");
-  const [selectedBranchFilter, setSelectedBranchFilter] = useState<string | null>(null);
   const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const isMainCopySelected =
@@ -124,26 +118,14 @@ export function useGitWorkbench(
     resolveMessages,
   );
 
-  const branchCommitsQuery = useEnvironmentQuery(
-    readyEnvId !== null && activeCwd !== null && isGitRepo && activeTab === "graph"
-      ? reviewEnvironment.branchCommits({
-          environmentId: readyEnvId,
-          input: {
-            cwd: activeCwd,
-            history: {
-              scope: branchScope,
-              ...(selectedBranchFilter ? { branch: selectedBranchFilter } : {}),
-            },
-          },
-        })
-      : null,
-    resolveMessages,
-  );
-
-  const commits = mapBranchCommitsToSummaries(
-    branchCommitsQuery.data,
-    activeStatus?.refName ?? activeCopyEntry?.copy.branch ?? null,
-  );
+  const currentBranch = activeStatus?.refName ?? activeCopyEntry?.copy.branch ?? null;
+  const history = useCommitHistory({
+    environmentId: readyEnvId,
+    cwd: activeCwd,
+    currentBranch,
+    enabled: isGitRepo && activeTab === "graph",
+  });
+  const { commits } = history;
   const effectiveSelectedCommit =
     commits.find((commit) => commit.hash === selectedCommitHash) ?? null;
 
@@ -161,7 +143,6 @@ export function useGitWorkbench(
     resolveMessages,
   );
 
-  const currentBranch = activeStatus?.refName ?? activeCopyEntry?.copy.branch ?? null;
   const { aheadCount, behindCount } = resolveBranchAheadBehind(activeStatus, currentBranch);
   const branches = mapVcsRefsToBranches(mainRefsQuery.data?.refs, activeStatus);
 
@@ -251,7 +232,7 @@ export function useGitWorkbench(
       workingDiffQuery.refresh();
     }
     if (activeTab === "graph") {
-      branchCommitsQuery.refresh();
+      history.refresh();
       if (effectiveSelectedCommit) {
         commitDiffQuery.refresh();
       }
@@ -336,10 +317,15 @@ export function useGitWorkbench(
       options.onRequestWiden(minWidthPx);
       return;
     }
-    const snapshot = spaceStore.getSnapshot();
-    if (snapshot.activeSpace.saved.resources.preferredWidthPx < minWidthPx) {
-      spaceStore.commitResourcesWidth(snapshot.revision, minWidthPx);
-    }
+    spaceStore.requestResourcesWidth(
+      spaceStore.getSnapshot().revision,
+      options.resource,
+      minWidthPx,
+    );
+  };
+  const releaseWidth = () => {
+    if (!options.onRequestWiden)
+      spaceStore.requestResourcesWidth(spaceStore.getSnapshot().revision, options.resource, null);
   };
 
   // Fatal repository load errors replace the panel; transient action errors stay non-destructive.
@@ -378,7 +364,10 @@ export function useGitWorkbench(
         : entry.copy,
     ),
     ...(activeCopyEntry ? { activeWorkspaceCopyId: activeCopyEntry.copy.id } : {}),
-    onSelectWorkspaceCopy: selectCopy,
+    onSelectWorkspaceCopy: (id) => {
+      releaseWidth();
+      selectCopy(id);
+    },
     onOpenCopyWorker: handleOpenCopyWorker,
     onMergeWorkspaceCopy: (copyId) => void gitActions.handleMergeWorkspaceCopy(copyId),
     ...(activeCopyEntry?.canCleanup
@@ -388,7 +377,10 @@ export function useGitWorkbench(
     onBringToConversation: isMainCopySelected ? handleBringToConversation : undefined,
     onBringCommitToConversation: handleBringCommitToConversation,
     activeTab,
-    onTabChange: setActiveTab,
+    onTabChange: (tab) => {
+      releaseWidth();
+      setActiveTab(tab);
+    },
     currentBranch,
     aheadCount,
     behindCount,
@@ -421,26 +413,30 @@ export function useGitWorkbench(
     onOpenFile: isMainCopySelected || options.onOpenFile ? handleOpenFile : undefined,
     onCopyPath: (file) => copyTextToClipboard(file.path),
     onRequestWiden: handleRequestWiden,
+    onReleaseWidth: releaseWidth,
     commits,
-    historyLoading: branchCommitsQuery.isPending && branchCommitsQuery.data === null,
-    historyError:
-      branchCommitsQuery.error !== null
-        ? formatGitErrorDetail(branchCommitsQuery.error, gt("Unable to load commit history."))
-        : null,
-    historyTruncated: branchCommitsQuery.data?.truncated ?? false,
-    branchScope,
+    historyLoading: history.loading,
+    historyError: history.error,
+    historyTruncated: history.truncated,
+    historyTail: history.tail,
+    branchScope: history.filter.scope,
     onBranchScopeChange: (scope) => {
-      setBranchScope(scope);
-      setSelectedBranchFilter(null);
+      history.select({ scope, branch: null });
       setSelectedCommitHash(null);
+      releaseWidth();
     },
-    selectedBranchFilter,
+    selectedBranchFilter: history.filter.branch,
     onSelectBranchFilter: (branch) => {
-      setSelectedBranchFilter(branch);
+      history.select({ scope: history.filter.scope, branch });
       setSelectedCommitHash(null);
+      releaseWidth();
     },
     selectedCommitHash: effectiveSelectedCommit?.hash ?? null,
-    onSelectCommit: (hash: string | null) => setSelectedCommitHash(hash),
+    onSelectCommit: (hash: string | null) => {
+      if (hash && !effectiveSelectedCommit) handleRequestWiden(760);
+      if (!hash) releaseWidth();
+      setSelectedCommitHash(hash);
+    },
     commitDetail,
     onCreateBranch: gitActions.handleRequestCreateBranch,
     onCherryPick: (commit) => void gitActions.handleCherryPick(commit),

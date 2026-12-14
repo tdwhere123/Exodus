@@ -410,9 +410,9 @@ export function mapBranchCommitsToSummaries(
       timestamp: commit.committedAt,
       parents: commit.parents,
       isHead: commit.isHead,
-      ...(commit.isHead && currentBranch
-        ? { refs: [{ name: currentBranch, kind: "head" as const }] }
-        : {}),
+      refs:
+        commit.refs ??
+        (commit.isHead && currentBranch ? [{ name: currentBranch, kind: "head" as const }] : []),
     };
   });
 }
@@ -432,7 +432,9 @@ export function buildGitCommitDetail(input: {
       })
     : [];
   return {
-    commit: input.commit,
+    commit: input.source?.commitBody
+      ? { ...input.commit, body: input.source.commitBody }
+      : input.commit,
     files,
     loading: input.loading,
     error: input.error,

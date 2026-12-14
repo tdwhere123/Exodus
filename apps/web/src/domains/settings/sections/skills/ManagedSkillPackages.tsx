@@ -14,7 +14,9 @@ import type { SkillNeighbor } from "./BotSkillsSection";
 type Action =
   | { readonly operation: "install" }
   | { readonly operation: "upgrade" | "remove" | "disable"; readonly item: ManagedSkillPackage };
-type Result = "accepted" | "stale" | "rejected" | "unknown";
+// A receipt identifies which projection to wait for. It is never a displayed package.
+type Receipt = { readonly skillId: string; readonly version: number | null };
+type Result = Receipt | "stale" | "rejected" | "unknown";
 type Write = (
   payload: ManageSkillPackagePayload,
   expectedVersion: number | null,
@@ -74,7 +76,21 @@ export function ManagedSkillPackages({
   const gt = useGT();
   const [action, setAction] = useState<Action | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [pending, setPending] = useState<Receipt | null>(null);
+  if (pending) {
+    const current = installed.find((item) => item.skillId === pending.skillId);
+    if (pending.version === null ? !current : current && current.version >= pending.version) {
+      setPending(null);
+    }
+  }
+  const busy = writing || pending !== null;
+  const stale =
+    action &&
+    action.operation !== "install" &&
+    !installed.some(
+      (item) => item.skillId === action.item.skillId && item.version === action.item.version,
+    );
   const [error, setError] = useState<string | null>(null);
   const choose = (next: Action | null) => {
     setError(null);
@@ -82,15 +98,17 @@ export function ManagedSkillPackages({
     setAction(next);
   };
   const apply = async (intent: Intent) => {
-    if (!write || busy) return;
-    setBusy(true);
+    if (!write || busy || stale) return;
+    setWriting(true);
     setError(null);
     const result = await writeIntent(intent, file, write);
-    setBusy(false);
+    setWriting(false);
+    if (typeof result !== "string") {
+      setPending(result);
+      choose(null);
+      return;
+    }
     switch (result) {
-      case "accepted":
-        choose(null);
-        break;
       case "invalid":
         setError(gt("Choose a UTF-8 SKILL.md file no larger than 32 KB."));
         break;
@@ -131,6 +149,7 @@ export function ManagedSkillPackages({
         )
       }
     >
+      {pending && <p role="status">{gt("Waiting for the host to update the skill list…")}</p>}
       {!supported && <p role="status">{gt("This host cannot load local Markdown skills.")}</p>}
       {!write && <p role="status">{gt("You can view these skills but cannot change them.")}</p>}
       {!installed.length ? (
@@ -149,15 +168,25 @@ export function ManagedSkillPackages({
               <FormRow
                 key={item.skillId}
                 layout="stacked"
-                label={`${item.name} · ${item.release} · ${item.enabled ? gt("Enabled") : gt("Disabled")}`}
+                label={
+                  <span data-slot="skill-package-name">
+                    <strong>{item.name}</strong>
+                    <span>{item.release}</span>
+                    <span>{item.enabled ? gt("Enabled") : gt("Disabled")}</span>
+                  </span>
+                }
                 description={
                   <>
                     {item.description}
-                    <br />
-                    {recipients.length
-                      ? gt("Assigned to {names}", { names: recipients.join(", ") })
-                      : gt("Not assigned")}{" "}
-                    · <code>SHA-256 {item.digest.slice(0, 12)}</code>
+                    <span data-slot="skill-package-assignment">
+                      {recipients.length
+                        ? gt("Assigned to {names}", { names: recipients.join(", ") })
+                        : gt("Not assigned")}
+                    </span>
+                    <details data-slot="skill-package-origin">
+                      <summary>{gt("Local Markdown · file digest")}</summary>
+                      <code>SHA-256 {item.digest}</code>
+                    </details>
                   </>
                 }
                 control={
@@ -237,7 +266,7 @@ export function ManagedSkillPackages({
           <span data-slot="skill-actions">
             <Button
               size="sm"
-              disabled={busy || (needsFile && !file)}
+              disabled={busy || !!stale || (needsFile && !file)}
               onClick={() => void apply(action)}
             >
               {action.operation === "install"
@@ -254,7 +283,11 @@ export function ManagedSkillPackages({
           </span>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {stale && !busy ? (
+        <p role="alert">{gt("This skill changed. Check the current version and try again.")}</p>
+      ) : error ? (
+        <p role="alert">{error}</p>
+      ) : null}
     </FormSection>
   );
 }

@@ -16,6 +16,7 @@ const profile = vi.hoisted(() => ({
   failReads: 0,
   openExternal: vi.fn(),
   start: vi.fn(),
+  persistPreference: vi.fn<() => Promise<unknown>>(),
 }));
 
 vi.mock("~/rpc/atomHooks", () => ({
@@ -47,7 +48,7 @@ vi.mock("~/rpc/atomHooks", () => ({
 }));
 
 vi.mock("~/environments/settings/clientSettings", () => ({
-  updateClientSettings: async () => {},
+  persistClientSettingsUpdate: profile.persistPreference,
   useUpdateEnvironmentSettings: () => () => {},
 }));
 
@@ -286,4 +287,46 @@ it("reserves a web tab from the click and waits only after handing off to it", a
   await act(() => vi.advanceTimersByTimeAsync(1_500));
   expect(output?.getAttribute("data-phase")).toBe("idle");
   expect(output?.getAttribute("data-pending")).toBe("no");
+});
+
+it("does not show the preceding host's late preference failure after switching hosts", async () => {
+  const completed = Promise.withResolvers<void>();
+  profile.persistPreference.mockReset().mockReturnValue(completed.promise);
+  const markSaved = vi.fn();
+  const markError = vi.fn();
+  const setSaving = vi.fn();
+  function PreferencesProbe({ envId }: { readonly envId: EnvironmentId }) {
+    const prefs = useSettingsPreferences({
+      resolvedEnvId: envId,
+      canEditGeneralHostSettings: false,
+      clientSettings: DEFAULT_CLIENT_SETTINGS,
+      themeState: getAppearanceRuntimeSnapshot(),
+      onUpdateProfile: () => {},
+      markSaved,
+      markError,
+      setSaving,
+    });
+    return (
+      <button type="button" onClick={() => prefs.updateClientPref({ wordWrap: false })}>
+        Turn off wrapping
+      </button>
+    );
+  }
+  const view = (id: string) => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <PreferencesProbe envId={EnvironmentId.make(id)} />
+    </GTProvider>
+  );
+  await using screen = await render(view("first-local-host"), { router: false });
+  await screen.getByRole("button", { name: "Turn off wrapping" }).click();
+  await vi.waitFor(() => expect(profile.persistPreference).toHaveBeenCalledOnce());
+  expect(setSaving).toHaveBeenCalledOnce();
+  expect(markSaved).not.toHaveBeenCalled();
+  await screen.rerender(view("second-local-host"));
+  await act(async () => {
+    completed.reject(new Error("first host's disk was full"));
+    await Promise.resolve();
+  });
+  expect(markError).not.toHaveBeenCalled();
+  expect(markSaved).not.toHaveBeenCalled();
 });

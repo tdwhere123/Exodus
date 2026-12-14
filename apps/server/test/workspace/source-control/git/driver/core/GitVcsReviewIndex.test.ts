@@ -177,8 +177,17 @@ it.layer(layerTest)("GitVcsDriver review untracked index", (it) => {
         yield* git(cwd, ["commit", "--allow-empty", "-m", "docs"]);
         const tip = yield* git(cwd, ["rev-parse", "HEAD"]);
         yield* git(cwd, ["update-ref", "refs/remotes/origin/docs", tip]);
+        yield* git(cwd, ["tag", "-a", "v1.0", "-m", "release", tip]);
+        yield* git(cwd, ["tag", "preview", tip]);
         yield* git(cwd, ["checkout", initialBranch]);
         const local = yield* history("local");
+        assert.deepStrictEqual(local.commits[0]?.refs, [
+          { kind: "local", name: "feature/docs" },
+          { kind: "remote", name: "origin/docs" },
+          { kind: "tag", name: "preview" },
+          { kind: "tag", name: "v1.0" },
+        ]);
+        assert.deepStrictEqual(local.commits[1]?.refs, [{ kind: "head", name: initialBranch }]);
         assert.deepStrictEqual(
           local.commits.map((c) => [c.sha, c.parents, c.isHead]),
           [
@@ -207,7 +216,7 @@ it.layer(layerTest)("GitVcsDriver review untracked index", (it) => {
       yield* gitWithStdin(
         cwd,
         ["fast-import", "--quiet"],
-        Array.from({ length: 102 }, (_, index) => {
+        Array.from({ length: 202 }, (_, index) => {
           const message = `feature ${index}`;
           return [
             "commit refs/heads/feature/commits",
@@ -226,8 +235,54 @@ it.layer(layerTest)("GitVcsDriver review untracked index", (it) => {
       assert.strictEqual(result.commits[0]?.sha, yield* git(cwd, ["rev-parse", "HEAD"]));
       assert.deepStrictEqual(
         [result.commits[0]?.subject, result.commits[99]?.subject],
-        ["feature 101", "feature 2"],
+        ["feature 201", "feature 102"],
       );
+      const filter = { scope: "local" as const, branch: "feature/commits" };
+      const first = yield* driver.getReviewBranchCommits({ cwd, history: filter });
+      const cursor = first.historyPage!.nextCursor!;
+      assert.equal(cursor.offset, 100);
+      const second = yield* driver.getReviewBranchCommits({ cwd, history: { ...filter, cursor } });
+      const last = yield* driver.getReviewBranchCommits({
+        cwd,
+        history: {
+          ...filter,
+          cursor: second.historyPage!.nextCursor!,
+        },
+      });
+      assert.deepStrictEqual(
+        [first.commits.length, second.commits.length, last.commits.length],
+        [100, 100, 3],
+      );
+      assert.isNull(last.historyPage?.nextCursor);
+      assert.isFalse(last.truncated);
+      const hashes = [...first.commits, ...second.commits, ...last.commits].map(
+        (commit) => commit.sha,
+      );
+      assert.deepStrictEqual(
+        hashes,
+        (yield* git(cwd, ["log", "--topo-order", "--format=%H"])).split("\n"),
+      );
+      const switched = yield* driver.getReviewBranchCommits({
+        cwd,
+        history: { scope: "local", cursor },
+      });
+      assert.isTrue(switched.historyPage?.changed);
+      assert.lengthOf(switched.commits, 0);
+      const changedBoundary = yield* driver.getReviewBranchCommits({
+        cwd,
+        history: {
+          ...filter,
+          cursor: { ...cursor, previousSha: parent },
+        },
+      });
+      assert.isTrue(changedBoundary.historyPage?.changed);
+      yield* git(cwd, ["commit", "--allow-empty", "-m", "arrived between pages"]);
+      const stale = yield* driver.getReviewBranchCommits({ cwd, history: { ...filter, cursor } });
+      assert.isTrue(stale.historyPage?.changed);
+      assert.lengthOf(stale.commits, 0);
+      const reloaded = yield* driver.getReviewBranchCommits({ cwd, history: filter });
+      assert.equal(reloaded.commits[0]?.subject, "arrived between pages");
+      assert.notEqual(reloaded.historyPage?.snapshot, cursor.snapshot);
     }),
   );
 

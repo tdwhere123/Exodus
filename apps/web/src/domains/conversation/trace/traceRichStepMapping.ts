@@ -68,14 +68,12 @@ function resolveDynamicToolKind(item: Extract<ExecutionTraceTurnItem, { type: "d
   return { kind, bucket };
 }
 
-function resolveDynamicToolLabel(
+function resolveProviderToolLabel(
   item: Extract<ExecutionTraceTurnItem, { type: "dynamic_tool" }>,
-  kind: ToolTraceStep["kind"],
   status: ToolTraceStatus,
-  workspaceRoot: string | undefined,
   resolve: MessageResolver,
-): string {
-  const mcpPresentation = resolveWorkEntryToolPresentation(
+): string | undefined {
+  return resolveWorkEntryToolPresentation(
     {
       label: item.title ?? item.toolName ?? "",
       ...(item.title ? { toolTitle: item.title } : {}),
@@ -92,24 +90,28 @@ function resolveDynamicToolLabel(
     },
     undefined,
     resolve,
-  );
-  if (mcpPresentation) return mcpPresentation.displayName;
+  )?.displayName;
+}
 
-  if (kind === "read") {
-    const rawPaths = item.viewedImagePath
-      ? [item.viewedImagePath]
-      : collectToolFilePaths(item.input);
-    const firstRawPath = rawPaths[0];
-    if (firstRawPath) {
-      const path = formatWorkspaceRelativePath(firstRawPath, workspaceRoot);
-      return status === "running"
-        ? resolve(msg("Reading {path}", { path }))
-        : status === "error"
-          ? resolve(msg("Failed to read {path}", { path }))
-          : formatReadToolLabel(path, Math.max(0, rawPaths.length - 1), resolve);
-    }
-  }
+function resolveReadLabel(
+  path: string,
+  additionalPaths: number,
+  status: ToolTraceStatus,
+  resolve: MessageResolver,
+): string {
+  return status === "running"
+    ? resolve(msg("Reading {path}", { path }))
+    : status === "error"
+      ? resolve(msg("Failed to read {path}", { path }))
+      : formatReadToolLabel(path, additionalPaths, resolve);
+}
 
+function resolveDynamicToolLabel(
+  item: Extract<ExecutionTraceTurnItem, { type: "dynamic_tool" }>,
+  kind: ToolTraceStep["kind"],
+  status: ToolTraceStatus,
+  resolve: MessageResolver,
+): string {
   if (kind === "search") {
     if (status === "running") {
       const { query } = searchToolLabelParts({ rawInput: item.input });
@@ -146,6 +148,26 @@ function resolveDynamicToolLabel(
   return toolName ? resolve(msg("Ran {tool}", { tool: toolName })) : resolve(msg("Ran tool"));
 }
 
+function formatRemainingToolArgs(input: unknown, coveredReadPath: string | undefined) {
+  const lines = toolCallLines({ args: input });
+  if (!lines.args) return lines.argsText ?? undefined;
+
+  // Remove only the scalar path already represented by the heading. Other inputs,
+  // including alternate paths and nested path lists, remain in the receipt.
+  const raw = coveredReadPath ? asRecord(input) : undefined;
+  return lines.args
+    .filter(([key]) => {
+      const value = raw?.[key];
+      return (
+        typeof value !== "string" ||
+        value.trim() !== coveredReadPath ||
+        collectToolFilePaths({ [key]: value }).length === 0
+      );
+    })
+    .map(([key, value]) => `${key}: ${value}`)
+    .join("\n");
+}
+
 export function mapDynamicToolStep(
   item: Extract<ExecutionTraceTurnItem, { type: "dynamic_tool" }>,
   status: ToolTraceStatus,
@@ -156,13 +178,25 @@ export function mapDynamicToolStep(
   const { kind, bucket } = history
     ? { kind: history.kind, bucket: history.kind }
     : resolveDynamicToolKind(item);
-  const label = resolveDynamicToolLabel(item, kind, status, options.workspaceRoot, resolve);
-  const lines = toolCallLines({ args: item.input });
-  const detail = history
-    ? history.detail
-    : lines.args !== null
-      ? lines.args.map(([key, value]) => `${key}: ${value}`).join("\n")
-      : (lines.argsText ?? undefined);
+  const providerLabel = resolveProviderToolLabel(item, status, resolve);
+  const readPaths =
+    providerLabel === undefined && kind === "read"
+      ? item.viewedImagePath
+        ? [item.viewedImagePath]
+        : collectToolFilePaths(item.input)
+      : [];
+  const firstReadPath = readPaths[0];
+  const label =
+    providerLabel ??
+    (firstReadPath
+      ? resolveReadLabel(
+          formatWorkspaceRelativePath(firstReadPath, options.workspaceRoot),
+          readPaths.length - 1,
+          status,
+          resolve,
+        )
+      : resolveDynamicToolLabel(item, kind, status, resolve));
+  const detail = history ? history.detail : formatRemainingToolArgs(item.input, firstReadPath);
   const monoOutput = turnItemOutputText(item) ?? undefined;
 
   return {

@@ -20,7 +20,6 @@ import * as DateTime from "effect/DateTime";
 import { T } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -30,7 +29,6 @@ import {
   type Ref,
 } from "react";
 
-import { MarkdownHostContext } from "~/domains/conversation/markdown/pipeline/markdownHostContext";
 import { observeResize } from "~/ui/dom/observeResize";
 import { useLegendListRef } from "~/ui/hooks/useLegendListRef";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
@@ -43,6 +41,7 @@ import {
 import { InlineButton } from "~/ui/primitives/button";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
+import { FirstMessageProjectSlot } from "../header/firstMessageProjectSlot";
 import { TimelineUnreadDivider, type TimelineWorkerDelegationGroup } from "./TimelineRow";
 import type {
   TimelineApprovalResponseInput,
@@ -68,6 +67,10 @@ import {
 } from "./timelineState";
 import type { TimelineLiveItems } from "./live/timelineLiveItems";
 import { useTimelineWindow } from "./useTimelineWindow";
+import {
+  TimelineNavigationHost,
+  type TimelineAnchorControls,
+} from "./viewport/TimelineNavigationHost";
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
 import { useTimelineScrollAnchor } from "./viewport/timelineScrollAnchor";
 import { createTimelineScrollHandoff } from "./viewport/timelineScrollHandoff";
@@ -115,17 +118,11 @@ export type TimelineSource =
       readonly projectName?: (projectId: TimelineWindowItem["projectId"]) => string | undefined;
     };
 
-export interface TimelineSlotControls {
-  readonly openAnchor: (
-    target: TimelineAnchorTarget,
-    options?: { readonly revealLoaded?: true },
-  ) => void;
+export interface TimelineSlotControls extends TimelineAnchorControls {
   readonly canOpenAnchor: boolean;
   readonly returnToLatest: () => void;
   readonly isViewingHistory: boolean;
-  readonly items: readonly TimelineWindowItem[];
   readonly visibleDisplayOrderRange: { readonly start: number; readonly end: number } | null;
-  readonly roomMessages?: readonly RoomMessage[] | undefined;
   readonly roomId?: RoomId | undefined;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
   readonly ruler: TimelineRulerResponse | null;
@@ -192,21 +189,6 @@ const noProjectName = () => undefined;
 export function ConversationTimelineContent(props: ConversationTimelineContentProps) {
   return (
     <MountedTimeline {...props} key={JSON.stringify([props.environmentId, props.conversationId])} />
-  );
-}
-
-function TimelineHistoryHost({
-  onOpenHistoryLink,
-  children,
-}: {
-  readonly onOpenHistoryLink: (target: HistoryLinkTarget) => void;
-  readonly children: ReactNode;
-}) {
-  const inherited = use(MarkdownHostContext);
-  return (
-    <MarkdownHostContext value={{ ...inherited, onOpenHistoryLink }}>
-      {children}
-    </MarkdownHostContext>
   );
 }
 
@@ -626,6 +608,12 @@ function MountedTimeline({
   const runtimeRequestStatusById =
     source.kind === "native" ? source.runtimeRequestStatusById : undefined;
   const composerNode = renderComposer?.(controls) ?? null;
+  const firstMessage =
+    composerNode !== null &&
+    source.kind !== "room" &&
+    timeline.mode === "live" &&
+    (sourceStatus === "valid-empty" || sourceStatus === "unbound");
+  const [projectSlot, setProjectSlot] = useState<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- publishes the live composer height for the return control
   useLayoutEffect(() => {
@@ -655,7 +643,9 @@ function MountedTimeline({
       data-timeline-state={state}
       data-timeline-source-status={sourceStatus}
     >
-      {renderHeader?.(controls)}
+      <FirstMessageProjectSlot value={firstMessage ? projectSlot : null}>
+        {renderHeader?.(controls)}
+      </FirstMessageProjectSlot>
       {source.kind === "native" && history.jumpMissed ? (
         <div data-slot="conversation-timeline-page" role="alert">
           <WarningCircle size={16} aria-hidden="true" />
@@ -777,16 +767,23 @@ function MountedTimeline({
         {composerNode !== null ? (
           <>
             <ComposerSurface.Veil />
-            <div data-slot="conversation-timeline-composer">{composerNode}</div>
+            <div data-slot="conversation-timeline-composer">
+              {firstMessage && <div data-slot="first-message-project" ref={setProjectSlot} />}
+              {composerNode}
+            </div>
           </>
         ) : null}
       </div>
     </div>
   );
-  const content = openHistoryLink ? (
-    <TimelineHistoryHost onOpenHistoryLink={openHistoryLink}>{timelineNode}</TimelineHistoryHost>
-  ) : (
-    timelineNode
+  return (
+    <TimelineNavigationHost
+      conversationId={conversationId}
+      canJump={visible && controls.canOpenAnchor}
+      controls={controls}
+      onOpenHistoryLink={openHistoryLink}
+    >
+      {renderContainer ? renderContainer({ timeline: timelineNode, controls }) : timelineNode}
+    </TimelineNavigationHost>
   );
-  return renderContainer ? renderContainer({ timeline: content, controls }) : content;
 }

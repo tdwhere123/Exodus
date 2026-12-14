@@ -2,7 +2,7 @@ import { paletteControls, presetPreferences } from "~/appearance/deskPalette";
 import { useState } from "react";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { SETTINGS_NAVIGATION } from "~/domains/settings/navigation/settingsNavigation";
 import { SettingsSurface } from "~/domains/settings/SettingsSurface";
@@ -64,6 +64,7 @@ function layout(
   height: number,
   section: SettingsNavSectionId,
   rowNavigation?: SettingsRowNavigation,
+  extensionLibrary?: SettingsSurfaceProps["extensionLibrary"],
 ) {
   return (
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -77,6 +78,7 @@ function layout(
           {...settings}
           activeSection={section}
           rowNavigation={rowNavigation}
+          extensionLibrary={extensionLibrary}
           onClose={() => {}}
         />
       </div>
@@ -266,4 +268,59 @@ it("selects a palette per mode and keeps typography controls in one place", asyn
   await expect.element(screen.getByText("Monospace font", { exact: true })).toBeVisible();
   await screen.getByRole("switch", { name: "Wrap code" }).click();
   expect(edits).toContainEqual(expect.objectContaining({ wordWrap: false }));
+});
+
+it("searches bilingual destinations with the keyboard and lands on the control label, not the action", async () => {
+  await using screen = await render(layout(980, 580, "profile"), { router: false });
+  const search = screen.getByRole("searchbox", { name: "Search settings" });
+  await search.fill("供应商");
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(screen.getByRole("button", { name: /Model connections/ })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => document.activeElement?.getAttribute("data-settings-jump"))
+    .toBe("model-providers");
+  await userEvent.keyboard("{Control>}f{/Control}");
+  await expect.element(search).toHaveFocus();
+  await search.fill("插件市场");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .poll(() => document.activeElement?.getAttribute("data-settings-jump"))
+    .toBe("view-catalog");
+  await search.fill("zzz_unknown");
+  await expect.element(screen.getByText("No matching settings")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).toHaveValue("");
+  await expect
+    .element(screen.getByRole("button", { name: "Spaces & Views" }))
+    .toHaveAttribute("aria-current", "page");
+});
+
+it("retains the directory search when opening a matching skill and returning to views", async () => {
+  await using screen = await render(
+    layout(980, 650, "spaces", undefined, {
+      title: "Skills",
+      content: <p>Manage skills</p>,
+      installed: [{ name: "Read books", description: "Chapter notes", release: "1.0" }],
+    }),
+    { router: false },
+  );
+  const search = screen.getByRole("searchbox", { name: "Search capabilities or access" });
+  await search.fill("gmail");
+  const directory = screen.getByRole("region", { name: "Views in all spaces" });
+  await expect.poll(() => directory.element().textContent).not.toContain("No matching views");
+  await expect
+    .element(screen.getByRole("button", { name: "Clear filter" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: /External accounts/ })).toBeVisible();
+  await search.fill("chapter");
+  await screen.getByRole("button", { name: /Read books/ }).click();
+  await expect.element(screen.getByText("Manage skills")).toBeVisible();
+  await screen.getByRole("button", { name: "Spaces & Views" }).click();
+  await expect.element(search).toHaveValue("chapter");
+  await expect.element(screen.getByRole("button", { name: /Read books/ })).toBeVisible();
+  await search.fill("zzz_unknown");
+  await expect.poll(() => directory.element().textContent).toContain("No matching views");
+  await screen.getByRole("button", { name: "Clear filter" }).click();
+  await expect.element(search).toHaveValue("");
 });

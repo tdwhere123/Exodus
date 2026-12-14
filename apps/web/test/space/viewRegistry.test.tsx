@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { File, TerminalWindow } from "~/ui/icons";
 import { GenericResourceCard } from "~/space/GenericResourceCard";
-import { createViewRef } from "~/space/spaceLayout";
+import { createPaneNode, clampResourcesWidth, createViewRef } from "~/space/spaceLayout";
 import {
   createViewRegistry,
   defineViewManifest,
@@ -82,16 +82,29 @@ describe("viewRegistry and GenericResourceCard", () => {
       path: "src/index.ts",
     });
 
-    // Widens from default 360px up to preferredPx 540px.
-    expect(resolvePreferredResourcesWidth(fileView, registry, 360)).toBe(540);
-    // Preserves wider user preference up to maxPx.
-    expect(resolvePreferredResourcesWidth(fileView, registry, 620)).toBe(620);
-    // Clamps to maxPx.
-    expect(resolvePreferredResourcesWidth(fileView, registry, 900)).toBe(680);
-    // Clamps to available workspace floor when workspace width is tight.
-    expect(resolvePreferredResourcesWidth(fileView, registry, 360, 900)).toBe(479);
-    // Unregistered view keeps current width.
-    expect(resolvePreferredResourcesWidth(null, registry, 380)).toBe(380);
+    const resources = {
+      root: createPaneNode("main", { views: [fileView], activeKey: fileView.identityKey }),
+      collapsed: false,
+      preferredWidthPx: 900,
+    };
+    const preferred = resolvePreferredResourcesWidth(resources, registry);
+    expect(preferred).toBe(540);
+    expect(clampResourcesWidth(preferred, 900)).toBe(479);
+    expect(
+      resolvePreferredResourcesWidth({ ...resources, manualWidthsPx: { file: 620 } }, registry),
+    ).toBe(620);
+    expect(
+      resolvePreferredResourcesWidth({ ...resources, manualWidthsPx: { file: 384 } }, registry),
+    ).toBe(384);
+    registry.register({ ...fileManifest, widthHint: { preferredPx: 900, maxPx: 680 } });
+    expect(resolvePreferredResourcesWidth(resources, registry)).toBe(680);
+    registry.unregister("file");
+    expect(
+      resolvePreferredResourcesWidth(
+        { ...resources, manualWidthsPx: { shared: 380, file: 580 } },
+        registry,
+      ),
+    ).toBe(380);
   });
 
   it("renders GenericResourceCard with enable action for disabled views and fallback for unimplemented views", () => {

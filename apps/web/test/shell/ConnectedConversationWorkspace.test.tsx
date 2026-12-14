@@ -8,6 +8,7 @@ import {
   BindingId,
   CheckpointId,
   CheckpointScopeId,
+  NonNegativeInt,
   RunId,
   ThreadId,
   ConversationId,
@@ -624,22 +625,34 @@ describe("ConnectedConversationWorkspace", () => {
   it("opens changes by original run and checkpoint instead of using display order or the live tree", () => {
     render(mainId);
     const { onJumpToDiff } = lastTimelineProps();
-    const row = toolRow(undefined);
+    const row = sampleForkReply;
     const runId = RunId.make("run-7");
     const threadId = ThreadId.make("thread-7");
     const checkpointId = CheckpointId.make("cp:7");
     const scopeId = CheckpointScopeId.make("scope:7");
     const item: TimelineWindowItem = {
       ...row,
+      conversationId: mainId,
+      messageId: null,
       runId,
       threadId,
-      bindingGeneration: 1,
-      displayOrder: 99,
+      bindingGeneration: PositiveInt.make(1),
+      displayOrder: NonNegativeInt.make(99),
       item: {
-        ...row.item,
+        id: row.turnItemId,
         runId,
         threadId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: NonNegativeInt.make(7),
         status: "completed",
+        title: null,
+        startedAt: row.item.startedAt,
+        completedAt: row.item.completedAt,
+        updatedAt: row.item.updatedAt,
         type: "checkpoint",
         checkpointId,
         scopeId,

@@ -243,6 +243,7 @@ export interface ExodusComposerProps {
     | ((instanceId: ProviderInstanceId, model: string) => void)
     | undefined;
   readonly onManageModels?: (() => void) | undefined;
+  readonly onOpenSelection?: ((selection: SelectionReference) => boolean) | undefined;
   readonly onCursorOffsetChange?: ((offset: number) => void) | undefined;
   readonly topSlot?: ReactNode;
   readonly extraBanners?: readonly ComposerBannerStackItem[] | undefined;

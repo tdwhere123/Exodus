@@ -23,7 +23,12 @@ import {
   resolveExodusThemeAttributes,
 } from "~/ui/theme";
 import type { ConnectedAddableView } from "../space/connected-panel/ConnectedTabBar";
-import { minimumDockWidth, RESOURCES_MIN_WIDTH_PX } from "../space/spaceLayout";
+import {
+  minimumDockWidth,
+  PANEL_GAP_PX,
+  PANEL_SEPARATOR_WIDTH_PX,
+  RESOURCES_DEFAULT_WIDTH_PX,
+} from "../space/spaceLayout";
 import { defaultSpaceStore, type SpaceStore } from "../space/spaceStore";
 import { SpaceWorkspace, type SpaceWorkspaceProps } from "../space/SpaceWorkspace";
 import { useMediaQuery } from "~/ui/hooks/useMediaQuery";
@@ -78,9 +83,21 @@ export function ExodusShell({
   const overlayTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const { resources } = snapshot.effectiveLayout;
-  const dockWidth = freeformDocking && !resources.collapsed ? minimumDockWidth(resources.root) : 0;
+  // Borrow the rail for wide reading surfaces without changing the Space's navigation choice.
+  // Its normal width returns on tab switch. The toggle still opens a drawer at any size.
+  const dockWidth =
+    !resources.collapsed && snapshot.effectivePresentation === "dock"
+      ? Math.max(
+          minimumDockWidth(resources.root),
+          snapshot.requestedResourcesWidthPx ?? resources.preferredWidthPx,
+        )
+      : 0;
   const compact = useMediaQuery({
-    max: NAV_COMPACT_WIDTH + (dockWidth > RESOURCES_MIN_WIDTH_PX ? dockWidth : 0),
+    max:
+      NAV_COMPACT_WIDTH +
+      (dockWidth > RESOURCES_DEFAULT_WIDTH_PX
+        ? dockWidth + PANEL_SEPARATOR_WIDTH_PX + 2 * PANEL_GAP_PX
+        : 0),
   });
   const hideRail = useMediaQuery({ max: NAV_HIDE_RAIL_WIDTH });
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -112,7 +129,8 @@ export function ExodusShell({
     // The kept-alive Contacts view uses a portal, so React events do not
     // necessarily bubble through the rail. Let the active search handle Escape first.
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat)
+        return;
       const target = event.target;
       if (!(target instanceof Element)) return;
       const insideDrawer = target.closest("[data-ex-navigation-drawer]");

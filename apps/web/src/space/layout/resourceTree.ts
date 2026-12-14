@@ -28,7 +28,6 @@ export function placeViewInResourcesLayout(
   layout: SpaceLayout,
   view: ViewRef,
   paneIndex: number,
-  preferredWidthPx: number,
   insertIndex?: number,
 ): SpaceLayout {
   const prepared =
@@ -38,14 +37,13 @@ export function placeViewInResourcesLayout(
   const panes = resourcePanes(prepared.resources);
   const target = panes[paneIndex] ?? panes[0];
   if (!target) return layout;
-  return placeViewInPane(prepared, view, target.id, preferredWidthPx, insertIndex) ?? prepared;
+  return placeViewInPane(prepared, view, target.id, insertIndex) ?? prepared;
 }
 
 function placeViewInPane(
   layout: SpaceLayout,
   view: ViewRef,
   paneId: string,
-  preferredWidthPx: number,
   insertIndex?: number,
 ): SpaceLayout | null {
   const stripped = withoutView(layout, view.identityKey, paneId);
@@ -60,7 +58,6 @@ function placeViewInPane(
       ...stripped.resources,
       root,
       collapsed: false,
-      preferredWidthPx,
     },
   };
 }
@@ -180,12 +177,11 @@ export function dockFloatingViewInLayout(
   layout: SpaceLayout,
   identityKey: string,
   paneId: string,
-  preferredWidthPx: number,
   insertIndex?: number,
 ): SpaceLayout | null {
   const view = collectFloatingViews(layout).find((entry) => entry.identityKey === identityKey);
   if (!view || !findPane(layout.resources.root, paneId)) return null;
-  return placeViewInPane(layout, view, paneId, preferredWidthPx, insertIndex);
+  return placeViewInPane(layout, view, paneId, insertIndex);
 }
 
 export function activateViewInLayout(
@@ -193,7 +189,6 @@ export function activateViewInLayout(
   group: "activity" | "resources",
   identityKey: string | null,
   paneIndex: number | undefined,
-  resolveWidth: (view: ViewRef, currentWidthPx: number) => number,
 ): SpaceLayout {
   if (identityKey !== null) {
     const floating = layout.floating.find((pane) =>
@@ -217,16 +212,12 @@ export function activateViewInLayout(
   if (!target) return layout;
   const nextPane = activateViewInGroup(target, identityKey);
   if (nextPane === target) return layout;
-  const activated = nextPane.views.find((view) => view.identityKey === identityKey);
   return {
     ...layout,
     resources: {
       ...layout.resources,
       root: updatePane(layout.resources.root, target.id, () => ({ ...target, ...nextPane })),
       collapsed: false,
-      preferredWidthPx: activated
-        ? resolveWidth(activated, layout.resources.preferredWidthPx)
-        : layout.resources.preferredWidthPx,
     },
   };
 }

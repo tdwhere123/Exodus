@@ -1,6 +1,7 @@
 import {
   ResourceRef,
   type ResourceRef as ResourceRefType,
+  type ResourceRefKind,
 } from "@exodus/contracts/protocol/resource-ref";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import * as Schema from "effect/Schema";
@@ -16,6 +17,7 @@ export {
   clampResourcesWidth,
   clampSplitRatio,
   MIN_DOCKED_WORKSPACE_WIDTH_PX,
+  PANEL_GAP_PX,
   PANEL_SEPARATOR_WIDTH_PX,
   RESOURCES_DEFAULT_WIDTH_PX,
   RESOURCES_MIN_WIDTH_PX,
@@ -128,10 +130,15 @@ export const DEFAULT_COMPOSER_FLOATING_BOUNDS: FloatingBounds = {
   height: 320,
 };
 
+/** Ordinary views share one size; reading surfaces and split layouts remember their own. */
+export type ResourcesWidthKey = ResourceRefKind | "shared" | "split";
+
 export interface ResourcesSlotLayout {
   readonly root: LayoutNode;
   readonly collapsed: boolean;
+  /** The selected width before viewport clamping. Only a separator commit writes the map. */
   readonly preferredWidthPx: number;
+  readonly manualWidthsPx?: Readonly<Partial<Record<ResourcesWidthKey, number>>>;
 }
 
 export interface SpaceLayout {
@@ -150,6 +157,7 @@ export interface LayoutFrame {
   readonly revision: number;
   readonly layout: SpaceLayout;
   readonly resourcePresentation: ResourcePresentation;
+  readonly requestedResourcesWidthPx?: number | undefined;
 }
 
 export type LayoutChange =
@@ -160,6 +168,7 @@ export type LayoutChange =
       readonly splitId: string;
       readonly ratio: number;
     }
+  | { readonly kind: "reset-width"; readonly revision: number }
   | { readonly kind: "resize"; readonly revision: number; readonly active: boolean };
 
 export type LayoutOutletSlot =

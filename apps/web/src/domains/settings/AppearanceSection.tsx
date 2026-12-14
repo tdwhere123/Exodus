@@ -317,6 +317,7 @@ export function AppearanceSection(
           />
         ) : null}
         <SettingsSwitchRow
+          rowKey="reduce-motion"
           label={<T>Reduce motion</T>}
           description={<T>Turns off panel transitions and hover motion.</T>}
           disabled={!p.onToggleReducedMotion}

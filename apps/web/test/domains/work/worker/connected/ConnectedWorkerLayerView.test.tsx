@@ -101,15 +101,22 @@ beforeEach(() => {
 });
 
 describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
-  it("opens the exact delivery record instead of the same-named file in the main copy", () => {
+  it("requires an exact live delivery instead of the same-named file in the main copy", async () => {
     const workItemId = WorkItemId.make("isolated-worker");
     const artifact = {
       sourceId: SourceId.make(`worker-artifact:att-${workItemId}:README.md`),
       revision: Revision.make(3),
     };
     const openResourceInTemporaryLayer = vi.fn(() => true);
+    const readArtifact = vi
+      .fn<NonNullable<ComponentProps<typeof WorkerLayerSurface>["readArtifact"]>>(
+        async (target) => target,
+      )
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async (target) => ({ ...target, revision: Revision.make(4) }));
     render(
       <WorkerLayerSurface
+        readArtifact={readArtifact}
         domainState={{
           ...makeWorkerBaseDomainState(),
           workItems: {
@@ -127,7 +134,12 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     );
     capturedReadOnlyProps?.onOpenArtifact?.(`${artifact.sourceId}@2`);
     expect(openResourceInTemporaryLayer).not.toHaveBeenCalled();
-    capturedReadOnlyProps?.onOpenArtifact?.(`${artifact.sourceId}@3`);
+    expect(readArtifact).not.toHaveBeenCalled();
+    for (const result of ["denied", "stale"]) {
+      await capturedReadOnlyProps?.onOpenArtifact?.(`${artifact.sourceId}@3`);
+      expect(openResourceInTemporaryLayer, result).not.toHaveBeenCalled();
+    }
+    await capturedReadOnlyProps?.onOpenArtifact?.(`${artifact.sourceId}@3`);
     expect(openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith({
       kind: "artifact",
       artifactId: `${artifact.sourceId}@3`,

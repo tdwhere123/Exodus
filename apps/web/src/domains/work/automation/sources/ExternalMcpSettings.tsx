@@ -6,7 +6,7 @@ import { RequestId, type BotId, type EnvironmentId } from "@exodus/contracts/pro
 import type { ExternalMcpChange, ExternalMcpServer } from "@exodus/contracts/protocol/mcp";
 import { EXODUS_EXTERNAL_MCP_METHODS } from "@exodus/contracts/protocol/rpc";
 import { T, msg, useMessages } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useExodusDomainProjection } from "~/environments/exodus";
@@ -45,7 +45,13 @@ const statuses = {
   disconnected: msg("Disconnected"),
 } satisfies Record<ExternalMcpServer["state"], unknown>;
 
-export function ExternalMcpHost({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function ExternalMcpHost({
+  environmentId,
+  title,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly title?: ReactNode;
+}) {
   const t = useMessages();
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const sources = config ? configuredSecretSources(config.settings.secretProviders, t) : [];
@@ -75,7 +81,11 @@ export function ExternalMcpHost({ environmentId }: { readonly environmentId: Env
         if (signal.aborted) return false;
         if (current._tag !== "Success") {
           setServers([]);
-          setError(t(msg("Could not refresh MCP services. Check the host and retry.")));
+          setError(
+            result?._tag === "Success"
+              ? t(msg("The host accepted the change. Refresh to confirm the current MCP services."))
+              : t(msg("Could not refresh MCP services. Check the host and retry.")),
+          );
           return result?._tag === "Success";
         }
         setServers(current.value.servers);
@@ -121,6 +131,7 @@ export function ExternalMcpHost({ environmentId }: { readonly environmentId: Env
   }, [servers, busy]);
   return (
     <ExternalMcpSection
+      title={title}
       servers={servers}
       bots={bots}
       sources={sources}
@@ -140,6 +151,7 @@ export function ExternalMcpHost({ environmentId }: { readonly environmentId: Env
 }
 
 export function ExternalMcpSection({
+  title,
   servers,
   bots,
   sources,
@@ -148,6 +160,7 @@ export function ExternalMcpSection({
   refresh,
   edit,
 }: {
+  readonly title?: ReactNode;
   readonly servers: readonly ExternalMcpServer[];
   readonly bots: readonly Bot[];
   readonly sources: readonly SecretRequestSource[];
@@ -159,7 +172,7 @@ export function ExternalMcpSection({
   const [adding, setAdding] = useState(false);
   return (
     <FormSection
-      title={<T>External MCP services</T>}
+      title={title ?? <T>External MCP services</T>}
       description={
         <T>
           Check a service, then choose which tools each Bot may use. Grants apply to new runs. Check
@@ -183,7 +196,17 @@ export function ExternalMcpSection({
         </div>
       }
     >
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : busy ? (
+        <p role="status">
+          <T>Checking host settings…</T>
+        </p>
+      ) : !servers.length && !adding ? (
+        <p>
+          <T>No MCP services configured on this host.</T>
+        </p>
+      ) : null}
       <RevealDisclosure open={adding}>
         <ExternalMcpForm
           server={undefined}
@@ -309,6 +332,15 @@ function McpRow({
               ]}
               disabled={disabled || bots.length === 0}
             />
+            <p role="status">
+              {bot
+                ? t(msg("{name} · {count} of {total} tools allowed"), {
+                    name: bot.name,
+                    count: server.tools.filter((tool) => granted.includes(tool)).length,
+                    total: server.tools.length,
+                  })
+                : t(msg("Select a Bot to see its tool permissions."))}
+            </p>
             <ul className="max-h-60 space-y-2 overflow-y-auto">
               {server.tools.map((tool) => (
                 <li key={tool} className="flex items-center gap-2 break-all">

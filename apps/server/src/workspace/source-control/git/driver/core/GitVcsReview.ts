@@ -66,7 +66,7 @@ export interface GitVcsReviewDeps {
   readonly readReviewCommitMessage: (
     cwd: string,
     sha: string,
-  ) => Effect.Effect<{ subject: string }, GitCommandError, never>;
+  ) => Effect.Effect<{ subject: string; body: string }, GitCommandError, never>;
 }
 
 export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: GitVcsReviewDeps) {
@@ -293,7 +293,7 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
         return yield* reviewCommitError(cwd, "Selected commit request is invalid.");
       }
       const commit = yield* resolveReviewCommit(cwd, input.commitSha);
-      const { subject } = yield* readReviewCommitMessage(cwd, commit.sha);
+      const { subject, body } = yield* readReviewCommitMessage(cwd, commit.sha);
       const diffArgs = [
         ...REVIEW_DIFF_ARGS,
         ...(input.ignoreWhitespace ? ["--ignore-all-space"] : []),
@@ -328,6 +328,7 @@ export const makeGitVcsReview = Effect.fn("makeGitVcsReview")(function* (deps: G
             kind: "commit" as const,
             title: `Commit ${commit.sha.slice(0, 7)}`,
             ...(subject.trim() ? { commitSubject: subject.trim() } : {}),
+            ...(body ? { commitBody: body } : {}),
             baseRef: commit.parent,
             headRef: commit.sha,
             diff: patch.stdout,

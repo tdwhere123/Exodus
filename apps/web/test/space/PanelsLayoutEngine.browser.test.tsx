@@ -176,7 +176,7 @@ describe("PanelsLayoutEngine spatial transitions", () => {
     expect(activeOutlets.get("resources")?.getAttribute("data-ex-outlet")).toBe("resources");
   });
 
-  it("shares one moving edge with the chat, retains natural content width, and reverses in place", async () => {
+  it("keeps the moving separator centered, retains natural content width, and reverses in place", async () => {
     await page.viewport(1200, 800);
     await using screen = await render(<LayoutHarness onBindOutlet={vi.fn()} />);
     const toggle = screen
@@ -189,13 +189,18 @@ describe("PanelsLayoutEngine spatial transitions", () => {
     click();
     const panel = screen.container.querySelector<HTMLElement>("[data-ex-resources-panel]")!;
     const column = panel.querySelector<HTMLElement>("[data-ex-resources-column]")!;
+    const separator = screen.container.querySelector<HTMLElement>("[data-ex-panel-separator]")!;
     const seek = (progress: number) => {
       const animation = panel.getAnimations()[0]!;
       expect(animation).toBeDefined();
       animation.pause();
       animation.currentTime = Number(animation.effect!.getTiming().duration) * progress;
       const edge = panel.getBoundingClientRect();
-      expect(Math.abs(edge.left - activity.getBoundingClientRect().right)).toBeLessThan(2);
+      // Neither reading column should lose pixels to its side of the gutter.
+      const rule = separator.getBoundingClientRect();
+      expect(rule.left - activity.getBoundingClientRect().right).toBeCloseTo(4, 1);
+      expect(rule.width).toBeCloseTo(1, 1);
+      expect(edge.left - rule.right).toBeCloseTo(4, 1);
       return edge.width;
     };
     const natural = column.getBoundingClientRect().width;
