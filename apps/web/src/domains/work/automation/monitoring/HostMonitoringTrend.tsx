@@ -67,8 +67,8 @@ function TrendFigure({
   const metricLabel = metric === "cpu" ? gt("Average process CPU") : gt("Process RSS peak");
   const latestIso = new Date(trend.last.endMs).toISOString();
   return (
-    <figure className="host-trend-figure">
-      <div className="host-trend-reading">
+    <figure data-slot="host-trend-figure">
+      <div data-slot="host-trend-reading-row">
         <figcaption>
           <span>{metricLabel}</span>
           <div>
@@ -76,14 +76,14 @@ function TrendFigure({
             <span>{unit}</span>
           </div>
         </figcaption>
-        <time className="host-trend-last" dateTime={latestIso}>
+        <time data-slot="host-trend-last" dateTime={latestIso}>
           <T>
             Through <Var>{clock.format(trend.last.endMs)}</Var>
           </T>
         </time>
       </div>
       <svg
-        className="host-trend-plot"
+        data-slot="host-trend-plot"
         viewBox={`0 0 ${TREND_WIDTH} ${TREND_HEIGHT}`}
         preserveAspectRatio="none"
         role="img"
@@ -103,13 +103,13 @@ function TrendFigure({
             patternUnits="userSpaceOnUse"
             patternTransform="rotate(36)"
           >
-            <path d="M0 0V6" vectorEffect="non-scaling-stroke" className="host-trend-hatch" />
+            <path d="M0 0V6" vectorEffect="non-scaling-stroke" data-slot="host-trend-hatch" />
           </pattern>
         </defs>
         <path
           d={`M0 ${trend.y(0)}H${TREND_WIDTH}`}
           vectorEffect="non-scaling-stroke"
-          className="host-trend-baseline"
+          data-slot="host-trend-baseline"
         />
         {trend.gaps.map(({ startMs, endMs }) => (
           <rect
@@ -139,7 +139,6 @@ function TrendFigure({
               cy={trend.y(first.value)}
               r="2"
               vectorEffect="non-scaling-stroke"
-              className="host-trend-dot"
             />
           ) : (
             <g key={first.startMs} data-host-trend-segment="">
@@ -147,32 +146,32 @@ function TrendFigure({
                 d={`${line} L${trend.x(last.centerMs)},${trend.y(0)} H${trend.x(first.centerMs)} Z`}
                 fill={`url(#${id}-wash)`}
               />
-              <path d={line} className="host-trend-line" vectorEffect="non-scaling-stroke" />
+              <path d={line} data-slot="host-trend-line" vectorEffect="non-scaling-stroke" />
             </g>
           );
         })}
       </svg>
-      <div className="host-trend-axis" aria-hidden="true">
+      <div data-slot="host-trend-axis" aria-hidden="true">
         <time>{clock.format(trend.startMs)}</time>
         <time>{clock.format(trend.endMs)}</time>
       </div>
-      <details className="host-trend-details">
+      <details data-slot="host-trend-details">
         <summary>
-          <span className="host-trend-scope">
+          <span>
             {backedByTracked ? (
               <T>Tracked Exodus processes · not host-wide</T>
             ) : (
               <T>Backend processes · not host-wide</T>
             )}
           </span>
-          <span className="host-trend-legend">
+          <span data-slot="host-trend-legend">
             {trend.gaps.length ? (
-              <span className="host-trend-gap-key">
+              <span data-slot="host-trend-gap-key">
                 <i aria-hidden="true" />
                 <T>No sample</T>
               </span>
             ) : null}
-            <span className="host-trend-detail-label">
+            <span data-slot="host-trend-detail-label">
               <T>Details</T>
               <CaretDown size={12} aria-hidden="true" />
             </span>
@@ -212,7 +211,7 @@ function GpuSnapshot({ host }: { readonly host: HostResourcesSnapshot | null }) 
     bytes !== null;
   const time = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" });
   return (
-    <div className="host-trend-empty" data-slot="host-trend-gpu">
+    <div data-slot="host-trend-gpu">
       <strong>
         <T>GPU history is not available</T>
       </strong>
@@ -292,16 +291,12 @@ export function HostMonitoringTrend({
   };
 
   return (
-    <section
-      className="host-monitoring-trend"
-      data-slot="host-monitoring-trend"
-      aria-labelledby={id}
-    >
-      <header className="host-trend-heading">
+    <section data-slot="host-monitoring-trend" aria-labelledby={id}>
+      <header data-slot="host-trend-heading">
         <h2 id={id}>
           <T>Recent resources</T>
         </h2>
-        <div className="host-trend-toolbar">
+        <div data-slot="host-trend-toolbar">
           {readAt !== undefined ? (
             <time dateTime={new Date(readAt).toISOString()}>
               <T>
@@ -323,8 +318,8 @@ export function HostMonitoringTrend({
         </div>
       </header>
 
-      <div className="host-trend-metrics">
-        <div className="host-trend-controls" role="group" aria-label={gt("Resource metric")}>
+      <div data-slot="host-trend-metrics">
+        <div data-slot="host-trend-controls" role="group" aria-label={gt("Resource metric")}>
           {METRICS.map((item) => (
             <button
               key={item}
@@ -336,19 +331,19 @@ export function HostMonitoringTrend({
             </button>
           ))}
         </div>
-        <span className="host-trend-cadence">
+        <span data-slot="host-trend-cadence">
           <T>Recorded · no live sampling</T>
         </span>
       </div>
 
       {environmentId === null ? (
-        <p className="host-trend-empty">
+        <p data-slot="host-trend-empty">
           <T>Connect to this Host to read its resource history.</T>
         </p>
       ) : metric === "gpu" ? (
         <GpuSnapshot host={hostSnapshot} />
       ) : !canRead ? (
-        <p className="host-trend-empty">
+        <p data-slot="host-trend-empty">
           <T>This session cannot read this Host's resource history.</T>
         </p>
       ) : data.rss ? (
@@ -359,7 +354,7 @@ export function HostMonitoringTrend({
           backedByTracked={backedByTracked}
         />
       ) : (
-        <p className="host-trend-empty" role="status">
+        <p data-slot="host-trend-empty" role="status">
           {loading ? (
             <T>Reading process history…</T>
           ) : noSamples ? (

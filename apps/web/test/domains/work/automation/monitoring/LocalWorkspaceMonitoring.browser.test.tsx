@@ -273,6 +273,7 @@ it("keeps a failed native watcher stopped until the owner uses Pause and Resume"
 });
 
 it("keeps existing source access when setup is read-only", async () => {
+  await page.viewport(344, 800);
   const api = ports();
   const openSource = vi.fn(() => true);
   const event = {
@@ -292,12 +293,20 @@ it("keeps existing source access when setup is read-only", async () => {
     }),
     { router: false },
   );
+  const listeners = screen.getByRole("region", { name: "File listeners" });
+  const explanation = "This connection can inspect saved listeners but cannot configure new ones.";
+  await expect.element(listeners.getByText("Read-only", { exact: true })).toBeVisible();
+  await expect.element(listeners.getByText(explanation)).toBeVisible();
+  await expect.element(listeners).toHaveAccessibleDescription(explanation);
+
   await expect.element(screen.getByRole("button", { name: "Add listener" })).toBeDisabled();
   await screen.getByRole("button", { name: /Registered work/ }).click();
   await screen.getByRole("button", { name: "src/demo.ts changed" }).click();
   expect(openSource).toHaveBeenCalledExactlyOnceWith(subscriptionId, event);
   await expect.element(screen.getByRole("button", { name: "Pause listener" })).toBeDisabled();
   expect(api.dispatch).not.toHaveBeenCalled();
+  const frame = screen.getByTestId("monitor-frame").element();
+  expect(frame.scrollWidth).toBeLessThanOrEqual(frame.clientWidth);
 });
 
 it("cancels a previous Host read and shows unavailable status rather than reusing its receipt", async () => {

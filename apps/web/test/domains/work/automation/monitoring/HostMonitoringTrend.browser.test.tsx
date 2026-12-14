@@ -11,13 +11,14 @@ import { emptyObservationProjectionState } from "@exodus/client-runtime/observat
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { AtomRegistry } from "effect/reactivity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
-import { resolveExodusThemeAttributes } from "~/ui/theme";
+import { contrastRatio, parseRgbString, rgbToHex } from "~/ui/color-picker/colorMath";
+import { resolveExodusThemeAttributes, type ExodusThemeId } from "~/ui/theme";
 import "~/index.css";
 
 import { render } from "../../../../render";
@@ -94,6 +95,13 @@ const controls = vi.hoisted(() => ({
   writes: [] as unknown[],
   change: 0,
 }));
+function resetControls() {
+  controls.reads.length = 0;
+  controls.unexpected.length = 0;
+  controls.writes.length = 0;
+  controls.change = 0;
+}
+
 function label(id: EnvironmentId) {
   if (id === studio) return "Exodus Studio · fixture";
   if (id === fallbackHost) return "Exodus Lab · fixture";
@@ -304,12 +312,16 @@ vi.mock("~/rpc/atomHooks", async (original) => ({
   },
 }));
 
-function view(registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) {
+function view(
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+  theme: ExodusThemeId = "ember",
+) {
   return (
     <RegistryContext.Provider value={registry}>
       <GTProvider locale="en" translations={{ en: {} }}>
         <div
-          {...resolveExodusThemeAttributes("ember")}
+          {...resolveExodusThemeAttributes(theme)}
           data-testid="trend-settings-shell"
           style={{
             display: "flex",
@@ -333,6 +345,7 @@ function view(registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId)
 
 it("reads retained resource history on the actual monitoring page without subscribing or crossing Hosts", async () => {
   await page.viewport(1120, 940);
+  resetControls();
   const registry = AtomRegistry.make();
   try {
     await using screen = await render(view(registry, studio), { router: false });
@@ -378,12 +391,15 @@ it("reads retained resource history on the actual monitoring page without subscr
 
     const rss = card.getByRole("img", { name: "Retained process memory trend" });
     await expect.element(rss).toBeVisible();
+    expectTrendPaint(card.element(), rss.element(), "16px");
     await expect.element(card.getByText("3.74", { exact: true })).toBeVisible();
     expect(rss.element().querySelectorAll("[data-host-trend-segment]").length).toBe(2);
     expect(rss.element().querySelectorAll("[data-host-trend-gap]").length).toBe(1);
     expect(controls.reads).toEqual([{ method: "tracked", environmentId: studio }]);
 
-    const trendDetails = card.element().querySelector<HTMLDetailsElement>(".host-trend-details")!;
+    const trendDetails = card
+      .element()
+      .querySelector<HTMLDetailsElement>('[data-slot="host-trend-details"]')!;
     expect(trendDetails.open).toBe(false);
     await expect.element(card.getByText("Window peak", { exact: true })).not.toBeVisible();
     await page.elementLocator(trendDetails.querySelector("summary")!).click();
@@ -445,6 +461,56 @@ it("reads retained resource history on the actual monitoring page without subscr
     expect(controls.reads).toHaveLength(6);
     expect(controls.unexpected).toEqual([]);
     expect(controls.writes).toEqual([]);
+  } finally {
+    registry.dispose();
+  }
+});
+
+function expectTrendPaint(card: Element, plot: Element, padding: string) {
+  const surface = getComputedStyle(card);
+  const stroke = getComputedStyle(plot.querySelector('[data-slot="host-trend-line"]')!);
+  expect(surface.display).toBe("grid");
+  expect(surface.paddingBlockStart).toBe(padding);
+  expect(getComputedStyle(plot).height).toBe("84px");
+  expect(stroke.fill).toBe("none");
+  expect(stroke.strokeWidth).toBe("1.6px");
+  expect(stroke.stroke).toBe(getComputedStyle(plot).color);
+  const surfaceColor = rgbToHex(parseRgbString(surface.backgroundColor)!);
+  expect(contrastRatio(rgbToHex(parseRgbString(stroke.stroke)!), surfaceColor)).toBeGreaterThan(3);
+  const cadence = card.querySelector('[data-slot="host-trend-cadence"]')!;
+  expect(
+    contrastRatio(rgbToHex(parseRgbString(getComputedStyle(cadence).color)!), surfaceColor),
+  ).toBeGreaterThan(4.5);
+}
+
+it("keeps the narrow dark chart legible and the metric controls keyboard-visible", async () => {
+  await page.viewport(420, 880);
+  resetControls();
+  const registry = AtomRegistry.make();
+  try {
+    await using screen = await render(view(registry, studio, "dark"), { router: false });
+    const card = screen.getByRole("region", { name: "Recent resources", exact: true });
+    const plot = card.getByRole("img", { name: "Retained process memory trend" });
+    await expect.element(plot).toBeVisible();
+    expectTrendPaint(card.element(), plot.element(), "14px");
+    expect(card.element().getBoundingClientRect().right).toBeLessThanOrEqual(420);
+
+    const memory = card.getByRole("button", { name: "Memory", exact: true });
+    const cpu = card.getByRole("button", { name: "CPU", exact: true });
+    (memory.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(cpu).toHaveFocus();
+    expect(getComputedStyle(cpu.element()).outlineStyle).toBe("solid");
+    expect(getComputedStyle(cpu.element()).outlineWidth).toBe("2px");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(cpu).toHaveAttribute("aria-pressed", "true");
+    await expect.element(memory).toHaveAttribute("aria-pressed", "false");
+    await expect
+      .element(card.getByRole("img", { name: "Retained process CPU trend" }))
+      .toBeVisible();
+    expect(getComputedStyle(cpu.element()).backgroundColor).toBe(
+      getComputedStyle(card.element()).backgroundColor,
+    );
   } finally {
     registry.dispose();
   }

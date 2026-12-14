@@ -56,6 +56,8 @@ export function LocalWorkspaceMonitoring({
 }) {
   const t = useMessages();
   const filesHeadingId = useId();
+  const readOnlyHelpId = useId();
+  const readOnly = readiness === "ready" && !canConfigure;
   const [focusedId, setFocusedId] = useState<ObservationSubscriptionId | null>(null);
   const [lastSaved, setLastSaved] = useState<ObservationSubscription | null>(null);
   const [editor, setEditor] = useState<"new" | ObservationSubscription | null>(null);
@@ -112,19 +114,18 @@ export function LocalWorkspaceMonitoring({
     >
       <MonitorHostSummary host={host} />
       {resourceTrendSlot}
-      <section data-slot="local-watch-files" aria-labelledby={filesHeadingId}>
+      <section
+        data-slot="local-watch-files"
+        aria-labelledby={filesHeadingId}
+        aria-describedby={readOnly ? readOnlyHelpId : undefined}
+      >
         <header data-slot="local-watch-heading">
           <div>
             <h2 id={filesHeadingId}>
               <T>File listeners</T>
             </h2>
-            {readiness === "ready" && !canConfigure ? (
-              <span
-                data-slot="local-watch-access"
-                title={t(
-                  msg("This connection can inspect saved listeners but cannot configure new ones."),
-                )}
-              >
+            {readOnly ? (
+              <span data-slot="local-watch-access">
                 <T>Read-only</T>
               </span>
             ) : null}
@@ -146,6 +147,11 @@ export function LocalWorkspaceMonitoring({
             </Button>
           )}
         </header>
+        {readOnly && (
+          <p id={readOnlyHelpId}>
+            {t(msg("This connection can inspect saved listeners but cannot configure new ones."))}
+          </p>
+        )}
         {readiness === "unavailable" && (
           <p role="status">
             <T>Monitoring setup is unavailable on this connection.</T>

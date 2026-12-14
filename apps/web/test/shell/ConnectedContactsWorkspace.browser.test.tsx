@@ -282,10 +282,13 @@ it("keeps the inbox open on failed navigation and closes the drawer after openin
     .toBeVisible();
 });
 
+const decodeObservationSubscription = Schema.decodeSync(ObservationSubscription);
+const decodeObservationEvent = Schema.decodeSync(ObservationEvent);
+const decodeObservationDelivery = Schema.decodeSync(ObservationDelivery);
 const received = "2026-12-14T03:56:00.000Z";
 const newer = "2026-12-14T03:57:00.000Z";
 function coldAndHot() {
-  const subscription = Schema.decodeSync(ObservationSubscription)({
+  const subscription = decodeObservationSubscription({
     subscriptionId: "subscription:cold",
     sourceKind: "webhook",
     targetKey: "Old workspace signal",
@@ -303,7 +306,7 @@ function coldAndHot() {
     updatedAt: received,
   });
   const events = ["cold", "hot"].map((name) =>
-    Schema.decodeSync(ObservationEvent)({
+    decodeObservationEvent({
       eventId: "event:" + name,
       subscriptionId: subscription.subscriptionId,
       dedupeKey: "fixture-" + name,
@@ -317,7 +320,7 @@ function coldAndHot() {
     }),
   );
   const deliveries = events.map((event) =>
-    Schema.decodeSync(ObservationDelivery)({
+    decodeObservationDelivery({
       deliveryId: "delivery:" + event.eventId,
       subscriptionId: subscription.subscriptionId,
       channel: "notification_view",
