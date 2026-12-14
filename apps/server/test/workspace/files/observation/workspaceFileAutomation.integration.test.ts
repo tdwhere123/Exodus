@@ -155,7 +155,7 @@ it.live("starts an independent worker for an external file change and does not w
         debounceMs: 80,
         respectGitignore: false,
       };
-      const created = yield* dispatch({
+      const created = yield* dispatch<typeof ObservationSubscriptionCreateCommand>({
         command: ObservationSubscriptionCreateCommand,
         requestId: RequestId.make("create-workspace-file-watch"),
         payload: {
