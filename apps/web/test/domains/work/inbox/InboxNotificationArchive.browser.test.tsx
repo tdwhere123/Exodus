@@ -10,6 +10,7 @@ import {
   type ObservedNotification,
 } from "~/domains/work/inbox/InboxNotificationArchiveArea";
 import { InboxNotificationCard } from "~/domains/work/inbox/InboxNotificationCard";
+import { FloatingDetailsCard } from "~/ui/overlays/FloatingDetailsCard";
 import { act, render } from "../../../render";
 
 const archived = vi.hoisted(() => ({ entries: [] as InboxNotificationArchiveEntry[] }));
@@ -112,6 +113,67 @@ it("keeps the real second cards in the collapsed deck and queues arrivals while 
   ).toHaveLength(0);
   expect(save).not.toHaveBeenCalled();
 });
+
+it.each(["ember", "dark"])(
+  "renders distinct matte card layers over the actual %s floating panel",
+  async (theme) => {
+    await using screen = await render(
+      <div data-exodus-shell="" data-exodus-theme={theme}>
+        <FloatingDetailsCard open mode="docked" ariaLabel="Inbox material">
+          <InboxNotificationArchiveArea
+            environmentId={environmentId}
+            generation={1}
+            notifications={[3, 2, 1].map(notice)}
+            save={vi.fn(async () => "ok" as const)}
+            onOpen={vi.fn(async () => true)}
+          />
+        </FloatingDetailsCard>
+      </div>,
+    );
+    const panel = screen.container.querySelector("[data-slot=floating-details-card]")!;
+    const panelStyle = getComputedStyle(panel);
+    expect(panelStyle.backgroundImage).toContain("linear-gradient");
+    const panelFill = panelStyle.backgroundColor;
+    const peakSheen = /rgba?\([^)]+\)/.exec(panelStyle.backgroundImage)?.[0] ?? "transparent";
+    const context = document
+      .createElement("canvas")
+      .getContext("2d", { willReadFrequently: true })!;
+    function luminance(...layers: string[]) {
+      context.clearRect(0, 0, 1, 1);
+      for (const layer of layers) {
+        context.fillStyle = layer;
+        context.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data, (byte) => {
+        const n = byte / 255;
+        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    }
+    const papers = [...panel.querySelectorAll("[data-inbox-message-paper]")];
+    expect(papers).toHaveLength(3);
+    const [front, middle, rear] = papers.map((paper) => {
+      const style = getComputedStyle(paper);
+      expect(style.backgroundImage).toBe("none");
+      expect(style.boxShadow).not.toContain("inset");
+      return luminance(panelFill, peakSheen, style.backgroundColor);
+    });
+    const direction = theme === "dark" ? 1 : -1;
+    const minimumTierGap = theme === "dark" ? 0.009 : 0.06;
+    expect(front! - middle!).toBeGreaterThan(minimumTierGap);
+    expect(middle! - rear!).toBeGreaterThan(minimumTierGap);
+    const lightestPanel = luminance(panelFill, peakSheen);
+    expect((front! - lightestPanel) * direction).toBeGreaterThan(theme === "dark" ? 0.025 : 0.09);
+    expect((rear! - lightestPanel) * direction).toBeGreaterThan(theme === "dark" ? 0.006 : 0.18);
+    const mark = papers[0]!.querySelector("[data-inbox-source-mark]")!;
+    expect(getComputedStyle(mark).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    const expand = papers[0]!.querySelector("[data-inbox-single-toggle]")!;
+    const quiet = luminance(getComputedStyle(expand).color);
+    expect(
+      (Math.max(quiet, front!) + 0.05) / (Math.min(quiet, front!) + 0.05),
+    ).toBeGreaterThanOrEqual(4.5);
+  },
+);
 
 it("lets a keyboard user retry a failed receipt without losing the card or triggering a neighboring approval", async () => {
   const request = Promise.withResolvers<"ok" | "failed">();

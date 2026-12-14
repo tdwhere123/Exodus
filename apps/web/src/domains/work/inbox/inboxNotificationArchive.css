@@ -84,33 +84,48 @@
 }
 
 [data-inbox-message-paper] {
-  --inbox-paper-shadow:
-    inset 0 0 0 1px var(--ex-glass-border),
-    0 1px 2px color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent),
-    0 7px 16px -8px color-mix(in srgb, var(--ex-shadow-ink) 19%, transparent);
+  --inbox-fog-face: light-dark(
+    color-mix(in srgb, var(--ex-canvas) 93%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-canvas) 76%, var(--ex-text))
+  );
+  --inbox-card-quiet: light-dark(
+    color-mix(in srgb, var(--ex-text-muted) 90%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-text-muted) 53%, var(--ex-text))
+  );
   position: relative;
   border-radius: inherit;
-  background-color: var(--ex-surface);
-  box-shadow: var(--inbox-paper-shadow);
+  background-color: var(--inbox-fog-face);
+  box-shadow:
+    0 2px 6px -2px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent),
+    0 9px 17px -10px color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent);
   transform: translateX(var(--inbox-swipe-x, 0px));
   transition: transform 230ms var(--ex-ease-crisp);
   overflow: clip;
 }
 
-/* Keep text opaque. A low-alpha paper face softens only the layer behind it.
-   Tucked cards and cards in a swipe don't need their own backdrop layer. */
+/* The rear layers are the actual cards, not borders or duplicate silhouettes. */
+[data-inbox-notice][data-peek="1"] [data-inbox-message-paper] {
+  background-color: light-dark(
+    color-mix(in srgb, var(--ex-canvas) 88%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-canvas) 80.5%, var(--ex-text))
+  );
+}
+
+[data-inbox-notice][data-peek="2"] [data-inbox-message-paper] {
+  background-color: light-dark(
+    color-mix(in srgb, var(--ex-canvas) 83%, var(--ex-text)),
+    color-mix(in srgb, var(--ex-canvas) 85%, var(--ex-text))
+  );
+}
+
+/* The matte levels are already distinct with opaque paint. Where allowed, diffuse
+   just a hint of the backdrop; never use a gloss, rim light, or filter on the ink. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   @media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
     [data-inbox-notice]:not([data-peek], [data-dragging]) [data-inbox-message-paper] {
-      background-color: color-mix(in srgb, var(--ex-surface) 97%, transparent);
-      background-image: linear-gradient(
-        155deg,
-        color-mix(in srgb, var(--ex-glass-base) 36%, transparent),
-        transparent 56%
-      );
-      box-shadow: var(--ex-glass-specular), var(--inbox-paper-shadow);
-      backdrop-filter: blur(3px);
-      -webkit-backdrop-filter: blur(3px);
+      background-color: color-mix(in srgb, var(--inbox-fog-face) 98%, transparent);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
     }
   }
 }
@@ -132,7 +147,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
   }
   time {
-    color: var(--ex-text-muted);
+    color: var(--inbox-card-quiet, var(--ex-text-muted));
     font-size: var(--ex-text-micro);
   }
   > footer {
@@ -149,7 +164,7 @@
 
 [data-inbox-source-label] {
   min-width: 0;
-  color: var(--ex-text-muted);
+  color: var(--inbox-card-quiet, var(--ex-text-muted));
   overflow-wrap: anywhere;
   font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-regular);
@@ -164,7 +179,7 @@
   user-select: text;
 }
 [data-inbox-archive-error] {
-  color: var(--ex-text-muted);
+  color: var(--inbox-card-quiet, var(--ex-text-muted));
   margin: 4px 0 2px;
   font-size: var(--ex-text-micro);
 }
@@ -248,6 +263,7 @@
   [data-inbox-message-paper],
   [data-inbox-history-gap] {
     border: 1px solid ButtonText;
+    box-shadow: none;
   }
 }
 
@@ -280,7 +296,7 @@
   place-items: center;
   width: 23px;
   height: 23px;
-  color: var(--ex-text-muted);
+  color: var(--inbox-card-quiet, var(--ex-text-muted));
 }
 
 [data-inbox-source-mark][data-inbox-portrait="true"] {
@@ -319,7 +335,7 @@
   padding: 2px 7px 3px;
   border-radius: var(--ex-radius-row);
   background-color: var(--ex-well-bg);
-  color: var(--ex-text-muted);
+  color: var(--inbox-card-quiet, var(--ex-text-muted));
   font-size: var(--ex-text-caption);
 
   header {
@@ -343,7 +359,7 @@
   max-width: 100%;
   min-width: 32px;
   min-height: 32px;
-  color: var(--ex-text-muted);
+  color: var(--inbox-card-quiet, var(--ex-text-muted));
   border: 0;
   border-radius: var(--ex-radius-control);
   padding: 3px 6px;

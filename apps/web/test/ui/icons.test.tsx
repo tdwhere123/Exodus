@@ -20,6 +20,7 @@ const NON_ICON_EXPORTS = new Set([
 
 /** The curated semantic vocabulary for the shell; additions must be deliberate. */
 const CURATED_ICON_NAMES = [
+  "AppleLogo",
   "Archive",
   "ArrowBendUpLeft",
   "ArrowClockwise",
@@ -97,6 +98,7 @@ const CURATED_ICON_NAMES = [
   "Lightbulb",
   "Lightning",
   "Link",
+  "LinuxLogo",
   "List",
   "ListBullets",
   "ListChecks",
@@ -119,6 +121,7 @@ const CURATED_ICON_NAMES = [
   "PushPin",
   "Queue",
   "Robot",
+  "RssSimple",
   "ShieldCheck",
   "SidebarSimple",
   "SignOut",
@@ -145,6 +148,7 @@ const CURATED_ICON_NAMES = [
   "Warning",
   "WarningCircle",
   "WarningOctagon",
+  "WindowsLogo",
   "Wrench",
   "X",
   "XCircle",
