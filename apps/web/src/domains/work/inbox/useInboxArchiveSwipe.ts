@@ -2,14 +2,14 @@ import { useRef, type MouseEvent, type PointerEvent } from "react";
 
 const SLOP = 10;
 
-export function archiveSwipeIntent(dx: number, dy: number): "undecided" | "vertical" | "archive" {
+function archiveSwipeIntent(dx: number, dy: number): "undecided" | "vertical" | "archive" {
   const x = Math.abs(dx);
   const y = Math.abs(dy);
   if (y >= SLOP && y > x) return "vertical";
   return x >= SLOP && x >= y * 1.3 ? "archive" : "undecided";
 }
 
-export function archiveSwipeThreshold(width: number): number {
+function archiveSwipeThreshold(width: number): number {
   return Math.max(64, Math.min(98, width * 0.24));
 }
 

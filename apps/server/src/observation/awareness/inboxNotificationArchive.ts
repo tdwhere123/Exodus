@@ -2,6 +2,7 @@ import {
   InboxNotificationArchiveEntry,
   type InboxNotificationArchiveListRequest,
   type InboxNotificationArchiveListResponse,
+  InboxNotificationReference,
   type InboxNotificationSetArchivedRequest,
   type InboxNotificationSetArchivedResponse,
   ObservationInstant,
@@ -116,7 +117,10 @@ const Cursor = Schema.fromJsonString(
   }).annotate({ parseOptions: { onExcessProperty: "error" } }),
 );
 const decodeCursor = Schema.decodeUnknownOption(Cursor);
-const encodeCursor = Schema.encodeSync(Cursor);
+const encodeCursor = Schema.encodeEffect(Cursor);
+const encodeReferences = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(InboxNotificationReference)),
+);
 
 const observationNow = Effect.map(DateTime.now, (now) =>
   ObservationInstant.make(DateTime.formatIso(now)),
@@ -136,11 +140,12 @@ export const listInboxNotificationArchive = Effect.fn("InboxArchive.list")(funct
         if (input.kind === "visible") {
           if (input.targets.length === 0)
             return { kind: "visible", entries: [], nextCursor: null } as const;
+          const targetsJson = yield* encodeReferences(input.targets);
           const entries = yield* readEntries(
             sql,
             sql`d.delivery_id IN ${sql.in([...new Set(input.targets.map(({ deliveryId }) => deliveryId))])}
             AND EXISTS (
-              SELECT 1 FROM json_each(${JSON.stringify(input.targets)}) requested
+              SELECT 1 FROM json_each(${targetsJson}) requested
               WHERE requested.value ->> '$.deliveryId' = d.delivery_id
                 AND requested.value ->> '$.eventId' = e.event_id
                 AND requested.value ->> '$.sourceRef.sourceId' = e.source_id
@@ -171,7 +176,10 @@ export const listInboxNotificationArchive = Effect.fn("InboxArchive.list")(funct
         const last = entries.at(-1);
         const nextCursor =
           rows.length > limit && last?.archivedAt != null
-            ? encodeCursor({ archivedAt: last.archivedAt, deliveryId: last.target.deliveryId })
+            ? yield* encodeCursor({
+                archivedAt: last.archivedAt,
+                deliveryId: last.target.deliveryId,
+              })
             : null;
         return {
           kind: "archived",

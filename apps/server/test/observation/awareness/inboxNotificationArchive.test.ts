@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthAdministrativeClientScopes,
+  AuthEnvironmentScopes,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
 import type {
@@ -32,6 +33,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -56,7 +58,7 @@ import {
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as OrchestrationEventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import { makeInboxNotificationArchiveHandlers } from "../../../src/transport/ws/handlers/inboxNotificationArchiveHandlers.ts";
+import { makeInboxNotificationArchiveHandlers } from "../../../src/transport/ws/handlers/observationQueryHandlers.ts";
 
 const desktop = { mode: "desktop", host: "127.0.0.1" } as const;
 const desktopSecret = "local-inbox-archive-test-secret";
@@ -590,9 +592,11 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("owner notification 
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 5 });
+      const encodeScopes = Schema.encodeEffect(Schema.fromJsonString(AuthEnvironmentScopes));
+      const scopes = yield* encodeScopes(AuthAdministrativeClientScopes);
       yield* sql`
         INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
-        VALUES ('old-session', 'desktop-bootstrap', ${JSON.stringify(AuthAdministrativeClientScopes)}, 'bearer-access-token', ${time()}, ${time(60_000)})
+        VALUES ('old-session', 'desktop-bootstrap', ${scopes}, 'bearer-access-token', ${time()}, ${time(60_000)})
       `;
       yield* runMigrations();
       const rows = yield* sql`

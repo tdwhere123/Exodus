@@ -39,6 +39,7 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
         "exodus_external_collection_health",
         "exodus_external_mcp_grants",
         "exodus_external_mcp_servers",
+        "exodus_inbox_notification_archive",
         "exodus_managed_skills",
       ]);
       for (const kind of ["table", "index", "trigger"] as const) {
@@ -53,6 +54,7 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
             ? [...addedTables]
             : kind === "index"
               ? [
+                  "idx_exodus_inbox_notification_archived",
                   ...[...addedTables].map((table) => `sqlite_autoindex_${table}_1`),
                   "sqlite_autoindex_exodus_managed_skills_2",
                 ]
@@ -60,6 +62,18 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
         );
         const baseline = rows.filter(({ tbl_name }) => !addedTables.has(tbl_name));
         const legacyRows = baseline.map((row) => {
+          if (kind === "table" && row.name === "auth_sessions") {
+            const desktopOwnerColumn = `, desktop_bootstrap_attested INTEGER NOT NULL DEFAULT 0
+    CHECK (
+      desktop_bootstrap_attested IN (0, 1)
+      AND (
+        desktop_bootstrap_attested = 0
+        OR (subject = 'desktop-bootstrap' AND method = 'bearer-access-token' AND proof_key_thumbprint IS NULL)
+      )
+    )`;
+            expect(row.sql).toContain(desktopOwnerColumn);
+            return [row.name, row.tbl_name, row.sql?.replace(desktopOwnerColumn, "")];
+          }
           if (kind !== "table" || row.name !== "exodus_external_accounts") {
             return [row.name, row.tbl_name, row.sql];
           }
@@ -85,6 +99,17 @@ it.layer(Sqlite.layerMemory)("release schema", (it) => {
       expect(yield* sql`SELECT * FROM exodus_external_mcp_servers`).toEqual([]);
       expect(yield* sql`SELECT * FROM exodus_external_mcp_grants`).toEqual([]);
       expect(yield* sql`SELECT * FROM exodus_managed_skills`).toEqual([]);
+      expect(yield* sql`SELECT * FROM exodus_inbox_notification_archive`).toEqual([]);
+      const archiveForeignKeys = yield* sql<{ table: string; from: string; on_delete: string }>`
+        PRAGMA foreign_key_list(exodus_inbox_notification_archive)
+      `;
+      expect(
+        archiveForeignKeys.map(({ table, from, on_delete }) => [table, from, on_delete]).sort(),
+      ).toEqual([
+        ["exodus_observation_deliveries", "delivery_id", "CASCADE"],
+        ["exodus_observation_events", "event_id", "CASCADE"],
+        ["exodus_source_refs", "source_id", "CASCADE"],
+      ]);
       expect(yield* sql`PRAGMA foreign_key_check`).toEqual([]);
       expect(yield* sql`SELECT * FROM exodus_source_change_counter`).toEqual([
         { id: 1, next_seq: 0 },

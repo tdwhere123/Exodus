@@ -31,7 +31,7 @@ const recentReceipts = Atom.family((_ownerScope: string) =>
   Atom.make<ReadonlyMap<ObservationDeliveryId, InboxNotificationArchiveEntry>>(new Map()),
 );
 
-export function sameNotification(
+function sameNotification(
   left: InboxNotificationReference,
   right: InboxNotificationReference,
 ): boolean {

@@ -26,7 +26,10 @@ import {
 import { makeEvidenceQuery } from "../../../protocol/command/EvidenceQuery.ts";
 import { LifecycleService } from "../../../bot/lifecycle/lifecycleService.ts";
 import { MilestoneDeepLink } from "../../../observation/awareness/milestoneDeepLink.ts";
-import { makeObservationQueryHandlers } from "./observationQueryHandlers.ts";
+import {
+  makeObservationQueryHandlers,
+  makeInboxNotificationArchiveHandlers,
+} from "./observationQueryHandlers.ts";
 import { PersonaDocuments } from "../../../bot/persona/storage/PersonaDocuments.ts";
 import { makePersonaQuery } from "../../../bot/persona/service/PersonaQuery.ts";
 import { makeProjectionSubscription } from "../exodus/ProjectionStream.ts";
@@ -40,7 +43,6 @@ import { exportUsageLedger } from "../../../execution/usage/usageBudget.ts";
 import * as TtsService from "../../../content/media/speech/tts/TtsService.ts";
 import { PhysicalResourceProjection } from "../../../host/admission/PhysicalResourceProjection.ts";
 import { makeExternalMcpHandlers } from "./externalMcpHandlers.ts";
-import { makeInboxNotificationArchiveHandlers } from "./inboxNotificationArchiveHandlers.ts";
 import { makeExternalAccountHandlers } from "./externalAccountHandlers.ts";
 import type { ServerExodusQueryRpcGroup } from "../session/rpcSessionSetup.ts";
 

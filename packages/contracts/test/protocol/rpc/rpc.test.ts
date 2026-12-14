@@ -17,6 +17,7 @@ import {
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
+  EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
@@ -129,6 +130,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_OBSERVATION_SOURCE_QUERY_METHODS),
       ...Object.values(EXODUS_EXTERNAL_ACCOUNT_METHODS),
       ...Object.values(EXODUS_EXTERNAL_MCP_METHODS),
+      ...Object.values(EXODUS_INBOX_NOTIFICATION_METHODS),
       ...Object.values(EXODUS_USAGE_QUERY_METHODS),
       ...Object.values(EXODUS_VOICE_METHODS),
       ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
@@ -156,6 +158,15 @@ describe("WebSocket RPC contracts", () => {
         command: ManageSkillPackageCommand,
       }),
     ).toEqual([AuthOrchestrationOperateScope, AuthOrchestrationReadScope, AuthSettingsWriteScope]);
+  });
+
+  it("declares distinct read and operate scopes for inbox archive requests", () => {
+    expect(clientRpcRequiredScopes(EXODUS_INBOX_NOTIFICATION_METHODS.list, undefined)).toEqual([
+      AuthOrchestrationReadScope,
+    ]);
+    expect(
+      clientRpcRequiredScopes(EXODUS_INBOX_NOTIFICATION_METHODS.setArchived, undefined),
+    ).toEqual([AuthOrchestrationOperateScope]);
   });
 
   it("requires operate scope for both voice methods", () => {

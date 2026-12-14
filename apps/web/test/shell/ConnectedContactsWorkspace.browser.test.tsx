@@ -28,7 +28,11 @@ import { act, render } from "../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 const environmentId = EnvironmentId.make("directory");
-vi.mock("~/environments/environments", () => ({ usePrimaryEnvironmentId: () => environmentId }));
+vi.mock("~/environments/environments", () => ({
+  usePrimaryEnvironmentId: () => environmentId,
+  // The legacy directory fixture intentionally has no registered Host/archive connection.
+  useEnvironment: () => undefined,
+}));
 vi.mock("~/environments/exodus", () => ({
   newExodusRequestId: () => RequestId.make("inbox-decision"),
 }));
