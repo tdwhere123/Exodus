@@ -274,6 +274,7 @@ function CommitFiles({
           onCopyPath={onCopyPath}
           onOpenFile={onOpenFile}
           onBringToConversation={onBringToConversation}
+          fileReferenceMenuLabel={gt("Reference this file's changes")}
           emptyTitle={
             fileDetailsAvailable ? (
               <T>No file changes in this commit</T>
@@ -306,11 +307,11 @@ export function CommitDetailPane({
           {onBringCommitToConversation && (
             <Button
               size="micro"
-              variant="ghost"
+              variant="secondary"
               onClick={() => onBringCommitToConversation(detail.commit.hash)}
             >
               <ChatCircle size={13} aria-hidden />
-              <T>Reference commit</T>
+              <T>Reference entire commit</T>
             </Button>
           )}
           <CommitActionsMenu

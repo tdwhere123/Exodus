@@ -1,5 +1,5 @@
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { CommitDetailPane } from "../commit-detail/CommitDetailPane";
 import type { DiffSurfaceAppearance, DiffSurfaceFile } from "../diff-surface/diffSurfaceTypes";
@@ -143,6 +143,7 @@ function CommitHistory({
     commits[0]?.hash;
   const laneRows = computeCommitLanes(commits);
   const columnLaneCount = minimumCommitLaneColumns(laneRows);
+  const { listRef, clear, remember } = useHistoryPageFocus(commits);
   return loading ? (
     <div data-slot="git-graph-loading" aria-busy="true" aria-label={gt("Loading commit history")}>
       <span data-slot="git-skeleton-row" />
@@ -173,6 +174,7 @@ function CommitHistory({
     </div>
   ) : (
     <div
+      ref={listRef}
       data-slot="git-graph-list"
       role="list"
       onKeyDown={navigateListRows}
@@ -210,8 +212,15 @@ function CommitHistory({
           <Button
             size="xs"
             variant="ghost"
-            disabled={tail.kind === "loading"}
-            onClick={tail.kind === "loading" ? undefined : tail.onAction}
+            aria-disabled={tail.kind === "loading" || undefined}
+            aria-busy={tail.kind === "loading" || undefined}
+            onBlur={() => clear()}
+            onClick={(event) => {
+              if (tail.kind === "loading") return;
+              if (tail.kind === "more" || tail.kind === "retry") remember(event.currentTarget);
+              else clear();
+              tail.onAction();
+            }}
           >
             {tail.kind === "changed" ? (
               <T>Reload history</T>
@@ -231,6 +240,43 @@ function CommitHistory({
       ) : null}
     </div>
   );
+}
+
+/** Continue reading at the page boundary, but never move focus if the reader left the action. */
+function useHistoryPageFocus(commits: ReadonlyArray<GitCommitSummary>) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const origin = useRef<{ lastHash: string; action: HTMLButtonElement } | null>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Restore DOM focus after the new commit buttons mount and the paging action may unmount.
+  useLayoutEffect(() => {
+    const remembered = origin.current;
+    if (!remembered) return;
+    const boundary = commits.findIndex((commit) => commit.hash === remembered.lastHash);
+    const firstOlder = boundary < 0 ? undefined : commits[boundary + 1];
+    if (!firstOlder) return;
+    origin.current = null;
+    const { action } = remembered;
+    const document = action.ownerDocument;
+    if (
+      document.activeElement === action ||
+      (!action.isConnected && document.activeElement === document.body)
+    ) {
+      listRef.current
+        ?.querySelector<HTMLButtonElement>(`[data-row-id="${CSS.escape(firstOlder.hash)}"]`)
+        ?.focus();
+    }
+  }, [commits]);
+
+  return {
+    listRef,
+    clear: () => {
+      origin.current = null;
+    },
+    remember: (action: HTMLButtonElement) => {
+      const lastHash = commits.at(-1)?.hash;
+      if (lastHash && action.ownerDocument.activeElement === action)
+        origin.current = { lastHash, action };
+    },
+  };
 }
 
 function GraphFilter({

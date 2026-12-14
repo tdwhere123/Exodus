@@ -1,7 +1,10 @@
 import { useState, type CSSProperties } from "react";
 
+import { describePortraitDirection } from "~/assets/avatars/portraitDirection";
+
 import { cn } from "../cn";
 import { UserCircle } from "../icons";
+import { PortraitEye } from "./PortraitEye";
 import "./motion.css";
 
 export interface PortraitOpticalCenter {
@@ -19,6 +22,7 @@ export interface PortraitStageProps {
   readonly opticalCenter?: PortraitOpticalCenter;
   readonly fallbackLabel?: string;
   readonly shape?: "open" | "soft-round";
+  readonly gesture?: boolean;
   readonly className?: string;
 }
 
@@ -70,9 +74,11 @@ export function PortraitStage({
   opticalCenter,
   fallbackLabel,
   shape = "open",
+  gesture = false,
   className,
 }: PortraitStageProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedArt, setLoadedArt] = useState<string | null>(null);
 
   const normalizedSrc = src?.trim() || null;
   const resolvedHeight = height ?? size ?? (variant === "half-body" ? 152 : 38);
@@ -80,9 +86,35 @@ export function PortraitStage({
     width ?? size ?? (variant === "half-body" ? Math.round(resolvedHeight * 0.85) : resolvedHeight);
   const resolvedCenter = opticalCenter ?? DEFAULT_OPTICAL_CENTER[variant];
   const showFallback = !normalizedSrc || failedSrc === normalizedSrc;
+  const art = showFallback ? undefined : describePortraitDirection(normalizedSrc);
+  const expressive = art !== undefined && gesture && resolvedHeight >= 50;
+  const hasEyeLayer = art !== undefined && (expressive || art.eye[4] === true);
+  const objectPosition = formatOpticalPosition(resolvedCenter);
+  const [positionX, positionY] = objectPosition.split(" ").map((axis) => parseFloat(axis) / 100);
   const initial = resolvePortraitFallbackInitial(fallbackLabel);
   const iconSize = Math.max(16, Math.round(Math.min(resolvedWidth, resolvedHeight) * 0.56));
   const initialFontSize = Math.max(12, Math.round(Math.min(resolvedWidth, resolvedHeight) * 0.4));
+  const image = showFallback ? null : (
+    <img
+      key={normalizedSrc}
+      src={normalizedSrc}
+      alt={alt}
+      draggable={false}
+      decoding="async"
+      data-slot="portrait-stage-image"
+      style={{ objectPosition }}
+      ref={
+        hasEyeLayer
+          ? (node) => {
+              // A regular avatar can become the prominent avatar after its image was cached.
+              if (node?.complete && node.naturalWidth > 0) setLoadedArt(normalizedSrc);
+            }
+          : undefined
+      }
+      onLoad={hasEyeLayer ? () => setLoadedArt(normalizedSrc) : undefined}
+      onError={() => setFailedSrc(normalizedSrc)}
+    />
+  );
 
   return (
     <span
@@ -114,16 +146,25 @@ export function PortraitStage({
             <UserCircle size={iconSize} weight="light" aria-hidden="true" />
           )}
         </span>
+      ) : art ? (
+        <span
+          data-slot="portrait-stage-paint"
+          data-compact={variant === "headshot" && resolvedHeight <= 40 ? "" : undefined}
+          style={
+            {
+              "--portrait-art-ratio": art.width / art.height,
+              "--portrait-art-position-x": positionX,
+              "--portrait-art-position-y": positionY,
+            } as CSSProperties
+          }
+        >
+          {image}
+          {hasEyeLayer && loadedArt === normalizedSrc && (
+            <PortraitEye key={normalizedSrc} profile={art} animated={expressive} />
+          )}
+        </span>
       ) : (
-        <img
-          src={normalizedSrc}
-          alt={alt}
-          draggable={false}
-          decoding="async"
-          data-slot="portrait-stage-image"
-          style={{ objectPosition: formatOpticalPosition(resolvedCenter) }}
-          onError={() => setFailedSrc(normalizedSrc)}
-        />
+        image
       )}
     </span>
   );

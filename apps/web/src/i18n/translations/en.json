@@ -1149,7 +1149,7 @@
   "d6f6b0c536401f97": "Image template",
   "1def3827b7403ac6": "Email template",
   "9ed38458996c973a": "Slack template",
-  "207267a58d3542ba": "After you stop, {environment} sends the recording to OpenRouter. OpenRouter chooses who runs your model. T3 requests zero data retention; your OpenRouter account may allow safety retention.",
+  "24560d8f73db0e99": "After you stop, {environment} sends the recording to OpenRouter. OpenRouter chooses who runs your model. Exodus requests zero data retention; your OpenRouter account may allow safety retention.",
   "81b64c298285297c": "After you stop, {environment} sends your recording and vocabulary hints, including project names, to {provider}.",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "Branch",
@@ -4135,6 +4135,17 @@
   "c368e7bb6785a966": "Add term (e.g. Exodus, Effect)",
   "9b4de20e75a62f05": "Hold",
   "bf8e68506fc41964": "Toggle",
+  "36e0bf0ba39d20ba": [
+    "Models available to download (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "702579e9714fc14f": "Show more models",
+  "e4911e502264cb64": "On this page",
   "914d9fae042c5cb8": "Voice & dictation",
   "e4a8b685380453a1": "Dictation",
   "b6f09f79c77eb2af": "Transcribe voice input directly into the message composer.",
@@ -6992,5 +7003,8 @@
   "5e58b110d3b78b03": "History changed. Reload to see the latest commits.",
   "b4b2755c303a4f03": "Reload history",
   "3f49a31f8d605180": "Loading older commits…",
-  "5495b22aafd57e9f": "Load older commits"
+  "5495b22aafd57e9f": "Load older commits",
+  "e0483a6719dfaec2": "Related settings",
+  "5764ffec06628a6f": "Reference this file's changes",
+  "d1b805b1f8d6a98f": "Reference entire commit"
 }

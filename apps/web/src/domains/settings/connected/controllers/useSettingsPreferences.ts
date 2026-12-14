@@ -1,5 +1,5 @@
 import * as Duration from "effect/Duration";
-import { paletteControls } from "~/appearance/deskPalette";
+import { decodePalettePreferences, paletteControls } from "~/appearance/deskPalette";
 import type { ClientSettings, GoogleProfile } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import * as Cause from "effect/Cause";
@@ -17,6 +17,7 @@ import {
   loadPersistedExodusThemeState,
   persistCustomExodusTheme,
   removePersistedCustomExodusTheme,
+  restorePersistedExodusAppearance,
   type AppearanceRuntimeSnapshot,
 } from "~/appearance/themeRuntime";
 import { serverEnvironment } from "~/environments/server";
@@ -28,6 +29,7 @@ import type { ClientSettingsPatch } from "@exodus/contracts/host/settings";
 import { settlePreferenceWrites } from "./settingsWriteReceipt";
 import { readLocalApi } from "~/host/localApi";
 import { useAtomCommand } from "~/rpc/atomHooks";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { isExodusThemeId, type ExodusThemeId, type TypographyScale } from "~/ui/theme";
 import type {
   AppearanceSettingsData,
@@ -298,12 +300,25 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     );
   };
   const updateClientPref = (patch: ClientSettingsPatch) => applyPref(patch, {}, "");
-  const withSaved =
-    <A extends unknown[]>(fn: (...args: A) => void) =>
-    (...args: A) => {
-      fn(...args);
-      o.markSaved();
-    };
+  const saveAppearance = useStableCallback(
+    (
+      apply: () => void,
+      confirmed: (saved: ReturnType<typeof loadPersistedExodusThemeState>) => boolean,
+    ) => {
+      ++preferenceWrite.current;
+      try {
+        apply();
+        if (confirmed(loadPersistedExodusThemeState())) {
+          o.markSaved();
+          return;
+        }
+      } catch {
+        // Applying to the live document is not a persistence receipt.
+      }
+      restorePersistedExodusAppearance();
+      o.markError(gt("Could not save this setting on this device."));
+    },
+  );
 
   const startHostGoogleOAuth = async (
     input?: { readonly clientId?: string },
@@ -474,29 +489,69 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         ),
       onChangeAppearancePreference: (p: Partial<AppearanceSettingsData>) =>
         updateClientPref(pickDefined(p, APP_CLIENT)),
-      onChangeTypographyScale: withSaved((sc: TypographyScale) =>
-        applyTypographyScalePreference(sc),
-      ),
-      onToggleReducedMotion: withSaved((rm: boolean) => applyReducedMotionPreference(rm)),
+      onChangeTypographyScale: (scale: TypographyScale) =>
+        saveAppearance(
+          () => applyTypographyScalePreference(scale),
+          (saved) => saved.typographyScale === scale,
+        ),
+      onToggleReducedMotion: (reduced: boolean) =>
+        saveAppearance(
+          () => applyReducedMotionPreference(reduced),
+          (saved) => saved.reducedMotion === reduced,
+        ),
       effortDisplay: (o.clientSettings.effortDisplay === "bars" ? "dots" : "label") as
         | "dots"
         | "label",
       onEffortDisplayChange: (d: "dots" | "label") =>
         updateClientPref({ effortDisplay: d === "dots" ? "bars" : "label" }),
-      deskPalette: paletteControls(o.themeState.palettes, withSaved(applyPalettePreferences)),
+      deskPalette: paletteControls(o.themeState.palettes, (palette) => {
+        const expected = decodePalettePreferences(JSON.stringify(palette));
+        saveAppearance(
+          () => applyPalettePreferences(palette),
+          (saved) =>
+            expected !== null &&
+            saved.activeCustomThemeId === null &&
+            JSON.stringify(decodePalettePreferences(JSON.stringify(saved.palettes))) ===
+              JSON.stringify(expected),
+        );
+      }),
       onChangeTheme: (id: ExodusThemeId) =>
-        isExodusThemeId(id) && withSaved(applyExodusPresetTheme)(id),
+        isExodusThemeId(id) &&
+        saveAppearance(
+          () => applyExodusPresetTheme(id),
+          (saved) =>
+            saved.activeCustomThemeId === null &&
+            saved.palettes.mode === (id === "dark" ? "dark" : "light") &&
+            saved.presetThemeId === id,
+        ),
       onSelectCustomTheme: (id: string | null) => {
-        if (id === null) return withSaved(clearCustomExodusTheme)(o.themeState.presetThemeId);
+        if (id === null)
+          return saveAppearance(
+            () => clearCustomExodusTheme(o.themeState.presetThemeId),
+            (saved) => saved.activeCustomThemeId === null,
+          );
         const hit =
           o.themeState.customThemes.find((t) => t.id === id) ??
           loadPersistedExodusThemeState().customThemes.find((t) => t.id === id);
-        if (hit) withSaved(applyCustomExodusTheme)(hit);
+        if (hit)
+          saveAppearance(
+            () => applyCustomExodusTheme(hit),
+            (saved) => saved.activeCustomThemeId === id,
+          );
       },
       onSaveCustomTheme: (t: CustomExodusTheme) =>
-        withSaved(persistCustomExodusTheme)(t, { activate: true }),
+        saveAppearance(
+          () => persistCustomExodusTheme(t, { activate: true }),
+          (saved) =>
+            saved.activeCustomThemeId === t.id &&
+            JSON.stringify(saved.customThemes.find(({ id }) => id === t.id)) === JSON.stringify(t),
+        ),
       onDeleteCustomTheme: (id: string) =>
-        withSaved(removePersistedCustomExodusTheme)(id, o.themeState.presetThemeId),
+        saveAppearance(
+          () => removePersistedCustomExodusTheme(id, o.themeState.presetThemeId),
+          (saved) =>
+            saved.activeCustomThemeId !== id && !saved.customThemes.some((t) => t.id === id),
+        ),
       onToggleSpeech: (enabled: boolean) => updateClientPref({ speechStreaming: enabled }),
       onChangeSpeechSettings: (patch: SpeechSettingsPatch) => {
         const cp = pickDefined(patch, SPEECH_CLIENT);

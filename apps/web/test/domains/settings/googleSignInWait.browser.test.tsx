@@ -3,7 +3,12 @@ import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 
-import { getAppearanceRuntimeSnapshot } from "~/appearance/themeRuntime";
+import {
+  getAppearanceRuntimeSnapshot,
+  loadPersistedExodusThemeState,
+  REDUCED_MOTION_STORAGE_KEY,
+  restorePersistedExodusAppearance,
+} from "~/appearance/themeRuntime";
 import { useSettingsPreferences } from "~/domains/settings/connected/controllers/useSettingsPreferences";
 import { act, fakeTimers, render, stubGlobal } from "../../render";
 
@@ -329,4 +334,59 @@ it("does not show the preceding host's late preference failure after switching h
   });
   expect(markError).not.toHaveBeenCalled();
   expect(markSaved).not.toHaveBeenCalled();
+});
+
+it("does not report reduced motion saved when local storage fails and retries the same choice", async () => {
+  const saved = vi.fn();
+  const failed = vi.fn();
+  function Probe() {
+    const { surfaceHandlers } = useSettingsPreferences({
+      resolvedEnvId: null,
+      clientSettings: DEFAULT_CLIENT_SETTINGS,
+      themeState: getAppearanceRuntimeSnapshot(),
+      onUpdateProfile: () => {},
+      canEditGeneralHostSettings: false,
+      setSaving: () => {},
+      markSaved: saved,
+      markError: failed,
+    });
+    return (
+      <button type="button" onClick={() => surfaceHandlers.onToggleReducedMotion(true)}>
+        Reduce motion
+      </button>
+    );
+  }
+
+  const previous = localStorage.getItem(REDUCED_MOTION_STORAGE_KEY);
+  const setItem = Storage.prototype.setItem;
+  const failWrite = vi.spyOn(Storage.prototype, "setItem");
+  try {
+    localStorage.setItem(REDUCED_MOTION_STORAGE_KEY, "false");
+    failWrite.mockImplementationOnce(function (this: Storage, key, value) {
+      if (key === REDUCED_MOTION_STORAGE_KEY)
+        throw new DOMException("Storage unavailable", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    });
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <Probe />
+      </GTProvider>,
+      { router: false },
+    );
+    const toggle = screen.getByRole("button", { name: "Reduce motion" });
+    await toggle.click();
+    expect(failed).toHaveBeenCalledExactlyOnceWith("Could not save this setting on this device.");
+    expect(saved).not.toHaveBeenCalled();
+    expect(loadPersistedExodusThemeState().reducedMotion).toBe(false);
+    expect(getAppearanceRuntimeSnapshot().reducedMotion).toBe(false);
+    await toggle.click();
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(loadPersistedExodusThemeState().reducedMotion).toBe(true);
+    expect(getAppearanceRuntimeSnapshot().reducedMotion).toBe(true);
+  } finally {
+    failWrite.mockRestore();
+    if (previous !== null) localStorage.setItem(REDUCED_MOTION_STORAGE_KEY, previous);
+    else localStorage.removeItem(REDUCED_MOTION_STORAGE_KEY);
+    restorePersistedExodusAppearance();
+  }
 });

@@ -1,6 +1,7 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import { EnvironmentId, RequestId } from "@exodus/contracts/protocol/identity";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../render";
 import { defaultInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
@@ -113,4 +114,74 @@ it("requests a visible jump to the original request, not just its conversation",
     defaultInteractionTargetStore.setExplicitTarget(previousTarget, "user-select");
     if (open.mock.results[1]?.value === true) defaultSpaceStore.popTemporaryLayer();
   }
+});
+
+it("keeps the full authorization scope and all decisions visible in a narrow approval card", async () => {
+  await page.viewport(1100, 730);
+  const binding = bindingFor("bot_main");
+  const request = runtimeRequest("permission");
+  const thread = attentionThread("bot_main", [request]);
+  const longScope = "Allow this project action for the rest of the current session";
+  const warning = "This would last for the session, not just this action.";
+  const dispatch = vi.fn(async () => false);
+  const { card } = projectAttention({
+    domainState: { ...emptyDomainProjectionState, bindings: { [binding.bindingId]: binding } },
+    observationState: emptyObservation,
+    threads: [
+      {
+        ...thread,
+        approvals: (thread.approvals ?? []).map((approval) => ({
+          ...approval,
+          title: "Review project access",
+          options: [
+            { decision: "decline", label: "Deny" },
+            { decision: "accept", label: "Approve once" },
+            { decision: "acceptForSession", label: longScope, warning },
+          ],
+        })),
+      },
+    ],
+  });
+  await using screen = await render(
+    <div data-exodus-shell="" data-exodus-theme="ember" data-testid="approval-width">
+      <AttentionWorkspace pendingItems={card.pendingItems} dispatch={dispatch} />
+    </div>,
+    { router: false },
+  );
+  const frame = screen.getByTestId("approval-width").element() as HTMLElement;
+  const section = frame.querySelector<HTMLElement>('[data-slot="attention-workspace"]')!;
+  const short = screen.getByRole("button", { name: "Approve once" });
+  const long = screen.getByRole("button", { name: longScope });
+  const deny = screen.getByRole("button", { name: "Deny" });
+  for (const width of [280, 345, 420, 620]) {
+    frame.style.width = `${width}px`;
+    expect(section.scrollWidth, `approval card at ${width}px`).toBeLessThanOrEqual(
+      section.clientWidth + 1,
+    );
+    for (const action of [short, long, deny]) {
+      await expect.element(action).toBeVisible();
+      const bounds = action.element().getBoundingClientRect();
+      expect(bounds.right, `choice at ${width}px`).toBeLessThanOrEqual(
+        section.getBoundingClientRect().right,
+      );
+    }
+    if (width === 280)
+      expect(long.element().clientHeight).toBeGreaterThan(short.element().clientHeight);
+  }
+  await expect.element(long).toHaveAccessibleDescription(`${longScope}: ${warning}`);
+  expect(dispatch).not.toHaveBeenCalled();
+  (deny.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      envelope: expect.objectContaining({
+        requestId: request.id,
+        threadId: binding.threadId,
+        decision: "decline",
+      }),
+    }),
+  );
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("The response could not be confirmed.");
 });

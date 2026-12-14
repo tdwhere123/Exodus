@@ -34,6 +34,7 @@ function subjectAvatar(subject: ConversationHeaderSubject, island: boolean) {
           avatar={subject.avatar ?? null}
           name={subject.name}
           decorative
+          gesture={island}
         />
       );
     case "room":

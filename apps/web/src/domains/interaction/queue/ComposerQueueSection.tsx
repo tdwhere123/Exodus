@@ -200,9 +200,16 @@ export function buildComposerQueueBannerItems({
   onCancelDisposition,
 }: ComposerQueueBannerItemsInput): readonly ComposerBannerStackItem[] {
   const items: ComposerBannerStackItem[] = [];
+  const queuedWork =
+    queueAuthoritative && queueState.queuedItems.some((item) => item.status === "queued");
+  // Host telemetry describes the environment, not an idle conversation or a run already started.
+  // Keep it in Host settings when there is no work waiting in this conversation's queue.
   if (
-    queueState.resourceWait?.status === "constrained" ||
-    queueState.resourceWait?.status === "stale"
+    queuedWork &&
+    queueState.activeRun === null &&
+    !queueState.pausedQueue.isPaused &&
+    (queueState.resourceWait?.status === "constrained" ||
+      queueState.resourceWait?.status === "stale")
   ) {
     items.push({
       id: "composer-queue-resource-wait",
@@ -272,7 +279,7 @@ export function buildComposerQueueBannerItems({
       ),
     });
   }
-  if (queueAuthoritative && queueState.queuedItems.some((item) => item.status === "queued")) {
+  if (queuedWork) {
     items.push({
       id: "composer-queue-items",
       content: (

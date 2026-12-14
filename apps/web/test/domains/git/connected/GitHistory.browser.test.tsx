@@ -1,12 +1,27 @@
 import { emptyDomainProjectionState } from "@exodus/client-runtime/protocol/projection";
-import { ProjectId } from "@exodus/contracts/protocol/identity";
+import { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { GTProvider, initializeGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import GitWorkbenchView from "~/domains/git/connected/GitWorkbenchView";
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
+import GitWorkbenchView, { ConnectedGitWorkbench } from "~/domains/git/connected/GitWorkbenchView";
 import { GitWorkbench } from "~/domains/git/workbench/GitWorkbench";
+import type { GitChangeFile, GitHistoryTail } from "~/domains/git/workbench/gitWorkbenchTypes";
 import { render } from "../../../render";
 
+const reviewSource = vi.hoisted(() => ({
+  kind: "commit",
+  id: "47376f87e8ecce89a42d8bc45ea1ad0ba1748546",
+  title: "Commit 47376f8",
+  baseRef: "4ec77a494aa09a1deb7f5b359c926ce7f18e189a",
+  headRef: "47376f87e8ecce89a42d8bc45ea1ad0ba1748546",
+  diff: 'diff --git a/src/theme.ts b/src/theme.ts\nindex b548c96..0efc819 100644\n--- a/src/theme.ts\n+++ b/src/theme.ts\n@@ -5,6 +5,13 @@ export const paper = {\n   selection: "#eaded4",\n };\n \n-export function theme() {\n-  return paper;\n+export const pine = {\n+  background: "#15201e",\n+  foreground: "#efece6",\n+  link: "#97beb0",\n+  selection: "#314540",\n+};\n+\n+export function theme(dark: boolean) {\n+  return dark ? pine : paper;\n }\n',
+  diffHash: "df4a7f277f1802ffccd4739489e88e244869ce455e7064a27a86fb6faf5977e3",
+  truncated: false,
+  files: [
+    { path: "src/theme.ts", previousPath: null, changeType: "change", additions: 9, deletions: 2 },
+  ],
+}));
 const repo = vi.hoisted(() => ({ id: "docs", environmentId: "local", workspaceRoot: "/docs" }));
 vi.mock("~/environments/entities", async (load) => ({
   ...(await load<typeof import("~/environments/entities")>()),
@@ -49,7 +64,9 @@ vi.mock("~/environments/workspace/sourceControl", async (load) => ({
   },
   sourceControlEnvironment: {},
   reviewEnvironment: {
-    diffPreview: () => ({ sources: [] }),
+    diffPreview: ({ input }: { input: { commitSha?: string } }) => ({
+      sources: input.commitSha === reviewSource.headRef ? [reviewSource] : [],
+    }),
     branchCommits: ({
       input,
     }: {
@@ -57,7 +74,7 @@ vi.mock("~/environments/workspace/sourceControl", async (load) => ({
     }) => ({
       commits: [
         {
-          sha: "abcdef12",
+          sha: reviewSource.headRef,
           committedAt: "2026-02-03T00:00:00Z",
           authorName: "Lin",
           parents: [],
@@ -179,4 +196,159 @@ it("roves one Tab stop, keeps a selected merge through paging and returns focus 
   await expect.poll(() => document.activeElement === selected).toBe(true);
   expect(rows().filter((item) => item.tabIndex === 0)).toHaveLength(1);
   expect(selected.tabIndex).toBe(0);
+});
+
+it.each([true, false])(
+  "restores focus after the final page only if the reader stayed ($0)",
+  async (stay) => {
+    const commits = ["New", "Recent", "Older", "Root"].map((subject, index) => ({
+      hash: `${index}-sha`,
+      shortHash: `${index}-sha`,
+      parents: index === 3 ? [] : [`${index + 1}-sha`],
+      subject,
+      authorName: "Lin",
+      timestamp: "2026-12-01T00:00:00Z",
+    }));
+    const load = vi.fn();
+    const view = (count: number, historyTail?: GitHistoryTail) => (
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <div style={{ width: 390, height: 480 }}>
+          <GitWorkbench
+            activeTab="graph"
+            commits={commits.slice(0, count)}
+            historyTail={historyTail}
+          />
+          <button type="button" data-testid="outside-history">
+            Outside history
+          </button>
+        </div>
+      </GTProvider>
+    );
+    await using screen = await render(view(2, { kind: "more", onAction: load }), { router: false });
+    const getAction = () => screen.getByRole("button", { name: "Load older commits" });
+    const outside = screen.getByTestId("outside-history");
+    (getAction().element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(load).toHaveBeenCalledTimes(1);
+    await screen.rerender(view(2, { kind: "loading" }));
+    const duringLoad = document.activeElement?.textContent;
+    await userEvent.keyboard("{Enter}");
+    expect(load).toHaveBeenCalledTimes(1);
+    if (!stay) (outside.element() as HTMLButtonElement).focus();
+    await screen.rerender(view(4));
+    if (!stay) {
+      await expect.element(outside).toHaveFocus();
+      return;
+    }
+    const afterLoad = document.activeElement?.getAttribute("data-row-id");
+    expect({ duringLoad, afterLoad }).toEqual({
+      duringLoad: "Loading older commits…",
+      afterLoad: "2-sha",
+    });
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement?.getAttribute("data-row-id")).toBe("3-sha");
+  },
+);
+
+it("returns from a narrow pending change to the exact selected file without an operation", async () => {
+  const files = ["alpha.md", "beta.md"].map((path): GitChangeFile => ({
+    id: path,
+    path,
+    status: "modified",
+    section: "unstaged",
+    additions: 1,
+    deletions: 0,
+  }));
+  const widen = vi.fn();
+  const release = vi.fn();
+  const stage = vi.fn();
+  const discard = vi.fn();
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div style={{ width: 390, height: 480 }}>
+        <GitWorkbench
+          activeTab="changes"
+          unstaged={files}
+          onStageFile={stage}
+          onDiscardFile={discard}
+          onRequestWiden={widen}
+          onReleaseWidth={release}
+        />
+      </div>
+    </GTProvider>,
+    { router: false },
+  );
+  const selected = screen.container.querySelector<HTMLButtonElement>(
+    'button[data-row-id="beta.md"]',
+  )!;
+  selected.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByRole("button", { name: "Back to changes" })).toHaveFocus();
+  expect(screen.container.querySelector('[data-slot="git-narrow-back-file"]')?.textContent).toBe(
+    "beta.md",
+  );
+  expect(widen).toHaveBeenCalledTimes(1);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => document.activeElement === selected).toBe(true);
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(stage).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
+});
+
+it("references either the whole commit or this historical file from the 372px detail", async () => {
+  const projectId = ProjectId.make(repo.id);
+  const conversationId = ConversationId.make("test-draft");
+  const otherConversationId = ConversationId.make("another-draft");
+  const store = createInteractionTargetStore({ storage: null });
+  const path = "src/theme.ts";
+  store.setExplicitTarget({ conversationId }, "user-select");
+  store.setDraftText(conversationId, "Keep this draft");
+  store.setDraftText(otherConversationId, "Leave the other draft alone");
+  await using screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <div data-exodus-shell="" data-exodus-theme="ember" style={{ width: 372, height: 540 }}>
+        <ConnectedGitWorkbench
+          visible
+          resource={{ kind: "git", projectId }}
+          container="resources"
+          interactionStore={store}
+        />
+      </div>
+    </GTProvider>,
+    { router: false },
+  );
+  await screen.getByRole("tab", { name: "Graph" }).click();
+  await screen.getByRole("button", { name: /\/docs · local · all/ }).click();
+  const whole = screen.getByRole("button", { name: "Reference entire commit" });
+  const fileLabel = "Reference this file's changes";
+  const file = page.getByRole("menuitem", { name: fileLabel, exact: true });
+  const menu = screen.getByRole("button", { name: "Diff options for theme.ts" });
+  const close = screen.getByRole("button", { name: "Close commit details" });
+  expect(store.getDraft(conversationId)?.selection).toBeUndefined();
+  await expect.element(screen.getByRole("button", { name: fileLabel })).not.toBeInTheDocument();
+  await expect.element(file).not.toBeInTheDocument();
+  await expect.element(menu).toBeVisible();
+  expect(screen.container.querySelectorAll('[data-slot="diff-file-menu-trigger"]')).toHaveLength(1);
+  expect(whole.element().getAttribute("data-variant")).toBe("secondary");
+  await whole.click();
+  const wholeReference = {
+    kind: "diff",
+    projectId,
+    scope: { kind: "commit", commitSha: reviewSource.headRef },
+  };
+  expect(store.getDraft(conversationId)?.selection?.resource).toEqual(wholeReference);
+  (close.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(menu).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(file).toBeVisible();
+  await userEvent.keyboard("{End}{ArrowUp}");
+  await expect.element(file).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(store.getDraft(conversationId)?.selection?.resource).toEqual({
+    ...wholeReference,
+    scope: { ...wholeReference.scope, path },
+  });
+  expect(store.getDraft(conversationId)?.text).toBe("Keep this draft");
+  expect(store.getDraft(otherConversationId)?.selection).toBeUndefined();
 });

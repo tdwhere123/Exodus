@@ -36,6 +36,7 @@ export interface DiffFileHeaderProps {
   readonly onWrapLinesChange: (wrap: boolean) => void;
   readonly leadingSlot?: ReactNode | undefined;
   readonly actionsSlot?: ReactNode | undefined;
+  readonly fileReferenceMenuLabel?: string | undefined;
   readonly onBringToConversation?: ((filePath: string) => void) | undefined;
   readonly onCopyPath?: ((file: DiffSurfaceFile) => void) | undefined;
   readonly onOpenFile?: ((file: DiffSurfaceFile) => void) | undefined;
@@ -52,6 +53,7 @@ export function DiffFileHeader({
   onWrapLinesChange,
   leadingSlot,
   actionsSlot,
+  fileReferenceMenuLabel,
   onBringToConversation,
   onCopyPath,
   onOpenFile,
@@ -100,7 +102,7 @@ export function DiffFileHeader({
         ) : null}
 
         {actionsSlot ? <div data-slot="diff-file-actions">{actionsSlot}</div> : null}
-        {onBringToConversation && (
+        {onBringToConversation && !fileReferenceMenuLabel && (
           <Tooltip>
             <TooltipTrigger
               render={
@@ -131,6 +133,8 @@ export function DiffFileHeader({
           onWrapLinesChange={onWrapLinesChange}
           onCopyPath={onCopyPath}
           onOpenFile={onOpenFile}
+          fileReferenceMenuLabel={fileReferenceMenuLabel}
+          onBringToConversation={onBringToConversation}
         />
       </div>
     </div>
@@ -163,6 +167,8 @@ function DiffOptions({
   onWrapLinesChange,
   onCopyPath,
   onOpenFile,
+  fileReferenceMenuLabel,
+  onBringToConversation,
 }: DiffFileHeaderProps) {
   const gt = useGT();
   const { filename } = splitDisplayPath(file.path);
@@ -206,6 +212,12 @@ function DiffOptions({
           {wrapLines ? <Check size={13} aria-hidden="true" /> : null}
         </MenuItem>
         <MenuSeparator />
+        {fileReferenceMenuLabel && onBringToConversation ? (
+          <MenuItem onClick={() => onBringToConversation(file.path)}>
+            <ChatCircle size={14} aria-hidden="true" />
+            {fileReferenceMenuLabel}
+          </MenuItem>
+        ) : null}
         <MenuItem onClick={handleCopyPath}>
           <Copy size={14} aria-hidden="true" />
           <T>Copy path</T>

@@ -42,7 +42,7 @@ it("keeps 12 portraits centered, selects with the keyboard, and preserves the la
   expect(Math.abs((br.left + br.right) / 2 - (pr.left + pr.right) / 2)).toBeLessThan(1);
   expect(Math.abs((br.top + br.bottom) / 2 - (pr.top + pr.bottom) / 2)).toBeLessThan(1);
   const preview = screen.getByRole("img", { name: "Configuration preview" }).element();
-  const frame = preview.parentElement!;
+  const frame = preview.closest('[data-slot="portrait-stage"]')!;
   expect(frame.getBoundingClientRect().width).toBe(48);
   expect(parseFloat(getComputedStyle(frame).paddingLeft)).toBeCloseTo(3.84);
   await expect.element(screen.getByRole("img", { name: "Custom avatar" })).toHaveTextContent("L");

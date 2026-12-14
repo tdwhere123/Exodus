@@ -46,7 +46,7 @@ export function ApprovalChoices({
           <p
             key={decision}
             id={warningId + decision}
-            className="basis-full text-(color:--ex-warning-text) text-(length:--ex-text-caption)"
+            className="basis-full wrap-anywhere text-(color:--ex-warning-text) text-(length:--ex-text-caption)"
           >
             {label}: {warning}
           </p>
@@ -56,14 +56,15 @@ export function ApprovalChoices({
         <Button
           key={decision}
           disabled={disabled}
-          size="compact"
+          size="sm-multiline"
+          className="max-w-full"
           aria-busy={busyDecision === decision || undefined}
           aria-describedby={warning ? warningId + decision : undefined}
           variant={decision === "accept" && !warning ? "default" : "secondary"}
           onClick={() => onChoose(decision)}
         >
           {busyDecision === decision && <Spinner size="xs" aria-hidden />}
-          {label}
+          <span className="min-w-0 wrap-anywhere">{label}</span>
         </Button>
       ))}
     </>

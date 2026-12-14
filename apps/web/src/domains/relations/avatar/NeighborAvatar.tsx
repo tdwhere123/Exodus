@@ -21,6 +21,7 @@ export interface NeighborAvatarProps {
   readonly name: string;
   readonly shape?: NeighborAvatarShape;
   readonly decorative?: boolean;
+  readonly gesture?: boolean;
   readonly badge?: ReactNode;
   readonly className?: string;
 }
@@ -70,6 +71,7 @@ export function NeighborAvatar({
   name,
   shape = "open",
   decorative = true,
+  gesture,
   badge,
   className,
 }: NeighborAvatarProps) {
@@ -97,6 +99,7 @@ export function NeighborAvatar({
           {...(resolved.opticalCenter ? { opticalCenter: resolved.opticalCenter } : {})}
           fallbackLabel={name}
           shape={shape}
+          gesture={gesture ?? variant === "half-body"}
         />
       </span>
       {badge ? <span data-slot="neighbor-avatar-badge">{badge}</span> : null}
