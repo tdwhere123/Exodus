@@ -44,7 +44,7 @@
   border-radius: var(--ex-radius-control);
   background: transparent;
   color: var(--ex-text-muted);
-  font-size: 11.5px;
+  font-size: var(--ex-text-caption);
   line-height: 1.4;
   overflow-wrap: anywhere;
   text-align: center;
@@ -139,7 +139,7 @@
   border-radius: 12px;
   background: var(--ex-well-bg);
   color: var(--ex-text);
-  font-size: 12px;
+  font-size: var(--ex-text-ui);
   line-height: 1.52;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -175,7 +175,7 @@
 
 [data-slot="handoff-item-preview"] {
   color: var(--ex-text-muted);
-  font-size: 11.5px;
+  font-size: var(--ex-text-caption);
   line-height: 1.45;
 }
 

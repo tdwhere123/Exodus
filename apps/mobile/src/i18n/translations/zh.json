@@ -1058,7 +1058,7 @@
   "d6f6b0c536401f97": "图片模板",
   "1def3827b7403ac6": "邮件模板",
   "9ed38458996c973a": "Slack 模板",
-  "207267a58d3542ba": "停止录音后，{environment} 会将录音发送至 OpenRouter。OpenRouter 决定由谁运行模型。T3 会请求不保留数据；你的 OpenRouter 账户可能允许出于安全目的保留数据。",
+  "24560d8f73db0e99": "停止录音后，{environment} 会将录音发送至 OpenRouter。OpenRouter 决定由谁运行模型。Exodus 会请求不保留数据；你的 OpenRouter 账户可能允许出于安全目的保留数据。",
   "81b64c298285297c": "停止后，{environment} 会将你的录音和词汇提示（包括项目名称）发送到 {provider}。",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "分支",

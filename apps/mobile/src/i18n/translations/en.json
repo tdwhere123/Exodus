@@ -1058,7 +1058,7 @@
   "d6f6b0c536401f97": "Image template",
   "1def3827b7403ac6": "Email template",
   "9ed38458996c973a": "Slack template",
-  "207267a58d3542ba": "After you stop, {environment} sends the recording to OpenRouter. OpenRouter chooses who runs your model. T3 requests zero data retention; your OpenRouter account may allow safety retention.",
+  "24560d8f73db0e99": "After you stop, {environment} sends the recording to OpenRouter. OpenRouter chooses who runs your model. Exodus requests zero data retention; your OpenRouter account may allow safety retention.",
   "81b64c298285297c": "After you stop, {environment} sends your recording and vocabulary hints, including project names, to {provider}.",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "Branch",

@@ -9,10 +9,6 @@ export const CURSOR_MINIMAL_DIFF_UNSAFE_CSS = `
 [data-virtualizer-buffer] {
   --code-background: var(--ex-code-bg);
   --code-foreground: var(--ex-text);
-  --diffs-font-family: var(--ex-font-mono) !important;
-  --diffs-header-font-family: var(--ex-font-sans) !important;
-  --diffs-font-size: var(--font-size-code, 12px);
-  --diffs-line-height: round(up, calc(var(--diffs-font-size) * 1.55), 1px);
   --diffs-bg: var(--ex-code-bg) !important;
   --diffs-light-bg: var(--ex-code-bg) !important;
   --diffs-dark-bg: var(--ex-code-bg) !important;

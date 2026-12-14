@@ -1058,7 +1058,7 @@
   "d6f6b0c536401f97": "Modèle d’image",
   "1def3827b7403ac6": "Modèle d’e-mail",
   "9ed38458996c973a": "Modèle Slack",
-  "207267a58d3542ba": "Une fois l’enregistrement arrêté, {environment} l’envoie à OpenRouter. OpenRouter choisit qui exécute votre modèle. T3 demande une conservation nulle des données ; votre compte OpenRouter peut autoriser une conservation à des fins de sécurité.",
+  "24560d8f73db0e99": "Une fois l’enregistrement arrêté, {environment} l’envoie à OpenRouter. OpenRouter choisit qui exécute votre modèle. Exodus demande une conservation nulle des données ; votre compte OpenRouter peut autoriser une conservation à des fins de sécurité.",
   "81b64c298285297c": "Une fois l’enregistrement arrêté, {environment} envoie votre enregistrement et des indications de vocabulaire, y compris les noms de projets, à {provider}.",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "Branche",

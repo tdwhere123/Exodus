@@ -1058,7 +1058,7 @@
   "d6f6b0c536401f97": "Plantilla de imagen",
   "1def3827b7403ac6": "Plantilla de correo electrónico",
   "9ed38458996c973a": "Plantilla de Slack",
-  "207267a58d3542ba": "Cuando te detengas, {environment} envía la grabación a OpenRouter. OpenRouter elige quién ejecuta tu modelo. T3 solicita retención de datos cero; tu cuenta de OpenRouter puede permitir la retención por seguridad.",
+  "24560d8f73db0e99": "Cuando te detengas, {environment} envía la grabación a OpenRouter. OpenRouter elige quién ejecuta tu modelo. Exodus solicita retención de datos cero; tu cuenta de OpenRouter puede permitir la retención por seguridad.",
   "81b64c298285297c": "Cuando te detengas, {environment} envía tu grabación y las pistas de vocabulario, incluidos los nombres de proyecto, a {provider}.",
   "8e551e83aa1b35ca": "PR",
   "70c699d18aaa4c6c": "Rama",

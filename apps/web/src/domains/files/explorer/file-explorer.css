@@ -306,7 +306,7 @@
   background: var(--ex-code-bg);
   color: var(--ex-text);
   font-family: var(--ex-font-mono);
-  font-size: var(--font-size-code, 12px);
+  font-size: var(--ex-text-code);
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;

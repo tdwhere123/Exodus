@@ -1023,7 +1023,7 @@
 [data-slot="conversation-timeline-notice"],
 [data-slot="conversation-timeline-page"] {
   color: var(--ex-text-muted);
-  font-size: 0.875rem;
+  font-size: var(--ex-text-ui);
 }
 
 [data-slot="conversation-timeline-page"] {
@@ -1052,7 +1052,7 @@
   justify-content: center;
   gap: 0.625rem;
   color: var(--ex-text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--ex-text-caption);
 }
 
 [data-slot="conversation-timeline-unread"]::before,

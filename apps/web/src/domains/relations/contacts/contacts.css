@@ -347,9 +347,10 @@
   color: var(--ex-text);
   border-radius: var(--ex-radius-pill);
   min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  font-size: 11px;
+  min-height: 18px;
+  height: auto;
+  padding: 2px 5px;
+  font-size: var(--ex-text-micro);
   font-weight: var(--ex-weight-medium);
   line-height: 1;
   font-variant-numeric: tabular-nums;

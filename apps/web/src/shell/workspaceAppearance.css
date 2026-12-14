@@ -3,8 +3,6 @@
   --desk-ui-family:
     "MiSans VF", "Inter Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
   --desk-code-family: "JetBrains Mono Variable", "Noto Sans SC", ui-monospace, monospace;
-  --desk-ui-size: 12px;
-  --desk-code-size: var(--font-size-code, 12px);
   --desk-regular: 330;
   --desk-medium: 380;
   --desk-semibold: 520;
@@ -23,17 +21,6 @@ body[data-exodus-shell]:has([data-ex-desktop]) {
   --font-weight-normal: var(--ex-weight-regular);
   --font-weight-medium: var(--ex-weight-medium);
   --font-weight-semibold: var(--ex-weight-semibold);
-  --ex-text-ui: var(--desk-ui-size);
-  --ex-text-body: var(--ex-text-ui);
-  --ex-text-title: calc(var(--ex-text-ui) + 1px);
-  --ex-text-display: var(--ex-text-title);
-  --ex-text-caption: calc(var(--ex-text-ui) - 1px);
-  --ex-text-micro: var(--ex-text-caption);
-  --text-2xs: var(--ex-text-caption);
-  --text-xs: var(--ex-text-caption);
-  --text-sm: var(--ex-text-ui);
-  --text-base: var(--ex-text-ui);
-  --text-lg: var(--ex-text-title);
 }
 [data-ex-desktop][data-exodus-shell],
 body:has([data-ex-desktop]) {
@@ -441,12 +428,12 @@ body[data-exodus-shell]:has(
   [data-slot="conversation-timeline-message"] .chat-markdown {
     text-autospace: normal;
     font-size: var(--ex-text-body);
-    line-height: calc(1.68 + var(--desk-spacing));
+    line-height: var(--ex-leading-reading);
     font-weight: var(--desk-reading-weight);
     text-wrap: pretty;
     :is(pre, code) {
       font-family: var(--ex-font-mono);
-      font-size: var(--desk-code-size);
+      font-size: var(--ex-text-code);
       font-weight: 400;
     }
     :not(pre) > code {
@@ -458,13 +445,7 @@ body[data-exodus-shell]:has(
   [data-slot="conversation-timeline-message"][data-author="assistant"] .chat-markdown {
     :is(h1, h2, h3, h4, h5, h6) {
       margin-block: 1.2em 0.4em;
-      font-size: 1em;
-      line-height: 1.45;
-      font-weight: var(--ex-weight-semibold);
       text-wrap: balance;
-    }
-    :is(h1, h2) {
-      font-size: var(--ex-text-title);
     }
     > :is(p, ol, ul, .chat-markdown-table-container) {
       margin-block: 0.65em;
