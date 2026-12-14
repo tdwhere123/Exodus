@@ -15,7 +15,7 @@ import type {
 import { navigateListRows, useDrilldownFocus } from "../workbench/listNavigation";
 import { BranchFilterBar } from "./BranchFilterBar";
 import { CommitGraphRow } from "./CommitGraphRow";
-import { computeCommitLanes } from "./commitLanes";
+import { computeCommitLanes, minimumCommitLaneColumns } from "./commitLanes";
 import "./git-graph.css";
 
 export interface GitGraphViewProps {
@@ -142,11 +142,7 @@ function CommitHistory({
     commits.find((commit) => commit.hash === selectedHash)?.hash ??
     commits[0]?.hash;
   const laneRows = computeCommitLanes(commits);
-  // Don't reserve a past octopus merge's full width for every single-lane row.
-  const maxLaneCount = Math.min(
-    4,
-    laneRows.reduce((max, row) => Math.max(max, row.laneCount), 1),
-  );
+  const columnLaneCount = minimumCommitLaneColumns(laneRows);
   return loading ? (
     <div data-slot="git-graph-loading" aria-busy="true" aria-label={gt("Loading commit history")}>
       <span data-slot="git-skeleton-row" />
@@ -192,7 +188,7 @@ function CommitHistory({
             commit={commit}
             layout={laneRows[index]!}
             next={laneRows[index + 1]}
-            columnLaneCount={maxLaneCount}
+            columnLaneCount={columnLaneCount}
             tabStop={commit.hash === tabStop}
             selected={commit.hash === selectedHash}
             onSelect={onSelect}

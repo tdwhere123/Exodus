@@ -68,7 +68,8 @@ import {
 import type { TimelineLiveItems } from "./live/timelineLiveItems";
 import { useTimelineWindow } from "./useTimelineWindow";
 import {
-  TimelineNavigationHost,
+  TimelineDraftNavigationHost,
+  TimelineHistoryHost,
   type TimelineAnchorControls,
 } from "./viewport/TimelineNavigationHost";
 import { TimelineViewport, type TimelineSourceStatus } from "./viewport/TimelineViewport";
@@ -776,14 +777,18 @@ function MountedTimeline({
       </div>
     </div>
   );
+  const content = openHistoryLink ? (
+    <TimelineHistoryHost onOpenHistoryLink={openHistoryLink}>{timelineNode}</TimelineHistoryHost>
+  ) : (
+    timelineNode
+  );
   return (
-    <TimelineNavigationHost
+    <TimelineDraftNavigationHost
       conversationId={conversationId}
       canJump={visible && controls.canOpenAnchor}
       controls={controls}
-      onOpenHistoryLink={openHistoryLink}
     >
-      {renderContainer ? renderContainer({ timeline: timelineNode, controls }) : timelineNode}
-    </TimelineNavigationHost>
+      {renderContainer ? renderContainer({ timeline: content, controls }) : content}
+    </TimelineDraftNavigationHost>
   );
 }

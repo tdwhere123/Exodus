@@ -20,21 +20,31 @@ export interface TimelineAnchorControls {
   readonly roomMessages?: readonly RoomMessage[] | undefined;
 }
 
-/** Both quoted messages and in-flow history links navigate the owning timeline. */
-export function TimelineNavigationHost({
+/** Keep the capability value independent from row/slot children reconciled by the timeline. */
+export function TimelineHistoryHost({
+  onOpenHistoryLink,
+  children,
+}: {
+  readonly onOpenHistoryLink: (target: HistoryLinkTarget) => void;
+  readonly children: ReactNode;
+}) {
+  const inherited = use(MarkdownHostContext);
+  const capabilities = { ...inherited, onOpenHistoryLink };
+  return <MarkdownHostContext value={capabilities}>{children}</MarkdownHostContext>;
+}
+
+/** The same draft jump capability also reaches composers in a Fork's outer layout. */
+export function TimelineDraftNavigationHost({
   conversationId,
   canJump,
   controls: { items, roomMessages, openAnchor },
-  onOpenHistoryLink,
   children,
 }: {
   readonly conversationId: ConversationId;
   readonly canJump: boolean;
   readonly controls: TimelineAnchorControls;
-  readonly onOpenHistoryLink: ((target: HistoryLinkTarget) => void) | undefined;
   readonly children: ReactNode;
 }) {
-  const inherited = use(MarkdownHostContext);
   const jumpToDraftMessage = useStableCallback((selection: SelectionReference) => {
     const { resource, messageAnchor, messageLocation } = selection;
     if (
@@ -63,15 +73,5 @@ export function TimelineNavigationHost({
     return true;
   });
 
-  return (
-    <DraftMessageJump value={jumpToDraftMessage}>
-      {onOpenHistoryLink ? (
-        <MarkdownHostContext value={{ ...inherited, onOpenHistoryLink }}>
-          {children}
-        </MarkdownHostContext>
-      ) : (
-        children
-      )}
-    </DraftMessageJump>
-  );
+  return <DraftMessageJump value={jumpToDraftMessage}>{children}</DraftMessageJump>;
 }
