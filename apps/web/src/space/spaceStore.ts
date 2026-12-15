@@ -16,8 +16,11 @@ import {
   getActivePaneView,
   getActiveResourceView,
   getSelectedGroupView,
+  MAX_EXTENSION_SECTIONS,
   resourcePanes,
+  sameExtensionSection,
   visiblePaneConversationId,
+  type ExtensionNavigationRef,
   type FloatingBounds,
   type MergeableSpaceDocument,
   type ResourcePresentation,
@@ -34,7 +37,7 @@ import {
   setSplitRatioInLayout,
   updateFloatingPane,
 } from "./layout/resourceTree";
-import { createSpaceLayoutAdmission } from "./spaceLayoutCodec";
+import { createSpaceLayoutAdmission, decodeExtensionSection } from "./spaceLayoutCodec";
 import { openViewInPaneLayout, type PaneDestination } from "./layout/viewPlacement";
 import {
   createSpacePersistence,
@@ -177,6 +180,7 @@ export interface SpaceStore {
     paneIndex?: number,
   ): void;
   toggleNavigationExpanded(): void;
+  setExtensionSection(ref: ExtensionNavigationRef, present: boolean): boolean;
   setResourcesCollapsed(collapsed: boolean): void;
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
@@ -738,6 +742,22 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         group === "activity" || identityKey !== null ? identityKey : undefined,
       ),
     closeView,
+    setExtensionSection: (input, present) => {
+      const ref = decodeExtensionSection(input);
+      if (!ref) return false;
+      const { extensionSections = [], ...slot } = snapshot.effectiveLayout.navigation;
+      const index = extensionSections.findIndex((section) => sameExtensionSection(section, ref));
+      if ((index !== -1) === present) return true;
+      if (present && extensionSections.length >= MAX_EXTENSION_SECTIONS) return false;
+      const next = present
+        ? [...extensionSections, ref]
+        : extensionSections.filter((_, position) => position !== index);
+      updateCurrentLayerLayout((layout) => ({
+        ...layout,
+        navigation: next.length ? { ...slot, extensionSections: next } : slot,
+      }));
+      return true;
+    },
     toggleNavigationExpanded: () =>
       updateCurrentLayerLayout((layout) => ({
         ...layout,

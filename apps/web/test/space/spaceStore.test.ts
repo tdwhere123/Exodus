@@ -1,4 +1,8 @@
-import type { ConversationId, ProjectId } from "@exodus/contracts/protocol/identity";
+import {
+  EnvironmentId,
+  type ConversationId,
+  type ProjectId,
+} from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -9,6 +13,7 @@ import {
   createViewRef,
   DEFAULT_RESOURCES_PANE_ID,
   DEFAULT_SPACE_ID,
+  MAX_EXTENSION_SECTIONS,
   resourcePanes,
   RESOURCES_DEFAULT_WIDTH_PX,
   type SpaceLayout,
@@ -27,6 +32,11 @@ import { defineViewManifest } from "~/space/viewRegistry";
 
 const FILE_REF = { kind: "file", projectId: "proj-1" as ProjectId, path: "README.md" } as const;
 const GIT_REF = { kind: "git", projectId: "proj-1" as ProjectId } as const;
+const SECTION = {
+  environmentId: EnvironmentId.make("local"),
+  extensionId: "personal.notes",
+  sectionId: "document.extract",
+};
 
 const CONTACTS_MANIFEST = defineViewManifest({
   kind: "contacts",
@@ -106,6 +116,48 @@ function createDisposableStore(options?: Parameters<typeof createSpaceStore>[0])
 }
 
 describe("spaceStore", () => {
+  it("persists section membership only in the edited Space and drops temporary changes on Back", () => {
+    const storage = createMemoryStorage();
+    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    const original = store.getSnapshot().effectiveLayout;
+    const copy = store.createSpace({ name: "Reading", mode: "current" });
+    const ref = { ...SECTION };
+    expect(store.setExtensionSection(ref, true)).toBe(true);
+    ref.sectionId = "other";
+    const added = store.getSnapshot();
+    expect(added.effectiveLayout.navigation.extensionSections).toEqual([SECTION]);
+    expect(store.setExtensionSection(SECTION, true)).toBe(true);
+    expect(store.getSnapshot()).toBe(added);
+    expect(store.openResourceInTemporaryLayer(FILE_REF)).toBe(true);
+    expect(store.setExtensionSection(SECTION, false)).toBe(true);
+    expect(store.getSnapshot().effectiveLayout.navigation.extensionSections).toBeUndefined();
+    expect(store.popTemporaryLayer()).toBe(true);
+    expect(store.getSnapshot().effectiveLayout.navigation.extensionSections).toEqual([SECTION]);
+    store.switchSpace(DEFAULT_SPACE_ID);
+    expect(store.getSnapshot().effectiveLayout).toEqual(original);
+    store.flushPersistence();
+    using reopened = createDisposableStore({ storage, persistDebounceMs: 0 });
+    expect(reopened.getSnapshot().effectiveLayout).toEqual(original);
+    reopened.switchSpace(copy.id);
+    expect(reopened.getSnapshot().effectiveLayout.navigation.extensionSections).toEqual([SECTION]);
+    expect(reopened.setExtensionSection(SECTION, false)).toBe(true);
+    expect(reopened.getSnapshot().effectiveLayout).toStrictEqual(original);
+  });
+
+  it("refuses malformed or excess sections without making the layout unsavable", () => {
+    using store = createDisposableStore({ storage: null });
+    const withPayload = { ...SECTION, source: "private" };
+    expect(store.setExtensionSection(withPayload, true)).toBe(false);
+    for (let i = 0; i < MAX_EXTENSION_SECTIONS; i++) {
+      expect(store.setExtensionSection({ ...SECTION, sectionId: `section-${i}` }, true)).toBe(true);
+    }
+    const full = store.getSnapshot();
+    expect(store.setExtensionSection(SECTION, true)).toBe(false);
+    expect(store.getSnapshot()).toBe(full);
+    expect(store.setExtensionSection({ ...SECTION, sectionId: "section-0" }, false)).toBe(true);
+    expect(store.setExtensionSection(SECTION, true)).toBe(true);
+  });
+
   it("rejects an old Space revision even when the new Space shares the same layout", () => {
     using store = createDisposableStore({ storage: null });
     store.addViewToResources(FILE_REF);
@@ -807,6 +859,7 @@ describe("spaceStore", () => {
     expect(JSON.stringify(pending[0]?.input.layout)).not.toContain('"kind":"git"');
 
     expect(store.addViewToResources(GIT_REF)).toBe(true);
+    expect(store.setExtensionSection(SECTION, true)).toBe(true);
     store.toggleNavigationExpanded();
     const release = (item: (typeof pending)[number]) => {
       if (item.input.expectedRevision !== revision) {
@@ -837,6 +890,10 @@ describe("spaceStore", () => {
 
     expect(gitWrites.length).toBeGreaterThan(0);
     expect(gitWrites.every((expectedRevision) => expectedRevision >= 1)).toBe(true);
+    expect(
+      decodePersistedSpaces(JSON.stringify(latest.layout))?.spaces[0]?.saved.navigation
+        .extensionSections,
+    ).toEqual([SECTION]);
     const kinds = resourcePanes(store.getSnapshot().activeSpace.saved.resources).flatMap((pane) =>
       pane.views.map((view) => view.resource.kind),
     );

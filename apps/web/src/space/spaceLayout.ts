@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   ResourceRef,
   type ResourceRef as ResourceRefType,
@@ -29,6 +30,7 @@ export const DEFAULT_RESOURCES_PANE_ID = "pane-0";
 export const SECONDARY_RESOURCES_PANE_ID = "pane-1";
 export const MAX_RESOURCE_PANES = 6;
 export const MAX_FLOATING_PANES = 6;
+export const MAX_EXTENSION_SECTIONS = 32;
 export const FLOAT_MIN_WIDTH_PX = 240;
 export const FLOAT_MIN_HEIGHT_PX = 160;
 const FLOAT_EDGE_SNAP_PX = 12;
@@ -58,9 +60,28 @@ export interface ViewGroup {
   readonly activeKey: string | null;
 }
 
+/** Workspace preferences outlive a provider's registration and contain no executable payload. */
+export interface ExtensionNavigationRef {
+  readonly environmentId: EnvironmentId;
+  readonly extensionId: string;
+  readonly sectionId: string;
+}
+
+export function sameExtensionSection(
+  a: ExtensionNavigationRef,
+  b: ExtensionNavigationRef,
+): boolean {
+  return (
+    a.environmentId === b.environmentId &&
+    a.extensionId === b.extensionId &&
+    a.sectionId === b.sectionId
+  );
+}
+
 export interface NavigationSlotLayout {
   readonly expanded: boolean;
   readonly view: ViewRef | null;
+  readonly extensionSections?: readonly ExtensionNavigationRef[];
 }
 
 export interface ActivitySlotLayout {

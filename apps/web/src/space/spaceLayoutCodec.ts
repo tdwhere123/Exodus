@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   RESOURCE_REF_KINDS,
   ResourceRef,
@@ -17,12 +18,15 @@ import {
   FLOAT_MIN_HEIGHT_PX,
   FLOAT_MIN_WIDTH_PX,
   getActiveResourceView,
+  MAX_EXTENSION_SECTIONS,
   MAX_FLOATING_PANES,
   MAX_RESOURCE_PANES,
   resourcePanes,
   RESOURCES_MIN_WIDTH_PX,
+  sameExtensionSection,
   type ComposerSlotLayout,
   type ContainerKind,
+  type ExtensionNavigationRef,
   type FloatingBounds,
   type FloatingPane,
   type LayoutNode,
@@ -143,12 +147,49 @@ function decodeViewGroup(
   return { views, activeKey };
 }
 
-function decodeNavigationSlot(raw: unknown): NavigationSlotLayout | null {
-  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, ["expanded", "view"])) return null;
+function isSectionIdentifier(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 128 &&
+    value.trim() === value &&
+    /^[^\p{Cc}\p{Cf}]+$/u.test(value)
+  );
+}
+
+export function decodeExtensionSection(raw: unknown): ExtensionNavigationRef | null {
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, ["environmentId", "extensionId", "sectionId"]))
+    return null;
+  const { environmentId, extensionId, sectionId } = raw;
+  if (
+    !isSectionIdentifier(environmentId) ||
+    !isSectionIdentifier(extensionId) ||
+    !isSectionIdentifier(sectionId)
+  )
+    return null;
+  return { environmentId: EnvironmentId.make(environmentId), extensionId, sectionId };
+}
+
+function decodeNavigationSlot(raw: unknown, version: number): NavigationSlotLayout | null {
+  const keys = version === 3 ? ["expanded", "view", "extensionSections"] : ["expanded", "view"];
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, keys)) return null;
   if (typeof raw.expanded !== "boolean") return null;
-  if (raw.view === null) return { expanded: raw.expanded, view: null };
-  const view = decodeViewRef(raw.view);
-  return view ? { expanded: raw.expanded, view } : null;
+  const view = raw.view === null ? null : decodeViewRef(raw.view);
+  if (raw.view !== null && !view) return null;
+  const slot = { expanded: raw.expanded, view };
+  if (!("extensionSections" in raw)) return slot;
+  if (
+    !Array.isArray(raw.extensionSections) ||
+    raw.extensionSections.length > MAX_EXTENSION_SECTIONS
+  )
+    return null;
+  const extensionSections: ExtensionNavigationRef[] = [];
+  for (const item of raw.extensionSections) {
+    const ref = decodeExtensionSection(item);
+    if (!ref || extensionSections.some((previous) => sameExtensionSection(previous, ref)))
+      return null;
+    extensionSections.push(ref);
+  }
+  return extensionSections.length ? { ...slot, extensionSections } : slot;
 }
 
 function decodeV1SpaceLayout(
@@ -504,7 +545,7 @@ export function decodeSpaceLayout(raw: unknown): SpaceLayout | null {
   if (!hasOnlyKeys(raw, versionKeys)) return null;
   if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) return null;
 
-  const navigation = decodeNavigationSlot(raw.navigation);
+  const navigation = decodeNavigationSlot(raw.navigation, raw.version);
   if (!navigation) return null;
 
   const seenKeys = new Set(navigation.view ? [navigation.view.identityKey] : []);
