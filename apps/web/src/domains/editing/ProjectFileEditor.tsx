@@ -58,7 +58,7 @@ import {
   type ProjectFileEditorIo,
   type ProjectFileEditorProps,
 } from "./editingTypes";
-import { CurrentFileDetails } from "./CurrentFileDetails";
+import { CurrentFileDetails } from "./observation/CurrentFileDetails";
 import { createProjectFileEditorIo } from "./projectFileEditorIo";
 
 const editorSelections = new WeakMap<object, CodeEditorSelection | null>();

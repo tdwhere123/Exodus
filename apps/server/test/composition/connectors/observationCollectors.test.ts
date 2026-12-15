@@ -110,6 +110,8 @@ import {
   ObservationCollectorFailed,
   type PushObservationCollector,
 } from "../../../src/observation/collectorDriverRegistry.ts";
+import { workspaceFileSourceDefinition } from "../../../src/workspace/files/observation/workspaceFileSource.ts";
+import { WorkspaceFileWatchReadout } from "../../../src/workspace/files/observation/workspaceFileWatch.ts";
 import { layerObservationCollectors } from "../../../src/composition/connectors/observationCollectors.ts";
 import {
   fromEntries,
@@ -1981,5 +1983,42 @@ it.effect(
           ),
         ),
       );
+    }),
+);
+
+it.effect(
+  "keeps saved file subscriptions with the receipt owner in either contribution order",
+  () =>
+    Effect.gen(function* () {
+      const starts: string[] = [];
+      const contribution = (name: string): PushObservationCollector => ({
+        lifecycle: "push",
+        definition: workspaceFileSourceDefinition,
+        start: () =>
+          Effect.sync(() => {
+            starts.push(name);
+          }),
+        stop: () => Effect.void,
+      });
+      const a = contribution("a");
+      const b = contribution("b");
+      for (const push of [
+        [a, b],
+        [b, a],
+      ]) {
+        const harness = buildCollectorTestHarness({ push });
+        yield* Effect.gen(function* () {
+          const watch = yield* WorkspaceFileWatchReadout;
+          // A stale config must fail on its provider, even if a replacement would accept it.
+          yield* seedPush(a);
+          yield* harness.runPollCycle();
+          assert.equal(
+            watch.readReceipt(ObservationSubscriptionId.make("fixture-push"), EntityVersion.make(1))
+              ?.state,
+            "failed",
+          );
+          assert.deepEqual(starts, []);
+        }).pipe(Effect.provide(harness.layer));
+      }
     }),
 );

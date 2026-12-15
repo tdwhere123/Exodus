@@ -1,3 +1,4 @@
+import * as NodeWorkerThreads from "node:worker_threads";
 import { expect, it } from "@effect/vitest";
 import type { SourceExtension } from "@exodus/observation-core/extension";
 import * as Effect from "effect/Effect";
@@ -57,7 +58,14 @@ it.live("withdraws dependent services during failed reload and recovers on valid
 
 it.live("releases registrations before the next host starts even after failure", () =>
   Effect.gen(function* () {
-    let active = 0;
+    const { port1, port2 } = yield* Effect.acquireRelease(
+      Effect.sync(() => new NodeWorkerThreads.MessageChannel()),
+      (ports) =>
+        Effect.sync(() => {
+          ports.port1.close();
+          ports.port2.close();
+        }),
+    );
     for (const revision of [1, 2]) {
       const cycle = Effect.scoped(
         Effect.gen(function* () {
@@ -66,9 +74,10 @@ it.live("releases registrations before the next host starts even after failure",
             {
               ...provider,
               activate: (config, ctx) => {
-                active++;
+                const respond = () => port1.postMessage(config.revision);
+                port1.on("message", respond);
                 ctx.onDispose(() => {
-                  active--;
+                  port1.off("message", respond);
                 });
                 return provider.activate(config, ctx);
               },
@@ -76,12 +85,20 @@ it.live("releases registrations before the next host starts even after failure",
             { revision },
           );
           expect(yield* Effect.promise(instance.ready)).toEqual({ revision });
-          expect(active).toBe(1);
+          expect(port1.listenerCount("message")).toBe(1);
+          const reply = yield* Effect.promise(
+            () =>
+              new Promise<number>((resolve) => {
+                port2.once("message", resolve);
+                port2.postMessage("read");
+              }),
+          );
+          expect(reply).toBe(revision);
           if (revision === 1) return yield* Effect.fail("host stopped");
         }),
       );
       expect((yield* Effect.result(cycle))._tag).toBe(revision === 1 ? "Failure" : "Success");
-      expect(active).toBe(0);
+      expect(port1.listenerCount("message")).toBe(0);
     }
   }),
 );

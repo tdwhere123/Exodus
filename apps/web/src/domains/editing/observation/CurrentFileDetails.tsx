@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { HardDrives } from "~/ui/icons";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
-import type { ProjectFileEditorIo } from "./editingTypes";
+import type { ProjectFileEditorIo } from "../editingTypes";
 
 export function CurrentFileDetails({
   target,

@@ -308,6 +308,16 @@
       }
     },
     {
+      "name": "cordis",
+      "version": "4.0.0-rc.15",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/cordiverse/cordis/blob/09f7b8f857b75aab7034398b69d943f46e61eba5/LICENSE",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2021-present Shigma"]
+      }
+    },
+    {
       "name": "saxes",
       "version": "6.0.0",
       "license": "ISC",
