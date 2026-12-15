@@ -154,3 +154,45 @@ it.live("withdraws in-flight material on configuration change and releases each 
     expect(released).toEqual(["markdown", "text"]);
   }),
 );
+
+it.live("rejects overlapping replacements and stop until the old binding drains", () =>
+  Effect.gen(function* () {
+    const docs = makeDocumentServices(yield* makeSourceExtensions());
+    docs.install(extractDocument, settings);
+    const second = docs.install({ ...extractDocument, id: "local.second" }, settings);
+    docs.install({ ...extractDocument, id: "local.third" }, { format: "text" });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    docs.install(
+      {
+        ...translateDocument,
+        activate(config, context) {
+          context.onDispose(() => {
+            entered.resolve();
+            return release.promise;
+          });
+          return translateDocument.activate(config, context);
+        },
+      },
+      dictionary,
+    );
+    yield* Effect.promise(async () => {
+      await docs.select(extract, extractDocument.id);
+      await docs.select(translate, translateDocument.id);
+      const changing = docs.select(extract, "local.second");
+      try {
+        await entered.promise;
+        await expect(docs.select(extract, "local.third")).rejects.toMatchObject({
+          reason: "changed",
+        });
+        await expect(second.stop()).rejects.toMatchObject({ reason: "changed" });
+      } finally {
+        release.resolve();
+        await changing;
+      }
+      await docs.select(extract, "local.third");
+      await docs.select(extract, "local.third");
+    });
+    expect(yield* docs.call(translate, access)).toBe("# 你好!");
+  }).pipe(Effect.scoped),
+);

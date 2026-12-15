@@ -40,6 +40,20 @@ export function makeDocumentServices(
     }
   >();
 
+  // A Cordis service name is occupied until its dependants finish disposal.
+  const changing = new Set<string>();
+  async function change(service: DocumentServiceRef, apply: (key: string) => Promise<void>) {
+    const key = serviceKey(service);
+    if (changing.has(key))
+      throw new DocumentServiceError({ service: service.name, reason: "changed" });
+    changing.add(key);
+    try {
+      await apply(key);
+    } finally {
+      changing.delete(key);
+    }
+  }
+
   function install<Config>(
     extension: DocumentExtension<Config>,
     config: unknown,
@@ -76,17 +90,23 @@ export function makeDocumentServices(
         await provider.ready();
       },
       async update(raw: unknown) {
-        await provider.update(extension.configure(raw));
+        await change(provides, async () => {
+          if (installed.get(instanceId)?.manifest !== manifest)
+            throw new DocumentServiceError({ service: provides.name, reason: "changed" });
+          await provider.update(extension.configure(raw));
+        });
       },
       async stop() {
-        if (installed.get(instanceId)?.manifest !== manifest) return;
-        installed.delete(instanceId);
-        const binding = selected.get(serviceKey(provides));
-        if (binding?.manifest === manifest) {
-          selected.delete(serviceKey(provides));
-          await binding.stop();
-        }
-        await provider.stop();
+        await change(provides, async (key) => {
+          if (installed.get(instanceId)?.manifest !== manifest) return;
+          installed.delete(instanceId);
+          const binding = selected.get(key);
+          if (binding?.manifest === manifest) {
+            selected.delete(key);
+            await binding.stop();
+          }
+          await provider.stop();
+        });
       },
     };
   }
@@ -94,51 +114,61 @@ export function makeDocumentServices(
   // Cordis withdraws and rebuilds dependants through this stable service key.
   // Installing another compatible provider never publishes to it.
   async function select(service: DocumentServiceRef, id: string, instanceId = id) {
-    const candidate = installed.get(instanceId);
-    if (!candidate || candidate.manifest.id !== id) {
-      throw new DocumentServiceError({ service: service.name, reason: "missing" });
-    }
-    const key = serviceKey(service);
-    if (serviceKey(candidate.manifest.provides) !== key) {
-      throw new DocumentServiceError({ service: service.name, reason: "incompatible" });
-    }
-    const stage = await candidate.ready();
-    // A candidate may only be ready because it consumes the service it would replace.
-    for (let input = stage.upstream; input; input = input.upstream) {
-      if (serviceKey(input.manifest.provides) === key) {
+    await change(service, async (key) => {
+      const candidate = installed.get(instanceId);
+      if (!candidate || candidate.manifest.id !== id) {
+        throw new DocumentServiceError({ service: service.name, reason: "missing" });
+      }
+      if (serviceKey(candidate.manifest.provides) !== key) {
         throw new DocumentServiceError({ service: service.name, reason: "incompatible" });
       }
-    }
-    if (!stage.current())
-      throw new DocumentServiceError({ service: service.name, reason: "changed" });
-    const previous = selected.get(key);
-    if (previous?.manifest === candidate.manifest) return;
-    if (previous) {
-      selected.delete(key);
-      await previous.stop();
-    }
-    if (installed.get(instanceId) !== candidate || selected.has(key)) {
-      throw new DocumentServiceError({ service: service.name, reason: "changed" });
-    }
-    const provider = providerKey(instanceId);
-    const binding = host.register<Record<string, never>, Stage>(
-      {
-        apiVersion: 1,
-        id: key,
-        requires: [provider],
-        activate(_, { services }) {
-          const stage = services.get(provider) as Stage;
-          return {
-            ...stage,
-            current: (): boolean => selected.get(key) === bindingHandle && stage.current(),
-          };
+      const stage = await candidate.ready();
+      // A candidate may only be ready because it consumes the service it would replace.
+      for (let input = stage.upstream; input; input = input.upstream) {
+        if (serviceKey(input.manifest.provides) === key) {
+          throw new DocumentServiceError({ service: service.name, reason: "incompatible" });
+        }
+      }
+      if (!stage.current())
+        throw new DocumentServiceError({ service: service.name, reason: "changed" });
+      const previous = selected.get(key);
+      if (previous?.manifest === candidate.manifest) {
+        await previous.ready();
+        return;
+      }
+      if (previous) {
+        selected.delete(key);
+        await previous.stop();
+      }
+      if (!stage.current()) {
+        throw new DocumentServiceError({ service: service.name, reason: "changed" });
+      }
+      const provider = providerKey(instanceId);
+      const binding = host.register<Record<string, never>, Stage>(
+        {
+          apiVersion: 1,
+          id: key,
+          requires: [provider],
+          activate(_, { services }) {
+            const stage = services.get(provider) as Stage;
+            return {
+              ...stage,
+              current: (): boolean => selected.get(key) === bindingHandle && stage.current(),
+            };
+          },
         },
-      },
-      {},
-    );
-    const bindingHandle = { manifest: candidate.manifest, ...binding };
-    selected.set(key, bindingHandle);
-    await binding.ready();
+        {},
+      );
+      const bindingHandle = { manifest: candidate.manifest, ...binding };
+      selected.set(key, bindingHandle);
+      try {
+        await binding.ready();
+      } catch (cause) {
+        selected.delete(key);
+        await binding.stop();
+        throw new DocumentServiceError({ service: service.name, reason: "unavailable", cause });
+      }
+    });
   }
 
   const call = Effect.fn("DocumentServices.call")(function* <E, R, ReadError, ReadServices>(
