@@ -100,8 +100,9 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     reason: "The editor reads one managed file via the selected environment command.",
   },
   "exodus.observation.documentExtensions": {
-    kind: "server_only",
-    reason: "The extension catalog invokes the generic environment command on the selected Host.",
+    kind: "client_runtime",
+    binding: "getExodusEnvironmentStreams",
+    member: "documentExtensions",
   },
   "exodus.observation.workspaceFiles.preview": {
     kind: "server_only",

@@ -65,7 +65,7 @@ function publish(db, release, json) {
   db.exec("COMMIT");
 }
 
-function serve(db, port) {
+function serve(db, port, signingKey, publicOrigin) {
   const catalog = db.prepare(
     "SELECT id, version, digest, withdrawn FROM releases ORDER BY rowid DESC",
   );
@@ -81,7 +81,20 @@ function serve(db, port) {
         const releases = catalog
           .all()
           .map(({ withdrawn, ...entry }) => ({ ...entry, withdrawn: !!withdrawn }));
-        return response.end(JSON.stringify({ apiVersion: 1, releases }));
+        const index = { apiVersion: 1, releases };
+        if (!signingKey) return response.end(JSON.stringify(index));
+        // Immutable releases and permanent withdrawals each advance the feed once.
+        const body = JSON.stringify({
+          ...index,
+          origin: publicOrigin ?? "http://127.0.0.1:" + server.address().port,
+          sequence: releases.length + releases.filter((entry) => entry.withdrawn).length,
+          expiresAt: Date.now() + 300_000,
+        });
+        response.setHeader(
+          "X-Exodus-Signature",
+          NodeCrypto.sign(null, Buffer.from(body), signingKey).toString("base64"),
+        );
+        return response.end(body);
       }
       const match = /^\/v1\/packages\/([0-9a-f]{64})$/.exec(request.url);
       const pkg = match && download.get(match[1]);
@@ -95,16 +108,47 @@ function serve(db, port) {
   });
   server.on("close", () => db.close());
   server.listen(port, "127.0.0.1", () => {
-    console.log(JSON.stringify({ origin: "http://127.0.0.1:" + server.address().port }));
+    console.log(
+      JSON.stringify({
+        origin: publicOrigin ?? "http://127.0.0.1:" + server.address().port,
+        ...(signingKey ? { publicKey: exportPublicKey(signingKey) } : {}),
+      }),
+    );
   });
+}
+
+function exportPublicKey(privateKey) {
+  return NodeCrypto.createPublicKey(privateKey)
+    .export({ type: "spki", format: "der" })
+    .toString("base64");
 }
 
 function run(args) {
   const [command, input, output, directory] = args;
-  if (command === "serve" && (args.length === 2 || args.length === 3)) {
+  if (command === "keygen" && args.length === 2) {
+    const { privateKey } = NodeCrypto.generateKeyPairSync("ed25519");
+    NodeFS.writeFileSync(input, privateKey.export({ type: "pkcs8", format: "pem" }), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    console.log(JSON.stringify({ publicKey: exportPublicKey(privateKey) }));
+    return;
+  }
+  if (command === "serve" && args.length >= 2 && args.length <= 5) {
     const port = Number(output ?? 0);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid port");
-    return serve(openCatalog(input, command), port);
+    const key =
+      directory === undefined
+        ? undefined
+        : NodeCrypto.createPrivateKey(NodeFS.readFileSync(directory));
+    if (key && key.asymmetricKeyType !== "ed25519") throw new Error("Expected Ed25519 private key");
+    const publicOrigin = args[4];
+    if (publicOrigin !== undefined) {
+      const url = new URL(publicOrigin);
+      if (url.protocol !== "https:" || publicOrigin !== url.origin)
+        throw new Error("Expected HTTPS origin");
+    }
+    return serve(openCatalog(input, command), port, key, publicOrigin);
   }
   if (command === "withdraw" && args.length === 4) {
     using db = openCatalog(directory, command);
@@ -133,7 +177,7 @@ function run(args) {
     return;
   }
   throw new Error(
-    "Usage: build SOURCE OUTPUT | test PACKAGE | publish PACKAGE DIRECTORY | withdraw ID VERSION DIRECTORY | serve DIRECTORY [PORT]",
+    "Usage: build SOURCE OUTPUT | test PACKAGE | publish PACKAGE DIRECTORY | withdraw ID VERSION DIRECTORY | keygen NEW_PEM | serve DIRECTORY [PORT [PRIVATE_PEM [HTTPS_ORIGIN]]]",
   );
 }
 

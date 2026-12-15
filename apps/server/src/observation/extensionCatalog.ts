@@ -2,37 +2,46 @@ import {
   DOCUMENT_PACKAGE_BYTES,
   parseDocumentPackage,
 } from "@exodus/observation-core/documentPackage";
-import { parseUniqueJson } from "@exodus/observation-core/documentProgram";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import { localSources, readLocalRelease } from "./catalog/localRelease.ts";
+import {
+  advancePublication,
+  publication,
+  verifyPublication,
+  type Publication,
+} from "./catalog/publication.ts";
 import {
   documentPackageDigest,
   listDocumentExtensions,
   syncPublishedVersion,
 } from "./documentRegistry.ts";
 
-const index = Schema.Struct({
-  apiVersion: Schema.Literal(1),
-  releases: Schema.Array(
-    Schema.Struct({
-      id: Schema.String.check(Schema.isBetweenLength(1, 128)),
-      version: Schema.String.check(Schema.isBetweenLength(1, 32)),
-      digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
-      withdrawn: Schema.Boolean,
-    }),
-  ).check(Schema.isMaxLength(64)),
-});
-const decode = Schema.decodeUnknownSync(index, { onExcessProperty: "error" });
 const unavailable = () => ({ reason: "catalog_unavailable" as const });
-
-// Only the Host operator sets the source. A Web request or a package cannot supply an endpoint.
-const catalogOrigin = Effect.fn("ExtensionCatalog.origin")(function* () {
-  const port = yield* Config.Int("EXODUS_EXTENSION_CATALOG_PORT").pipe(
+const setting = (key: string) =>
+  Config.option(Config.String(key)).pipe(
+    Effect.map(Option.getOrUndefined),
     Effect.mapError(unavailable),
   );
-  if (port < 1 || port > 65535) return yield* Effect.fail(unavailable());
-  return "http://127.0.0.1:" + port;
+
+// Only Host configuration selects publishers. Neither RPC payloads nor packages supply URLs or paths.
+const configuredSources = Effect.fn("ExtensionCatalog.sources")(function* (optional = false) {
+  const url = yield* setting("EXODUS_EXTENSION_CATALOG_URL");
+  const key = yield* setting("EXODUS_EXTENSION_CATALOG_KEY");
+  const port = yield* setting("EXODUS_EXTENSION_CATALOG_PORT");
+  const json = yield* setting("EXODUS_EXTENSION_LOCAL_SOURCES");
+  return yield* Effect.try({
+    try: () => {
+      const remote = publication(url, key, port);
+      const local = localSources(json ?? "[]");
+      if (!optional && !remote && local.length === 0) throw new Error("No extension sources");
+      return { remote, local };
+    },
+    catch: unavailable,
+  });
 });
 
 async function read(origin: string, path: string, signal: AbortSignal) {
@@ -54,34 +63,49 @@ async function read(origin: string, path: string, signal: AbortSignal) {
     bytes.set(chunk, size);
     size += chunk.byteLength;
   }
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, size));
+  return {
+    body: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes.subarray(0, size),
+    ),
+    signature: response.headers.get("x-exodus-signature"),
+  };
 }
 
-const readIndex = Effect.fn("ExtensionCatalog.readIndex")(function* (origin: string) {
-  return yield* Effect.tryPromise({
-    try: async (signal) => {
-      const { releases } = decode(parseUniqueJson(await read(origin, "catalog", signal)));
+const readIndex = Effect.fn("ExtensionCatalog.readIndex")(function* (source: Publication) {
+  const { body, signature } = yield* Effect.tryPromise({
+    try: (signal) => read(source.endpoint, "catalog", signal),
+    catch: unavailable,
+  }).pipe(Effect.timeout("5 seconds"), Effect.mapError(unavailable));
+  const now = yield* Clock.currentTimeMillis;
+  const snapshot = yield* Effect.try({
+    try: () => {
+      const verified = verifyPublication(source, body, signature, now);
+      const { releases } = verified;
       if (
         new Set(releases.map((row) => JSON.stringify([row.id, row.version]))).size !==
         releases.length
       )
         throw new Error("Duplicate release");
-      return releases;
+      return verified;
     },
     catch: unavailable,
-  }).pipe(Effect.timeout("5 seconds"), Effect.mapError(unavailable));
+  });
+  if (snapshot.head) yield* advancePublication(snapshot.head);
+  return snapshot;
 });
 
-export const discoverExtensions = Effect.fn("ExtensionCatalog.discover")(function* () {
-  const origin = yield* catalogOrigin();
-  const releases = yield* readIndex(origin);
+const discoverRemote = Effect.fn("ExtensionCatalog.discoverRemote")(function* (
+  source: Publication,
+) {
+  const { head, releases } = yield* readIndex(source);
   // A bad new release must not prevent the Host from withdrawing an older one.
   for (const release of releases.filter((item) => item.withdrawn))
-    yield* syncPublishedVersion(origin, release);
+    yield* syncPublishedVersion(source.origin, release);
+  const sql = yield* SqlClient.SqlClient;
   for (const release of releases.filter((item) => !item.withdrawn).reverse()) {
     const json = yield* Effect.tryPromise({
       try: async (signal) => {
-        const json = await read(origin, "packages/" + release.digest, signal);
+        const { body: json } = await read(source.endpoint, "packages/" + release.digest, signal);
         const { manifest } = parseDocumentPackage(json);
         if (
           documentPackageDigest(json) !== release.digest ||
@@ -97,11 +121,25 @@ export const discoverExtensions = Effect.fn("ExtensionCatalog.discover")(functio
       Effect.timeout("5 seconds"),
       Effect.catchTags({ TimeoutError: () => Effect.fail(unavailable()) }),
     );
-    yield* syncPublishedVersion(origin, release, json);
+    // A concurrent refresh may have accepted a newer withdrawal during the download.
+    const publish = syncPublishedVersion(source.origin, release, json);
+    if (head) yield* sql.withTransaction(advancePublication(head).pipe(Effect.andThen(publish)));
+    else yield* publish;
   }
 });
 
-// Installation checks the live index again after running the candidate examples.
+export const discoverExtensions = Effect.fn("ExtensionCatalog.discover")(function* (
+  optional = false,
+) {
+  const { remote, local } = yield* configuredSources(optional);
+  if (remote) yield* discoverRemote(remote);
+  for (const source of local) {
+    const { json, release } = yield* readLocalRelease(source);
+    yield* syncPublishedVersion(source.origin, release, json);
+  }
+});
+
+// Installation checks the live source again after running the candidate examples.
 // Installed versions run locally without needing a permanent server connection.
 export const checkPublishedVersion = Effect.fn("ExtensionCatalog.check")(function* (
   id: string,
@@ -110,14 +148,21 @@ export const checkPublishedVersion = Effect.fn("ExtensionCatalog.check")(functio
   const [entry] = yield* listDocumentExtensions(id);
   const release = entry?.releases.find((item) => item.digest === digest);
   if (!release?.origin) return;
-  const origin = yield* catalogOrigin();
-  if (origin !== release.origin) return yield* Effect.fail(unavailable());
-  const current = (yield* readIndex(origin)).find(
+  const { remote, local } = yield* configuredSources();
+  if (remote?.origin !== release.origin) {
+    for (const source of local.filter((item) => item.origin === release.origin)) {
+      const { release: current } = yield* readLocalRelease(source);
+      if (current.digest === digest && current.id === id && current.version === release.version)
+        return;
+    }
+    return yield* Effect.fail(unavailable());
+  }
+  const current = (yield* readIndex(remote)).releases.find(
     (row) => row.id === id && row.version === release.version,
   );
   if (!current || current.digest !== digest) return yield* Effect.fail(unavailable());
   if (current.withdrawn) {
-    yield* syncPublishedVersion(origin, current);
+    yield* syncPublishedVersion(remote.origin, current);
     return yield* Effect.fail({ reason: "withdrawn" });
   }
 });

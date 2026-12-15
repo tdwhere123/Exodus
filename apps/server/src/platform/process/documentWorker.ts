@@ -54,6 +54,12 @@ function execute(input: Request) {
   return { _tag: "run" as const, ...runDocumentProgram(JSON.stringify(program), input.text) };
 }
 
+export interface DocumentOperations {
+  readonly execute: (
+    input: Request,
+  ) => Effect.Effect<ReturnType<typeof execute>, { readonly reason: string }>;
+}
+
 type Reply = ReturnType<typeof execute> | { _tag: "failed"; reason: DocumentWorkerError["reason"] };
 const entry = "exodus.document.v1";
 const isProgramError = Schema.is(DocumentProgramError);

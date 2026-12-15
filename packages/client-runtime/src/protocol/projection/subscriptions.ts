@@ -127,6 +127,10 @@ export function createExodusEnvironmentStreams<R, E>(
       label: "environment-data:exodus:rich-content-reuse",
       tag: EXODUS_RICH_CONTENT_QUERY_METHODS.reuse,
     }),
+    documentExtensions: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:document-extensions",
+      tag: EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions,
+    }),
     matterQuery: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:matter-query",
       tag: EXODUS_MATTER_METHODS.query,

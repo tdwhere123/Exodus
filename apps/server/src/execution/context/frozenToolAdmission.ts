@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { hasExternalMcpGrant } from "../../access/external-mcp/grants.ts";
 import {
+  ExtensionAssistantToolName,
   ExternalMcpToolsName,
   ExternalMcpCallName,
   FileDraftToolName,
@@ -133,6 +134,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   const tools = [...discoveryTools, ...presentationTools, ...workerBaseMcpTools];
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
   if (!worker) tools.push(...conversationTools);
+  if (input.kind === "bot_main") tools.push(mcp(ExtensionAssistantToolName));
   if (!worker && input.botId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
     if (sql && (yield* hasExternalMcpGrant(sql, input.botId))) {

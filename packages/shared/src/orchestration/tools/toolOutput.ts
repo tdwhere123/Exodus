@@ -38,6 +38,7 @@ interface ResultEnvelope {
 }
 
 interface CompactToolOutput {
+  requestId?: string;
   isError?: true;
   threadId?: string;
   messageId?: string;
@@ -134,6 +135,10 @@ export function compactDynamicToolOutput(
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
   if (data !== undefined) {
+    if (!result.failed && resolveExodusMcpToolId(options?.toolName) === "exodus_extensions") {
+      const requestId = boundedId(data.requestId);
+      if (requestId !== undefined) output.requestId = requestId;
+    }
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;

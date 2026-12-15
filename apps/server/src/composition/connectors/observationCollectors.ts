@@ -1,6 +1,6 @@
 import { makeSourceExtensions } from "../runtime/sourceExtensions.ts";
 import { makeEditorTranslation } from "../runtime/editorTranslation.ts";
-import { DocumentExecutor, makeDocumentExecutor } from "../../observation/documentExtensions.ts";
+import { DocumentExecutor, layerDocumentExecutor } from "../../observation/documentExtensions.ts";
 import { EditorTranslation } from "../../execution/context/editorDisclosure.ts";
 import { calendarSourceDefinition } from "@exodus/connector-calendar/definition";
 import {
@@ -291,7 +291,6 @@ const registerAutomation = Effect.fn("ObservationCollectors.registerAutomation")
   );
 });
 
-export const layerDocumentExecutor = Layer.effect(DocumentExecutor, makeDocumentExecutor());
 export const layerObservationCollectors = Layer.effectContext(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

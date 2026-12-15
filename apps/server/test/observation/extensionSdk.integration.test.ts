@@ -5,6 +5,8 @@ import {
   AuthSettingsWriteScope,
 } from "@exodus/contracts/access";
 import type { DocumentExtensionRequest } from "@exodus/contracts/observation";
+import { BotId, ConversationId, RunId } from "@exodus/contracts/protocol/identity";
+import { extensionAssistant } from "../../src/observation/extensionRequests.ts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import { verifyHumanOperatePrincipal } from "../../src/access/session/HumanPrincipal.ts";
@@ -56,7 +58,28 @@ it.live("installs and composes two independently published SDK services on a cle
       manageDocumentExtensions(owner, input, executor).pipe(
         Effect.provideService(ConfigProvider.ConfigProvider, config),
       );
-    const catalog = yield* manage({ action: "discover" });
+    const search = extensionAssistant(
+      { action: "search", query: events.id },
+      {
+        botId: BotId.make("reader"),
+        conversationId: ConversationId.make("original"),
+        runId: RunId.make("lookup"),
+      },
+      executor,
+      Effect.succeed(true),
+    );
+    expect(
+      yield* search.pipe(
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromUnknown({ EXODUS_EXTENSION_CATALOG_PORT: "invalid" }),
+        ),
+      ),
+    ).toEqual({ kind: "rejected", reason: "catalog_unavailable" });
+    expect(
+      yield* search.pipe(Effect.provideService(ConfigProvider.ConfigProvider, config)),
+    ).toMatchObject({ kind: "matches", items: [{ id: events.id, source: "registry" }] });
+    const catalog = yield* manage({ action: "list" });
     if (catalog.kind !== "catalog") throw new Error("Missing SDK catalog");
     const activate = Effect.fn("SdkTest.activate")(function* (id: string) {
       const item = catalog.extensions.find((entry) => entry.id === id);

@@ -10,6 +10,9 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+const decodeKey = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Struct({ publicKey: Schema.String })),
+);
 const encodeSource = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeOrigin = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ origin: Schema.String })),
@@ -17,6 +20,7 @@ const decodeOrigin = Schema.decodeUnknownSync(
 
 export const startExtensionPublisher = Effect.fn("ExtensionPublisher.start")(function* (
   sources: readonly DocumentPackage[],
+  signed = false,
 ) {
   const cwd = yield* Effect.acquireRelease(
     Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sdk-author-"))),
@@ -34,6 +38,9 @@ export const startExtensionPublisher = Effect.fn("ExtensionPublisher.start")(fun
   const sdk = "kit/exodus-sdk.mjs";
   const run = (...args: string[]) =>
     NodeChildProcess.execFileSync(NodeProcess.execPath, [sdk, ...args], options);
+  const publicKey = signed
+    ? (yield* decodeKey(run("keygen", "publisher.pem").toString()).pipe(Effect.orDie)).publicKey
+    : undefined;
   for (const [index, source] of sources.entries()) {
     const output = index + ".json";
     NodeFS.writeFileSync(NodePath.join(cwd, "source.json"), encodeSource(source));
@@ -43,7 +50,11 @@ export const startExtensionPublisher = Effect.fn("ExtensionPublisher.start")(fun
   }
   const { child } = yield* Effect.acquireRelease(
     Effect.sync(() => ({
-      child: NodeChildProcess.spawn(NodeProcess.execPath, [sdk, "serve", "catalog"], options),
+      child: NodeChildProcess.spawn(
+        NodeProcess.execPath,
+        [sdk, "serve", "catalog", ...(signed ? ["0", "publisher.pem"] : [])],
+        options,
+      ),
     })),
     ({ child }) =>
       Effect.promise(
@@ -66,7 +77,14 @@ export const startExtensionPublisher = Effect.fn("ExtensionPublisher.start")(fun
     }
   });
   return {
-    config: ConfigProvider.fromUnknown({ EXODUS_EXTENSION_CATALOG_PORT: port }),
+    config: ConfigProvider.fromUnknown(
+      publicKey
+        ? {
+            EXODUS_EXTENSION_CATALOG_URL: "http://127.0.0.1:" + port,
+            EXODUS_EXTENSION_CATALOG_KEY: publicKey,
+          }
+        : { EXODUS_EXTENSION_CATALOG_PORT: port },
+    ),
     withdraw: (id: string, version: string) => run("withdraw", id, version, "catalog"),
   };
 });

@@ -383,6 +383,8 @@ export const orchestrationSummaries = {
           ),
         );
   },
+  extensions: ({ done, resolve }) =>
+    done ? resolve(msg("Checked extensions")) : resolve(msg("Checking extensions")),
   capabilities: ({ selected, done, resolve }) => {
     const count = selected.length;
     return done

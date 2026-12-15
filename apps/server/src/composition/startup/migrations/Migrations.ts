@@ -17,6 +17,8 @@ import {
   SqliteMigrator,
   type SqliteMigratorContract,
 } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
+import ExtensionCatalog from "./ExtensionCatalog.ts";
+import ExtensionRequests from "./ExtensionRequests.ts";
 import Matters from "./Matters.ts";
 import WorkbenchDocuments from "./WorkbenchDocuments.ts";
 import ExodusV010 from "./ExodusV010.ts";
@@ -33,6 +35,8 @@ export const BUILD_MIGRATION_HEAD = migrationManifest.at(-1)![0];
 const loader = Migrator.fromRecord({
   "10_WorkbenchDocuments": WorkbenchDocuments,
   "11_Matters": Matters,
+  "12_ExtensionRequests": ExtensionRequests,
+  "13_ExtensionCatalog": ExtensionCatalog,
   "1_ExodusV010": ExodusV010,
   "2_ExternalCollectionHealth": Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

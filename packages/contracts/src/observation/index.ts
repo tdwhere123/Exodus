@@ -1,5 +1,8 @@
 export {
   DocumentExtensionState,
+  ExtensionAssistantInput,
+  ExtensionAssistantResult,
+  ExtensionInstallRequest,
   DocumentRegistryChange,
   DocumentExtensionRequest,
   DocumentExtensionResponse,

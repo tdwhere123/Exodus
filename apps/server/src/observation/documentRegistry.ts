@@ -315,3 +315,18 @@ export const syncPublishedVersion = Effect.fn("DocumentRegistry.sync")(function*
     }),
   );
 });
+
+// Bundled versions are discoverable without creating a registry row or a revision.
+export const availableDocumentExtensions = Effect.fn("DocumentRegistry.available")(function* () {
+  const stored = yield* listDocumentExtensions();
+  const installed = stored.find((entry) => entry.id === referenceId);
+  const reference: DocumentExtensionState = {
+    id: referenceId,
+    revision: installed?.revision ?? 0,
+    installedDigest: installed?.installedDigest ?? null,
+    enabled: installed?.enabled ?? false,
+    botIds: installed?.botIds ?? [],
+    releases: bundledDocuments.map((pkg) => pkg.release),
+  };
+  return [reference, ...stored.filter((entry) => entry.id !== referenceId)];
+});

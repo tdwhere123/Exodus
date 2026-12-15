@@ -123,10 +123,9 @@ import {
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import {
   layerObservationCollectors,
-  layerDocumentExecutor,
   layerObservationSources,
 } from "../connectors/observationCollectors.ts";
-import { DocumentExecutor } from "../../observation/documentExtensions.ts";
+import { DocumentExecutor, layerDocumentExecutor } from "../../observation/documentExtensions.ts";
 import { layerWebhookObservationConnector } from "../connectors/webhookObservationConnector.ts";
 import * as Migrations from "../startup/migrations/Migrations.ts";
 import {

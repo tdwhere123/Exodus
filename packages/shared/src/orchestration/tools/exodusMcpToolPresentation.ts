@@ -7,6 +7,7 @@ export interface ExodusMcpToolPresentation {
 
 export type ExodusMcpToolSummaryAction =
   | "capabilities"
+  | "extensions"
   | "delegate"
   | "task-status"
   | "task-cancel"
@@ -102,6 +103,7 @@ function tool(
 const EXODUS_MCP_SERVER_ALIASES = new Set(["exodus", "exodus-direct", "exodus_direct"]);
 
 const EXODUS_MCP_TOOLS: Readonly<Record<string, ExodusMcpToolDefinition>> = {
+  exodus_extensions: tool(["Check", "Checking", "Checked", "extensions"], "extensions"),
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",

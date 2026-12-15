@@ -111,6 +111,7 @@ const makeLayerRuntime = (
       McpHttpServer.layerMcpTransport(
         Layer.mergeAll(
           McpHttpServer.layerExodusToolkit,
+          McpHttpServer.layerExtensionToolkit,
           McpHttpServer.layerToolSearch,
           ...(withTaskStatus ? [McpHttpServer.layerOrchestratorToolkit] : []),
         ),

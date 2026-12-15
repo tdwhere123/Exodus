@@ -10,14 +10,17 @@ import {
 } from "@exodus/observation-core/documentPackage";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import { isVerifiedHumanOperatePrincipal } from "../access/session/HumanPrincipal.ts";
 import type { VerifiedHumanPrincipal } from "../protocol/command/CommandDispatcher.ts";
+import { manageInstallRequests } from "./extensionRequests.ts";
 import { referenceId } from "./documentReference.ts";
 import { discoverExtensions, checkPublishedVersion } from "./extensionCatalog.ts";
 import {
   acceptsDocumentIdentity,
+  availableDocumentExtensions,
   bundledDocuments,
   changeDocumentExtension,
   documentPackageDigest,
@@ -25,16 +28,10 @@ import {
   listDocumentExtensions,
 } from "./documentRegistry.ts";
 
-type Worker = typeof import("../platform/process/documentWorker.ts").runDocumentWorker;
-
-export class DocumentExecutor extends Context.Service<
-  DocumentExecutor,
-  {
-    readonly execute: (
-      input: Parameters<Worker>[0],
-    ) => Effect.Effect<Effect.Success<ReturnType<Worker>>, { readonly reason: string }>;
-  }
->()("@exodus/server/observation/documentExtensions/DocumentExecutor") {}
+import type { DocumentOperations } from "../platform/process/documentWorker.ts";
+export class DocumentExecutor extends Context.Service<DocumentExecutor, DocumentOperations>()(
+  "@exodus/server/observation/documentExtensions/DocumentExecutor",
+) {}
 
 // Workers share the host process. Bound concurrent heaps without creating a waiting queue.
 export const makeDocumentExecutor = Effect.fn("DocumentExecutor.open")(function* () {
@@ -54,6 +51,8 @@ export const makeDocumentExecutor = Effect.fn("DocumentExecutor.open")(function*
   });
 });
 
+export const layerDocumentExecutor = Layer.effect(DocumentExecutor, makeDocumentExecutor());
+
 export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(function* (
   principal: VerifiedHumanPrincipal | undefined,
   request: DocumentExtensionRequest,
@@ -65,6 +64,8 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
   ) {
     return { kind: "rejected", reason: "permission_denied" } as const;
   }
+  if (request.action === "requests" || request.action === "decide")
+    return yield* manageInstallRequests(principal, request, executor);
   if (request.action === "preview") {
     // The input belongs to this one human call. No file handles or Bot grants.
     const pins = [
@@ -153,19 +154,8 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
   }
   if (input.action === "discover") yield* discoverExtensions();
   else if (input.action !== "list") yield* changeDocumentExtension(input);
-  // Browsing the bundled catalog never installs a package or reserves a revision.
-  const stored = yield* listDocumentExtensions();
-  const installed = stored.find((entry) => entry.id === referenceId);
-  const reference = {
-    id: referenceId,
-    revision: installed?.revision ?? 0,
-    installedDigest: installed?.installedDigest ?? null,
-    enabled: installed?.enabled ?? false,
-    botIds: installed?.botIds ?? [],
-    releases: bundledDocuments.map((pkg) => pkg.release),
-  };
   return {
     kind: "catalog",
-    extensions: [reference, ...stored.filter((entry) => entry.id !== referenceId)],
+    extensions: yield* availableDocumentExtensions(),
   } as const satisfies DocumentExtensionResponse;
 });
