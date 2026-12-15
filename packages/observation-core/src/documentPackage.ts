@@ -1,0 +1,84 @@
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import { parseDocumentProgram, parseUniqueJson, runDocumentProgram } from "./documentProgram.ts";
+import type { DocumentServiceManifest } from "./extension.ts";
+
+const packageBytes = 64 * 1024;
+const text = Schema.String.check(Schema.makeFilter((value) => value.isWellFormed()));
+const sample = text.check(Schema.isBetweenLength(1, 4096));
+const envelope = Schema.Struct({
+  manifest: Schema.Struct({
+    apiVersion: Schema.Literal(1),
+    id: Schema.String.check(
+      Schema.isMaxLength(128),
+      Schema.isPattern(/^(?!exodus\.)[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/),
+    ),
+    version: Schema.String.check(
+      Schema.isMaxLength(32),
+      Schema.isPattern(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/),
+    ),
+    provides: Schema.Struct({ name: Schema.Literal("document.extract"), major: Schema.Literal(1) }),
+    input: Schema.Literal("document"),
+  }),
+  title: text.check(
+    Schema.isTrimmed(),
+    Schema.isBetweenLength(1, 96),
+    Schema.isPattern(/^[^\p{Cc}\p{Cf}]+$/u),
+  ),
+  permissions: Schema.Tuple([Schema.Literal("selection")]),
+  program: Schema.Json,
+  tests: Schema.Array(Schema.Struct({ input: sample, expected: sample })).check(
+    Schema.isBetweenLength(1, 8),
+  ),
+});
+
+export type DocumentPackage = Omit<typeof envelope.Type, "program"> & {
+  readonly manifest: DocumentServiceManifest;
+  readonly program: ReturnType<typeof parseDocumentProgram>;
+};
+
+const decode = Schema.decodeUnknownOption(envelope, { onExcessProperty: "error" });
+
+function validate(value: unknown): DocumentPackage {
+  const decoded = decode(value);
+  if (Option.isNone(decoded)) throw new TypeError("Invalid document package");
+  const program = parseDocumentProgram(JSON.stringify(decoded.value.program));
+  return { ...decoded.value, program };
+}
+
+function checkSize(json: string) {
+  if (typeof json !== "string") throw new TypeError("Invalid document package");
+  if (json.length > packageBytes || new TextEncoder().encode(json).byteLength > packageBytes) {
+    throw new RangeError("Document package exceeds 64 KiB");
+  }
+}
+
+/** Build local data only. Passing the examples grants no permission to read a document. */
+export function buildDocumentPackage(input: DocumentPackage): string {
+  const json = JSON.stringify(validate(input));
+  checkSize(json);
+  return json;
+}
+
+export function parseDocumentPackage(json: string): DocumentPackage {
+  checkSize(json);
+  let value: unknown;
+  try {
+    value = parseUniqueJson(json);
+  } catch {
+    throw new TypeError("Invalid document package");
+  }
+  return validate(value);
+}
+
+/** Only embedded examples are available during trial. No selection or host handles are accepted. */
+export function trialDocumentPackage(json: string, signal?: AbortSignal) {
+  const pkg = parseDocumentPackage(json);
+  const program = JSON.stringify(pkg.program);
+  const tests = pkg.tests.map(({ input, expected }) => {
+    const { text, usage } = runDocumentProgram(program, input, signal);
+    return { passed: text === expected, usage };
+  });
+  return { passed: tests.every((test) => test.passed), tests };
+}

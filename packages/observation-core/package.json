@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./documentProgram": {
+      "types": "./src/documentProgram.ts",
+      "import": "./src/documentProgram.ts"
+    },
+    "./documentPackage": {
+      "types": "./src/documentPackage.ts",
+      "import": "./src/documentPackage.ts"
+    },
     "./extension": {
       "types": "./src/extension.ts",
       "import": "./src/extension.ts"
