@@ -82,7 +82,7 @@ const loopbackOptions = new Map([mcp.href,
 ].map((url) => [url, urlToHttpOptions(new URL(url))]));
 let bridgeReady = false;
 let promptCache;
-let privatePrompt = false;
+let privatePrompt;
 const idleCompaction = new AsyncLocalStorage();
 const maintenanceAtStartup = takeProcessEnv("EXODUS_PI_MAINTENANCE_OPERATION_ID");
 
@@ -337,6 +337,11 @@ const guard = Object.freeze({
         phase: "maintenance", operationId: maintenance.operationId,
       }));
     }
+    if (privatePrompt && assemblies !== undefined) {
+      // A provider SDK may internally replay a POST without preparing a new model request.
+      if (privatePrompt.sent) throw new Error("The editor disclosure was already submitted.");
+      privatePrompt.sent = true;
+    }
     const pending = assemblies?.filter(({ id }) => id !== undefined);
     const body = pending === undefined
       ? { phase: "authorize" }
@@ -366,9 +371,13 @@ const guard = Object.freeze({
   isMaintenanceSession: () => maintenanceAtStartup !== undefined,
   // This guard and its credentials are scoped to one protected Run. Never let
   // Pi retain a one-shot disclosure as an idle refresh request.
-  disablePromptCacheWarm() {
-    privatePrompt = true;
+  beginEditorDisclosure() {
+    if (privatePrompt) throw new Error("The editor disclosure requires a new Run.");
+    privatePrompt = { ready: false, sent: false };
     promptCache = undefined;
+  },
+  editorMaterialAttached() {
+    privatePrompt.ready = true;
   },
   notePromptCache(sessionId, model, ttlMs) {
     if (privatePrompt) return false;
@@ -468,6 +477,12 @@ const guard = Object.freeze({
     if (!bridgeReady || !Object.hasOwn(modelApiPaths, model.api) || model.provider + "/" + model.id !== context.model) {
       throw new Error("Pi execution does not permit this model or transport.");
     }
+    // Pi can continue directly after a transient error or overflow, without
+    // before_agent_start. That continuation has no authorized material.
+    if (privatePrompt && !privatePrompt.ready) {
+      throw new Error("The editor disclosure requires a fresh request.");
+    }
+    if (privatePrompt) privatePrompt.ready = false;
     const maintenance = idleCompaction.getStore();
     if (maintenance !== undefined) {
       if (maintenance.modelRequestStarted) throw new Error("Pi idle compaction already requested a summary.");
@@ -475,7 +490,7 @@ const guard = Object.freeze({
     }
     return {
       ...options,
-      ...(maintenance === undefined ? {} : { maxRetries: 0 }),
+      ...(maintenance === undefined && !privatePrompt ? {} : { maxRetries: 0 }),
       reasoning: context.effort === "off" ? undefined : context.effort,
       fetch: guardedFetch,
     };

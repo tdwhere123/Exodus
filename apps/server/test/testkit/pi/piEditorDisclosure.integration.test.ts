@@ -31,7 +31,7 @@ import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./
 requirePinnedPiExecutable(NodeFS.existsSync);
 
 it.live(
-  "discloses a pinned selection once and denies another Bot, stale file and revoked grant",
+  "discloses a pinned selection once and denies retries, overflow, another Bot, stale file and revoked grant",
   () =>
     Effect.gen(function* () {
       const pi = yield* makePiTestHarness({
@@ -40,6 +40,9 @@ it.live(
           { chunks: [{ text: "Please check the separator." }] },
           { chunks: [{ text: "OK." }] },
           { chunks: [{ text: "Done." }] },
+          { status: 429, message: "Rate limit exceeded. Please try again." },
+          { status: 400, message: "This model's maximum context length is 65536 tokens." },
+          { chunks: [{ text: "Unexpected continuation without editor data." }] },
         ],
       });
       yield* pi.instance.snapshot.refresh;
@@ -179,11 +182,19 @@ it.live(
         expect(translated).not.toContain("# 缺失");
         expect(translated).not.toContain(marker);
         expect(translated).not.toContain("outside-42");
+        // Retrying through agent.continue would skip before_agent_start. Neither
+        // a provider replay nor a continuation without the selection may run.
+        for (const reason of ["rate limit", "context overflow"]) {
+          const before = pi.endpoint.requestCount;
+          expect((yield* wait("Check the selected JSON under " + reason)).status).toBe("failed");
+          expect(pi.endpoint.requestCount).toBe(before + 1);
+          expect(pi.endpoint.requests[before]!.rawBody).toContain(marker);
+        }
         yield* fs.writeFileString(file, "replacement-42");
         expect((yield* wait("Check previous revision")).status).toBe("failed");
         expect((yield* revokeProject("editor-revoke", grant)).outcome.kind).toBe("success");
         expect((yield* ask(bot.botId, "Try after revoke")).outcome.kind).toBe("error");
-        expect(pi.endpoint.requestCount).toBe(3);
+        expect(pi.endpoint.requestCount).toBe(5);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );
