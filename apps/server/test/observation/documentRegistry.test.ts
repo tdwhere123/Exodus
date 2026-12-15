@@ -282,26 +282,11 @@ it.effect(
         yield* runMigrations({ toMigrationInclusive: 6 });
         yield* insertBot(botId);
         yield* runMigrations({ toMigrationInclusive: 7 });
-        expect(yield* listDocumentExtensions()).toEqual([]);
-        const installed = yield* change({
-          id,
-          action: "installLocal",
-          json,
-          digest: first.digest,
-          expectedRevision: 0,
-        });
-        expect(installed).toMatchObject({
-          installedDigest: first.digest,
-          enabled: false,
-          botIds: [],
-          releases: [{ source: "personal" }],
-        });
-        expect(
-          yield* Effect.flip(
-            change({ id, action: "withdraw", digest: first.digest, expectedRevision: 1 }),
-          ),
-        ).toMatchObject({ reason: "missing" });
+        // Seed the historic schema without calling code that requires newer columns.
         const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO exodus_document_extensions(extension_id,revision) VALUES (${id},1)`;
+        yield* sql`INSERT INTO exodus_document_packages(digest,extension_id,version,source,document) VALUES (${first.digest},${id},'1.0.0','personal',${json})`;
+        yield* sql`UPDATE exodus_document_extensions SET installed_digest=${first.digest} WHERE extension_id=${id}`;
         yield* sql`INSERT INTO exodus_document_grants(extension_id,bot_id) VALUES (${id},${botId})`;
         yield* sql`UPDATE exodus_document_extensions SET enabled=1,revision=3 WHERE extension_id=${id}`;
         yield* runMigrations();

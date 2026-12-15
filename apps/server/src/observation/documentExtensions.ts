@@ -5,6 +5,7 @@ import type {
 } from "@exodus/contracts/observation";
 import {
   documentCapabilities,
+  acceptsServiceInput,
   parseDocumentPackage,
 } from "@exodus/observation-core/documentPackage";
 import * as Context from "effect/Context";
@@ -14,6 +15,7 @@ import * as Semaphore from "effect/Semaphore";
 import { isVerifiedHumanOperatePrincipal } from "../access/session/HumanPrincipal.ts";
 import type { VerifiedHumanPrincipal } from "../protocol/command/CommandDispatcher.ts";
 import { referenceId } from "./documentReference.ts";
+import { discoverExtensions, checkPublishedVersion } from "./extensionCatalog.ts";
 import {
   acceptsDocumentIdentity,
   bundledDocuments,
@@ -65,23 +67,43 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
   }
   if (request.action === "preview") {
     // The input belongs to this one human call. No file handles or Bot grants.
-    const active = Effect.map(
-      listDocumentExtensions(request.id),
-      ([entry]) =>
-        entry?.enabled &&
-        entry.revision === request.expectedRevision &&
-        entry.installedDigest === request.digest &&
-        entry.releases.some(
-          (release) =>
-            release.digest === request.digest && !release.withdrawn && release.preview === true,
-        ),
-    );
+    const pins = [
+      ...(request.provider ? [request.provider] : []),
+      { ...request, revision: request.expectedRevision },
+    ];
+    const active = Effect.forEach(pins, (pin) =>
+      Effect.map(
+        listDocumentExtensions(pin.id),
+        ([entry]) =>
+          entry?.enabled &&
+          entry.revision === pin.revision &&
+          entry.installedDigest === pin.digest &&
+          entry.releases.some(
+            (release) =>
+              release.digest === pin.digest && !release.withdrawn && release.preview === true,
+          ),
+      ),
+    ).pipe(Effect.map((checks) => checks.every(Boolean)));
     if (!(yield* active)) return { kind: "rejected", reason: "conflict" } as const;
-    const json = yield* getDocumentPackage(request.digest, request.id);
-    const reply = yield* executor.execute({ operation: "run", json, text: request.text });
-    if (reply._tag !== "run" || !(yield* active))
-      return { kind: "rejected", reason: "conflict" } as const;
-    return { kind: "preview", text: reply.text, workUnits: reply.usage.workUnits } as const;
+    const programs = yield* Effect.forEach(pins, (pin) => getDocumentPackage(pin.digest, pin.id));
+    if (
+      !acceptsServiceInput(
+        parseDocumentPackage(programs.at(-1)!).manifest,
+        request.provider ? parseDocumentPackage(programs[0]!).manifest : undefined,
+      )
+    )
+      return { kind: "rejected", reason: request.provider ? "incompatible" : "missing" } as const;
+    let text = request.text;
+    let workUnits = 0;
+    for (const json of programs) {
+      if (!(yield* active)) return { kind: "rejected", reason: "conflict" } as const;
+      const reply = yield* executor.execute({ operation: "run", json, text });
+      if (reply._tag !== "run" || !(yield* active))
+        return { kind: "rejected", reason: "conflict" } as const;
+      text = reply.text;
+      workUnits += reply.usage.workUnits;
+    }
+    return { kind: "preview", text, workUnits } as const;
   }
   const bundled =
     "digest" in request
@@ -127,8 +149,10 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
       } as const;
     }
     if (!trial.passed) return { kind: "rejected", reason: "tests_failed" } as const;
+    if (input.action === "install") yield* checkPublishedVersion(input.id, input.digest);
   }
-  if (input.action !== "list") yield* changeDocumentExtension(input);
+  if (input.action === "discover") yield* discoverExtensions();
+  else if (input.action !== "list") yield* changeDocumentExtension(input);
   // Browsing the bundled catalog never installs a package or reserves a revision.
   const stored = yield* listDocumentExtensions();
   const installed = stored.find((entry) => entry.id === referenceId);

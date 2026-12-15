@@ -69,10 +69,15 @@ export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(functio
       (SELECT json_group_array(g.bot_id ORDER BY g.bot_id)
        FROM exodus_document_grants g WHERE g.extension_id = e.extension_id) AS botIds,
       (SELECT json_group_array(json_patch(json_object(
-        'digest', p.digest, 'source', p.source, 'version', p.version,
+        'digest', p.digest, 'source', CASE WHEN e.origin IS NULL THEN p.source ELSE 'registry' END, 'version', p.version,
         'title', json_extract(p.document, '$.title'),
         'withdrawn', json(CASE p.withdrawn WHEN 1 THEN 'true' ELSE 'false' END)
       ), json_object('author', json_extract(p.document, '$.author'),
+                     'origin', e.origin,
+                     'view',json_extract(p.document,'$.view'),
+                     'provides',p.document -> '$.manifest.provides',
+                     'requires',CASE WHEN json_type(p.document,'$.manifest.input')='object'
+                       THEN p.document -> '$.manifest.input' END,
                      'navigation', p.document -> '$.navigation',
                      'summary', CASE WHEN json_extract(p.document, '$.permissions[#-1]') = 'observationSummary'
                        THEN json('true') END,
@@ -143,8 +148,10 @@ export const getAuthorizedDocumentPackage = Effect.fn("DocumentRegistry.getAutho
     if (!matches(pkg.document, digest))
       return yield* new DocumentRegistryError({ reason: "digest_mismatch" });
     if (!acceptsDocumentIdentity(id, pkg.document)) return undefined;
-    if (summary && !documentCapabilities(parseDocumentPackage(pkg.document)).summary)
-      return undefined;
+    if (summary) {
+      const capabilities = documentCapabilities(parseDocumentPackage(pkg.document));
+      if (!capabilities.summary || capabilities.requires) return undefined;
+    }
     return pkg.document;
   },
 );
@@ -189,6 +196,7 @@ const storePackage = Effect.fn("DocumentRegistry.storePackage")(function* (
 
 const applyChange = Effect.fn("DocumentRegistry.applyChange")(function* (
   change: DocumentRegistryChange,
+  origin?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { id, expectedRevision } = change;
@@ -196,11 +204,13 @@ const applyChange = Effect.fn("DocumentRegistry.applyChange")(function* (
   const [entry] =
     expectedRevision === 0
       ? yield* sql<{ installed: string | null }>`
-        INSERT INTO exodus_document_extensions(extension_id, revision) VALUES (${id}, 1)
+        INSERT INTO exodus_document_extensions(extension_id, revision,origin) VALUES (${id}, 1,${origin ?? null})
         ON CONFLICT DO NOTHING RETURNING installed_digest AS installed`
       : yield* sql<{ installed: string | null }>`
         UPDATE exodus_document_extensions SET revision = revision + 1
-        WHERE extension_id = ${id} AND revision = ${expectedRevision} RETURNING installed_digest AS installed`;
+        WHERE extension_id = ${id} AND revision = ${expectedRevision}
+        AND (${["installLocal", "publish", "withdraw"].includes(change.action) ? 1 : 0}=0 OR origin IS ${origin ?? null})
+        RETURNING installed_digest AS installed`;
   if (!entry) return yield* new DocumentRegistryError({ reason: "conflict" });
   if (change.action === "publish" || change.action === "installLocal") yield* storePackage(change);
   let next = entry.installed;
@@ -261,4 +271,47 @@ export const changeDocumentExtension = Effect.fn("DocumentRegistry.change")(func
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(applyChange(change));
+});
+
+/** Only discovery can mutate a publisher-owned release. A repeated index is a no-op. */
+export const syncPublishedVersion = Effect.fn("DocumentRegistry.sync")(function* (
+  origin: string,
+  release: { id: string; version: string; digest: string; withdrawn: boolean },
+  json?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { id, version, digest, withdrawn } = release;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const [row] = yield* sql<{
+        origin: string | null;
+        revision: number;
+        digest: string | null;
+        withdrawn: number | null;
+      }>`
+      SELECT e.origin,e.revision,p.digest,p.withdrawn FROM exodus_document_extensions e
+      LEFT JOIN exodus_document_packages p ON p.extension_id=e.extension_id AND p.version=${version}
+      WHERE e.extension_id=${id}`;
+      // An unrelated withdrawn ID must never block revocations from this origin.
+      if (withdrawn && (!row?.digest || row.origin !== origin)) return;
+      if (row && row.origin !== origin)
+        return yield* new DocumentRegistryError({ reason: "conflict" });
+      if (row?.digest && row.digest !== digest)
+        return yield* new DocumentRegistryError({ reason: "version_conflict" });
+      if (withdrawn) {
+        if (row?.digest && !row.withdrawn)
+          yield* applyChange(
+            { id, action: "withdraw", expectedRevision: row.revision, digest },
+            origin,
+          );
+        return;
+      }
+      if (row?.withdrawn) return yield* new DocumentRegistryError({ reason: "withdrawn" });
+      if (!row?.digest && json !== undefined)
+        yield* applyChange(
+          { id, action: "publish", expectedRevision: row?.revision ?? 0, json, digest },
+          origin,
+        );
+    }),
+  );
 });

@@ -49,6 +49,10 @@ const loader = Migrator.fromRecord({
     yield* sql`UPDATE exodus_document_grants AS g SET valid_from =
       (SELECT revision FROM exodus_document_extensions e WHERE e.extension_id = g.extension_id)`;
   }),
+  "9_ExtensionOrigin": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`ALTER TABLE exodus_document_extensions ADD COLUMN origin TEXT`;
+  }),
 });
 const migrate = Migrator.make({});
 

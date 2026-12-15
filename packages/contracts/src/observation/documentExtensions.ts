@@ -6,6 +6,12 @@ const id = Schema.String.check(Schema.isBetweenLength(1, 128));
 const revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 const json = Schema.String.check(Schema.isBetweenLength(1, 65536));
+const service = Schema.Struct({ name: id, major: Schema.Int.check(Schema.isGreaterThan(0)) });
+const capabilities = {
+  provides: service,
+  requires: Schema.optionalKey(service),
+  view: Schema.optionalKey(Schema.Literals(["text", "lines"])),
+};
 
 export const DocumentExtensionState = Schema.Struct({
   id,
@@ -15,7 +21,9 @@ export const DocumentExtensionState = Schema.Struct({
   botIds: Schema.Array(BotId),
   releases: Schema.Array(
     Schema.Struct({
-      source: Schema.Literals(["local", "personal", "bundled"]),
+      ...capabilities,
+      source: Schema.Literals(["local", "personal", "bundled", "registry"]),
+      origin: Schema.optionalKey(Schema.String),
       navigation: Schema.optionalKey(Schema.Literal(true)),
       preview: Schema.optionalKey(Schema.Literal(true)),
       summary: Schema.optionalKey(Schema.Literal(true)),
@@ -54,10 +62,12 @@ export const DocumentExtensionRequest = Schema.Union([
   strictCommandStruct({
     ...base,
     action: Schema.Literal("preview"),
+    provider: Schema.optionalKey(strictCommandStruct({ id, digest, revision })),
     digest,
     text: Schema.String.check(Schema.isBetweenLength(1, 4096)),
   }),
   strictCommandStruct({ action: Schema.Literal("list") }),
+  strictCommandStruct({ action: Schema.Literal("discover") }),
   strictCommandStruct({ action: Schema.Literal("inspect"), json }),
   strictCommandStruct({ action: Schema.Literal("export"), digest }),
   DocumentRegistryChange,
@@ -72,6 +82,7 @@ export const DocumentExtensionResponse = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("package"), json }),
   Schema.Struct({
     kind: Schema.Literal("trial"),
+    ...capabilities,
     preview: Schema.optionalKey(Schema.Literal(true)),
     summary: Schema.optionalKey(Schema.Literal(true)),
     id,
