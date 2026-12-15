@@ -6,6 +6,7 @@ import { parseDocumentPackage } from "@exodus/observation-core/documentPackage";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { referenceId, referencePackages } from "./documentReference.ts";
 
 export class DocumentRegistryError extends Schema.TaggedError<
   DocumentRegistryError,
@@ -33,6 +34,22 @@ export const documentPackageDigest = (json: string) =>
   NodeCrypto.createHash("sha256").update(json, "utf8").digest("hex");
 const matches = (json: string, digest: string) => documentPackageDigest(json) === digest;
 
+export const bundledDocuments = referencePackages.map(({ json, ...metadata }) => {
+  return {
+    json,
+    release: {
+      source: "bundled",
+      ...metadata,
+      digest: documentPackageDigest(json),
+      withdrawn: false,
+    },
+  } as const;
+});
+
+// Self-reported authors never establish provenance. Only these exact release bytes own the ID.
+export const acceptsDocumentIdentity = (id: string, json: string) =>
+  id !== referenceId || bundledDocuments.some((pkg) => pkg.json === json);
+
 // No program or fixture text in the catalog. Read the revision and both collections in one snapshot.
 export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(function* (id?: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -47,11 +64,12 @@ export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(functio
     SELECT extension_id AS id, revision, installed_digest AS installedDigest, enabled,
       (SELECT json_group_array(g.bot_id ORDER BY g.bot_id)
        FROM exodus_document_grants g WHERE g.extension_id = e.extension_id) AS botIds,
-      (SELECT json_group_array(json_object(
+      (SELECT json_group_array(json_patch(json_object(
         'digest', p.digest, 'source', p.source, 'version', p.version,
         'title', json_extract(p.document, '$.title'),
         'withdrawn', json(CASE p.withdrawn WHEN 1 THEN 'true' ELSE 'false' END)
-      ) ORDER BY p.rowid DESC)
+      ), json_object('author', json_extract(p.document, '$.author'),
+                     'navigation', p.document -> '$.navigation')) ORDER BY p.rowid DESC)
        FROM exodus_document_packages p WHERE p.extension_id = e.extension_id) AS releases
     FROM exodus_document_extensions e
     ${id === undefined ? sql`` : sql`WHERE extension_id = ${id}`}
@@ -61,7 +79,12 @@ export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(functio
     ...row,
     enabled: row.enabled === 1,
     botIds: readBots(row.botIds),
-    releases: readReleases(row.releases),
+    releases: readReleases(row.releases).map((release) =>
+      row.id === referenceId
+        ? (bundledDocuments.find((pkg) => pkg.release.digest === release.digest)?.release ??
+          release)
+        : release,
+    ),
   }));
 });
 
@@ -78,6 +101,8 @@ export const getDocumentPackage = Effect.fn("DocumentRegistry.getPackage")(funct
   if (pkg.withdrawn) return yield* new DocumentRegistryError({ reason: "withdrawn" });
   if (!matches(pkg.document, digest))
     return yield* new DocumentRegistryError({ reason: "digest_mismatch" });
+  if (!acceptsDocumentIdentity(pkg.id, pkg.document))
+    return yield* new DocumentRegistryError({ reason: "invalid_package" });
   return pkg.document;
 });
 
@@ -107,6 +132,7 @@ export const getAuthorizedDocumentPackage = Effect.fn("DocumentRegistry.getAutho
     if (!pkg) return undefined;
     if (!matches(pkg.document, digest))
       return yield* new DocumentRegistryError({ reason: "digest_mismatch" });
+    if (!acceptsDocumentIdentity(id, pkg.document)) return undefined;
     return pkg.document;
   },
 );
@@ -120,7 +146,13 @@ const storePackage = Effect.fn("DocumentRegistry.storePackage")(function* (
     try: () => parseDocumentPackage(json),
     catch: () => new DocumentRegistryError({ reason: "invalid_package" }),
   });
-  if (manifest.id !== id) return yield* new DocumentRegistryError({ reason: "invalid_package" });
+  if (
+    manifest.id !== id ||
+    !acceptsDocumentIdentity(id, json) ||
+    (id === referenceId && change.action === "publish")
+  ) {
+    return yield* new DocumentRegistryError({ reason: "invalid_package" });
+  }
   if (!matches(json, digest))
     return yield* new DocumentRegistryError({ reason: "digest_mismatch" });
   const [previous] = yield* sql<{ digest: string; withdrawn: number; document: string }>`

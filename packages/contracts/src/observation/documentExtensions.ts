@@ -15,7 +15,9 @@ export const DocumentExtensionState = Schema.Struct({
   botIds: Schema.Array(BotId),
   releases: Schema.Array(
     Schema.Struct({
-      source: Schema.Literals(["local", "personal"]),
+      source: Schema.Literals(["local", "personal", "bundled"]),
+      navigation: Schema.optionalKey(Schema.Literal(true)),
+      author: Schema.optionalKey(Schema.String),
       title: Schema.String,
       version: Schema.String,
       digest,

@@ -21,6 +21,14 @@ const envelope = Schema.Struct({
     provides: Schema.Struct({ name: Schema.Literal("document.extract"), major: Schema.Literal(1) }),
     input: Schema.Literal("document"),
   }),
+  navigation: Schema.optionalKey(Schema.Literal(true)),
+  author: Schema.optionalKey(
+    text.check(
+      Schema.isTrimmed(),
+      Schema.isBetweenLength(1, 64),
+      Schema.isPattern(/^[^\p{Cc}\p{Cf}]+$/u),
+    ),
+  ),
   title: text.check(
     Schema.isTrimmed(),
     Schema.isBetweenLength(1, 96),

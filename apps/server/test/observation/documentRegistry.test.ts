@@ -1,14 +1,28 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+} from "@exodus/contracts/access";
+import type { DocumentExtensionRequest } from "@exodus/contracts/observation";
 import { BotId } from "@exodus/contracts/protocol/identity";
-import { buildDocumentPackage } from "@exodus/observation-core/documentPackage";
+import {
+  buildDocumentPackage,
+  parseDocumentPackage,
+} from "@exodus/observation-core/documentPackage";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { verifyHumanOperatePrincipal } from "../../src/access/session/HumanPrincipal.ts";
 import { runMigrations } from "../../src/composition/startup/migrations/Migrations.ts";
+import {
+  makeDocumentExecutor,
+  manageDocumentExtensions,
+} from "../../src/observation/documentExtensions.ts";
 import {
   changeDocumentExtension as change,
   documentPackageDigest,
@@ -42,6 +56,123 @@ const release = (version: string) => {
 const first = release("1.0.0");
 const second = release("2.0.0");
 const target = { id, botId, digest: first.digest };
+
+it.live("trials and runs the bundled releases with ordinary installation and Bot grants", () =>
+  Effect.gen(function* () {
+    const owner = verifyHumanOperatePrincipal({
+      sessionId: "document-owner",
+      subject: "owner",
+      scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const executor = yield* makeDocumentExecutor();
+    const manage = (request: DocumentExtensionRequest) =>
+      manageDocumentExtensions(owner, request, executor);
+    const catalog = yield* manage({ action: "list" });
+    if (catalog.kind !== "catalog") throw new Error("Expected document catalog");
+    const reference = catalog.extensions.find((entry) => entry.id === "reference.markdown");
+    const [current, older] = reference?.releases ?? [];
+    if (!reference || !current || !older) throw new Error("Missing bundled versions");
+    expect(reference).toMatchObject({
+      revision: 0,
+      installedDigest: null,
+      enabled: false,
+      botIds: [],
+    });
+    expect(current).toMatchObject({
+      version: "1.1.0",
+      source: "bundled",
+      author: "Exodus",
+      navigation: true,
+    });
+    const exported = yield* manage({ action: "export", digest: current.digest });
+    if (exported.kind !== "package") throw new Error("Expected reference bytes");
+    expect(documentPackageDigest(exported.json)).toBe(current.digest);
+    expect(parseDocumentPackage(exported.json).permissions).toEqual(["selection"]);
+    expect(yield* manage({ action: "inspect", json: exported.json })).toMatchObject({
+      kind: "trial",
+      passed: true,
+      tests: 2,
+    });
+    expect(yield* listDocumentExtensions()).toEqual([]);
+    yield* insertBot(botId);
+    const id = reference.id;
+    const install = {
+      id,
+      action: "install",
+      digest: current.digest,
+      expectedRevision: 0,
+    } as const;
+    expect(yield* manage(install)).toMatchObject({
+      extensions: [{ enabled: false, botIds: [] }],
+    });
+    yield* manage({ action: "enable", id, expectedRevision: 1 });
+    const selected = { id, digest: current.digest, botId };
+    expect(yield* authorized({ ...selected, revision: 2 })).toBeUndefined();
+    yield* manage({ action: "grant", id, botId, expectedRevision: 2 });
+    const run = Effect.fn("Test.runAuthorizedSelection")(function* (
+      digest: string,
+      revision: number,
+    ) {
+      const json = yield* authorized({ id, botId, digest, revision });
+      if (!json) throw new Error("Expected authorized document package");
+      return yield* executor.execute({ operation: "run", json, text: "# **Hello**" });
+    });
+    expect(yield* run(current.digest, 3)).toMatchObject({ _tag: "run", text: "Hello" });
+    expect(yield* manage({ ...install, digest: older.digest, expectedRevision: 3 })).toMatchObject({
+      extensions: [{ revision: 4, installedDigest: older.digest, enabled: false, botIds: [] }],
+    });
+    expect(yield* authorized({ ...selected, revision: 3 })).toBeUndefined();
+    yield* manage({ action: "enable", id, expectedRevision: 4 });
+    yield* manage({ action: "grant", id, botId, expectedRevision: 5 });
+    expect(yield* run(older.digest, 6)).toMatchObject({ _tag: "run", text: "**Hello**" });
+    expect(yield* manage({ action: "uninstall", id, expectedRevision: 6 })).toMatchObject({
+      extensions: [{ revision: 7, installedDigest: null, enabled: false, botIds: [] }],
+    });
+    expect(yield* authorized({ ...selected, digest: older.digest, revision: 6 })).toBeUndefined();
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("never derives a bundled origin from a claimed author or a copied extension ID", () =>
+  Effect.gen(function* () {
+    const selfReported = {
+      ...parseDocumentPackage(first.json),
+      author: "Exodus",
+      navigation: true,
+    } as const;
+    const json = buildDocumentPackage(selfReported);
+    const local = yield* change({
+      action: "installLocal",
+      id,
+      json,
+      digest: documentPackageDigest(json),
+      expectedRevision: 0,
+    });
+    expect(local.releases).toMatchObject([
+      { source: "personal", author: "Exodus", navigation: true },
+    ]);
+    const reserved = "reference.markdown";
+    const fake = buildDocumentPackage({
+      ...selfReported,
+      manifest: { ...selfReported.manifest, id: reserved },
+    });
+    for (const action of ["installLocal", "publish"] as const) {
+      expect(
+        yield* Effect.flip(
+          change({
+            action,
+            id: reserved,
+            json: fake,
+            digest: documentPackageDigest(fake),
+            expectedRevision: 0,
+          }),
+        ),
+      ).toMatchObject({
+        reason: "invalid_package",
+      });
+    }
+    expect(yield* listDocumentExtensions()).toEqual([local]);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
 
 it.effect(
   "moves the exact package bytes to a clean host without publishing or transferring grants",

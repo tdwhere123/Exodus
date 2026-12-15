@@ -283,7 +283,12 @@ it.live(
         expect(reply.text).toBe(draft);
         const checked = yield* manage({ action: "inspect", json: reply.text });
         if (checked.kind !== "trial" || !checked.passed) throw new Error("Unusable draft");
-        expect(yield* manage({ action: "list" })).toMatchObject({ extensions: [{ id }] });
+        const catalog = yield* manage({ action: "list" });
+        if (catalog.kind !== "catalog") throw new Error("Missing catalog");
+        expect(catalog.extensions.map((item) => item.id).sort()).toEqual([
+          id,
+          "reference.markdown",
+        ]);
         expect(
           yield* manage({
             action: "installLocal",

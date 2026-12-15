@@ -1,0 +1,41 @@
+import {
+  buildDocumentPackage,
+  type DocumentPackage,
+} from "@exodus/observation-core/documentPackage";
+
+// This reference builds against the public SDK alone. Both releases are shipped for rollback.
+export const referenceId = "reference.markdown";
+
+const original = {
+  manifest: {
+    apiVersion: 1,
+    id: referenceId,
+    version: "1.0.0",
+    provides: { name: "document.extract", major: 1 },
+    input: "document",
+  },
+  title: "Markdown selection",
+  author: "Exodus",
+  navigation: true,
+  permissions: ["selection"],
+  program: { apiVersion: 1, steps: [{ op: "stripMarkdownHeadings" }] },
+  tests: [{ input: "## Heading\nText", expected: "Heading\nText" }],
+} as const satisfies DocumentPackage;
+
+const current = {
+  ...original,
+  manifest: { ...original.manifest, version: "1.1.0" },
+  program: {
+    apiVersion: 1,
+    steps: [...original.program.steps, { op: "replace", find: "**", with: "" }],
+  },
+  tests: [...original.tests, { input: "# **标题**", expected: "标题" }],
+} as const satisfies DocumentPackage;
+
+export const referencePackages = [current, original].map((pkg) => ({
+  json: buildDocumentPackage(pkg),
+  title: pkg.title,
+  author: pkg.author,
+  navigation: pkg.navigation,
+  version: pkg.manifest.version,
+}));

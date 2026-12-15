@@ -10,7 +10,10 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import { isVerifiedHumanOperatePrincipal } from "../access/session/HumanPrincipal.ts";
 import type { VerifiedHumanPrincipal } from "../protocol/command/CommandDispatcher.ts";
+import { referenceId } from "./documentReference.ts";
 import {
+  acceptsDocumentIdentity,
+  bundledDocuments,
   changeDocumentExtension,
   documentPackageDigest,
   getDocumentPackage,
@@ -48,7 +51,7 @@ export const makeDocumentExecutor = Effect.fn("DocumentExecutor.open")(function*
 
 export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(function* (
   principal: VerifiedHumanPrincipal | undefined,
-  input: DocumentExtensionRequest,
+  request: DocumentExtensionRequest,
   executor: DocumentExecutor["Service"],
 ) {
   if (
@@ -57,8 +60,20 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
   ) {
     return { kind: "rejected", reason: "permission_denied" } as const;
   }
-  if (input.action === "export")
-    return { kind: "package", json: yield* getDocumentPackage(input.digest) } as const;
+  const bundled =
+    "digest" in request
+      ? bundledDocuments.find((pkg) => pkg.release.digest === request.digest)
+      : undefined;
+  if (request.action === "export") {
+    return {
+      kind: "package",
+      json: bundled?.json ?? (yield* getDocumentPackage(request.digest)),
+    } as const;
+  }
+  const input =
+    request.action === "install" && request.id === referenceId && bundled
+      ? { ...request, action: "installLocal" as const, json: bundled.json }
+      : request;
   if (
     input.action === "inspect" ||
     input.action === "publish" ||
@@ -73,6 +88,9 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
         try: () => parseDocumentPackage(json),
         catch: () => ({ reason: "invalid_package" }),
       });
+      if (!acceptsDocumentIdentity(pkg.manifest.id, json)) {
+        return { kind: "rejected", reason: "invalid_package" } as const;
+      }
       return {
         kind: "trial",
         id: pkg.manifest.id,
@@ -87,8 +105,19 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
     if (!trial.passed) return { kind: "rejected", reason: "tests_failed" } as const;
   }
   if (input.action !== "list") yield* changeDocumentExtension(input);
+  // Browsing the bundled catalog never installs a package or reserves a revision.
+  const stored = yield* listDocumentExtensions();
+  const installed = stored.find((entry) => entry.id === referenceId);
+  const reference = {
+    id: referenceId,
+    revision: installed?.revision ?? 0,
+    installedDigest: installed?.installedDigest ?? null,
+    enabled: installed?.enabled ?? false,
+    botIds: installed?.botIds ?? [],
+    releases: bundledDocuments.map((pkg) => pkg.release),
+  };
   return {
     kind: "catalog",
-    extensions: yield* listDocumentExtensions(),
+    extensions: [reference, ...stored.filter((entry) => entry.id !== referenceId)],
   } as const satisfies DocumentExtensionResponse;
 });
