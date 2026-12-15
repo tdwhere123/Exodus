@@ -19,7 +19,11 @@ import type {
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
 import type { ObservationRule } from "@exodus/contracts/observation";
-import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
+import {
+  EnvironmentSourceRegistry,
+  BUILTIN_OBSERVATION_SOURCE_KINDS,
+} from "@exodus/observation-core/source";
+import { getAuthorizedDocumentPackage } from "../../observation/documentRegistry.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -228,6 +232,27 @@ const putOrRevokeGrantInTx = Effect.fn("AutomationGrants.putOrRevokeGrant")(func
   }
   // Read the authoritative ceiling inside the write transaction when revocation omits one.
   const ceiling = revoke ? existing!.ceiling : input.ceiling;
+  if (!revoke && ceiling.summaryTransform) {
+    const [source] = ceiling.sourceSelectors;
+    if (
+      ceiling.sourceSelectors.length !== 1 ||
+      source?.ownerKind !== "project" ||
+      source.projectId !== input.projectId ||
+      !source.subscription ||
+      source.sourceKind !== BUILTIN_OBSERVATION_SOURCE_KINDS.workspaceFiles ||
+      ceiling.allowOfflineCatchup ||
+      ceiling.allowedToolIds.length ||
+      ceiling.allowedActions.some(
+        (action) => action.executorKind !== "bot_worker" || action.toolIds.length,
+      ) ||
+      !(yield* getAuthorizedDocumentPackage({
+        ...ceiling.summaryTransform,
+        botId: input.botId,
+        summary: true,
+      }).pipe(Effect.catchTags({ DocumentRegistryError: () => Effect.fail(invalidated) })))
+    )
+      return yield* Effect.fail(invalidated);
+  }
   const grant: AutomationGrant = {
     grantId: input.grantId,
     botId: input.botId,

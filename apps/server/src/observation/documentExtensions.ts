@@ -3,7 +3,10 @@ import type {
   DocumentExtensionRequest,
   DocumentExtensionResponse,
 } from "@exodus/contracts/observation";
-import { parseDocumentPackage } from "@exodus/observation-core/documentPackage";
+import {
+  documentCapabilities,
+  parseDocumentPackage,
+} from "@exodus/observation-core/documentPackage";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -113,7 +116,7 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
       }
       return {
         kind: "trial",
-        ...(pkg.permissions[1] ? { preview: true as const } : {}),
+        ...documentCapabilities(pkg),
         id: pkg.manifest.id,
         digest: documentPackageDigest(json),
         title: pkg.title,

@@ -1,5 +1,6 @@
 import {
   buildDocumentPackage,
+  documentCapabilities,
   type DocumentPackage,
 } from "@exodus/observation-core/documentPackage";
 
@@ -35,11 +36,11 @@ const current = {
 const interactive = {
   ...current,
   manifest: { ...current.manifest, version: "1.2.0" },
-  permissions: ["selection", "manualInput"],
+  permissions: ["selection", "manualInput", "observationSummary"],
 } as const satisfies DocumentPackage;
 
 export const referencePackages = [interactive, current, original].map((pkg) => ({
-  ...(pkg.permissions[1] ? { preview: true as const } : {}),
+  ...documentCapabilities(pkg),
   json: buildDocumentPackage(pkg),
   title: pkg.title,
   author: pkg.author,

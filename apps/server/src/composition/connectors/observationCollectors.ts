@@ -291,6 +291,7 @@ const registerAutomation = Effect.fn("ObservationCollectors.registerAutomation")
   );
 });
 
+export const layerDocumentExecutor = Layer.effect(DocumentExecutor, makeDocumentExecutor());
 export const layerObservationCollectors = Layer.effectContext(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -306,7 +307,7 @@ export const layerObservationCollectors = Layer.effectContext(
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
     const extensions = yield* makeSourceExtensions();
-    const executor = yield* makeDocumentExecutor();
+    const executor = yield* DocumentExecutor;
     const translation = yield* makeEditorTranslation(extensions, executor);
     const files = extensions.register(
       {
@@ -687,7 +688,6 @@ export const layerObservationCollectors = Layer.effectContext(
     }).pipe(Effect.option);
     return Context.make(WorkspaceFileWatchReadout, { readReceipt: watch.readReceipt }).pipe(
       Context.add(EditorTranslation, translation),
-      Context.add(DocumentExecutor, executor),
       Context.add(CurrentFileSource, {
         read: Effect.fn("CurrentFileSource.read")(function* (input) {
           const source = yield* activeFileSource;
@@ -702,4 +702,4 @@ export const layerObservationCollectors = Layer.effectContext(
       }),
     );
   }),
-);
+).pipe(Layer.provideMerge(layerDocumentExecutor));

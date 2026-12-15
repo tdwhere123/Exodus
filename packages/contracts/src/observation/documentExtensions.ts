@@ -18,6 +18,7 @@ export const DocumentExtensionState = Schema.Struct({
       source: Schema.Literals(["local", "personal", "bundled"]),
       navigation: Schema.optionalKey(Schema.Literal(true)),
       preview: Schema.optionalKey(Schema.Literal(true)),
+      summary: Schema.optionalKey(Schema.Literal(true)),
       author: Schema.optionalKey(Schema.String),
       title: Schema.String,
       version: Schema.String,
@@ -29,7 +30,10 @@ export const DocumentExtensionState = Schema.Struct({
 export type DocumentExtensionState = typeof DocumentExtensionState.Type;
 
 const base = { id, expectedRevision: revision };
-const acceptance = { acceptPreview: Schema.optionalKey(Schema.Literal(true)) };
+const acceptance = {
+  acceptPreview: Schema.optionalKey(Schema.Literal(true)),
+  acceptSummary: Schema.optionalKey(Schema.Literal(true)),
+};
 export const DocumentRegistryChange = Schema.Union([
   strictCommandStruct({
     ...base,
@@ -69,6 +73,7 @@ export const DocumentExtensionResponse = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("trial"),
     preview: Schema.optionalKey(Schema.Literal(true)),
+    summary: Schema.optionalKey(Schema.Literal(true)),
     id,
     digest,
     title: Schema.String,

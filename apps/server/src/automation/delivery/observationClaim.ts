@@ -9,6 +9,7 @@ import {
   type SourceDisclosureId,
 } from "@exodus/contracts/protocol/identity";
 import { SourceRevisionRef } from "@exodus/contracts/source";
+import { getAuthorizedDocumentPackage } from "../../observation/documentRegistry.ts";
 import type { AutomationGrant } from "@exodus/contracts/automation";
 import {
   SealedObservationAction,
@@ -53,7 +54,6 @@ import {
 
 export const monotonicNow = () => NonNegativeInt.make(Math.floor(performance.now()));
 
-const encodeObservationWake = Schema.encodeEffect(Schema.fromJsonString(ThinObservationWakeHeader));
 const decodeMember = Schema.decodeUnknownEffect(
   Schema.Struct({
     eventId: ObservationEventId,
@@ -445,8 +445,18 @@ export const readClaim = Effect.fn("ObservationExecution.readClaim")(function* (
     wakeDisclosures,
     coverageMode: cursor?.coverageMode ?? "history_gap",
   });
-  const prompt = yield* encodeObservationWake(header);
-  return { kind: "ready", delivery, rule, target, sealedAction, prompt, refs } as const;
+  // This check also runs in the final admission transaction after the worker thread exits.
+  const transform = target.grant.ceiling.summaryTransform;
+  const program = transform
+    ? yield* getAuthorizedDocumentPackage({
+        ...transform,
+        botId: target.botId,
+        summary: true,
+      }).pipe(Effect.catchTags({ DocumentRegistryError: () => Effect.undefined }))
+    : undefined;
+  if (transform && !program)
+    return refused("denied_auth", "The authorized summary extension is unavailable");
+  return { kind: "ready", delivery, rule, target, sealedAction, header, program, refs } as const;
 });
 
 export type ObservationClaim = Extract<

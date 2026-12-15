@@ -123,8 +123,10 @@ import {
 import { layerSecretProviderDrivers } from "../drivers/secretProviderDefinitions.ts";
 import {
   layerObservationCollectors,
+  layerDocumentExecutor,
   layerObservationSources,
 } from "../connectors/observationCollectors.ts";
+import { DocumentExecutor } from "../../observation/documentExtensions.ts";
 import { layerWebhookObservationConnector } from "../connectors/webhookObservationConnector.ts";
 import * as Migrations from "../startup/migrations/Migrations.ts";
 import {
@@ -634,12 +636,14 @@ const layerWorkflowsProvided = BuiltInAppFacades.layerLazyWorkflows.pipe(
 );
 const layerObservationExecutionAdmission = Layer.effect(
   ObservationExecutionAdmission,
-  Effect.gen(function* () {
-    const work = yield* WorkerService.WorkService;
-    const workflows = yield* BuiltInAppFacades.WorkflowsTag;
-    return { work: { startWorker: work.startWorker }, workflows: { start: workflows.start } };
+  Effect.all({
+    work: WorkerService.WorkService,
+    workflows: BuiltInAppFacades.WorkflowsTag,
+    documents: DocumentExecutor,
   }),
-).pipe(Layer.provide(Layer.merge(layerWorkflowsProvided, layerWorkService)));
+).pipe(
+  Layer.provide(Layer.mergeAll(layerWorkflowsProvided, layerWorkService, layerDocumentExecutor)),
+);
 const layerObservationAutomationScheduler = Layer.effectDiscard(
   Effect.gen(function* () {
     const scheduler = yield* Scheduler.Scheduler;

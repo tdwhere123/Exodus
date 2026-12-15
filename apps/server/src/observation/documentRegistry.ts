@@ -2,7 +2,10 @@
 import * as NodeCrypto from "node:crypto";
 import { DocumentExtensionState, type DocumentRegistryChange } from "@exodus/contracts/observation";
 import type { BotId } from "@exodus/contracts/protocol/identity";
-import { parseDocumentPackage } from "@exodus/observation-core/documentPackage";
+import {
+  documentCapabilities,
+  parseDocumentPackage,
+} from "@exodus/observation-core/documentPackage";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -71,6 +74,8 @@ export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(functio
         'withdrawn', json(CASE p.withdrawn WHEN 1 THEN 'true' ELSE 'false' END)
       ), json_object('author', json_extract(p.document, '$.author'),
                      'navigation', p.document -> '$.navigation',
+                     'summary', CASE WHEN json_extract(p.document, '$.permissions[#-1]') = 'observationSummary'
+                       THEN json('true') END,
                      'preview', CASE WHEN json_extract(p.document, '$.permissions[1]') = 'manualInput'
                        THEN json('true') END)) ORDER BY p.rowid DESC)
        FROM exodus_document_packages p WHERE p.extension_id = e.extension_id) AS releases
@@ -116,11 +121,13 @@ export const getAuthorizedDocumentPackage = Effect.fn("DocumentRegistry.getAutho
     digest,
     revision,
     botId,
+    summary,
   }: {
     readonly id: string;
     readonly digest: string;
     readonly revision: number;
     readonly botId: BotId;
+    readonly summary?: true;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const [pkg] = yield* sql<{ document: string }>`
@@ -136,6 +143,8 @@ export const getAuthorizedDocumentPackage = Effect.fn("DocumentRegistry.getAutho
     if (!matches(pkg.document, digest))
       return yield* new DocumentRegistryError({ reason: "digest_mismatch" });
     if (!acceptsDocumentIdentity(id, pkg.document)) return undefined;
+    if (summary && !documentCapabilities(parseDocumentPackage(pkg.document)).summary)
+      return undefined;
     return pkg.document;
   },
 );
@@ -201,7 +210,8 @@ const applyChange = Effect.fn("DocumentRegistry.applyChange")(function* (
     case "install":
     case "installLocal": {
       const json = yield* getDocumentPackage(change.digest, id);
-      if (parseDocumentPackage(json).permissions[1] && !change.acceptPreview)
+      const caps = documentCapabilities(parseDocumentPackage(json));
+      if ((caps.preview && !change.acceptPreview) || (caps.summary && !change.acceptSummary))
         return yield* new DocumentRegistryError({ reason: "confirmation_required" });
       next = change.digest;
       break;

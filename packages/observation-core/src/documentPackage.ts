@@ -37,6 +37,12 @@ const envelope = Schema.Struct({
   permissions: Schema.Union([
     Schema.Tuple([Schema.Literal("selection")]),
     Schema.Tuple([Schema.Literal("selection"), Schema.Literal("manualInput")]),
+    Schema.Tuple([Schema.Literal("selection"), Schema.Literal("observationSummary")]),
+    Schema.Tuple([
+      Schema.Literal("selection"),
+      Schema.Literal("manualInput"),
+      Schema.Literal("observationSummary"),
+    ]),
   ]),
   program: Schema.Json,
   tests: Schema.Array(Schema.Struct({ input: sample, expected: sample })).check(
@@ -50,6 +56,13 @@ export type DocumentPackage = Omit<typeof envelope.Type, "program"> & {
 };
 
 const decode = Schema.decodeUnknownOption(envelope, { onExcessProperty: "error" });
+
+export function documentCapabilities({ permissions }: Pick<DocumentPackage, "permissions">) {
+  return {
+    ...(permissions[1] === "manualInput" ? { preview: true as const } : {}),
+    ...(permissions.at(-1) === "observationSummary" ? { summary: true as const } : {}),
+  };
+}
 
 function validate(value: unknown): DocumentPackage {
   const decoded = decode(value);

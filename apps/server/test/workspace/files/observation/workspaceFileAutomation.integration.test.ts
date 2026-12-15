@@ -1,5 +1,11 @@
 import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
 import { ObservationProcessGeneration } from "../../../../src/observation/truth/observationStore.ts";
+import { DocumentExecutor } from "../../../../src/observation/documentExtensions.ts";
+import {
+  changeDocumentExtension,
+  documentPackageDigest,
+} from "../../../../src/observation/documentRegistry.ts";
+import { buildDocumentPackage } from "@exodus/observation-core/documentPackage";
 import { expect, it } from "@effect/vitest";
 import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
 import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAuthorization.ts";
@@ -93,6 +99,21 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       ),
     );
     const subscriptionId = ObservationSubscriptionId.make("workspace-files-auto");
+    const id = "test.title";
+    const json = buildDocumentPackage({
+      manifest: {
+        id,
+        version: "1.0.0",
+        apiVersion: 1,
+        provides: { name: "document.extract", major: 1 },
+        input: "document",
+      },
+      title: "Uppercase event title",
+      permissions: ["selection", "observationSummary"],
+      program: { apiVersion: 1, steps: [{ op: "uppercase" }] },
+      tests: [{ input: "name", expected: "NAME" }],
+    });
+    const digest = documentPackageDigest(json);
 
     // Retain only the test DB across independent production runtime scopes.
     const memo = yield* Layer.makeMemoMap;
@@ -110,7 +131,7 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
 
     const { bot, mainConversation, revision, grantId } = yield* Effect.gen(function* () {
       const work = yield* WorkService;
-      const execution = makeObservationExecution({ work });
+      const execution = makeObservationExecution({ work, documents: yield* DocumentExecutor });
       const bots = yield* BotService;
       const projects = yield* ProjectService;
       const orchestrator = yield* OrchestratorV2;
@@ -217,7 +238,20 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);
       const ruleId = ObservationRuleId.make("workspace-files-rule");
+      const install = { id, json, digest, action: "installLocal", expectedRevision: 0 } as const;
+      expect(yield* Effect.flip(changeDocumentExtension(install))).toMatchObject({
+        reason: "confirmation_required",
+      });
+      yield* changeDocumentExtension({ ...install, acceptSummary: true });
+      yield* changeDocumentExtension({ id, action: "enable", expectedRevision: 1 });
+      yield* changeDocumentExtension({
+        id,
+        action: "grant",
+        botId: bot.botId,
+        expectedRevision: 2,
+      });
       const { grantId, audience } = yield* grantObservationWorker({
+        summaryTransform: { id, digest, revision: 3 },
         id: "grant:workspace-files",
         botId: bot.botId,
         projectId,
@@ -328,7 +362,7 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
         );
         yield* drainAutomationFeed();
         const work = yield* WorkService;
-        yield* makeObservationExecution({ work }).drain();
+        yield* makeObservationExecution({ work, documents: yield* DocumentExecutor }).drain();
         const rows = yield* sql`SELECT d.status FROM exodus_observation_events e
         LEFT JOIN exodus_observation_deliveries d ON d.subscription_id=e.subscription_id
         AND EXISTS (SELECT 1 FROM json_each(d.event_ids_json) WHERE value=e.event_id)
@@ -356,7 +390,7 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
     const pull = yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       const work = yield* WorkService;
-      const execution = makeObservationExecution({ work });
+      const execution = makeObservationExecution({ work, documents: yield* DocumentExecutor });
       const projectionReads = yield* ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
 
@@ -401,6 +435,7 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
           AND json_extract(payload_json, '$.relativePath') = 'external.txt'`;
       if (!event) return yield* Effect.die("missing source");
       expect(pi.endpoint.requests[0]?.rawBody).toContain(event.sourceId);
+      expect(pi.endpoint.requests[0]?.rawBody).toContain("EXTERNAL.TXT");
       expect(pi.endpoint.requests[0]?.rawBody).not.toContain(body);
       const authorization = yield* SourceAuthorization;
       const caller = yield* authorization.readLiveCallerByThread(threadId);
@@ -439,6 +474,22 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect(yield* deliveries()).toEqual(woken);
+      yield* changeDocumentExtension({
+        id,
+        action: "revoke",
+        botId: bot.botId,
+        expectedRevision: 3,
+      });
+      yield* fs.writeFileString(path.join(root, "no-extension.txt"), body);
+      yield* waitFor(
+        sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id=${subscriptionId}
+        AND json_extract(payload_json, '$.relativePath') = 'no-extension.txt'`,
+        (rows) => rows.length > 0,
+      );
+      yield* drainAutomationFeed();
+      yield* execution.drain();
+      expect((yield* deliveries()).at(-1)?.status).toBe("denied_auth");
+      expect(pi.endpoint.requestCount).toBe(1);
       const revoked = yield* dispatch({
         command: "automation.revokeGrant",
         requestId: RequestId.make("revoke-file-automation"),
@@ -453,7 +504,7 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
     yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       const work = yield* WorkService;
-      const execution = makeObservationExecution({ work });
+      const execution = makeObservationExecution({ work, documents: yield* DocumentExecutor });
       const projectionReads = yield* ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
 
