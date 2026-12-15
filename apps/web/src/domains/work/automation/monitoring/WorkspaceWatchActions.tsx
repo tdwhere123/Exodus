@@ -200,45 +200,42 @@ export function WorkspaceWatchActions({
                         <T>Allow this listener</T>
                       </Button>
                     </>
+                  ) : bound.matchingActiveGrants.includes(grant) ? (
+                    <Button
+                      size="xs"
+                      disabled={pending}
+                      onClick={() =>
+                        void send(
+                          buildApproveAutomationProposalPlan(
+                            observationState,
+                            rule,
+                            grant.grantId,
+                            makeAutomationRequestId(),
+                          ),
+                        )
+                      }
+                    >
+                      <T>Activate rule</T>
+                    </Button>
                   ) : (
-                    grant.revokedAt === null && (
-                      <Button
-                        size="xs"
-                        disabled={pending}
-                        onClick={() =>
-                          void send(
-                            buildApproveAutomationProposalPlan(
-                              observationState,
-                              rule,
-                              grant.grantId,
-                              makeAutomationRequestId(),
-                            ),
-                          )
-                        }
-                      >
-                        <T>Activate rule</T>
-                      </Button>
-                    )
+                    <T>Listener scope changed. Revoke the previous grant to approve again.</T>
                   )}
                 </div>
               )}
-            {grant &&
-              (grant.revokedAt !== null ? (
-                <T>Grant revoked</T>
-              ) : (
-                <div>
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    disabled={pending}
-                    onClick={() =>
-                      void send(buildRevokeContinuousGrantPlan(grant, makeAutomationRequestId()))
-                    }
-                  >
-                    <T>Revoke automation grant</T>
-                  </Button>
-                </div>
-              ))}
+            {grant && (
+              <div>
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={pending}
+                  onClick={() =>
+                    void send(buildRevokeContinuousGrantPlan(grant, makeAutomationRequestId()))
+                  }
+                >
+                  <T>Revoke automation grant</T>
+                </Button>
+              </div>
+            )}
           </div>
         );
       })}

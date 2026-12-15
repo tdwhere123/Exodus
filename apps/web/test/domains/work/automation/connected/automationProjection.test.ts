@@ -32,6 +32,7 @@ import {
   type SourceDisclosureId,
 } from "@exodus/contracts/protocol/identity";
 import { describe, expect, it } from "vite-plus/test";
+import { resolveContinuousGrantState } from "~/domains/work/automation/connected/automationDisplayHelpers";
 
 import {
   buildApproveAutomationProposalPlan,
@@ -228,6 +229,48 @@ function makeDisclosure(ruleId: ObservationRuleId | null): SourceDisclosureGrant
 }
 
 describe("automationProjection selectors and command authorities", () => {
+  it("stops offering a listener grant after its target or filter changes", () => {
+    const rule = makeRule({ ruleId: ObservationRuleId.make("listener-rule") });
+    const listener = makeSubscription({ subscriptionId: SUB_BOT_ALPHA });
+    const grant = makeGrant(makeDomainState());
+    const state = {
+      ...emptyObservationProjectionState,
+      rules: { [rule.ruleId]: rule },
+      automationGrants: {
+        [GRANT_ALPHA]: {
+          ...grant,
+          ceiling: {
+            ...grant.ceiling,
+            sourceSelectors: [
+              {
+                ownerKind: "project" as const,
+                projectId: PROJ_ONE,
+                subscription: {
+                  ruleId: rule.ruleId,
+                  subscriptionId: listener.subscriptionId,
+                  targetKey: listener.targetKey,
+                  filterDigest: listener.filterDigest,
+                },
+              },
+            ],
+          },
+        },
+      },
+    };
+    const resolve = (subscription: ObservationSubscription) =>
+      resolveContinuousGrantState(
+        { ...state, subscriptions: { [SUB_BOT_ALPHA]: subscription } },
+        rule,
+      );
+    expect(resolve(listener).status).toBe("granted");
+    for (const change of [{ targetKey: "other" }, { filterDigest: "other" }]) {
+      expect(resolve({ ...listener, ...change })).toMatchObject({
+        status: "missing",
+        matchingActiveGrants: [],
+      });
+    }
+  });
+
   it("groups rules and subscriptions strictly by responsibleBotId and separates No responsible Bot", () => {
     const domainState = makeDomainState();
     const standaloneCursor: ObservationCursor = {

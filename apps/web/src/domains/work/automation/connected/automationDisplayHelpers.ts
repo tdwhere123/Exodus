@@ -257,7 +257,11 @@ export function resolveContinuousGrantState(
     if (rule.grantRevision !== null && bound.revision !== rule.grantRevision) {
       return { status: "revision_mismatch", grant: bound, matchingActiveGrants: activeGrants };
     }
-    return { status: "granted", grant: bound, matchingActiveGrants: activeGrants };
+    return {
+      status: activeGrants.includes(bound) ? "granted" : "missing",
+      grant: bound,
+      matchingActiveGrants: activeGrants,
+    };
   }
   if (rule.grantId !== null) {
     return { status: "missing", grant: null, matchingActiveGrants: activeGrants };

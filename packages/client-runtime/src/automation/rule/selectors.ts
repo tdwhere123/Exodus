@@ -1,14 +1,21 @@
 import type { BotId, ObservationRuleId } from "@exodus/contracts/protocol/identity";
 import type { AutomationGrant } from "@exodus/contracts/automation";
+import type { ObservationRule, ObservationSubscription } from "@exodus/contracts/observation";
 
 export function selectAutomationGrants(
-  state: { readonly automationGrants: Readonly<Record<string, AutomationGrant>> },
+  state: {
+    readonly automationGrants: Readonly<Record<string, AutomationGrant>>;
+    readonly rules: Readonly<Record<string, ObservationRule>>;
+    readonly subscriptions: Readonly<Record<string, ObservationSubscription>>;
+  },
   filter?: {
     readonly botId?: BotId;
     readonly includeRevoked?: boolean;
     readonly forRuleId?: ObservationRuleId | null;
   },
 ): ReadonlyArray<AutomationGrant> {
+  const rule = filter?.forRuleId ? state.rules[filter.forRuleId] : undefined;
+  const subscription = rule && state.subscriptions[rule.subscriptionId];
   return Object.values(state.automationGrants)
     .filter(
       (grant) =>
@@ -17,7 +24,11 @@ export function selectAutomationGrants(
             (selector) =>
               selector.ownerKind !== "project" ||
               selector.subscription === undefined ||
-              selector.subscription.ruleId === filter.forRuleId,
+              (selector.subscription.ruleId === rule?.ruleId &&
+                selector.subscription.subscriptionId === subscription?.subscriptionId &&
+                selector.projectId === subscription.ownerId &&
+                selector.subscription.targetKey === subscription.targetKey &&
+                selector.subscription.filterDigest === subscription.filterDigest),
           )) &&
         (filter?.includeRevoked === true || grant.revokedAt === null) &&
         (filter?.botId === undefined || grant.botId === filter.botId),
