@@ -8,6 +8,7 @@ import {
   createViewRef,
   DEFAULT_RESOURCES_PANE_ID,
   DEFAULT_SPACE_ID,
+  MAX_EXTENSION_SECTIONS,
   MIN_DOCKED_WORKSPACE_WIDTH_PX,
   PANEL_SEPARATOR_WIDTH_PX,
   RESOURCES_DEFAULT_WIDTH_PX,
@@ -49,6 +50,37 @@ describe("spaceLayout v2 and v1 migration", () => {
       expect(decodeSpaceLayout(withSections(invalid))).toBeNull();
     }
   });
+  it("keeps optional extension sections independent of live providers and rejects invalid references", () => {
+    const layout = createDefaultSpaceLayout();
+    const ref = {
+      environmentId: "local",
+      extensionId: "personal.notes",
+      sectionId: "document.extract",
+    };
+    const decode = (extensionSections: unknown) =>
+      decodeSpaceLayout({ ...layout, navigation: { ...layout.navigation, extensionSections } });
+    const remote = { ...ref, environmentId: "other" };
+    expect(decode([])).toEqual(layout);
+    expect(decode([ref, remote])?.navigation.extensionSections).toEqual([ref, remote]);
+    const full = Array.from({ length: MAX_EXTENSION_SECTIONS }, (_, i) => ({
+      ...ref,
+      sectionId: `section-${i}`,
+    }));
+    expect(decode(full)?.navigation.extensionSections).toEqual(full);
+    for (const invalid of [
+      null,
+      [ref, { ...ref }],
+      [{ ...ref, extensionId: "" }],
+      [{ ...ref, environmentId: " local" }],
+      [{ ...ref, sectionId: "bad\nname" }],
+      [{ ...ref, sectionId: "x".repeat(129) }],
+      [{ ...ref, enabled: true }],
+      [...full, ref],
+    ]) {
+      expect(decode(invalid)).toBeNull();
+    }
+  });
+
   it("canonicalizes a resource independently of subsequent caller mutation", () => {
     const resource = { ...FILE_REF, path: "README.md" };
     const view = createViewRef(resource);

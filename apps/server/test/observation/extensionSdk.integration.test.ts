@@ -1,0 +1,114 @@
+import { expect, it } from "@effect/vitest";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+} from "@exodus/contracts/access";
+import type { DocumentExtensionRequest } from "@exodus/contracts/observation";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import { verifyHumanOperatePrincipal } from "../../src/access/session/HumanPrincipal.ts";
+import {
+  makeDocumentExecutor,
+  manageDocumentExtensions,
+} from "../../src/observation/documentExtensions.ts";
+import * as Sqlite from "../../src/platform/sqlite/Sqlite.ts";
+import { startExtensionPublisher } from "./extensionPublisher.testkit.ts";
+
+const lines = { name: "studio.lines", major: 2 };
+const events = {
+  id: "studio.events",
+  provides: lines,
+  input: "document",
+  step: { op: "jsonField", field: "events" },
+  example: { input: '{"events":"sample"}', expected: "sample" },
+} as const;
+const totals = {
+  id: "studio.totals",
+  provides: { name: "studio.counts", major: 1 },
+  input: lines,
+  step: { op: "countLines" },
+  example: { input: "a\na", expected: "2 × a" },
+} as const;
+
+it.live("installs and composes two independently published SDK services on a clean Host", () =>
+  Effect.gen(function* () {
+    const { config, withdraw } = yield* startExtensionPublisher(
+      [events, totals].map(
+        ({ id, provides, input, step, example }) =>
+          ({
+            manifest: { apiVersion: 1, id, version: "1.0.0", provides, input },
+            title: id,
+            view: "lines",
+            permissions: ["selection", "manualInput"],
+            program: { apiVersion: 1, steps: [step] },
+            tests: [example],
+          }) as const,
+      ),
+    );
+    const owner = verifyHumanOperatePrincipal({
+      subject: "owner",
+      sessionId: "sdk-owner",
+      scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const executor = yield* makeDocumentExecutor();
+    const manage = (input: DocumentExtensionRequest) =>
+      manageDocumentExtensions(owner, input, executor).pipe(
+        Effect.provideService(ConfigProvider.ConfigProvider, config),
+      );
+    const catalog = yield* manage({ action: "discover" });
+    if (catalog.kind !== "catalog") throw new Error("Missing SDK catalog");
+    const activate = Effect.fn("SdkTest.activate")(function* (id: string) {
+      const item = catalog.extensions.find((entry) => entry.id === id);
+      const release = item?.releases[0];
+      if (!item || !release) throw new Error("Expected published version");
+      expect(release.source).toBe("registry");
+      const { digest } = release;
+      const installed = yield* manage({
+        action: "install",
+        id,
+        digest,
+        expectedRevision: item.revision,
+        acceptPreview: true,
+      });
+      if (installed.kind !== "catalog") throw new Error("Installation rejected");
+      const enabled = yield* manage({
+        action: "enable",
+        id,
+        expectedRevision: installed.extensions.find((entry) => entry.id === id)!.revision,
+      });
+      if (enabled.kind !== "catalog") throw new Error("Enable rejected");
+      return {
+        id,
+        digest,
+        revision: enabled.extensions.find((entry) => entry.id === id)!.revision,
+      };
+    });
+    const consumer = yield* activate(totals.id);
+    const request = {
+      action: "preview",
+      id: consumer.id,
+      digest: consumer.digest,
+      expectedRevision: consumer.revision,
+      text: JSON.stringify({ events: "bug\ntask\nbug", private: "excluded" }),
+    } as const;
+    expect(yield* manage(request)).toMatchObject({ kind: "rejected", reason: "missing" });
+    const provider = yield* activate(events.id);
+    expect(yield* manage({ ...request, provider })).toMatchObject({
+      kind: "preview",
+      text: "2 × bug\n1 × task",
+    });
+    withdraw(events.id, "1.0.0");
+    const refreshed = yield* manage({ action: "discover" });
+    if (refreshed.kind !== "catalog") throw new Error("Refresh rejected");
+    expect(refreshed.extensions.find((entry) => entry.id === events.id)).toMatchObject({
+      installedDigest: null,
+      enabled: false,
+      releases: [{ withdrawn: true }],
+    });
+    expect(yield* manage({ ...request, provider })).toMatchObject({
+      kind: "rejected",
+      reason: "conflict",
+    });
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);

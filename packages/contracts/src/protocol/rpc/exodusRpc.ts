@@ -43,6 +43,10 @@ import {
 import { DeepLinkResolution, MilestoneDeepLinkOpenRequest } from "../resource-ref/notifications.ts";
 import { ObservationSourceKind } from "../../observation/truth/sourceKind.ts";
 import {
+  DocumentExtensionRequest,
+  DocumentExtensionResponse,
+} from "../../observation/documentExtensions.ts";
+import {
   CurrentFileRequest,
   CurrentFileResponse,
   WorkspaceFileWatchPreviewRequest,
@@ -380,6 +384,11 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList, {
     payload: ObservationSubscriptionListRequest,
     success: ObservationSubscriptionListResponse,
+    error: ExodusReadFaultError,
+  }),
+  Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions, {
+    payload: DocumentExtensionRequest,
+    success: DocumentExtensionResponse,
     error: ExodusReadFaultError,
   }),
   Rpc.make(EXODUS_OBSERVATION_QUERY_METHODS.currentFile, {

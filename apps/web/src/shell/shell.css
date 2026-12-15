@@ -520,15 +520,12 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   --cluster-word-reserve: 7em;
   /* Match the adjacent Contacts rail's name reveal. */
   --cluster-reveal-timing: var(--ex-duration-panel) var(--ex-ease-smooth);
-  /* The rail has 6px outer padding; its 28px search target begins 5px deeper. */
-  --cluster-icon-column: calc(5px + 28px / 2);
   isolation: isolate;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--cluster-gap);
   min-inline-size: 0;
-  margin-inline-start: calc(var(--cluster-icon-column) - var(--cluster-hit) / 2);
   font-family: var(--ex-font-sans);
   font-size: var(--ex-text-caption);
 }

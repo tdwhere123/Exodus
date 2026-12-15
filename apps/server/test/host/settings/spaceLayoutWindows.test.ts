@@ -167,6 +167,12 @@ it.effect("keeps both windows' edits on one layout service when their saves conf
     expect(hasFile(reopenedB)).toBe(true);
 
     const copy = storeA.createSpace({ name: "Reading", mode: "current" });
+    const extension = {
+      environmentId: EnvironmentId.make("env-space-windows"),
+      extensionId: "personal.notes",
+      sectionId: "document.extract",
+    };
+    expect(storeA.setExtensionSection(extension, true)).toBe(true);
     storeA.editNavigation({ action: "up", id: "rooms" });
     storeA.editNavigation({ action: "toggleVisible", id: "neighbors" });
     storeA.editNavigation({ action: "toggleExpanded", id: "rooms" });
@@ -187,9 +193,15 @@ it.effect("keeps both windows' edits on one layout service when their saves conf
     );
     yield* Effect.promise(() => expect.poll(() => fresh.getSnapshot().activeSpaceId).toBe(copy.id));
     expect(fresh.getSnapshot().effectiveLayout.navigation.sections).toEqual(expected);
+    expect(fresh.getSnapshot().effectiveLayout.navigation.extensionSections).toEqual([extension]);
+    expect(storeB.getSnapshot().effectiveLayout.navigation.extensionSections).toEqual([extension]);
     expect(
       fresh.getSnapshot().spaces.find((space) => space.id === DEFAULT_SPACE_ID)?.saved.navigation
         .sections,
+    ).toBeUndefined();
+    expect(
+      fresh.getSnapshot().spaces.find((space) => space.id === DEFAULT_SPACE_ID)?.saved.navigation
+        .extensionSections,
     ).toBeUndefined();
     expect(hasFile(fresh)).toBe(true);
   }).pipe(Effect.provide(persistentSpaceLayout)),

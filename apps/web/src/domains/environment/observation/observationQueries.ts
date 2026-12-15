@@ -1,3 +1,6 @@
+import { createEnvironmentQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
+import * as Effect from "effect/Effect";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { RegistryContext } from "@effect/atom-react";
 import { createEnvironmentRpcCommand, runAtomCommand } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -14,6 +17,11 @@ import { useContext, useEffect, useState } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
+
+export const documentExtensionsCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "document-extensions",
+  tag: EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions,
+});
 
 const readObservationSourceCatalog = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "observation-source-catalog",
@@ -152,3 +160,20 @@ export function useObservationExternalAccounts(enabled: boolean): {
   if (loaded?.environmentId !== environmentId) return { status: "loading", accounts: [] };
   return { status: loaded.status, accounts: loaded.accounts };
 }
+
+// Never persist extension metadata or cross a change of authenticated session.
+const documentRevision = Atom.family((_id: EnvironmentId) => Atom.make(0));
+export function useInvalidateDocumentCatalog(environmentId: EnvironmentId) {
+  const registry = useContext(RegistryContext);
+  return () => registry.update(documentRevision(environmentId), (value) => value + 1);
+}
+export const documentNavigationQuery = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+  label: "document-navigation",
+  execute: ({ environmentId }: { environmentId: EnvironmentId; generation: number }) =>
+    Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+      documentExtensionsCommand.run(registry, { environmentId, input: { action: "list" } }),
+    ),
+  refreshTrigger: ({ environmentId }) => documentRevision(environmentId),
+  idleTtlMs: 0,
+  refreshIntervalMs: 30000,
+});

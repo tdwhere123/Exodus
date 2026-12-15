@@ -17,6 +17,7 @@ export const grantObservationWorker = Effect.fn("ObservationFixture.grantWorker"
     readonly projectId: ProjectId;
     readonly triggers: AutomationGrant["ceiling"]["triggers"];
     readonly allowOfflineCatchup: boolean;
+    readonly summaryTransform?: AutomationGrant["ceiling"]["summaryTransform"];
     readonly sourceSelectors?: AutomationGrant["ceiling"]["sourceSelectors"];
     readonly allowedReportConversationIds?: readonly ConversationId[];
   }) {
@@ -33,6 +34,7 @@ export const grantObservationWorker = Effect.fn("ObservationFixture.grantWorker"
         botId,
         projectId,
         ceiling: {
+          ...(input.summaryTransform ? { summaryTransform: input.summaryTransform } : {}),
           schemaVersion: 1,
           sourceSelectors: input.sourceSelectors ?? [{ ownerKind: "project", projectId }],
           triggers,

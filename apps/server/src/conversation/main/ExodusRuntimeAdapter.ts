@@ -10,7 +10,7 @@ import type {
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, hasLeadingProviderCommand } from "@exodus/contracts/execution";
 import {
   MainCancelQueuedItemCommand,
   MainClearQueueCommand,
@@ -47,6 +47,7 @@ import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegi
 import { WorkspaceFolders } from "../../workspace/files/fs/WorkspaceFolders.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
+import { readEditorGrantRevision } from "../../execution/context/editorDisclosure.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { hasUnsafeHandoffReplay, persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import {
@@ -317,6 +318,27 @@ const commitMainSendBinding = Effect.fn("ExodusRuntimeAdapter.commitSendBinding"
   return { changes, bindingCreated, createNativeThread: nativeThread === undefined };
 });
 
+// Document questions and drafting are single text-only requests. No steer
+// may inherit the originating permissions or add a second material source.
+function acceptsDocumentRequest(
+  prep: PreparedMainSend,
+  payload: MainSendPayload,
+  continuation: boolean,
+) {
+  if (prep.steeredTargetSnapshot?.editorDisclosure || prep.steeredTargetSnapshot?.documentDraft)
+    return false;
+  if (!payload.editorDisclosure && !payload.documentDraft) return true;
+  return (
+    !continuation &&
+    !(payload.documentDraft && payload.editorDisclosure) &&
+    payload.steerTargetRunId === undefined &&
+    payload.composerContext === undefined &&
+    !payload.attachments?.length &&
+    !hasLeadingProviderCommand(payload.text) &&
+    payload.heldQueueDisposition === undefined
+  );
+}
+
 const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(function* (
   prep: PreparedMainSend,
   payload: MainSendPayload,
@@ -334,6 +356,21 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   const bot = yield* readBotById(prep.bot.botId);
   if (bot === undefined || bot.lifecycle !== "active") {
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  }
+  if (!acceptsDocumentRequest(prep, payload, questionBinding !== undefined)) {
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  }
+  let editorDisclosure: ExecutionSnapshotAdmission["editorDisclosure"];
+  const textOnly = payload.editorDisclosure !== undefined || payload.documentDraft;
+  if (payload.editorDisclosure !== undefined) {
+    const target = payload.editorDisclosure;
+    if (prep.targetProjectId !== null && prep.targetProjectId !== target.projectId) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+    const grantRevision = yield* readEditorGrantRevision(bot.botId, target.projectId);
+    if (grantRevision === undefined)
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    editorDisclosure = { target, botId: bot.botId, messageId, grantRevision };
   }
   const { changes, bindingCreated, createNativeThread } = yield* commitMainSendBinding(
     prep,
@@ -362,14 +399,18 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
           t3ThreadId: prep.targetThreadId,
           workspaceIdentity: prep.workspaceIdentity,
           modelSelection: prep.modelSelection,
-          allowedToolIds: yield* resolveFrozenToolIds({
-            kind: "bot_main",
-            botId: bot.botId,
-            grantedProjectId: prep.targetProjectId,
-            isMainBot: bot.isMain,
-          }),
+          ...(payload.documentDraft ? { documentDraft: true as const } : {}),
+          ...(editorDisclosure === undefined ? {} : { editorDisclosure }),
+          allowedToolIds: textOnly
+            ? []
+            : yield* resolveFrozenToolIds({
+                kind: "bot_main",
+                botId: bot.botId,
+                grantedProjectId: prep.targetProjectId,
+                isMainBot: bot.isMain,
+              }),
           toolPolicyRevision: 1 as Revision,
-          allowedSkillIds: [...prep.allowedSkillIds],
+          allowedSkillIds: textOnly ? [] : [...prep.allowedSkillIds],
           createdAt: nowIso,
         };
   const resultValue: MainSendResult = {

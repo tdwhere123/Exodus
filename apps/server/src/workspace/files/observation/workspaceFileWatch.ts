@@ -82,10 +82,6 @@ const makeWatchState = () => ({
 });
 type WatchState = ReturnType<typeof makeWatchState>;
 
-// The standalone entry points are retained for focused watcher/ledger tests. The
-// scheduler creates a separate state and shares only its readout with its Host.
-const standaloneWatch = makeWatchState();
-
 export class WorkspaceFileWatchReadout extends Context.Service<
   WorkspaceFileWatchReadout,
   {
@@ -99,9 +95,6 @@ export class WorkspaceFileWatchReadout extends Context.Service<
 // Once a close owns the key, drain its in-flight commit before a replacement reads its cursor.
 // Waiting for the key (including a queued stop) remains interruptible.
 const drainClose = (close: () => Promise<void>) => Effect.uninterruptible(Effect.promise(close));
-
-/** Native watcher handles held for active subscriptions. Loading this module mounts none. */
-export const workspaceFileWatchHandleCount = () => standaloneWatch.handles;
 
 const workspaceFileDirectoryBudget = (override?: number) => {
   if (override !== undefined) return override;
@@ -164,6 +157,7 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (
     readonly subscription: ObservationSubscription;
     readonly cursor: ObservationCursor | null;
     readonly facts: ReadonlyArray<NormalizedObservationFactInput>;
+    readonly offlineBatch?: string;
     readonly selfWrites: ReadonlyArray<WorkspaceFileEntityState>;
     readonly baselineEntities: ReadonlyArray<WorkspaceFileEntityState>;
     readonly replacesBaseline: boolean;
@@ -218,14 +212,17 @@ const commitChanges = Effect.fn("WorkspaceFileWatch.commit")(function* (
   for (const [index, facts] of chunks.entries()) {
     if (input.isCurrent && !input.isCurrent()) break;
     const receipt = yield* sink.commit(
-      buildWorkspaceFileBatch({
-        subscriptionId: input.subscription.subscriptionId,
-        cursor,
-        now,
-        facts,
-        ...(index === baselinePage && baseline !== undefined ? { baseline } : {}),
-        gap: index === 0 ? gap : (cursor?.historyGap ?? null),
-      }),
+      {
+        ...buildWorkspaceFileBatch({
+          subscriptionId: input.subscription.subscriptionId,
+          cursor,
+          now,
+          facts,
+          ...(index === baselinePage && baseline !== undefined ? { baseline } : {}),
+          gap: index === 0 ? gap : (cursor?.historyGap ?? null),
+        }),
+        ...(input.offlineBatch === undefined ? {} : { offlineBatch: input.offlineBatch }),
+      },
       cursor?.version ?? null,
     );
     cursor = receipt.cursor;
@@ -599,8 +596,17 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     const now = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
     const comparable = new Map(stored);
     const retained = new Map<string, WorkspaceFileEntityState>();
+    // The mount is already live. Let the normal native flush compare signalled
+    // paths with their previous state instead of absorbing them into recovery.
+    let inventory = scanned.entries;
+    if (dirtyTicks.size > 0) {
+      const quiet = new Map(inventory);
+      for (const path of dirtyTicks.keys()) quiet.delete(path);
+      inventory = quiet;
+    }
     for (const [relativePath, state] of stored) {
-      if (!pathIsUnread(relativePath, scanned.unreadable)) continue;
+      if (!dirtyTicks.has(relativePath) && !pathIsUnread(relativePath, scanned.unreadable))
+        continue;
       comparable.delete(relativePath);
       retained.set(relativePath, state);
     }
@@ -622,7 +628,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       scanned.truncated === null
         ? classifyWorkspaceFileChanges(
             comparable,
-            scanned.entries,
+            inventory,
             (relativePath) => inodes.get(relativePath),
             [],
             resolved.roots,
@@ -655,6 +661,9 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
           cursor,
           // A fresh inventory cannot reconstruct the order or timing of missed changes.
           facts: recovery === null ? initial.external : [],
+          // Only inventory differences predate this mount. Buffered native changes
+          // flush separately and must remain eligible for online execution.
+          offlineBatch: `workspace-reconcile:${now}`,
           selfWrites: recovery === null ? initial.selfWrites : [],
           baselineEntities: [...initial.index.values()].filter(
             (state) => state.present || stored.has(state.relativePath),
@@ -724,17 +733,10 @@ const stopWorkspaceFileWatchIn = Effect.fn("WorkspaceFileWatch.stop")(function* 
   );
 });
 
-export const startWorkspaceFileWatch = (
-  subscription: ObservationSubscription,
-  reads: WorkspaceFileObservationReads,
-  options?: WorkspaceFileWatchOptions,
-) => startWorkspaceFileWatchIn(standaloneWatch, subscription, reads, options);
-export const stopWorkspaceFileWatch = (subscriptionId: ObservationSubscriptionId) =>
-  stopWorkspaceFileWatchIn(standaloneWatch, subscriptionId);
-
 export function makeWorkspaceFileWatcher() {
   const state = makeWatchState();
   return {
+    handleCount: () => state.handles,
     start: (
       subscription: ObservationSubscription,
       reads: WorkspaceFileObservationReads,

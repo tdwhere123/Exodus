@@ -11,3 +11,29 @@ export interface SourceExtension<Config, Service extends object> {
     },
   ) => Service;
 }
+
+/** A service protocol is independent of the extension release providing it. */
+export interface DocumentServiceRef {
+  readonly name: string;
+  readonly major: number;
+}
+
+export interface DocumentServiceManifest {
+  readonly apiVersion: 1;
+  readonly id: string;
+  readonly version: string;
+  readonly provides: DocumentServiceRef;
+  /** The original authorized material or the output of one declared prerequisite. */
+  readonly input: "document" | DocumentServiceRef;
+}
+
+/** Trusted local transforms receive only text, never a principal or a resource handle. */
+export interface DocumentExtension<Config> extends DocumentServiceManifest {
+  readonly configure: (raw: unknown) => Config;
+  readonly activate: (
+    config: Config,
+    context: { readonly onDispose: (release: () => void | Promise<void>) => void },
+  ) => (
+    text: string,
+  ) => string | import("effect/Effect").Effect<string, { readonly reason: string }>;
+}

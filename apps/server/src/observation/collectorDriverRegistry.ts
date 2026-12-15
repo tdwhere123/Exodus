@@ -43,17 +43,46 @@ export type MountedObservationCollector<R = never> =
   | PollObservationCollector<R>
   | PushObservationCollector<R>;
 
-/** Last registration for a canonical kind wins, so a contribution can replace a built-in. */
+/** A unique contribution may replace a default. Conflicting contributions cannot pick a winner. */
 export function selectObservationCollector<R>(
   sourceKind: string,
   collectors: ReadonlyArray<MountedObservationCollector<R>>,
+  defaults?: ReadonlyArray<MountedObservationCollector<R>>,
 ): MountedObservationCollector<R> | undefined {
   const canonical = canonicalObservationSourceKind(sourceKind);
   let selected: MountedObservationCollector<R> | undefined;
   for (const collector of collectors) {
-    if (collector.definition.kind === canonical) selected = collector;
+    if (canonicalObservationSourceKind(collector.definition.kind) !== canonical) continue;
+    if (selected && selected !== collector) return undefined;
+    selected = collector;
   }
-  return selected;
+  return selected ?? (defaults && selectObservationCollector(canonical, defaults));
+}
+
+export function mountObservationCollectors<R>({
+  workspaceFiles,
+  builtinPolls,
+  contributions,
+}: {
+  readonly workspaceFiles: PushObservationCollector<R>;
+  readonly builtinPolls: ReadonlyArray<PollObservationCollector<R>>;
+  readonly contributions: ReadonlyArray<MountedObservationCollector<R>>;
+}) {
+  // Persisted file subscriptions have no provider ID. Only their receipt owner may mount them.
+  const mounted: MountedObservationCollector<R>[] = [workspaceFiles];
+  const kinds = new Set(
+    [...builtinPolls, ...contributions].map((driver) =>
+      canonicalObservationSourceKind(driver.definition.kind),
+    ),
+  );
+  kinds.delete(canonicalObservationSourceKind(workspaceFiles.definition.kind));
+  const ambiguous: string[] = [];
+  for (const kind of kinds) {
+    const driver = selectObservationCollector(kind, contributions, builtinPolls);
+    if (driver) mounted.push(driver);
+    else ambiguous.push(kind);
+  }
+  return { mounted, ambiguous };
 }
 
 /** Extra poll and push drivers. Built-ins stay registered in the collector layer. */

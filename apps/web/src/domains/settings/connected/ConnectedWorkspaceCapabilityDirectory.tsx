@@ -1,3 +1,4 @@
+import { DocumentExtensions } from "../extensions/DocumentExtensions";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -64,10 +65,10 @@ const SOURCES = {
   plugin: {
     category: msg("Plugins"),
     title: msg("Published plugins"),
-    summary: msg("No plugin releases are available from Exodus yet."),
-    source: msg("No release source"),
+    summary: msg("Review and install document extensions on this host."),
+    source: msg("Local catalog"),
     details: msg(
-      "This version of Exodus has no plugin release source. Browse local Skills and external MCP instead. Workspace views are built into Exodus and are not plugins.",
+      "Test a document package or ask a Bot to draft one. Publishing here only adds it to this host.",
     ),
     icon: PuzzlePiece,
   },
@@ -167,7 +168,7 @@ export function ConnectedWorkspaceCapabilityDirectory({
   const updateBrowse = (patch: Partial<Browse>) =>
     setFilters((previous) => ({ ...previous, [scope]: { ...previous[scope], ...patch } }));
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [manager, setManager] = useState<"skill" | "mcp" | null>(null);
+  const [manager, setManager] = useState<Kind | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const origin = useRef<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -273,7 +274,14 @@ export function ConnectedWorkspaceCapabilityDirectory({
                         : gt("Waiting for host capability information…")}
                 </p>
               ))}
-            {kind === "plugin" && <span data-extension-state="">{t(source.source)}</span>}
+            {kind === "plugin" &&
+              (liveEnvironment ? (
+                <Button size="sm" onClick={() => setManager("plugin")}>
+                  {gt("Open local catalog")}
+                </Button>
+              ) : (
+                <T>Host disconnected</T>
+              ))}
           </div>
         </div>
       </article>
@@ -496,11 +504,8 @@ export function ConnectedWorkspaceCapabilityDirectory({
                 )}
               </section>
             )}
-            {browse.filter === "plugin" && (
-              <EmptyResult>
-                <strong>{t(SOURCES.plugin.source)}</strong>
-                <p>{t(SOURCES.plugin.details)}</p>
-              </EmptyResult>
+            {shown("plugin") && liveEnvironment && (
+              <DocumentExtensions key={liveEnvironment} environmentId={liveEnvironment} />
             )}
           </>
         )}
@@ -617,7 +622,18 @@ export function ConnectedWorkspaceCapabilityDirectory({
           </>
         )}
 
-        {manager === "mcp" ? (
+        {manager === "plugin" ? (
+          <section data-extension-management="">
+            <h2 tabIndex={-1} data-extension-detail-heading="">
+              {t(SOURCES.plugin.source)}
+            </h2>
+            {liveEnvironment ? (
+              <DocumentExtensions key={liveEnvironment} environmentId={liveEnvironment} />
+            ) : (
+              <T>Host disconnected</T>
+            )}
+          </section>
+        ) : manager === "mcp" ? (
           <section data-extension-management="">
             <h2 tabIndex={-1} data-extension-detail-heading="">
               {gt("MCP connections")}

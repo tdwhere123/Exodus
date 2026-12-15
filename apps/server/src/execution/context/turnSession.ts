@@ -28,6 +28,7 @@ import {
   mainMessageSourceId,
 } from "../../source/reader/mainMessageSources.ts";
 import { ContextAssembler } from "./ContextAssembler.ts";
+import { authorizeEditorDisclosure } from "./editorDisclosure.ts";
 import type { ContextBudget, ContextReferenceMaterial } from "./contextMaterial.ts";
 import { persistContextEvidence, settlePreparedContextEvidence } from "./contextEvidence.ts";
 import {
@@ -166,6 +167,21 @@ const prepareBoundTurn = Effect.fn("ExodusTurnContext.prepareBoundTurn")(functio
           Effect.provideService(SqlClient.SqlClient, sql),
         )
       : undefined;
+  if (snapshot.editorDisclosure !== undefined) {
+    if (
+      !source ||
+      snapshot.editorDisclosure.messageId !== turn.message.messageId ||
+      "providerTurnId" in turn ||
+      turn.resume ||
+      turn.restartContinuationOfRunId !== undefined ||
+      !(yield* authorizeEditorDisclosure(snapshot, caller, authorization).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.orElseSucceed(() => false),
+      ))
+    ) {
+      return yield* new ExodusTurnPrepareError({ reason: "source_scope_denied" });
+    }
+  }
   return yield* assembleExodusTurn({
     caller,
     personaVersionRefs: snapshot.personaVersionRefs,

@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   RESOURCE_REF_KINDS,
   ResourceRef,
@@ -20,12 +21,15 @@ import {
   FLOAT_MIN_HEIGHT_PX,
   FLOAT_MIN_WIDTH_PX,
   getActiveResourceView,
+  MAX_EXTENSION_SECTIONS,
   MAX_FLOATING_PANES,
   MAX_RESOURCE_PANES,
   resourcePanes,
   RESOURCES_MIN_WIDTH_PX,
+  sameExtensionSection,
   type ComposerSlotLayout,
   type ContainerKind,
+  type ExtensionNavigationRef,
   type FloatingBounds,
   type FloatingPane,
   type LayoutNode,
@@ -146,33 +150,68 @@ function decodeViewGroup(
   return { views, activeKey };
 }
 
-function decodeNavigationSlot(raw: unknown, version: number): NavigationSlotLayout | null {
+function isSectionIdentifier(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 128 &&
+    value.trim() === value &&
+    /^[^\p{Cc}\p{Cf}]+$/u.test(value)
+  );
+}
+
+export function decodeExtensionSection(raw: unknown): ExtensionNavigationRef | null {
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, ["environmentId", "extensionId", "sectionId"]))
+    return null;
+  const { environmentId, extensionId, sectionId } = raw;
   if (
-    !isPlainRecord(raw) ||
-    !hasOnlyKeys(raw, version === 3 ? ["expanded", "view", "sections"] : ["expanded", "view"])
+    !isSectionIdentifier(environmentId) ||
+    !isSectionIdentifier(extensionId) ||
+    !isSectionIdentifier(sectionId)
   )
     return null;
+  return { environmentId: EnvironmentId.make(environmentId), extensionId, sectionId };
+}
+
+function decodeNavigationSlot(raw: unknown, version: number): NavigationSlotLayout | null {
+  const keys =
+    version === 3 ? ["expanded", "view", "sections", "extensionSections"] : ["expanded", "view"];
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, keys)) return null;
   if (typeof raw.expanded !== "boolean") return null;
   const view = raw.view === null ? null : decodeViewRef(raw.view);
   if (raw.view !== null && !view) return null;
-  const slot = { expanded: raw.expanded, view };
-  if (!("sections" in raw)) return slot;
-  if (!Array.isArray(raw.sections) || raw.sections.length !== DEFAULT_NAVIGATION_SECTIONS.length)
-    return null;
-  const sections: NavigationSection[] = [];
-  for (const item of raw.sections) {
-    if (!isPlainRecord(item) || !hasOnlyKeys(item, ["id", "visible", "expanded"])) return null;
-    const section = DEFAULT_NAVIGATION_SECTIONS.find((s) => s.id === item.id);
-    if (
-      !section ||
-      sections.some((s) => s.id === section.id) ||
-      typeof item.visible !== "boolean" ||
-      typeof item.expanded !== "boolean"
-    )
+  let slot: NavigationSlotLayout = { expanded: raw.expanded, view };
+  if ("sections" in raw) {
+    if (!Array.isArray(raw.sections) || raw.sections.length !== DEFAULT_NAVIGATION_SECTIONS.length)
       return null;
-    sections.push({ id: section.id, visible: item.visible, expanded: item.expanded });
+    const sections: NavigationSection[] = [];
+    for (const item of raw.sections) {
+      if (!isPlainRecord(item) || !hasOnlyKeys(item, ["id", "visible", "expanded"])) return null;
+      const section = DEFAULT_NAVIGATION_SECTIONS.find((s) => s.id === item.id);
+      if (
+        !section ||
+        sections.some((s) => s.id === section.id) ||
+        typeof item.visible !== "boolean" ||
+        typeof item.expanded !== "boolean"
+      )
+        return null;
+      sections.push({ id: section.id, visible: item.visible, expanded: item.expanded });
+    }
+    slot = navigationWithSections(slot, sections);
   }
-  return navigationWithSections(slot, sections);
+  if (!("extensionSections" in raw)) return slot;
+  if (
+    !Array.isArray(raw.extensionSections) ||
+    raw.extensionSections.length > MAX_EXTENSION_SECTIONS
+  )
+    return null;
+  const extensionSections: ExtensionNavigationRef[] = [];
+  for (const item of raw.extensionSections) {
+    const ref = decodeExtensionSection(item);
+    if (!ref || extensionSections.some((previous) => sameExtensionSection(previous, ref)))
+      return null;
+    extensionSections.push(ref);
+  }
+  return extensionSections.length ? { ...slot, extensionSections } : slot;
 }
 
 function decodeV1SpaceLayout(

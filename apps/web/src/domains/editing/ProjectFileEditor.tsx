@@ -378,6 +378,15 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
         <div data-slot="project-file-editor-actions">
           {projectId && editor.currentFile && hasDocument && (
             <CurrentFileDetails
+              key={state.baselineVersionToken}
+              environmentId={props.environmentId}
+              revision={
+                state.isDirty || state.conflict || saving || writerLocked
+                  ? null
+                  : state.baselineRevision
+              }
+              diagnostics={kind === "json"}
+              selection={() => (showSource ? rememberedSelection(selectionHolder) : null)}
               target={{ projectId, directory: props.cwd, relativePath }}
               read={editor.currentFile}
             />

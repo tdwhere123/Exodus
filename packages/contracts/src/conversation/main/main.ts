@@ -1,3 +1,4 @@
+import { EditorDisclosure } from "../../observation/workspaceFileWatch.ts";
 import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
@@ -50,6 +51,8 @@ export const MainHeldQueueDisposition = OrchestrationV2HeldQueueDisposition;
 export type MainHeldQueueDisposition = typeof MainHeldQueueDisposition.Type;
 
 export const MainSendPayload = strictCommandStruct({
+  editorDisclosure: Schema.optionalKey(EditorDisclosure),
+  documentDraft: Schema.optionalKey(Schema.Literal(true)),
   botId: BotId,
   text: Schema.String,
   attachments: Schema.optionalKey(Schema.Array(ChatAttachment)),

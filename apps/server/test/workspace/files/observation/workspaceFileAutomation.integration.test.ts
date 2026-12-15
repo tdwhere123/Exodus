@@ -1,3 +1,12 @@
+import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
+import { ObservationProcessGeneration } from "../../../../src/observation/truth/observationStore.ts";
+import { DocumentExecutor } from "../../../../src/observation/documentExtensions.ts";
+import { changeDocumentExtension } from "../../../../src/observation/documentRegistry.ts";
+import {
+  installTitleTransform,
+  observeTitles,
+  titleSources,
+} from "../../../observation/extensionTitles.testkit.ts";
 import { expect, it } from "@effect/vitest";
 import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
 import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAuthorization.ts";
@@ -54,8 +63,12 @@ const model = "local-contract/baseline";
 const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
   waitForExodusCommit(read, ready, "10 seconds");
 
-it.live("starts an independent worker for an external file change and does not wake Main", () =>
-  Effect.gen(function* () {
+it.live.each(titleSources)(
+  "reconciles offline edits without wakes and reports only the authorized online edit via %s",
+  runFileAutomation,
+);
+function runFileAutomation(source: (typeof titleSources)[number]) {
+  return Effect.gen(function* () {
     const received = Promise.withResolvers<void>();
     const pi = yield* makePiTestHarness({
       replies: [
@@ -91,17 +104,28 @@ it.live("starts an independent worker for an external file change and does not w
       ),
     );
     const subscriptionId = ObservationSubscriptionId.make("workspace-files-auto");
-    yield* Effect.gen(function* () {
-      yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+
+    // Retain only the test DB across independent production runtime scopes.
+    const memo = yield* Layer.makeMemoMap;
+    yield* Layer.buildWithMemoMap(layerReaderDatabase, memo, yield* Effect.scope);
+    const runtime = writerLayer.pipe(
+      Layer.provideMerge(productionPiLayer(pi)),
+      Layer.provideMerge(ServerSettings.layerTest({})),
+    );
+    const boot = (generation: string) =>
+      Layer.fromBuild((_, scope) => Layer.buildWithMemoMap(runtime, memo, scope)).pipe(
+        Layer.provideMerge(Layer.succeed(ObservationProcessGeneration, generation)),
+      );
+    const projectId = ProjectId.make("project:workspace-files");
+    const threadId = ThreadId.make("thread:workspace-files");
+
+    const setup = yield* Effect.gen(function* () {
       const work = yield* WorkService;
-      const execution = makeObservationExecution({ work });
+      const execution = makeObservationExecution({ work, documents: yield* DocumentExecutor });
       const bots = yield* BotService;
       const projects = yield* ProjectService;
       const orchestrator = yield* OrchestratorV2;
-      const projectionReads = yield* ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
-      const projectId = ProjectId.make("project:workspace-files");
-      const threadId = ThreadId.make("thread:workspace-files");
       const bindingId = BindingId.make("binding:workspace-files");
       const now = DateTime.formatIso(yield* DateTime.now);
       yield* projects.create({
@@ -178,7 +202,9 @@ it.live("starts an independent worker for an external file change and does not w
       const watch = yield* WorkspaceFileWatchReadout;
       yield* Effect.promise(() =>
         expect
-          .poll(() => watch.readReceipt(subscriptionId, subscription.version), { timeout: 10_000 })
+          .poll(() => watch.readReceipt(subscriptionId, subscription.version), {
+            timeout: 10_000,
+          })
           .toMatchObject({ state: "watching" }),
       );
       yield* fs.writeFileString(path.join(root, "quiet.txt"), "no rule");
@@ -204,7 +230,13 @@ it.live("starts an independent worker for an external file change and does not w
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);
       const ruleId = ObservationRuleId.make("workspace-files-rule");
+      const { summaryTransform } = yield* installTitleTransform(
+        source,
+        bot.botId,
+        yield* DocumentExecutor,
+      );
       const { grantId, audience } = yield* grantObservationWorker({
+        summaryTransform,
         id: "grant:workspace-files",
         botId: bot.botId,
         projectId,
@@ -301,9 +333,62 @@ it.live("starts an independent worker for an external file change and does not w
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);
+
+      return { bot, mainConversation, revision, grantId, summaryTransform };
+    }).pipe(Effect.provide(boot("setup")));
+    const { bot, mainConversation, revision, grantId, summaryTransform } = setup;
+    const checkRecovery = (file: string, expectedCalls: number) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const watch = yield* WorkspaceFileWatchReadout;
+        yield* Effect.promise(() =>
+          expect
+            .poll(() => watch.readReceipt(subscriptionId, revision), { timeout: 10_000 })
+            .toMatchObject({ state: "watching" }),
+        );
+        yield* drainAutomationFeed();
+        const work = yield* WorkService;
+        yield* makeObservationExecution({ work, documents: yield* DocumentExecutor }).drain();
+        const rows = yield* sql`SELECT d.status FROM exodus_observation_events e
+        LEFT JOIN exodus_observation_deliveries d ON d.subscription_id=e.subscription_id
+        AND EXISTS (SELECT 1 FROM json_each(d.event_ids_json) WHERE value=e.event_id)
+        WHERE e.subscription_id=${subscriptionId} AND e.is_baseline=0
+          AND json_extract(e.payload_json, '$.relativePath')=${file}`;
+        expect(rows).toEqual([{ status: "suppressed_offline" }]);
+        expect(pi.endpoint.requestCount).toBe(expectedCalls);
+        expect(
+          yield* sql`SELECT work_item_id FROM exodus_work_items WHERE origin_delivery_id IS NOT NULL`,
+        ).toHaveLength(expectedCalls);
+        expect(yield* sql`SELECT report_id FROM exodus_automation_reports`).toHaveLength(
+          expectedCalls,
+        );
+      });
+    const recover = (file: string, calls: number) =>
+      Effect.gen(function* () {
+        yield* fs.writeFileString(path.join(root, file), "offline");
+        yield* Effect.gen(function* () {
+          yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+          yield* checkRecovery(file, calls);
+        }).pipe(Effect.scoped, Effect.provide(boot(file)));
+      });
+    yield* recover("before.txt", 0);
+    yield* fs.writeFileString(path.join(root, "handoff.txt"), "changed before second startup");
+    const pull = yield* Effect.gen(function* () {
+      yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      const work = yield* WorkService;
+      const documents = yield* DocumentExecutor;
+      const results = yield* observeTitles(documents);
+      const execution = makeObservationExecution({ work, documents });
+      const projectionReads = yield* ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      yield* checkRecovery("before.txt", 0);
       pi.endpoint.enqueue({ chunks: [{ text: "Observed the file." }] });
       const body = "external-file-body-must-stay-on-disk";
-      yield* fs.writeFileString(path.join(root, "external.txt"), body);
+      const filename =
+        source === "bundled" && path.sep !== "\\" ? "**ExTerNal**.txt" : "ExTerNal.txt";
+      yield* fs.writeFileString(path.join(root, filename), body);
       const deliveries = () =>
         sql<{ status: string; channel: string }>`
           SELECT status, channel FROM exodus_observation_deliveries
@@ -311,7 +396,9 @@ it.live("starts an independent worker for an external file change and does not w
           ORDER BY rowid
         `;
       yield* waitFor(deliveries(), (rows) =>
-        rows.some((row) => row.channel === "worker_execution"),
+        rows.some(
+          (row) => row.channel === "worker_execution" && row.status !== "suppressed_offline",
+        ),
       );
       yield* drainAutomationFeed();
       yield* execution.drain();
@@ -320,23 +407,39 @@ it.live("starts an independent worker for an external file change and does not w
       );
       expect(
         woken.filter((row) => row.channel === "worker_execution").map((row) => row.status),
-      ).toEqual(["admitted"]);
+      ).toEqual(["suppressed_offline", "suppressed_offline", "admitted"]);
       expect((yield* projectionReads.getThreadProjection(threadId)).runs).toEqual([]);
       yield* Effect.promise(() => received.promise).pipe(Effect.timeout("10 seconds"));
-      const reports = sql<{
-        status: string;
-      }>`SELECT delivery_status AS status FROM exodus_automation_reports`;
+
+      const reports = sql`SELECT delivery_status AS status, target_conversation_id AS target, responsible_bot_id AS bot FROM exodus_automation_reports`;
       yield* waitFor(reports, (rows) => rows.length > 0);
       yield* drainAutomationFeed();
       yield* execution.drain();
-      expect(yield* reports).toEqual([{ status: "delivered" }]);
+      expect(yield* reports).toEqual([
+        { status: "delivered", target: mainConversation.conversationId, bot: bot.botId },
+      ]);
       expect(pi.endpoint.requestCount).toBe(1);
       const [event] = yield* sql<{ sourceId: string; revision: number }>`
         SELECT source_id AS sourceId, source_revision AS revision FROM exodus_observation_events
         WHERE subscription_id = ${subscriptionId} AND is_baseline = 0
-          AND json_extract(payload_json, '$.relativePath') = 'external.txt'`;
+          AND json_extract(payload_json, '$.relativePath') = ${filename}`;
       if (!event) return yield* Effect.die("missing source");
       expect(pi.endpoint.requests[0]?.rawBody).toContain(event.sourceId);
+      const transformed = {
+        bundled: "ExTerNal.txt",
+        registry: "EXTERNAL.TXT",
+        personal: "external.txt",
+      }[source];
+      expect(results).toEqual([
+        {
+          digest: summaryTransform.digest,
+          input: expect.stringContaining(filename),
+          output: expect.stringContaining(transformed),
+        },
+      ]);
+      expect(pi.endpoint.requests[0]?.rawBody).toContain(transformed);
+      if (filename !== transformed)
+        expect(pi.endpoint.requests[0]?.rawBody).not.toContain(filename);
       expect(pi.endpoint.requests[0]?.rawBody).not.toContain(body);
       const authorization = yield* SourceAuthorization;
       const caller = yield* authorization.readLiveCallerByThread(threadId);
@@ -350,7 +453,7 @@ it.live("starts an independent worker for an external file change and does not w
       };
       const page = yield* reader.read(pull);
       expect(page.kind).toBe("page");
-      expect(JSON.stringify(page)).toContain("external.txt");
+      expect(JSON.stringify(page)).toContain(filename);
       expect(JSON.stringify(page)).not.toContain(body);
 
       const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -375,6 +478,22 @@ it.live("starts an independent worker for an external file change and does not w
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect(yield* deliveries()).toEqual(woken);
+      yield* changeDocumentExtension({
+        id: summaryTransform.id,
+        action: "revoke",
+        botId: bot.botId,
+        expectedRevision: summaryTransform.revision,
+      });
+      yield* fs.writeFileString(path.join(root, "no-extension.txt"), body);
+      yield* waitFor(
+        sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id=${subscriptionId}
+        AND json_extract(payload_json, '$.relativePath') = 'no-extension.txt'`,
+        (rows) => rows.length > 0,
+      );
+      yield* drainAutomationFeed();
+      yield* execution.drain();
+      expect((yield* deliveries()).at(-1)?.status).toBe("denied_auth");
+      expect(pi.endpoint.requestCount).toBe(1);
       const revoked = yield* dispatch({
         command: "automation.revokeGrant",
         requestId: RequestId.make("revoke-file-automation"),
@@ -382,6 +501,30 @@ it.live("starts an independent worker for an external file change and does not w
         payload: { grantId, botId: bot.botId, projectId },
       });
       expect(revoked.outcome.kind).toBe("success");
+
+      return pull;
+    }).pipe(Effect.scoped, Effect.provide(boot("online")));
+    yield* recover("revoked.txt", 1);
+    yield* Effect.gen(function* () {
+      yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      const work = yield* WorkService;
+      const execution = makeObservationExecution({ work, documents: yield* DocumentExecutor });
+      const projectionReads = yield* ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+
+      const dispatch = yield* makeCommandDispatch(operatorPrincipal);
+      yield* checkRecovery("revoked.txt", 1);
+      const authorization = yield* SourceAuthorization;
+      const caller = yield* authorization.readLiveCallerByThread(threadId);
+      if (!caller) return yield* Effect.die("missing caller");
+      const reader = yield* openObservationSourceReader(caller);
+      const reports = sql`SELECT report_id FROM exodus_automation_reports`;
+      const deliveries = () =>
+        sql<{ status: string; channel: string }>`
+          SELECT status, channel FROM exodus_observation_deliveries
+          WHERE subscription_id = ${subscriptionId}
+          ORDER BY rowid
+        `;
       yield* fs.writeFileString(path.join(root, "after.txt"), "still observed");
       yield* waitFor(
         sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}
@@ -391,6 +534,7 @@ it.live("starts an independent worker for an external file change and does not w
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect((yield* deliveries()).filter((row) => row.status === "admitted")).toHaveLength(1);
+      expect((yield* deliveries()).at(-1)?.status).toBe("denied_auth");
       expect(yield* reports).toHaveLength(1);
       expect((yield* reader.read(pull)).kind).toBe("page");
       const denied = yield* dispatch({
@@ -403,14 +547,6 @@ it.live("starts an independent worker for an external file change and does not w
       expect(yield* reader.read(pull)).toEqual({ kind: "unauthorized" });
       expect(pi.endpoint.requestCount).toBe(1);
       expect((yield* projectionReads.getThreadProjection(threadId)).runs).toEqual([]);
-    }).pipe(
-      Effect.provide(
-        writerLayer.pipe(
-          Layer.provideMerge(productionPiLayer(pi)),
-          // The fixture runs the admission drain directly, outside the composed scheduler.
-          Layer.provideMerge(ServerSettings.layerTest({})),
-        ),
-      ),
-    );
-  }).pipe(Effect.provide(piTestServices)),
-);
+    }).pipe(Effect.scoped, Effect.provide(boot("revoked-online")));
+  }).pipe(Effect.provide(piTestServices));
+}

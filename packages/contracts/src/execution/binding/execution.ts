@@ -1,7 +1,9 @@
+import { EditorDisclosure } from "../../observation/workspaceFileWatch.ts";
 import * as Schema from "effect/Schema";
 
 import {
   IsoDateTime,
+  MessageId,
   NonNegativeInt,
   PositiveInt,
   ProjectId,
@@ -124,6 +126,15 @@ export const ExecutionAutomationGrantRef = Schema.Struct({
 export type ExecutionAutomationGrantRef = typeof ExecutionAutomationGrantRef.Type;
 
 export const ExecutionSnapshot = Schema.Struct({
+  documentDraft: Schema.optionalKey(Schema.Literal(true)),
+  editorDisclosure: Schema.optionalKey(
+    Schema.Struct({
+      target: EditorDisclosure,
+      botId: BotId,
+      messageId: MessageId,
+      grantRevision: Revision,
+    }),
+  ),
   snapshotId: ExecutionSnapshotId,
   bindingId: BindingId,
   bindingGeneration: PositiveInt,

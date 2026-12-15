@@ -483,7 +483,7 @@ it("opens discovery independently and returns to the same draft, scroll and save
   await expect.element(dialog.getByRole("button", { name: /Local Skills/ })).toBeVisible();
   await expect.element(dialog.getByRole("button", { name: /External MCP/ })).toBeVisible();
   await expect
-    .element(dialog.getByRole("button", { name: /Published plugins.*No release source/ }))
+    .element(dialog.getByRole("button", { name: /Published plugins.*Local catalog/ }))
     .toBeVisible();
   await expect.element(dialog.getByText("Mobile Devices", { exact: true })).not.toBeInTheDocument();
   await expect.element(dialog.getByText("Reading guide", { exact: true })).not.toBeInTheDocument();

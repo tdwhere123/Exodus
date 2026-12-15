@@ -36,6 +36,18 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 Template for later cards: **file**, **reason**, **call boundary**,
 **regression tests**.
 
+### Local document extensions and editor disclosure
+
+The Effect Host shares a bounded document executor between review, selected
+text translation and listener titles. Cordis owns the trusted service graph.
+SQLite migrations `DocumentExtensions` and `DocumentGrantScope` bind the
+approved bytes and Bot grants. See the [SDK guide](document-extensions.md).
+Pi receives an explicitly authorized excerpt through its one-request context
+hook. The transport guard rechecks the source before submission.
+
+Regression coverage includes `documentRegistry.test.ts`, `editorTranslation.test.ts`,
+`workspaceFileAutomation.integration.test.ts` and `piEditorDisclosure.integration.test.ts`.
+
 ### BE-04 — Idle compaction monotonic wait budget
 
 Service-layer in-process wait consumes a process-local remaining budget on

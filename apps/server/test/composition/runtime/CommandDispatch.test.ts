@@ -283,3 +283,48 @@ it.effect(
       expect(dispatchedCalls).toBe(1);
     }),
 );
+
+it.effect(
+  "requires a human with both operate and file read access to disclose an editor selection",
+  () =>
+    Effect.gen(function* () {
+      const input = {
+        requestId: "editor-selection",
+        expectedVersion: null,
+        command: "main.send",
+        payload: {
+          botId,
+          text: "Explain",
+          editorDisclosure: {
+            projectId: projectA,
+            directory: "/project",
+            relativePath: "example.json",
+            revision: { digest: "a".repeat(64), mtimeNs: "123", byteSize: 64 },
+            selection: { from: 0, to: 6 },
+            includeName: false,
+            diagnostics: false,
+          },
+        },
+      };
+      const envelope = decodeCommandEnvelope(input);
+      for (const principal of [undefined, operatorPrincipal]) {
+        const dispatch = yield* makeCommandDispatch(principal);
+        expect(yield* Effect.flip(dispatch(envelope))).toEqual({ _tag: "permission_denied" });
+      }
+      for (const change of [
+        { text: "hidden body" },
+        { selection: { from: 0, to: 4097 } },
+        { selection: { from: 3, to: 3 } },
+      ]) {
+        expect(() =>
+          decodeCommandEnvelope({
+            ...input,
+            payload: {
+              ...input.payload,
+              editorDisclosure: { ...input.payload.editorDisclosure, ...change },
+            },
+          }),
+        ).toThrow();
+      }
+    }).pipe(Effect.provide(authorizationLayer)),
+);

@@ -1,3 +1,4 @@
+import type { EditorDisclosure } from "@exodus/contracts/observation";
 import type {
   BotId,
   PiModelSelection,
@@ -71,6 +72,8 @@ export const makeMainClearQueueEnvelope = ({
   });
 
 export const makeMainSendEnvelope = (input: {
+  readonly editorDisclosure?: EditorDisclosure;
+  readonly documentDraft?: true;
   readonly requestId: string;
   readonly expectedVersion?: number | null;
   readonly botId: BotId;
@@ -85,6 +88,8 @@ export const makeMainSendEnvelope = (input: {
     expectedVersion: input.expectedVersion ?? null,
     command: MainSendCommand,
     payload: encodeSendPayload({
+      ...(input.editorDisclosure === undefined ? {} : { editorDisclosure: input.editorDisclosure }),
+      ...(input.documentDraft ? { documentDraft: true as const } : {}),
       botId: input.botId,
       text: input.text,
       ...(input.attachments === undefined ? {} : { attachments: [...input.attachments] }),

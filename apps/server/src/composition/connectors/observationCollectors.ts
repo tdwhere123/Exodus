@@ -1,4 +1,7 @@
 import { makeSourceExtensions } from "../runtime/sourceExtensions.ts";
+import { makeEditorTranslation } from "../runtime/editorTranslation.ts";
+import { DocumentExecutor, makeDocumentExecutor } from "../../observation/documentExtensions.ts";
+import { EditorTranslation } from "../../execution/context/editorDisclosure.ts";
 import { calendarSourceDefinition } from "@exodus/connector-calendar/definition";
 import {
   gmailConfigFromRecord,
@@ -45,8 +48,8 @@ import { sourceOwnerInput } from "../../observation/truth/observationLedgerCodec
 import {
   ObservationCollectorContributions,
   ObservationCollectorFailed,
+  mountObservationCollectors,
   selectObservationCollector,
-  type MountedObservationCollector,
   type PollObservationCollector,
   type PushObservationCollector,
 } from "../../observation/collectorDriverRegistry.ts";
@@ -96,6 +99,7 @@ import {
 import {
   CurrentFileSource,
   readCurrentFile,
+  readEditorMaterial,
 } from "../../workspace/files/observation/workspaceFilePreview.ts";
 import { workspaceFileSourceDefinition } from "../../workspace/files/observation/workspaceFileSource.ts";
 import {
@@ -287,6 +291,7 @@ const registerAutomation = Effect.fn("ObservationCollectors.registerAutomation")
   );
 });
 
+export const layerDocumentExecutor = Layer.effect(DocumentExecutor, makeDocumentExecutor());
 export const layerObservationCollectors = Layer.effectContext(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -302,6 +307,8 @@ export const layerObservationCollectors = Layer.effectContext(
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
     const extensions = yield* makeSourceExtensions();
+    const executor = yield* DocumentExecutor;
+    const translation = yield* makeEditorTranslation(extensions, executor);
     const files = extensions.register(
       {
         id: workspaceFileSourceDefinition.kind,
@@ -315,7 +322,7 @@ export const layerObservationCollectors = Layer.effectContext(
       {
         id: "workspace.current-file",
         apiVersion: 1,
-        activate: () => ({ readCurrentFile }),
+        activate: () => ({ readCurrentFile, readEditorMaterial }),
       },
       {},
     );
@@ -494,20 +501,18 @@ export const layerObservationCollectors = Layer.effectContext(
           .stop(subscriptionId)
           .pipe(Effect.mapError(() => new ObservationCollectorFailed({ detail: "stop failed" }))),
     };
-    const mounted: ReadonlyArray<MountedObservationCollector> = [
-      ...builtinPolls,
-      ...contributions,
-      // Existing subscriptions and mount receipts belong to this provider.
+    const { mounted, ambiguous } = mountObservationCollectors({
       workspaceFiles,
-    ];
-    const selected = (collector: MountedObservationCollector) =>
-      selectObservationCollector(collector.definition.kind, mounted) === collector;
-    const pollDrivers = mounted.flatMap((collector) =>
-      collector.lifecycle === "poll" && selected(collector) ? [collector] : [],
-    );
-    const pushDrivers = mounted.flatMap((collector) =>
-      collector.lifecycle === "push" && selected(collector) ? [collector] : [],
-    );
+      builtinPolls,
+      contributions,
+    });
+    if (ambiguous.length > 0) {
+      yield* Effect.logWarning("Skipped ambiguous observation collectors", {
+        sourceKinds: ambiguous,
+      });
+    }
+    const pollDrivers = mounted.filter((driver) => driver.lifecycle === "poll");
+    const pushDrivers = mounted.filter((driver) => driver.lifecycle === "push");
     const polledKinds = pollDrivers.flatMap((collector) =>
       sourceKindAliases(collector.definition.kind),
     );
@@ -677,18 +682,24 @@ export const layerObservationCollectors = Layer.effectContext(
     );
     yield* scheduler.register("workflow-pull-request-observation", collectWorkflowWaitsDue());
     yield* registerAutomation();
+    const activeFileSource = Effect.tryPromise({
+      try: currentFile.ready,
+      catch: () => new ObservationCollectorFailed({ detail: "Current file source unavailable" }),
+    }).pipe(Effect.option);
     return Context.make(WorkspaceFileWatchReadout, { readReceipt: watch.readReceipt }).pipe(
+      Context.add(EditorTranslation, translation),
       Context.add(CurrentFileSource, {
         read: Effect.fn("CurrentFileSource.read")(function* (input) {
-          const source = yield* Effect.tryPromise({
-            try: currentFile.ready,
-            catch: () =>
-              new ObservationCollectorFailed({ detail: "Current file source unavailable" }),
-          }).pipe(Effect.option);
+          const source = yield* activeFileSource;
           if (Option.isNone(source)) return { state: "unavailable" } as const;
           return yield* source.value.readCurrentFile(input);
+        }),
+        readDisclosure: Effect.fn("CurrentFileSource.readDisclosure")(function* (input) {
+          const source = yield* activeFileSource;
+          if (Option.isNone(source)) return null;
+          return yield* source.value.readEditorMaterial(input);
         }),
       }),
     );
   }),
-);
+).pipe(Layer.provideMerge(layerDocumentExecutor));

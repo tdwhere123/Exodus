@@ -9,6 +9,7 @@ import {
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import {
   SealedObservationAction,
+  ThinObservationWakeHeader,
   type ObservationDelivery,
   type ObservationEvent,
 } from "@exodus/contracts/observation";
@@ -23,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import * as DomainEvents from "../../platform/sqlite/DomainEvents.ts";
+import type { DocumentExecutor } from "../../observation/documentExtensions.ts";
 import { ObservationExecutionDueHint } from "../../platform/clock/SchedulerDueHints.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
 import type { WorkService } from "../../work/item/workService.ts";
@@ -51,6 +53,8 @@ import {
 
 const denied = WORKFLOW_ADMISSION_DENIED;
 const decodeWorkerStart = Schema.decodeUnknownOption(StartWorkerResult);
+const validTitle = Schema.is(ThinObservationWakeHeader.fields.summaryTitle);
+const encodeObservationWake = Schema.encodeEffect(Schema.fromJsonString(ThinObservationWakeHeader));
 const encodeSourceRef = Schema.encodeEffect(Schema.fromJsonString(SourceRevisionRef));
 const encodeSourceRefs = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Array(SourceRevisionRef)),
@@ -261,6 +265,7 @@ const settleDelivery = Effect.fn("ObservationExecution.settle")(function* (
 });
 
 export class ObservationExecutionAdmission extends Context.Reference<{
+  readonly documents?: DocumentExecutor["Service"];
   readonly work?: Pick<WorkService["Service"], "startWorker">;
   readonly workflows?: WorkflowStartPort;
 }>("@exodus/server/automation/delivery/observationExecution/ObservationExecutionAdmission", {
@@ -338,9 +343,10 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
   work: Pick<WorkService["Service"], "startWorker">,
   deliveryId: string,
   prepared: ObservationClaim,
+  documents: DocumentExecutor["Service"] | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { rule, target, prompt, delivery } = prepared;
+  const { rule, target, header, program, delivery } = prepared;
   if (rule.action.audience.kind === "restricted_work") {
     yield* settleDelivery(
       deliveryId,
@@ -362,6 +368,30 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
     );
     return;
   }
+  let summaryTitle = header.summaryTitle;
+  if (program) {
+    const reply = documents
+      ? yield* documents
+          .execute({ operation: "run", json: program, text: summaryTitle })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.succeed(error.reason === "busy" ? ("busy" as const) : null),
+            ),
+          )
+      : null;
+    // A concurrent drain may already be processing this pending delivery.
+    if (reply === "busy") return;
+    if (reply?._tag !== "run" || !validTitle(reply.text)) {
+      yield* settleDelivery(
+        deliveryId,
+        "failed",
+        "The document extension could not produce a valid event title",
+      );
+      return;
+    }
+    summaryTitle = reply.text;
+  }
+  const prompt = yield* encodeObservationWake({ ...header, summaryTitle });
   const initiator = { kind: "automation", deliveryId: delivery.deliveryId } as const;
   const instruction = rule.action.params["prompt"];
   const receipt = yield* work
@@ -439,7 +469,7 @@ export function makeObservationExecution(
       return;
     }
     if (dependencies.work === undefined) return;
-    return yield* dispatchWorker(dependencies.work, deliveryId, prepared);
+    return yield* dispatchWorker(dependencies.work, deliveryId, prepared, dependencies.documents);
   });
 
   const drain = Effect.fn("ObservationExecution.drain")(function* () {

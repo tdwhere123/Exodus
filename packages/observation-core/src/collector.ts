@@ -161,6 +161,8 @@ export const ObservationFactBatch = strictStruct({
   subscriptionId: ObservationSubscriptionId,
   sourceKind: ObservationSourceKind,
   facts: Schema.Array(NormalizedObservationFactInput),
+  // The producer observed a previous interval while reconciling its baseline.
+  offlineBatch: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
   nextCursor: ObservationCursor,
   coverageInterval: ObservationCoverageInterval,
   historyGap: Schema.optionalKey(ObservationHistoryGap),

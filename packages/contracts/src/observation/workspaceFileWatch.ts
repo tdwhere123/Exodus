@@ -1,3 +1,5 @@
+import { strictCommandStruct } from "../protocol/command/primitives.ts";
+import { FileContentRevision } from "../workspace/files/collaboration.ts";
 import { ProjectId, TrimmedNonEmptyString } from "../protocol/identity/baseSchemas.ts";
 import { EntityVersion, ObservationSubscriptionId } from "../protocol/identity/ids.ts";
 import * as Schema from "effect/Schema";
@@ -114,3 +116,42 @@ export const CurrentFileResponse = Schema.Union([
   Schema.Struct({ state: Schema.Literals(["unavailable", "not_authorized"]) }),
 ]);
 export type CurrentFileResponse = typeof CurrentFileResponse.Type;
+
+const servicePin = strictCommandStruct({
+  id: Schema.String.check(Schema.isBetweenLength(1, 128)),
+  digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  revision: Schema.Int.check(Schema.isGreaterThan(0)),
+});
+// Single user request. No path, selection or diagnostic supplied as message text.
+export const EditorDisclosure = strictCommandStruct({
+  ...CurrentFileRequest.fields,
+  revision: FileContentRevision,
+  includeName: Schema.Boolean,
+  translateSelection: Schema.optionalKey(Schema.Literal(true)),
+  extractor: Schema.optionalKey(servicePin),
+  provider: Schema.optionalKey(servicePin),
+  selection: Schema.optionalKey(
+    strictCommandStruct({
+      from: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      to: Schema.Int.check(Schema.isGreaterThan(0)),
+    }).check(
+      Schema.makeFilter(({ from, to }) => to > from && to - from <= 4096, {
+        expected: "an editor selection of 1 to 4096 UTF-16 code units",
+      }),
+    ),
+  ),
+  diagnostics: Schema.Boolean,
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      (input.selection !== undefined && (!input.provider || !!input.extractor)) ||
+      (!input.extractor &&
+        !input.provider &&
+        !input.translateSelection &&
+        (input.includeName || input.diagnostics)),
+    {
+      expected: "at least one explicitly selected material",
+    },
+  ),
+);
+export type EditorDisclosure = typeof EditorDisclosure.Type;

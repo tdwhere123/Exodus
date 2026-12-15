@@ -1,5 +1,17 @@
-import { DEFAULT_NAVIGATION_SECTIONS } from "~/space/spaceLayout";
-import type { BotId } from "@exodus/contracts/protocol/identity";
+import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { useAtomValue } from "@effect/atom-react";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
+import { AuthSettingsWriteScope, AuthOrchestrationOperateScope } from "@exodus/contracts/access";
+import { T } from "gt-react";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { documentNavigationQuery } from "~/domains/environment/observation/observationQueries";
+import { useEnvironmentScope } from "~/environments/access";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { DEFAULT_NAVIGATION_SECTIONS, type ExtensionNavigationRef } from "~/space/spaceLayout";
+import { Button } from "~/ui/primitives/button";
+import { PuzzlePiece } from "~/ui/icons";
+import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle } from "~/ui/overlays/popover";
+
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ConnectedBotConfigModal } from "~/domains/relations/bot-config/ConnectedBotConfigModal";
@@ -8,7 +20,7 @@ import ContactsView from "~/domains/relations/contacts/ContactsView";
 import { ConnectedNavigationInbox } from "~/domains/work/inbox/ConnectedInboxHost";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import type { ViewProps } from "~/space/viewRegistry";
-import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/environments/environments";
 import { CompactNavigation } from "./CompactNavigation";
 import { WorkspaceBotAutomations } from "./workspace/WorkspaceBotAutomations";
 import {
@@ -79,6 +91,17 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
           />
         )}
         <div data-relation="contacts-content" hidden={inboxOpen}>
+          {props.container === "navigation" &&
+            props.visible &&
+            !collapsed &&
+            !inboxOpen &&
+            environmentId !== null &&
+            spaceSnapshot.effectiveLayout.navigation.extensionSections && (
+              <DocumentNavigation
+                environmentId={environmentId}
+                sections={spaceSnapshot.effectiveLayout.navigation.extensionSections}
+              />
+            )}
           <ContactsView
             navigation={
               props.container === "navigation"
@@ -155,5 +178,75 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
           : { initialSection: configModal.initialSection })}
       />
     </>
+  );
+}
+function DocumentNavigation({
+  environmentId,
+  sections,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly sections: readonly ExtensionNavigationRef[];
+}) {
+  const generation = useAtomValue(
+    environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
+  );
+  const connected = useEnvironment(environmentId)?.connection.phase === "connected";
+  const write = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const local = sections.filter((ref) => ref.environmentId === environmentId);
+  const query = useEnvironmentQuery(
+    !connected || !generation || !write || !operate || !local.length
+      ? null
+      : documentNavigationQuery({ environmentId, input: { environmentId, generation } }),
+  );
+  if (!query.isSuccess || query.data?.kind !== "catalog") return null;
+  const catalog = query.data.extensions;
+  const visible = local.flatMap((ref) => {
+    const item = catalog.find((entry) => entry.id === ref.extensionId && entry.enabled);
+    const release = item?.releases.find(
+      (release) =>
+        release.digest === item.installedDigest &&
+        !release.withdrawn &&
+        release.navigation &&
+        release.provides.name === ref.sectionId,
+    );
+    return release && item ? [{ ref, item, release }] : [];
+  });
+  if (!visible.length) return null;
+  return (
+    <div className="grid max-h-32 min-w-0 shrink-0 gap-1 overflow-auto px-2 py-1">
+      {visible.map(({ ref, item, release }) => (
+        <Popover key={release.digest}>
+          <PopoverTrigger render={<Button variant="ghost" size="compact" />}>
+            <PuzzlePiece size={14} aria-hidden="true" />
+            <span className="truncate">{release.title}</span>
+          </PopoverTrigger>
+          <PopoverPopup align="start" width="sm" padding="compact">
+            <PopoverTitle>{release.title}</PopoverTitle>
+            <div className="grid gap-2 text-xs wrap-anywhere">
+              <p>
+                {item.id} · {release.version}
+              </p>
+              <p>
+                <T>Authorized Bots: {item.botIds.length}</T>
+              </p>
+              <p>
+                <T>
+                  Select text in an editor and open File on disk to use this extractor with an
+                  authorized Bot.
+                </T>
+              </p>
+              <Button
+                variant="secondary"
+                size="xs"
+                onClick={() => defaultSpaceStore.setExtensionSection(ref, false)}
+              >
+                <T>Remove from this space</T>
+              </Button>
+            </div>
+          </PopoverPopup>
+        </Popover>
+      ))}
+    </div>
   );
 }

@@ -1,3 +1,4 @@
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import {
   ResourceRef,
   type ResourceRef as ResourceRefType,
@@ -25,6 +26,7 @@ export const DEFAULT_RESOURCES_PANE_ID = "pane-0";
 export const SECONDARY_RESOURCES_PANE_ID = "pane-1";
 export const MAX_RESOURCE_PANES = 6;
 export const MAX_FLOATING_PANES = 6;
+export const MAX_EXTENSION_SECTIONS = 32;
 export const FLOAT_MIN_WIDTH_PX = 240;
 export const FLOAT_MIN_HEIGHT_PX = 160;
 const FLOAT_EDGE_SNAP_PX = 12;
@@ -64,22 +66,43 @@ export const DEFAULT_NAVIGATION_SECTIONS: readonly NavigationSection[] = [
   { id: "neighbors", visible: true, expanded: true },
   { id: "rooms", visible: true, expanded: true },
 ];
+/** Workspace preferences outlive a provider's registration and contain no executable payload. */
+export interface ExtensionNavigationRef {
+  readonly environmentId: EnvironmentId;
+  readonly extensionId: string;
+  readonly sectionId: string;
+}
+
+export function sameExtensionSection(
+  a: ExtensionNavigationRef,
+  b: ExtensionNavigationRef,
+): boolean {
+  return (
+    a.environmentId === b.environmentId &&
+    a.extensionId === b.extensionId &&
+    a.sectionId === b.sectionId
+  );
+}
 
 export interface NavigationSlotLayout {
   readonly sections?: readonly NavigationSection[];
   readonly expanded: boolean;
   readonly view: ViewRef | null;
+  readonly extensionSections?: readonly ExtensionNavigationRef[];
 }
 
 // The three-way merge compares serialized slots. Returning to the original order
 // must also restore the representation of layouts saved before section editing.
 export function navigationWithSections(
-  { expanded, view }: NavigationSlotLayout,
+  { expanded, view, extensionSections }: NavigationSlotLayout,
   sections: readonly NavigationSection[],
 ): NavigationSlotLayout {
-  return sameJson(sections, DEFAULT_NAVIGATION_SECTIONS)
-    ? { expanded, view }
-    : { expanded, view, sections };
+  return {
+    expanded,
+    view,
+    ...(sameJson(sections, DEFAULT_NAVIGATION_SECTIONS) ? {} : { sections }),
+    ...(extensionSections?.length ? { extensionSections } : {}),
+  };
 }
 export type NavigationChange =
   | {

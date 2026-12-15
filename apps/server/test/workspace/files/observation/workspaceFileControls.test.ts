@@ -47,6 +47,7 @@ import {
   CurrentFileSource,
   previewWorkspaceFileWatch,
   readCurrentFile,
+  readEditorMaterial,
 } from "../../../../src/workspace/files/observation/workspaceFilePreview.ts";
 import {
   workspaceFileFilterDigest,
@@ -542,7 +543,10 @@ it.live("binds the public read-only RPCs to this Host and requires the equivalen
     const handlers = yield* makeObservationQueryHandlers({ _tag: "internal_fault" }).pipe(
       Effect.provide(Layer.mock(ObservationQuery)({})),
       Effect.provideService(WorkspaceFileWatchReadout, watch),
-      Effect.provideService(CurrentFileSource, { read: readCurrentFile }),
+      Effect.provideService(CurrentFileSource, {
+        read: readCurrentFile,
+        readDisclosure: readEditorMaterial,
+      }),
     );
     const fixture = group.toLayer({
       [methods.currentFile]: handlers[methods.currentFile],

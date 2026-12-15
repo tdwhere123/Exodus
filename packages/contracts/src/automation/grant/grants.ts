@@ -80,6 +80,13 @@ export type AutomationAllowedAction = typeof AutomationAllowedAction.Type;
 
 export const AutomationGrantCeiling = Schema.Struct({
   schemaVersion: Schema.Literal(1),
+  summaryTransform: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String.check(Schema.isBetweenLength(1, 128)),
+      digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+      revision: Schema.Int.check(Schema.isGreaterThan(0)),
+    }),
+  ),
   sourceSelectors: Schema.Array(AutomationSourceSelector),
   triggers: Schema.Array(ObservationSourceKind),
   allowedActions: Schema.Array(AutomationAllowedAction),

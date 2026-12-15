@@ -1,3 +1,8 @@
+import { verifyHumanOperatePrincipal } from "../../../access/session/HumanPrincipal.ts";
+import {
+  DocumentExecutor,
+  manageDocumentExtensions,
+} from "../../../observation/documentExtensions.ts";
 import type {
   InboxNotificationArchiveListRequest,
   InboxNotificationSetArchivedRequest,
@@ -37,8 +42,10 @@ type ObservationMethod =
 
 export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQuery")(function* (
   internalFault: InternalFault,
+  session: Effect.Effect<AuthenticatedSession | undefined> = Effect.undefined,
 ) {
   const observationQuery = yield* ObservationQuery;
+  const executor = Option.getOrUndefined(yield* Effect.serviceOption(DocumentExecutor));
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   const watch = Option.getOrUndefined(yield* Effect.serviceOption(WorkspaceFileWatchReadout));
   const current = Option.getOrUndefined(yield* Effect.serviceOption(CurrentFileSource));
@@ -79,6 +86,23 @@ export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQu
       observationQuery.getSubscription(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: (input) =>
       observationQuery.listSubscriptions(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions]: (input) =>
+      readHost(
+        Effect.gen(function* () {
+          if (!executor) return { kind: "rejected", reason: "unavailable" } as const;
+          return yield* manageDocumentExtensions(
+            verifyHumanOperatePrincipal(yield* session),
+            input,
+            executor,
+          ).pipe(
+            Effect.catch((error) =>
+              "reason" in error && typeof error.reason === "string"
+                ? Effect.succeed({ kind: "rejected", reason: error.reason } as const)
+                : Effect.fail(internalFault),
+            ),
+          );
+        }),
+      ),
     [EXODUS_OBSERVATION_QUERY_METHODS.currentFile]: (input) =>
       current ? readHost(current.read(input)) : Effect.succeed({ state: "unavailable" } as const),
     [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview]: (input) =>

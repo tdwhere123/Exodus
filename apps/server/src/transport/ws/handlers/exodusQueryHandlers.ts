@@ -223,7 +223,10 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
       : yield* makePersonaQuery(personaDocuments);
   const timelineHandlers = yield* resolveTimelineHandlers();
   const richContent = yield* RichContentService;
-  const observationHandlers = yield* makeObservationQueryHandlers(internalFault);
+  const observationHandlers = yield* makeObservationQueryHandlers(
+    internalFault,
+    resolveVerifiedHostWsSession(deps),
+  );
   const usageAttribution = yield* UsageAttribution;
   const lifecycle = yield* LifecycleService;
   const milestoneDeepLink = yield* MilestoneDeepLink;
