@@ -56,8 +56,8 @@ it("rejects a reserved identity, a different service contract or an undeclared c
     { version: "1.2.0\n" },
     { version: "latest" },
     { apiVersion: 2 },
-    { provides: { name: "document.translate", major: 1 } },
-    { provides: { name: "document.extract", major: 2 } },
+    { provides: { name: "not a service", major: 1 } },
+    { provides: { name: "document.extract", major: 0 } },
     { provides: { ...sample.manifest.provides, script: "ignored" } },
     { input: sample.manifest.provides },
   ]) {

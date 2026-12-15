@@ -7,6 +7,15 @@ import type { DocumentServiceManifest } from "./extension.ts";
 export const DOCUMENT_PACKAGE_BYTES = 64 * 1024;
 const text = Schema.String.check(Schema.makeFilter((value) => value.isWellFormed()));
 const sample = text.check(Schema.isBetweenLength(1, 4096));
+// The wire format is UTF-8 text. Service identity and protocol versions are
+// author-owned. The Host interprets only the bounded program and input grants.
+const service = Schema.Struct({
+  name: Schema.String.check(
+    Schema.isMaxLength(128),
+    Schema.isPattern(/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/),
+  ),
+  major: Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(65535)),
+});
 const envelope = Schema.Struct({
   manifest: Schema.Struct({
     apiVersion: Schema.Literal(1),
@@ -18,9 +27,10 @@ const envelope = Schema.Struct({
       Schema.isMaxLength(32),
       Schema.isPattern(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/),
     ),
-    provides: Schema.Struct({ name: Schema.Literal("document.extract"), major: Schema.Literal(1) }),
-    input: Schema.Literal("document"),
+    provides: service,
+    input: Schema.Union([Schema.Literal("document"), service]),
   }),
+  view: Schema.optionalKey(Schema.Literals(["text", "lines"])),
   navigation: Schema.optionalKey(Schema.Literal(true)),
   author: Schema.optionalKey(
     text.check(
@@ -57,8 +67,15 @@ export type DocumentPackage = Omit<typeof envelope.Type, "program"> & {
 
 const decode = Schema.decodeUnknownOption(envelope, { onExcessProperty: "error" });
 
-export function documentCapabilities({ permissions }: Pick<DocumentPackage, "permissions">) {
+export function documentCapabilities({
+  permissions,
+  manifest,
+  view,
+}: Pick<DocumentPackage, "permissions" | "manifest" | "view">) {
   return {
+    provides: manifest.provides,
+    ...(manifest.input !== "document" ? { requires: manifest.input } : {}),
+    ...(view ? { view } : {}),
     ...(permissions[1] === "manualInput" ? { preview: true as const } : {}),
     ...(permissions.at(-1) === "observationSummary" ? { summary: true as const } : {}),
   };
@@ -67,6 +84,9 @@ export function documentCapabilities({ permissions }: Pick<DocumentPackage, "per
 function validate(value: unknown): DocumentPackage {
   const decoded = decode(value);
   if (Option.isNone(decoded)) throw new TypeError("Invalid document package");
+  const { input, provides } = decoded.value.manifest;
+  if (input !== "document" && input.name === provides.name && input.major === provides.major)
+    throw new TypeError("A service cannot consume itself");
   const program = parseDocumentProgram(JSON.stringify(decoded.value.program));
   return { ...decoded.value, program };
 }
@@ -97,6 +117,22 @@ export function parseDocumentPackage(json: string): DocumentPackage {
     throw new TypeError("Invalid document package");
   }
   return validate(value);
+}
+
+/** Version 1 accepts a direct service or one explicitly pinned upstream.
+ * Reject unresolved dependencies before a worker receives any user material. */
+export function acceptsServiceInput(
+  consumer: DocumentServiceManifest,
+  upstream?: DocumentServiceManifest,
+) {
+  const input = consumer.input;
+  if (input === "document") return upstream === undefined;
+  return (
+    upstream?.input === "document" &&
+    upstream.id !== consumer.id &&
+    upstream.provides.name === input.name &&
+    upstream.provides.major === input.major
+  );
 }
 
 /** Only embedded examples are available during trial. No selection or host handles are accepted. */

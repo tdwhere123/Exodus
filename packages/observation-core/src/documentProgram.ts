@@ -12,7 +12,8 @@ export const DOCUMENT_PROGRAM_LIMITS = Object.freeze({
 });
 
 type Step =
-  | { readonly op: "stripMarkdownHeadings" | "uppercase" | "lowercase" }
+  | { readonly op: "stripMarkdownHeadings" | "uppercase" | "lowercase" | "countLines" }
+  | { readonly op: "jsonField"; readonly field: string }
   | { readonly op: "replace"; readonly find: string; readonly with: string }
   | { readonly op: "keepLines"; readonly contains: string };
 
@@ -65,7 +66,10 @@ function parseStep(step: Record<string, unknown>): Step {
     case "stripMarkdownHeadings":
     case "uppercase":
     case "lowercase":
+    case "countLines":
       return { op: step.op };
+    case "jsonField":
+      return { op: step.op, field: literal(step.field) };
     case "replace":
       return { op: step.op, find: literal(step.find), with: literal(step.with, true) };
     case "keepLines":
@@ -135,6 +139,31 @@ function transform(step: Step, text: string, size: number, remaining: number): s
       return text.toUpperCase();
     case "lowercase":
       return text.toLowerCase();
+    case "countLines": {
+      const counts = new Map<string, number>();
+      for (const line of text.split(/\r\n?|\n/)) {
+        if (line.trim()) counts.set(line, (counts.get(line) ?? 0) + 1);
+      }
+      return Array.from(counts, ([line, count]) => count + " × " + line).join("\n");
+    }
+    case "jsonField": {
+      let value: unknown;
+      try {
+        value = parseUniqueJson(text);
+      } catch {
+        return fail("invalid_input");
+      }
+      if (
+        !value ||
+        typeof value !== "object" ||
+        Array.isArray(value) ||
+        !Object.hasOwn(value, step.field)
+      )
+        return fail("invalid_input");
+      const field = (value as Record<string, unknown>)[step.field];
+      if (typeof field !== "string" || !field.isWellFormed()) return fail("invalid_input");
+      return field;
+    }
     case "keepLines":
       return text
         .split(/\r\n?|\n/)
