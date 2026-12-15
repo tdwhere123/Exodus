@@ -394,6 +394,7 @@ const reasonFor = (kind: "unknown" | "exceeded", limit: "cost" | "tokens") =>
       : "The configured token limit is exhausted";
 
 export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function* (input: {
+  readonly reconciledRetry?: string | undefined;
   readonly botId: string;
   readonly maxCostUnitsPerWindow: number | null;
   readonly quotaWindowMs: number;
@@ -451,6 +452,7 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
   if (
     hard.length > 0 &&
     (yield* hasRoomReservationInTx({
+      reconciledRetry: input.reconciledRetry,
       botId: input.botId,
       global: hard.some((period) => period.scope === "global"),
     }))
@@ -477,9 +479,11 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
 
 /** Check immediately before inserting or retrying the delivery in the admission transaction. */
 export const enforceRoomUsageBudgetInTx = Effect.fn("UsageBudget.admitRoom")(function* (input: {
+  readonly reconciledRetry?: string | undefined;
   readonly botId: string;
 }) {
   return yield* enforceUsageBudgetsInTx({
+    reconciledRetry: input.reconciledRetry,
     botId: input.botId,
     maxCostUnitsPerWindow: null,
     quotaWindowMs: 0,

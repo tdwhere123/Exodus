@@ -330,10 +330,11 @@ export const revalidateRoomMember = Effect.fn("RoomAdmission.revalidateMember")(
   room: Room,
   prepared: PreparedRoomMember,
   scope: Room["projectId"] = room.projectId,
+  reconciledRetry?: DeliveryId,
 ) {
   const live = yield* readRoomMemberTarget(room, prepared.target.bot.botId, scope);
   // Check the whole initial recipient set before inserting any of its reservations.
-  const block = yield* enforceRoomUsageBudgetInTx({ botId: live.bot.botId });
+  const block = yield* enforceRoomUsageBudgetInTx({ botId: live.bot.botId, reconciledRetry });
   if (block)
     return yield* Effect.fail({
       _tag: "configuration_unavailable" as const,

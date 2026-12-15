@@ -1,5 +1,8 @@
 import { assert, it } from "@effect/vitest";
-import { RoomCancelDeliveryCommand } from "@exodus/contracts/conversation";
+import {
+  RoomRetryDeliveryCommand,
+  RoomCancelDeliveryCommand,
+} from "@exodus/contracts/conversation";
 import {
   RequestId,
   type BotId,
@@ -121,4 +124,29 @@ it.live(
         Effect.provide(recoveryLayer(directory)),
       );
     }),
+);
+
+it.live("transfers only the reconciled delivery reservation to a manual retry", () =>
+  Effect.gen(function* () {
+    const directory = yield* makeRecoveryDirectory;
+    yield* Effect.gen(function* () {
+      const roomId = yield* seedRoom();
+      const sql = yield* SqlClient.SqlClient;
+      assert.equal((yield* send(roomId, cedar, "original")).outcome.kind, "success");
+      const [pending] = yield* sql<{
+        deliveryId: DeliveryId;
+      }>`UPDATE exodus_recipient_deliveries SET status='unknown' RETURNING delivery_id AS deliveryId`;
+      yield* sql`UPDATE orchestration_v2_effect_outbox SET status='failed',outcome_code='failed',lease_owner=NULL WHERE effect_type='exodus.native.dispatch'`;
+      const retry = yield* dispatchRoomDeliveryCommand({
+        command: RoomRetryDeliveryCommand,
+        requestId: RequestId.make("retry"),
+        payload: { roomId, deliveryId: pending!.deliveryId },
+      });
+      assert.equal(retry.outcome.kind, "success");
+      assert.equal((yield* send(roomId, birch, "contender")).outcome.kind, "error");
+      assert.deepEqual(yield* sql`SELECT status,retry_count FROM exodus_recipient_deliveries`, [
+        { status: "accepted", retry_count: 1 },
+      ]);
+    }).pipe(Effect.provide(globalBudget), Effect.provide(recoveryLayer(directory)));
+  }),
 );

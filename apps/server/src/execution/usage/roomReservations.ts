@@ -4,7 +4,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 // The delivery itself is the reservation. Its cost cannot be estimated from a
 // request count. A terminal Run transfers the decision to its synced ledger row.
 export const hasRoomReservationInTx = Effect.fn("UsageBudget.hasRoomReservation")(
-  function* (input: { readonly botId: string; readonly global: boolean }) {
+  function* (input: {
+    readonly botId: string;
+    readonly global: boolean;
+    readonly reconciledRetry: string | undefined;
+  }) {
     const sql = yield* SqlClient.SqlClient;
     const [pending] = yield* sql`
     SELECT 1
@@ -20,6 +24,7 @@ export const hasRoomReservationInTx = Effect.fn("UsageBudget.hasRoomReservation"
     )
     LEFT JOIN exodus_usage_cost_ledger AS ledger ON ledger.run_id = COALESCE(delivery.native_run_id, run.run_id)
       WHERE (${input.global ? 1 : 0} = 1 OR delivery.recipient_bot_id = ${input.botId})
+      AND delivery.delivery_id IS NOT ${input.reconciledRetry ?? null}
       AND (
         delivery.status IN ('accepted', 'dispatching', 'unknown')
         OR (delivery.status = 'native_accepted' AND delivery.native_run_id IS NULL)

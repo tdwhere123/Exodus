@@ -172,7 +172,7 @@ const commitRetry = Effect.fn("RoomDeliveryCommands.commitRetry")(function* (
   if (prepared === undefined || disposition.kind !== "retry")
     return yield* Effect.fail(invalidRoomTarget);
   const { room } = yield* requireRetryTarget(delivery);
-  yield* revalidateRoomMember(room, prepared, delivery.projectId);
+  yield* revalidateRoomMember(room, prepared, delivery.projectId, delivery.deliveryId);
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.formatIso(yield* DateTime.now);
   const changes = yield* establishRoomMemberBinding(room, prepared.target, prepared.cwd, now);
