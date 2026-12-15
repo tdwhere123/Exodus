@@ -327,8 +327,8 @@ export function SpecimenComposer({
         onUpdateModel={(nextSelection) => {
           if (nextSelection.model !== activeModel.slug) {
             context.models.onSelectModel(nextSelection.model);
-          } else if (nextSelection.effort && nextSelection.effort !== activeEffort?.id) {
-            context.models.onSelectEffort(nextSelection.effort as EffortLevelId);
+          } else if (nextSelection.effort !== (activeEffort?.id ?? null)) {
+            context.models.onSelectEffort(nextSelection.effort as EffortLevelId | null);
           }
         }}
         onDispatchQueueAction={async (action) => {

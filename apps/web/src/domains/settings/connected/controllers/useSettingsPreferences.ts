@@ -386,9 +386,10 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         error: gt("Allow pop-ups for Exodus and try signing in with Google again."),
       };
     popupRef.current = popup;
-    try {
+    const environmentId = o.resolvedEnvId;
+    const authorize = async () => {
       const res = await startSignIn({
-        environmentId: o.resolvedEnvId,
+        environmentId,
         input: input ?? {},
       });
       if (scope.signal.aborted) return { ok: false };
@@ -407,12 +408,13 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
       sessionRef.current = res.value.sessionId;
       setFb({ phase: "waiting", notice: null });
       return { ok: true };
-    } catch {
-      return { ok: false, error: gt("Could not start Google sign-in.") };
-    } finally {
-      popup?.discard();
-      if (popupRef.current === popup) popupRef.current = null;
-    }
+    };
+    return authorize()
+      .catch(() => ({ ok: false, error: gt("Could not start Google sign-in.") }))
+      .finally(() => {
+        popup?.discard();
+        if (popupRef.current === popup) popupRef.current = null;
+      });
   };
 
   const acct =

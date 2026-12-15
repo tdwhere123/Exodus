@@ -84,36 +84,51 @@ describe("Visual north star specimen", () => {
     const slider = page.getByRole("slider", { name: "推理强度" });
     await expectVisible(slider);
     expect(document.querySelector('[data-slot="composer-model-popover"]')).toBeTruthy();
-    // Initial Mira model is GPT-6.2 Astra (5 stops: 关闭 / 低 / 中 / 高 / 极高)
-    await expectAttr(slider, "aria-valuemax", "4");
-    await expectAttr(slider, "aria-valuenow", "2");
-    await expectAttr(slider, "aria-valuetext", "中");
-    await userEvent.click(page.getByRole("menuitemradio", { name: "关闭", exact: true }));
-    await expectAttr(slider, "aria-valuenow", "0");
-    await expectAttr(slider, "aria-valuetext", "关闭");
-    await userEvent.click(page.getByRole("menuitemradio", { name: "高", exact: true }));
+    // Model default clears the override; the remaining stops are the model's choices.
+    const stops = async (labels: string[]) => {
+      await expectAttr(slider, "aria-valuemax", String(labels.length));
+      await expect
+        .poll(() =>
+          Array.from(
+            document.querySelectorAll('[data-slot="effort-slider-stop"]'),
+            (el) => el.textContent,
+          ),
+        )
+        .toEqual(["模型默认值", ...labels]);
+    };
+    const selectEffort = (name: string) =>
+      userEvent.click(page.getByRole("menuitemradio", { name, exact: true }));
+    await stops(["关闭", "低", "中", "高", "极高"]);
     await expectAttr(slider, "aria-valuenow", "3");
+    await expectAttr(slider, "aria-valuetext", "中");
+    await selectEffort("关闭");
+    await expectAttr(slider, "aria-valuenow", "1");
+    await expectAttr(slider, "aria-valuetext", "关闭");
+    await selectEffort("高");
+    await expectAttr(slider, "aria-valuenow", "4");
     await expectAttr(slider, "aria-valuetext", "高");
     (slider.element() as HTMLElement).focus();
     await userEvent.keyboard("{ArrowRight}");
-    await expectAttr(slider, "aria-valuenow", "4");
+    await expectAttr(slider, "aria-valuenow", "5");
     await expectAttr(slider, "aria-valuetext", "极高");
-    await userEvent.click(page.getByRole("menuitemradio", { name: "高", exact: true }));
-    // Switch to Claude Opus 5.5 -> 4 stops (低 / 中 / 高 / 极高)
     await userEvent.click(page.getByRole("menuitemradio", { name: /Claude Opus 5\.5/ }));
-    await expectAttr(slider, "aria-valuemax", "3");
-    await expectAttr(slider, "aria-valuenow", "2");
+    await stops(["低", "中", "高", "极高"]);
+    await expectAttr(slider, "aria-valuenow", "0");
+    await expectAttr(slider, "aria-valuetext", "模型默认值");
+    await selectEffort("高");
     await expectText(modelTrigger, "Claude Opus 5.5 · 高");
-    // Switch to Gemini 4 Neon -> 3 stops (低 / 中 / 高)
+    await selectEffort("模型默认值");
+    await expect.element(modelTrigger).not.toHaveTextContent("· 高");
     await userEvent.click(page.getByRole("menuitemradio", { name: /Gemini 4 Neon/ }));
-    await expectAttr(slider, "aria-valuemax", "2");
-    await expectAttr(slider, "aria-valuenow", "2");
-    // Switch to Gemini 4 Hydrogen -> 2 stops (标准 / 深度)
+    await stops(["低", "中", "高"]);
+    await expectAttr(slider, "aria-valuenow", "0");
+    await selectEffort("高");
     await userEvent.click(page.getByRole("menuitemradio", { name: /Gemini 4 Hydrogen/ }));
-    await expectAttr(slider, "aria-valuemax", "1");
-    await expectAttr(slider, "aria-valuenow", "1");
+    await stops(["标准", "深度"]);
+    await expectAttr(slider, "aria-valuenow", "0");
+    await selectEffort("深度");
     await expectAttr(slider, "aria-valuetext", "深度");
-    // Pointer drag scrub from right stop back to left stop (标准)
+    // Drag from the high stop to the middle, model-specific Standard stop.
     const sliderEl = slider.element() as HTMLElement;
     const sliderRect = sliderEl.getBoundingClientRect();
     sliderEl.dispatchEvent(
@@ -129,18 +144,18 @@ describe("Visual north star specimen", () => {
       new PointerEvent("pointermove", {
         bubbles: true,
         pointerId: 1,
-        clientX: sliderRect.left + 14,
+        clientX: sliderRect.left + sliderRect.width / 2,
         clientY: sliderRect.top + sliderRect.height / 2,
       }),
     );
-    await expectAttr(slider, "aria-valuenow", "0");
+    await expectAttr(slider, "aria-valuenow", "1");
     await expectAttr(slider, "aria-valuetext", "标准");
     sliderEl.dispatchEvent(
       new PointerEvent("pointerup", {
         bubbles: true,
         button: 0,
         pointerId: 1,
-        clientX: sliderRect.left + 14,
+        clientX: sliderRect.left + sliderRect.width / 2,
         clientY: sliderRect.top + sliderRect.height / 2,
       }),
     );

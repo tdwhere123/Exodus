@@ -203,7 +203,9 @@ export function DirectoryDialogs({ context }: { context: SpecimenContext }) {
           patch({ avatarId: null, portraitSrc: String(reader.result), opticalCenter: null });
         reader.readAsDataURL(file);
       }}
-      onSelectModel={(modelId) => patch({ modelId })}
+      onSelectModel={(modelId) => {
+        if (profile.modelId !== modelId) patch({ modelId, effortId: null });
+      }}
       onSelectEffort={(effortId) => patch({ effortId })}
       onToggleProjectGrant={(key, granted) =>
         patch({ grants: { ...profile.grants, [key]: granted } })

@@ -109,7 +109,15 @@ function createFixtureProps(overrides: Partial<SettingsSurfaceProps> = {}): Sett
         },
       ],
       availableModels: [
-        { id: "claude-sonnet-4-6", label: "Claude Sonnet 4.6", providerName: "Anthropic" },
+        {
+          id: "claude-sonnet-4-6",
+          label: "Claude Sonnet 4.6",
+          providerName: "Anthropic",
+          thinkingChoices: [
+            { id: "off", label: "Off" },
+            { id: "medium", label: "Balanced thinking" },
+          ],
+        },
         { id: "gpt-5", label: "GPT-5", providerName: "OpenAI" },
       ],
       defaultModelId: "claude-sonnet-4-6",
@@ -473,7 +481,20 @@ describe("SettingsSurface sections and states", () => {
     expect(html).toContain("Anthropic");
     expect(html).toContain("OpenAI");
     expect(html).toContain("Claude Sonnet 4.6");
-    expect(html).toContain("Extra High");
+    expect(html).toContain('aria-label="Title and Git reasoning"');
+    expect(html).toContain("Balanced thinking");
+    expect(html).not.toContain("Extra High");
+    // A saved value is not capability evidence for the other model.
+    const fixture = createFixtureProps();
+    const unknown = renderEn(
+      <SettingsSurface
+        {...fixture}
+        activeSection="models"
+        models={{ ...fixture.models, defaultModelId: "gpt-5" }}
+      />,
+    );
+    expect(unknown).not.toContain('aria-label="Title and Git reasoning"');
+    expect(unknown).not.toContain("Balanced thinking");
   });
 
   it("composes automations via slot prop and shows calm empty fallback when omitted", () => {

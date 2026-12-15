@@ -319,7 +319,7 @@ describe("Settings overhaul interactive browser flows", () => {
     await page.getByRole("button", { name: "Continue with Google" }).click();
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Enter a Google OAuth desktop client ID");
+      .toHaveTextContent("Enter a Google OAuth desktop client ID to continue.");
     expect(onSubmitOAuth).not.toHaveBeenCalled();
     await page.getByLabelText("Google OAuth Client ID").fill("12345.apps.googleusercontent.com");
     await page.getByRole("button", { name: "Continue with Google" }).click();
