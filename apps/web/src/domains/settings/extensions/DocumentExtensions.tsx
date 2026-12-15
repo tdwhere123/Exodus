@@ -1,5 +1,6 @@
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { sameExtensionSection } from "~/space/spaceLayout";
+import { ManualPreview } from "./DocumentPreview";
 import {
   InstallAction,
   PackageEditor,
@@ -11,7 +12,6 @@ import {
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type {
   DocumentExtensionRequest,
-  DocumentExtensionResponse,
   DocumentExtensionState,
 } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -59,6 +59,16 @@ function Release({
             <T>Exodus · bundled</T>
           ) : release.source === "local" ? (
             <T>Local catalog</T>
+          ) : release.source === "registry" ? (
+            <>
+              <T>Registry</T>
+              {release.origin && (
+                <>
+                  {" "}
+                  · <bdi>{release.origin}</bdi>
+                </>
+              )}
+            </>
           ) : (
             <T>Private</T>
           )}
@@ -146,92 +156,16 @@ function Release({
   );
 }
 
-function ManualPreview({
-  entry,
-  digest,
-  pending,
-  request,
-}: Actions & { readonly entry: DocumentExtensionState; readonly digest: string }) {
-  const gt = useGT();
-  const [draft, setDraft] = useState<{
-    text: string;
-    result?: Extract<DocumentExtensionResponse, { kind: "preview" }>;
-  }>({ text: "" });
-  const valid = draft.text.length > 0 && draft.text.length <= 4096;
-  async function preview() {
-    if (!valid || pending) return;
-    const submitted = { text: draft.text };
-    setDraft(submitted);
-    const result = await request({
-      action: "preview",
-      id: entry.id,
-      expectedRevision: entry.revision,
-      digest,
-      text: submitted.text,
-    });
-    if (result?.kind === "preview") {
-      // Editing even back to the original text retires the in-flight preview.
-      setDraft((current) => (current === submitted ? { ...submitted, result } : current));
-    }
-  }
-  return (
-    <div className="grid min-w-0 gap-2">
-      <Textarea
-        size="sm"
-        rows={2}
-        aria-label={gt("Manual preview input")}
-        placeholder={gt("Enter text to try this version")}
-        spellCheck={false}
-        value={draft.text}
-        onChange={(event) => setDraft({ text: event.currentTarget.value })}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="xs"
-          variant="secondary"
-          disabled={pending || !valid}
-          onClick={() => void preview()}
-        >
-          <T>Run preview</T>
-        </Button>
-        <span className="text-(--ex-text-muted)">
-          <T>Runs once on this Host without a Bot.</T>
-        </span>
-        {draft.text.length > 4096 && (
-          <span role="alert">
-            <T>Enter up to 4,096 characters.</T>
-          </span>
-        )}
-      </div>
-      {draft.result && (
-        <div
-          role="status"
-          className="grid min-w-0 gap-1 rounded-(--ex-radius-control) bg-(--ex-surface-subtle) p-3"
-        >
-          <span className="text-(--ex-text-muted) tabular-nums">
-            {gt("Preview · {units} work units", { units: draft.result.workUnits })}
-          </span>
-          {draft.result.text === "" ? (
-            <T>Empty output</T>
-          ) : (
-            <pre className="max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere">
-              {draft.result.text}
-            </pre>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function ExtensionRow({
   environmentId,
   entry,
+  catalog,
   bots,
   pending,
   request,
 }: Actions & {
   readonly entry: DocumentExtensionState;
+  readonly catalog: readonly DocumentExtensionState[];
   readonly bots: Bots;
   readonly environmentId: EnvironmentId;
 }) {
@@ -239,14 +173,24 @@ function ExtensionRow({
   const target = { id: entry.id, expectedRevision: entry.revision };
   const selected = entry.releases.find((item) => item.digest === entry.installedDigest);
   const title = selected?.title ?? entry.releases[0]?.title ?? entry.id;
-  const ref = { environmentId, extensionId: entry.id, sectionId: "document.extract" };
+  const ref = {
+    environmentId,
+    extensionId: entry.id,
+    sectionId: selected?.provides.name ?? "",
+  };
   const layout = useSyncExternalStore(
     defaultSpaceStore.subscribe,
     defaultSpaceStore.getSnapshot,
     defaultSpaceStore.getSnapshot,
   ).effectiveLayout;
-  const added =
-    layout.navigation.extensionSections?.some((item) => sameExtensionSection(item, ref)) ?? false;
+  const sections = layout.navigation.extensionSections ?? [];
+  const added = sections.some((item) => sameExtensionSection(item, ref));
+  const stale = sections.filter(
+    (item) =>
+      item.environmentId === environmentId &&
+      item.extensionId === entry.id &&
+      !sameExtensionSection(item, ref),
+  );
   const [full, setFull] = useState(false);
   return (
     <article className="grid min-w-0 gap-2 py-2" aria-label={title}>
@@ -271,6 +215,17 @@ function ExtensionRow({
           )}
         </div>
       )}
+      {stale.map((section) => (
+        <div key={section.sectionId}>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => defaultSpaceStore.setExtensionSection(section, false)}
+          >
+            <T>Remove {section.sectionId} from this space</T>
+          </Button>
+        </div>
+      ))}
       {selected && (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -336,7 +291,8 @@ function ExtensionRow({
         <ManualPreview
           key={`${selected.digest}:${entry.revision}`}
           entry={entry}
-          digest={selected.digest}
+          catalog={catalog}
+          release={selected}
           pending={pending}
           request={request}
         />
@@ -379,9 +335,20 @@ function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId
         if (result._tag === "Failure") throw result.cause;
         const response = result.value;
         if (response.kind === "rejected") {
-          if (response.reason === "permission_denied" || response.reason === "conflict")
+          if (
+            input.action === "discover" ||
+            response.reason === "withdrawn" ||
+            response.reason === "permission_denied" ||
+            response.reason === "conflict"
+          )
             setCatalog(null);
-          setError(gt("The Host declined this request ({reason}).", { reason: response.reason }));
+          setError(
+            response.reason === "catalog_unavailable"
+              ? gt(
+                  "The registry is unavailable. Check the Host’s local publishing source and try again.",
+                )
+              : gt("The Host declined this request ({reason}).", { reason: response.reason }),
+          );
         } else if (response.kind === "catalog") setCatalog(response.extensions);
         return response;
       } catch {
@@ -428,6 +395,14 @@ function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId
         >
           <T>Refresh</T>
         </Button>
+        <Button
+          size="xs"
+          variant="secondary"
+          disabled={pending}
+          onClick={() => void request({ action: "discover" })}
+        >
+          <T>Discover from registry</T>
+        </Button>
         {pending && (
           <span role="status">
             <T>Checking with the Host…</T>
@@ -445,6 +420,7 @@ function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId
           environmentId={environmentId}
           key={entry.id}
           entry={entry}
+          catalog={catalog}
           bots={bots}
           pending={pending}
           request={request}

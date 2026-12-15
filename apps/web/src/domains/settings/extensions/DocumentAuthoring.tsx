@@ -70,9 +70,15 @@ export function RequestPackage({
               "Draft a document DSL v1 package for review. Reply with one strict JSON object using the exact fields in the example, a new package ID and synthetic tests. No Markdown, tools, private data, installation or publishing.",
             ),
             gt(
+              "Choose a lowercase dotted service name and positive integer major version for manifest.provides. Set manifest.input to document for direct input, or to a service reference with name and major to consume another provider’s output.",
+            ),
+            gt(
               "Start permissions with selection. Only when explicitly requested, append manualInput for a preview or observationSummary for file event titles, in that order. Use only these operations.",
             ),
-            "stripMarkdownHeadings, uppercase, lowercase, keepLines (contains), replace (find, with)",
+            "stripMarkdownHeadings, uppercase, lowercase, keepLines (contains), replace (find, with), countLines, jsonField (field)",
+            gt(
+              "countLines counts occurrences of each nonempty line. jsonField reads a top-level string field. For a list preview, set the optional top-level view to lines.",
+            ),
             example,
             gt("Requested transformation"),
             description.trim(),
@@ -183,11 +189,30 @@ type InstallConsent = Pick<
   Extract<DocumentExtensionRequest, { action: "install" }>,
   "acceptPreview" | "acceptSummary"
 >;
-type Permissions = Pick<Trial, "preview" | "summary">;
+type Permissions = Pick<Trial, "preview" | "summary" | "provides" | "requires" | "view">;
 
 export function PackagePermissions({ target }: { readonly target: Permissions }) {
   return (
     <>
+      {target.provides && (
+        <span>
+          <T>
+            Provides {target.provides.name} v{target.provides.major}
+          </T>
+        </span>
+      )}
+      {target.requires && (
+        <span>
+          <T>
+            Needs {target.requires.name} v{target.requires.major}
+          </T>
+        </span>
+      )}
+      {target.view === "lines" && (
+        <span>
+          <T>List preview</T>
+        </span>
+      )}
       {target.preview && (
         <span>
           <T>Manual input</T>
@@ -363,6 +388,8 @@ export function PackageEditor({
             <T>This version was withdrawn. Choose a new version and check again.</T>
           ) : trial.passed && previous && previous.digest !== trial.digest ? (
             <T>This version has different contents. Change the version and check again.</T>
+          ) : trial.passed && previous?.source === "registry" ? (
+            <T>Manage this release in the registry listing.</T>
           ) : trial.passed && previous?.source === "local" ? (
             <T>Already published. Manage this version in the local catalog.</T>
           ) : (

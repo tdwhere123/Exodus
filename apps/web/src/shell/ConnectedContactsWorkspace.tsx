@@ -182,9 +182,7 @@ function DocumentNavigation({
   const connected = useEnvironment(environmentId)?.connection.phase === "connected";
   const write = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const local = sections.filter(
-    (ref) => ref.environmentId === environmentId && ref.sectionId === "document.extract",
-  );
+  const local = sections.filter((ref) => ref.environmentId === environmentId);
   const query = useEnvironmentQuery(
     !connected || !generation || !write || !operate || !local.length
       ? null
@@ -196,7 +194,10 @@ function DocumentNavigation({
     const item = catalog.find((entry) => entry.id === ref.extensionId && entry.enabled);
     const release = item?.releases.find(
       (release) =>
-        release.digest === item.installedDigest && !release.withdrawn && release.navigation,
+        release.digest === item.installedDigest &&
+        !release.withdrawn &&
+        release.navigation &&
+        release.provides.name === ref.sectionId,
     );
     return release && item ? [{ ref, item, release }] : [];
   });

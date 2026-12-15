@@ -36,6 +36,7 @@ const digest = "a".repeat(64);
 const release = {
   digest,
   source: "local",
+  provides: { name: "document.extract", major: 1 },
   title: "Plain headings",
   version: "1.0.0",
   withdrawn: false,
@@ -50,6 +51,7 @@ const entry: DocumentExtensionState = {
 };
 const trial = {
   kind: "trial",
+  provides: release.provides,
   id: entry.id,
   digest,
   title: release.title,
@@ -72,6 +74,141 @@ function mount(extensions: readonly DocumentExtensionState[], authorized = true)
     </GTProvider>,
   );
 }
+
+const service = { name: "tasks.collect", major: 2 };
+const published = {
+  ...release,
+  source: "registry",
+  origin: "http://127.0.0.1:7789",
+  provides: service,
+  preview: true,
+} as const;
+const consumer: DocumentExtensionState = {
+  ...entry,
+  id: "stats.duplicates",
+  installedDigest: "d".repeat(64),
+  enabled: true,
+  releases: [
+    {
+      ...release,
+      digest: "d".repeat(64),
+      title: "Task totals",
+      provides: { name: "stats.count", major: 1 },
+      requires: service,
+      preview: true,
+      view: "lines",
+    },
+  ],
+};
+
+it("discovers a registry on request and keeps its releases separate from local publishing", async () => {
+  await using screen = await mount([]);
+  await expect.element(screen.getByText("No document packages yet.")).toBeVisible();
+  const discover = screen.getByRole("button", { name: "Discover from registry" });
+  respond({ kind: "rejected", reason: "catalog_unavailable" });
+  await discover.click();
+  await expect.element(screen.getByText(/registry is unavailable/)).toBeVisible();
+  respond({
+    kind: "catalog",
+    extensions: [{ ...entry, installedDigest: null, releases: [published] }],
+  });
+  await discover.click();
+  await expect.element(screen.getByText(/127\.0\.0\.1:7789/)).toBeVisible();
+  await expect.element(screen.getByText(/Provides tasks.collect v2/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
+  expect(run.mock.calls.map(([call]) => call.input.action)).toEqual([
+    "list",
+    "discover",
+    "discover",
+  ]);
+  respond({ kind: "catalog", extensions: [{ ...entry, releases: [published] }] });
+  await screen.getByRole("button", { name: "Install" }).click();
+  expect(run.mock.calls.at(-1)?.[0].input).toEqual({
+    action: "install",
+    id: entry.id,
+    expectedRevision: entry.revision,
+    digest,
+    acceptPreview: true,
+  });
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("distinguishes missing, incompatible and unavailable input services", async () => {
+  await using screen = await mount([consumer]);
+  await expect.element(screen.getByText(/Install a provider for tasks.collect v2/)).toBeVisible();
+  const refresh = screen.getByRole("button", { name: "Refresh" });
+  respond({
+    kind: "catalog",
+    extensions: [
+      consumer,
+      { ...entry, enabled: true, releases: [{ ...published, provides: { ...service, major: 1 } }] },
+    ],
+  });
+  await refresh.click();
+  await expect.element(screen.getByText(/Incompatible provider/)).toBeVisible();
+  respond({ kind: "catalog", extensions: [consumer, { ...entry, releases: [published] }] });
+  await refresh.click();
+  await expect.element(screen.getByText(/Enable a provider that accepts/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("combobox", { name: "Input provider" }))
+    .not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("pins the chosen provider, escapes list output and clears it on switch and revision change", async () => {
+  await page.viewport(360, 640);
+  const first = { ...entry, enabled: true, releases: [published] };
+  const otherDigest = "b".repeat(64);
+  const second = {
+    ...first,
+    id: "other.input",
+    installedDigest: otherDigest,
+    releases: [{ ...published, title: "Other tasks", digest: otherDigest }],
+  };
+  await using screen = await mount([consumer, first, second]);
+  const panel = screen.getByRole("article", { name: "Task totals" });
+  const select = panel.getByRole("combobox", { name: "Input provider" });
+  const preview = panel.getByRole("button", { name: "Run preview" });
+  await panel.getByRole("textbox", { name: "Manual preview input" }).fill("original");
+  await expect.element(select).toHaveValue("");
+  await expect.element(preview).toBeDisabled();
+  const value = (name: RegExp) =>
+    (select.getByRole("option", { name }).element() as HTMLOptionElement).value;
+  await select.selectOptions(value(/Plain headings/));
+  await expect.element(panel.getByText(/provider receives your original input/)).toBeVisible();
+  respond({
+    kind: "preview",
+    text: "<strong>literal</strong>\n2\n3\n4\n5\n6\n7\n8\nremaining",
+    workUnits: 7,
+  });
+  await preview.click();
+  expect(run.mock.calls.at(-1)?.[0].input).toMatchObject({
+    action: "preview",
+    id: consumer.id,
+    text: "original",
+    provider: { id: first.id, digest, revision: 5 },
+  });
+  await expect.element(panel.getByText("<strong>literal</strong>")).toBeVisible();
+  expect(panel.getByRole("listitem").elements()).toHaveLength(8);
+  await panel.getByText("More lines").click();
+  await expect.element(panel.getByText("remaining")).toBeVisible();
+  await select.selectOptions(value(/Other tasks/));
+  await expect.element(panel.getByText("remaining")).not.toBeInTheDocument();
+  respond({ kind: "preview", text: "new totals", workUnits: 3 });
+  await preview.click();
+  await expect.element(panel.getByText("new totals")).toBeVisible();
+  expect(run.mock.calls.at(-1)?.[0].input.provider).toEqual({
+    id: second.id,
+    digest: otherDigest,
+    revision: 5,
+  });
+  respond({ kind: "catalog", extensions: [consumer, first, { ...second, revision: 6 }] });
+  await screen.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(select).toHaveValue("");
+  await expect.element(preview).toBeDisabled();
+  await expect.element(panel.getByText("new totals")).not.toBeInTheDocument();
+  expect(send).not.toHaveBeenCalled();
+});
 
 it("checks exactly the edited draft and requires an explicit private installation", async () => {
   await page.viewport(360, 640);
@@ -333,6 +470,9 @@ it("sends only the request and public example to the chosen Bot, without install
   expect(envelope.payload.text).toContain("document.extract");
   expect(envelope.payload.text).toContain("manualInput");
   expect(envelope.payload.text).toContain("observationSummary");
+  expect(envelope.payload.text).toContain("manifest.provides");
+  expect(envelope.payload.text).toContain("jsonField");
+  expect(envelope.payload.text).toContain("countLines");
   expect(envelope.payload.text).toContain('"tests"');
   expect(envelope.payload.text).not.toContain("private-draft");
   await expect

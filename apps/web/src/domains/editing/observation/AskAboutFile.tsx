@@ -1,11 +1,10 @@
 import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
-import type {
-  CurrentFileRequest,
-  EditorDisclosure,
-  DocumentExtensionState,
-} from "@exodus/contracts/observation";
-import { useAtomCommand } from "~/rpc/atomHooks";
-import { documentExtensionsCommand } from "~/domains/environment/observation/observationQueries";
+import { useAtomValue } from "@effect/atom-react";
+import { environmentSessionGenerationAtom } from "@exodus/client-runtime/transport/rpc";
+import type { CurrentFileRequest } from "@exodus/contracts/observation";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { documentNavigationQuery } from "~/domains/environment/observation/observationQueries";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
@@ -44,22 +43,13 @@ export function AskAboutFile({
   const [name, setName] = useState(false);
   const [excerpt, setExcerpt] = useState(false);
   const [translate, setTranslate] = useState(false);
-  const [provider, setProvider] = useState<EditorDisclosure["extractor"]>();
-  const [catalog, setCatalog] = useState<readonly DocumentExtensionState[] | null>();
-  const list = useAtomCommand(documentExtensionsCommand, { reportFailure: false });
-  async function loadExtractors() {
-    setProvider(undefined);
-    setCatalog(undefined);
-    try {
-      const response = await list({ environmentId, input: { action: "list" } });
-      setCatalog(
-        response._tag === "Success" && response.value.kind === "catalog"
-          ? response.value.extensions
-          : null,
-      );
-    } catch {
-      setCatalog(null);
-    }
+  // An empty or stale tool choice must never fall back to sharing the original selection.
+  const [toolKey, setToolKey] = useState<string | null>(null);
+  const [providerKey, setProviderKey] = useState("");
+  function chooseTool(key: string | null) {
+    setToolKey(key);
+    setProviderKey("");
+    setTranslate(false);
   }
   const [check, setCheck] = useState(false);
   const busy = useRef(false);
@@ -76,7 +66,54 @@ export function AskAboutFile({
       : [];
   });
   const bot = bots.find((item) => item.botId === recipient);
-  const canAsk = bot && (name || (excerpt && size > 0 && size <= 4096) || (check && diagnostics));
+  const generation = useAtomValue(
+    environmentSessionGenerationAtom(connectionAtomRuntime, environmentId),
+  );
+  const query = useEnvironmentQuery(
+    toolKey !== null && bot && generation && projection.status === "ready" && status === "ready"
+      ? documentNavigationQuery({ environmentId, input: { environmentId, generation } })
+      : null,
+  );
+  const catalog = query.isSuccess && query.data?.kind === "catalog" ? query.data.extensions : null;
+  const tools =
+    catalog?.flatMap((entry) => {
+      if (!bot || !entry.enabled || !entry.botIds.includes(bot.botId)) return [];
+      const release = entry.releases.find(
+        (item) => !item.withdrawn && item.digest === entry.installedDigest,
+      );
+      if (!release) return [];
+      const pin = { id: entry.id, revision: entry.revision, digest: release.digest };
+      return [
+        {
+          pin,
+          release,
+          key: JSON.stringify([environmentId, generation, pin]),
+          label: `${release.title} · ${entry.id} · ${release.version}`,
+        },
+      ];
+    }) ?? [];
+  const tool = tools.find((item) => item.key === toolKey);
+  const requires = tool?.release.requires;
+  const providers = requires
+    ? tools.filter(
+        ({ release }) =>
+          !release.requires &&
+          release.provides.name === requires.name &&
+          release.provides.major === requires.major,
+      )
+    : [];
+  const provider = providers.find((item) => item.key === providerKey);
+  const service = tool?.release.provides;
+  const canTranslate =
+    toolKey === null || (service?.name === "document.extract" && service.major === 1);
+  const canAsk =
+    bot &&
+    (excerpt
+      ? size > 0 &&
+        size <= 4096 &&
+        (!translate || canTranslate) &&
+        (toolKey === null || (tool && (!requires || provider)))
+      : name || (check && diagnostics));
   async function ask() {
     if (!canAsk || busy.current) return;
     const current = selection();
@@ -101,7 +138,8 @@ export function AskAboutFile({
             includeName: name,
             diagnostics: check && diagnostics,
             ...(excerpt && translate ? { translateSelection: true as const } : {}),
-            ...(excerpt && translate && provider ? { extractor: provider } : {}),
+            ...(excerpt && tool ? { extractor: tool.pin } : {}),
+            ...(excerpt && provider ? { provider: provider.pin } : {}),
             ...(excerpt && range ? { selection: { from: range.start, to: range.end } } : {}),
           },
         }),
@@ -164,11 +202,10 @@ export function AskAboutFile({
         value={recipient}
         onChange={(event) => {
           setRecipient(event.currentTarget.value);
-          setProvider(undefined);
+          chooseTool(null);
           setName(false);
           setCheck(false);
           setExcerpt(false);
-          setTranslate(false);
         }}
         className="min-w-0 max-w-full"
       >
@@ -180,7 +217,7 @@ export function AskAboutFile({
         ))}
       </select>
       <p className="text-(--ex-text-muted)">
-        <T>Share once with this Bot. No file tools or monitoring.</T>
+        <T>Share once. This request gives the Bot no file tools or monitoring access.</T>
       </p>
       <label className="flex items-center gap-2">
         <Checkbox checked={name} onCheckedChange={setName} />
@@ -192,7 +229,7 @@ export function AskAboutFile({
             checked={excerpt}
             onCheckedChange={(value) => {
               setExcerpt(value);
-              setTranslate(false);
+              chooseTool(null);
             }}
           />
           <T>Selected text ({size})</T>
@@ -202,52 +239,101 @@ export function AskAboutFile({
           <T>Select up to 4,096 characters in source view to share an excerpt.</T>
         </p>
       )}
-      {excerpt && (
+      {excerpt && bot && (
         <label className="flex items-center gap-2">
           <Checkbox
-            checked={translate}
-            onCheckedChange={(value) => {
-              setTranslate(value);
-              setProvider(undefined);
-              if (value) void loadExtractors();
-            }}
+            checked={toolKey !== null}
+            onCheckedChange={(checked) => chooseTool(checked ? "" : null)}
           />
-          <T>
-            Extract Markdown headings and translate known error terms into Chinese locally. Other
-            words stay unchanged.
-          </T>
+          <T>Use an installed selection tool</T>
         </label>
       )}
-      {excerpt && translate && bot && (
-        <label className="grid gap-1">
-          <T>Selection extractor</T>
-          <select
-            className="min-w-0 max-w-full"
-            value={provider?.digest ?? ""}
-            onChange={(event) => {
-              const item = catalog?.find(
-                (entry) => entry.installedDigest === event.currentTarget.value,
-              );
-              setProvider(
-                item?.installedDigest
-                  ? { id: item.id, revision: item.revision, digest: item.installedDigest }
-                  : undefined,
-              );
-            }}
-          >
-            <option value="">{gt("Built-in Markdown")}</option>
-            {catalog?.map((entry) => {
-              const selected = entry.releases.find(
-                (release) => !release.withdrawn && release.digest === entry.installedDigest,
-              );
-              return selected && entry.enabled && entry.botIds.includes(bot.botId) ? (
-                <option key={entry.id} value={selected.digest}>
-                  {selected.title} · {entry.id} · {selected.version}
+      {excerpt && bot && toolKey !== null && (
+        <>
+          <label className="grid min-w-0 gap-1">
+            <T>Selection tool</T>
+            <select
+              className="min-w-0 max-w-full"
+              value={tool?.key ?? ""}
+              onChange={(event) => chooseTool(event.currentTarget.value)}
+            >
+              <option value="">{gt("Choose an authorized tool")}</option>
+              {tools.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
                 </option>
-              ) : null;
-            })}
-          </select>
-          {catalog === null && <T>Installed extensions unavailable</T>}
+              ))}
+            </select>
+          </label>
+          {!catalog ? (
+            <p role="status">
+              {query.isPending ? <T>Loading tools…</T> : <T>Installed extensions unavailable</T>}
+            </p>
+          ) : toolKey && !tool ? (
+            <p role="status">
+              <T>The chosen tool changed or lost access. Choose again.</T>
+            </p>
+          ) : !tools.length ? (
+            <p role="status">
+              <T>No enabled tools authorized for this Bot.</T>
+            </p>
+          ) : null}
+          {requires && (
+            <>
+              <label className="grid min-w-0 gap-1">
+                <T>Input provider</T>
+                <select
+                  className="min-w-0 max-w-full"
+                  value={provider?.key ?? ""}
+                  onChange={(event) => setProviderKey(event.currentTarget.value)}
+                >
+                  <option value="">{gt("Choose a provider")}</option>
+                  {providers.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!providers.length ? (
+                <p role="status">
+                  <T>
+                    This Bot needs an authorized direct provider for {requires.name} v
+                    {requires.major}.
+                  </T>
+                </p>
+              ) : providerKey && !provider ? (
+                <p role="status">
+                  <T>The provider changed or lost access. Choose again.</T>
+                </p>
+              ) : null}
+            </>
+          )}
+          {tool && (
+            <p className="text-(--ex-text-muted)">
+              {requires ? (
+                <T>
+                  The provider reads your selection and passes its output to the tool. Only the
+                  result goes to the Bot.
+                </T>
+              ) : (
+                <T>The tool reads your selection. Only the result goes to the Bot.</T>
+              )}
+            </p>
+          )}
+        </>
+      )}
+      {excerpt && canTranslate && (
+        <label className="flex items-center gap-2">
+          <Checkbox checked={translate} onCheckedChange={setTranslate} />
+          {tool ? (
+            <T>Translate known error terms in the result into Chinese locally.</T>
+          ) : (
+            <T>
+              Extract Markdown headings and translate known error terms into Chinese locally. Other
+              words stay unchanged.
+            </T>
+          )}
         </label>
       )}
       {diagnostics ? (
