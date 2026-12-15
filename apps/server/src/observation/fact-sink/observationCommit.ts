@@ -24,17 +24,8 @@ import {
 } from "../truth/observationStore.ts";
 import * as SinkLive from "./ObservationFactSinkLive.ts";
 
-export interface AutomationFactTiming {
-  readonly group: string;
-  readonly offlineBatch?: string | undefined;
-  /** Unix epoch milliseconds, so the deadline survives a process restart. */
-  readonly expiresAt?: number | undefined;
-  readonly defaultWindowMs?: number | undefined;
-}
-
 const decodeEventPayload = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 const decodeObservationEvent = Schema.decodeUnknownEffect(ObservationEvent);
-const encodeAutomationTiming = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 const commitObservationBatchInTx = Effect.fn("ObservationCommit.commitBatch")(function* (
   batch: ObservationFactBatch,
@@ -55,19 +46,6 @@ const commitObservationBatchInTx = Effect.fn("ObservationCommit.commitBatch")(fu
   ).pipe(Effect.provide(layer));
 });
 
-const attachAutomationTimingInTx = Effect.fn("ObservationCommit.attachTiming")(function* (
-  eventId: ObservationEvent["eventId"],
-  timing: AutomationFactTiming,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const encoded = yield* encodeAutomationTiming(timing);
-  yield* sql`
-    UPDATE exodus_observation_events
-    SET fact_details_json = json_set(fact_details_json, '$.automationTiming', json(${encoded}))
-    WHERE event_id = ${eventId}
-  `;
-});
-
 export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.recordFact")(
   function* (input: {
     readonly subscription: ObservationSubscription;
@@ -79,7 +57,7 @@ export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.rec
       ObservationFactBatch["coverageInterval"],
       "coverageMode" | "coveredFromAt" | "coveredThroughAt" | "historyGap"
     >;
-    readonly timing?: AutomationFactTiming;
+    readonly timing?: SinkLive.AutomationFactTiming;
     readonly notificationView?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
@@ -170,7 +148,7 @@ export const recordObservationThroughSinkInTx = Effect.fn("ObservationCommit.rec
           createdAt: receipt.committedAt,
         };
         if (input.timing !== undefined)
-          yield* attachAutomationTimingInTx(event.eventId, input.timing);
+          yield* SinkLive.attachAutomationTimingInTx([event.eventId], input.timing);
         if (input.notificationView === true) yield* recordNotificationViewInTx(event);
         return { kind: "recorded", event } as const;
       }),

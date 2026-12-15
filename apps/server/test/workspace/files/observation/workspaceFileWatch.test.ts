@@ -49,11 +49,15 @@ import {
   type WorkspaceFileSubscriptionConfig as FileConfig,
 } from "../../../../src/workspace/files/observation/workspaceFileSource.ts";
 import {
-  startWorkspaceFileWatch,
-  stopWorkspaceFileWatch,
-  workspaceFileWatchHandleCount,
+  makeWorkspaceFileWatcher,
   type WorkspaceFileWatchOptions,
 } from "../../../../src/workspace/files/observation/workspaceFileWatch.ts";
+
+const {
+  start: startWorkspaceFileWatch,
+  stop: stopWorkspaceFileWatch,
+  handleCount: workspaceFileWatchHandleCount,
+} = makeWorkspaceFileWatcher();
 
 const observationReads = {
   readBaselineState: ObservationFeedLive.readObservationLedgerBaselineState,
@@ -1230,6 +1234,15 @@ describe("workspace file observation", { concurrent: false }, () => {
         rows.some((fact) => fact.kind === "created" && fact.relativePath === "offline.txt"),
       );
       expect(facts.filter((fact) => fact.relativePath === "online.txt")).toHaveLength(1);
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT json_extract(payload_json, '$.relativePath') AS path,
+        json_extract(fact_details_json, '$.automationTiming.offlineBatch') IS NOT NULL AS offline
+        FROM exodus_observation_events WHERE subscription_id=${id} AND is_baseline=0 ORDER BY rowid`,
+      ).toEqual([
+        { path: "online.txt", offline: 0 },
+        { path: "offline.txt", offline: 1 },
+      ]);
       yield* stopWorkspaceFileWatch(id);
       expect(workspaceFileWatchHandleCount()).toBe(before);
     }).pipe(Effect.provide(fileLedger)),

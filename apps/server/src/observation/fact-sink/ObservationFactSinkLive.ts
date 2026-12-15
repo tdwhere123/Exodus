@@ -60,6 +60,28 @@ const mapCommitError = (error: unknown) =>
         Effect.andThen(Effect.fail(internalFault)),
       );
 
+export interface AutomationFactTiming {
+  readonly group: string;
+  readonly offlineBatch?: string | undefined;
+  /** Unix epoch milliseconds, so the deadline survives a process restart. */
+  readonly expiresAt?: number | undefined;
+  readonly defaultWindowMs?: number | undefined;
+}
+
+const encodeAutomationTiming = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+export const attachAutomationTimingInTx = Effect.fn("ObservationCommit.attachTiming")(function* (
+  eventIds: ReadonlyArray<ObservationEvent["eventId"]>,
+  timing: AutomationFactTiming,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const encoded = yield* encodeAutomationTiming(timing);
+  yield* sql`
+    UPDATE exodus_observation_events
+    SET fact_details_json = json_set(fact_details_json, '$.automationTiming', json(${encoded}))
+    WHERE event_id IN ${sql.in(eventIds)}
+  `;
+});
+
 const insertEvent = Effect.fn("ObservationFactSink.insertEvent")(function* (
   event: ObservationEvent,
   collectionGeneration: number,
@@ -504,8 +526,16 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
       replacementCapturedAt,
     ),
   );
+  const recorded = recordedFacts.filter(({ status }) => status === "recorded");
+  const recordedCount = recorded.length;
+  if (batch.offlineBatch !== undefined && recordedCount > 0) {
+    // A replay must not change timing for an already published fact.
+    yield* attachAutomationTimingInTx(
+      recorded.map((fact) => fact.eventId),
+      { group: sourceKind, offlineBatch: batch.offlineBatch },
+    );
+  }
   yield* writeBatchCoverage(interval, [historyGap ?? null]);
-  const recordedCount = recordedFacts.filter(({ status }) => status === "recorded").length;
   return {
     subscriptionId,
     sourceKind,
