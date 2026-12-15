@@ -8,11 +8,7 @@ import {
   SpeechCustomWords,
   SpeechModelUnloadTimeout,
 } from "../../content/media/speech.ts";
-import {
-  DEFAULT_TEXT_GENERATION_MODEL,
-  DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
-  PI_DRIVER_KIND,
-} from "../../execution/provider/model.ts";
+import { DEFAULT_TEXT_GENERATION_MODEL, PI_DRIVER_KIND } from "../../execution/provider/model.ts";
 import { ModelSelection } from "../../execution/provider/modelSelection.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "../../execution/provider/providerPolicy.ts";
 import { UsageModelFilter } from "../../execution/usage/usage.ts";
@@ -285,12 +281,6 @@ export const ServerSettings = Schema.Struct({
       Effect.succeed({
         instanceId: ProviderInstanceId.make("pi"),
         model: DEFAULT_TEXT_GENERATION_MODEL,
-        options: [
-          {
-            id: "reasoningEffort",
-            value: DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
-          },
-        ],
       }),
     ),
   ),

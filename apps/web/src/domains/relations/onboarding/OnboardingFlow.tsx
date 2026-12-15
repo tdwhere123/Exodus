@@ -627,6 +627,7 @@ export function OnboardingFlow({
           <NeighborAvatar
             variant="half-body"
             size={156}
+            pose="rest"
             avatar={resolveOnboardingAvatarValue(portrait)}
             name={previewName}
             decorative={false}

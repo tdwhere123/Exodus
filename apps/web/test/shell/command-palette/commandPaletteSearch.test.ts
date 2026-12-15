@@ -247,12 +247,8 @@ describe("commandPaletteSearch", () => {
     ["Google login", "profile"],
     ["使用 Google 登录", "profile"],
     ["谷歌登陆", "profile"],
-    ["Gmail", "observation"],
-    ["IMAP", "observation"],
     ["环境监听", "observation"],
     ["provider", "models"],
-    ["external accounts", "observation"],
-    ["外部账号", "observation"],
     ["Projects & Access", "projects"],
     ["Spaces & Views", "spaces"],
     ["Host & Clients", "devices"],
@@ -263,6 +259,11 @@ describe("commandPaletteSearch", () => {
   });
 
   it.each([
+    ["Gmail", "observation", "external-accounts"],
+    ["谷歌邮箱", "observation", "external-accounts"],
+    ["IMAP", "observation", "external-accounts"],
+    ["external accounts", "observation", "external-accounts"],
+    ["外部账号", "observation", "external-accounts"],
     ["检查更新", "diagnostics", "check-updates"],
     ["Check for updates", "diagnostics", "check-updates"],
     ["快捷键", "devices", "keyboard-shortcuts"],
@@ -272,10 +273,19 @@ describe("commandPaletteSearch", () => {
   ] as const)(
     "opens the exact Settings destination for %s without invoking its control",
     (query, section, row) => {
-      const first = searchCommandPalette(makeSampleDataSource(), query).rankedEntries[0]?.entry;
+      const result = searchCommandPalette(makeSampleDataSource(), query);
+      const first = result.rankedEntries[0]?.entry;
+      if (row === "external-accounts") {
+        // Account searches should not also offer the generic monitoring page.
+        const destinations = result.entries.filter(
+          ({ action }) => action.kind === "open-settings" && action.section === section,
+        );
+        expect(destinations).toEqual([first]);
+      }
       expect(first?.action).toEqual({ kind: "open-settings", section, row });
       const onOpenSettings = vi.fn();
       expect(executeCommandPaletteEntry(first!, { onOpenSettings }, vi.fn())).toBe(true);
+      expect(onOpenSettings).toHaveBeenCalledOnce();
       expect(onOpenSettings).toHaveBeenCalledWith(section, row);
       expect(searchCommandPalette(makeSampleDataSource(), "").entries).not.toContainEqual(first);
     },

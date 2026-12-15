@@ -5,6 +5,8 @@ import { defaultInclude, defineConfig } from "vite-plus";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
 
+import { buildGoogleClients } from "./src/backend/desktopGoogleClients.ts";
+
 const domTests = ["src/preview/PickPreload.test.ts"];
 
 // Install only bundle externals; the server bundle already carries its dependency tree.
@@ -67,6 +69,9 @@ export default defineConfig({
       outExtensions: () => ({ js: ".cjs" }),
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
+      define: {
+        __EXODUS_DESKTOP_GOOGLE_CLIENTS__: JSON.stringify(buildGoogleClients(process.env)),
+      },
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),

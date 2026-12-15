@@ -28,14 +28,26 @@ it("keeps the first-screen font preloads within 240 KiB", () => {
   expect(totalBytes).toBeLessThanOrEqual(240 * 1024);
 });
 
-it("keeps all 12 pairs of neighbor avatars within 500 KiB", () => {
+it("keeps all 12 pairs of neighbor avatars and Mira’s 12 pose and blink assets below 500 KiB", () => {
   const avatarRoot = new URL("assets/avatars/", sourceRoot);
   const images = NodeFS.readdirSync(avatarRoot, { recursive: true, encoding: "utf8" }).filter(
     (file) => file.endsWith(".webp"),
   );
   const headshots = images.filter((file) => file.endsWith("-headshot.webp"));
   const halfBodies = images.filter((file) => file.endsWith("-half-body.webp"));
-  expect(images).toHaveLength(24);
+  const derivatives = images.filter(
+    (file) => !file.endsWith("-headshot.webp") && !file.endsWith("-half-body.webp"),
+  );
+  const expectedDerivatives = [
+    "read",
+    "work",
+    "rest",
+    ...["nav24", "nav32", "island36"].flatMap((size) =>
+      [1, 2, 4].map((scale) => `${size}-${scale}x`),
+    ),
+  ].map((name) => NodePath.join("mira", `${name}.webp`));
+  expect(derivatives.toSorted()).toEqual(expectedDerivatives.toSorted());
+  expect(headshots.length + halfBodies.length).toBe(24);
   expect(headshots).toHaveLength(12);
   expect(halfBodies.toSorted()).toEqual(
     headshots.map((file) => file.replace(/-headshot\.webp$/u, "-half-body.webp")).sort(),
@@ -45,7 +57,7 @@ it("keeps all 12 pairs of neighbor avatars within 500 KiB", () => {
     (total, file) => total + NodeFS.statSync(new URL(file, avatarRoot)).size,
     0,
   );
-  expect(totalBytes).toBeLessThanOrEqual(500 * 1024);
+  expect(totalBytes).toBeLessThan(500 * 1024);
 });
 
 it("keeps lucide-react out of web dependencies and imports", () => {

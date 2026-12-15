@@ -65,6 +65,7 @@ describe("ExodusComposer UI rendering and target/project purity", () => {
         selection: { instanceId: PROVIDER_MAIN, model: "claude-sonnet-4", effort: "medium" },
         modelLabel: "claude-sonnet-4",
         effortLabel: "medium",
+        effortLevels: [{ id: "medium", label: "Medium" }],
       },
     });
 

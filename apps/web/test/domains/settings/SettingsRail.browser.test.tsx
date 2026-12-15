@@ -296,6 +296,18 @@ it("searches bilingual destinations with the keyboard and lands on the control l
     .toHaveAttribute("aria-current", "page");
 });
 
+it("finds the Gmail connection rather than the personal profile or the monitoring overview", async () => {
+  await using screen = await render(layout(980, 580, "profile"), { router: false });
+  const search = screen.getByRole("searchbox", { name: "Search settings" });
+  for (const query of ["谷歌邮箱", "Gmail"]) {
+    await search.fill(query);
+    await screen.getByRole("button", { name: /External accounts/ }).click();
+    await expect
+      .poll(() => document.activeElement?.getAttribute("data-settings-jump"))
+      .toBe("external-accounts");
+  }
+});
+
 it("keeps view search separate from connector settings and preserves it on return", async () => {
   await using screen = await render(layout(980, 650, "spaces"), { router: false });
   const search = screen.getByRole("searchbox", { name: "Search views" });

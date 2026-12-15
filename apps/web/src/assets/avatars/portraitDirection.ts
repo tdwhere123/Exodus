@@ -1,4 +1,5 @@
 import { NEIGHBOR_AVATARS, type NeighborAvatarId } from "./avatarCatalog";
+import { poses } from "./portraitPoses";
 
 type EyePoint = readonly [
   x: number,
@@ -217,6 +218,26 @@ for (const portrait of NEIGHBOR_AVATARS) {
       duration: profile.duration,
       delay: profile.delay,
       beats: profile.beats,
+    });
+  }
+}
+
+// Register the three approved 273 × 390 paintings in their own coordinates.
+// The eye in the old half-body crop is not at the same point as these originals.
+if (poses.mira) {
+  const { read, work, rest } = poses.mira;
+  for (const [src, eye] of [
+    [read, [159, 103, 18, "#cb7137"]],
+    [work, [159, 104, 18, "#ca7036"]],
+    [rest, [164, 94, 3, "#c86b30"]],
+  ] as const) {
+    bySource.set(src, {
+      ...direction.mira,
+      id: "mira",
+      width: 273,
+      height: 390,
+      eye,
+      ink: "#39241b",
     });
   }
 }

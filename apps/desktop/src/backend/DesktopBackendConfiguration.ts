@@ -20,6 +20,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import serverPackageJson from "../../../server/package.json" with { type: "json" };
 
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
+import { desktopGoogleClients } from "./desktopGoogleClients.ts";
 import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
@@ -136,7 +137,7 @@ const getWslEnvEntryName = (entry: string): string => {
 
 const mergeWslEnv = (
   existingWslEnv: string | undefined,
-  forwardedEnvNames: ReadonlyArray<string>,
+  forwardedEnv: Readonly<Record<string, string>>,
 ): string | undefined => {
   const existing = existingWslEnv?.trim() ?? "";
 
@@ -147,7 +148,7 @@ const mergeWslEnv = (
       .filter((name) => name.length > 0),
   );
 
-  const additions = forwardedEnvNames.filter((name) => !seenNames.has(name));
+  const additions = Object.keys(forwardedEnv).filter((name) => !seenNames.has(name));
 
   // Preserve empty segments and duplicates in the user's WSLENV; only append required variables.
   const parts = [existing, ...additions].filter((part) => part.length > 0);
@@ -569,6 +570,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       cwd: environment.backendCwd,
       env: {
         ...backendChildEnvPatch(),
+        ...desktopGoogleClients(yield* HostProcess.Environment),
         ELECTRON_RUN_AS_NODE: "1",
         EXODUS_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
         EXODUS_CLI_PATH: Option.getOrUndefined(input.cliPath),
@@ -675,14 +677,13 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   const httpBaseUrl = new URL(`http://${rendererHost}:${input.port}`);
 
   const distroArgs = distroForConfig ? ["-d", distroForConfig] : [];
-  const forwardedEnv: Record<string, string> = { [DESKTOP_HOST_SCOPE_ENV]: input.hostScope };
-  const forwardedEnvNames: string[] = [DESKTOP_HOST_SCOPE_ENV];
+  const forwardedEnv: Record<string, string> = {
+    [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
+    ...desktopGoogleClients(env),
+  };
   for (const name of WSL_FORWARDED_ENV_NAMES) {
     const value = env[name];
-    if (value !== undefined && value.length > 0) {
-      forwardedEnv[name] = value;
-      forwardedEnvNames.push(name);
-    }
+    if (value !== undefined && value.length > 0) forwardedEnv[name] = value;
   }
 
   const parentEnvWithoutT3Home: Record<string, string | undefined> = {};
@@ -690,7 +691,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     if (key === "EXODUS_HOME") continue;
     parentEnvWithoutT3Home[key] = value;
   }
-  const wslEnv = mergeWslEnv(parentEnvWithoutT3Home.WSLENV, forwardedEnvNames);
+  const wslEnv = mergeWslEnv(parentEnvWithoutT3Home.WSLENV, forwardedEnv);
 
   const baseConfig = {
     executablePath: "wsl.exe",

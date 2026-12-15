@@ -18,7 +18,6 @@ import {
   type EffortLevelId,
   type EffortDisplayMode,
   type SpecimenModelStore,
-  resolveEffectiveEffort,
 } from "../specimen/composer/modelCatalog";
 import { useGalleryModelCatalog } from "../specimen/composer/useGalleryModelCatalog";
 import { pick, type SpecimenLocale } from "../specimen/i18n/localizedCopy";
@@ -65,7 +64,7 @@ interface ReplayState {
   compact: boolean;
   resolvedRun: number | null;
   activeSlug: string;
-  effortId: EffortLevelId;
+  effortId: EffortLevelId | null;
 }
 
 // Tabs, document panels and profiles for the same conversation share a single replay.
@@ -103,7 +102,7 @@ export function useConversationFixtures(
         if (!chosen) return;
         update((current) => ({
           activeSlug: slug,
-          effortId: resolveEffectiveEffort(chosen, current.effortId)?.id ?? current.effortId,
+          effortId: current.activeSlug === slug ? current.effortId : null,
         }));
       },
       onSelectEffort: (effortId) => update(() => ({ effortId })),
@@ -189,8 +188,8 @@ export function LabComposer({
         locale,
       )}
       onUpdateModel={(next) => {
-        models.onSelectModel(next.model);
-        if (next.effort) models.onSelectEffort(next.effort as EffortLevelId);
+        if (next.model !== models.activeSlug) models.onSelectModel(next.model);
+        else models.onSelectEffort(next.effort as EffortLevelId | null);
       }}
       onDispatchEnvelope={async () => {
         // The real composer owns validation and draft clearing. The lab never dispatches an RPC.

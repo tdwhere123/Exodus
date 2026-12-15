@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { getNeighborAvatarById, type NeighborAvatarId } from "~/assets/avatars/avatarCatalog";
+import { poses, type PortraitPose } from "~/assets/avatars/portraitPoses";
 import { cn } from "~/ui/cn";
 import { PortraitStage, type PortraitOpticalCenter } from "~/ui/motion/PortraitStage";
 import "./avatar.css";
@@ -21,7 +22,8 @@ export interface NeighborAvatarProps {
   readonly name: string;
   readonly shape?: NeighborAvatarShape;
   readonly decorative?: boolean;
-  readonly gesture?: boolean;
+  readonly gesture?: boolean | "interactive";
+  readonly pose?: PortraitPose;
   readonly badge?: ReactNode;
   readonly className?: string;
 }
@@ -72,11 +74,16 @@ export function NeighborAvatar({
   shape = "open",
   decorative = true,
   gesture,
+  pose,
   badge,
   className,
 }: NeighborAvatarProps) {
   const resolvedSize = size ?? DEFAULT_AVATAR_SIZE[variant];
   const resolved = resolveNeighborPortrait(avatar, variant);
+  const painting =
+    variant === "half-body" && resolved.catalogId && pose
+      ? poses[resolved.catalogId]?.[pose]
+      : undefined;
 
   return (
     <span
@@ -84,6 +91,7 @@ export function NeighborAvatar({
       data-variant={variant}
       data-shape={shape}
       data-catalog-id={resolved.catalogId ?? undefined}
+      data-pose={painting ? pose : undefined}
       className={cn(className)}
     >
       <span
@@ -92,7 +100,7 @@ export function NeighborAvatar({
         aria-hidden={decorative ? true : undefined}
       >
         <PortraitStage
-          src={resolved.src}
+          src={painting ?? resolved.src}
           alt={decorative ? "" : name}
           variant={variant}
           {...(variant === "half-body" ? { height: resolvedSize } : { size: resolvedSize })}

@@ -35,9 +35,18 @@ body:has([data-ex-desktop]) {
   )[data-exodus-shell]:not([data-exodus-theme="dark"]),
 [data-palette-swatch="light"][data-exodus-shell] {
   --desk-pigment: var(--ex-accent);
-  --desk-tint: color-mix(in hsl, var(--ex-accent), var(--ex-info) 28%);
+  /* Grove uses a quiet ink wash for large surfaces, not the full action color.
+     Keep it at base specificity: custom palettes share Grove's theme attributes. */
+  --desk-tint: color-mix(
+    in srgb,
+    var(--ex-text-muted) 60%,
+    color-mix(in srgb, var(--ex-accent), var(--ex-info) 48%)
+  );
+  &[data-exodus-theme="ocean"] {
+    --desk-tint: color-mix(in hsl, var(--ex-accent), var(--ex-info) 28%);
+  }
   &[data-exodus-theme="ember"] {
-    --desk-tint: color-mix(in srgb, var(--ex-accent), var(--ex-warning) 30%);
+    --desk-tint: color-mix(in srgb, var(--ex-text-muted), var(--ex-warning) 16%);
   }
   --desk-composer: color-mix(in srgb, var(--desk-tint) 7%, var(--ex-document-paper));
   --desk-rim: color-mix(in srgb, var(--ex-document-paper) 78%, transparent);

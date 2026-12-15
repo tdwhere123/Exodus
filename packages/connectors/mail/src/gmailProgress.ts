@@ -67,7 +67,16 @@ export function takeGmailHistory(
   if (changes.some((change) => BigInt(change.historyId) <= BigInt(current.start))) return undefined;
   const prefixDigest = (length: number) =>
     NodeCrypto.createHash("sha256")
-      .update(JSON.stringify(changes.slice(0, length)))
+      // Preserve the v2 checkpoint encoding for the already committed prefix.
+      .update(
+        JSON.stringify(
+          changes
+            .slice(0, length)
+            .map((change) =>
+              change.kind === "added" ? { ...change, kind: "match_current" } : change,
+            ),
+        ),
+      )
       .digest("hex");
   const offset = current.partial?.offset ?? 0;
   if (

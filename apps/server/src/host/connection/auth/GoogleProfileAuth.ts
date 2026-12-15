@@ -1,7 +1,7 @@
 import {
   GoogleProfileAuthError,
   type GoogleProfile,
-  type GoogleSignInInput,
+  GoogleSignInInput,
   type GoogleSignInResult,
   type GoogleSignOutResult,
 } from "@exodus/contracts/host";
@@ -31,6 +31,7 @@ import {
 } from "../../../platform/http/googleOAuthLoopback.ts";
 import { ServerSecretStore } from "../../../platform/secrets/ServerSecretStoreTag.ts";
 
+const isGoogleInput = Schema.is(GoogleSignInInput);
 const CLIENT_ID_KEY = "google-profile-client-id";
 const PROFILE_KEY = "google-profile";
 
@@ -144,6 +145,7 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const lock = yield* Semaphore.make(1);
+  let signInFailure: GoogleProfile["signInFailure"];
   let pending: { readonly id: string; readonly cancel: Deferred.Deferred<void> } | null = null;
 
   const read = (key: string) =>
@@ -156,11 +158,15 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
   const write = (key: string, value: string) =>
     secrets.set(key, encoder.encode(value)).pipe(Effect.mapError(storageError));
   const readClientId = read(CLIENT_ID_KEY).pipe(
-    Effect.map((saved) => config.clientId || Option.getOrUndefined(saved)),
+    Effect.map((saved) => {
+      const clientId = config.clientId ?? Option.getOrUndefined(saved);
+      return clientId && isGoogleInput({ clientId }) ? clientId : undefined;
+    }),
   );
   const cancelPending = Effect.sync(() => {
     if (pending) Deferred.doneUnsafe(pending.cancel, Effect.void);
     pending = null;
+    signInFailure = undefined;
   });
 
   const getProfile = Effect.fn("GoogleProfileAuth.getProfile")(function* () {
@@ -173,6 +179,7 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
       configured: Boolean(clientId),
       clientIdConfigured: Boolean(clientId),
       signedIn: Boolean(profile),
+      ...(signInFailure ? { signInFailure } : {}),
       ...profile,
     };
   }, lock.withPermits(1));
@@ -181,7 +188,7 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
     input: GoogleSignInInput,
   ) {
     const clientId = input.clientId ?? (yield* readClientId);
-    if (!clientId) {
+    if (!clientId || !isGoogleInput({ clientId })) {
       return yield* new GoogleProfileAuthError({
         reason: "unconfigured",
         detail:
@@ -202,6 +209,9 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
     yield* cancelPending;
     pending = { id: sessionId, cancel };
 
+    const failAttempt = (reason: NonNullable<GoogleProfile["signInFailure"]>["reason"]) => {
+      if (pending?.id === sessionId) signInFailure = { sessionId, reason };
+    };
     const flow = Effect.gen(function* () {
       const redirectUri = yield* listenGoogleCallback(() => state, callback).pipe(
         Effect.mapError(listenerError),
@@ -217,10 +227,11 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
         state,
       }).toString();
       yield* Deferred.succeed(ready, { authUrl: authUrl.href, sessionId, redirectUri });
-      const received = yield* Deferred.await(callback).pipe(Effect.timeoutOption("10 minutes"));
-      if (Option.isNone(received)) return;
+      const received = yield* Deferred.await(callback).pipe(Effect.timeoutOption("3 minutes"));
+      if (Option.isNone(received)) return failAttempt("timeout");
       const { code, response } = received.value;
       if (!code) {
+        failAttempt("declined");
         yield* Effect.sync(() =>
           respondToGoogleCallback(
             response,
@@ -249,7 +260,12 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
             }),
           ),
         ),
-        Effect.orElseSucceed(() => false),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            failAttempt(error._tag === "GoogleExchangeError" ? "exchange" : "storage");
+            return false;
+          }),
+        ),
       );
       yield* Effect.sync(() =>
         respondToGoogleCallback(

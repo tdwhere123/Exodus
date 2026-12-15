@@ -6,6 +6,7 @@ import type {
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import type { DeskPalette } from "~/appearance/deskPalette";
 import type {
+  ProviderOptionChoice,
   UsagePeriodBudgetSettings,
   UsagePeriodSet,
   UsageWindowBudget,
@@ -57,7 +58,7 @@ export const SETTINGS_SECTIONS = SETTINGS_NAVIGATION.flatMap<SettingsSectionDesc
 );
 export const SETTINGS_SECTION_IDS = SETTINGS_SECTIONS.map(({ id }) => id);
 
-export type ReasoningEffortLevel = "low" | "medium" | "high" | "xhigh";
+export type ModelPreferenceSlot = "textGenerationModelSelection" | "fallbackModelSelection";
 export type ReplyStylePreference = "concise" | "balanced" | "detailed";
 export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
 export type ActivityHeatmapMode = "daily" | "weekly";
@@ -182,6 +183,7 @@ export interface ModelProviderItem {
 }
 
 export interface ModelOption extends ProviderModelTarget {
+  readonly thinkingChoices?: readonly ProviderOptionChoice[];
   readonly label: string;
   readonly providerName: string;
 }
@@ -201,7 +203,8 @@ export interface ModelsSettingsData {
   readonly defaultInstanceId?: ProviderModelTarget["instanceId"];
   readonly fallbackInstanceId?: ProviderModelTarget["instanceId"];
   readonly fallbackModelId?: string | null | undefined;
-  readonly reasoningEffort: ReasoningEffortLevel;
+  readonly reasoningEffort?: string | undefined;
+  readonly fallbackReasoningEffort?: string | undefined;
   readonly idleCompaction?: "onReturn" | "beforeCacheExpires" | "off" | undefined;
   readonly enableProviderUpdateChecks?: boolean | undefined;
 }
@@ -577,6 +580,7 @@ export interface SettingsSurfaceProps {
   readonly onConfigureGoogleClient?: (() => void) | undefined;
   readonly googleSignInNotice?: string | null | undefined;
   readonly googleSignInPhase?:
+    | "configure"
     | "idle"
     | "loading"
     | "unavailable"
@@ -593,7 +597,11 @@ export interface SettingsSurfaceProps {
   readonly onConfigureProvider?: (providerId: string) => void;
   readonly onChangeDefaultModel?: (target: ProviderModelTarget) => void;
   readonly onChangeFallbackModel?: (target: ProviderModelTarget | null) => void;
-  readonly onChangeReasoningEffort?: (effort: ReasoningEffortLevel) => void;
+  readonly onChangeReasoningEffort?: (
+    slot: ModelPreferenceSlot,
+    target: ProviderModelTarget,
+    effort: string | null,
+  ) => void;
   readonly onChangeIdleCompaction?: (
     mode: NonNullable<ModelsSettingsData["idleCompaction"]>,
   ) => void;

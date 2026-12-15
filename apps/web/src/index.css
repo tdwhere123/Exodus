@@ -220,6 +220,12 @@
 .electron-windows {
   --desktop-window-right-resize-inset: 6px;
 }
+/* Keep both sides of the resize seam on the rail color at fractional Windows scaling.
+   Extending the draggable titlebar itself would cover the native resize gutter. */
+.electron-windows #root:has([data-ex-desktop]),
+.electron-windows #root [data-ex-desktop] {
+  background-color: var(--ex-rail);
+}
 
 @layer base {
   * {

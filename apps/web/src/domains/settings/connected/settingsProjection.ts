@@ -21,6 +21,7 @@ import {
   parseKeybindingWhenExpression,
 } from "@exodus/shared/keybindings";
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
+import { modelThinkingChoices, savedThinkingLevel } from "@exodus/shared/model";
 import { resolveModelPreferences } from "@exodus/shared/serverSettings";
 import { msg } from "gt-react";
 
@@ -47,7 +48,6 @@ import {
   type ProjectsSettingsData,
   type ProviderConnectionStatus,
   type ProviderModelEntry,
-  type ReasoningEffortLevel,
   type RuntimeHealthStatus,
   type SettingsKeybindingRow,
   type ViewCapabilityToggle,
@@ -96,8 +96,6 @@ export function readCustomModelsFromInstance(
   });
 }
 
-const normEffort = (v: unknown): ReasoningEffortLevel =>
-  v === "low" || v === "medium" || v === "high" || v === "xhigh" ? v : "medium";
 const normCompaction = (v: unknown): NonNullable<ModelsSettingsData["idleCompaction"]> =>
   v === "onReturn" || v === "beforeCacheExpires" || v === "off" ? v : "onReturn";
 
@@ -190,14 +188,20 @@ export function mapModelsFromProviders(input: {
     );
     const models: ProviderModelEntry[] = [];
     const seen = new Set<string>();
-    const push = (e: ProviderModelEntry) => {
+    const push = (e: ProviderModelEntry, model?: ServerProvider["models"][number]) => {
       models.push(e);
-      if (e.visible)
-        availableModels.push({ id: e.id, instanceId: sp.instanceId, label: e.name, providerName });
+      if (e.visible && model?.supportsTextGeneration !== false)
+        availableModels.push({
+          id: e.id,
+          instanceId: sp.instanceId,
+          label: e.name,
+          providerName,
+          thinkingChoices: modelThinkingChoices(model?.capabilities),
+        });
     };
     for (const mEntry of sp.models) {
       seen.add(mEntry.slug);
-      push(mapServerModelToEntry(mEntry, hidden, favs, sp.instanceId));
+      push(mapServerModelToEntry(mEntry, hidden, favs, sp.instanceId), mEntry);
     }
     for (const c of readCustomModelsFromInstance(input.serverSettings, sp.instanceId)) {
       if (seen.has(c.slug)) continue;
@@ -243,7 +247,8 @@ export function mapModelsFromProviders(input: {
     defaultInstanceId: sel?.instanceId,
     fallbackInstanceId: input.serverSettings?.fallbackModelSelection?.instanceId,
     fallbackModelId: input.serverSettings?.fallbackModelSelection?.model ?? null,
-    reasoningEffort: normEffort(sel?.options?.find((o) => o.id === "reasoningEffort")?.value),
+    reasoningEffort: savedThinkingLevel(sel),
+    fallbackReasoningEffort: savedThinkingLevel(input.serverSettings?.fallbackModelSelection),
     idleCompaction: normCompaction(input.serverSettings?.idleCompaction),
     enableProviderUpdateChecks: input.serverSettings?.enableProviderUpdateChecks ?? true,
   };

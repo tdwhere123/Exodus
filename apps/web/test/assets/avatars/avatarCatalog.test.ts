@@ -64,7 +64,7 @@ describe("avatarCatalog", () => {
     expect(getNeighborAvatarById("unknown-neighbor")).toBeUndefined();
   });
 
-  it("ships 24 transparent WebP files under the 500 KB total budget", async () => {
+  it("keeps the 24 paintings plus all pose and blink assets below 500 KB", async () => {
     let totalBytes = 0;
 
     for (const entry of NEIGHBOR_AVATARS) {
@@ -117,6 +117,16 @@ describe("avatarCatalog", () => {
       }
     }
 
+    const posesDir = NodePath.join(avatarsDir, "mira");
+    for (const name of NodeFS.readdirSync(posesDir)) {
+      const path = NodePath.join(posesDir, name);
+      totalBytes += NodeFS.statSync(path).size;
+      const meta = await sharp(path).metadata();
+      expect(meta.hasAlpha).toBe(true);
+      const strip = /^(?:nav|island)(\d+)-([124])x\.webp$/.exec(name);
+      const side = strip ? Number(strip[1]) * Number(strip[2]) : 0;
+      expect([meta.width, meta.height]).toEqual(strip ? [side, side * 3] : [273, 390]);
+    }
     expect(totalBytes).toBeLessThan(MAX_TOTAL_AVATAR_BYTES);
   });
 });

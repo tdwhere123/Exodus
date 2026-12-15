@@ -22,6 +22,7 @@ const makeFakePi = (
   models?: ReadonlyArray<Record<string, unknown>>,
   version = "0.84.3",
   thinkingError?: string,
+  clampedLevel?: string,
 ) =>
   Effect.gen(function* () {
     const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
@@ -46,6 +47,13 @@ const makeFakePi = (
             yield* emit({ ...response, success: true, data: { text: reply } });
           } else if (record["type"] === "get_available_models" && models !== undefined) {
             yield* emit({ ...response, success: true, data: { models } });
+          } else if (record["type"] === "get_state") {
+            const requested = received.find((r) => r["type"] === "set_thinking_level")?.["level"];
+            yield* emit({
+              ...response,
+              success: true,
+              data: { thinkingLevel: clampedLevel ?? requested },
+            });
           } else if (record["type"] === "set_model" && setModelError !== undefined) {
             yield* emit({ ...response, success: false, error: setModelError });
           } else if (record["type"] === "set_thinking_level" && thinkingError !== undefined) {
@@ -302,7 +310,7 @@ it.effect.each([
         pi.received.map((record) => record["type"]),
         [
           ...(model === "default" ? [] : ["get_available_models", "set_model"]),
-          ...(expected === undefined ? [] : ["set_thinking_level"]),
+          ...(expected === undefined ? [] : ["set_thinking_level", "get_state"]),
           "prompt",
           "get_last_assistant_text",
         ],
@@ -314,41 +322,77 @@ it.effect.each([
     }),
 );
 
-it.effect("generates at Pi's default level when Pi rejects the saved thinking level", () =>
+it.effect.each([
+  { id: "thinking", value: "high", expected: "high" },
+  { id: "reasoningEffort", value: "high", expected: "high" },
+  { id: "reasoningEffort", value: "max", expected: undefined },
+])("uses the reported model's own levels for $id=$value", ({ id, value, expected }) =>
   Effect.gen(function* () {
     const pi = yield* makeFakePi(
-      JSON.stringify({ subject: "Update README", body: "" }),
+      JSON.stringify({ subject: "Commit", body: "" }),
       undefined,
       [],
-      undefined,
-      "1.4.0",
-      'Thinking level "max" is not supported by demo/demo-model',
+      [
+        {
+          provider: "demo",
+          id: "demo-model",
+          reasoning: true,
+          thinkingLevelMap: { low: null, minimal: null, medium: null },
+        },
+      ],
     );
-    const textGeneration = yield* makePiTextGeneration(
+    const service = yield* makePiTextGeneration(
       { enabled: true, binaryPath: "pi", launchArgs: "", customModels: [] },
       {},
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, pi.spawner));
-
-    const result = yield* textGeneration.generateCommitMessage({
+    yield* service.generateCommitMessage({
       cwd: process.cwd(),
       branch: "main",
-      stagedSummary: "M README.md",
-      stagedPatch: "diff --git a/README.md b/README.md",
+      stagedSummary: "M file",
+      stagedPatch: "diff",
       modelSelection: createModelSelection(ProviderInstanceId.make("pi"), "demo/demo-model", [
-        { id: "thinking", value: "max" },
+        { id, value },
       ]),
     });
-
-    assert.equal(result.subject, "Update README");
-    assert.deepEqual(
-      pi.received.map((record) => record["type"]),
-      [
-        "get_available_models",
-        "set_model",
-        "set_thinking_level",
-        "prompt",
-        "get_last_assistant_text",
-      ],
-    );
+    assert.equal(pi.received.find((r) => r["type"] === "set_thinking_level")?.["level"], expected);
+    assert.isTrue(pi.received.some((r) => r["type"] === "prompt"));
   }),
+);
+
+it.effect.each([
+  { failure: "rejected", reasoning: true, thinkingError: "unsupported SECRET", clamped: undefined },
+  { failure: "did not apply", reasoning: true, thinkingError: undefined, clamped: "off" },
+  { failure: "does not support", reasoning: false, thinkingError: undefined, clamped: undefined },
+])(
+  "does not prompt if Pi $failure the chosen effort",
+  ({ failure, reasoning, thinkingError, clamped }) =>
+    Effect.gen(function* () {
+      const pi = yield* makeFakePi(
+        "",
+        undefined,
+        [],
+        [{ provider: "demo", id: "demo-model", reasoning }],
+        "1.4.0",
+        thinkingError,
+        clamped,
+      );
+      const textGeneration = yield* makePiTextGeneration(
+        { enabled: true, binaryPath: "pi", launchArgs: "", customModels: [] },
+        {},
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, pi.spawner));
+      const error = yield* textGeneration
+        .generateCommitMessage({
+          cwd: process.cwd(),
+          branch: "main",
+          stagedSummary: "M file",
+          stagedPatch: "diff",
+          modelSelection: createModelSelection(ProviderInstanceId.make("pi"), "demo/demo-model", [
+            { id: "thinking", value: "high" },
+          ]),
+        })
+        .pipe(Effect.flip);
+      assert.include(error.detail, failure);
+      assert.notInclude(error.detail, "SECRET");
+      assert.isFalse(pi.received.some((r) => r["type"] === "prompt"));
+    }),
 );

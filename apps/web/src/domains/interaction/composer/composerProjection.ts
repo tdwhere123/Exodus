@@ -12,6 +12,7 @@ import {
 } from "@exodus/client-runtime/conversation";
 import {
   isReasoningSelect,
+  selectableProviderOptionChoices,
   resolveActiveThreadRun,
   selectActiveContextUsage,
   type EnvironmentThreadState,
@@ -463,7 +464,9 @@ function extractEffortLevels(
   model: ServerProvider["models"][number],
 ): readonly ComposerModelEffortOption[] {
   const reasoning = model.capabilities?.optionDescriptors?.find(isReasoningSelect);
-  return reasoning?.options.map(({ id, label }) => ({ id, label })) ?? [];
+  return reasoning
+    ? selectableProviderOptionChoices(reasoning).map(({ id, label }) => ({ id, label }))
+    : [];
 }
 
 function isProviderSelectableForComposer(provider: ServerProvider): boolean {

@@ -64,7 +64,6 @@ it("distinguishes Google sign-in loading, unavailable, cancel, and retryable err
       clientIdConfigured: false,
       checking: "Checking Google sign-in…",
       checkFailed: "Could not check Google sign-in. Try again.",
-      unavailable: "This build cannot sign in with Google.",
     }).phase,
   ).toBe("loading");
   expect(
@@ -74,9 +73,8 @@ it("distinguishes Google sign-in loading, unavailable, cancel, and retryable err
       clientIdConfigured: false,
       checking: "Checking Google sign-in…",
       checkFailed: "Could not check Google sign-in. Try again.",
-      unavailable: "This build cannot sign in with Google.",
     }),
-  ).toEqual({ phase: "unavailable", notice: "This build cannot sign in with Google." });
+  ).toEqual({ phase: "configure", notice: null });
   expect(feedbackForSignInTimeout("Google sign-in timed out. You can try again.").phase).toBe(
     "cancelled",
   );

@@ -13,6 +13,8 @@ import {
 } from "@exodus/contracts/access";
 import {
   AuthSessionId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   CommandId,
   ProjectId,
   ThreadId,
@@ -791,5 +793,94 @@ it.effect(
       const restored = yield* viewer[read]({});
       assert.equal(resolveWorktreeCleanup(restored, projectId).worktreeAfterDays, 9);
       assert.deepEqual(restored.projectSettingsOverrides, before.projectSettingsOverrides);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
+);
+
+it.effect(
+  "saves independent advertised Pi thinking levels through the settings RPC and rejects stale writes atomically",
+  () =>
+    Effect.gen(function* () {
+      const write = WS_METHODS.serverUpdateSettings;
+      const read = WS_METHODS.serverGetSettings;
+      const scopes = [AuthOrchestrationReadScope, AuthSettingsWriteScope];
+      const instanceId = ProviderInstanceId.make("pi");
+      const catalog = Layer.mock(ProviderRegistry.ProviderRegistry)({
+        getProviders: Effect.succeed([
+          {
+            instanceId,
+            driver: ProviderDriverKind.make("pi"),
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            version: "1.4.0",
+            checkedAt: "2026-12-14T00:00:00Z",
+            slashCommands: [],
+            skills: [],
+            models: [
+              {
+                slug: "demo/a",
+                name: "A",
+                isCustom: false,
+                capabilities: {
+                  optionDescriptors: [
+                    {
+                      id: "thinking",
+                      type: "select",
+                      label: "Thinking",
+                      options: [
+                        { id: "off", label: "Off" },
+                        { id: "high", label: "High" },
+                      ],
+                    },
+                  ],
+                },
+              },
+              { slug: "demo/b", name: "B", isCustom: false, capabilities: null },
+            ],
+          },
+        ]),
+      });
+      const client = yield* RpcTest.makeClient(omitAllExcept([read, write])).pipe(
+        Effect.provide(
+          makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
+            Layer.provide(catalog),
+            Layer.merge(RpcAuthorization.layer(scopes)),
+            Layer.merge(rpcInstrumentationLayer),
+          ),
+        ),
+      );
+      const other = { id: "serviceTier", value: "default" };
+      const target = { instanceId, model: "demo/a" };
+      const high = { ...target, options: [other, { id: "thinking", value: "high" }] };
+      const off = { ...target, options: [{ id: "thinking", value: "off" }] };
+      yield* client[write]({
+        patch: {
+          textGenerationModelSelection: {
+            ...target,
+            options: [other, { id: "reasoningEffort", value: "high" }],
+          },
+          fallbackModelSelection: off,
+        },
+      });
+      const saved = yield* client[read]({});
+      assert.deepEqual(saved.textGenerationModelSelection, high);
+      assert.deepEqual(saved.fallbackModelSelection, off);
+      for (const invalid of [
+        { ...high, model: "demo/b" },
+        { ...target, options: [{ id: "thinking", value: "max" }] },
+        { ...high, instanceId: ProviderInstanceId.make("pi-other") },
+      ]) {
+        const failure = yield* client[write]({
+          patch: { textGenerationModelSelection: invalid, fallbackModelSelection: null },
+        }).pipe(Effect.flip);
+        assert.equal(failure._tag, "ServerSettingsError");
+      }
+      assert.deepEqual((yield* client[read]({})).fallbackModelSelection, off);
+      const switched = yield* client[write]({
+        patch: { textGenerationModelSelection: { instanceId, model: "demo/b" } },
+      });
+      assert.deepEqual(switched.textGenerationModelSelection, { instanceId, model: "demo/b" });
+      assert.deepEqual(switched.fallbackModelSelection, off);
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
 );

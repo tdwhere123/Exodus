@@ -43,12 +43,12 @@ export interface SpecimenModelStore {
   readonly hiddenSlugs: readonly string[];
   readonly providerConnected: Readonly<Record<SubProviderId, boolean>>;
   readonly activeSlug: string;
-  readonly effortId: EffortLevelId;
+  readonly effortId: EffortLevelId | null;
   readonly fastMode: boolean;
   readonly effortDisplay: EffortDisplayMode;
   readonly activeProjectId: string | null;
   readonly onSelectModel: (slug: string) => void;
-  readonly onSelectEffort: (effortId: EffortLevelId) => void;
+  readonly onSelectEffort: (effortId: EffortLevelId | null) => void;
   readonly onFastModeChange: (fastMode: boolean) => void;
   readonly onToggleFavorite: (slug: string) => void;
   readonly onToggleHidden: (slug: string, visible: boolean) => void;
@@ -334,9 +334,9 @@ const EFFORT_ORDINAL_RANK: Readonly<Record<EffortLevelId, number>> = {
 
 export function resolveEffectiveEffort(
   model: SpecimenModelEntry,
-  requested: EffortLevelId,
+  requested: EffortLevelId | null,
 ): ModelEffortOption | null {
-  if (model.effortLevels.length === 0) return null;
+  if (requested === null || model.effortLevels.length === 0) return null;
   const exact = model.effortLevels.find((level) => level.id === requested);
   if (exact) return exact;
 

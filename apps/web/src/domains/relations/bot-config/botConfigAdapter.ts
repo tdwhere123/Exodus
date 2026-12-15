@@ -112,16 +112,6 @@ interface CatalogModelEntry {
   readonly model: ServerProviderModel;
 }
 
-const FALLBACK_EFFORTS: readonly ConfigOption[] = [
-  { id: "off", name: msg("Off") },
-  { id: "minimal", name: msg("Minimal") },
-  { id: "low", name: msg("Low") },
-  { id: "medium", name: msg("Medium") },
-  { id: "high", name: msg("High") },
-  { id: "xhigh", name: msg("Extra High") },
-  { id: "max", name: msg("Max") },
-];
-
 const TRIGGER_LABELS: Record<PersonaTriggerSource, string> = {
   seed: msg("Cognitive seed"),
   user_edit: msg("User edit"),
@@ -183,9 +173,7 @@ function resolveCatalogEntries(
 function resolveModelEfforts(model: ServerProviderModel | undefined): readonly ConfigOption[] {
   if (!model) return [];
   const descriptors = model.capabilities?.optionDescriptors;
-  if (!descriptors) {
-    return FALLBACK_EFFORTS.map((effort) => ({ id: effort.id, name: m(effort.name) }));
-  }
+  if (!descriptors) return [];
   const reasoning = descriptors.find(isReasoningSelect);
   return reasoning
     ? selectableProviderOptionChoices(reasoning).map((c) => ({ id: c.id, name: c.label }))
@@ -216,9 +204,15 @@ export function resolveDefaultModelSelection(input: {
     input.providers.find((p) => p.driver === PI_DRIVER_KIND)?.instanceId ??
     defaultInstanceIdForDriver(PI_DRIVER_KIND);
   const model = matched?.model.slug ?? input.modelOptionId;
+  const previous = input.bot.defaultModel;
   const chosen =
-    input.effortId !== undefined ? input.effortId : (input.bot.defaultModel?.effort ?? null);
-  const effort = chosen !== null && chosen.trim().toLowerCase() === "default" ? null : chosen;
+    input.effortId !== undefined
+      ? input.effortId
+      : previous?.instanceId === instanceId && previous.model === model
+        ? previous.effort
+        : null;
+  const effort =
+    resolveModelEfforts(matched?.model).find((option) => option.id === chosen)?.id ?? null;
   return { instanceId, model, effort };
 }
 

@@ -100,6 +100,7 @@ import {
 import {
   gmailObservationCollector,
   GmailObservationTransport,
+  recordGmailNoticesInTx,
 } from "./gmailObservationCollector.ts";
 import { makeImapObservationCollector } from "./imapObservationCollector.ts";
 
@@ -190,7 +191,13 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
           (yield* readExternalCollectionGeneration(live, authority)) !== generation
         )
           return;
-        yield* sink.commit(batch, cursor?.version ?? null);
+        const receipt = yield* sink.commit(batch, cursor?.version ?? null);
+        if (
+          generation !== null &&
+          definition.kind === mailSourceDefinition.kind &&
+          gmailConfigFromRecord(live) !== undefined
+        )
+          yield* recordGmailNoticesInTx(batch, receipt);
         if (generation !== null)
           yield* recordExternalCollectionOutcome(sub, generation, batch.nextCursor.version, null);
         if (checkpoint !== null) {

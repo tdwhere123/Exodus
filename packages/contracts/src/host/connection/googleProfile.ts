@@ -9,11 +9,23 @@ export const GoogleProfile = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String),
   photoUrl: Schema.optionalKey(Schema.String),
   clientIdConfigured: Schema.Boolean,
+  // Transient and correlated to the attempt, never a callback URL, code or provider payload.
+  signInFailure: Schema.optionalKey(
+    Schema.Struct({
+      sessionId: Schema.String,
+      reason: Schema.Literals(["declined", "exchange", "storage", "timeout"]),
+    }),
+  ),
 });
 export type GoogleProfile = typeof GoogleProfile.Type;
 
 export const GoogleSignInInput = Schema.Struct({
-  clientId: Schema.optionalKey(TrimmedNonEmptyString),
+  clientId: Schema.optionalKey(
+    TrimmedNonEmptyString.check(
+      Schema.isMaxLength(256),
+      Schema.isPattern(/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/),
+    ),
+  ),
 });
 export type GoogleSignInInput = typeof GoogleSignInInput.Type;
 

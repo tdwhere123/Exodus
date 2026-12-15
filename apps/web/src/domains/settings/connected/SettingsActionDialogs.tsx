@@ -3,8 +3,9 @@ import {
   resolveAddProjectPath,
   type EnvironmentProject,
 } from "@exodus/client-runtime/workspace";
-import type { ServerProvider } from "@exodus/contracts/host";
+import { GoogleSignInInput, type ServerProvider } from "@exodus/contracts/host";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
@@ -356,6 +357,8 @@ export function PairNewClientDialog(p: {
   );
 }
 
+const isGoogleSignInInput = Schema.is(GoogleSignInInput);
+
 export function LocalGoogleSignInDialog(p: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -372,7 +375,7 @@ export function LocalGoogleSignInDialog(p: {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const clientId = s.clientId.trim();
-    if (!clientId)
+    if (!isGoogleSignInInput({ clientId }))
       return patch({ feedback: gt("Enter a Google OAuth desktop client ID to continue.") });
     if (!p.onSubmitOAuth)
       return patch({
@@ -411,15 +414,16 @@ export function LocalGoogleSignInDialog(p: {
       }
       description={
         <T>
-          Connect your Google account locally to sync your display name, email, and profile photo
-          without requiring managed cloud relay.
+          Enter a public Desktop app client ID from Google Cloud. This host saves the ID and
+          requests your name, email and photo only. Gmail connects separately. Never enter a client
+          secret.
         </T>
       }
       onSubmit={(e) => void onSubmit(e)}
       submitLabel={<T>Continue with Google</T>}
       submitDisabled={s.busy}
       feedback={s.feedback}
-      feedbackRole="status"
+      feedbackRole="alert"
     >
       <Input
         value={s.clientId}

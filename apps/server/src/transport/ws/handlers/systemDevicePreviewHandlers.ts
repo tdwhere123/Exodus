@@ -6,11 +6,14 @@ import { ProviderSetupError } from "@exodus/contracts/execution";
 import {
   BackupError,
   ServerProviderUpdateError,
+  ServerSettingsError,
+  type ServerSettingsPatch,
   type ServerSettings as ServerSettingsValue,
 } from "@exodus/contracts/host";
 import { RpcClientId } from "@exodus/contracts/protocol/identity";
 import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as SecretResolver from "@exodus/secret-provider-core/server/SecretResolver";
+import { withModelThinkingLevel } from "@exodus/shared/model";
 import * as FeatureFlags from "@exodus/shared/FeatureFlags";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -101,6 +104,46 @@ export const readBackupMigrationHead = Effect.fn("ws.backup.readMigrationHead")(
     });
   }
   return migrator.buildMigrationHead;
+});
+
+const prepareSettingsPatch = Effect.fn("ws.settings.preparePatch")(function* (
+  patch: ServerSettingsPatch,
+  providerRegistry: ProviderRegistry.ProviderRegistry["Service"],
+) {
+  const deviceHosts = patch.deviceHosts
+    ? yield* remoteSshDeviceHosts(patch.deviceHosts)
+    : undefined;
+  const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+  // Resolve the exact instance and slug reported by the Host, not just a
+  // driver's name. An options-only update could race a model switch.
+  for (const field of ["textGenerationModelSelection", "fallbackModelSelection"] as const) {
+    const target = patch[field];
+    const levels = target?.options?.filter(
+      (o) => o.id === "thinking" || o.id === "reasoningEffort",
+    );
+    if (!target || !levels?.length) continue;
+    const error = new ServerSettingsError({ operation: "normalize", settingsPath: field });
+    const level = levels[0]?.value;
+    if (!target.instanceId || !target.model || levels.length !== 1 || typeof level !== "string")
+      return yield* error;
+    const provider = (yield* providerRegistry.getProviders).find(
+      (p) => p.instanceId === target.instanceId,
+    );
+    const model = provider?.models.find((m) => m.slug === target.model);
+    if (!provider?.enabled || !model || model.supportsTextGeneration === false) return yield* error;
+    const next = withModelThinkingLevel(
+      {
+        instanceId: target.instanceId,
+        model: target.model,
+        options: target.options ?? [],
+      },
+      model.capabilities,
+      level,
+    );
+    if (!next) return yield* error;
+    nextPatch[field] = next;
+  }
+  return nextPatch;
 });
 
 interface SystemDevicePreviewRpcDependencies extends WorkspacePreviewRpcDependencies {
@@ -271,10 +314,9 @@ export const makeSystemDevicePreviewHandlers = Effect.fn("ws.handlers.systemDevi
       [WS_METHODS.serverUpdateSettings]:
         /* Request instrumentation already owns the span; keep this helper in that context. */
         Effect.fnUntraced(function* ({ patch, providerInstanceMutation }) {
-          const deviceHosts = patch.deviceHosts
-            ? yield* remoteSshDeviceHosts(patch.deviceHosts).pipe(Effect.provide(deviceHostContext))
-            : undefined;
-          const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+          const nextPatch = yield* prepareSettingsPatch(patch, providerRegistry).pipe(
+            Effect.provide(deviceHostContext),
+          );
           const settings = yield* providerInstanceMutation === undefined
             ? serverSettings.updateSettings(nextPatch)
             : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);

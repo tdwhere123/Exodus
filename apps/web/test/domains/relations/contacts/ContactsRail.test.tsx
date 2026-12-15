@@ -148,7 +148,8 @@ describe("Contacts rail", () => {
     expect(html).not.toContain("Open companion for");
     expect(html).toContain('data-slot="portrait-stage"');
     expect(html).toContain('data-shape="open"');
-    expect(html).toContain("width:38px;height:38px");
+    expect(html).toContain("width:32px;height:32px");
+    expect(render({ collapsed: true })).toContain("width:24px;height:24px");
     expect(html).toContain("object-position:50% 18%");
     expect(html).toContain('data-shape="soft-round"');
     expect(html).toContain('data-slot="expandable-search"');

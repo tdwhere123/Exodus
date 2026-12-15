@@ -100,6 +100,7 @@ export interface LocalGoogleAuthController {
 
 interface UseSettingsPreferencesOptions extends StatusCallbacks {
   readonly canEditGeneralHostSettings: boolean;
+  readonly googleHostAccess: "disconnected" | "restricted" | "editable";
   readonly resolvedEnvId: EnvironmentId | null;
   readonly clientSettings: ClientSettings;
   readonly themeState: AppearanceRuntimeSnapshot;
@@ -166,14 +167,27 @@ const SPEECH_CLIENT = [
 export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
   const gt = useGT();
   const updateEnv = useUpdateEnvironmentSettings(o.resolvedEnvId);
-  const [g, setG] = useState({
+  const googleAccessError = o.localGoogleAuth?.startSignIn
+    ? null
+    : !o.resolvedEnvId || o.googleHostAccess === "disconnected"
+      ? gt("Connect to a workspace host before signing in with Google.")
+      : o.googleHostAccess === "restricted"
+        ? gt("Google sign-in requires account read and settings write access on this host.")
+        : null;
+  const initialGoogleState = {
+    environmentId: o.resolvedEnvId,
+    hostAccess: o.googleHostAccess,
     dialogOpen: false,
     profile: null as GoogleProfile | null,
     phase: "idle" as GoogleSignInPhase,
     readFailed: false,
     waiting: false,
     notice: null as string | null,
-  });
+  };
+  const [g, setG] = useState(initialGoogleState);
+  // Do not paint another Host's cached identity or consent dialog, even for one frame.
+  if (g.environmentId !== o.resolvedEnvId || g.hostAccess !== o.googleHostAccess)
+    setG(initialGoogleState);
   const preferenceWrite = useRef(0);
   const preferenceReceiptScope = useRef<{
     readonly environmentId: EnvironmentId | null;
@@ -186,6 +200,8 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     return () => scope.lifetime.abort();
   }, [o.resolvedEnvId]);
   const waitingRef = useRef(false);
+  const sessionRef = useRef<string | null>(null);
+  const googleScope = useRef<AbortController | null>(null);
   const popupRef = useRef<GoogleSignInPopup | null>(null);
 
   const setFb = (
@@ -207,13 +223,15 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
   const startSignIn = useAtomCommand(serverEnvironment.startGoogleSignIn, quiet);
   const signOutGoogle = useAtomCommand(serverEnvironment.signOutGoogle, quiet);
 
-  const loadProfile = useEffectEvent((envId: EnvironmentId, isCancelled: () => boolean) => {
+  const loadProfile = useStableCallback((envId: EnvironmentId, isCancelled: () => boolean) => {
     if (o.localGoogleAuth !== undefined) return;
     const waitPoll = waitingRef.current;
+    const session = sessionRef.current;
     if (!waitPoll)
       setG((c) => ({ ...c, phase: "loading", notice: gt("Checking Google sign-in…") }));
     void getProfile({ environmentId: envId, input: {} }).then((res) => {
-      if (isCancelled()) return;
+      if (isCancelled() || (waitPoll && (sessionRef.current !== session || !waitingRef.current)))
+        return;
       const checkFailed = gt("Could not check Google sign-in. Try again.");
       const updateProfile = (signedIn: boolean, resValue?: GoogleProfile | null) =>
         feedbackForProfileRead({
@@ -229,8 +247,35 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         }
         return setFb(updateProfile(false), { readFailed: true, profile: null });
       }
-      if (waitPoll && !res.value.signedIn)
-        return setG((c) => ({ ...c, readFailed: false, profile: res.value }));
+      if (waitPoll && !res.value.signedIn) {
+        const failure = res.value.signInFailure;
+        if (failure && failure.sessionId === session) {
+          const extra = { readFailed: false, profile: res.value };
+          if (failure.reason === "declined")
+            return setFb(
+              { phase: "cancelled", notice: gt("Google sign-in was cancelled.") },
+              extra,
+            );
+          if (failure.reason === "timeout")
+            return setFb(
+              feedbackForSignInTimeout(gt("Google sign-in timed out. You can try again.")),
+              extra,
+            );
+          return setFb(
+            {
+              phase: "error",
+              notice:
+                failure.reason === "storage"
+                  ? gt("This host could not save your Google profile. Try again.")
+                  : gt(
+                      "Google returned to Exodus, but the host could not finish sign-in. Check the client ID and network, then retry.",
+                    ),
+            },
+            extra,
+          );
+        }
+        return setG((c) => ({ ...c, readFailed: false, notice: null, profile: res.value }));
+      }
       setFb(updateProfile(res.value.signedIn, res.value), {
         readFailed: false,
         profile: res.value,
@@ -241,16 +286,18 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- reads selected host and discards reserved browser tab when host changes
   useEffect(() => {
-    const envId = o.resolvedEnvId;
-    if (!envId) return;
-    let cancelled = false;
-    loadProfile(envId, () => cancelled);
+    const scope = new AbortController();
+    googleScope.current = scope;
+    sessionRef.current = null;
+    waitingRef.current = false;
+    if (o.resolvedEnvId && o.googleHostAccess === "editable")
+      loadProfile(o.resolvedEnvId, () => scope.signal.aborted);
     return () => {
-      cancelled = true;
+      scope.abort();
       popupRef.current?.discard();
       popupRef.current = null;
     };
-  }, [o.resolvedEnvId]);
+  }, [o.resolvedEnvId, o.googleHostAccess, loadProfile]);
 
   const onTimeout = useEffectEvent(() =>
     setFb(feedbackForSignInTimeout(gt("Google sign-in timed out. You can try again."))),
@@ -271,7 +318,7 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
       window.clearInterval(iv);
       window.clearTimeout(to);
     };
-  }, [g.waiting, o.resolvedEnvId]);
+  }, [g.waiting, o.resolvedEnvId, loadProfile]);
 
   const applyPref = (cp: ClientSettingsPatch, sp: Record<string, unknown>, failMsg: string) => {
     const writes: Parameters<typeof settlePreferenceWrites>[0][number][] = [];
@@ -320,34 +367,54 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     },
   );
 
-  const startHostGoogleOAuth = async (
-    input?: { readonly clientId?: string },
-    popup?: GoogleSignInPopup,
-  ) => {
+  const startHostGoogleOAuth = async (input?: { readonly clientId?: string }) => {
     if (o.localGoogleAuth?.startSignIn)
       return (await o.localGoogleAuth.startSignIn(input)) ?? { ok: true };
-    if (!o.resolvedEnvId)
-      return { ok: false, error: gt("Connect to a workspace host before signing in with Google.") };
-    const cid = input?.clientId?.trim();
-    const res = await startSignIn({
-      environmentId: o.resolvedEnvId,
-      input: cid ? { clientId: cid } : {},
-    });
-    if (res._tag === "Failure")
-      return { ok: false, error: errorFromCause(res.cause, gt("Could not start Google sign-in.")) };
-    try {
+    const scope = googleScope.current;
+    if (googleAccessError || !o.resolvedEnvId || !scope || scope.signal.aborted)
+      return {
+        ok: false,
+        error:
+          googleAccessError ?? gt("Connect to a workspace host before signing in with Google."),
+      };
+    const web = typeof window !== "undefined" && !window.desktopBridge;
+    // Both the ordinary CTA and manual ID submission need the initiating click.
+    const popup = web ? reserveGoogleSignInPopup(window) : null;
+    if (web && !popup)
+      return {
+        ok: false,
+        error: gt("Allow pop-ups for Exodus and try signing in with Google again."),
+      };
+    popupRef.current = popup;
+    const environmentId = o.resolvedEnvId;
+    const authorize = async () => {
+      const res = await startSignIn({
+        environmentId,
+        input: input ?? {},
+      });
+      if (scope.signal.aborted) return { ok: false };
+      if (res._tag === "Failure")
+        return {
+          ok: false,
+          error: errorFromCause(res.cause, gt("Could not start Google sign-in.")),
+        };
       if (popup) {
         if (!popup.openAuthorization(res.value.authUrl))
           return { ok: false, error: gt("Could not open Google sign-in. Try again.") };
       } else {
         await openAuthUrl(res.value.authUrl);
-        waitingRef.current = true;
-        setG((c) => (c.waiting ? c : { ...c, waiting: true }));
       }
+      if (scope.signal.aborted) return { ok: false };
+      sessionRef.current = res.value.sessionId;
+      setFb({ phase: "waiting", notice: null });
       return { ok: true };
-    } catch {
-      return { ok: false, error: gt("Could not start Google sign-in.") };
-    }
+    };
+    return authorize()
+      .catch(() => ({ ok: false, error: gt("Could not start Google sign-in.") }))
+      .finally(() => {
+        popup?.discard();
+        if (popupRef.current === popup) popupRef.current = null;
+      });
   };
 
   const acct =
@@ -369,48 +436,34 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     );
 
   const handleSignInGoogle = () => {
-    if (popupRef.current) return;
-    setG((c) => ({ ...c, notice: null }));
+    if (popupRef.current || waitingRef.current || g.phase === "loading" || googleAccessError)
+      return;
+    const scope = googleScope.current;
     if (o.localGoogleAuth?.startSignIn) {
       setFb({ phase: "waiting", notice: null });
       void Promise.resolve(o.localGoogleAuth.startSignIn()).then(
         (out) => out && out.ok === false && failGoogle(out.error, out.reason),
+        () => failGoogle(),
       );
       return;
     }
-    if (!o.resolvedEnvId)
-      return setFb({ phase: "unavailable", notice: gt("This build cannot sign in with Google.") });
+    if (!o.resolvedEnvId || !scope) return;
     const started = feedbackForSignInStart({
       profileLoaded: g.profile !== null,
       profileFailed: g.readFailed,
       clientIdConfigured: g.profile?.clientIdConfigured === true,
       checking: gt("Checking Google sign-in…"),
       checkFailed: gt("Could not check Google sign-in. Try again."),
-      unavailable: gt("This build cannot sign in with Google."),
     });
     if (started.phase !== "waiting") {
-      setFb(started);
-      if (g.readFailed) loadProfile(o.resolvedEnvId, () => false);
+      setFb(started, { dialogOpen: started.phase === "configure" });
+      if (g.readFailed) loadProfile(o.resolvedEnvId, () => scope.signal.aborted);
       return;
     }
-    if (typeof window !== "undefined" && !window.desktopBridge) {
-      const popup = reserveGoogleSignInPopup(window);
-      if (!popup)
-        return failGoogle(gt("Allow pop-ups for Exodus and try signing in with Google again."));
-      popupRef.current = popup;
-      setFb({ phase: "loading", notice: gt("Opening Google sign-in…") });
-      const finish = (out: { ok: boolean; error?: string }) => {
-        if (popupRef.current !== popup) return;
-        popupRef.current = null;
-        popup.discard();
-        if (out.ok) setFb(started);
-        else failGoogle(out.error);
-      };
-      void startHostGoogleOAuth(undefined, popup).then(finish, () => finish({ ok: false }));
-      return;
-    }
-    setFb(started);
-    void startHostGoogleOAuth().then((out) => !out.ok && failGoogle(out.error));
+    setFb({ phase: "loading", notice: gt("Opening Google sign-in…") });
+    void startHostGoogleOAuth().then((out) => {
+      if (!scope.signal.aborted && !out.ok) failGoogle(out.error);
+    });
   };
 
   const handleSignOutGoogle = () => {
@@ -425,6 +478,8 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
       waitingRef.current = false;
       setG((c) => ({
         ...c,
+        phase: "idle",
+        notice: null,
         waiting: false,
         profile: c.profile ? { ...c.profile, signedIn: false } : null,
       }));
@@ -432,8 +487,8 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
     });
   };
 
-  const notice = googleAccount.signedIn ? null : g.notice;
-  const phase = googleAccount.signedIn ? "idle" : g.phase;
+  const notice = googleAccount.signedIn ? null : (googleAccessError ?? g.notice);
+  const phase = googleAccount.signedIn ? "idle" : googleAccessError ? "unavailable" : g.phase;
   const pending = g.phase === "waiting" && !googleAccount.signedIn;
 
   return {
@@ -471,8 +526,10 @@ export function useSettingsPreferences(o: UseSettingsPreferencesOptions) {
         ),
     },
     surfaceHandlers: {
-      onSignInGoogle: handleSignInGoogle,
-      onConfigureGoogleClient: () => setG((c) => ({ ...c, dialogOpen: true })),
+      onSignInGoogle: googleAccessError ? undefined : handleSignInGoogle,
+      onConfigureGoogleClient: googleAccessError
+        ? undefined
+        : () => setG((c) => ({ ...c, dialogOpen: true })),
       googleSignInNotice: notice,
       googleSignInPhase: phase,
       googleSignInPending: pending,

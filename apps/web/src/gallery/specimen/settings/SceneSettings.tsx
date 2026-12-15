@@ -158,6 +158,7 @@ export function SceneSettings({
 }) {
   const { fixtures, spaceStore, spaceSnapshot, models, locale, directory } = context;
   const { available, defaultModel } = fixtures.modelDefaults(models);
+  const [titleEffort, setTitleEffort] = useState<string | null>(null);
   function setGrant(project: string, bot: string, granted: boolean) {
     const profile = directory.profiles[bot];
     if (profile) directory.patch(bot, { grants: { ...profile.grants, [project]: granted } });
@@ -237,14 +238,10 @@ export function SceneSettings({
             id: m.slug,
             label: m.name,
             providerName: m.subProvider,
+            thinkingChoices: m.effortLevels.map((e) => ({ id: e.id, label: pick(e.name, locale) })),
           })),
           defaultModelId: defaultModel?.slug ?? "",
-          reasoningEffort:
-            models.effortId === "max"
-              ? "xhigh"
-              : models.effortId === "off"
-                ? "low"
-                : models.effortId,
+          reasoningEffort: titleEffort ?? undefined,
         }}
         providerAuth={providerAuth}
         onChangeIdleCompaction={fixtures.setIdleCompaction}
@@ -253,9 +250,12 @@ export function SceneSettings({
         onToggleModelFavorite={({ id }) => models.onToggleFavorite(id)}
         onAddCustomModel={onAddCustomModel}
         onChangeDefaultModel={({ id }) => {
-          if (available.some((m) => m.slug === id)) fixtures.setDefaultModelId(id);
+          if (available.some((m) => m.slug === id)) {
+            fixtures.setDefaultModelId(id);
+            setTitleEffort(null);
+          }
         }}
-        onChangeReasoningEffort={(e) => models.onSelectEffort(e === "xhigh" ? "max" : e)}
+        onChangeReasoningEffort={(_slot, _target, e) => setTitleEffort(e)}
         automationsSlot={automations}
         spaces={{
           spaces: spaceSnapshot.spaces.map((s) => ({

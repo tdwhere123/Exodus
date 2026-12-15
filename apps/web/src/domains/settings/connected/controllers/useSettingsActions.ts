@@ -18,6 +18,7 @@ import {
   ProjectId,
   type EnvironmentId,
 } from "@exodus/contracts/protocol/identity";
+import { pickModelSelection, withModelThinkingLevel } from "@exodus/shared/model";
 import * as DateTime from "effect/DateTime";
 import { msg, useGT } from "gt-react";
 import { useState, type ChangeEvent } from "react";
@@ -37,7 +38,7 @@ import { ensureLocalApi } from "~/host/localApi";
 import { m } from "~/i18n/messages";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import type {
-  ReasoningEffortLevel,
+  ModelPreferenceSlot,
   SettingsSurfaceProps,
   UserProfilePatch,
 } from "../../settingsTypes";
@@ -396,27 +397,18 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
     : gt("This session lacks permission to revoke paired clients.");
 
   const saveModelSlot = (
-    field: "textGenerationModelSelection" | "fallbackModelSelection",
+    field: ModelPreferenceSlot,
     target: ProviderModelTarget | null,
     errMsg: string,
   ) => {
-    const cur = o.environmentSettings.textGenerationModelSelection;
-    if (target && !target.instanceId) return o.markError(errMsg);
-    saveEnv(
-      {
-        [field]:
-          target === null
-            ? null
-            : {
-                instanceId: target.instanceId,
-                model: target.id,
-                ...(field === "textGenerationModelSelection" && cur.options !== undefined
-                  ? { options: cur.options }
-                  : {}),
-              },
-      },
-      errMsg,
-    );
+    if (target === null) {
+      if (field === "fallbackModelSelection") saveEnv({ fallbackModelSelection: null }, errMsg);
+      return;
+    }
+    if (!target.instanceId) return o.markError(errMsg);
+    const current = o.environmentSettings[field];
+    const next = pickModelSelection(current, target.instanceId, target.id);
+    if (next !== current) saveEnv({ [field]: next }, errMsg);
   };
 
   const modelHandlers = o.canWriteHostSettings
@@ -600,21 +592,17 @@ export function useSettingsActions(o: UseSettingsActionsOptions) {
       ),
   } satisfies Partial<SettingsSurfaceProps>;
   const generationHandlers = {
-    onChangeReasoningEffort: (effort: ReasoningEffortLevel) => {
-      const cur = o.environmentSettings.textGenerationModelSelection;
-      saveEnv(
-        {
-          textGenerationModelSelection: {
-            instanceId: cur.instanceId,
-            model: cur.model,
-            options: [
-              ...(cur.options ?? []).filter((e) => e.id !== "reasoningEffort"),
-              { id: "reasoningEffort", value: effort },
-            ],
-          },
-        },
-        gt("Could not update reasoning effort."),
-      );
+    onChangeReasoningEffort: (field, target, effort) => {
+      const current = o.environmentSettings[field];
+      const error = gt("Could not update reasoning effort.");
+      if (!current || target.instanceId !== current.instanceId || target.id !== current.model)
+        return o.markError(error);
+      const model = o.serverProviders
+        .find((p) => p.instanceId === current.instanceId)
+        ?.models.find((entry) => entry.slug === current.model);
+      const next = withModelThinkingLevel(current, model?.capabilities, effort);
+      if (!next) return o.markError(error);
+      saveEnv({ [field]: next }, error);
     },
     onChangeIdleCompaction: (idleCompaction) =>
       saveEnv({ idleCompaction }, gt("Could not update idle compaction policy.")),

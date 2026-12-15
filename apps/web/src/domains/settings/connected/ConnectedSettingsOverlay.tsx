@@ -301,6 +301,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     onError: statusCallbacks.markError,
   });
 
+  const canReadAccess = useEnvironmentScope(envId, AuthAccessReadScope);
   const canWriteSettings = useEnvironmentScope(envId, AuthSettingsWriteScope);
   const canManageProviders = useEnvironmentScope(envId, AuthProvidersManageScope);
   const general = mapGeneralFromSettings({
@@ -310,6 +311,11 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     isDesktop: typeof window !== "undefined" && Boolean(window.desktopBridge),
   });
   const prefs = useSettingsPreferences({
+    googleHostAccess: !activeEnv
+      ? "disconnected"
+      : canReadAccess && canWriteSettings
+        ? "editable"
+        : "restricted",
     canEditGeneralHostSettings: general.hostAccess === "editable",
     resolvedEnvId: envId,
     clientSettings,
@@ -350,8 +356,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
     ...statusCallbacks,
   });
 
-  const [canReadAccess, canWriteAccess, canMaintain, canOperate] = [
-    useEnvironmentScope(envId, AuthAccessReadScope),
+  const [canWriteAccess, canMaintain, canOperate] = [
     useEnvironmentScope(envId, AuthAccessWriteScope),
     useEnvironmentScope(envId, AuthEnvironmentMaintainScope),
     useEnvironmentScope(envId, AuthOrchestrationOperateScope),
@@ -632,6 +637,7 @@ export function ConnectedSettingsOverlay(props: ConnectedSettingsOverlayProps) {
         onIssueCredential={actions.handleCreatePairingCredential}
       />
       <LocalGoogleSignInDialog
+        key={`google-sign-in:${envId}`}
         open={prefs.localGoogleDialogOpen}
         onOpenChange={prefs.setLocalGoogleDialogOpen}
         onSubmitOAuth={

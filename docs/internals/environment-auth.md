@@ -4,6 +4,53 @@ The environment issues its own sessions and enforces their capabilities. Cloud
 identity and relay credentials belong to a separate trust boundary, described in
 [T3 Connect](./t3-connect.md). A relay token is never an environment login.
 
+## Google profile and Gmail on desktop
+
+These are independent OAuth grants, not an Exodus Host login. Personal Center
+uses only `openid email profile`. It stores a local profile, not a mailbox
+grant. A configured ID identifies an application; it is not a signed-in user.
+For one-click setup, create separate **Desktop app** clients in Google Cloud,
+configure the consent screen and allowed users, and enable the Gmail API
+for the Gmail project. Use the application's public IDs only, never a client
+JSON file, client secret, access token or refresh token.
+
+| Destination                | Optional desktop **build** variable   | **Runtime** variable            |
+| -------------------------- | ------------------------------------- | ------------------------------- |
+| Settings → Personal Center | `EXODUS_BUILD_GOOGLE_OAUTH_CLIENT_ID` | `EXODUS_GOOGLE_OAUTH_CLIENT_ID` |
+| Gmail subscription         | `EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID`  | `EXODUS_GMAIL_OAUTH_CLIENT_ID`  |
+
+Set the build variables in the job running `vp pack` for `apps/desktop`, not
+only during installer assembly. The GitHub Release workflow maps the optional
+repository Actions variables `EXODUS_GOOGLE_OAUTH_CLIENT_ID` and
+`EXODUS_GMAIL_OAUTH_CLIENT_ID` to the desktop bundle step. For a separate preview
+workflow, pass the two build variables to its desktop bundle step explicitly. They are public and bundled into the desktop
+main process. Omitting them is supported. A malformed nonempty build value
+fails packaging without echoing the value. Alternatively set the runtime
+variables **before launching the desktop** or on a standalone Host. Restart
+after a change. A runtime override replaces its own bundled default; a bad
+override does not fall back to the bundled ID. A valid public ID ends in
+`.apps.googleusercontent.com`; validation is syntactic, not a check of Google
+registration. Desktop adds only these two validated Google-related names to
+`WSLENV` and never adds secrets or tokens. Other user-supplied `WSLENV`
+entries are preserved. An ID does not grant either app access to the other.
+
+On a connected Host with account read and settings write access, an
+unconfigured profile opens **Set up Google sign-in**. A manually submitted
+ID is saved on the selected Host; a Host-configured ID takes precedence on
+later automatic attempts. Advanced allows a manual choice. A matching optional
+profile client secret, if required by the provider, belongs on the Host only.
+Gmail uses its own subscription authorization, never the profile grant.
+
+The system browser must be able to return to the selected Host's dynamic
+`127.0.0.1` callback port. In particular, test Windows browser → WSL localhost
+forwarding on the target installation. A blocked tab, disconnected Host,
+declined consent, exchange failure, profile storage error or timeout is not
+proof of a missing client ID. Profile completion requires a Host readback.
+Only the transient failure reason and attempt ID are exposed, not a callback
+URL, authorization code or provider error body. Regression tests use a fake
+loopback provider; they do not certify live Google authorization or native WSL
+networking.
+
 ## Authority survives transport changes
 
 Pairing delegates a set of scopes. Exchanging a bootstrap credential can narrow

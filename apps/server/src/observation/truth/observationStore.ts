@@ -745,7 +745,9 @@ export const advanceScheduledSubscriptionInTx = Effect.fn("ObservationStore.adva
 );
 
 export const recordNotificationViewInTx = Effect.fn("ObservationStore.recordNotificationView")(
-  function* (event: ObservationEvent) {
+  function* (
+    event: Pick<ObservationEvent, "subscriptionId" | "eventId" | "sourceRef" | "createdAt">,
+  ) {
     const inserted = yield* recordDeliveryInTx({
       deliveryId: ObservationDeliveryId.make(NodeCrypto.randomUUID()),
       subscriptionId: event.subscriptionId,

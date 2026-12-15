@@ -1,12 +1,12 @@
 import { MotionConfig } from "motion/react";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 
-import { render } from "../../../render";
+import { act, render } from "../../../render";
 
 function artLayers(container: ParentNode) {
   return Array.from(container.querySelectorAll<SVGSVGElement>('[data-slot="portrait-eye-art"]'));
@@ -124,4 +124,101 @@ it("keeps the open resting detail with reduced motion and does not animate a cus
   expect(host.querySelector('[data-person="noah"][data-ink-lid="true"]')).not.toBeNull();
   expect(eyeAnimations(host)).toHaveLength(0);
   artLayers(host).forEach(assertEyeRegistration);
+});
+
+it("plays one targeted gesture per contact without starting a wall of animations", async () => {
+  await page.viewport(920, 620);
+  await using screen = await render(
+    <div data-testid="rail">
+      {NEIGHBOR_AVATARS.map(({ id, displayName }) => (
+        <button key={id} type="button">
+          <NeighborAvatar avatar={id} name={displayName} size={32} gesture="interactive" />
+        </button>
+      ))}
+    </div>,
+    { router: false },
+  );
+  const rail = screen.getByTestId("rail").element();
+  // The sprite is an image, not an SVG. Waiting for the eleven ink layers alone
+  // can race Mira's load event and the effect that attaches the input handlers.
+  await act(async () => {
+    await Promise.all([...rail.querySelectorAll("img")].map((image) => image.decode()));
+  });
+  await expect.poll(() => artLayers(rail).length).toBe(11);
+  expect(eyeAnimations(rail)).toHaveLength(0);
+  const buttons = [...rail.querySelectorAll("button")];
+  const gestures = new Set<string>();
+  for (const [index, button] of buttons.entries()) {
+    const stage = button.querySelector('[data-slot="portrait-stage"]')!;
+    const image = button.querySelector("img")!;
+    expect(getComputedStyle(stage).overflow).toBe("visible");
+    expect(stage.getBoundingClientRect().width).toBe(32);
+    button.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "touch" }));
+    expect(button.getAnimations({ subtree: true })).toHaveLength(0);
+    // Record the actual local animation on the event turn. A slow automation
+    // roundtrip can outlast the entire 202 ms blink, even though it really ran.
+    const keyboard = index === 0;
+    const motion: Animation[] = [];
+    button.addEventListener(
+      keyboard ? "focus" : "pointerenter",
+      () => {
+        const animations = image.hasAttribute("data-blink-strip")
+          ? image.getAnimations()
+          : eyeAnimations(button);
+        for (const animation of animations) {
+          animation.pause();
+          motion.push(animation);
+        }
+      },
+      { once: true },
+    );
+    if (keyboard) await userEvent.tab();
+    else await userEvent.hover(page.elementLocator(button));
+    expect(
+      motion,
+      button.querySelector("[data-catalog-id]")?.getAttribute("data-catalog-id") ?? "unknown",
+    ).toHaveLength(1);
+    const effect = motion[0]!.effect as KeyframeEffect;
+    expect(effect.getTiming().iterations).toBe(1);
+    gestures.add(JSON.stringify(effect.getKeyframes()));
+    if (image.hasAttribute("data-blink-strip")) {
+      expect(image.naturalHeight).toBe(3 * image.naturalWidth);
+      expect(getComputedStyle(image).objectFit).toBe("cover");
+      motion[0]!.currentTime = 96;
+      expect(getComputedStyle(image).objectPosition).toBe("50% 100%");
+      motion[0]!.finish();
+      expect(getComputedStyle(image).objectPosition).toBe("50% 0%");
+    }
+  }
+  expect(gestures.size).toBe(12);
+});
+
+it("keeps reduced-motion Mira still, with her own poses and no substitutions for Xi", async () => {
+  await using screen = await render(
+    <MotionConfig reducedMotion="always">
+      <div data-testid="poses">
+        <button type="button">
+          <NeighborAvatar avatar="mira" name="Mira" size={24} gesture="interactive" />
+        </button>
+        {(["rest", "read", "work"] as const).map((pose) => (
+          <NeighborAvatar key={pose} variant="half-body" avatar="Mira" name="Mira" pose={pose} />
+        ))}
+        <NeighborAvatar variant="half-body" avatar="xi" name="15" pose="read" />
+      </div>
+    </MotionConfig>,
+    { router: false },
+  );
+  const host = screen.getByTestId("poses").element();
+  await expect.poll(() => artLayers(host).length).toBe(4);
+  const poses = [...host.querySelectorAll("[data-pose]")];
+  expect(poses.map((el) => el.getAttribute("data-pose"))).toEqual(["rest", "read", "work"]);
+  expect(new Set(poses.map((el) => el.querySelector("img")!.src)).size).toBe(3);
+  expect(host.querySelector('[data-catalog-id="xi"] img')!.getAttribute("src")).toBe(
+    NEIGHBOR_AVATARS[0]!.halfBody.src,
+  );
+  host
+    .querySelector("button")!
+    .dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+  expect(host.querySelector("[data-blink-strip]")!.getAnimations()).toHaveLength(0);
+  expect(eyeAnimations(host)).toHaveLength(0);
 });

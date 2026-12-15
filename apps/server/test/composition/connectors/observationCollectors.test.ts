@@ -19,6 +19,8 @@ import {
   verifyLiveSourceDisclosureInTx,
 } from "../../../src/access/disclosure/sourceDisclosureStore.ts";
 import { drainAutomationFeed } from "../../../src/automation/delivery/automationFeedConsumer.ts";
+import { ProjectionCursor } from "@exodus/contracts/protocol/projection";
+import { readSnapshotInTx } from "../../../src/observation/awareness/observationProjectionRows.ts";
 import { GrantSourceDisclosureCommand } from "@exodus/contracts/automation";
 import {
   layerNoScratchProjects,
@@ -45,6 +47,7 @@ import { pullRequestSourceDefinition } from "@exodus/connector-pull-request/defi
 import type { HostResourcesSnapshot } from "@exodus/contracts/host";
 import {
   BotId,
+  NonNegativeInt,
   EntityVersion,
   RequestId,
   type SourceId,
@@ -793,6 +796,81 @@ it.effect(
 );
 
 it.effect(
+  "publishes only matching Gmail additions to the redacted owner inbox and stops on revoke",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const reads: string[] = [];
+      const harness = buildCollectorTestHarness({
+        gmail: (_cfg, _scope, op) => {
+          reads.push(op.kind);
+          const ok = (body: unknown) => Effect.succeed({ status: 200 as const, body });
+          if (op.kind === "profile") return ok({ historyId: "10" });
+          if (op.kind === "list") return ok({ messages: [{ id: "earlier" }] });
+          if (op.kind === "history")
+            return ok({
+              historyId: "11",
+              history:
+                op.start === "10"
+                  ? [
+                      {
+                        id: "11",
+                        labelsRemoved: [{ message: { id: "earlier" } }],
+                        messagesAdded: [{ message: { id: "fresh" } }],
+                      },
+                    ]
+                  : [],
+            });
+          return ok({
+            id: op.id,
+            threadId: "t",
+            labelIds: ["INBOX"],
+            payload: { headers: [{ name: "Subject", value: "Synthetic private mail" }] },
+          });
+        },
+      });
+      yield* Effect.gen(function* () {
+        yield* seedGmailCollector();
+        const sql = yield* SqlClient.SqlClient;
+        const snapshot = () =>
+          sql.withTransaction(
+            readSnapshotInTx(
+              sql,
+              { subscriptionId: gmailFixtureStart },
+              ProjectionCursor.make({ streamId: "gmail-test", sequence: NonNegativeInt.make(0) }),
+            ),
+          );
+        yield* harness.runPollCycle();
+        assert.deepEqual((yield* snapshot()).deliveries, []);
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        const result = yield* snapshot();
+        assert.equal(result.deliveries.length, 1);
+        const [notice] = result.deliveries;
+        assert(notice);
+        assert.equal(notice.channel, "notification_view");
+        assert.equal(notice.status, "delivered");
+        assert.isNull(notice.ruleId);
+        const fresh = result.events.find((event) => event.eventId === notice.eventIds[0]);
+        assert(fresh);
+        assert.equal(fresh.dedupeKey, "gmail-history:11:fresh");
+        assert.deepEqual(notice.sourceRefs, [fresh.sourceRef]);
+        assert.equal(fresh.summaryTitle, "Private observation event");
+        assert.notInclude(JSON.stringify(result), "Synthetic private mail");
+        yield* sql`UPDATE exodus_external_accounts SET status = 'revoked', revoked_at = ${at}
+          WHERE account_id = ${gmailFixtureAccount}`;
+        const count = reads.length;
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal(reads.length, count);
+        assert.equal((yield* snapshot()).deliveries.length, 1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
   "refuses a late mail batch after account generation changes, even when the subscription is still active",
   () =>
     Effect.gen(function* () {
@@ -1520,6 +1598,26 @@ it.effect(
           WHERE d.subscription_id=${subscriptionId} AND d.channel='deterministic_execution'
         `;
         assert.deepEqual(deliveries, [{ key: row.key }]);
+        const notices = yield* sql`
+          SELECT e.dedupe_key AS key, d.status, d.rule_id AS ruleId, d.grant_id AS grantId,
+            d.execution_ref AS executionRef
+          FROM exodus_observation_deliveries d
+          JOIN exodus_observation_events e ON e.event_id = d.coalesce_key
+            AND e.subscription_id = d.subscription_id
+            AND d.event_ids_json ->> '$[0]' = e.event_id
+            AND d.source_refs_json ->> '$[0].sourceId' = e.source_id
+            AND d.source_refs_json ->> '$[0].revision' = e.source_revision
+          WHERE d.subscription_id=${subscriptionId} AND d.channel='notification_view'
+        `;
+        assert.deepEqual(notices, [
+          {
+            key: row.key,
+            status: "delivered",
+            ruleId: null,
+            grantId: null,
+            executionRef: null,
+          },
+        ]);
       }).pipe(
         Effect.provide(
           layerSourceAuthorizationWithFolders(layerNoScratchProjects).pipe(

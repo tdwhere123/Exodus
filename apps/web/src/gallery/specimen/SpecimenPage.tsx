@@ -18,11 +18,7 @@ import {
 } from "~/ui/theme";
 import { TooltipProvider } from "~/ui/overlays/tooltip";
 
-import {
-  type EffortLevelId,
-  resolveEffectiveEffort,
-  type SpecimenModelStore,
-} from "./composer/modelCatalog";
+import { type EffortLevelId, type SpecimenModelStore } from "./composer/modelCatalog";
 import { useGalleryModelCatalog } from "./composer/useGalleryModelCatalog";
 import { GALLERY_ROUTE_PATH } from "../galleryGate";
 import { SceneOnboarding } from "./onboarding/SceneOnboarding";
@@ -259,7 +255,7 @@ export function SpecimenPage() {
   const [roomModels, setRoomModels] = useState<Record<string, string>>({});
   const branch = activity.branches[directory.activeId] ?? "main";
   const draftKey = directory.activeId + "/" + branch;
-  const [effortId, setEffortId] = useState<EffortLevelId>("medium");
+  const [effortId, setEffortId] = useState<EffortLevelId | null>("medium");
 
   const [spaceStore] = useState(() => {
     const store = createSpaceStore({ storage: null });
@@ -323,29 +319,22 @@ export function SpecimenPage() {
         : profile
           ? activeSlug
           : (roomModels[directory.activeId] ?? activeSlug),
-    effortId:
-      branch === "main" && profile
-        ? ((profile.effortId as EffortLevelId | null) ?? "medium")
-        : effortId,
+    effortId: branch === "main" && profile ? (profile.effortId as EffortLevelId | null) : effortId,
     effortDisplay: effortDisplay ?? (state.frame === "narrow" ? "dots" : "label"),
     onSelectModel: (slug) => {
       const chosen = catalog.find((entry) => entry.slug === slug);
-      const currentEffortId =
-        branch === "main" && profile
-          ? ((profile.effortId as EffortLevelId | null) ?? "medium")
-          : effortId;
-      const resolvedEffort = chosen ? resolveEffectiveEffort(chosen, currentEffortId) : null;
+      // A new model starts with its own defaults, never a nearest match to a different model.
       if (branch === "copies") {
         activity.setForkModel(slug);
-        if (resolvedEffort) setEffortId(resolvedEffort.id);
+        setEffortId(null);
       } else if (profile) {
         directory.patch(directory.activeId, {
           modelId: slug,
-          ...(resolvedEffort ? { effortId: resolvedEffort.id } : {}),
+          effortId: null,
         });
       } else {
         setRoomModels((prev) => ({ ...prev, [directory.activeId]: slug }));
-        if (resolvedEffort) setEffortId(resolvedEffort.id);
+        setEffortId(null);
       }
       if (chosen && !chosen.supportsFastMode) modelCatalog.onFastModeChange(false);
     },
