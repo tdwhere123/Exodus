@@ -240,3 +240,26 @@ it.effect("undoing the original organization leaves its Main source intact", () 
     ).toEqual([{ messageId, revision: 1, deletedAt: null }]);
   }).pipe(Effect.provide(runtime)),
 );
+
+it.effect(
+  "drops stale source links from the user record and refuses to organize a stale preview",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const { matterId } = yield* changeMatter(principal, organize);
+      yield* sql`UPDATE exodus_source_refs SET revision=revision+1 WHERE source_id=${source.sourceId}`;
+      expect(yield* queryMatters(principal, { action: "open", matterId })).toMatchObject({
+        kind: "open",
+        text: draft.text,
+        sources: [],
+      });
+      expect(yield* queryMatters(principal, { action: "preview", draft })).toEqual({
+        kind: "unavailable",
+      });
+      expect(
+        yield* Effect.flip(
+          changeMatter(principal, { ...organize, requestId: RequestId.make("another") }),
+        ),
+      ).toMatchObject({ _tag: "target_invalidated" });
+    }).pipe(Effect.provide(runtime)),
+);
