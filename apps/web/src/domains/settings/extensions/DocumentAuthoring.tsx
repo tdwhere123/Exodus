@@ -6,7 +6,7 @@ import type {
 } from "@exodus/contracts/observation";
 import type { BotId, EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { newExodusRequestId, useExodusDispatchCommand } from "~/environments/exodus";
 import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
@@ -177,6 +177,97 @@ export function RequestPackage({
   );
 }
 
+type InstallConsent = Pick<
+  Extract<DocumentExtensionRequest, { action: "install" }>,
+  "acceptPreview" | "acceptSummary"
+>;
+type Permissions = Pick<Trial, "preview" | "summary">;
+
+export function PackagePermissions({ target }: { readonly target: Permissions }) {
+  return (
+    <>
+      {target.preview && (
+        <span>
+          <T>Manual input</T>
+        </span>
+      )}
+      {target.summary && (
+        <span>
+          <T>
+            Transform monitored event titles only with separate permission on an approved Bot’s
+            monitor.
+          </T>
+        </span>
+      )}
+    </>
+  );
+}
+
+export function InstallAction({
+  entry,
+  target,
+  pending,
+  onInstall,
+  children,
+}: {
+  readonly entry: DocumentExtensionState | undefined;
+  readonly target: Permissions;
+  readonly pending: boolean;
+  readonly onInstall: (consent: InstallConsent) => void;
+  readonly children: ReactNode;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const installed = entry?.releases.find((item) => item.digest === entry.installedDigest);
+  const addsPreview = target.preview && !installed?.preview;
+  const addsSummary = target.summary && !installed?.summary;
+  const consent: InstallConsent = {
+    ...(target.preview && { acceptPreview: target.preview }),
+    ...(target.summary && { acceptSummary: target.summary }),
+  };
+  if (confirm) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {addsPreview && (
+          <p>
+            <T>This version adds access to text you enter for a preview.</T>
+          </p>
+        )}
+        {addsSummary && (
+          <p>
+            <T>This version adds event title transformations for authorized monitors.</T>
+          </p>
+        )}
+        <Button
+          size="xs"
+          disabled={pending}
+          onClick={() => {
+            setConfirm(false);
+            onInstall(consent);
+          }}
+        >
+          <T>Allow new permissions and install</T>
+        </Button>
+        <Button size="xs" variant="ghost" disabled={pending} onClick={() => setConfirm(false)}>
+          <T>Cancel</T>
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <Button
+      size="xs"
+      variant="secondary"
+      disabled={pending}
+      onClick={() => {
+        if (installed && (addsPreview || addsSummary)) setConfirm(true);
+        else onInstall(consent);
+      }}
+    >
+      {children}
+    </Button>
+  );
+}
+
 export function PackageEditor({
   catalog,
   pending,
@@ -198,10 +289,12 @@ export function PackageEditor({
     const result = await request({ action: "inspect", json: draft });
     if (result?.kind === "trial") setChecked({ json: draft, result });
   }
-  async function approve(action: "publish" | "installLocal") {
+  async function approve(
+    operation: { action: "publish" } | ({ action: "installLocal" } & InstallConsent),
+  ) {
     if (!trial?.passed || !catalog) return;
     const result = await request({
-      action,
+      ...operation,
       id: trial.id,
       digest: trial.digest,
       json: draft,
@@ -275,8 +368,9 @@ export function PackageEditor({
             catalog && (
               <>
                 <p>
-                  <T>Requests selected text only. Each Bot needs separate approval.</T>
+                  <T>Requests selected text. Each Bot needs separate approval.</T>
                 </p>
+                <PackagePermissions target={trial} />
                 {entry?.installedDigest && entry.installedDigest !== trial.digest && (
                   <p>
                     <T>Replacing the installed version disables it and clears Bot access.</T>
@@ -287,19 +381,21 @@ export function PackageEditor({
                 </p>
                 <div className="mt-1 flex flex-wrap gap-2">
                   {entry?.installedDigest !== trial.digest && (
-                    <Button
-                      size="xs"
-                      disabled={pending}
-                      onClick={() => void approve("installLocal")}
+                    <InstallAction
+                      key={`${trial.digest}:${entry?.revision ?? 0}`}
+                      entry={entry}
+                      target={trial}
+                      pending={pending}
+                      onInstall={(consent) => void approve({ action: "installLocal", ...consent })}
                     >
                       <T>Install privately</T>
-                    </Button>
+                    </InstallAction>
                   )}
                   <Button
                     size="xs"
                     variant="secondary"
                     disabled={pending}
-                    onClick={() => void approve("publish")}
+                    onClick={() => void approve({ action: "publish" })}
                   >
                     <T>Publish to local catalog</T>
                   </Button>

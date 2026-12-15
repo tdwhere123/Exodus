@@ -2,12 +2,17 @@ import type { AutomationGrantCeiling } from "@exodus/contracts/automation";
 import type { ObservationRule, ObservationSubscription } from "@exodus/contracts/observation";
 import {
   AutomationGrantId,
+  type BotId,
+  type EnvironmentId,
   NonNegativeInt,
   PositiveInt,
   type ProjectId,
 } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
+import { documentExtensionsCommand } from "~/domains/environment/observation/observationQueries";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { useAtomCommand } from "~/rpc/atomHooks";
 import { Button } from "~/ui/primitives/button";
 import { ConnectedAutomationEditorModal } from "../connected/ConnectedAutomationEditorModal";
 import {
@@ -27,11 +32,13 @@ function listenerCeiling(
   subscription: ObservationSubscription,
   projectId: ProjectId,
   rule: ObservationRule,
+  summaryTransform?: AutomationGrantCeiling["summaryTransform"],
 ): AutomationGrantCeiling {
   const targetId = rule.action.reportTargetConversationId ?? rule.reportTargetConversationId;
   const audience = rule.action.audience;
   return {
     schemaVersion: 1,
+    ...(summaryTransform ? { summaryTransform } : {}),
     sourceSelectors: [
       {
         ownerKind: "project",
@@ -63,12 +70,126 @@ function listenerCeiling(
   };
 }
 
+type SummaryTransform = NonNullable<AutomationGrantCeiling["summaryTransform"]>;
+
+function ListenerApproval({
+  environmentId,
+  botId,
+  pending,
+  approve,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: BotId;
+  readonly pending: boolean;
+  readonly approve: (transform?: SummaryTransform) => void;
+}) {
+  const gt = useGT();
+  const list = useAtomCommand(documentExtensionsCommand, { reportFailure: false });
+  const [options, setOptions] = useState<
+    readonly { label: string; transform: SummaryTransform }[] | "loading" | "failed"
+  >();
+  const [selected, setSelected] = useState<SummaryTransform>();
+  async function load() {
+    setOptions("loading");
+    try {
+      const response = await list({ environmentId, input: { action: "list" } });
+      if (response._tag !== "Success" || response.value.kind !== "catalog") {
+        setOptions("failed");
+        return;
+      }
+      setOptions(
+        response.value.extensions.flatMap((entry) => {
+          if (!entry.enabled || !entry.botIds.includes(botId)) return [];
+          const release = entry.releases.find(
+            (item) =>
+              item.digest === entry.installedDigest && !item.withdrawn && item.summary === true,
+          );
+          return release
+            ? [
+                {
+                  label: `${release.title} · ${entry.id} · ${release.version}`,
+                  transform: { id: entry.id, digest: release.digest, revision: entry.revision },
+                },
+              ]
+            : [];
+        }),
+      );
+    } catch {
+      setOptions("failed");
+    }
+  }
+  return (
+    <div className="grid min-w-0 justify-items-start gap-1">
+      {options && typeof options !== "string" && options.length > 0 ? (
+        <label className="grid w-full min-w-0 gap-1">
+          <T>File event title</T>
+          <select
+            className="min-w-0"
+            disabled={pending}
+            value={selected?.digest ?? ""}
+            onChange={(event) =>
+              setSelected(
+                options.find((item) => item.transform.digest === event.currentTarget.value)
+                  ?.transform,
+              )
+            }
+          >
+            <option value="">{gt("Keep original title")}</option>
+            {options.map(({ label, transform }) => (
+              <option key={transform.digest} value={transform.digest}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          disabled={pending || options === "loading"}
+          onClick={() => void load()}
+        >
+          {options === "loading" ? <T>Loading extensions…</T> : <T>Load title extensions</T>}
+        </Button>
+      )}
+      {options === "failed" && (
+        <p role="alert">
+          <T>Could not load extensions.</T>
+        </p>
+      )}
+      {options?.length === 0 && (
+        <p>
+          <T>No enabled title extensions authorized for this Bot.</T>
+        </p>
+      )}
+      {selected && (
+        <p className="text-(--ex-text-muted)">
+          <T>
+            This version transforms each authorized file event title locally before the Worker
+            receives it. No file contents or extra tools. An upgrade or revoked access blocks
+            processing without a fallback.
+          </T>
+        </p>
+      )}
+      <Button
+        size="xs"
+        variant="secondary"
+        disabled={pending || options === "loading"}
+        onClick={() => approve(selected)}
+      >
+        <T>Allow this listener</T>
+      </Button>
+    </div>
+  );
+}
+
 export function WorkspaceWatchActions({
   subscription,
 }: {
   readonly subscription: ObservationSubscription;
 }) {
   const gt = useGT();
+  const environmentId = usePrimaryEnvironmentId();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const sending = useRef(false);
@@ -77,6 +198,7 @@ export function WorkspaceWatchActions({
     useConnectedAutomationRuntime({});
   const projectId = subscription.projectId;
   if (
+    !environmentId ||
     !projectId ||
     liveStatus !== "ready" ||
     observationState.subscriptions[subscription.subscriptionId]?.version !== subscription.version
@@ -181,24 +303,30 @@ export function WorkspaceWatchActions({
                           selected destination.
                         </T>
                       </p>
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        disabled={pending}
-                        onClick={() =>
+                      <ListenerApproval
+                        key={JSON.stringify([
+                          environmentId,
+                          subscription.subscriptionId,
+                          subscription.version,
+                          rule.ruleId,
+                          rule.version,
+                          botId,
+                        ])}
+                        environmentId={environmentId}
+                        botId={botId}
+                        pending={pending}
+                        approve={(transform) =>
                           void send(
                             buildApproveContinuousGrantPlan(domainState, observationState, {
                               botId,
                               projectId,
                               grantId: AutomationGrantId.make(makeAutomationRequestId()),
                               requestId: makeAutomationRequestId(),
-                              ceiling: listenerCeiling(subscription, projectId, rule),
+                              ceiling: listenerCeiling(subscription, projectId, rule, transform),
                             }),
                           )
                         }
-                      >
-                        <T>Allow this listener</T>
-                      </Button>
+                      />
                     </>
                   ) : bound.matchingActiveGrants.includes(grant) ? (
                     <Button
@@ -224,6 +352,13 @@ export function WorkspaceWatchActions({
               )}
             {grant && (
               <div>
+                {grant.ceiling.summaryTransform && (
+                  <p className="wrap-anywhere text-(--ex-text-muted)">
+                    <T>File event title</T> · {grant.ceiling.summaryTransform.id} ·{" "}
+                    <T>Revision {grant.ceiling.summaryTransform.revision}</T> ·{" "}
+                    {grant.ceiling.summaryTransform.digest.slice(0, 12)}
+                  </p>
+                )}
                 <Button
                   size="xs"
                   variant="ghost-muted"

@@ -1,9 +1,17 @@
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { sameExtensionSection } from "~/space/spaceLayout";
-import { PackageEditor, RequestPackage, type Bots, type Actions } from "./DocumentAuthoring";
+import {
+  InstallAction,
+  PackageEditor,
+  PackagePermissions,
+  RequestPackage,
+  type Bots,
+  type Actions,
+} from "./DocumentAuthoring";
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type {
   DocumentExtensionRequest,
+  DocumentExtensionResponse,
   DocumentExtensionState,
 } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -58,6 +66,7 @@ function Release({
             <T> · Listed author: {release.author}</T>
           )}
         </span>
+        <PackagePermissions target={release} />
         {release.withdrawn ? (
           <T>Withdrawn</T>
         ) : (
@@ -65,11 +74,11 @@ function Release({
             {current ? (
               <T>Installed</T>
             ) : (
-              <Button
-                size="xs"
-                variant="secondary"
-                disabled={pending}
-                onClick={() => void request({ action: "install", ...target })}
+              <InstallAction
+                entry={entry}
+                target={release}
+                pending={pending}
+                onInstall={(consent) => void request({ action: "install", ...target, ...consent })}
               >
                 {!installed ? (
                   <T>Install</T>
@@ -79,7 +88,7 @@ function Release({
                 ) : (
                   <T>Roll back</T>
                 )}
-              </Button>
+              </InstallAction>
             )}
             <Button
               size="xs"
@@ -132,6 +141,84 @@ function Release({
             <T>Export package</T>
           </a>
         </>
+      )}
+    </div>
+  );
+}
+
+function ManualPreview({
+  entry,
+  digest,
+  pending,
+  request,
+}: Actions & { readonly entry: DocumentExtensionState; readonly digest: string }) {
+  const gt = useGT();
+  const [draft, setDraft] = useState<{
+    text: string;
+    result?: Extract<DocumentExtensionResponse, { kind: "preview" }>;
+  }>({ text: "" });
+  const valid = draft.text.length > 0 && draft.text.length <= 4096;
+  async function preview() {
+    if (!valid || pending) return;
+    const submitted = { text: draft.text };
+    setDraft(submitted);
+    const result = await request({
+      action: "preview",
+      id: entry.id,
+      expectedRevision: entry.revision,
+      digest,
+      text: submitted.text,
+    });
+    if (result?.kind === "preview") {
+      // Editing even back to the original text retires the in-flight preview.
+      setDraft((current) => (current === submitted ? { ...submitted, result } : current));
+    }
+  }
+  return (
+    <div className="grid min-w-0 gap-2">
+      <Textarea
+        size="sm"
+        rows={2}
+        aria-label={gt("Manual preview input")}
+        placeholder={gt("Enter text to try this version")}
+        spellCheck={false}
+        value={draft.text}
+        onChange={(event) => setDraft({ text: event.currentTarget.value })}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="xs"
+          variant="secondary"
+          disabled={pending || !valid}
+          onClick={() => void preview()}
+        >
+          <T>Run preview</T>
+        </Button>
+        <span className="text-(--ex-text-muted)">
+          <T>Runs once on this Host without a Bot.</T>
+        </span>
+        {draft.text.length > 4096 && (
+          <span role="alert">
+            <T>Enter up to 4,096 characters.</T>
+          </span>
+        )}
+      </div>
+      {draft.result && (
+        <div
+          role="status"
+          className="grid min-w-0 gap-1 rounded-(--ex-radius-control) bg-(--ex-surface-subtle) p-3"
+        >
+          <span className="text-(--ex-text-muted) tabular-nums">
+            {gt("Preview · {units} work units", { units: draft.result.workUnits })}
+          </span>
+          {draft.result.text === "" ? (
+            <T>Empty output</T>
+          ) : (
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere">
+              {draft.result.text}
+            </pre>
+          )}
+        </div>
       )}
     </div>
   );
@@ -245,6 +332,15 @@ function ExtensionRow({
           </div>
         </>
       )}
+      {entry.enabled && selected?.preview && !selected.withdrawn && (
+        <ManualPreview
+          key={`${selected.digest}:${entry.revision}`}
+          entry={entry}
+          digest={selected.digest}
+          pending={pending}
+          request={request}
+        />
+      )}
       {entry.releases.map((release) => (
         <Release
           key={`${release.digest}:${entry.revision}`}
@@ -299,6 +395,7 @@ function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId
           !signal?.aborted &&
           input.action !== "list" &&
           input.action !== "export" &&
+          input.action !== "preview" &&
           input.action !== "inspect"
         )
           invalidate();

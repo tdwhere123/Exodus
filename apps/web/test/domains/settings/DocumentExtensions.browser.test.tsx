@@ -147,6 +147,149 @@ it("uses Host revisions for Bot access and version changes, and refreshes on unk
   await expect.element(screen.getByRole("button", { name: "Roll back" })).toBeVisible();
 });
 
+it.each(["publish", "installLocal"] as const)(
+  "shows manual input before %s and only accepts it for installation",
+  async (action) => {
+    await using screen = await mount([]);
+    await screen.getByRole("button", { name: "Use example" }).click();
+    const source = screen.getByRole("textbox", { name: "Document package JSON" });
+    const json = (source.element() as HTMLTextAreaElement).value.replace(
+      '"selection"',
+      '"selection", "manualInput", "observationSummary"',
+    );
+    await source.fill(json);
+    respond({ ...trial, preview: true, summary: true });
+    await screen.getByRole("button", { name: "Check package" }).click();
+    await expect.element(screen.getByText("Manual input")).toBeVisible();
+    await expect
+      .element(screen.getByText(/Transform monitored event titles only with separate permission/))
+      .toBeVisible();
+    expect(run).toHaveBeenCalledTimes(2);
+    respond({ kind: "catalog", extensions: [] });
+    const name = action === "publish" ? "Publish to local catalog" : "Install privately";
+    await screen.getByRole("button", { name }).click();
+    expect(run.mock.calls.at(-1)?.[0].input).toEqual({
+      action,
+      id: entry.id,
+      expectedRevision: 0,
+      digest,
+      json,
+      ...(action === "installLocal" ? { acceptPreview: true, acceptSummary: true } : {}),
+    });
+  },
+);
+
+it("confirms event title access independently without granting manual input or Bot access", async () => {
+  const next = { ...release, version: "2.0.0", digest: "b".repeat(64), summary: true as const };
+  const current = { ...entry, enabled: true, releases: [next, release] };
+  await using screen = await mount([current]);
+  await screen.getByRole("button", { name: "Upgrade" }).click();
+  await expect
+    .element(screen.getByText(/This version adds event title transformations/))
+    .toBeVisible();
+  expect(run).toHaveBeenCalledTimes(1);
+  respond({
+    kind: "catalog",
+    extensions: [{ ...current, revision: 6, installedDigest: next.digest }],
+  });
+  await screen.getByRole("button", { name: "Allow new permissions and install" }).click();
+  expect(run.mock.calls.at(-1)?.[0].input).toEqual({
+    action: "install",
+    id: entry.id,
+    expectedRevision: 5,
+    digest: next.digest,
+    acceptSummary: true,
+  });
+  await expect.element(screen.getByRole("button", { name: "Allow Ada" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Run preview" })).not.toBeInTheDocument();
+  expect(run).toHaveBeenCalledTimes(2);
+});
+
+it("confirms added manual input and previews only the enabled version as plain text", async () => {
+  await page.viewport(360, 640);
+  const next = { ...release, version: "2.0.0", digest: "b".repeat(64), preview: true as const };
+  const current = { ...entry, enabled: true, releases: [next, release] };
+  await using screen = await mount([current]);
+  const input = screen.getByRole("textbox", { name: "Manual preview input" });
+  const upgrade = screen.getByRole("button", { name: "Upgrade" });
+  await expect.element(screen.getByText("Manual input")).toBeVisible();
+  await expect.element(input).not.toBeInTheDocument();
+  await upgrade.click();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  await upgrade.click();
+  expect(run).toHaveBeenCalledTimes(1);
+  const installed = { ...current, installedDigest: next.digest, enabled: false, revision: 6 };
+  respond({ kind: "catalog", extensions: [installed] });
+  await screen.getByRole("button", { name: "Allow new permissions and install" }).click();
+  expect(run.mock.calls.at(-1)?.[0].input).toEqual({
+    action: "install",
+    id: entry.id,
+    expectedRevision: 5,
+    digest: next.digest,
+    acceptPreview: true,
+  });
+  const enable = screen.getByRole("button", { name: "Enable" });
+  await expect.element(enable).toBeVisible();
+  await expect.element(input).not.toBeInTheDocument();
+  respond({ kind: "catalog", extensions: [{ ...installed, enabled: true, revision: 7 }] });
+  await enable.click();
+  const preview = screen.getByRole("button", { name: "Run preview" });
+  await expect.element(preview).toBeDisabled();
+  await input.fill("x".repeat(4097));
+  await expect.element(preview).toBeDisabled();
+  await input.fill("x".repeat(4096));
+  await expect.element(preview).toBeEnabled();
+  await input.fill("manual only");
+  expect(run).toHaveBeenCalledTimes(3);
+  const literal = "<strong>literal</strong>";
+  respond({ kind: "preview", text: literal, workUnits: 12 });
+  await preview.click();
+  expect(run.mock.calls.at(-1)?.[0]).toEqual({
+    environmentId,
+    input: {
+      action: "preview",
+      id: entry.id,
+      expectedRevision: 7,
+      digest: next.digest,
+      text: "manual only",
+    },
+  });
+  await expect.element(screen.getByText(literal)).toBeVisible();
+  expect(send).not.toHaveBeenCalled();
+  respond({ kind: "catalog", extensions: [{ ...current, revision: 8 }] });
+  await screen.getByRole("button", { name: "Roll back" }).click();
+  await expect.element(input).not.toBeInTheDocument();
+  await expect.element(screen.getByText(literal)).not.toBeInTheDocument();
+});
+
+it("retires late preview results even after restoring the original input", async () => {
+  const current = { ...entry, enabled: true, releases: [{ ...release, preview: true as const }] };
+  await using screen = await mount([current]);
+  const input = screen.getByRole("textbox", { name: "Manual preview input" });
+  const preview = screen.getByRole("button", { name: "Run preview" });
+  await input.fill("before");
+  const late = Promise.withResolvers<{ _tag: "Success"; value: DocumentExtensionResponse }>();
+  run.mockReturnValueOnce(late.promise);
+  await preview.click();
+  await input.fill("after");
+  await input.fill("before");
+  late.resolve({ _tag: "Success", value: { kind: "preview", text: "stale", workUnits: 1 } });
+  await expect.element(preview).toBeEnabled();
+  await expect.element(screen.getByText("stale")).not.toBeInTheDocument();
+  respond({ kind: "preview", text: "fresh", workUnits: 1 });
+  await preview.click();
+  await expect.element(screen.getByText("fresh", { exact: true })).toBeVisible();
+  await input.fill("changed");
+  await expect.element(screen.getByText("fresh", { exact: true })).not.toBeInTheDocument();
+  respond({ kind: "preview", text: "final preview", workUnits: 1 });
+  await preview.click();
+  await expect.element(screen.getByText("final preview")).toBeVisible();
+  respond({ kind: "catalog", extensions: [{ ...current, enabled: false, revision: 6 }] });
+  await screen.getByRole("button", { name: "Disable" }).click();
+  await expect.element(input).not.toBeInTheDocument();
+  await expect.element(screen.getByText("final preview")).not.toBeInTheDocument();
+});
+
 it("discards a checked package without publishing or installing it", async () => {
   await using screen = await mount([]);
   await screen.getByRole("button", { name: "Use example" }).click();
