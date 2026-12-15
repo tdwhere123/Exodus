@@ -10,7 +10,7 @@ import type {
   CommandReceipt,
 } from "@exodus/contracts/protocol/command";
 import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
-import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { ExecutionSnapshotId, hasLeadingProviderCommand } from "@exodus/contracts/execution";
 import {
   MainCancelQueuedItemCommand,
   MainClearQueueCommand,
@@ -47,6 +47,7 @@ import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegi
 import { WorkspaceFolders } from "../../workspace/files/fs/WorkspaceFolders.ts";
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
+import { readEditorGrantRevision } from "../../execution/context/editorDisclosure.ts";
 import { readBotById } from "../../bot/identity/botStore.ts";
 import { hasUnsafeHandoffReplay, persistHandoffIntentInTx } from "../handoff/handoffEvidence.ts";
 import {
@@ -335,6 +336,32 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   if (bot === undefined || bot.lifecycle !== "active") {
     return yield* Effect.fail({ _tag: "target_invalidated" } as const);
   }
+  // An editor grant belongs to the original question alone. Steers reuse that
+  // question's snapshot and must not inherit its disclosure.
+  if (prep.steeredTargetSnapshot?.editorDisclosure !== undefined) {
+    return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+  }
+  let editorDisclosure: ExecutionSnapshotAdmission["editorDisclosure"];
+  if (payload.editorDisclosure !== undefined) {
+    if (
+      questionBinding !== undefined ||
+      payload.steerTargetRunId !== undefined ||
+      payload.composerContext !== undefined ||
+      payload.attachments?.length ||
+      hasLeadingProviderCommand(payload.text) ||
+      payload.heldQueueDisposition !== undefined
+    ) {
+      return yield* Effect.fail({ _tag: "target_invalidated" } as const);
+    }
+    const target = payload.editorDisclosure;
+    if (prep.targetProjectId !== null && prep.targetProjectId !== target.projectId) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
+    const grantRevision = yield* readEditorGrantRevision(bot.botId, target.projectId);
+    if (grantRevision === undefined)
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    editorDisclosure = { target, botId: bot.botId, messageId, grantRevision };
+  }
   const { changes, bindingCreated, createNativeThread } = yield* commitMainSendBinding(
     prep,
     nowIso,
@@ -362,14 +389,17 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
           t3ThreadId: prep.targetThreadId,
           workspaceIdentity: prep.workspaceIdentity,
           modelSelection: prep.modelSelection,
-          allowedToolIds: yield* resolveFrozenToolIds({
-            kind: "bot_main",
-            botId: bot.botId,
-            grantedProjectId: prep.targetProjectId,
-            isMainBot: bot.isMain,
-          }),
+          ...(editorDisclosure === undefined ? {} : { editorDisclosure }),
+          allowedToolIds: editorDisclosure
+            ? []
+            : yield* resolveFrozenToolIds({
+                kind: "bot_main",
+                botId: bot.botId,
+                grantedProjectId: prep.targetProjectId,
+                isMainBot: bot.isMain,
+              }),
           toolPolicyRevision: 1 as Revision,
-          allowedSkillIds: [...prep.allowedSkillIds],
+          allowedSkillIds: editorDisclosure ? [] : [...prep.allowedSkillIds],
           createdAt: nowIso,
         };
   const resultValue: MainSendResult = {

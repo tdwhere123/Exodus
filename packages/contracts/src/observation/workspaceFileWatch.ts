@@ -1,3 +1,5 @@
+import { strictCommandStruct } from "../protocol/command/primitives.ts";
+import { FileContentRevision } from "../workspace/files/collaboration.ts";
 import { ProjectId, TrimmedNonEmptyString } from "../protocol/identity/baseSchemas.ts";
 import { EntityVersion, ObservationSubscriptionId } from "../protocol/identity/ids.ts";
 import * as Schema from "effect/Schema";
@@ -114,3 +116,29 @@ export const CurrentFileResponse = Schema.Union([
   Schema.Struct({ state: Schema.Literals(["unavailable", "not_authorized"]) }),
 ]);
 export type CurrentFileResponse = typeof CurrentFileResponse.Type;
+
+// Single user request. No path, selection or diagnostic supplied as message text.
+export const EditorDisclosure = strictCommandStruct({
+  ...CurrentFileRequest.fields,
+  revision: FileContentRevision,
+  includeName: Schema.Boolean,
+  selection: Schema.optionalKey(
+    strictCommandStruct({
+      from: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      to: Schema.Int.check(Schema.isGreaterThan(0)),
+    }).check(
+      Schema.makeFilter(({ from, to }) => to > from && to - from <= 4096, {
+        expected: "an editor selection of 1 to 4096 UTF-16 code units",
+      }),
+    ),
+  ),
+  diagnostics: Schema.Boolean,
+}).check(
+  Schema.makeFilter(
+    (input) => input.includeName || input.diagnostics || input.selection !== undefined,
+    {
+      expected: "at least one explicitly selected material",
+    },
+  ),
+);
+export type EditorDisclosure = typeof EditorDisclosure.Type;

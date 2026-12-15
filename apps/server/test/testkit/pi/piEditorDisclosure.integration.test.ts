@@ -1,0 +1,170 @@
+// @effect-diagnostics nodeBuiltinImport:off - require the pinned artifact at suite registration.
+import * as NodeFS from "node:fs";
+import { expect, it } from "@effect/vitest";
+import {
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@exodus/contracts/access";
+import { MainSendCommand, MainSendResult } from "@exodus/contracts/conversation";
+import { EditorDisclosure } from "@exodus/contracts/observation";
+import { type BotId, CommandId, ProjectId, RequestId } from "@exodus/contracts/protocol/identity";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { BotService } from "../../../src/bot/identity/BotService.ts";
+import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/ProjectionStore.ts";
+import { readContentRevision } from "../../../src/workspace/files/fs/fileContentRevision.ts";
+import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
+import { grantProject, revokeProject } from "../../access/session/Authorization.testkit.ts";
+import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
+import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
+
+requirePinnedPiExecutable(NodeFS.existsSync);
+
+it.live(
+  "discloses a pinned selection once and denies another Bot, stale file and revoked grant",
+  () =>
+    Effect.gen(function* () {
+      const pi = yield* makePiTestHarness({
+        modelOptions: { promptCache: { short: 11 } },
+        replies: [
+          { chunks: [{ text: "Please check the separator." }] },
+          { chunks: [{ text: "OK." }] },
+        ],
+      });
+      yield* pi.instance.snapshot.refresh;
+      expect((yield* pi.instance.snapshot.getSnapshot).status).toBe("ready");
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "editor-selected-" }),
+      );
+      const relativePath = "private-name-42.json";
+      const file = path.join(directory, relativePath);
+      const prefix = '{ "private": "outside-42 🌱",\r\n "value": "';
+      const marker = "only-selected-42";
+      yield* fs.writeFileString(file, prefix + marker + '" !!! }');
+      const from = prefix.replace("\r\n", "\n").length;
+      const projectId = ProjectId.make("project:editor");
+      const target = yield* Schema.decodeUnknownEffect(EditorDisclosure)({
+        projectId,
+        directory,
+        relativePath,
+        revision: yield* Effect.promise(() => readContentRevision(file)),
+        selection: { from, to: from + marker.length },
+        diagnostics: true,
+        includeName: false,
+      });
+      yield* Effect.gen(function* () {
+        yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+        yield* (yield* ProjectService).create({
+          commandId: CommandId.make("editor-project"),
+          projectId,
+          title: "Editor",
+          workspaceRoot: directory,
+        });
+        const bots = yield* BotService;
+        const create = (name: string) =>
+          bots.createBot({
+            name,
+            identityColor: "sage",
+            defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+          });
+        const { bot } = yield* create("Reader");
+        const { bot: other } = yield* create("Other");
+        const grant = { botId: bot.botId, projectId };
+        expect((yield* grantProject("editor-grant", grant)).outcome.kind).toBe("success");
+        const send = yield* makeCommandDispatch(
+          verifyHumanOperatePrincipal({
+            sessionId: "editor-human",
+            subject: "owner",
+            scopes: [
+              AuthOrchestrationReadScope,
+              AuthOrchestrationOperateScope,
+              AuthFilesystemReadScope,
+            ],
+          }),
+        );
+        const ask = (botId: BotId, text: string, disclose = true) =>
+          send({
+            command: MainSendCommand,
+            requestId: RequestId.make(text),
+            expectedVersion: null,
+            payload: { botId, text, ...(disclose ? { editorDisclosure: target } : {}) },
+          });
+        const wait = Effect.fn("EditorDisclosureFixture.wait")(function* (
+          text: string,
+          disclose = true,
+        ) {
+          const { outcome } = yield* ask(bot.botId, text, disclose);
+          if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
+          const { threadId, messageId } = yield* Schema.decodeUnknownEffect(MainSendResult)(
+            outcome.value,
+          );
+          const result = yield* (yield* EventSinkV2)
+            .stream({ bounded: true, threadId, afterSequence: 0 })
+            .pipe(
+              Stream.filter(
+                ({ event }) =>
+                  (event.type === "run.created" || event.type === "run.updated") &&
+                  event.payload.userMessageId === messageId &&
+                  ["completed", "failed", "interrupted", "cancelled"].includes(
+                    event.payload.status,
+                  ),
+              ),
+              Stream.runHead,
+              Effect.timeout("15 seconds"),
+            );
+          const { event } = Option.getOrThrow(result);
+          if (event.type !== "run.created" && event.type !== "run.updated")
+            throw new Error("Missing run");
+          return event.payload;
+        });
+        expect((yield* ask(other.botId, "Read without a grant")).outcome.kind).toBe("error");
+        expect(pi.endpoint.requestCount).toBe(0);
+        const answered = yield* wait("Why does this file fail to parse?");
+        expect(answered.status).toBe("completed");
+        const store = yield* ProjectionStoreV2;
+        const projection = yield* store.getThreadProjection(answered.threadId);
+        const session = projection.providerThreads.find(
+          ({ id }) => id === answered.providerThreadId,
+        )?.nativeThreadRef?.nativeId;
+        expect(session).toEqual(expect.any(String));
+        expect(yield* fs.readFileString(session!)).not.toContain(marker);
+        const usage = projection.providerTurns.find(
+          ({ nodeId }) => nodeId === answered.rootNodeId,
+        )?.tokenUsage;
+        expect(usage?.usedTokens).toBeGreaterThan(0);
+        expect(usage?.promptCacheTtlMs).toBeUndefined();
+        const first = pi.endpoint.requests[0]!;
+        expect(first.rawBody).toContain(marker);
+        expect(first.rawBody).toContain("JSON.parse");
+        expect(first.rawBody).toContain("invalid");
+        expect(first.rawBody).not.toContain("outside-42");
+        expect(first.rawBody).not.toContain(relativePath);
+        expect((first.body as { tools?: unknown[] }).tools ?? []).toEqual([]);
+        const ordinary = yield* wait("Next question", false);
+        expect(ordinary.status).toBe("completed");
+        const next = yield* store.getThreadProjection(ordinary.threadId);
+        expect(
+          next.providerTurns.find(({ nodeId }) => nodeId === ordinary.rootNodeId)?.tokenUsage
+            ?.promptCacheTtlMs,
+        ).toBe(11_000);
+        expect(pi.endpoint.requests[1]!.rawBody).not.toContain(marker);
+        yield* fs.writeFileString(file, "replacement-42");
+        expect((yield* wait("Check previous revision")).status).toBe("failed");
+        expect((yield* revokeProject("editor-revoke", grant)).outcome.kind).toBe("success");
+        expect((yield* ask(bot.botId, "Try after revoke")).outcome.kind).toBe("error");
+        expect(pi.endpoint.requestCount).toBe(2);
+      }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.provide(piTestServices)),
+);

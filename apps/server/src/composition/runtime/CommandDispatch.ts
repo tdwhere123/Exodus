@@ -13,6 +13,7 @@ import {
   ChapterRenameMarkCommand,
   ConversationReadCursorUserCommands,
   ForkUserCommands,
+  MainSendCommand,
   RemoveRoomMemberResult,
   RoomCancelDeliveryCommand,
   RoomClearMemberQueueCommand,
@@ -33,6 +34,7 @@ import {
 import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
 import {
   AuthSettingsWriteScope,
+  AuthFilesystemReadScope,
   GrantBotProjectCommand,
   RevokeBotProjectCommand,
 } from "@exodus/contracts/access";
@@ -530,6 +532,14 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
     callOptions?: { readonly principal?: VerifiedHumanPrincipal },
   ): Effect.fn.Return<CommandReceipt, CommandError> {
     const effectivePrincipal = callOptions?.principal ?? principal;
+    if (
+      envelope.command === MainSendCommand &&
+      "editorDisclosure" in envelope.payload &&
+      (!isVerifiedHumanOperatePrincipal(effectivePrincipal) ||
+        !effectivePrincipal.scopes.includes(AuthFilesystemReadScope))
+    ) {
+      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    }
     if (
       commandRequiresHumanPrincipal(envelope.command) &&
       !isVerifiedHumanOperatePrincipal(effectivePrincipal)

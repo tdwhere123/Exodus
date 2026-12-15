@@ -82,6 +82,7 @@ const loopbackOptions = new Map([mcp.href,
 ].map((url) => [url, urlToHttpOptions(new URL(url))]));
 let bridgeReady = false;
 let promptCache;
+let privatePrompt = false;
 const idleCompaction = new AsyncLocalStorage();
 const maintenanceAtStartup = takeProcessEnv("EXODUS_PI_MAINTENANCE_OPERATION_ID");
 
@@ -363,8 +364,16 @@ const guard = Object.freeze({
   },
   bridgeToken: () => context.mcpToken,
   isMaintenanceSession: () => maintenanceAtStartup !== undefined,
+  // This guard and its credentials are scoped to one protected Run. Never let
+  // Pi retain a one-shot disclosure as an idle refresh request.
+  disablePromptCacheWarm() {
+    privatePrompt = true;
+    promptCache = undefined;
+  },
   notePromptCache(sessionId, model, ttlMs) {
+    if (privatePrompt) return false;
     promptCache = { sessionId, provider: model.provider, modelId: model.id, ttlMs, startedAtMs: Date.now(), winner: undefined };
+    return true;
   },
   promptCacheFor(session) {
     const { sessionId, model } = session;
@@ -538,7 +547,7 @@ const codingAgent = (source) => {
   // Observe the exact request options that Pi passes to its own cache warmer.
   patched = replaceOnce(patched,
     "options2?.sessionId===sessionManager.getSessionId()&&cacheWarmer.start({model:model2,context,options:requestOptions},cacheContextIsCurrent(model2))",
-    "options2?.sessionId===sessionManager.getSessionId()&&(globalThis.__exodusTransportGuard.notePromptCache(sessionManager.getSessionId(),model2,getPromptCacheTtlMs(model2,requestOptions)),cacheWarmer.start({model:model2,context,options:requestOptions},cacheContextIsCurrent(model2)))");
+    "options2?.sessionId===sessionManager.getSessionId()&&globalThis.__exodusTransportGuard.notePromptCache(sessionManager.getSessionId(),model2,getPromptCacheTtlMs(model2,requestOptions))&&cacheWarmer.start({model:model2,context,options:requestOptions},cacheContextIsCurrent(model2))");
   patched = replaceOnce(patched,
     'case"get_state":{let state2={model:session.model,',
     'case"get_state":{let state2={model:session.model,exodusSessionLeafId:session.sessionManager.getLeafId(),exodusPromptCache:globalThis.__exodusTransportGuard.promptCacheFor(session),exodusCompactionReserveTokens:globalThis.__exodusTransportGuard.compactionReserveFor(session),');

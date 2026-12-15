@@ -59,6 +59,7 @@ export {
   WorkspaceFileSubscriptionConfig,
   WorkspaceFileWatchFailure,
   CurrentFileRequest,
+  EditorDisclosure,
   CurrentFileResponse,
   WorkspaceFileWatchPreviewRequest,
   WorkspaceFileWatchPreviewResponse,

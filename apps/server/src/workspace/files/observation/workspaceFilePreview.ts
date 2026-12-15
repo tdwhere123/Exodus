@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- only path metadata and bounded ignore rules are read.
+// @effect-diagnostics nodeBuiltinImport:off -- identity checks and bounded reads use one pinned handle.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -6,6 +7,7 @@ import * as NodePath from "node:path";
 import type {
   CurrentFileRequest,
   CurrentFileResponse,
+  EditorDisclosure,
   WorkspaceFileWatchPreviewRequest,
   WorkspaceFileWatchPreviewResponse,
 } from "@exodus/contracts/observation";
@@ -109,7 +111,7 @@ async function decidePath(
   config: CanonicalWorkspaceFileConfig,
   segments: ReadonlyArray<string>,
   pinDirectories: boolean,
-): Promise<Verdict | NodeFS.BigIntStats> {
+): Promise<Verdict | { readonly path: string; readonly stat: NodeFS.BigIntStats }> {
   try {
     if (!(await lstat(root)).isDirectory()) return "directory_unavailable";
   } catch {
@@ -138,7 +140,7 @@ async function decidePath(
       if (!stat.isDirectory() && !stat.isFile()) return "path_unavailable";
       const verdict = workspaceFileFilterDecision(config, rules, relative, stat.isDirectory());
       if (verdict !== "matches") return verdict;
-      if (index + 1 === segments.length) return stat;
+      if (index + 1 === segments.length) return { path: child, stat };
     } catch {
       return "path_unavailable";
     }
@@ -190,33 +192,121 @@ export const previewWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.preview")
   } satisfies WorkspaceFileWatchPreviewResponse;
 });
 
-export const readCurrentFile = Effect.fn("WorkspaceFiles.current")(function* ({
+const inspectCurrent = Effect.fn("WorkspaceFiles.inspectCurrent")(function* ({
   projectId,
   directory,
   relativePath,
 }: CurrentFileRequest) {
-  const result = yield* inspectPath({
+  return yield* inspectPath({
     config: { projectId, directory, respectGitignore: true },
     relativePath,
   });
+});
+
+export const readCurrentFile = Effect.fn("WorkspaceFiles.current")(function* (
+  input: CurrentFileRequest,
+) {
+  const result = yield* inspectCurrent(input);
   if (typeof result === "string") {
     return {
       state: result === "not_authorized" ? "not_authorized" : "unavailable",
     } satisfies CurrentFileResponse;
   }
-  if (!result.isFile() || result.nlink !== 1n || result.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+  const { stat } = result;
+  if (!stat.isFile() || stat.nlink !== 1n || stat.size > BigInt(Number.MAX_SAFE_INTEGER)) {
     return { state: "unavailable" } as const;
   }
   return {
     state: "available",
-    modifiedAt: result.mtime.toISOString(),
-    byteSize: Number(result.size),
+    modifiedAt: stat.mtime.toISOString(),
+    byteSize: Number(stat.size),
   } satisfies CurrentFileResponse;
 });
 
+function jsonDiagnostic(contents: string) {
+  try {
+    JSON.parse(contents);
+    return { source: "JSON.parse", status: "valid" };
+  } catch (error) {
+    // Some JSON parsers echo the input. Only location data may leave this boundary.
+    const position =
+      error instanceof SyntaxError
+        ? / at position (\d+) \(line \d+ column \d+\)$/u.exec(error.message)?.[1]
+        : undefined;
+    return {
+      source: "JSON.parse",
+      status: "invalid",
+      ...(position ? { offset: Number(position) } : {}),
+    };
+  }
+}
+
+/** The caller has separately authorized this Bot, project and single request. */
+export const readEditorMaterial = Effect.fn("WorkspaceFiles.readEditorMaterial")(function* (
+  input: EditorDisclosure,
+) {
+  const result = yield* inspectCurrent(input);
+  if (typeof result === "string") return null;
+  const { path, stat } = result;
+  const { revision, selection } = input;
+  const matches = (candidate: NodeFS.BigIntStats) =>
+    candidate.isFile() &&
+    candidate.nlink === 1n &&
+    sameInode(stat, candidate) &&
+    candidate.size === BigInt(revision.byteSize) &&
+    candidate.mtimeNs.toString() === revision.mtimeNs;
+  if (!matches(stat) || revision.byteSize > 1024 * 1024) return null;
+  return yield* Effect.tryPromise({
+    try: async () => {
+      const file = await NodeFSP.open(path, readRuleFlags);
+      try {
+        if (!matches(await file.stat({ bigint: true })) || (await NodeFSP.realpath(path)) !== path)
+          return null;
+        const bytes = Buffer.alloc(revision.byteSize);
+        let read = 0;
+        while (read < bytes.length) {
+          const { bytesRead } = await file.read(bytes, read, bytes.length - read, read);
+          if (!bytesRead) return null;
+          read += bytesRead;
+        }
+        if (
+          NodeCrypto.createHash("sha256").update(bytes).digest("hex") !== revision.digest ||
+          !matches(await file.stat({ bigint: true })) ||
+          !matches(await lstat(path)) ||
+          (await NodeFSP.realpath(path)) !== path ||
+          bytes.includes(0)
+        )
+          return null;
+        const contents = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+        // CodeMirror counts UTF-16 offsets and maps each line break to one position.
+        const text = contents.replace(/\r\n?/gu, "\n");
+        if (selection && selection.to > text.length) return null;
+        return {
+          ...(input.includeName ? { name: NodePath.basename(path) } : {}),
+          ...(selection ? { selection: text.slice(selection.from, selection.to) } : {}),
+          ...(input.diagnostics
+            ? {
+                diagnostics: /\.json$/iu.test(path)
+                  ? jsonDiagnostic(contents)
+                  : { status: "unavailable" },
+              }
+            : {}),
+        };
+      } finally {
+        await file.close();
+      }
+    },
+    catch: () => "unavailable" as const,
+  }).pipe(Effect.orElseSucceed(() => null));
+});
+
+/** The managed root must be resolved against the caller's authorization transaction.
+ * @effect-expect-leaking SqlClient
+ */
 export class CurrentFileSource extends Context.Service<
   CurrentFileSource,
   {
     readonly read: typeof readCurrentFile;
+    readonly readDisclosure: typeof readEditorMaterial;
   }
 >()("@exodus/server/workspace/files/observation/workspaceFilePreview/CurrentFileSource") {}

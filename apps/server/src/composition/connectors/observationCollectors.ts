@@ -96,6 +96,7 @@ import {
 import {
   CurrentFileSource,
   readCurrentFile,
+  readEditorMaterial,
 } from "../../workspace/files/observation/workspaceFilePreview.ts";
 import { workspaceFileSourceDefinition } from "../../workspace/files/observation/workspaceFileSource.ts";
 import {
@@ -315,7 +316,7 @@ export const layerObservationCollectors = Layer.effectContext(
       {
         id: "workspace.current-file",
         apiVersion: 1,
-        activate: () => ({ readCurrentFile }),
+        activate: () => ({ readCurrentFile, readEditorMaterial }),
       },
       {},
     );
@@ -677,16 +678,21 @@ export const layerObservationCollectors = Layer.effectContext(
     );
     yield* scheduler.register("workflow-pull-request-observation", collectWorkflowWaitsDue());
     yield* registerAutomation();
+    const activeFileSource = Effect.tryPromise({
+      try: currentFile.ready,
+      catch: () => new ObservationCollectorFailed({ detail: "Current file source unavailable" }),
+    }).pipe(Effect.option);
     return Context.make(WorkspaceFileWatchReadout, { readReceipt: watch.readReceipt }).pipe(
       Context.add(CurrentFileSource, {
         read: Effect.fn("CurrentFileSource.read")(function* (input) {
-          const source = yield* Effect.tryPromise({
-            try: currentFile.ready,
-            catch: () =>
-              new ObservationCollectorFailed({ detail: "Current file source unavailable" }),
-          }).pipe(Effect.option);
+          const source = yield* activeFileSource;
           if (Option.isNone(source)) return { state: "unavailable" } as const;
           return yield* source.value.readCurrentFile(input);
+        }),
+        readDisclosure: Effect.fn("CurrentFileSource.readDisclosure")(function* (input) {
+          const source = yield* activeFileSource;
+          if (Option.isNone(source)) return null;
+          return yield* source.value.readEditorMaterial(input);
         }),
       }),
     );

@@ -14,6 +14,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import { readExecutionSnapshot } from "../../../execution/binding/executionSnapshots.ts";
+import { authorizeEditorDisclosure } from "../../../execution/context/editorDisclosure.ts";
+import { CurrentFileSource } from "../../../workspace/files/observation/workspaceFilePreview.ts";
 import { parseBearerToken } from "../../../access/session/EnvironmentAuth.ts";
 import type { McpThreadCaller } from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../../mcp/server/McpSessionRegistry.ts";
@@ -153,6 +155,27 @@ const bootstrap = Effect.fn("ExodusExecutionPermit.bootstrap")(function* () {
     : forbidden;
 });
 
+const editorMaterial = Effect.fn("ExodusExecutionPermit.editorMaterial")(function* (
+  authorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
+  caller: McpThreadCaller,
+  run: NonNullable<McpThreadCaller["execution"]>,
+) {
+  const snapshot = yield* readExecutionSnapshot({ runId: run.runId });
+  if (!snapshot?.editorDisclosure) return undefined;
+  const source = yield* Effect.serviceOption(CurrentFileSource);
+  if (
+    Option.isNone(authorization) ||
+    Option.isNone(source) ||
+    snapshot.bindingId !== run.bindingId ||
+    snapshot.bindingGeneration !== run.bindingGeneration
+  )
+    return null;
+  const live = yield* authorization.value.readLiveCallerByThread(caller.threadId);
+  if (!live || !(yield* authorizeEditorDisclosure(snapshot, live, authorization.value)))
+    return null;
+  return yield* source.value.readDisclosure(snapshot.editorDisclosure.target);
+});
+
 const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthorizePreparedSend")(
   function* (
     authorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
@@ -162,6 +185,12 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
   ) {
     const prepared = yield* readPreparedSelectedSources(run.runId, assemblyIds);
     if (!prepared.ok) return false;
+    // A retry may have already submitted its evidence. Revalidate the pinned file
+    // and grant on every provider send, including when no prepared rows remain.
+    if (assemblyIds.length > 0) {
+      const material = yield* editorMaterial(authorization, caller, run);
+      if (material === null || (material !== undefined && assemblyIds.length !== 1)) return false;
+    }
     if (prepared.sources.length === 0) return true;
     if (Option.isNone(authorization)) return false;
     const liveCaller = yield* authorization.value
@@ -298,10 +327,19 @@ const getContext = Effect.fn("ExodusExecutionPermit.getContext")(function* () {
   if (run === undefined) return forbidden;
   const context = yield* run.registry.getExecutionContext?.(run.caller) ?? Effect.undefined;
   if (context?.active !== true || context.stablePrefix === null) return forbidden;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const material =
+    Option.isSome(sql) && !context.acked
+      ? yield* editorMaterial(run.authorization, run.caller, run.execution).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql.value),
+        )
+      : undefined;
+  if (material === null) return forbidden;
   return HttpServerResponse.jsonUnsafe(
     {
       deliveryId: context.deliveryId,
       stablePrefix: context.stablePrefix,
+      ...(material === undefined ? {} : { editorMaterial: material }),
     },
     { headers: { "cache-control": "no-store" } },
   );
