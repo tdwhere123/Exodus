@@ -1,74 +1,89 @@
-# Build a local document extension
+# Build and run a declarative extension
 
-Use a checkout with workspace dependencies installed and the Node version in
-[pins.json](../../pins.json). The [SDK](../../packages/observation-core/package.json)
-is a private workspace package. Run this from the repository root in Bash.
-The server workspace resolves the SDK import. No running Host or Bot is needed.
+## Standalone SDK
+
+The maintainer uses Node 26.13.1 in the installed checkout to produce a
+relocatable directory. Give the complete directory to the author, including
+the licenses. The author needs Node alone and can work offline.
 
 ```bash
-out=$(mktemp -d)
-(
-  cd apps/server || exit 1
-  node --input-type=module <<'JS'
-import { buildDocumentPackage, trialDocumentPackage } from "@exodus/observation-core/documentPackage";
-
-const json = buildDocumentPackage({
-  manifest: {
-    apiVersion: 1,
-    id: "example.todo",
-    version: "1.0.0",
-    provides: { name: "document.extract", major: 1 },
-    input: "document",
-  },
-  title: "TODO lines",
-  author: "Example Studio",
-  permissions: ["selection"],
-  program: { apiVersion: 1, steps: [{ op: "keepLines", contains: "TODO" }] },
-  tests: [{ input: "done\nTODO fix", expected: "TODO fix" }],
-});
-const trial = trialDocumentPackage(json);
-if (!trial.passed) throw new Error(JSON.stringify(trial));
-process.stdout.write(json);
-JS
-) > "$out/example.todo.json" && sha256sum "$out/example.todo.json"
+node scripts/exodus/extensions/build-sdk.mjs /tmp/exodus-kit
 ```
 
-The trial runs the embedded examples locally. Keep the printed SHA-256 and
-the exact UTF-8 file. Even a trailing newline changes the digest. Use synthetic
-examples because anyone receiving the package can read them.
+From an empty directory outside the checkout, save these two files. The first
+package provides a versioned event decoder. The second counts repeated lines.
+Its tests use the output contract of the decoder and run independently.
 
-## Install and use
+```bash
+cat >events.json <<'JSON'
+{"manifest":{"apiVersion":1,"id":"studio.events","version":"1.0.0","provides":{"name":"studio.lines","major":2},"input":"document"},"title":"Event decoder","author":"Lab Studio","permissions":["selection","manualInput"],"program":{"apiVersion":1,"steps":[{"op":"jsonField","field":"events"}]},"tests":[{"input":"{\"events\":\"ok\"}","expected":"ok"}]}
+JSON
+cat >totals.json <<'JSON'
+{"manifest":{"apiVersion":1,"id":"studio.totals","version":"1.0.0","provides":{"name":"studio.counts","major":1},"input":{"name":"studio.lines","major":2}},"title":"Event totals","author":"Lab Studio","view":"lines","navigation":true,"permissions":["selection","manualInput"],"program":{"apiVersion":1,"steps":[{"op":"countLines"}]},"tests":[{"input":"ok\nok","expected":"2 × ok"}]}
+JSON
+kit=/tmp/exodus-kit/exodus-sdk.mjs
+for name in events totals; do
+  node "$kit" build "$name.json" "$name.pkg" &&
+  node "$kit" test "$name.pkg" &&
+  node "$kit" publish "$name.pkg" ./source || exit 1
+done
+node "$kit" serve ./source 17859
+```
 
-1. On a connected Host with settings and operation access, open **Extensions**
-   and find **Document extensions**. Paste the file contents into **Document
-   package JSON** and choose **Check package**. The Host runs the examples in
-   isolation. A passing check grants no access.
-2. Choose **Install privately**. Alternatively, **Publish to local catalog**
-   makes the version available on this Host only. Choose **Install** separately.
-3. Choose **Enable**, then **Allow** for the intended Bot under **Selected text**.
-   The Bot still needs project access. Use **Revoke** to remove its grant.
-4. In a saved file's source view, select up to 4,096 characters including a
-   TODO line. Open **File on disk**, choose the Bot, check **Selected text**
-   and enable local extraction and translation. Pick **TODO lines** under
-   **Selection extractor**. The Host also translates known error terms.
-   **Ask in Main** sends a real Bot request and may incur model costs.
-   Stop before sending for an offline package check.
+The local publisher serves GET requests on loopback only. It holds up to 64
+immutable releases. The build command creates a new file and prints its SHA-256.
+Keep the exact bytes. Even a trailing newline changes the digest. Examples
+are public, so use synthetic data.
 
-## Transfer, replace and roll back
+## Discovery and use
 
-Use **View source** then **Export package** or transfer the original file.
-On a clean Host, compare `sha256sum` with the saved digest and repeat the
-installation steps. Grants and enabled state stay on the original Host.
-The listed author is self-declared. Only the bundled source identifies a
-[shipped reference package](../../apps/server/src/observation/documentReference.ts).
+Start a separate Node Host with `EXODUS_EXTENSION_CATALOG_PORT=17859` in
+its environment. Only the Host operator chooses the port. The Web client
+cannot supply an address. With operation and settings access, open
+**Extensions** and choose **Discover from registry**. Confirm the origin,
+digest, service version and requested inputs. Install each version separately,
+approve manual input and enable both extensions.
 
-To replace the extractor, keep its ID, set the version to `1.1.0`, append
-`{ op: "uppercase" }` to the steps and change the expected result to `TODO FIX`.
-Rebuild, check, publish locally and choose **Upgrade**. Choose **Roll back** on
-`1.0.0` to restore that release. Either change disables the extension and clears
-Bot grants. Enable it and grant access again. Uninstalling also clears grants.
-A Host binds each ID and version to immutable bytes. Withdrawing a local
-catalog release blocks reinstalling that version on that Host.
+In **Event totals**, select **Event decoder** as the input provider. Preview
+`{"events":"bug\nok\nbug"}` to get two rows, `2 × bug` and `1 × ok`.
+The preview accepts up to 4,096 characters and uses no model. Replacing the
+provider requires an explicit choice. A compatible provider has the same
+service name and major version and takes direct input. An absent or disabled
+provider prevents the call. No package can load code or resolve a Host handle.
+
+For an editor request, grant the same Bot access to both packages and the
+project. In **File on disk**, select the saved JSON text, choose the Bot and
+**Use an installed selection tool**, then select the counter and decoder.
+**Ask in Main** makes a real model request. Only the final transformation of
+the selection is attached. Other checked materials such as diagnostics are
+authorized separately. A program can return its input unchanged. Review the
+program before sharing. Local translation of known error terms requires
+`document.extract` major 1.
+
+## Replace or withdraw
+
+Change the decoder version to `1.1.0`, append `observationSummary` to
+permissions, then build to a new file, test, publish and discover again.
+Decline or approve the extra permission at installation. A failed trial
+leaves the previous installation intact. Choose **Roll back** on the old
+version to restore it. Changing versions or uninstalling clears grants and
+disables execution. Uninstalling retains the version history.
+
+```bash
+node "$kit" withdraw studio.events 1.1.0 ./source
+```
+
+Discover again to apply the withdrawal. The Host rechecks the live index
+on installation. Installed packages can run offline until a withdrawal is
+observed. The source is identified by the loopback origin and digest.
+Author names are self-declared. This protocol provides no publisher
+signature or public distribution.
+
+For a private package, paste its JSON in **Document package JSON**, choose
+**Check package** and **Install privately**. **Publish to local catalog**
+only shares a release within this Host. Bot drafts require human review
+and approval of the tested bytes. Only exact bundled bytes identify the
+[shipped reference](../../apps/server/src/observation/documentReference.ts).
 
 ## Optional inputs
 
@@ -78,7 +93,7 @@ Use a new version when changing permissions. Installation requires approval
 of the new inputs. The preview accepts up to 4,096 characters and uses no Bot.
 Add `navigation: true` alongside `permissions` to offer a per-space entry.
 
-To use a title transform, enable the package, grant the Bot access and select
+To use a direct-input title transform, enable the package, grant the Bot access and select
 that installed version when authorizing a file listener. The program receives
 only the authorized event title. A blank or oversized title fails the delivery.
 The listener keeps recording facts when the Bot loses package access.
@@ -90,5 +105,16 @@ The [package](../../packages/observation-core/src/documentPackage.ts) accepts
 1–8 test cases and up to 64 KiB of JSON. Use your own dotted lowercase ID.
 Avoid the reserved `exodus.*` namespace. The [program](../../packages/observation-core/src/documentProgram.ts)
 is data only, with up to 8 KiB and 16 steps drawn from `keepLines`, `replace`,
-`stripMarkdownHeadings`, `uppercase` and `lowercase`. The interpreter limits
+`stripMarkdownHeadings`, `uppercase`, `lowercase`, `jsonField` (top-level string) and `countLines` (nonblank line frequencies). The interpreter limits
 input and output to 64 KiB each and work to 524,288 units per run.
+
+## Delivery limits
+
+The [worker](../../apps/server/src/platform/process/documentWorker.ts) rejects
+Node single-executable applications (SEA). Those Hosts can browse and export
+packages but cannot run trials, publish through the Host, install, preview,
+process selections with installed tools or transform event titles. The
+trusted built-in translator does not require that worker. Desktop launches
+the server module under Electron in Node mode or a separate WSL Node runtime.
+The SEA guard does not establish packaged worker support. Verify worker
+loading from the packaged application on each target platform.
