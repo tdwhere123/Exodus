@@ -27,6 +27,7 @@ import { makeCommandDispatch } from "../../../../src/composition/runtime/Command
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { createRuleInTx } from "../../../../src/observation/truth/observationStore.ts";
+import { readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
 import { ProjectService } from "../../../../src/workspace/project/store/ProjectService.ts";
@@ -235,6 +236,41 @@ it.live("starts an independent worker for an external file change and does not w
         createdAt: now,
         updatedAt: now,
       });
+      const paused = yield* dispatch<"observation.subscription.pause">({
+        command: "observation.subscription.pause",
+        requestId: RequestId.make("pause-files"),
+        expectedVersion: subscription.version,
+        payload: { subscriptionId },
+      });
+      if (paused.outcome.kind !== "success") return yield* Effect.die(paused.outcome);
+      expect(
+        (yield* readObservationLedgerCursor(subscriptionId))?.historyGap?.gapThroughAt,
+      ).toBeNull();
+      yield* fs.writeFileString(path.join(root, "paused.txt"), "do not replay");
+      const resumed = yield* dispatch<"observation.subscription.resume">({
+        command: "observation.subscription.resume",
+        requestId: RequestId.make("resume-files"),
+        expectedVersion: paused.outcome.value.subscription.version,
+        payload: { subscriptionId },
+      });
+      if (resumed.outcome.kind !== "success") return yield* Effect.die(resumed.outcome);
+      const revision = resumed.outcome.value.subscription.version;
+      yield* Effect.promise(() =>
+        expect
+          .poll(() => watch.readReceipt(subscriptionId, revision), { timeout: 10_000 })
+          .toMatchObject({ state: "watching" }),
+      );
+      expect(
+        (yield* readObservationLedgerCursor(subscriptionId))?.historyGap?.gapThroughAt,
+      ).toBeTruthy();
+      expect(
+        yield* sql`SELECT source_id FROM exodus_observation_events
+        WHERE subscription_id = ${subscriptionId} AND is_baseline = 0
+          AND payload_json LIKE '%paused.txt%'`,
+      ).toEqual([]);
+      yield* drainAutomationFeed();
+      yield* execution.drain();
+      expect(pi.endpoint.requestCount).toBe(0);
       pi.endpoint.enqueue({ chunks: [{ text: "Observed the file." }] });
       yield* fs.writeFileString(path.join(root, "external.txt"), "outside");
       const deliveries = () =>

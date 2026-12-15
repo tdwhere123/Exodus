@@ -9,10 +9,8 @@ import type { WorkspaceFileObservationReads } from "./workspaceFileWatchReads.ts
 
 export const NATIVE_WATCH_INTERRUPTED = "native watch interrupted";
 
-export const openNativeWatchGap = (cursor: ObservationCursor | null) =>
-  cursor?.historyGap?.reason === NATIVE_WATCH_INTERRUPTED && cursor.historyGap.gapThroughAt === null
-    ? cursor.historyGap
-    : null;
+export const openWorkspaceWatchGap = (cursor: ObservationCursor | null) =>
+  cursor?.historyGap?.gapThroughAt === null ? cursor.historyGap : null;
 
 /** A stopped native handle is a gap, not a new snapshot or a batch of file changes. */
 export const recordNativeWatchLoss = Effect.fn("WorkspaceFileWatch.recordNativeWatchLoss")(
@@ -29,7 +27,7 @@ export const recordNativeWatchLoss = Effect.fn("WorkspaceFileWatch.recordNativeW
         const live = yield* reads.readSubscription(subscriptionId);
         if (live?.status !== "active" || live.version !== version) return false;
         const cursor = yield* reads.readCursor(subscriptionId);
-        if (openNativeWatchGap(cursor) !== null) return true;
+        if (openWorkspaceWatchGap(cursor) !== null) return true;
         // A flush already admitted before the loss may have finished committing
         // while this operation was queued. Never infer coverage after detection.
         const through = cursor?.coveredThroughAt ?? null;

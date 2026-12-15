@@ -40,7 +40,7 @@ import {
 } from "./workspaceFileWatchRoot.ts";
 import {
   NATIVE_WATCH_INTERRUPTED,
-  openNativeWatchGap,
+  openWorkspaceWatchGap,
   recordNativeWatchLoss,
 } from "./workspaceFileWatchLoss.ts";
 
@@ -314,7 +314,8 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     .join("");
   const rememberedLoss = state.interruptions.get(id);
   if (rememberedLoss && rememberedLoss.scope !== scope) state.interruptions.delete(id);
-  const recovery = openNativeWatchGap(cursor) ?? state.interruptions.get(id)?.gap ?? null;
+  // A failed loss write can leave an earlier interruption only in memory.
+  const recovery = state.interruptions.get(id)?.gap ?? openWorkspaceWatchGap(cursor);
   const inodes = new Map<string, string>();
   let index = new Map<string, WorkspaceFileEntityState>();
   let ready = false;
@@ -540,7 +541,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     const detectedAt = ObservationInstant.make(
       DateTime.formatIso(DateTime.makeUnsafe(clock.currentTimeMillisUnsafe())),
     );
-    nativeLoss = openNativeWatchGap(cursor) ??
+    nativeLoss = openWorkspaceWatchGap(cursor) ??
       state.interruptions.get(id)?.gap ?? {
         reason: NATIVE_WATCH_INTERRUPTED,
         gapFromAt: cursor?.coveredThroughAt ?? null,

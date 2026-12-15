@@ -32,6 +32,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { nextScheduledRunAt } from "../../host/perception/scheduleClockPrimitives.ts";
 import { tombstoneLiveFormalSources } from "../../source/reader/sourceStore.ts";
+import { readObservationLedgerCursor } from "../feed/ObservationFeedLive.ts";
 import {
   appendObservationChangeInTx,
   createSubscriptionInTx,
@@ -39,6 +40,7 @@ import {
   readCursorInTx,
   readObservationRuleInTx,
   readSubscriptionInTx,
+  upsertCursorInTx,
   workflowMilestoneSubscriptionPrefix,
   workflowTriggerSubscriptionPrefixes,
 } from "../truth/observationStore.ts";
@@ -444,6 +446,28 @@ export const setSubscriptionStatus = Effect.fn("ObservationCrud.setSubscriptionS
     !admitsSubscription(registry, subscription, current)
   ) {
     return yield* Effect.fail(invalidated);
+  }
+  // A deliberate pause withdraws collection. Persist the open gap before
+  // changing status so even a restart cannot replay this interval as live edits.
+  if (
+    subscription.status === "paused" &&
+    current.status === "active" &&
+    canonicalObservationSourceKind(current.sourceKind) ===
+      BUILTIN_OBSERVATION_SOURCE_KINDS.workspaceFiles
+  ) {
+    const cursor = yield* readObservationLedgerCursor(current.subscriptionId);
+    if (cursor?.historyGap?.gapThroughAt !== null)
+      yield* upsertCursorInTx({
+        subscriptionId: current.subscriptionId,
+        cursorValue: cursor?.cursorToken ?? null,
+        coverageMode: "history_gap",
+        coveredFromAt: cursor?.syncedAt ?? now,
+        coveredThroughAt: null,
+        gapReason: "Workspace file listener paused",
+        lastSyncAt: now,
+        expectedVersion: cursor?.version ?? null,
+        expectedSubscriptionVersion: current.version,
+      }).pipe(Effect.catchTags({ ObservationWriteConflict: () => Effect.fail(invalidated) }));
   }
   yield* writeSubscriptionInTx(subscription, envelope.requestId);
   return { subscription };
