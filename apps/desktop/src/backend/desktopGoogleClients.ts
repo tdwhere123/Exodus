@@ -3,6 +3,7 @@
 const clients = [
   ["EXODUS_GOOGLE_OAUTH_CLIENT_ID", "EXODUS_BUILD_GOOGLE_OAUTH_CLIENT_ID"],
   ["EXODUS_GMAIL_OAUTH_CLIENT_ID", "EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID"],
+  ["EXODUS_CALENDAR_OAUTH_CLIENT_ID", "EXODUS_BUILD_CALENDAR_OAUTH_CLIENT_ID"],
 ] as const;
 
 type ClientIds = Partial<Record<(typeof clients)[number][0], string>>;

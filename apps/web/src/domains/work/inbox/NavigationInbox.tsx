@@ -8,6 +8,7 @@ import { Button } from "~/ui/primitives/button";
 import type { AttentionProjection, AttentionRow } from "../attention/attentionController";
 import { InboxPanel, type InboxCardStatus } from "./InboxCard";
 import { InboxHistoryGap } from "./InboxHistoryGap";
+import { InboxSubscriptionHint } from "./sources/InboxSubscriptionHint";
 import type { InboxActivityEntry } from "./inboxTypes";
 import "./navigationInbox.css";
 
@@ -152,7 +153,10 @@ function InboxContents({
         !pendingItems.length &&
         !runningTasks.length &&
         !activityEntries.length && (
-          <InboxPanel {...projection.card} status={status} tab="needs-you" />
+          <>
+            <InboxPanel {...projection.card} status={status} tab="needs-you" />
+            <InboxSubscriptionHint />
+          </>
         )}
       <Button
         size="compact"

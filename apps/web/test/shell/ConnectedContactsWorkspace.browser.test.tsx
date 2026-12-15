@@ -378,12 +378,20 @@ it.each(["cold", "hot"] as const)(
     await page.viewport(1200, 900);
     const { cold, hot, state } = coldAndHot();
     const event = kind === "cold" ? cold : hot;
-    const title = kind === "cold" ? "Old workspace signal" : hot.summaryTitle;
     const projection = projectAttention({
       domainState: emptyDomainProjectionState,
       observationState: state,
     });
-    const notice = projection.card.activityEntries.find((item) => item.summary === title)!;
+    // Both private cards intentionally have the same redacted title.
+    const index = projection.card.activityEntries.findIndex(
+      (item) => item.inboxObservationTarget?.eventId === event.eventId,
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    const notice = projection.card.activityEntries[index]!;
+    expect(projection.card.activityEntries.map((entry) => entry.summary)).toEqual([
+      "Environment monitoring",
+      "Environment monitoring",
+    ]);
     if (kind === "cold") expect(notice.inboxNotification).toBeUndefined();
     else expect(notice.inboxNotification?.eventId).toBe(hot.eventId);
     const exact = notice.inboxObservationTarget!;
@@ -433,7 +441,8 @@ it.each(["cold", "hot"] as const)(
       await screen.getByRole("button", { name: "Inbox", exact: true }).click({ timeout: 2500 });
       await screen.getByRole("button", { name: "Expand group · 2 items" }).click({ timeout: 2500 });
       await screen
-        .getByRole("button", { name: "Expand message: " + title })
+        .getByRole("button", { name: "Expand message: Environment monitoring", exact: true })
+        .nth(index)
         .click({ timeout: 2500 });
       const go = screen.getByRole("button", { name: "Go to source", exact: true });
       await go.click({ timeout: 2500 });
@@ -458,7 +467,8 @@ it.each(["cold", "hot"] as const)(
       expect(openWorkspaceInboxTarget).not.toHaveBeenCalled();
       await screen.getByRole("button", { name: "Expand group · 2 items" }).click({ timeout: 2500 });
       await screen
-        .getByRole("button", { name: "Expand message: " + title })
+        .getByRole("button", { name: "Expand message: Environment monitoring", exact: true })
+        .nth(index)
         .click({ timeout: 2500 });
       await go.click({ timeout: 2500 });
       await expect
@@ -522,7 +532,8 @@ it("labels an unversioned notification as listener history and never requests a 
   try {
     await using screen = await render(<ScopedDirectory registry={registry} />, { router: false });
     await screen.getByRole("button", { name: "Inbox", exact: true }).click();
-    await screen.getByRole("button", { name: /Old workspace signal/ }).click();
+    expect(screen.getByText("Old workspace signal").elements()).toHaveLength(0);
+    await screen.getByRole("button", { name: /· Environment monitoring$/ }).click();
     const history = page.getByRole("button", { name: "View listener history", exact: true });
     const failure = page.getByText("Access to this source is currently unavailable.");
     await history.click();

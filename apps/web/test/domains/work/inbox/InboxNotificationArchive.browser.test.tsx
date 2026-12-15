@@ -301,3 +301,51 @@ it("uses a separate history page for old archived rows and labels restoration wi
   await expect.element(screen.getByText("Notification unarchived.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Archive Notification 1" }).elements()).toHaveLength(0);
 });
+
+it("opens only the selected verified IMAP event and archives only against a matching receipt", async () => {
+  const save = vi.fn(async () => "ok" as const);
+  const open = vi.fn(async () => true);
+  const { target, subscriptionId } = entry(12);
+  const imap: ObservedNotification = {
+    source: { kind: "imap", scope: "private-mailbox" },
+    archive: entry(12),
+    activity: {
+      ...notice(12).activity,
+      inboxNotification: target,
+      inboxObservationTarget: {
+        kind: "observation",
+        subscriptionId,
+        eventId: target.eventId,
+        sourceId: target.sourceRef.sourceId,
+        sourceRevision: target.sourceRef.revision,
+      },
+    },
+  };
+  const other: ObservedNotification = {
+    source: { kind: "imap", scope: "other-private-mailbox" },
+    activity: notice(13).activity,
+  };
+  await using screen = await render(
+    <InboxNotificationArchiveArea
+      environmentId={environmentId}
+      generation={1}
+      notifications={[imap, other]}
+      save={save}
+      onOpen={open}
+    />,
+  );
+  expect(screen.container.querySelectorAll("[data-inbox-deck-group]")).toHaveLength(2);
+  for (const control of screen.container.querySelectorAll<HTMLButtonElement>(
+    "[data-inbox-single-toggle]",
+  )) {
+    await act(() => control.click());
+  }
+  await expect
+    .element(screen.getByText("Read-only here. Archiving is unavailable for this notification."))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Go to source" }).click();
+  expect(open).toHaveBeenCalledExactlyOnceWith(imap.activity.id);
+  expect(save).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Archive Mail update" }).click();
+  expect(save).toHaveBeenCalledExactlyOnceWith(entry(12), true);
+});

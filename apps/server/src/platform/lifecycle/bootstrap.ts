@@ -76,12 +76,14 @@ export const readBootstrapEnvelope = Effect.fn("readBootstrapEnvelope")(function
   fd: number,
   options?: {
     timeoutMs?: number;
+    keepStdinOpen?: (envelope: A) => boolean;
   },
 ): Effect.fn.Return<Option.Option<A>, BootstrapError> {
   const fdReady = yield* isFdReady(fd);
   if (!fdReady) return Option.none();
 
-  const stream = yield* makeBootstrapInputStream(fd);
+  // The WSL launcher can reuse stdin after its first line for private callback replies.
+  const stream = fd === 0 ? process.stdin : yield* makeBootstrapInputStream(fd);
 
   const timeoutMs = options?.timeoutMs ?? 1000;
 
@@ -94,12 +96,13 @@ export const readBootstrapEnvelope = Effect.fn("readBootstrapEnvelope")(function
       crlfDelay: Infinity,
     });
 
+    let preserve = false;
     const cleanup = () => {
       stream.removeListener("error", handleError);
       input.removeListener("line", handleLine);
       input.removeListener("close", handleClose);
       input.close();
-      stream.destroy();
+      if (!preserve) stream.destroy();
     };
 
     const handleError = (error: Error) => {
@@ -120,6 +123,7 @@ export const readBootstrapEnvelope = Effect.fn("readBootstrapEnvelope")(function
     const handleLine = (line: string) => {
       const parsed = decodeJsonResult(schema)(line);
       if (Result.isSuccess(parsed)) {
+        preserve = fd === 0 && options?.keepStdinOpen?.(parsed.success) === true;
         resume(Effect.succeedSome(parsed.success));
       } else {
         resume(

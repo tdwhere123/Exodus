@@ -13,7 +13,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { calDavPropfindBody, calDavSyncBody, parseCalDavReport, sameOriginHref } from "./caldav.ts";
+import {
+  calDavPropfindBody,
+  calDavSyncBody,
+  calDavSyncTokenExpired,
+  parseCalDavReport,
+  sameOriginHref,
+} from "./caldav.ts";
 import {
   CALENDAR_DEFAULT_FUTURE_DAYS,
   CALENDAR_DEFAULT_PAST_DAYS,
@@ -245,14 +251,14 @@ const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
       username,
       credential,
       body: calDavSyncBody(token),
-      headers: { depth: "1", "content-type": "application/xml; charset=utf-8" },
+      headers: { depth: "0", "content-type": "application/xml; charset=utf-8" },
     });
   let gap: CalendarRead["gap"] = null;
   let token = previousSync;
   let report = yield* reportOnce(token).pipe(
     Effect.mapError((error) => transportError(error, "calendarUrl")),
   );
-  if ((report.status === 410 || report.status === 409) && token !== null) {
+  if (token !== null && calDavSyncTokenExpired(report.status, report.body)) {
     gap = "sync_token_gone";
     token = null;
     report = yield* reportOnce(null).pipe(
@@ -264,7 +270,8 @@ const readWebDav = Effect.fn("CalendarCollector.readWebDav")(function* (
   if (report.status !== 207 && report.status !== 200) return yield* Effect.fail(transient());
   const parsed = parseCalDavReport(report.body);
   // A truncated collection cannot authorize a replacement or promote its sync token.
-  if (parsed === undefined || parsed.incomplete) return yield* Effect.fail(transient());
+  if (parsed === undefined || parsed.incomplete || parsed.syncToken === null)
+    return yield* Effect.fail(transient());
   const keysForHref = (target: string, raw: string): string[] => {
     const keys = previousHrefs
       .filter((item) => item.href === target || item.href === raw)
@@ -616,10 +623,10 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
 
     if (complete !== null) {
       const completedInOnePoll = scan.epoch === (input.cursor?.version ?? 0) + 1;
-      // A scan that spanned polls may be an older snapshot. Confirm the first live delta
-      // before issuing its deferred reminders; that delta can explicitly cancel them.
+      // A scan spanning polls or replacing an expired token can be stale. Leave its
+      // reminders owed until the first live delta has had a chance to cancel them.
       if (
-        (complete.kind === "incremental" || completedInOnePoll) &&
+        (complete.kind === "incremental" || (completedInOnePoll && gap === null)) &&
         facts.length < input.maxFacts
       ) {
         const reminders = diffCalendarEvents({
@@ -659,6 +666,8 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
     });
     return {
       batch,
+      // Even a partial incremental page contains live changes. A replacement sweep never does.
+      calendarDelta: scan.kind === "incremental",
       checkpoint: encodeCalendarCheckpoint(
         next,
         complete === null ? scan : undefined,
@@ -735,6 +744,8 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
       observedAt: observed,
       maxFacts: budget.maxFacts,
       durable,
+      // As on Google, do not mark a reminder emitted during a DAV recovery gap.
+      deferReminders: durable && (read.gap !== null || previous.trimmed),
     });
     const gap = diff.gapReason === null ? null : historyGap(diff.gapReason, cursor, observed);
     const mode =
@@ -752,7 +763,12 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
       baseline: diff.baseline,
       ...(durable ? { checkpointToken: CALENDAR_CHECKPOINT_TOKEN } : {}),
     });
-    return { batch, checkpoint: durable ? encodeCalendarCheckpoint(diff.cursor) : null };
+    return {
+      batch,
+      // ICS is snapshot-only: diff against the last complete baseline, not a sync token.
+      calendarDelta: config.access === "ics" || read.mode === "incremental",
+      checkpoint: durable ? encodeCalendarCheckpoint(diff.cursor) : null,
+    };
   });
   const driver = defineObservationCollectorDriver<CalendarSubscriptionConfig>({
     definition: calendarSourceDefinition,

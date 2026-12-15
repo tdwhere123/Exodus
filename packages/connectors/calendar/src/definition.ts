@@ -2,14 +2,17 @@
 import * as NodeCrypto from "node:crypto";
 
 import { SecretReference } from "@exodus/contracts/access";
-import type { ObservationSubscription } from "@exodus/contracts/observation";
+import {
+  CALENDAR_GOOGLE_CONNECTOR_KIND,
+  CALENDAR_GOOGLE_READONLY_SCOPE,
+  type ObservationSubscription,
+} from "@exodus/contracts/observation";
 import { PositiveInt, TrimmedNonEmptyString } from "@exodus/contracts/protocol/identity";
 import { defineEnvironmentSource, ObservationSourceKind } from "@exodus/observation-core/source";
 import * as Schema from "effect/Schema";
 
 export const CALENDAR_SOURCE_KIND = ObservationSourceKind.make("external.calendar");
-export const CALENDAR_GOOGLE_CONNECTOR_KIND = "google-calendar";
-export const CALENDAR_GOOGLE_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+export { CALENDAR_GOOGLE_CONNECTOR_KIND, CALENDAR_GOOGLE_READONLY_SCOPE };
 export const CALENDAR_GOOGLE_ORIGIN = "https://www.googleapis.com/calendar/v3";
 export const CALENDAR_MIN_POLL_INTERVAL_SECONDS = 300;
 export const CALENDAR_DEFAULT_POLL_INTERVAL_SECONDS = 900;

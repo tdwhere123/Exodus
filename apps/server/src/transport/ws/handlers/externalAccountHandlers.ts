@@ -55,7 +55,11 @@ export const makeExternalAccountHandlers = Effect.fn("ws.handlers.externalAccoun
             // Sample the waiter first. A callback committing mid-read can need one extra poll,
             // but a completed waiter can never be paired with a stale pending account.
             Effect.all(
-              { gmailDesktop: accounts.gmailDesktop, accounts: accounts.list() },
+              {
+                gmailDesktop: accounts.gmailDesktop,
+                calendarDesktop: accounts.calendarDesktop,
+                accounts: accounts.list(),
+              },
               { concurrency: 1 },
             ),
           ),

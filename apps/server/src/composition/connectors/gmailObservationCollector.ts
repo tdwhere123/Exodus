@@ -1,15 +1,12 @@
 import { makeGmailObservationCollector } from "@exodus/connector-mail/collector";
 import { MAIL_SOURCE_KIND } from "@exodus/connector-mail/definition";
 import type { GmailExchange } from "@exodus/connector-mail/gmail-sync";
-import type { ObservationFactBatch } from "@exodus/observation-core/collector";
-import type { ObservationCommitReceipt } from "@exodus/observation-core/sink";
 import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { recordNotificationViewInTx } from "../../observation/truth/observationStore.ts";
 import { makeGmailObservationExchange } from "./gmailObservationExchange.ts";
 
 const readProjectedMembership = Effect.fn("GmailObservation.projectedMembership")(function* (
@@ -45,30 +42,3 @@ export class GmailObservationTransport extends Context.Reference<GmailExchange>(
   "@exodus/server/composition/GmailObservationTransport",
   { defaultValue: makeGmailObservationExchange },
 ) {}
-
-/** Only committed, matching additions get an owner notification. No execution or Bot grant. */
-export const recordGmailNoticesInTx = Effect.fn("GmailObservation.recordNotices")(function* (
-  batch: ObservationFactBatch,
-  receipt: ObservationCommitReceipt,
-) {
-  if (receipt.baselineUpdated || receipt.recordedCount === 0) return;
-  const incoming = new Set<string>();
-  for (const { dedupeKey, payload } of batch.facts) {
-    if (
-      payload &&
-      typeof payload === "object" &&
-      "messageAdded" in payload &&
-      payload.messageAdded === true
-    )
-      incoming.add(dedupeKey);
-  }
-  for (const fact of receipt.recordedFacts) {
-    if (fact.status !== "recorded" || !incoming.has(fact.dedupeKey)) continue;
-    yield* recordNotificationViewInTx({
-      subscriptionId: receipt.subscriptionId,
-      eventId: fact.eventId,
-      sourceRef: fact.sourceRef,
-      createdAt: receipt.committedAt,
-    });
-  }
-});

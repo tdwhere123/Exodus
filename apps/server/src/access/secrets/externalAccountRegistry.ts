@@ -2,8 +2,6 @@ import {
   ExternalAccountPublic,
   ExternalAccountRejected,
   IMAP_CONNECTOR_KIND,
-  GMAIL_CONNECTOR_KIND,
-  GMAIL_READONLY_SCOPE,
   type ExternalAccountListResponse,
   type ExternalAccountBeginAuthorizationRequest,
   type ExternalAccountBeginAuthorizationResponse,
@@ -27,13 +25,14 @@ import {
 } from "../../platform/http/outboundUrlGuard.ts";
 import {
   externalAccountCredentialScopeKey,
+  googleConnectorScope,
   guardedHttpLayer,
   layer as oauthTokenLayer,
   OAuthTokenManager,
 } from "./oauthTokenManager.ts";
 
 import { GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL } from "../../platform/http/googleOAuthLoopback.ts";
-import { makeGmailDesktopAuthorization } from "./gmailDesktopAuthorization.ts";
+import { makeGoogleConnectorAuthorization } from "./gmailDesktopAuthorization.ts";
 import { registerImapAccount } from "./imapAccountCredential.ts";
 import { ServerSecretStore } from "../../platform/secrets/ServerSecretStoreTag.ts";
 
@@ -161,6 +160,9 @@ export class ExternalAccountRegistry extends Context.Service<
     readonly gmailDesktop: Effect.Effect<
       NonNullable<(typeof ExternalAccountListResponse.Type)["gmailDesktop"]>
     >;
+    readonly calendarDesktop: Effect.Effect<
+      NonNullable<(typeof ExternalAccountListResponse.Type)["calendarDesktop"]>
+    >;
     readonly beginAuthorization: (
       request: typeof ExternalAccountBeginAuthorizationRequest.Type,
     ) => Effect.Effect<
@@ -210,14 +212,15 @@ const make = Effect.gen(function* () {
       return account;
     }
     if (request.connectorKind === IMAP_CONNECTOR_KIND) return yield* rejected("invalid_request");
-    if (request.connectorKind === GMAIL_CONNECTOR_KIND) {
+    const scope = googleConnectorScope(request.connectorKind);
+    if (scope !== undefined) {
       if (
         request.authorizeUrl !== GOOGLE_AUTHORIZE_URL ||
         request.tokenUrl !== GOOGLE_TOKEN_URL ||
         request.probeUrl !== undefined
       )
         return yield* rejected("url_rejected");
-      if (request.scopes.length !== 1 || request.scopes[0] !== GMAIL_READONLY_SCOPE)
+      if (request.scopes.length !== 1 || request.scopes[0] !== scope)
         return yield* rejected("invalid_request");
     }
     const guardEndpoint = (url: string) =>
@@ -274,11 +277,11 @@ const make = Effect.gen(function* () {
     return Option.getOrNull(yield* readAccount(sql, accountId));
   });
 
-  const gmail = yield* makeGmailDesktopAuthorization(tokens, get);
+  const desktop = yield* makeGoogleConnectorAuthorization(tokens, get);
   const revoke = Effect.fn("ExternalAccountRegistry.revoke")(function* (accountId: string) {
     const existing = Option.getOrUndefined(yield* readAccount(sql, accountId));
     if (existing === undefined) return yield* rejected("not_found");
-    yield* gmail.cancel(accountId);
+    yield* desktop.cancel(accountId);
     yield* tokens.clearSecrets(accountId);
     const account = Option.getOrUndefined(yield* readAccount(sql, accountId));
     if (account === undefined) return yield* rejected("not_found");
@@ -288,7 +291,7 @@ const make = Effect.gen(function* () {
   const completeAuthorization = Effect.fn("ExternalAccountRegistry.complete")(function* (
     request: Parameters<OAuthTokenManager["Service"]["completeAuthorization"]>[0],
   ) {
-    if ((yield* gmail.status).waitingFor === request.accountId) return yield* rejected("conflict");
+    if (desktop.isWaiting(request.accountId)) return yield* rejected("conflict");
     yield* tokens.completeAuthorization(request);
     const account = Option.getOrUndefined(yield* readAccount(sql, request.accountId));
     if (account === undefined) return yield* rejected("not_found");
@@ -302,8 +305,9 @@ const make = Effect.gen(function* () {
     get,
     create,
     revoke,
-    gmailDesktop: gmail.status,
-    beginAuthorization: gmail.beginAuthorization,
+    gmailDesktop: desktop.gmailDesktop,
+    calendarDesktop: desktop.calendarDesktop,
+    beginAuthorization: desktop.beginAuthorization,
     completeAuthorization,
     testConnection: tokens.probe,
   });

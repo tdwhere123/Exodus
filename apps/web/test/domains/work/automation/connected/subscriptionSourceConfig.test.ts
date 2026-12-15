@@ -15,7 +15,7 @@ import { createInteractionTargetStore } from "~/domains/interaction/target/inter
 import {
   externalSignInState,
   gmailAttemptOutcome,
-  gmailDesktopUrl,
+  googleConnectorDesktopUrl,
   GOOGLE_AUTHORIZE_URL,
 } from "~/domains/work/automation/sources/externalAccountModel";
 import {
@@ -198,9 +198,9 @@ describe("external sign-in availability", () => {
   });
 
   it("chooses host or custom desktop clients only when a Gmail callback is supported", () => {
-    const input = { gmailDesktop: { configured: false }, clientId: "", redirectUri: "" };
+    const input = { desktopClient: { configured: false }, clientId: "", redirectUri: "" };
     expect(externalSignInState(input)).toBe("unavailable");
-    expect(externalSignInState({ ...input, gmailDesktop: { configured: true } })).toBe("desktop");
+    expect(externalSignInState({ ...input, desktopClient: { configured: true } })).toBe("desktop");
     expect(externalSignInState({ ...input, clientId: "fixture.apps.googleusercontent.com" })).toBe(
       "desktop",
     );
@@ -215,13 +215,15 @@ describe("external sign-in availability", () => {
     expect(
       externalSignInState({
         ...input,
-        gmailDesktop: { configured: true },
+        desktopClient: { configured: true },
         redirectUri: "https://app.example/callback",
       }),
     ).toBe("unavailable");
   });
 
   it("opens only an exact Gmail readonly desktop callback for this attempt", () => {
+    const gmailDesktopUrl = (url: string, state: string) =>
+      googleConnectorDesktopUrl(url, state, "https://www.googleapis.com/auth/gmail.readonly");
     const url = new URL(GOOGLE_AUTHORIZE_URL);
     url.search = new URLSearchParams({
       response_type: "code",
@@ -240,6 +242,11 @@ describe("external sign-in availability", () => {
     expect(
       gmailDesktopUrl(url.href.replace("127.0.0.1", "example.test"), "current"),
     ).toBeUndefined();
+    const calendarScope = "https://www.googleapis.com/auth/calendar.readonly";
+    expect(googleConnectorDesktopUrl(url.href, "current", calendarScope)).toBeUndefined();
+    url.searchParams.set("scope", calendarScope);
+    expect(googleConnectorDesktopUrl(url.href, "current", calendarScope)).toBe(url.href);
+    expect(gmailDesktopUrl(url.href, "current")).toBeUndefined();
     url.searchParams.set("scope", "openid");
     expect(gmailDesktopUrl(url.href, "current")).toBeUndefined();
   });

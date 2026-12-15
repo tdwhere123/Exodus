@@ -310,6 +310,73 @@ describe("External accounts", () => {
     expect(controls.begin).toHaveBeenCalledOnce();
   });
 
+  it("opens Calendar consent for its own pending registration without a manual code", async () => {
+    const host = EnvironmentId.make("synthetic-calendar-host");
+    using _host = mockAccountHost(host);
+    const accountId = "calendar.pending";
+    const scope = "https://www.googleapis.com/auth/calendar.readonly";
+    const openAuthorization = vi.fn(() => true);
+    controls.popup.mockReturnValue({ openAuthorization, discard: vi.fn() });
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.search = new URLSearchParams({
+      response_type: "code",
+      state: "current",
+      code_challenge: "fixture",
+      code_challenge_method: "S256",
+      scope,
+      redirect_uri: "http://127.0.0.1:53010/callback",
+    }).toString();
+    controls.begin.mockResolvedValue({
+      _tag: "Success",
+      value: { authorizationUrl: url.href, state: "current" },
+    });
+    let connected = false;
+    controls.list.mockImplementation(async () => ({
+      _tag: "Success",
+      value: {
+        gmailDesktop: { configured: false, waitingFor: null },
+        calendarDesktop: {
+          configured: true,
+          waitingFor: controls.begin.mock.calls.length && !connected ? accountId : null,
+        },
+        accounts: [
+          {
+            accountId,
+            connectorKind: "google-calendar",
+            subject: "Personal calendar",
+            scopes: [scope],
+            credentialScopeKey: "synthetic",
+            status: connected ? "active" : "pending",
+            createdAt: "2026-12-13T10:00:00.000Z",
+            updatedAt: "2026-12-13T10:00:00.000Z",
+            revokedAt: null,
+          },
+        ],
+      },
+    }));
+    await using screen = await render(settings());
+    await screen.getByRole("button", { name: /Retry.*Google Calendar/ }).click();
+    await expect
+      .element(screen.getByText("Calendar will connect automatically", { exact: false }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Retry sign-in", exact: true }).click();
+    await expect.element(screen.getByText("Finish Google sign-in", { exact: false })).toBeVisible();
+    expect(controls.create).not.toHaveBeenCalled();
+    expect(controls.begin).toHaveBeenCalledWith({
+      environmentId: host,
+      input: { accountId, callback: "calendar_desktop" },
+    });
+    expect(openAuthorization).toHaveBeenCalledWith(url.href);
+    expect(document.body.textContent).not.toContain("Google Calendar is connected.");
+    connected = true;
+    await expect
+      .element(screen.getByText("Google Calendar is connected.", { exact: false }), {
+        timeout: 5000,
+      })
+      .toBeVisible();
+    expect(controls.begin).toHaveBeenCalledOnce();
+  });
+
   it("retries a declined callback on its pending registration without creating another mailbox", async () => {
     const host = EnvironmentId.make("synthetic-gmail-retry");
     using _host = mockAccountHost(host);

@@ -21,6 +21,7 @@ import {
 import { Button } from "~/ui/primitives/button";
 import { AnimatedHeight } from "~/ui/surfaces/AnimatedHeight";
 import { InboxHistoryGap } from "./InboxHistoryGap";
+import { InboxSubscriptionHint } from "./sources/InboxSubscriptionHint";
 import type {
   InboxActivityEntry,
   InboxPendingItem,
@@ -472,7 +473,11 @@ function InboxActivity({
   | "onOpenActivityEntry"
 >) {
   if (!notificationArchive && !runningTasks.length && !activityEntries.length) {
-    return <InboxState heading={<T>No recent activity</T>} />;
+    return (
+      <InboxState heading={<T>No recent activity</T>}>
+        <InboxSubscriptionHint />
+      </InboxState>
+    );
   }
   return (
     <>

@@ -468,10 +468,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("owner notification 
         const result = yield* listInboxNotificationArchive(desktop, owner, visible(main, next));
         expect(result).toMatchObject({
           kind: "visible",
-          entries: [
-            { summaryTitle: "Synthetic sample original title" },
-            { summaryTitle: "Synthetic sample original title" },
-          ],
+          entries: [{ summaryTitle: "Observation update" }, { summaryTitle: "Observation update" }],
         });
         for (const target of [main, next]) {
           expect(yield* setInboxNotificationArchived(desktop, owner, mark(target))).toMatchObject({
@@ -481,7 +478,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("owner notification 
         yield* sql`UPDATE exodus_source_refs SET revision = revision + 1 WHERE source_id = ${main.sourceRef.sourceId}`;
         expect(yield* listInboxNotificationArchive(desktop, owner, archivedList)).toMatchObject({
           kind: "archived",
-          entries: [{ target: next }],
+          entries: [{ target: next, summaryTitle: "Observation update" }],
         });
         expect(
           yield* setInboxNotificationArchived(

@@ -34,6 +34,8 @@ export {
   ExternalAccountGetResponse,
   ExternalAccountListRequest,
   ExternalAccountListResponse,
+  CALENDAR_GOOGLE_CONNECTOR_KIND,
+  CALENDAR_GOOGLE_READONLY_SCOPE,
   ExternalAccountPublic,
   ExternalAccountRejected,
   ExternalAccountRevokeRequest,

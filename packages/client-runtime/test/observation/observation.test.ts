@@ -1242,6 +1242,39 @@ describe("client-runtime observation projections and selectors", () => {
     });
   });
 
+  it("keeps cold, private, stale and mismatched notice titles opaque", () => {
+    const state = buildSampleState();
+    const sub = { ...botlessProjectSub, targetKey: "https://feed.invalid/?token=PRIVATE" };
+    const delivery = projectNotificationDelivery;
+    const events = [
+      undefined,
+      { ...projectEvent, subscriptionId: botlessPersonalSub.subscriptionId },
+      { ...projectEvent, sourceRef: { ...projectEvent.sourceRef, revision: Revision.make(22) } },
+      { ...projectEvent, sourceRef: personalEvent.sourceRef },
+    ];
+    for (const event of events) {
+      const feed = buildObservationNotificationFeed({
+        ...state,
+        subscriptions: { [sub.subscriptionId]: sub },
+        deliveries: { [delivery.deliveryId]: delivery },
+        events: event ? { [projectEvent.eventId]: event } : {},
+      });
+      expect(feed[0]?.title).toBe("Environment monitoring");
+      expect(feed[0]?.deepLink?.target.eventId).toBeUndefined();
+      expect(JSON.stringify(feed)).not.toContain("PRIVATE");
+    }
+    for (const status of ["pending", "delivered"] as const) {
+      const notice = { ...personalNotificationDelivery, status };
+      const feed = buildObservationNotificationFeed({
+        ...state,
+        deliveries: { [notice.deliveryId]: notice },
+        events: { [personalEvent.eventId]: { ...personalEvent, summaryTitle: "PRIVATE" } },
+      });
+      expect(feed[0]?.title).toBe("Environment monitoring");
+      expect(JSON.stringify(feed)).not.toContain("PRIVATE");
+    }
+  });
+
   it("builds zero-wake notification feeds carrying sourceRef, coverage gap flags, and deep-link metadata", () => {
     const state = buildSampleState();
     const feed = buildObservationNotificationFeed(state);

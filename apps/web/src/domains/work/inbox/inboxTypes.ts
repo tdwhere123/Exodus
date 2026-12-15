@@ -34,7 +34,17 @@ export interface InboxRunningTask {
 
 export type InboxActivityTone = "neutral" | "completed" | "failed" | "gap";
 
-export type InboxObservedKind = "gmail" | "environment" | "bot" | "rss";
+export const inboxObservedKinds = [
+  "gmail",
+  "imap",
+  "calendar",
+  "issue",
+  "pull-request",
+  "environment",
+  "bot",
+  "rss",
+] as const;
+export type InboxObservedKind = (typeof inboxObservedKinds)[number];
 
 export type InboxHostPlatform = "windows" | "darwin" | "linux" | "wsl";
 
@@ -49,6 +59,7 @@ export interface InboxObservedSource {
   /** Stable, scoped source identity; not display text. */
   readonly scope: string;
   readonly label?: string;
+  readonly calendarAccess?: "google" | "caldav" | "ics";
   readonly responsibleBot?: InboxBotSource;
 }
 

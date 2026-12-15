@@ -4,35 +4,36 @@ The environment issues its own sessions and enforces their capabilities. Cloud
 identity and relay credentials belong to a separate trust boundary, described in
 [T3 Connect](./t3-connect.md). A relay token is never an environment login.
 
-## Google profile and Gmail on desktop
+## Google profile, Gmail and Calendar on desktop
 
 These are independent OAuth grants, not an Exodus Host login. Personal Center
 uses only `openid email profile`. It stores a local profile, not a mailbox
 grant. A configured ID identifies an application; it is not a signed-in user.
 For one-click setup, create separate **Desktop app** clients in Google Cloud,
 configure the consent screen and allowed users, and enable the Gmail API
-for the Gmail project. Use the application's public IDs only, never a client
+for the Gmail project and Google Calendar API for the Calendar project. Use the application's public IDs only, never a client
 JSON file, client secret, access token or refresh token.
 
-| Destination                | Optional desktop **build** variable   | **Runtime** variable            |
-| -------------------------- | ------------------------------------- | ------------------------------- |
-| Settings → Personal Center | `EXODUS_BUILD_GOOGLE_OAUTH_CLIENT_ID` | `EXODUS_GOOGLE_OAUTH_CLIENT_ID` |
-| Gmail subscription         | `EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID`  | `EXODUS_GMAIL_OAUTH_CLIENT_ID`  |
+| Destination                  | Optional desktop **build** variable     | **Runtime** variable              |
+| ---------------------------- | --------------------------------------- | --------------------------------- |
+| Settings → Personal Center   | `EXODUS_BUILD_GOOGLE_OAUTH_CLIENT_ID`   | `EXODUS_GOOGLE_OAUTH_CLIENT_ID`   |
+| Gmail subscription           | `EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID`    | `EXODUS_GMAIL_OAUTH_CLIENT_ID`    |
+| Google Calendar subscription | `EXODUS_BUILD_CALENDAR_OAUTH_CLIENT_ID` | `EXODUS_CALENDAR_OAUTH_CLIENT_ID` |
 
 Set the build variables in the job running `vp pack` for `apps/desktop`, not
 only during installer assembly. The GitHub Release workflow maps the optional
-repository Actions variables `EXODUS_GOOGLE_OAUTH_CLIENT_ID` and
-`EXODUS_GMAIL_OAUTH_CLIENT_ID` to the desktop bundle step. For a separate preview
-workflow, pass the two build variables to its desktop bundle step explicitly. They are public and bundled into the desktop
+repository Actions variables `EXODUS_GOOGLE_OAUTH_CLIENT_ID`,
+`EXODUS_GMAIL_OAUTH_CLIENT_ID` and `EXODUS_CALENDAR_OAUTH_CLIENT_ID` to the desktop bundle step. For a separate preview
+workflow, pass the three build variables to its desktop bundle step explicitly. They are public and bundled into the desktop
 main process. Omitting them is supported. A malformed nonempty build value
 fails packaging without echoing the value. Alternatively set the runtime
 variables **before launching the desktop** or on a standalone Host. Restart
 after a change. A runtime override replaces its own bundled default; a bad
 override does not fall back to the bundled ID. A valid public ID ends in
 `.apps.googleusercontent.com`; validation is syntactic, not a check of Google
-registration. Desktop adds only these two validated Google-related names to
+registration. Desktop adds only these three validated Google-related names to
 `WSLENV` and never adds secrets or tokens. Other user-supplied `WSLENV`
-entries are preserved. An ID does not grant either app access to the other.
+entries are preserved. These clients do not share grants.
 
 On a connected Host with account read and settings write access, an
 unconfigured profile opens **Set up Google sign-in**. A manually submitted
@@ -41,9 +42,24 @@ later automatic attempts. Advanced allows a manual choice. A matching optional
 profile client secret, if required by the provider, belongs on the Host only.
 Gmail uses its own subscription authorization, never the profile grant.
 
-The system browser must be able to return to the selected Host's dynamic
-`127.0.0.1` callback port. In particular, test Windows browser → WSL localhost
-forwarding on the target installation. A blocked tab, disconnected Host,
+Google Calendar requests only `https://www.googleapis.com/auth/calendar.readonly`
+with offline consent. No production ID is embedded by default. Without a
+configured Calendar ID, open **Google Calendar → Advanced settings** and
+enter its public Desktop client ID (1–256 characters including the suffix;
+letters, digits, underscores and hyphens before `.apps.googleusercontent.com`).
+Leave the redirect URI blank for a Host-managed callback, or enter a client
+ID and matching redirect URI to use the existing manual flow. On decline,
+retry the pending registration; disconnecting it cancels the pending attempt.
+Connecting alone does not create a subscription. A changed or broader token
+scope is rejected. Release maintainers must configure the public Calendar
+Actions variable before the JS bundle step and verify consent with an allowed
+test user. Passing fixture tests does not validate any deployed Google client.
+
+For the bundled Windows desktop with a WSL Host, the dynamic
+`http://127.0.0.1:<port>/callback` listener runs on Windows and is bound to the
+current attempt's state through the private desktop startup pipe. This does not
+require port forwarding or a firewall exception. Standalone Hosts use their own
+loopback port; open the browser on that machine. A blocked tab, disconnected Host,
 declined consent, exchange failure, profile storage error or timeout is not
 proof of a missing client ID. Profile completion requires a Host readback.
 Only the transient failure reason and attempt ID are exposed, not a callback

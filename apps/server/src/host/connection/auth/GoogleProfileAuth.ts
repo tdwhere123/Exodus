@@ -213,9 +213,10 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
       if (pending?.id === sessionId) signInFailure = { sessionId, reason };
     };
     const flow = Effect.gen(function* () {
-      const redirectUri = yield* listenGoogleCallback(() => state, callback).pipe(
+      const { redirectUri, bindState } = yield* listenGoogleCallback(() => state, callback).pipe(
         Effect.mapError(listenerError),
       );
+      yield* bindState(state).pipe(Effect.mapError(listenerError));
       const authUrl = new URL(GOOGLE_AUTHORIZE_URL);
       authUrl.search = new URLSearchParams({
         client_id: clientId,

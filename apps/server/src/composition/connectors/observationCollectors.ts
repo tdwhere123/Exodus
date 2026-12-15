@@ -83,7 +83,7 @@ import {
 import { makeWorkflowWaitCollector } from "../runtime/workflowWaitCollector.ts";
 import {
   newsCollectionConfig,
-  newsCollectorDriver,
+  NewsObservationTransport,
   newsPollIntervalMs,
 } from "./newsObservationCollector.ts";
 import {
@@ -100,8 +100,8 @@ import {
 import {
   gmailObservationCollector,
   GmailObservationTransport,
-  recordGmailNoticesInTx,
 } from "./gmailObservationCollector.ts";
+import { notificationSourceInTx, recordConnectorNoticesInTx } from "./connectorNotifications.ts";
 import { makeImapObservationCollector } from "./imapObservationCollector.ts";
 
 export const layerObservationSources = layerFromDefinitions([
@@ -159,7 +159,11 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
   });
   const collect = Effect.gen(function* () {
     if (collectCheckpoint === undefined) {
-      return { batch: yield* driver.collect(scope, cursor, budget), checkpoint: null };
+      return {
+        batch: yield* driver.collect(scope, cursor, budget),
+        checkpoint: null,
+        calendarDelta: false,
+      };
     }
     const [entry] =
       cursor === null
@@ -170,7 +174,7 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
     `;
     return yield* collectCheckpoint(scope, cursor, budget, entry?.state ?? null, generation);
   });
-  const { batch, checkpoint } = yield* collect.pipe(
+  const { batch, checkpoint, calendarDelta } = yield* collect.pipe(
     Effect.timeout(budget.timeoutMs),
     Effect.tapError((error) =>
       generation === null
@@ -191,13 +195,9 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
           (yield* readExternalCollectionGeneration(live, authority)) !== generation
         )
           return;
+        const source = yield* notificationSourceInTx(live, cursor, batch, calendarDelta);
         const receipt = yield* sink.commit(batch, cursor?.version ?? null);
-        if (
-          generation !== null &&
-          definition.kind === mailSourceDefinition.kind &&
-          gmailConfigFromRecord(live) !== undefined
-        )
-          yield* recordGmailNoticesInTx(batch, receipt);
+        yield* recordConnectorNoticesInTx(source, live, batch, receipt);
         if (generation !== null)
           yield* recordExternalCollectionOutcome(sub, generation, batch.nextCursor.version, null);
         if (checkpoint !== null) {
@@ -292,6 +292,7 @@ export const layerObservationCollectors = Layer.effect(
     const drivers = yield* makeForgeObservationCollectors();
     const gmailDriver = gmailObservationCollector(yield* GmailObservationTransport);
     const calendarDriver = yield* CalendarObservationTransport;
+    const newsDriver = yield* NewsObservationTransport;
     const imapDriver = yield* makeImapObservationCollector();
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
@@ -400,7 +401,7 @@ export const layerObservationCollectors = Layer.effect(
           const config = newsCollectionConfig(subscription);
           return config === undefined
             ? Effect.void
-            : settle(collectForge(subscription, cursor, newsCollectorDriver, config));
+            : settle(collectForge(subscription, cursor, newsDriver, config));
         },
       },
       {

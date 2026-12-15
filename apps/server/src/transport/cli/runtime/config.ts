@@ -311,7 +311,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const bootstrapFd = Option.getOrUndefined(normalizedFlags.bootstrapFd) ?? env.bootstrapFd;
   const bootstrapEnvelope =
     bootstrapFd !== undefined
-      ? yield* readBootstrapEnvelope(DesktopBackendBootstrap, bootstrapFd)
+      ? yield* readBootstrapEnvelope(DesktopBackendBootstrap, bootstrapFd, {
+          keepStdinOpen: (envelope) => envelope.desktopGoogleCallbackKey !== undefined,
+        })
       : Option.none();
   const bootstrap = Option.getOrUndefined(bootstrapEnvelope);
 
@@ -545,6 +547,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     startupPresentation,
     desktopBootstrapToken,
     ...(desktopBootstrapSecret === undefined ? {} : { desktopBootstrapSecret }),
+    ...(bootstrapFd === 0 && bootstrap?.desktopGoogleCallbackKey
+      ? { desktopGoogleCallbackKey: Redacted.make(bootstrap.desktopGoogleCallbackKey) }
+      : {}),
     ...(shellEnvironmentPrepared === undefined ? {} : { shellEnvironmentPrepared }),
     desktopTelemetryFd,
     desktopTelemetryControlFd,
