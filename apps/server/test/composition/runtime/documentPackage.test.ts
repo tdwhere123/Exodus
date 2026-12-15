@@ -52,6 +52,8 @@ it("rejects a reserved identity, a different service contract or an undeclared c
   for (const patch of [
     { id: "exodus.document.extract" },
     { id: "Local.headings" },
+    { id: "local.headings\n" },
+    { version: "1.2.0\n" },
     { version: "latest" },
     { apiVersion: 2 },
     { provides: { name: "document.translate", major: 1 } },
