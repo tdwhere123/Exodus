@@ -1,3 +1,5 @@
+import { defaultSpaceStore } from "~/space/spaceStore";
+import { sameExtensionSection } from "~/space/spaceLayout";
 import { PackageEditor, RequestPackage, type Bots, type Actions } from "./DocumentAuthoring";
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type {
@@ -6,9 +8,12 @@ import type {
 } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { documentExtensionsCommand } from "~/domains/environment/observation/observationQueries";
+import {
+  documentExtensionsCommand,
+  useInvalidateDocumentCatalog,
+} from "~/domains/environment/observation/observationQueries";
 import { useEnvironmentScope } from "~/environments/access";
 import { useEnvironment } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
@@ -42,7 +47,16 @@ function Release({
         <span className="tabular-nums">{release.version}</span>
         <span className="text-(--ex-text-muted)">{release.digest.slice(0, 10)}</span>
         <span className="text-(--ex-text-muted)">
-          {release.source === "local" ? <T>Local catalog</T> : <T>Private</T>}
+          {release.source === "bundled" ? (
+            <T>Exodus · bundled</T>
+          ) : release.source === "local" ? (
+            <T>Local catalog</T>
+          ) : (
+            <T>Private</T>
+          )}
+          {release.source !== "bundled" && release.author && (
+            <T> · Listed author: {release.author}</T>
+          )}
         </span>
         {release.withdrawn ? (
           <T>Withdrawn</T>
@@ -124,6 +138,7 @@ function Release({
 }
 
 function ExtensionRow({
+  environmentId,
   entry,
   bots,
   pending,
@@ -131,11 +146,21 @@ function ExtensionRow({
 }: Actions & {
   readonly entry: DocumentExtensionState;
   readonly bots: Bots;
+  readonly environmentId: EnvironmentId;
 }) {
   const gt = useGT();
   const target = { id: entry.id, expectedRevision: entry.revision };
   const selected = entry.releases.find((item) => item.digest === entry.installedDigest);
   const title = selected?.title ?? entry.releases[0]?.title ?? entry.id;
+  const ref = { environmentId, extensionId: entry.id, sectionId: "document.extract" };
+  const layout = useSyncExternalStore(
+    defaultSpaceStore.subscribe,
+    defaultSpaceStore.getSnapshot,
+    defaultSpaceStore.getSnapshot,
+  ).effectiveLayout;
+  const added =
+    layout.navigation.extensionSections?.some((item) => sameExtensionSection(item, ref)) ?? false;
+  const [full, setFull] = useState(false);
   return (
     <article className="grid min-w-0 gap-2 py-2" aria-label={title}>
       <div className="flex flex-wrap items-center gap-2">
@@ -143,6 +168,22 @@ function ExtensionRow({
         <span className="text-(--ex-text-muted)">{entry.id}</span>
         {!selected ? <T>Not installed</T> : entry.enabled ? <T>Enabled</T> : <T>Disabled</T>}
       </div>
+      {(added || (entry.enabled && selected?.navigation)) && (
+        <div>
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() => setFull(!defaultSpaceStore.setExtensionSection(ref, !added))}
+          >
+            {added ? <T>Remove from this space</T> : <T>Add to this space</T>}
+          </Button>
+          {full && (
+            <p role="alert">
+              <T>Remove a navigation section before adding another.</T>
+            </p>
+          )}
+        </div>
+      )}
       {selected && (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -224,6 +265,7 @@ function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId
     projection.status === "ready"
       ? Object.values(projection.state.bots).filter((bot) => bot.lifecycle === "active")
       : null;
+  const invalidate = useInvalidateDocumentCatalog(environmentId);
   const run = useAtomCommand(documentExtensionsCommand, { reportFailure: false });
   const [catalog, setCatalog] = useState<readonly DocumentExtensionState[] | null>(null);
   const [pending, setPending] = useState(false);
@@ -253,6 +295,13 @@ function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId
         }
         return null;
       } finally {
+        if (
+          !signal?.aborted &&
+          input.action !== "list" &&
+          input.action !== "export" &&
+          input.action !== "inspect"
+        )
+          invalidate();
         if (!signal?.aborted) {
           busy.current = false;
           setPending(false);
@@ -296,6 +345,7 @@ function HostPackages({ environmentId }: { readonly environmentId: EnvironmentId
       )}
       {catalog?.map((entry) => (
         <ExtensionRow
+          environmentId={environmentId}
           key={entry.id}
           entry={entry}
           bots={bots}
