@@ -79,8 +79,7 @@ export interface ActiveTurnState {
     { readonly requestId: string; readonly value: string }
   >;
   deliveryId?: string | undefined;
-  summaryUsage?: TurnTokenUsage | null;
-  lastAssistantUsage?: TurnTokenUsage | null;
+  usage?: TurnTokenUsage | null;
   latestCompactionAfterTokens: number | null;
   lastStopReason?: string | undefined;
   lastAssistantError?: string | undefined;
@@ -193,6 +192,11 @@ const isConnectionIdle = (ctx: PiRuntimeSessionCtx) =>
     ),
   );
 
+// A missing report must still count as an unknown phase when later messages arrive.
+function recordTurnUsage(turn: ActiveTurnState, message: unknown) {
+  turn.usage = settledPiTurnUsage(turn.usage, settledPiMessageUsage(message) ?? null) ?? null;
+}
+
 const reportCompaction = Effect.fn("PiRuntime.reportCompaction")(function* (
   ctx: PiRuntimeSessionCtx,
   turn: ActiveTurnState | null,
@@ -212,8 +216,8 @@ const reportCompaction = Effect.fn("PiRuntime.reportCompaction")(function* (
       turn.manualCompaction = "reported";
       if (event.aborted) turn.lastStopReason = "aborted";
       else if (event.errorMessage) turn.errorMessage = event.errorMessage;
-      else turn.summaryUsage = settledPiMessageUsage(recordField(record, "result")) ?? null;
     }
+    if (event.summary !== undefined) recordTurnUsage(turn, recordField(record, "result"));
   }
   yield* emitEvent(ctx, event);
   for (const held of ctx.compactionPrompts.end(turn?.abortRequested ? turn.turnId : undefined)) {
@@ -280,8 +284,6 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
       status: "cancelled",
     });
   }
-  // Pi can retry several assistant attempts within one turn, or abort during backoff.
-  const tokenUsage = settledPiTurnUsage(turn.summaryUsage, turn.lastAssistantUsage);
   const stopReason = turn.abortRequested ? "aborted" : turn.lastStopReason;
   const errorMessage =
     turn.errorMessage ??
@@ -301,7 +303,7 @@ export const settleActiveTurn = Effect.fn("PiRuntime.settleActiveTurn")(function
     ...(nativeEntryId ? { nativeEntryId } : {}),
     ...(retainedEntryIds ? { retainedEntryIds } : {}),
     ...(turn.assistantText ? { assistantText: turn.assistantText } : {}),
-    ...(tokenUsage ? { tokenUsage } : {}),
+    ...(turn.usage ? { tokenUsage: turn.usage } : {}),
     ...(contextUsage ? { contextUsage } : {}),
     ...(stopReason ? { stopReason } : {}),
     ...(errorMessage ? { errorMessage } : {}),
@@ -480,9 +482,7 @@ const handleMessageStreamEvent = Effect.fn("PiRuntime.handleMessageStreamEvent")
     if (recordString(msg, "role") !== "assistant") return;
     turn.lastStopReason = recordString(msg, "stopReason");
     turn.lastAssistantError = recordString(msg, "errorMessage");
-    const usage = settledPiMessageUsage(msg, ctx.selectionState.contextWindow);
-    if (usage) turn.lastAssistantUsage = usage;
-    else turn.lastAssistantUsage ??= null;
+    recordTurnUsage(turn, msg);
     const text = contentText(recordField(msg, "content"));
     if (text) turn.assistantText = text;
   }

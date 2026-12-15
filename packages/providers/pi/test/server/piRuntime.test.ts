@@ -435,6 +435,14 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                   assistantMessageEvent: { type: "text_end", contentIndex: 1, content: "Done." },
                 });
                 yield* harness.pushEvent({
+                  type: "message_end",
+                  message: {
+                    role: "assistant",
+                    stopReason: "toolUse",
+                    usage: { input: 13, output: 6, cacheRead: 2, cacheWrite: 1, reasoning: 3 },
+                  },
+                });
+                yield* harness.pushEvent({
                   type: "tool_execution_start",
                   toolCallId: "tc-1",
                   toolName: "bash",
@@ -452,6 +460,10 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                   toolName: "bash",
                   isError: false,
                   result: { content: [{ type: "text", text: "hi\n" }] },
+                });
+                yield* harness.pushEvent({
+                  type: "message_end",
+                  message: { role: "toolResult", toolCallId: "tc-1" },
                 });
                 yield* harness.pushEvent({
                   type: "message_end",
@@ -516,9 +528,17 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 e.type === "turn.settled",
             )!;
             assert.strictEqual(settledEv.outcome, "completed");
-            assert.strictEqual(settledEv.tokenUsage?.usageStatus, "complete");
-            assert.strictEqual(settledEv.tokenUsage?.inputTokens, 115);
-            assert.strictEqual(settledEv.tokenUsage?.outputTokens, 25);
+            assert.deepEqual(settledEv.tokenUsage, {
+              usageScope: "main_agent",
+              hasSubagents: false,
+              usageStatus: "complete",
+              inputTokens: 131,
+              outputTokens: 31,
+              cachedInputTokens: 12,
+              cacheCreationTokens: 6,
+              reasoningTokens: 11,
+            });
+            assert.isUndefined(settledEv.contextUsage);
             assert.strictEqual(fileToolNotes.length, 2);
           }),
         ),
@@ -635,6 +655,16 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
 
             yield* session.startTurn({ turnId: "t-retry", prompt: "try again" });
             yield* harness.pushEvent({ type: "agent_start" });
+            if (outcome !== "completed") {
+              yield* harness.pushEvent({
+                type: "message_end",
+                message: {
+                  role: "assistant",
+                  stopReason: "toolUse",
+                  usage: { input: 21, output: 3 },
+                },
+              });
+            }
             yield* harness.pushEvent({
               type: "message_end",
               message: { role: "assistant", stopReason: "error", errorMessage: "rate limit" },
@@ -653,7 +683,11 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 message: {
                   role: "assistant",
                   ...(outcome === "completed"
-                    ? { stopReason: "stop", content: [{ type: "text", text: "recovered" }] }
+                    ? {
+                        stopReason: "stop",
+                        content: [{ type: "text", text: "recovered" }],
+                        usage: { input: 8, output: 4 },
+                      }
                     : { stopReason: "error", errorMessage: "final failure" }),
                 },
               });
@@ -680,6 +714,9 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               event.errorMessage,
               outcome === "failed" ? "final failure" : undefined,
             );
+            assert.strictEqual(event.tokenUsage?.usageStatus, "partial");
+            assert.strictEqual(event.tokenUsage?.inputTokens, outcome === "completed" ? 8 : 21);
+            assert.strictEqual(event.tokenUsage?.outputTokens, outcome === "completed" ? 4 : 3);
             if (outcome === "completed") assert.strictEqual(event.assistantText, "recovered");
             if (outcome === "interrupted") assert.strictEqual(event.stopReason, "aborted");
           }),
@@ -964,6 +1001,7 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
               summary: "Kept decisions",
               tokensBefore: 250,
               estimatedTokensAfter: 90,
+              usage: { input: 14, output: 7 },
             };
             yield* harness.pushEvent({ type: "compaction_end", reason: "manual", result });
             assert.include(yield* Queue.take(events), { type: "compaction.completed", turnId });
@@ -982,10 +1020,17 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 ? { success: true, data: { disposition } }
                 : { success: false, error: "Command unavailable." }),
             });
-            assert.include(yield* Queue.take(events), {
+            assert.deepInclude(yield* Queue.take(events), {
               type: "turn.settled",
               turnId,
               outcome: disposition === "handled" ? "completed" : "failed",
+              tokenUsage: {
+                usageScope: "main_agent",
+                hasSubagents: false,
+                usageStatus: "complete",
+                inputTokens: 14,
+                outputTokens: 7,
+              },
             });
           }),
         ),

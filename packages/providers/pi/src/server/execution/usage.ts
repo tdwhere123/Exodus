@@ -347,25 +347,25 @@ function piTurnCounters({
   };
 }
 
-// A steer held during manual compaction can resume on the same provider turn.
+// Tool continuations, retries and compaction can all belong to the same provider turn.
 // undefined = no such phase, null = phase ran but did not report its counters.
 export function settledPiTurnUsage(
-  summary: TurnTokenUsage | null | undefined,
-  answer: TurnTokenUsage | null | undefined,
+  previous: TurnTokenUsage | null | undefined,
+  next: TurnTokenUsage | null | undefined,
 ): TurnTokenUsage | undefined {
-  if (summary === undefined) return answer ?? undefined;
-  if (answer === undefined) return summary ?? undefined;
-  if (!summary || !answer) {
-    const known = summary ?? answer;
+  if (previous === undefined) return next ?? undefined;
+  if (next === undefined) return previous ?? undefined;
+  if (!previous || !next) {
+    const known = previous ?? next;
     return known ? { ...known, usageStatus: "partial" } : undefined;
   }
   const add = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : a + b);
   return piTurnCounters({
-    inputTokens: add(summary.inputTokens, answer.inputTokens),
-    outputTokens: add(summary.outputTokens, answer.outputTokens),
-    cachedInputTokens: add(summary.cachedInputTokens, answer.cachedInputTokens),
-    cacheCreationTokens: add(summary.cacheCreationTokens, answer.cacheCreationTokens),
-    reasoningTokens: add(summary.reasoningTokens, answer.reasoningTokens),
-    partial: summary.usageStatus !== "complete" || answer.usageStatus !== "complete",
+    inputTokens: add(previous.inputTokens, next.inputTokens),
+    outputTokens: add(previous.outputTokens, next.outputTokens),
+    cachedInputTokens: add(previous.cachedInputTokens, next.cachedInputTokens),
+    cacheCreationTokens: add(previous.cacheCreationTokens, next.cacheCreationTokens),
+    reasoningTokens: add(previous.reasoningTokens, next.reasoningTokens),
+    partial: previous.usageStatus !== "complete" || next.usageStatus !== "complete",
   });
 }

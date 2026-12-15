@@ -461,9 +461,7 @@ const translateTurnSettled = Effect.fn("AgentRuntimeBridge.translateTurnSettled"
   emit: EmitEvent,
 ) {
   const ctxUsage = event.contextUsage;
-  // The tokens billed to summarize history do not measure the resulting context window.
-  const tokenUsageSnapshot =
-    turn.compactionItem?.manual && !ctxUsage ? undefined : buildSettledTokenUsage(event);
+  const tokenUsageSnapshot = buildSettledTokenUsage(event);
   const outcome =
     turn.abortRequested && event.outcome === "failed" ? ("interrupted" as const) : event.outcome;
   if (

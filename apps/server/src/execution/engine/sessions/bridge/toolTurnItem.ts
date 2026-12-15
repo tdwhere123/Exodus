@@ -83,11 +83,11 @@ export function buildInteractionTurnItem(input: {
 export function buildSettledTokenUsage(
   event: Extract<AgentRuntimeEvent, { readonly type: "turn.settled" }>,
 ): OrchestrationV2ProviderTurnTokenUsage | undefined {
+  // Billing includes tool continuations and summaries. Only Pi measures the live window.
+  const ctxUsage = event.contextUsage;
+  const used = ctxUsage?.usedTokens;
   const inTok = event.tokenUsage?.inputTokens;
   const outTok = event.tokenUsage?.outputTokens;
-  const ctxUsage = event.contextUsage;
-  const fallbackUsed = inTok !== undefined && outTok !== undefined ? inTok + outTok : undefined;
-  const used = ctxUsage?.usedTokens ?? fallbackUsed;
   if (used === undefined) return undefined;
   return {
     usedTokens: NonNegativeInt.make(used),

@@ -28,6 +28,7 @@ import { listRoomTimelineMessages } from "../../../src/conversation/room/timelin
 import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { RuntimeRequestActor } from "../../../src/execution/engine/commands/thread/runtimeRequests.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
+import { checkRoomUsage, createUsageRoom } from "./roomUsage.testkit.ts";
 import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { McpSessionRegistry } from "../../../src/transport/mcp/server/McpSessionRegistry.ts";
 import { initializeMcp, mcpRequest } from "../access/executionHttpTestkit.ts";
@@ -39,6 +40,59 @@ import {
 } from "../pi/piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
+
+it.live.each(["default", "single", "parallel"] as const)(
+  "limits %s Room delivery to the selected members and replays the same send without new Runs",
+  (route) =>
+    Effect.gen(function* () {
+      const both = Promise.withResolvers<void>();
+      let entered = 0;
+      const reply = {
+        chunks: [{ text: "Direct response." }],
+        beforeReply: () => {
+          if (++entered === 2 || route !== "parallel") both.resolve();
+          return both.promise;
+        },
+      };
+      const pi = yield* makePiTestHarness({ replies: [reply, reply] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => both.resolve()));
+      yield* pi.instance.snapshot.refresh;
+      const defaultModel = { instanceId: pi.instanceId, model: pi.model, effort: "off" } as const;
+      yield* Effect.gen(function* () {
+        yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
+        const dispatch = yield* makeCommandDispatch();
+        const {
+          coordinator: a,
+          recipient: b,
+          other: c,
+          room,
+        } = yield* createUsageRoom(defaultModel);
+        const targets =
+          route === "parallel" ? [b.botId, c.botId] : route === "single" ? [b.botId] : [];
+        const initial = targets.length ? targets : [a.botId];
+        const text = "Direct room question marker.";
+        const envelope = {
+          command: RoomSendMessageCommand,
+          requestId: RequestId.make("direct-room-send"),
+          payload: {
+            roomId: room.roomId,
+            text,
+            mentions: targets.map((botId) => ({ kind: "bot" as const, botId })),
+          },
+        } as const;
+
+        const sent = yield* dispatch(envelope);
+        expect(sent.outcome.kind).toBe("success");
+        expect((yield* dispatch(envelope)).outcome).toEqual(sent.outcome);
+        yield* checkRoomUsage(room.roomId, pi.endpoint.requests, {
+          initial,
+          runs: initial,
+          calls: initial.map(() => 1),
+          publicMessages: 1 + initial.length,
+        });
+      }).pipe(Effect.provide(productionPiLayer(pi)));
+    }).pipe(Effect.provide(piTestServices)),
+);
 
 function parseStructured(raw: string): unknown {
   for (const line of raw.split("\n")) {
@@ -109,30 +163,11 @@ it.live(
         const registry = yield* McpSessionRegistry;
         const events = yield* OrchestrationEventStore;
         const { commits } = yield* events.subscribeExodusCommits;
-        const { bot: coordinator } = yield* bots.createBot({
-          name: "Alder",
-          identityColor: "sage",
-          defaultModel,
-        });
-        const { bot: recipient } = yield* bots.createBot({
-          name: "Birch",
-          identityColor: "blue",
-          defaultModel,
-        });
-        const { bot: other } = yield* bots.createBot({
-          name: "Cedar",
-          identityColor: "green",
-          defaultModel,
-        });
+        const { coordinator, recipient, other, room } = yield* createUsageRoom(defaultModel);
         const { bot: outside } = yield* bots.createBot({
           name: "Oak",
           identityColor: "amber",
           defaultModel,
-        });
-        const { room } = yield* rooms.createRoom({
-          name: "Fixture room",
-          coordinatorBotId: coordinator.botId,
-          memberBotIds: [recipient.botId, other.botId],
         });
         yield* rooms.createRoom({
           name: "Other room",
@@ -317,6 +352,12 @@ it.live(
         const coordinatorContinuation = JSON.stringify(pi.endpoint.requests[2]?.body);
         expect(coordinatorContinuation).toContain("retry-fixture-invitation");
         expect(coordinatorContinuation).toContain((first as { deliveryId: string }).deliveryId);
+        yield* checkRoomUsage(room.roomId, pi.endpoint.requests, {
+          initial: [coordinator.botId],
+          runs: [coordinator.botId, recipient.botId],
+          calls: [2, 1],
+          publicMessages: 4,
+        });
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );
@@ -358,27 +399,11 @@ it.live(
         yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
         const dispatch = yield* makeCommandDispatch();
         const orchestrator = yield* OrchestratorV2;
-        const bots = yield* BotService;
-        const rooms = yield* RoomCrudService;
         const sql = yield* SqlClient.SqlClient;
         const events = yield* OrchestrationEventStore;
         const { commits } = yield* events.subscribeExodusCommits;
-        const { bot: coordinator } = yield* bots.createBot({
-          name: "First Coordinator",
-          identityColor: "sage",
-          defaultModel,
-        });
-        const { bot: recipient } = yield* bots.createBot({
-          name: "Direct Recipient",
-          identityColor: "blue",
-          defaultModel,
-        });
+        const { coordinator, recipient, room } = yield* createUsageRoom(defaultModel);
         actualRecipient.recipientBotId = recipient.botId;
-        const { room } = yield* rooms.createRoom({
-          name: "First invitation fixture",
-          coordinatorBotId: coordinator.botId,
-          memberBotIds: [recipient.botId],
-        });
         const sent = yield* dispatch({
           command: RoomSendMessageCommand,
           requestId: RequestId.make("first-invite-fixture-human-turn"),
@@ -457,6 +482,12 @@ it.live(
           publicationStatus: "committed",
         });
         expect(pi.endpoint.requests).toHaveLength(4);
+        yield* checkRoomUsage(room.roomId, pi.endpoint.requests, {
+          initial: [coordinator.botId],
+          runs: [coordinator.botId, recipient.botId],
+          calls: [3, 1],
+          publicMessages: 4,
+        });
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );
@@ -526,32 +557,11 @@ it.live.each(["accept", "decline"] as const)(
         yield* runDaemonWithOptions({ concurrency: 4 }).pipe(Effect.forkScoped);
         const dispatch = yield* makeCommandDispatch();
         const orchestrator = yield* OrchestratorV2;
-        const bots = yield* BotService;
-        const rooms = yield* RoomCrudService;
         const sql = yield* SqlClient.SqlClient;
         const events = yield* OrchestrationEventStore;
         const { commits } = yield* events.subscribeExodusCommits;
-        const { bot: alder } = yield* bots.createBot({
-          name: "Alder",
-          identityColor: "sage",
-          defaultModel,
-        });
-        const { bot: birch } = yield* bots.createBot({
-          name: "Birch",
-          identityColor: "blue",
-          defaultModel,
-        });
-        const { bot: cedar } = yield* bots.createBot({
-          name: "Cedar",
-          identityColor: "green",
-          defaultModel,
-        });
+        const { coordinator: alder, recipient: birch, room } = yield* createUsageRoom(defaultModel);
         invitation.recipientBotId = birch.botId;
-        const { room } = yield* rooms.createRoom({
-          name: "Explicit two-Bot Room fixture",
-          coordinatorBotId: alder.botId,
-          memberBotIds: [birch.botId, cedar.botId],
-        });
         const bindingFor = (botId: BotId) =>
           Effect.gen(function* () {
             while (true) {
@@ -636,6 +646,12 @@ it.live.each(["accept", "decline"] as const)(
             }
           }).pipe(Effect.timeout("20 seconds"));
           expect(afterDecline.map(({ bodyText }) => bodyText)).not.toContain(bMessage);
+          yield* checkRoomUsage(room.roomId, pi.endpoint.requests, {
+            initial: [alder.botId],
+            runs: [alder.botId, birch.botId],
+            calls: [2, 2],
+            publicMessages: 4,
+          });
           expect(
             yield* sql`SELECT recipient_bot_id AS botId FROM exodus_recipient_deliveries WHERE room_id = ${room.roomId} ORDER BY rowid`,
           ).toEqual([{ botId: alder.botId }, { botId: birch.botId }]);
@@ -699,6 +715,12 @@ it.live.each(["accept", "decline"] as const)(
         expect(JSON.stringify((reawakenedA!.body as { tools: unknown }).tools)).not.toContain(
           inviteTool,
         );
+        yield* checkRoomUsage(room.roomId, pi.endpoint.requests, {
+          initial: [alder.botId],
+          runs: [alder.botId, birch.botId, alder.botId],
+          calls: [2, 2, 1],
+          publicMessages: 6,
+        });
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );
