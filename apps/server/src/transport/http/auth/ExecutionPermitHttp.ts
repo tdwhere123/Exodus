@@ -14,7 +14,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import { readExecutionSnapshot } from "../../../execution/binding/executionSnapshots.ts";
-import { authorizeEditorDisclosure } from "../../../execution/context/editorDisclosure.ts";
+import {
+  authorizeEditorDisclosure,
+  EditorTranslation,
+} from "../../../execution/context/editorDisclosure.ts";
 import { CurrentFileSource } from "../../../workspace/files/observation/workspaceFilePreview.ts";
 import { parseBearerToken } from "../../../access/session/EnvironmentAuth.ts";
 import type { McpThreadCaller } from "../../../protocol/command/McpInvocationContext.ts";
@@ -159,6 +162,7 @@ const editorMaterial = Effect.fn("ExodusExecutionPermit.editorMaterial")(functio
   authorization: Option.Option<SourceAuthorization.SourceAuthorization["Service"]>,
   caller: McpThreadCaller,
   run: NonNullable<McpThreadCaller["execution"]>,
+  mode: "validate" | "assemble",
 ) {
   const snapshot = yield* readExecutionSnapshot({ runId: run.runId });
   if (!snapshot?.editorDisclosure) return undefined;
@@ -171,9 +175,18 @@ const editorMaterial = Effect.fn("ExodusExecutionPermit.editorMaterial")(functio
   )
     return null;
   const live = yield* authorization.value.readLiveCallerByThread(caller.threadId);
-  if (!live || !(yield* authorizeEditorDisclosure(snapshot, live, authorization.value)))
-    return null;
-  return yield* source.value.readDisclosure(snapshot.editorDisclosure.target);
+  if (!live) return null;
+  const authorized = authorizeEditorDisclosure(snapshot, live, authorization.value);
+  if (!(yield* authorized)) return null;
+  const target = snapshot.editorDisclosure.target;
+  const material = yield* source.value.readDisclosure(target);
+  if (!material || !(yield* authorized)) return null;
+  if (!target.translateSelection || mode === "validate") return material;
+  const service = yield* Effect.serviceOption(EditorTranslation);
+  if (Option.isNone(service) || material.selection === undefined) return null;
+  const { selection, ...rest } = material;
+  const translatedSelection = yield* service.value.translate(selection, authorized);
+  return translatedSelection === null ? null : { ...rest, translatedSelection };
 });
 
 const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthorizePreparedSend")(
@@ -188,7 +201,7 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
     // A retry may have already submitted its evidence. Revalidate the pinned file
     // and grant on every provider send, including when no prepared rows remain.
     if (assemblyIds.length > 0) {
-      const material = yield* editorMaterial(authorization, caller, run);
+      const material = yield* editorMaterial(authorization, caller, run, "validate");
       if (material === null || (material !== undefined && assemblyIds.length !== 1)) return false;
     }
     if (prepared.sources.length === 0) return true;
@@ -330,7 +343,7 @@ const getContext = Effect.fn("ExodusExecutionPermit.getContext")(function* () {
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const material =
     Option.isSome(sql) && !context.acked
-      ? yield* editorMaterial(run.authorization, run.caller, run.execution).pipe(
+      ? yield* editorMaterial(run.authorization, run.caller, run.execution, "assemble").pipe(
           Effect.provideService(SqlClient.SqlClient, sql.value),
         )
       : undefined;

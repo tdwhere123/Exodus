@@ -2,8 +2,19 @@ import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ExecutionSnapshot } from "@exodus/contracts/execution";
 import type { BotId, ProjectId, Revision } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as Context from "effect/Context";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+
+export class EditorTranslation extends Context.Service<
+  EditorTranslation,
+  {
+    readonly translate: <E, R>(
+      text: string,
+      authorized: Effect.Effect<boolean, E, R>,
+    ) => Effect.Effect<string | null, E, R>;
+  }
+>()("@exodus/server/execution/context/editorDisclosure/EditorTranslation") {}
 
 export const readEditorGrantRevision = Effect.fn("EditorDisclosure.readGrantRevision")(function* (
   botId: BotId,

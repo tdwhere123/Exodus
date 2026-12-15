@@ -39,6 +39,7 @@ it.live(
         replies: [
           { chunks: [{ text: "Please check the separator." }] },
           { chunks: [{ text: "OK." }] },
+          { chunks: [{ text: "Done." }] },
         ],
       });
       yield* pi.instance.snapshot.refresh;
@@ -51,7 +52,7 @@ it.live(
       const relativePath = "private-name-42.json";
       const file = path.join(directory, relativePath);
       const prefix = '{ "private": "outside-42 🌱",\r\n "value": "';
-      const marker = "only-selected-42";
+      const marker = "# missing value only-selected-42";
       yield* fs.writeFileString(file, prefix + marker + '" !!! }');
       const from = prefix.replace("\r\n", "\n").length;
       const projectId = ProjectId.make("project:editor");
@@ -94,16 +95,25 @@ it.live(
             ],
           }),
         );
-        const ask = (botId: BotId, text: string, disclose = true) =>
+        const ask = (botId: BotId, text: string, disclose: boolean | "translate" = true) =>
           send({
             command: MainSendCommand,
             requestId: RequestId.make(text),
             expectedVersion: null,
-            payload: { botId, text, ...(disclose ? { editorDisclosure: target } : {}) },
+            payload: {
+              botId,
+              text,
+              ...(disclose
+                ? {
+                    editorDisclosure:
+                      disclose === "translate" ? { ...target, translateSelection: true } : target,
+                  }
+                : {}),
+            },
           });
         const wait = Effect.fn("EditorDisclosureFixture.wait")(function* (
           text: string,
-          disclose = true,
+          disclose: boolean | "translate" = true,
         ) {
           const { outcome } = yield* ask(bot.botId, text, disclose);
           if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
@@ -160,11 +170,20 @@ it.live(
             ?.promptCacheTtlMs,
         ).toBe(11_000);
         expect(pi.endpoint.requests[1]!.rawBody).not.toContain(marker);
+        expect(
+          (yield* ask(other.botId, "Translate without access", "translate")).outcome.kind,
+        ).toBe("error");
+        expect((yield* wait("Translate approved excerpt", "translate")).status).toBe("completed");
+        const translated = pi.endpoint.requests[2]!.rawBody;
+        expect(translated).toContain("缺失 值 only-selected-42");
+        expect(translated).not.toContain("# 缺失");
+        expect(translated).not.toContain(marker);
+        expect(translated).not.toContain("outside-42");
         yield* fs.writeFileString(file, "replacement-42");
         expect((yield* wait("Check previous revision")).status).toBe("failed");
         expect((yield* revokeProject("editor-revoke", grant)).outcome.kind).toBe("success");
         expect((yield* ask(bot.botId, "Try after revoke")).outcome.kind).toBe("error");
-        expect(pi.endpoint.requestCount).toBe(2);
+        expect(pi.endpoint.requestCount).toBe(3);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

@@ -37,6 +37,7 @@ export function AskAboutFile({
   const [recipient, setRecipient] = useState("");
   const [name, setName] = useState(false);
   const [excerpt, setExcerpt] = useState(false);
+  const [translate, setTranslate] = useState(false);
   const [check, setCheck] = useState(false);
   const busy = useRef(false);
   const [status, setStatus] = useState<
@@ -76,6 +77,7 @@ export function AskAboutFile({
             revision,
             includeName: name,
             diagnostics: check && diagnostics,
+            ...(excerpt && translate ? { translateSelection: true as const } : {}),
             ...(excerpt && range ? { selection: { from: range.start, to: range.end } } : {}),
           },
         }),
@@ -139,6 +141,7 @@ export function AskAboutFile({
           setName(false);
           setCheck(false);
           setExcerpt(false);
+          setTranslate(false);
         }}
         className="min-w-0 max-w-full"
       >
@@ -158,13 +161,28 @@ export function AskAboutFile({
       </label>
       {range && size > 0 && size <= 4096 ? (
         <label className="flex items-center gap-2">
-          <Checkbox checked={excerpt} onCheckedChange={setExcerpt} />
+          <Checkbox
+            checked={excerpt}
+            onCheckedChange={(value) => {
+              setExcerpt(value);
+              setTranslate(false);
+            }}
+          />
           <T>Selected text ({size})</T>
         </label>
       ) : (
         <p className="text-(--ex-text-muted)">
           <T>Select up to 4,096 characters in source view to share an excerpt.</T>
         </p>
+      )}
+      {excerpt && (
+        <label className="flex items-center gap-2">
+          <Checkbox checked={translate} onCheckedChange={setTranslate} />
+          <T>
+            Extract Markdown headings and translate known error terms into Chinese locally. Other
+            words stay unchanged.
+          </T>
+        </label>
       )}
       {diagnostics ? (
         <label className="flex items-center gap-2">
