@@ -104,31 +104,6 @@ export function navigationWithSections(
     ...(extensionSections?.length ? { extensionSections } : {}),
   };
 }
-export type NavigationChange =
-  | {
-      readonly id: NavigationSection["id"];
-      readonly action: "toggleVisible" | "toggleExpanded" | "up" | "down";
-    }
-  | { readonly action: "reset" };
-export function editLayoutNavigation(layout: SpaceLayout, change: NavigationChange): SpaceLayout {
-  const { sections = DEFAULT_NAVIGATION_SECTIONS, ...slot } = layout.navigation;
-  if (change.action === "reset")
-    return layout.navigation.sections ? { ...layout, navigation: slot } : layout;
-  const index = sections.findIndex((s) => s.id === change.id);
-  const section = sections[index];
-  if (!section) return layout;
-  const next = [...sections];
-  if (change.action === "up" || change.action === "down") {
-    const to = index + (change.action === "up" ? -1 : 1);
-    if (!sections[to]) return layout;
-    next[index] = sections[to];
-    next[to] = section;
-  } else {
-    const key = change.action === "toggleVisible" ? "visible" : "expanded";
-    next[index] = { ...section, [key]: !section[key] };
-  }
-  return { ...layout, navigation: navigationWithSections(slot, next) };
-}
 
 export interface ActivitySlotLayout {
   readonly anchor: "interaction-target";

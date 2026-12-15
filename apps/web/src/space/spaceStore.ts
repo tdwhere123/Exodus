@@ -12,17 +12,12 @@ import {
   createDefaultSpaceLayout,
   createViewRef,
   DEFAULT_SPACE_ID,
-  editLayoutNavigation,
-  type NavigationChange,
   findViewLocation,
   getActivePaneView,
   getActiveResourceView,
   getSelectedGroupView,
-  MAX_EXTENSION_SECTIONS,
   resourcePanes,
-  sameExtensionSection,
   visiblePaneConversationId,
-  type ExtensionNavigationRef,
   type FloatingBounds,
   type MergeableSpaceDocument,
   type ResourcePresentation,
@@ -39,7 +34,8 @@ import {
   setSplitRatioInLayout,
   updateFloatingPane,
 } from "./layout/resourceTree";
-import { createSpaceLayoutAdmission, decodeExtensionSection } from "./spaceLayoutCodec";
+import { createSpaceLayoutAdmission } from "./spaceLayoutCodec";
+import { createNavigationActions, type NavigationActions } from "./layout/navigation";
 import { openViewInPaneLayout, type PaneDestination } from "./layout/viewPlacement";
 import {
   createSpacePersistence,
@@ -126,7 +122,7 @@ export interface SpaceStoreOptions {
   readonly viewManifests?: readonly AnyViewManifest[];
 }
 
-export interface SpaceStore {
+export interface SpaceStore extends NavigationActions {
   readonly registry: ViewRegistry;
   getSnapshot(): SpaceStoreSnapshot;
   subscribe(listener: () => void): () => void;
@@ -177,9 +173,6 @@ export interface SpaceStore {
     keys: string | readonly string[],
     paneIndex?: number,
   ): void;
-  toggleNavigationExpanded(): void;
-  editNavigation(change: NavigationChange): void;
-  setExtensionSection(ref: ExtensionNavigationRef, present: boolean): boolean;
   setResourcesCollapsed(collapsed: boolean): void;
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
@@ -765,29 +758,10 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         group === "activity" || identityKey !== null ? identityKey : undefined,
       ),
     closeView,
-    editNavigation: (change) =>
-      updateCurrentLayerLayout((layout) => editLayoutNavigation(layout, change)),
-    setExtensionSection: (input, present) => {
-      const ref = decodeExtensionSection(input);
-      if (!ref) return false;
-      const { extensionSections = [], ...slot } = snapshot.effectiveLayout.navigation;
-      const index = extensionSections.findIndex((section) => sameExtensionSection(section, ref));
-      if ((index !== -1) === present) return true;
-      if (present && extensionSections.length >= MAX_EXTENSION_SECTIONS) return false;
-      const next = present
-        ? [...extensionSections, ref]
-        : extensionSections.filter((_, position) => position !== index);
-      updateCurrentLayerLayout((layout) => ({
-        ...layout,
-        navigation: next.length ? { ...slot, extensionSections: next } : slot,
-      }));
-      return true;
-    },
-    toggleNavigationExpanded: () =>
-      updateCurrentLayerLayout((layout) => ({
-        ...layout,
-        navigation: { ...layout.navigation, expanded: !layout.navigation.expanded },
-      })),
+    ...createNavigationActions(
+      () => snapshot.effectiveLayout.navigation,
+      (navigation) => updateCurrentLayerLayout((layout) => ({ ...layout, navigation })),
+    ),
     setResourcesCollapsed: (collapsed) => {
       if (!collapsed) resourceOpenRequest++;
       if (collapsed && snapshot.effectivePresentation === "focus" && popTemporaryLayer()) return;
