@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- observe the actual Node worker and its exit.
-import * as Threads from "node:worker_threads";
+import * as NodeWorkerThreads from "node:worker_threads";
 import { expect, it } from "@effect/vitest";
 import { DOCUMENT_PACKAGE_BYTES } from "@exodus/observation-core/documentPackage";
 import { DOCUMENT_PROGRAM_LIMITS } from "@exodus/observation-core/documentProgram";
@@ -34,10 +34,10 @@ it.live(
   () =>
     Effect.gen(function* () {
       const job = { operation: "trial", json, text: "must stay in the host" } as const;
-      const post = vi.spyOn(Threads.Worker.prototype, "postMessage");
+      const post = vi.spyOn(NodeWorkerThreads.Worker.prototype, "postMessage");
       try {
         const trial = yield* runDocumentWorker(job);
-        expect(post).toHaveBeenCalledExactlyOnceWith({ operation: "trial", json });
+        expect(post).toHaveBeenCalledExactlyOnceWith({ operation: "trial", json }, []);
         expect(trial).toMatchObject({
           _tag: "trial",
           passed: true,
@@ -80,10 +80,10 @@ it.effect.each(["interrupt", "timeout", "unexpected exit"] as const)(
   (stop) =>
     Effect.gen(function* () {
       // Hold only the first request at the transport boundary. No sleep or custom worker script.
-      const started = Promise.withResolvers<Threads.Worker>();
+      const started = Promise.withResolvers<NodeWorkerThreads.Worker>();
       const post = vi
-        .spyOn(Threads.Worker.prototype, "postMessage")
-        .mockImplementationOnce(function (this: Threads.Worker) {
+        .spyOn(NodeWorkerThreads.Worker.prototype, "postMessage")
+        .mockImplementationOnce(function (this: NodeWorkerThreads.Worker) {
           started.resolve(this);
         });
       try {

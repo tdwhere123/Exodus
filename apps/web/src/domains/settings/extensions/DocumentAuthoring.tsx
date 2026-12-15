@@ -27,6 +27,7 @@ const example = JSON.stringify(
       provides: { name: "document.extract", major: 1 },
       input: "document",
     },
+    // oxlint-disable-next-line exodus/no-untranslated-copy -- reproducible package bytes shared with the authoring prompt.
     title: "Plain headings",
     permissions: ["selection"],
     program: { apiVersion: 1, steps: [{ op: "stripMarkdownHeadings" }] },

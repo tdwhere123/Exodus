@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- fixed Node worker entry and SEA availability check.
 import * as NodeSea from "node:sea";
-import * as Threads from "node:worker_threads";
+import * as NodeWorkerThreads from "node:worker_threads";
 import {
   DOCUMENT_PACKAGE_BYTES,
   parseDocumentPackage,
@@ -56,8 +56,8 @@ function execute(input: Request) {
 
 type Reply = ReturnType<typeof execute> | { _tag: "failed"; reason: DocumentWorkerError["reason"] };
 const entry = "exodus.document.v1";
-const port = Threads.parentPort;
-if (port && Threads.workerData === entry) {
+const port = NodeWorkerThreads.parentPort;
+if (port && NodeWorkerThreads.workerData === entry) {
   port.once("message", (input: Request) => {
     try {
       port.postMessage(execute(input));
@@ -74,7 +74,7 @@ const failed = () => new DocumentWorkerError({ reason: "worker_failed" });
 
 function start(input: Request) {
   // Dynamic import by the host keeps this module an independent entry in the server bundle.
-  const worker = new Threads.Worker(new URL(import.meta.url), {
+  const worker = new NodeWorkerThreads.Worker(new URL(import.meta.url), {
     name: entry,
     workerData: entry,
     env: {},
@@ -94,7 +94,7 @@ function start(input: Request) {
     else fail();
   });
   try {
-    worker.postMessage(input);
+    worker.postMessage(input, []);
   } catch {
     fail();
   }

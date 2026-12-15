@@ -1,5 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Hash the exact UTF-8 package bytes.
-import { createHash } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import { DocumentExtensionState, type DocumentRegistryChange } from "@exodus/contracts/observation";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { parseDocumentPackage } from "@exodus/observation-core/documentPackage";
@@ -30,7 +30,7 @@ const readReleases = Schema.decodeUnknownSync(
   Schema.fromJsonString(DocumentExtensionState.fields.releases),
 );
 export const documentPackageDigest = (json: string) =>
-  createHash("sha256").update(json, "utf8").digest("hex");
+  NodeCrypto.createHash("sha256").update(json, "utf8").digest("hex");
 const matches = (json: string, digest: string) => documentPackageDigest(json) === digest;
 
 // No program or fixture text in the catalog. Read the revision and both collections in one snapshot.

@@ -2,7 +2,6 @@ import { PackageEditor, RequestPackage, type Bots, type Actions } from "./Docume
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@exodus/contracts/access";
 import type {
   DocumentExtensionRequest,
-  DocumentExtensionResponse,
   DocumentExtensionState,
 } from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
@@ -41,9 +40,7 @@ function Release({
     <div className="grid min-w-0 gap-1">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="tabular-nums">{release.version}</span>
-        <span className="text-(--ex-text-muted)" title={release.digest}>
-          {release.digest.slice(0, 10)}
-        </span>
+        <span className="text-(--ex-text-muted)">{release.digest.slice(0, 10)}</span>
         <span className="text-(--ex-text-muted)">
           {release.source === "local" ? <T>Local catalog</T> : <T>Private</T>}
         </span>

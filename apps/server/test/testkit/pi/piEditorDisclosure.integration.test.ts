@@ -35,6 +35,8 @@ import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
 import { makePiTestHarness, piTestServices, requirePinnedPiExecutable } from "./piTestHarness.ts";
 
 requirePinnedPiExecutable(NodeFS.existsSync);
+const decodeDisclosure = Schema.decodeUnknownEffect(EditorDisclosure);
+const decodeMainResult = Schema.decodeUnknownEffect(MainSendResult);
 
 it.live(
   "discloses a pinned selection once and denies retries, overflow, another Bot, stale file and revoked grant",
@@ -80,7 +82,7 @@ it.live(
       yield* fs.writeFileString(file, prefix + marker + '" !!! }');
       const from = prefix.replace("\r\n", "\n").length;
       const projectId = ProjectId.make("project:editor");
-      const target = yield* Schema.decodeUnknownEffect(EditorDisclosure)({
+      const target = yield* decodeDisclosure({
         projectId,
         directory,
         relativePath,
@@ -154,9 +156,7 @@ it.live(
         ) {
           const { outcome } = yield* ask(bot.botId, text, disclose);
           if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
-          const { threadId, messageId } = yield* Schema.decodeUnknownEffect(MainSendResult)(
-            outcome.value,
-          );
+          const { threadId, messageId } = yield* decodeMainResult(outcome.value);
           const result = yield* (yield* EventSinkV2)
             .stream({ bounded: true, threadId, afterSequence: 0 })
             .pipe(

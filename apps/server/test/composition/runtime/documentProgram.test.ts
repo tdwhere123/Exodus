@@ -58,7 +58,7 @@ it("rejects unsupported versions, duplicate keys, extra fields and malformed ope
 it("bounds program bytes, steps, literals, input, intermediate expansion and total work", () => {
   for (const json of [
     " ".repeat(limits.programBytes) + program(uppercase),
-    program(...Array(limits.steps + 1).fill(uppercase)),
+    program(...Array.from({ length: limits.steps + 1 }, () => ({ ...uppercase }))),
     program(replace("文".repeat(limits.matchBytes), "")),
     program(replace("a", "x".repeat(limits.replacementBytes + 1))),
   ]) {
@@ -71,12 +71,16 @@ it("bounds program bytes, steps, literals, input, intermediate expansion and tot
   const expand = program(replace("a", "x".repeat(limits.replacementBytes)), replace("x", ""));
   expect(() => runDocumentProgram(expand, full)).toThrow(new DocumentProgramError("output_limit"));
   const atLimit = limits.workUnits / (2 * limits.inputBytes);
-  expect(runDocumentProgram(program(...Array(atLimit).fill(uppercase)), full).usage.workUnits).toBe(
-    limits.workUnits,
-  );
-  expect(() => runDocumentProgram(program(...Array(atLimit + 1).fill(uppercase)), full)).toThrow(
-    new DocumentProgramError("work_limit"),
-  );
+  expect(
+    runDocumentProgram(program(...Array.from({ length: atLimit }, () => ({ ...uppercase }))), full)
+      .usage.workUnits,
+  ).toBe(limits.workUnits);
+  expect(() =>
+    runDocumentProgram(
+      program(...Array.from({ length: atLimit + 1 }, () => ({ ...uppercase }))),
+      full,
+    ),
+  ).toThrow(new DocumentProgramError("work_limit"));
 });
 
 it("does not publish a cancelled result or retain state across independent calls", () => {
