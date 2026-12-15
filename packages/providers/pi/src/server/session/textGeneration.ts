@@ -11,7 +11,11 @@ import {
   type AgentRuntimeCompleteTextResult,
 } from "@exodus/provider-core/server/AgentRuntimeProtocol";
 import { TextGenerationError } from "@exodus/contracts/workspace";
-import { getModelSelectionStringOptionValue } from "@exodus/shared/model";
+import {
+  getModelSelectionStringOptionValue,
+  modelThinkingChoices,
+  savedThinkingLevel,
+} from "@exodus/shared/model";
 import {
   brokenVersionDetail,
   noCompatibilityPolicy,
@@ -22,6 +26,7 @@ import type { PiSettings } from "../../settings.ts";
 
 import {
   makePiRpcConnection,
+  type PiRpcConnection,
   piRecordField,
   piRecordString,
   resolvePiModelSlug,
@@ -29,7 +34,7 @@ import {
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
 import { resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
 import * as TextGenerationOperations from "@exodus/provider-core/server/textGenerationOperations";
-import { isPiThinkingLevel } from "./modelCapabilities.ts";
+import { isPiThinkingLevel, piModelCapabilities } from "./modelCapabilities.ts";
 import { runPiVersionCommand } from "./status.ts";
 
 const PI_TIMEOUT_MS = 180_000;
@@ -46,6 +51,87 @@ const piTurnErrorDetail = (errorMessage: string | undefined) => {
 };
 
 const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const applyTextGenerationModel = Effect.fn("PiTextGeneration.applyModel")(function* (
+  connection: PiRpcConnection,
+  operation: TextGenerationOperations.Operation,
+  modelSelection: import("@exodus/contracts/execution").ModelSelection,
+  requestedLevel: string | undefined,
+) {
+  let thinking = requestedLevel;
+  if (modelSelection.model !== "default") {
+    const inventory = yield* connection
+      .request({ type: "get_available_models" })
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const models = piRecordField(inventory, "models");
+    const parsed = resolvePiModelSlug(modelSelection.model, models);
+    if (parsed === null) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: `Pi model '${modelSelection.model}' must use provider/model format.`,
+      });
+    }
+    if (thinking !== undefined) {
+      const model = Array.isArray(models)
+        ? models.find(
+            (entry) =>
+              piRecordString(entry, "provider") === parsed.provider &&
+              piRecordString(entry, "id") === parsed.modelId,
+          )
+        : undefined;
+      const supported = modelThinkingChoices(piModelCapabilities(model, undefined)).some(
+        (c) => c.id === thinking,
+      );
+      // Legacy values were never sent. Adopt them only with explicit inventory proof.
+      if (
+        !supported &&
+        getModelSelectionStringOptionValue(modelSelection, "thinking") === undefined
+      )
+        thinking = undefined;
+      else if (!supported && model !== undefined)
+        return yield* new TextGenerationError({
+          operation,
+          detail: "This Pi model does not support the selected thinking level.",
+        });
+    }
+    yield* connection
+      .request({ type: "set_model", provider: parsed.provider, modelId: parsed.modelId })
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "PiRpcError" && error.operation === "set_model"
+            ? new TextGenerationError({
+                operation,
+                detail:
+                  `Pi rejected model '${modelSelection.model}': ${error.detail ?? "unknown error"}. ` +
+                  "If the model comes from a Pi extension or package, text generation cannot use it because it runs Pi with --no-extensions.",
+                cause: error,
+              })
+            : error,
+        ),
+      );
+  }
+  if (thinking !== undefined && isPiThinkingLevel(thinking)) {
+    yield* connection.request({ type: "set_thinking_level", level: thinking }).pipe(
+      Effect.catchTags({
+        PiRpcError: () =>
+          Effect.fail(
+            new TextGenerationError({
+              operation,
+              detail: "Pi rejected the selected thinking level.",
+            }),
+          ),
+      }),
+    );
+    // Some versions acknowledge the command yet clamp its value to another level.
+    const state = yield* connection.request({ type: "get_state" });
+    if (piRecordString(state, "thinkingLevel") !== thinking) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: "Pi did not apply the selected thinking level.",
+      });
+    }
+  }
+});
 
 const piPromptRaw = Effect.fn("PiTextGeneration.runPrompt")(function* (input: {
   readonly operation: TextGenerationOperations.Operation;
@@ -67,7 +153,10 @@ const piPromptRaw = Effect.fn("PiTextGeneration.runPrompt")(function* (input: {
     compatibility,
     spawner,
   } = input;
-  const thinking = getModelSelectionStringOptionValue(modelSelection, "thinking");
+  const explicit = getModelSelectionStringOptionValue(modelSelection, "thinking");
+  // Older clients wrote a synthetic low level even on the "default" alias.
+  const thinking =
+    modelSelection.model === "default" ? explicit : savedThinkingLevel(modelSelection);
   if (thinking !== undefined && isPiThinkingLevel(thinking)) {
     const output = yield* runPiVersionCommand(piSettings, environment, cwd).pipe(
       Effect.timeoutOption(4_000),
@@ -105,38 +194,7 @@ const piPromptRaw = Effect.fn("PiTextGeneration.runPrompt")(function* (input: {
     ...(yield* resolvePiLaunchCommand(piSettings.binaryPath, launch)),
     cwd,
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
-  if (modelSelection.model !== "default") {
-    const inventory = yield* connection
-      .request({ type: "get_available_models" })
-      .pipe(Effect.orElseSucceed(() => undefined));
-    const parsed = resolvePiModelSlug(modelSelection.model, piRecordField(inventory, "models"));
-    if (parsed === null) {
-      return yield* new TextGenerationError({
-        operation,
-        detail: `Pi model '${modelSelection.model}' must use provider/model format.`,
-      });
-    }
-    yield* connection
-      .request({ type: "set_model", provider: parsed.provider, modelId: parsed.modelId })
-      .pipe(
-        Effect.mapError((error) =>
-          error._tag === "PiRpcError" && error.operation === "set_model"
-            ? new TextGenerationError({
-                operation,
-                detail:
-                  `Pi rejected model '${modelSelection.model}': ${error.detail ?? "unknown error"}. ` +
-                  "If the model comes from a Pi extension or package, text generation cannot use it because it runs Pi with --no-extensions.",
-                cause: error,
-              })
-            : error,
-        ),
-      );
-  }
-  if (thinking !== undefined && isPiThinkingLevel(thinking)) {
-    yield* connection
-      .request({ type: "set_thinking_level", level: thinking })
-      .pipe(Effect.catchTags({ PiRpcError: () => Effect.void }));
-  }
+  yield* applyTextGenerationModel(connection, operation, modelSelection, thinking);
   yield* connection.request({ type: "prompt", message: prompt });
   let turnError: string | undefined;
   yield* Effect.gen(function* () {

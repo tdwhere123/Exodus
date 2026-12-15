@@ -16,6 +16,7 @@ import {
   ProviderInstanceId,
   Revision,
 } from "@exodus/contracts/protocol/identity";
+import { pickModelSelection, withModelThinkingLevel } from "@exodus/shared/model";
 import type { AttributedUsageSummary } from "@exodus/shared/exodusUsageAttribution";
 import {
   clearProjectSettingsOverrides,
@@ -472,6 +473,59 @@ describe("settingsProjection", () => {
     expect(modelsData.providers[0]?.models?.[0]?.effortCount).toBe(3);
     expect(modelsData.providers[0]?.models?.[0]?.supportsFastMode).toBe(true);
     expect(modelsData.providers[0]?.models?.[1]?.visible).toBe(false);
+  });
+
+  it("round trips Pi effort independently, preserving unrelated options only on the same target", () => {
+    const instanceId = ProviderInstanceId.make("pi");
+    const caps = {
+      optionDescriptors: [
+        {
+          type: "select" as const,
+          id: "thinking",
+          label: "Thinking",
+          options: [
+            { id: "off", label: "Off" },
+            { id: "high", label: "High" },
+            { id: "prompt", label: "Only by prompt" },
+          ],
+          promptInjectedValues: ["prompt"],
+        },
+      ],
+    };
+    const tier = { id: "serviceTier", value: "default" };
+    const selection = {
+      instanceId,
+      model: "demo/a",
+      options: [tier, { id: "reasoningEffort", value: "high" }],
+    };
+    const old = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      textGenerationModelSelection: selection,
+      fallbackModelSelection: { ...selection, options: [{ id: "thinking", value: "off" }] },
+    });
+    expect(mapModelsFromProviders({ serverSettings: old })).toMatchObject({
+      reasoningEffort: "high",
+      fallbackReasoningEffort: "off",
+    });
+    const save = withModelThinkingLevel(selection, caps, "off")!;
+    const patch = decodeSettingsPatch({
+      textGenerationModelSelection: save,
+    });
+    const updated = applyServerSettingsPatch(old, patch);
+    expect(updated.textGenerationModelSelection.options).toEqual([
+      tier,
+      { id: "thinking", value: "off" },
+    ]);
+    expect(updated.fallbackModelSelection).toEqual(old.fallbackModelSelection);
+    expect(withModelThinkingLevel(save, caps, null)?.options).toEqual([tier]);
+    expect(withModelThinkingLevel(save, caps, "prompt")).toBeNull();
+    expect(withModelThinkingLevel(save, null, "off")).toBeNull();
+    expect(pickModelSelection(save, instanceId, "demo/b").options).toBeUndefined();
+    expect(
+      pickModelSelection(save, ProviderInstanceId.make("pi-2"), save.model).options,
+    ).toBeUndefined();
+    expect(
+      mapModelsFromProviders({ serverSettings: DEFAULT_SERVER_SETTINGS }).reasoningEffort,
+    ).toBeUndefined();
   });
 
   it("keeps same-named models scoped to their instance and reads host preference changes before local history", () => {

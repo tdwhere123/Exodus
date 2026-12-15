@@ -11,7 +11,6 @@ import { ExpandableSearch } from "~/ui/motion/ExpandableSearch";
 import { Button } from "~/ui/primitives/button";
 import {
   SettingsGroup,
-  SettingsSegmentedRow,
   SettingsSelect,
   SettingsSelectRow,
   SettingsSwitchRow,
@@ -28,19 +27,14 @@ import type {
   ModelProviderItem,
   ModelsSettingsData,
   ProviderModelEntry,
-  ReasoningEffortLevel,
+  ModelPreferenceSlot,
   RuntimeHealthStatus,
   SettingsSurfaceProps,
 } from "./settingsTypes";
 import "./settings.css";
 
 const NO_FALLBACK_VALUE = "__none__";
-const EFFORT_ITEMS = [
-  ["low", "Low"],
-  ["medium", "Medium"],
-  ["high", "High"],
-  ["xhigh", "Extra High"],
-] as const satisfies ReadonlyArray<readonly [ReasoningEffortLevel, string]>;
+const MODEL_DEFAULT = "";
 
 const RUNTIME_STATUS: Record<
   RuntimeHealthStatus,
@@ -118,6 +112,35 @@ export function ProvidersModelsSection(p: PanelProps) {
       ? gt("Saved model unavailable: {model}", { model: models.defaultModelId })
       : undefined;
 
+  const thinkingRow = (
+    slot: ModelPreferenceSlot,
+    model: ModelOption | undefined,
+    saved: string | undefined,
+  ) => {
+    const choices = model?.thinkingChoices;
+    if (!model || !choices?.length) return null;
+    const title =
+      slot === "textGenerationModelSelection"
+        ? gt("Title and Git reasoning")
+        : gt("Fallback reasoning");
+    const unavailable = saved !== undefined && !choices.some((choice) => choice.id === saved);
+    return (
+      <SettingsSelectRow<string>
+        key={slot + providerModelKey(model)}
+        label={title}
+        ariaLabel={title}
+        value={saved ?? MODEL_DEFAULT}
+        disabled={!p.onChangeReasoningEffort}
+        options={[
+          { value: MODEL_DEFAULT, label: gt("Model default") },
+          ...(unavailable ? [{ value: saved, label: gt("Unavailable"), disabled: true }] : []),
+          ...choices.map((c) => ({ value: c.id, label: c.label })),
+        ]}
+        onValueChange={(value) => p.onChangeReasoningEffort?.(slot, model, value || null)}
+      />
+    );
+  };
+
   const q = searchQuery.trim().toLowerCase();
   const hasSearchFilter = q.length > 0;
   const disclosure = useProviderDisclosures(
@@ -179,15 +202,16 @@ export function ProvidersModelsSection(p: PanelProps) {
               )
             }
           />
+          {thinkingRow("textGenerationModelSelection", selectedDefault, models.reasoningEffort)}
           {models.fallbackModelId !== undefined || p.onChangeFallbackModel !== undefined ? (
             <FormRow
               label={<T>Fallback model</T>}
               description={
-                models.fallbackModelId && !selectedFallback ? (
-                  gt("Saved model unavailable: {model}", { model: models.fallbackModelId })
-                ) : (
-                  <T>For new project threads when the project default has reached a usage limit.</T>
-                )
+                models.fallbackModelId && !selectedFallback
+                  ? gt("Saved model unavailable: {model}", { model: models.fallbackModelId })
+                  : gt(
+                      "For new mobile or MCP project threads at the usage limit. Does not switch Bot chats.",
+                    )
               }
               control={
                 <SettingsSelect
@@ -210,23 +234,7 @@ export function ProvidersModelsSection(p: PanelProps) {
               }
             />
           ) : null}
-          {p.onChangeReasoningEffort ? (
-            <SettingsSegmentedRow
-              label={<T>Reasoning effort</T>}
-              ariaLabel={gt("Reasoning effort")}
-              description={<T>Default thinking depth for models that support it.</T>}
-              optimistic={false}
-              items={EFFORT_ITEMS}
-              value={models.reasoningEffort}
-              onValueChange={p.onChangeReasoningEffort}
-            />
-          ) : (
-            <FormRow
-              label={<T>Reasoning effort</T>}
-              description={<T>Default thinking depth for models that support it.</T>}
-              control={EFFORT_ITEMS.find(([id]) => id === models.reasoningEffort)?.[1]}
-            />
-          )}
+          {thinkingRow("fallbackModelSelection", selectedFallback, models.fallbackReasoningEffort)}
           {models.idleCompaction !== undefined || p.onChangeIdleCompaction !== undefined ? (
             <SettingsSelectRow<NonNullable<ModelsSettingsData["idleCompaction"]>>
               label={<T>Idle context compaction</T>}

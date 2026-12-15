@@ -209,6 +209,7 @@ export function ConnectedConversationTimeline({
         <NeighborAvatar
           variant="half-body"
           size={156}
+          pose="read"
           avatar={mainBot.avatar ?? null}
           name={mainBot.name}
           decorative
@@ -246,6 +247,7 @@ export function ConnectedConversationTimeline({
           <NeighborAvatar
             variant="half-body"
             size={132}
+            pose="work"
             avatar={forkBot.avatar ?? null}
             name={forkBot.name}
             decorative

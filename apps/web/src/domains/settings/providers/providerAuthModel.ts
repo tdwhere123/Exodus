@@ -9,6 +9,7 @@ import type {
   ServerProviderSubProvider,
 } from "@exodus/contracts/host";
 import type { ProviderInstanceId } from "@exodus/contracts/protocol/identity";
+import { modelThinkingChoices } from "@exodus/shared/model";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -395,12 +396,7 @@ export function mapServerModelToEntry(
   instanceId: ProviderInstanceId | undefined,
 ): ProviderModelEntry {
   const opts = model.capabilities?.optionDescriptors ?? [];
-  const reasoning = opts.find(
-    (d) =>
-      d.type === "select" &&
-      (d.role === "reasoning" || d.id === "reasoningEffort" || d.id === "thinkingLevel"),
-  );
-  const effortCount = reasoning?.type === "select" ? reasoning.options.length : 0;
+  const effortCount = modelThinkingChoices(model.capabilities).length;
   const fast = opts.some(
     (d) =>
       d.id === "fastMode" ||

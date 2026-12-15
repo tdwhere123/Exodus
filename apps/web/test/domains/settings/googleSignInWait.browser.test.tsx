@@ -63,10 +63,17 @@ vi.mock("~/host/localApi", () => ({
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
-function GoogleWaitProbe({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function GoogleWaitProbe({
+  environmentId,
+  access = "editable",
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly access?: "disconnected" | "restricted" | "editable";
+}) {
   const prefs = useSettingsPreferences({
     resolvedEnvId: environmentId,
     canEditGeneralHostSettings: false,
+    googleHostAccess: access,
     clientSettings: DEFAULT_CLIENT_SETTINGS,
     themeState: getAppearanceRuntimeSnapshot(),
     onUpdateProfile: () => {},
@@ -85,8 +92,25 @@ function GoogleWaitProbe({ environmentId }: { readonly environmentId: Environmen
       >
         {prefs.googleSignInNotice ?? ""}
       </output>
-      <button type="button" onClick={prefs.handleSignInGoogle}>
+      <button
+        type="button"
+        disabled={!prefs.surfaceHandlers.onSignInGoogle}
+        onClick={prefs.handleSignInGoogle}
+      >
         Start Google sign-in
+      </button>
+      <button
+        type="button"
+        data-submit
+        onClick={() =>
+          void prefs
+            .startHostGoogleOAuth({ clientId: "example.apps.googleusercontent.com" })
+            .then((r) => {
+              if (r.ok) prefs.setLocalGoogleDialogOpen(false);
+            })
+        }
+      >
+        Submit public ID
       </button>
     </div>
   );
@@ -304,6 +328,7 @@ it("does not show the preceding host's late preference failure after switching h
     const prefs = useSettingsPreferences({
       resolvedEnvId: envId,
       canEditGeneralHostSettings: false,
+      googleHostAccess: "editable",
       clientSettings: DEFAULT_CLIENT_SETTINGS,
       themeState: getAppearanceRuntimeSnapshot(),
       onUpdateProfile: () => {},
@@ -346,6 +371,7 @@ it("does not report reduced motion saved when local storage fails and retries th
       themeState: getAppearanceRuntimeSnapshot(),
       onUpdateProfile: () => {},
       canEditGeneralHostSettings: false,
+      googleHostAccess: "editable",
       setSaving: () => {},
       markSaved: saved,
       markError: failed,
@@ -389,4 +415,67 @@ it("does not report reduced motion saved when local storage fails and retries th
     else localStorage.removeItem(REDUCED_MOTION_STORAGE_KEY);
     restorePersistedExodusAppearance();
   }
+});
+
+it("routes a missing desktop client to setup and waits after submitting the public ID", async () => {
+  profile.current = { configured: false, signedIn: false, clientIdConfigured: false };
+  profile.start.mockReset();
+  using _desktop = stubGlobal("desktopBridge", {});
+  using _timers = fakeTimers();
+  await using screen = await startWaiting();
+  const output = screen.container.querySelector("output");
+  expect(output?.getAttribute("data-phase")).toBe("configure");
+  expect(output?.getAttribute("data-dialog")).toBe("open");
+  expect(profile.start).not.toHaveBeenCalled();
+  await act(() =>
+    screen.container.querySelector<HTMLButtonElement>("button[data-submit]")?.click(),
+  );
+  await flush();
+  expect(profile.start).toHaveBeenCalledOnce();
+  expect(output?.getAttribute("data-phase")).toBe("waiting");
+  expect(output?.getAttribute("data-dialog")).toBe("closed");
+  expect(output?.getAttribute("data-pending")).toBe("yes");
+});
+
+it("stops polling only for this sign-in's failure and permits a new attempt", async () => {
+  profile.current = { configured: true, signedIn: false, clientIdConfigured: true };
+  using _desktop = stubGlobal("desktopBridge", {});
+  using _timers = fakeTimers();
+  await using screen = await startWaiting();
+  const output = screen.container.querySelector("output");
+  profile.current = { ...profile.current, signInFailure: { sessionId: "old", reason: "exchange" } };
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  expect(output?.getAttribute("data-pending")).toBe("yes");
+  profile.current = {
+    ...profile.current,
+    signInFailure: { sessionId: "session", reason: "exchange" },
+  };
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  expect(output?.getAttribute("data-phase")).toBe("error");
+  expect(output?.textContent).toContain("could not finish sign-in");
+  expect(output?.getAttribute("data-pending")).toBe("no");
+  await act(() => screen.container.querySelector("button")?.click());
+  await flush();
+  profile.current = {
+    ...profile.current,
+    signInFailure: { sessionId: "session", reason: "declined" },
+  };
+  await act(() => vi.advanceTimersByTimeAsync(1500));
+  expect(output?.getAttribute("data-phase")).toBe("cancelled");
+});
+
+it("distinguishes disconnection from insufficient permission without starting OAuth", async () => {
+  profile.start.mockReset();
+  const view = (access: "restricted" | "disconnected") => (
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <GoogleWaitProbe environmentId={EnvironmentId.make("offline-host")} access={access} />
+    </GTProvider>
+  );
+  await using screen = await render(view("disconnected"), { router: false });
+  const output = screen.container.querySelector("output");
+  expect(output?.textContent).toContain("Connect to a workspace host");
+  await screen.rerender(view("restricted"));
+  expect(output?.textContent).toContain("settings write access");
+  expect(screen.container.querySelector("button")?.disabled).toBe(true);
+  expect(profile.start).not.toHaveBeenCalled();
 });

@@ -119,7 +119,6 @@ export const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 /** Defers to the user's own Pi settings.json model selection. */
 export const DEFAULT_MODEL = "default";
 export const DEFAULT_TEXT_GENERATION_MODEL = "default";
-export const DEFAULT_TEXT_GENERATION_REASONING_EFFORT = "low";
 
 export const DEFAULT_MODEL_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>> = {
   [PI_DRIVER_KIND]: DEFAULT_MODEL,

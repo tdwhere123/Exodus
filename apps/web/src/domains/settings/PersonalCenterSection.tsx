@@ -173,11 +173,19 @@ export function PersonalCenterSection({
             <Button
               size="xs"
               variant="secondary"
-              disabled={!actions.onSignInGoogle}
+              disabled={
+                !actions.onSignInGoogle || googlePhase === "loading" || actions.googleSignInPending
+              }
               onClick={actions.onSignInGoogle}
             >
               <GoogleLogo size={14} weight="regular" aria-hidden="true" />
-              <T>Sign in with Google</T>
+              {googlePhase === "configure" ? (
+                <T>Set up Google sign-in</T>
+              ) : googlePhase === "error" ? (
+                <T>Retry Google sign-in</T>
+              ) : (
+                <T>Sign in with Google</T>
+              )}
             </Button>
             {actions.googleSignInPending
               ? renderStatus("waiting", "status", <T>Waiting for Google sign-in…</T>)
@@ -189,7 +197,10 @@ export function PersonalCenterSection({
                   actions.googleSignInNotice,
                 )
               : null}
-            {actions.onConfigureGoogleClient ? (
+            {actions.onConfigureGoogleClient &&
+            googlePhase !== "configure" &&
+            googlePhase !== "loading" &&
+            !actions.googleSignInPending ? (
               <details data-slot="personal-google-advanced">
                 <summary>
                   <T>Advanced</T>

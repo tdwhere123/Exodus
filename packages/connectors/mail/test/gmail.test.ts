@@ -48,7 +48,7 @@ describe("Gmail read-only contract", () => {
           {
             id: "34",
             messagesAdded: [{ message: { id: "one" } }, { message: { id: "two" } }],
-            labelsRemoved: [{ message: { id: "one" } }],
+            labelsRemoved: [{ message: { id: "one" } }, { message: { id: "three" } }],
             messagesDeleted: [{ message: { id: "two" } }],
           },
         ],
@@ -57,7 +57,8 @@ describe("Gmail read-only contract", () => {
       latestHistoryId: historyId,
       next: "next==",
       changes: [
-        { historyId: "34", id: "one", kind: "match_current" },
+        { historyId: "34", id: "one", kind: "added" },
+        { historyId: "34", id: "three", kind: "match_current" },
         { historyId: "34", id: "two", kind: "deleted" },
       ],
     });
@@ -154,7 +155,7 @@ describe("bounded Gmail history progress", () => {
     };
     const second = takeGmailHistory(reopened, later, 2)!;
     expect(second.changes).toEqual([
-      { historyId: "9007199254740994", id: "two", kind: "match_current" },
+      { historyId: "9007199254740994", id: "two", kind: "added" },
       { historyId: "9007199254741004", id: "one", kind: "deleted" },
     ]);
     const third = takeGmailHistory(second.next, later, 1)!;

@@ -96,13 +96,19 @@ export function makeGmailObservationCollector<R>(
           const dedupeKey = "gmail-history:" + change.historyId + ":" + change.id;
           if (change.kind === "matched") {
             const state = { status: "present", message: change.message } as const;
+            const incoming =
+              change.added &&
+              !change.message.labels.some(
+                (label) =>
+                  label === "DRAFT" || label === "SENT" || label === "SPAM" || label === "TRASH",
+              );
             known.add(entityKey);
             facts.push({
               dedupeKey,
               entityKey,
               occurredAt: now,
               summary: "Observed a Gmail message update",
-              payload: state,
+              payload: incoming ? { ...state, messageAdded: true } : state,
               stateSnapshot: state,
             });
           } else if (known.delete(entityKey)) {

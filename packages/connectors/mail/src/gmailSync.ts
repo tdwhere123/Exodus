@@ -88,7 +88,11 @@ export function makeGmailSync(exchange: GmailExchange) {
             change.kind === "deleted"
               ? Effect.succeed({ id: change.id, kind: "removed" })
               : getMessage(change.id);
-          return Effect.map(effect, (fact) => ({ ...fact, historyId: change.historyId }));
+          return Effect.map(effect, (fact) => ({
+            ...fact,
+            historyId: change.historyId,
+            added: change.kind === "added",
+          }));
         });
         return { mode: "incremental" as const, changes, next: page.next, caughtUp: page.caughtUp };
       }

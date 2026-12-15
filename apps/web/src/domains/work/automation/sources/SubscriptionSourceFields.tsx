@@ -123,7 +123,14 @@ export function SubscriptionSourceFields({
         accountStatus !== "error" &&
         accounts.length === 0 ? (
           <p role="status">
-            <T>Add an account under External accounts before creating this subscription.</T>
+            {imap ? (
+              <T>Add an account under External accounts before creating this subscription.</T>
+            ) : (
+              <T>
+                Connect Gmail in Settings → Environment monitoring → External accounts, then reopen
+                this editor.
+              </T>
+            )}
           </p>
         ) : null}
         {imap ? (

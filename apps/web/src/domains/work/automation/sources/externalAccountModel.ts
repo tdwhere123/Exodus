@@ -11,14 +11,14 @@ export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
 export const EXTERNAL_ACCOUNT_CONNECTORS = [
   {
-    connectorKind: "google-calendar",
-    scope: GOOGLE_CALENDAR_READONLY_SCOPE,
-    scopeLabel: "calendar.readonly",
-  },
-  {
     connectorKind: GMAIL_CONNECTOR_KIND,
     scope: GMAIL_READONLY_SCOPE,
     scopeLabel: "gmail.readonly",
+  },
+  {
+    connectorKind: "google-calendar",
+    scope: GOOGLE_CALENDAR_READONLY_SCOPE,
+    scopeLabel: "calendar.readonly",
   },
 ] as const;
 
@@ -89,6 +89,18 @@ export function gmailDesktopUrl(authorizationUrl: string, state: string): string
   const callback = new URL(redirect);
   if (!callback.port || redirect !== `http://127.0.0.1:${callback.port}/callback`) return;
   return url.href;
+}
+
+/** Only retry empty, unverified registrations. A linked mailbox must use same-mailbox renewal. */
+export function canRetryGmail(account: ExternalAccountPublic) {
+  return (
+    account.connectorKind === GMAIL_CONNECTOR_KIND &&
+    account.status === "pending" &&
+    account.gmailGrantRevision === undefined &&
+    !account.collections?.length &&
+    account.scopes.length === 1 &&
+    account.scopes[0] === GMAIL_READONLY_SCOPE
+  );
 }
 
 export interface GmailAttempt {

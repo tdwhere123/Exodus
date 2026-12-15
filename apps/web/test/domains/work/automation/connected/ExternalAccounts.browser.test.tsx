@@ -198,28 +198,34 @@ describe("External accounts", () => {
       .element(screen.getByText("No external accounts yet.", { exact: true }))
       .toBeVisible();
     await expect
-      .element(screen.getByText("Sign-in is unavailable", { exact: false }))
+      .element(screen.getByText("This host has no Gmail client", { exact: false }))
       .not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Gmail", exact: true }).click();
     await expect
-      .element(screen.getByText("Sign-in is unavailable", { exact: false }))
+      .element(screen.getByText("This host has no Gmail client", { exact: false }))
       .toBeVisible();
-    await expect.element(screen.getByText("gmail.readonly", { exact: true })).toBeVisible();
-    const signIn = screen.getByRole("button", { name: "Begin sign-in", exact: true });
-    const advanced = screen.getByRole("button", { name: "Advanced settings", exact: true });
-    await expect.element(signIn).toBeDisabled();
+    const signIn = screen.getByRole("button", { name: "Connect Gmail", exact: true });
+    const advanced = screen.getByRole("button", { name: "Configure Gmail", exact: true });
+    await expect.element(signIn).not.toBeInTheDocument();
     await expect.element(advanced).toHaveAttribute("aria-expanded", "false");
     await expect.element(screen.getByLabelText("Client ID")).not.toBeInTheDocument();
     await expect.element(screen.getByLabelText("Redirect URI")).not.toBeInTheDocument();
 
     await advanced.click();
-    await expect.element(advanced).toHaveAttribute("aria-expanded", "true");
+    await expect.element(screen.getByText("gmail.readonly", { exact: true })).toBeVisible();
+    await expect
+      .element(screen.getByText("EXODUS_GMAIL_OAUTH_CLIENT_ID", { exact: false }))
+      .toBeVisible();
     for (const label of ["Client ID", "Redirect URI", "Account label"]) {
       const field = screen.getByLabelText(label, { exact: true });
       await expect.element(field).toBeVisible();
       await expect.element(field).toHaveValue("");
     }
     await expect.element(signIn).toBeDisabled();
+    await screen.getByLabelText("Client ID").fill("not-valid");
+    await expect.element(signIn).toBeDisabled();
+    await screen.getByLabelText("Client ID").fill("fixture.apps.googleusercontent.com");
+    await expect.element(signIn).toBeEnabled();
     expect(controls.list).toHaveBeenCalledExactlyOnceWith(
       { environmentId, input: {} },
       { signal: expect.any(AbortSignal) },
@@ -281,7 +287,8 @@ describe("External accounts", () => {
     await expect
       .element(screen.getByText("Sign in on the host computer", { exact: false }))
       .toBeVisible();
-    await screen.getByRole("button", { name: "Begin sign-in" }).click();
+    await expect.element(screen.getByLabelText("Client ID")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Connect Gmail" }).click();
     await expect.element(screen.getByText("Finish Google sign-in", { exact: false })).toBeVisible();
     expect(controls.create).toHaveBeenCalledOnce();
     expect(controls.begin).toHaveBeenCalledWith({
@@ -292,11 +299,71 @@ describe("External accounts", () => {
     expect(discard).toHaveBeenCalledOnce();
     expect(document.body.textContent).not.toContain("Gmail is connected.");
     expect(document.body.textContent).not.toContain("accounts.google.com");
+    await expect.element(screen.getByText("Windows-to-WSL", { exact: false })).toBeVisible();
+    await screen.getByRole("button", { name: "Reopen Google sign-in" }).click();
+    expect(openAuthorization).toHaveBeenCalledTimes(2);
+    expect(controls.create).toHaveBeenCalledOnce();
     connected = true;
     await expect
       .element(screen.getByText("Gmail is connected.", { exact: false }), { timeout: 5000 })
       .toBeVisible();
     expect(controls.begin).toHaveBeenCalledOnce();
+  });
+
+  it("retries a declined callback on its pending registration without creating another mailbox", async () => {
+    const host = EnvironmentId.make("synthetic-gmail-retry");
+    using _host = mockAccountHost(host);
+    const at = "2026-12-13T10:00:00.000Z";
+    const accountId = "gmail.retry";
+    controls.list.mockResolvedValue({
+      _tag: "Success",
+      value: {
+        gmailDesktop: { configured: true, waitingFor: null },
+        accounts: [
+          {
+            accountId,
+            connectorKind: GMAIL_CONNECTOR_KIND,
+            subject: "Test mail",
+            status: "pending",
+            scopes: [GMAIL_READONLY_SCOPE],
+            credentialScopeKey: "synthetic",
+            createdAt: at,
+            updatedAt: at,
+            revokedAt: null,
+          },
+        ],
+      },
+    });
+    const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    url.search = new URLSearchParams({
+      response_type: "code",
+      state: "declined",
+      scope: GMAIL_READONLY_SCOPE,
+      code_challenge: "fixture",
+      code_challenge_method: "S256",
+      redirect_uri: "http://127.0.0.1:53010/callback",
+    }).toString();
+    controls.popup.mockReturnValue({ openAuthorization: () => true, discard: vi.fn() });
+    controls.begin.mockResolvedValue({
+      _tag: "Success",
+      value: { authorizationUrl: url.href, state: "declined" },
+    });
+    await using screen = await render(settings());
+    await screen.getByRole("button", { name: "Retry Gmail", exact: true }).click();
+    const retry = screen.getByRole("button", { name: "Retry sign-in", exact: true });
+    await retry.click();
+    await expect
+      .element(screen.getByText("without connecting Gmail", { exact: false }))
+      .toBeVisible();
+    await retry.click();
+    expect(controls.begin).toHaveBeenCalledTimes(2);
+    for (const [request] of controls.begin.mock.calls)
+      expect(request).toEqual({
+        environmentId: host,
+        input: { accountId, callback: "gmail_desktop" },
+      });
+    expect(controls.create).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("Gmail is connected.");
   });
 
   it("requires an explicit same-mailbox renewal and never creates a replacement account", async () => {

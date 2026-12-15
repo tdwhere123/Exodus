@@ -1,6 +1,7 @@
-import { useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 
 import { describePortraitDirection } from "~/assets/avatars/portraitDirection";
+import { portraitBlink } from "~/assets/avatars/portraitPoses";
 
 import { cn } from "../cn";
 import { UserCircle } from "../icons";
@@ -22,7 +23,7 @@ export interface PortraitStageProps {
   readonly opticalCenter?: PortraitOpticalCenter;
   readonly fallbackLabel?: string;
   readonly shape?: "open" | "soft-round";
-  readonly gesture?: boolean;
+  readonly gesture?: boolean | "interactive";
   readonly className?: string;
 }
 
@@ -77,6 +78,7 @@ export function PortraitStage({
   gesture = false,
   className,
 }: PortraitStageProps) {
+  const imageRef = useRef<HTMLImageElement>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [loadedArt, setLoadedArt] = useState<string | null>(null);
 
@@ -87,8 +89,11 @@ export function PortraitStage({
   const resolvedCenter = opticalCenter ?? DEFAULT_OPTICAL_CENTER[variant];
   const showFallback = !normalizedSrc || failedSrc === normalizedSrc;
   const art = showFallback ? undefined : describePortraitDirection(normalizedSrc);
-  const expressive = art !== undefined && gesture && resolvedHeight >= 50;
-  const hasEyeLayer = art !== undefined && (expressive || art.eye[4] === true);
+  const interactive = gesture === "interactive" && variant === "headshot" && art !== undefined;
+  const blink = interactive ? portraitBlink(art.id, resolvedHeight) : undefined;
+  const expressive =
+    art !== undefined && (interactive || (gesture === true && resolvedHeight >= 50));
+  const hasMotionLayer = art !== undefined && (expressive || art.eye[4] === true);
   const objectPosition = formatOpticalPosition(resolvedCenter);
   const [positionX, positionY] = objectPosition.split(" ").map((axis) => parseFloat(axis) / 100);
   const initial = resolvePortraitFallbackInitial(fallbackLabel);
@@ -97,21 +102,25 @@ export function PortraitStage({
   const image = showFallback ? null : (
     <img
       key={normalizedSrc}
-      src={normalizedSrc}
+      src={blink?.src ?? normalizedSrc}
+      srcSet={blink?.srcSet}
+      sizes={blink ? `${resolvedWidth}px` : undefined}
+      data-blink-strip={blink ? "" : undefined}
       alt={alt}
       draggable={false}
       decoding="async"
       data-slot="portrait-stage-image"
-      style={{ objectPosition }}
+      style={{ objectPosition: blink ? "50% 0%" : objectPosition }}
       ref={
-        hasEyeLayer
+        hasMotionLayer
           ? (node) => {
+              imageRef.current = node;
               // A regular avatar can become the prominent avatar after its image was cached.
               if (node?.complete && node.naturalWidth > 0) setLoadedArt(normalizedSrc);
             }
           : undefined
       }
-      onLoad={hasEyeLayer ? () => setLoadedArt(normalizedSrc) : undefined}
+      onLoad={hasMotionLayer ? () => setLoadedArt(normalizedSrc) : undefined}
       onError={() => setFailedSrc(normalizedSrc)}
     />
   );
@@ -121,6 +130,7 @@ export function PortraitStage({
       data-slot="portrait-stage"
       data-variant={variant}
       data-shape={shape}
+      data-interactive-portrait={interactive ? "" : undefined}
       data-fallback={showFallback ? "" : undefined}
       className={cn(className)}
       style={
@@ -149,7 +159,9 @@ export function PortraitStage({
       ) : art ? (
         <span
           data-slot="portrait-stage-paint"
-          data-compact={variant === "headshot" && resolvedHeight <= 40 ? "" : undefined}
+          data-compact={
+            !interactive && variant === "headshot" && resolvedHeight <= 40 ? "" : undefined
+          }
           style={
             {
               "--portrait-art-ratio": art.width / art.height,
@@ -159,8 +171,15 @@ export function PortraitStage({
           }
         >
           {image}
-          {hasEyeLayer && loadedArt === normalizedSrc && (
-            <PortraitEye key={normalizedSrc} profile={art} animated={expressive} />
+          {hasMotionLayer && loadedArt === normalizedSrc && (
+            <PortraitEye
+              key={normalizedSrc}
+              profile={art}
+              animated={expressive}
+              imageRef={imageRef}
+              blink={!!blink}
+              playOnArrival={!interactive || resolvedHeight >= 50}
+            />
           )}
         </span>
       ) : (

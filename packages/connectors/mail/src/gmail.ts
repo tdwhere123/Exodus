@@ -22,7 +22,7 @@ const safeText = (value: unknown, length: number): string =>
 
 export function gmailPageToken(value: unknown): string | null | undefined {
   if (value === undefined) return null;
-  return typeof value === "string" && /^[A-Za-z0-9_+=.\/-]{1,512}$/.test(value) ? value : undefined;
+  return typeof value === "string" && /^[A-Za-z0-9_+=./-]{1,512}$/.test(value) ? value : undefined;
 }
 
 export function parseGmailList(input: unknown) {
@@ -37,7 +37,7 @@ export function parseGmailList(input: unknown) {
 export type GmailHistoryChange = {
   readonly historyId: string;
   readonly id: string;
-  readonly kind: "match_current" | "deleted";
+  readonly kind: "added" | "match_current" | "deleted";
 };
 
 export function parseGmailHistory(input: unknown) {
@@ -70,7 +70,10 @@ export function parseGmailHistory(input: unknown) {
       for (const entry of entries(row[event])) {
         const messageId = gmailMessageId(record(record(entry)?.message)?.id);
         if (messageId === undefined) return undefined;
-        rowChanges.set(messageId, event === "messagesDeleted" ? "deleted" : "match_current");
+        // A provider record can list an addition again as a label change.
+        if (event === "messagesDeleted") rowChanges.set(messageId, "deleted");
+        else if (event === "messagesAdded") rowChanges.set(messageId, "added");
+        else if (!rowChanges.has(messageId)) rowChanges.set(messageId, "match_current");
       }
     }
     // Canonicalize the order within a history record. A later record may still

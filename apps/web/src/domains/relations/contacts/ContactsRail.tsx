@@ -40,10 +40,12 @@ import "./contacts.css";
 export function ContactPortrait({
   contact,
   size = 38,
+  interactive = false,
   shape = "open",
 }: {
   contact: ContactIdentity;
   size?: number;
+  interactive?: boolean;
   shape?: "open" | "soft-round";
 }) {
   return (
@@ -52,6 +54,7 @@ export function ContactPortrait({
         src={contact.portraitSrc ?? null}
         size={size}
         shape={shape}
+        gesture={interactive ? "interactive" : false}
         {...(contact.opticalCenter ? { opticalCenter: contact.opticalCenter } : {})}
         fallbackLabel={contact.displayName}
       />
@@ -225,7 +228,7 @@ function ContactRow({
       {isRoom ? (
         <RoomPortrait members={contact.members} coordinatorId={contact.coordinatorId} />
       ) : (
-        <ContactPortrait contact={contact} />
+        <ContactPortrait contact={contact} size={collapsed ? 24 : 32} interactive />
       )}
       <span data-relation="contact-copy" aria-hidden={collapsed || undefined}>
         <span data-relation="contact-name">

@@ -117,7 +117,7 @@ it.effect(
         assert.include(missing.detail, "EXODUS_GOOGLE_OAUTH_CLIENT_ID");
 
         const { authUrl, redirectUri, sessionId } = yield* account.startSignIn({
-          clientId: "test-client",
+          clientId: "profile-test.apps.googleusercontent.com",
         });
         const authorization = new URL(authUrl);
         assert.equal(authorization.origin, "https://accounts.google.com");
@@ -142,7 +142,7 @@ it.effect(
         assert.lengthOf(google.tokens, 1);
         const token = google.tokens[0]!;
         assert.equal(token.get("grant_type"), "authorization_code");
-        assert.equal(token.get("client_id"), "test-client");
+        assert.equal(token.get("client_id"), "profile-test.apps.googleusercontent.com");
         assert.equal(token.get("code"), "mock-code");
         assert.equal(token.get("redirect_uri"), redirectUri);
         const verifier = token.get("code_verifier") ?? "";
@@ -177,5 +177,40 @@ it.effect(
       assert.deepEqual(yield* fs.readDirectory(config.secretsDir), [
         "google-profile-client-id.bin",
       ]);
+    }).pipe(Effect.provide(testStorage)),
+);
+
+it.effect(
+  "reports rejected callbacks and exchange errors only for the current profile attempt",
+  () =>
+    Effect.gen(function* () {
+      const google = yield* mockGoogle();
+      yield* Effect.gen(function* () {
+        const account = yield* GoogleProfileAuth.GoogleProfileAuth;
+        const bad = yield* account.startSignIn({ clientId: "not-a-client" }).pipe(Effect.flip);
+        assert.equal(bad.reason, "unconfigured");
+        for (const reason of ["declined", "exchange"] as const) {
+          const { authUrl, redirectUri, sessionId } = yield* account.startSignIn({});
+          assert.isUndefined((yield* account.getProfile()).signInFailure);
+          const callback = new URL(redirectUri);
+          callback.searchParams.set("state", new URL(authUrl).searchParams.get("state")!);
+          if (reason === "declined") callback.searchParams.set("error", "access_denied");
+          else callback.searchParams.set("code", "test-authorization");
+          assert.equal((yield* request(callback)).status, reason === "declined" ? 400 : 502);
+          const profile = yield* account.getProfile();
+          assert.isFalse(profile.signedIn);
+          assert.deepEqual(profile.signInFailure, { sessionId, reason });
+        }
+        yield* account.signOut();
+        assert.isUndefined((yield* account.getProfile()).signInFailure);
+        assert.lengthOf(google.authorizations, 0);
+      }).pipe(
+        Effect.provide(
+          GoogleProfileAuth.layer({
+            clientId: "configured.apps.googleusercontent.com",
+            endpoints: { ...google.endpoints, tokenUrl: google.endpoints.tokenUrl + "-failure" },
+          }),
+        ),
+      );
     }).pipe(Effect.provide(testStorage)),
 );

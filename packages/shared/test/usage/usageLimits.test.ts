@@ -64,6 +64,7 @@ describe("new thread model fallback", () => {
   const available = provider({
     instanceId: fallback.instanceId,
     driver: ProviderDriverKind.make("claudeAgent"),
+    models: [{ slug: fallback.model, name: "Fallback", isCustom: false, capabilities: null }],
   });
 
   const defaults = {
@@ -108,6 +109,40 @@ describe("new thread model fallback", () => {
         providers: [limited, { ...available, ...overrides }],
       }).selection,
     ).toEqual(selection);
+  });
+  it("checks the fallback's own inventory and never borrows the primary level", () => {
+    const providerWithThinking = {
+      ...available,
+      models: [
+        {
+          ...available.models[0]!,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "thinking",
+                type: "select" as const,
+                label: "Thinking",
+                options: [{ id: "off", label: "Off" }],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const primary = { ...selection, options: [{ id: "thinking", value: "high" }] };
+    const resolve = (model: string, value: string) =>
+      resolveNewThreadModelSelection({
+        ...defaults,
+        defaultSelection: primary,
+        providers: [limited, providerWithThinking],
+        fallbackSelection: { ...fallback, model, options: [{ id: "reasoningEffort", value }] },
+      }).selection;
+    expect(resolve("absent", "off")).toEqual(primary);
+    expect(resolve(fallback.model, "high")).toEqual(primary);
+    expect(resolve(fallback.model, "off")).toEqual({
+      ...fallback,
+      options: [{ id: "thinking", value: "off" }],
+    });
   });
   it.each([undefined, "invalid"])("treats an unknown reset as exhausted: %s", (resetsAt) => {
     expect(

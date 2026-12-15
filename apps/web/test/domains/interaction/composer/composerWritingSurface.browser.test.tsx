@@ -163,7 +163,9 @@ it.each(["ember", "dark"] as const)(
     const search = screen.getByRole("searchbox", { name: "Search models" });
     await search.fill("Pro");
     await userEvent.keyboard("{Enter}");
-    expect(selectModel).toHaveBeenCalledWith(expect.objectContaining({ model: "deepseek/pro" }));
+    expect(selectModel).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "deepseek/pro", effort: null }),
+    );
     await userEvent.keyboard("{Escape}");
     await expect.element(trigger).toHaveFocus();
   },

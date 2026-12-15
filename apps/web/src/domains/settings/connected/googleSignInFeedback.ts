@@ -1,5 +1,6 @@
 export type GoogleSignInPhase =
   | "idle"
+  | "configure"
   | "loading"
   | "unavailable"
   | "waiting"
@@ -18,8 +19,7 @@ export function feedbackForProfileRead(input: {
   readonly checkFailed: string;
 }): GoogleSignInFeedback {
   if (input.failed) return { phase: "error", notice: input.checkFailed };
-  if (input.signedIn || input.clientIdConfigured) return { phase: "idle", notice: null };
-  return { phase: "idle", notice: null };
+  return { phase: input.signedIn || input.clientIdConfigured ? "idle" : "configure", notice: null };
 }
 
 export function feedbackForSignInStart(input: {
@@ -28,13 +28,12 @@ export function feedbackForSignInStart(input: {
   readonly clientIdConfigured: boolean;
   readonly checking: string;
   readonly checkFailed: string;
-  readonly unavailable: string;
 }): GoogleSignInFeedback {
   if (!input.profileLoaded && !input.profileFailed) {
     return { phase: "loading", notice: input.checking };
   }
   if (!input.profileLoaded) return { phase: "error", notice: input.checkFailed };
-  if (!input.clientIdConfigured) return { phase: "unavailable", notice: input.unavailable };
+  if (!input.clientIdConfigured) return { phase: "configure", notice: null };
   return { phase: "waiting", notice: null };
 }
 

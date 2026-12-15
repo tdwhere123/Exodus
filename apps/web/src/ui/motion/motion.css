@@ -419,3 +419,21 @@
   ) {
   transition: none;
 }
+
+/* Individual Bot controls: keep the crown and side profile, rounding only the base.
+   Stacked Room portraits, custom images, and fallback monograms retain their frames. */
+[data-slot="portrait-stage"][data-variant="headshot"][data-interactive-portrait] {
+  overflow: visible;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+
+  [data-slot="portrait-stage-paint"] {
+    clip-path: inset(0 round 0 0 50% 50% / 0 0 20% 20%);
+  }
+
+  [data-slot="portrait-stage-image"][data-blink-strip] {
+    object-fit: cover;
+    image-rendering: auto;
+  }
+}

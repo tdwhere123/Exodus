@@ -311,7 +311,8 @@ function resolveComposerEffortDisplay(
 ) {
   if (!currentEffort) return null;
   const matchedLevel = effortLevels.find((level) => level.id === currentEffort);
-  const label = matchedLevel?.label ?? currentEffort;
+  if (!matchedLevel) return null;
+  const label = matchedLevel.label;
   if (effortDisplay === "dots" || effortDisplay === "bars") {
     const glyph = resolveEffortGlyph({ options: effortLevels }, currentEffort);
     if (glyph && !glyph.special) {
@@ -421,8 +422,12 @@ export function ComposerModelPicker({
       : Math.min(highlightedIndex, orderedVisibleOptions.length - 1);
 
   const selectOption = (option: ComposerModelOption) => {
-    const prior = summary.selection?.effort;
-    const effort = prior == null || prior.trim().toLowerCase() === "default" ? null : prior;
+    const same =
+      option.instanceId === summary.selection?.instanceId &&
+      option.model === summary.selection.model;
+    const effort = same
+      ? (effortLevels.find((level) => level.id === summary.selection?.effort)?.id ?? null)
+      : null;
     const next = buildComposerScopeModelSelection(summary.selection, {
       instanceId: option.instanceId,
       model: option.model,
@@ -654,8 +659,9 @@ export function ComposerModelPicker({
                 transition={reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION}
               >
                 <ReasoningEffortSlider
-                  levels={effortLevels}
-                  value={currentEffort}
+                  key={activeModelKey}
+                  levels={[{ id: "default", label: gt("Model default") }, ...effortLevels]}
+                  value={currentEffort ?? "default"}
                   onValueChange={(nextEffortId) => {
                     setOptimisticEffort({
                       modelKey: activeModelKey,
@@ -663,7 +669,7 @@ export function ComposerModelPicker({
                       pending: nextEffortId,
                     });
                     const next = buildComposerScopeModelSelection(summary.selection, {
-                      effort: nextEffortId,
+                      effort: nextEffortId === "default" ? null : nextEffortId,
                     });
                     if (next) onSelectModel(next);
                   }}

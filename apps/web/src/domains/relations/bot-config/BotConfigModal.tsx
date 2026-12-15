@@ -258,14 +258,16 @@ function General({
           onChange={onSelectModel}
           emptyLabel={gt("No default model")}
         />
-        <OptionPicker
-          label={gt("Reasoning effort")}
-          options={efforts}
-          value={bot.effortId}
-          disabled={readOnly}
-          onChange={onSelectEffort}
-          emptyLabel={gt("Model default")}
-        />
+        {efforts.length > 0 || bot.effortId !== null ? (
+          <OptionPicker
+            label={gt("Reasoning effort")}
+            options={efforts}
+            value={bot.effortId}
+            disabled={readOnly}
+            onChange={onSelectEffort}
+            emptyLabel={gt("Model default")}
+          />
+        ) : null}
       </div>
       <FormSection title={<T>Capabilities</T>}>
         <InsetGroup>

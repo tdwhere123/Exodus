@@ -64,6 +64,41 @@ export function getModelSelectionStringOptionValue(
   return getProviderOptionStringSelectionValue(modelSelection?.options, id);
 }
 
+/** Settings use Pi's wire key. Older desktops saved reasoningEffort, including on
+ * models that never advertised a reasoning control. Never infer levels from a slug. */
+export function modelThinkingChoices(capabilities: ModelCapabilities | null | undefined) {
+  const descriptors = capabilities?.optionDescriptors;
+  const descriptor =
+    descriptors?.find((d) => d.id === "thinking") ??
+    descriptors?.find((d) => d.id === "reasoningEffort");
+  return descriptor?.type === "select"
+    ? descriptor.options.filter((choice) => !descriptor.promptInjectedValues?.includes(choice.id))
+    : [];
+}
+
+export function savedThinkingLevel(selection: ModelSelection | undefined | null) {
+  return (
+    getModelSelectionStringOptionValue(selection, "thinking") ??
+    getModelSelectionStringOptionValue(selection, "reasoningEffort")
+  );
+}
+
+/** Returning null rejects a stale picker value. Clearing an override is always safe. */
+export function withModelThinkingLevel(
+  selection: ModelSelection,
+  capabilities: ModelCapabilities | null | undefined,
+  level: string | null,
+): ModelSelection | null {
+  const others = (selection.options ?? []).filter(
+    (o) => o.id !== "thinking" && o.id !== "reasoningEffort",
+  );
+  if (level !== null) {
+    if (!modelThinkingChoices(capabilities).some((choice) => choice.id === level)) return null;
+    others.push({ id: "thinking", value: level });
+  }
+  return createModelSelection(selection.instanceId, selection.model, others);
+}
+
 function canonicalModelSelectionOptions(
   modelSelection: ModelSelection,
 ): ReadonlyArray<readonly [id: string, value: string | boolean]> {

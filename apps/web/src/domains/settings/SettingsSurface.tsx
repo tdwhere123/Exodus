@@ -46,7 +46,7 @@ import {
   ProjectsSettingsSection,
   SpacesSettingsSection,
 } from "./WorkspaceSections";
-import { SettingsJumpContext } from "./navigation/SettingsJumpTarget";
+import { SettingsJumpContext, SettingsJumpTarget } from "./navigation/SettingsJumpTarget";
 import { BackupSettingsSection } from "./sections/BackupSettingsSection";
 import {
   SETTINGS_NAVIGATION,
@@ -435,7 +435,14 @@ function SettingsPane({
       {section === "observation" && settings.renderLocalMonitoring?.(() => onOpen("diagnostics"))}
       {section === "observation" && (
         <div data-slot="settings-accounts-section">
-          <ExternalAccountsSettingsGate environmentId={settings.environmentId} />
+          <ExternalAccountsSettingsGate
+            environmentId={settings.environmentId}
+            heading={
+              <SettingsJumpTarget id="external-accounts">
+                <T>External accounts</T>
+              </SettingsJumpTarget>
+            }
+          />
         </div>
       )}
       {settings.automationsError ? (

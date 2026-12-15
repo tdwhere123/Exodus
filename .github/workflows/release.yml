@@ -546,6 +546,9 @@ jobs:
       # report "dev" telemetry.
       - name: Build JS bundle
         env:
+          # These are independent, optional public Desktop app IDs. Never use secrets here.
+          EXODUS_BUILD_GOOGLE_OAUTH_CLIENT_ID: ${{ vars.EXODUS_GOOGLE_OAUTH_CLIENT_ID }}
+          EXODUS_BUILD_GMAIL_OAUTH_CLIENT_ID: ${{ vars.EXODUS_GMAIL_OAUTH_CLIENT_ID }}
           EXODUS_TELEMETRY_CHANNEL: ${{ github.repository == 'tdwhere123/Exodus' && needs.preflight.outputs.release_channel || 'dev' }}
         run: vp run ${{ steps.bundle_build.outputs.script }}
 
