@@ -56,7 +56,7 @@ import {
 } from "../access/session/Authorization.testkit.ts";
 import { grantObservationWorker } from "../automation/delivery/observationWorker.testkit.ts";
 import { waitForExodusCommit } from "../testkit/execution/waitForExodusCommit.testkit.ts";
-import { installTitleTransform, titleSources } from "./extensionTitles.testkit.ts";
+import { installTitleTransform, titleSources, observeTitles } from "./extensionTitles.testkit.ts";
 
 const runtime = Layer.mergeAll(
   layerAutomationGrants,
@@ -210,6 +210,7 @@ it.live.each(titleSources)(
 
       // Exercise the production claim inside its transaction, stopping before a model is launched.
       const calls: StartWorkerRequest[] = [];
+      const results = yield* observeTitles(documents);
       const execution = makeObservationExecution({
         documents,
         work: {
@@ -241,6 +242,13 @@ it.live.each(titleSources)(
         allowedToolIds: [],
       });
       const title = first.fact.summary;
+      expect(results).toEqual([
+        {
+          digest: summaryTransform.digest,
+          input: title,
+          output: decodeWake(payload.prompt).summaryTitle,
+        },
+      ]);
       expect(decodeWake(payload.prompt).summaryTitle).toBe(
         source === "bundled"
           ? title.replaceAll("**", "")

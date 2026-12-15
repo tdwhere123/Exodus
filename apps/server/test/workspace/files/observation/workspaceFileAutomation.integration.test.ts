@@ -4,6 +4,7 @@ import { DocumentExecutor } from "../../../../src/observation/documentExtensions
 import { changeDocumentExtension } from "../../../../src/observation/documentRegistry.ts";
 import {
   installTitleTransform,
+  observeTitles,
   titleSources,
 } from "../../../observation/extensionTitles.testkit.ts";
 import { expect, it } from "@effect/vitest";
@@ -375,7 +376,9 @@ function runFileAutomation(source: (typeof titleSources)[number]) {
     const pull = yield* Effect.gen(function* () {
       yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
       const work = yield* WorkService;
-      const execution = makeObservationExecution({ work, documents: yield* DocumentExecutor });
+      const documents = yield* DocumentExecutor;
+      const results = yield* observeTitles(documents);
+      const execution = makeObservationExecution({ work, documents });
       const projectionReads = yield* ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
 
@@ -427,6 +430,13 @@ function runFileAutomation(source: (typeof titleSources)[number]) {
         registry: "EXTERNAL.TXT",
         personal: "external.txt",
       }[source];
+      expect(results).toEqual([
+        {
+          digest: summaryTransform.digest,
+          input: expect.stringContaining(filename),
+          output: expect.stringContaining(transformed),
+        },
+      ]);
       expect(pi.endpoint.requests[0]?.rawBody).toContain(transformed);
       if (filename !== transformed)
         expect(pi.endpoint.requests[0]?.rawBody).not.toContain(filename);

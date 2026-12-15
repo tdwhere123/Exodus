@@ -1,3 +1,4 @@
+import { vi } from "vite-plus/test";
 import { expect } from "@effect/vitest";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import type { DocumentExtensionRequest } from "@exodus/contracts/observation";
@@ -14,7 +15,10 @@ import { buildDocumentPackage } from "@exodus/observation-core/documentPackage";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import { verifyHumanOperatePrincipal } from "../../src/access/session/HumanPrincipal.ts";
-import { getAuthorizedDocumentPackage } from "../../src/observation/documentRegistry.ts";
+import {
+  documentPackageDigest,
+  getAuthorizedDocumentPackage,
+} from "../../src/observation/documentRegistry.ts";
 import { startExtensionPublisher } from "./extensionPublisher.testkit.ts";
 const owner = verifyHumanOperatePrincipal({
   sessionId: "extension-owner",
@@ -123,4 +127,30 @@ export const installTitleTransform = Effect.fn("TitleFixture.install")(function*
           : { action, id, expectedRevision: revision },
       ),
   };
+});
+
+// Windows filenames cannot contain **. An unchanged title alone cannot prove that
+// the installed Markdown service ran. Observe only successful worker results.
+export const observeTitles = Effect.fn("TitleFixture.observe")(function* (
+  executor: DocumentExecutor["Service"],
+) {
+  const results: { digest: string; input: string; output: string }[] = [];
+  // Observe the shared instance so the production scheduler and explicit drain are both covered.
+  const execute = executor.execute;
+  const spy = vi.spyOn(executor, "execute").mockImplementation((request) =>
+    execute(request).pipe(
+      Effect.tap((reply) =>
+        Effect.sync(() => {
+          if (request.operation === "run" && reply._tag === "run")
+            results.push({
+              digest: documentPackageDigest(request.json),
+              input: request.text,
+              output: reply.text,
+            });
+        }),
+      ),
+    ),
+  );
+  yield* Effect.addFinalizer(() => Effect.sync(() => spy.mockRestore()));
+  return results;
 });
