@@ -398,7 +398,6 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
   readonly maxCostUnitsPerWindow: number | null;
   readonly quotaWindowMs: number;
   readonly periods?: ReadonlyArray<UsagePeriodCheck>;
-  readonly roomDeliveryId?: string;
 }) {
   const resolution =
     input.periods === undefined
@@ -454,7 +453,6 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
     (yield* hasRoomReservationInTx({
       botId: input.botId,
       global: hard.some((period) => period.scope === "global"),
-      exclude: input.roomDeliveryId,
     }))
   ) {
     return {
@@ -480,11 +478,9 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
 /** Check immediately before inserting or retrying the delivery in the admission transaction. */
 export const enforceRoomUsageBudgetInTx = Effect.fn("UsageBudget.admitRoom")(function* (input: {
   readonly botId: string;
-  readonly deliveryId: string;
 }) {
   return yield* enforceUsageBudgetsInTx({
     botId: input.botId,
-    roomDeliveryId: input.deliveryId,
     maxCostUnitsPerWindow: null,
     quotaWindowMs: 0,
   });

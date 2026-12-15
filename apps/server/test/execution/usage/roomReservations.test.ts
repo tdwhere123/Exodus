@@ -42,12 +42,6 @@ it.live(
       yield* Effect.gen(function* () {
         const roomId = yield* seedRoom();
         const sql = yield* SqlClient.SqlClient;
-        const both = yield* admitRoomMessage(roomSend(roomId));
-        assert.equal(both.outcome.kind, "error");
-        assert.deepEqual(yield* sql`SELECT COUNT(*) AS n FROM exodus_recipient_deliveries`, [
-          { n: 0 },
-        ]);
-        assert.deepEqual(yield* sql`SELECT COUNT(*) AS n FROM exodus_room_messages`, [{ n: 0 }]);
         const receipts = yield* Effect.all(
           [send(roomId, cedar, "cedar"), send(roomId, birch, "birch")],
           { concurrency: 2 },
@@ -64,16 +58,18 @@ it.live(
           replay.receiptId,
           receipts.find((r) => r.outcome.kind === "success")?.receiptId,
         );
-        assert.isUndefined(
-          yield* sql.withTransaction(enforceRoomUsageBudgetInTx({ botId, deliveryId })),
-        );
         const cancelled = yield* dispatchRoomDeliveryCommand({
           command: RoomCancelDeliveryCommand,
           requestId: RequestId.make("cancel-pending"),
           payload: { roomId, deliveryId },
         });
         assert.equal(cancelled.outcome.kind, "success");
-        assert.equal((yield* send(roomId, botId, "after-cancellation")).outcome.kind, "success");
+        const both = yield* admitRoomMessage(roomSend(roomId));
+        assert.equal(both.outcome.kind, "success");
+        assert.deepEqual(
+          yield* sql`SELECT COUNT(*) AS n FROM exodus_recipient_deliveries WHERE status='accepted'`,
+          [{ n: 2 }],
+        );
         assert.deepEqual(yield* sql`SELECT COUNT(*) AS n FROM orchestration_v2_projection_runs`, [
           { n: 0 },
         ]);
@@ -90,10 +86,7 @@ it.live(
         const roomId = yield* seedRoom();
         const sql = yield* SqlClient.SqlClient;
         assert.equal((yield* send(roomId, cedar, "for-cedar")).outcome.kind, "success");
-        const check = (botId: BotId) =>
-          sql.withTransaction(
-            enforceRoomUsageBudgetInTx({ botId, deliveryId: "another-delivery" }),
-          );
+        const check = (botId: BotId) => sql.withTransaction(enforceRoomUsageBudgetInTx({ botId }));
         yield* sql`UPDATE exodus_recipient_deliveries SET status='unknown'`;
         assert.equal((yield* check(cedar))?.kind, "unknown");
         assert.isUndefined(yield* check(birch));

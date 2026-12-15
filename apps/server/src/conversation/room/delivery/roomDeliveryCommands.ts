@@ -179,7 +179,6 @@ const commitRetry = Effect.fn("RoomDeliveryCommands.commitRetry")(function* (
   const retryCount = delivery.retryCount + 1;
   const commandId = roomDeliveryCommandId(delivery.deliveryId, retryCount);
   const { frozenInput, effect } = yield* prepareRoomDeliveryWrite({
-    deliveryId: delivery.deliveryId,
     room,
     prepared,
     commandId,

@@ -232,7 +232,6 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
     readonly room: Room;
     readonly prepared: PreparedRoomMember;
     readonly message: Pick<RoomMessage, "sourceId" | "revision" | "bodyText">;
-    readonly deliveryId: DeliveryId;
     readonly commandId: CommandId;
     readonly requestId: CommandEnvelope["requestId"];
     readonly inputs: typeof MessageInputs.Type;
@@ -241,15 +240,6 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
     readonly queueControl: RoomQueueWrite;
   }) {
     const { room, prepared, message, commandId, now, invitationOrigin } = input;
-    const block = yield* enforceRoomUsageBudgetInTx({
-      botId: prepared.target.bot.botId,
-      deliveryId: input.deliveryId,
-    });
-    if (block)
-      return yield* Effect.fail({
-        _tag: "configuration_unavailable" as const,
-        message: block.reason,
-      });
     const startedBy =
       invitationOrigin === undefined
         ? ({ createdBy: "user", creationSource: "web" } as const)
@@ -342,6 +332,13 @@ export const revalidateRoomMember = Effect.fn("RoomAdmission.revalidateMember")(
   scope: Room["projectId"] = room.projectId,
 ) {
   const live = yield* readRoomMemberTarget(room, prepared.target.bot.botId, scope);
+  // Check the whole initial recipient set before inserting any of its reservations.
+  const block = yield* enforceRoomUsageBudgetInTx({ botId: live.bot.botId });
+  if (block)
+    return yield* Effect.fail({
+      _tag: "configuration_unavailable" as const,
+      message: block.reason,
+    });
   const configs = yield* readBotSkillConfigs(live.bot.botId);
   if (
     !sameRoomMemberTarget(live, prepared.target) ||
@@ -429,7 +426,6 @@ export const admitRecipient = Effect.fn("RoomAdmission.admitRecipient")(function
   const deliveryId = roomDeliveryId(message.messageId, bot.botId);
   const commandId = roomDeliveryCommandId(deliveryId, 0);
   const { frozenInput, effect } = yield* prepareRoomDeliveryWrite({
-    deliveryId,
     room,
     prepared,
     message,
