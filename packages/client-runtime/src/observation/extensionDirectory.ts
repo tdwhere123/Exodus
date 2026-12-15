@@ -25,6 +25,7 @@ function releaseDetails(state: DocumentExtensionState, release: Release) {
     capabilities: [
       "tool",
       ...(release.view ? ["view"] : []),
+      ...(release.component ? ["richComponent"] : []),
       ...(release.navigation ? ["navigation"] : []),
       ...(release.summary ? ["automation"] : []),
     ],

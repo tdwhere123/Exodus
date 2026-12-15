@@ -19,7 +19,10 @@ const decodeOrigin = Schema.decodeUnknownSync(
 );
 
 export const startExtensionPublisher = Effect.fn("ExtensionPublisher.start")(function* (
-  sources: readonly DocumentPackage[],
+  sources: readonly (
+    | DocumentPackage
+    | (Omit<DocumentPackage, "program"> & { program: { apiVersion: 1; typescript: string } })
+  )[],
   signed = false,
 ) {
   const cwd = yield* Effect.acquireRelease(
@@ -44,7 +47,7 @@ export const startExtensionPublisher = Effect.fn("ExtensionPublisher.start")(fun
   for (const [index, source] of sources.entries()) {
     const output = index + ".json";
     NodeFS.writeFileSync(NodePath.join(cwd, "source.json"), encodeSource(source));
-    run("build", "source.json", output);
+    run("typescript" in source.program ? "build-ts" : "build", "source.json", output);
     run("test", output);
     run("publish", output, "catalog");
   }

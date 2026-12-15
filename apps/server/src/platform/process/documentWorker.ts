@@ -13,6 +13,7 @@ import {
 } from "@exodus/observation-core/documentProgram";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { runIsolatedText } from "./isolatedText.ts";
 
 type Request =
   | { readonly operation: "trial"; readonly json: string }
@@ -38,7 +39,34 @@ export class DocumentWorkerError extends Schema.TaggedError<
   ]),
 }) {}
 
-function execute(input: Request) {
+async function execute(input: Request) {
+  const { program, tests } = parseDocumentPackage(input.json);
+  if ("javascript" in program) {
+    const usage = { steps: 0, inputBytes: 0, outputBytes: 0, workUnits: 0 };
+    const run = async (value: string) => {
+      const text = await runIsolatedText(program.javascript, value).catch((error: unknown) => {
+        if (isProgramError(error)) throw error;
+        throw new DocumentWorkerError({ reason: "unavailable" });
+      });
+      usage.steps++;
+      usage.inputBytes += Buffer.byteLength(value);
+      usage.outputBytes += Buffer.byteLength(text);
+      // Like the declarative program, account bytes separately from the VM CPU ceiling.
+      usage.workUnits = usage.inputBytes + usage.outputBytes;
+      return text;
+    };
+    if (input.operation === "run")
+      return { _tag: "run" as const, text: await run(input.text), usage };
+    const results = [];
+    for (const sample of tests)
+      results.push({ passed: (await run(sample.input)) === sample.expected });
+    return {
+      _tag: "trial" as const,
+      passed: results.every((result) => result.passed),
+      tests: results,
+      usage,
+    };
+  }
   if (input.operation === "trial") {
     const result = trialDocumentPackage(input.json);
     const usage = { steps: 0, inputBytes: 0, outputBytes: 0, workUnits: 0 };
@@ -50,26 +78,29 @@ function execute(input: Request) {
     }
     return { _tag: "trial" as const, ...result, usage };
   }
-  const { program } = parseDocumentPackage(input.json);
   return { _tag: "run" as const, ...runDocumentProgram(JSON.stringify(program), input.text) };
 }
 
 export interface DocumentOperations {
   readonly execute: (
     input: Request,
-  ) => Effect.Effect<ReturnType<typeof execute>, { readonly reason: string }>;
+  ) => Effect.Effect<Awaited<ReturnType<typeof execute>>, { readonly reason: string }>;
 }
 
-type Reply = ReturnType<typeof execute> | { _tag: "failed"; reason: DocumentWorkerError["reason"] };
+type Reply =
+  | Awaited<ReturnType<typeof execute>>
+  | { _tag: "failed"; reason: DocumentWorkerError["reason"] };
 const entry = "exodus.document.v1";
 const isProgramError = Schema.is(DocumentProgramError);
+const isWorkerError = Schema.is(DocumentWorkerError);
 const port = NodeWorkerThreads.parentPort;
 if (port && NodeWorkerThreads.workerData === entry) {
-  port.once("message", (input: Request) => {
+  port.once("message", async (input: Request) => {
     try {
-      port.postMessage(execute(input));
+      port.postMessage(await execute(input));
     } catch (error) {
-      const reason = isProgramError(error) ? error.reason : "invalid_package";
+      const reason =
+        isProgramError(error) || isWorkerError(error) ? error.reason : "invalid_package";
       port.postMessage({ _tag: "failed", reason } satisfies Reply);
     } finally {
       port.close();

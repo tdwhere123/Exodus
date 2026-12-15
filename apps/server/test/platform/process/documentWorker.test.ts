@@ -110,3 +110,40 @@ it.effect.each(["interrupt", "timeout", "unexpected exit"] as const)(
       }
     }),
 );
+
+it.live("runs only a fresh string transform in the worker, drains failures and recovers", () =>
+  Effect.gen(function* () {
+    const script = (javascript: string) =>
+      JSON.stringify({ ...sample, program: { apiVersion: 1, javascript } });
+    const upper = script(
+      "s => { if (globalThis.seen || typeof process !== 'undefined' || typeof fetch !== 'undefined') throw Error(); globalThis.seen=true; return s.toUpperCase() }",
+    );
+    const post = vi.spyOn(NodeWorkerThreads.Worker.prototype, "postMessage");
+    try {
+      expect(yield* runDocumentWorker({ operation: "trial", json: upper })).toMatchObject({
+        _tag: "trial",
+        passed: true,
+        usage: { steps: 2 },
+      });
+      for (const [source, reason] of [
+        ["s => {for(;;){}}", "work_limit"],
+        ["s => {throw Error(s)}", "invalid_program"],
+        ["s => 'x'.repeat(100000)", "output_limit"],
+      ] as const) {
+        const failed = yield* Effect.flip(
+          runDocumentWorker({ operation: "run", json: script(source), text: "private-fixture" }),
+        );
+        expect(failed.reason).toBe(reason);
+        expect(failed.message).not.toContain("private-fixture");
+      }
+      expect(
+        yield* runDocumentWorker({ operation: "run", json: upper, text: "after" }),
+      ).toMatchObject({ _tag: "run", text: "AFTER" });
+      expect(post.mock.contexts).toEqual(
+        Array.from({ length: 5 }, () => expect.objectContaining({ threadId: -1 })),
+      );
+    } finally {
+      post.mockRestore();
+    }
+  }),
+);

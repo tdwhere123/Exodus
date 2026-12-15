@@ -75,6 +75,8 @@ export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(functio
       ), json_object('author', json_extract(p.document, '$.author'),
                      'origin', e.origin,
                      'view',json_extract(p.document,'$.view'),
+                     'component',json_extract(p.document,'$.component'),
+                     'runtime',CASE WHEN json_type(p.document,'$.program.javascript')='text' THEN 'quickjs' END,
                      'provides',p.document -> '$.manifest.provides',
                      'requires',CASE WHEN json_type(p.document,'$.manifest.input')='object'
                        THEN p.document -> '$.manifest.input' END,
@@ -221,7 +223,11 @@ const applyChange = Effect.fn("DocumentRegistry.applyChange")(function* (
     case "installLocal": {
       const json = yield* getDocumentPackage(change.digest, id);
       const caps = documentCapabilities(parseDocumentPackage(json));
-      if ((caps.preview && !change.acceptPreview) || (caps.summary && !change.acceptSummary))
+      if (
+        (caps.runtime && !change.acceptScript) ||
+        (caps.preview && !change.acceptPreview) ||
+        (caps.summary && !change.acceptSummary)
+      )
         return yield* new DocumentRegistryError({ reason: "confirmation_required" });
       next = change.digest;
       break;

@@ -3,6 +3,11 @@ import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
+import * as NodeModule from "node:module";
+import * as NodeWorkerThreads from "node:worker_threads";
+import * as Effect from "effect/Effect";
+import { runDocumentWorker } from "../../../apps/server/src/platform/process/documentWorker.ts";
+import { parseUniqueJson } from "../../../packages/observation-core/src/documentProgram.ts";
 import {
   DOCUMENT_PACKAGE_BYTES,
   buildDocumentPackage,
@@ -14,13 +19,21 @@ export { buildDocumentPackage, parseDocumentPackage, trialDocumentPackage };
 
 const digest = (bytes) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
 
-function readPackage(path) {
+function readPackage(path, compile) {
   const file = NodeFS.statSync(path);
   if (!file.isFile() || file.size > DOCUMENT_PACKAGE_BYTES) throw new Error("Invalid package file");
   // Preserve BOM and reject malformed UTF-8 rather than silently changing the published bytes.
   const json = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
     NodeFS.readFileSync(path),
   );
+  if (compile) {
+    const source = parseUniqueJson(json);
+    const { typescript, ...program } = source.program;
+    if (typeof typescript !== "string" || Object.hasOwn(program, "javascript"))
+      throw new Error("Expected a TypeScript function");
+    source.program = { ...program, javascript: NodeModule.stripTypeScriptTypes(typescript) };
+    return { json, pkg: parseDocumentPackage(JSON.stringify(source)) };
+  }
   return { json, pkg: parseDocumentPackage(json) };
 }
 
@@ -123,7 +136,7 @@ function exportPublicKey(privateKey) {
     .toString("base64");
 }
 
-function run(args) {
+async function run(args) {
   const [command, input, output, directory] = args;
   if (command === "keygen" && args.length === 2) {
     const { privateKey } = NodeCrypto.generateKeyPairSync("ed25519");
@@ -160,15 +173,18 @@ function run(args) {
   }
   if (
     (command === "test" && args.length === 2) ||
-    ((command === "build" || command === "publish") && args.length === 3)
+    ((command === "build" || command === "build-ts" || command === "publish") && args.length === 3)
   ) {
-    const { pkg, json } = readPackage(input);
+    const { pkg, json } = readPackage(input, command === "build-ts");
     const { id, version } = pkg.manifest;
-    const bytes = command === "build" ? buildDocumentPackage(pkg) : json;
-    const trial = trialDocumentPackage(bytes);
+    const bytes = command.startsWith("build") ? buildDocumentPackage(pkg) : json;
+    const trial =
+      "javascript" in pkg.program
+        ? await Effect.runPromise(runDocumentWorker({ operation: "trial", json: bytes }))
+        : trialDocumentPackage(bytes);
     const release = { id, version, digest: digest(bytes) };
     if (!trial.passed) throw new Error("Failed tests: " + JSON.stringify(trial.tests));
-    if (command === "build") NodeFS.writeFileSync(output, bytes, { flag: "wx" });
+    if (command.startsWith("build")) NodeFS.writeFileSync(output, bytes, { flag: "wx" });
     if (command === "publish") {
       using db = openCatalog(output, command);
       publish(db, release, bytes);
@@ -177,13 +193,13 @@ function run(args) {
     return;
   }
   throw new Error(
-    "Usage: build SOURCE OUTPUT | test PACKAGE | publish PACKAGE DIRECTORY | withdraw ID VERSION DIRECTORY | keygen NEW_PEM | serve DIRECTORY [PORT [PRIVATE_PEM [HTTPS_ORIGIN]]]",
+    "Usage: build SOURCE OUTPUT | build-ts SOURCE OUTPUT | test PACKAGE | publish PACKAGE DIRECTORY | withdraw ID VERSION DIRECTORY | keygen NEW_PEM | serve DIRECTORY [PORT [PRIVATE_PEM [HTTPS_ORIGIN]]]",
   );
 }
 
-if (import.meta.main) {
+if (import.meta.main && NodeWorkerThreads.isMainThread) {
   try {
-    run(process.argv.slice(2));
+    await run(process.argv.slice(2));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

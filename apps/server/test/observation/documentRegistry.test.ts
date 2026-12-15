@@ -6,7 +6,8 @@ import {
   AuthSettingsWriteScope,
 } from "@exodus/contracts/access";
 import type { DocumentExtensionRequest } from "@exodus/contracts/observation";
-import { BotId } from "@exodus/contracts/protocol/identity";
+import { BotId, ConversationId, RunId } from "@exodus/contracts/protocol/identity";
+import { extensionAssistant } from "../../src/observation/extensionRequests.ts";
 import {
   buildDocumentPackage,
   parseDocumentPackage,
@@ -56,6 +57,75 @@ const release = (version: string) => {
 const first = release("1.0.0");
 const second = release("2.0.0");
 const target = { id, botId, digest: first.digest };
+
+it.live(
+  "keeps script approval pending on missing consent and replays the decision after reopening SQLite",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "extension-approval-",
+      });
+      const filename = (yield* Path.Path).join(directory, "host.sqlite");
+      const caller = {
+        botId,
+        conversationId: ConversationId.make("original"),
+        runId: RunId.make("draft-run"),
+      };
+      const owner = verifyHumanOperatePrincipal({
+        sessionId: "owner",
+        subject: "owner",
+        scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      });
+      const json = buildDocumentPackage({
+        ...parseDocumentPackage(first.json),
+        program: { apiVersion: 1, javascript: "text => text.slice(2)" },
+      });
+      const accept = yield* Effect.gen(function* () {
+        yield* insertBot(botId);
+        const executor = yield* makeDocumentExecutor();
+        const receipt = yield* extensionAssistant(
+          { action: "draft", json },
+          caller,
+          executor,
+          Effect.succeed(true),
+        );
+        if (receipt.kind !== "requested") throw new Error("Expected draft");
+        const decision = {
+          action: "decide",
+          decision: "approve",
+          requestId: receipt.requestId,
+          digest: receipt.digest,
+        } as const;
+        expect(
+          yield* Effect.flip(manageDocumentExtensions(owner, decision, executor)),
+        ).toMatchObject({ reason: "confirmation_required" });
+        expect(yield* listDocumentExtensions()).toEqual([]);
+        return { ...decision, acceptScript: true as const };
+      }).pipe(Effect.provide(Sqlite.layerFromPath(filename)));
+      for (const status of ["pending", "approved"]) {
+        yield* Effect.gen(function* () {
+          const executor = yield* makeDocumentExecutor();
+          const lookup = {
+            action: "requests",
+            requestId: accept.requestId,
+            conversationId: caller.conversationId,
+            runId: caller.runId,
+          } as const;
+          expect(yield* manageDocumentExtensions(owner, lookup, executor)).toMatchObject({
+            kind: "requests",
+            items: [{ status, runtime: "quickjs", json }],
+          });
+          expect(yield* manageDocumentExtensions(owner, accept, executor)).toMatchObject({
+            kind: "decision",
+            status: "approved",
+          });
+          expect(yield* listDocumentExtensions()).toMatchObject([
+            { revision: 1, installedDigest: accept.digest, enabled: false, botIds: [] },
+          ]);
+        }).pipe(Effect.provide(Sqlite.layerFromPath(filename)));
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.live("trials and runs the bundled releases with ordinary installation and Bot grants", () =>
   Effect.gen(function* () {

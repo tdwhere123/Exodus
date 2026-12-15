@@ -1,7 +1,12 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { parseDocumentProgram, parseUniqueJson, runDocumentProgram } from "./documentProgram.ts";
+import {
+  DOCUMENT_PROGRAM_LIMITS,
+  parseDocumentProgram,
+  parseUniqueJson,
+  runDocumentProgram,
+} from "./documentProgram.ts";
 import type { DocumentServiceManifest } from "./extension.ts";
 
 export const DOCUMENT_PACKAGE_BYTES = 64 * 1024;
@@ -31,6 +36,7 @@ const envelope = Schema.Struct({
     input: Schema.Union([Schema.Literal("document"), service]),
   }),
   view: Schema.optionalKey(Schema.Literals(["text", "lines"])),
+  component: Schema.optionalKey(Schema.Literal("badge")),
   navigation: Schema.optionalKey(Schema.Literal(true)),
   author: Schema.optionalKey(
     text.check(
@@ -60,9 +66,14 @@ const envelope = Schema.Struct({
   ),
 });
 
+const script = Schema.Struct({
+  apiVersion: Schema.Literal(1),
+  javascript: text.check(Schema.isBetweenLength(1, DOCUMENT_PROGRAM_LIMITS.programBytes)),
+});
+const readScript = Schema.decodeUnknownOption(script, { onExcessProperty: "error" });
 export type DocumentPackage = Omit<typeof envelope.Type, "program"> & {
   readonly manifest: DocumentServiceManifest;
-  readonly program: ReturnType<typeof parseDocumentProgram>;
+  readonly program: ReturnType<typeof parseDocumentProgram> | typeof script.Type;
 };
 
 const decode = Schema.decodeUnknownOption(envelope, { onExcessProperty: "error" });
@@ -71,8 +82,12 @@ export function documentCapabilities({
   permissions,
   manifest,
   view,
-}: Pick<DocumentPackage, "permissions" | "manifest" | "view">) {
+  component,
+  program,
+}: DocumentPackage) {
   return {
+    ...("javascript" in program ? { runtime: "quickjs" as const } : {}),
+    ...(component ? { component } : {}),
     provides: manifest.provides,
     ...(manifest.input !== "document" ? { requires: manifest.input } : {}),
     ...(view ? { view } : {}),
@@ -84,12 +99,22 @@ export function documentCapabilities({
 function validate(value: unknown): DocumentPackage {
   const decoded = decode(value);
   if (Option.isNone(decoded)) throw new TypeError("Invalid document package");
+  if (decoded.value.component && decoded.value.permissions[1] !== "manualInput")
+    throw new TypeError("Preview components require manual input");
   const { input, provides } = decoded.value.manifest;
   if (input !== "document" && input.name === provides.name && input.major === provides.major)
     throw new TypeError("A service cannot consume itself");
   if (input !== "document" && decoded.value.permissions.at(-1) === "observationSummary")
     throw new TypeError("Monitor titles require direct input");
-  const program = parseDocumentProgram(JSON.stringify(decoded.value.program));
+  const candidate = readScript(decoded.value.program);
+  const program = Option.isSome(candidate)
+    ? candidate.value
+    : parseDocumentProgram(JSON.stringify(decoded.value.program));
+  if (
+    "javascript" in program &&
+    new TextEncoder().encode(program.javascript).byteLength > DOCUMENT_PROGRAM_LIMITS.programBytes
+  )
+    throw new RangeError("Script exceeds program budget");
   return { ...decoded.value, program };
 }
 
@@ -140,6 +165,7 @@ export function acceptsServiceInput(
 /** Only embedded examples are available during trial. No selection or host handles are accepted. */
 export function trialDocumentPackage(json: string, signal?: AbortSignal) {
   const pkg = parseDocumentPackage(json);
+  if ("javascript" in pkg.program) throw new TypeError("Script trials require an isolated worker");
   const program = JSON.stringify(pkg.program);
   const tests = pkg.tests.map(({ input, expected }) => {
     const { text, usage } = runDocumentProgram(program, input, signal);

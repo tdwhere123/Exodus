@@ -33,20 +33,40 @@ const totals = {
   example: { input: "a\na", expected: "2 × a" },
 } as const;
 
-it.live("installs and composes two independently published SDK services on a clean Host", () =>
+it.live("installs and composes signed declarative and TypeScript services on a clean Host", () =>
   Effect.gen(function* () {
     const { config, withdraw } = yield* startExtensionPublisher(
-      [events, totals].map(
-        ({ id, provides, input, step, example }) =>
-          ({
-            manifest: { apiVersion: 1, id, version: "1.0.0", provides, input },
-            title: id,
-            view: "lines",
-            permissions: ["selection", "manualInput"],
-            program: { apiVersion: 1, steps: [step] },
-            tests: [example],
-          }) as const,
-      ),
+      [
+        ...[events, totals].map(
+          ({ id, provides, input, step, example }) =>
+            ({
+              manifest: { apiVersion: 1, id, version: "1.0.0", provides, input },
+              title: id,
+              view: "lines",
+              permissions: ["selection", "manualInput"],
+              program: { apiVersion: 1, steps: [step] },
+              tests: [example],
+            }) as const,
+        ),
+        {
+          manifest: {
+            apiVersion: 1,
+            id: "studio.size",
+            version: "1.0.0",
+            provides: { name: "studio.characters", major: 1 },
+            input: lines,
+          },
+          title: "Character count",
+          permissions: ["selection", "manualInput"],
+          component: "badge",
+          program: {
+            apiVersion: 1,
+            typescript: "(value: string): string => String(Array.from(value).length)",
+          },
+          tests: [{ input: "🌍!", expected: "2" }],
+        },
+      ],
+      true,
     );
     const owner = verifyHumanOperatePrincipal({
       subject: "owner",
@@ -87,12 +107,22 @@ it.live("installs and composes two independently published SDK services on a cle
       if (!item || !release) throw new Error("Expected published version");
       expect(release.source).toBe("registry");
       const { digest } = release;
-      const installed = yield* manage({
+      const install = {
         action: "install",
         id,
         digest,
         expectedRevision: item.revision,
         acceptPreview: true,
+      } as const;
+      if (id === "studio.size") {
+        expect(release).toMatchObject({ runtime: "quickjs", component: "badge" });
+        expect(yield* Effect.flip(manage(install))).toMatchObject({
+          reason: "confirmation_required",
+        });
+      }
+      const installed = yield* manage({
+        ...install,
+        ...(release.runtime ? { acceptScript: true as const } : {}),
       });
       if (installed.kind !== "catalog") throw new Error("Installation rejected");
       const enabled = yield* manage({
@@ -121,9 +151,23 @@ it.live("installs and composes two independently published SDK services on a cle
       kind: "preview",
       text: "2 × bug\n1 × task",
     });
+    const script = yield* activate("studio.size");
+    const preview = {
+      ...request,
+      provider,
+      id: script.id,
+      digest: script.digest,
+      expectedRevision: script.revision,
+    };
+    expect(yield* manage(preview)).toMatchObject({
+      kind: "preview",
+      text: "12",
+      component: ["badge", { id: "extension-result", label: "12" }],
+    });
     withdraw(events.id, "1.0.0");
     const refreshed = yield* manage({ action: "discover" });
     if (refreshed.kind !== "catalog") throw new Error("Refresh rejected");
+    expect(yield* manage(preview)).toMatchObject({ kind: "rejected", reason: "conflict" });
     expect(refreshed.extensions.find((entry) => entry.id === events.id)).toMatchObject({
       installedDigest: null,
       enabled: false,

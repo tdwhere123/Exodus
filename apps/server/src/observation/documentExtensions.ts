@@ -1,4 +1,5 @@
 import { AuthSettingsWriteScope } from "@exodus/contracts/access";
+import { RichComponentId } from "@exodus/contracts/content";
 import type {
   DocumentExtensionRequest,
   DocumentExtensionResponse,
@@ -87,9 +88,10 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
     ).pipe(Effect.map((checks) => checks.every(Boolean)));
     if (!(yield* active)) return { kind: "rejected", reason: "conflict" } as const;
     const programs = yield* Effect.forEach(pins, (pin) => getDocumentPackage(pin.digest, pin.id));
+    const consumer = parseDocumentPackage(programs.at(-1)!);
     if (
       !acceptsServiceInput(
-        parseDocumentPackage(programs.at(-1)!).manifest,
+        consumer.manifest,
         request.provider ? parseDocumentPackage(programs[0]!).manifest : undefined,
       )
     )
@@ -103,6 +105,16 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
         return { kind: "rejected", reason: "conflict" } as const;
       text = reply.text;
       workUnits += reply.usage.workUnits;
+    }
+    if (consumer.component === "badge") {
+      if (!text.trim() || text.length > 128 || /[\p{Cc}\p{Cf}]/u.test(text))
+        return { kind: "rejected", reason: "invalid_output" } as const;
+      return {
+        kind: "preview",
+        text,
+        workUnits,
+        component: ["badge", { id: RichComponentId.make("extension-result"), label: text.trim() }],
+      } as const;
     }
     return { kind: "preview", text, workUnits } as const;
   }

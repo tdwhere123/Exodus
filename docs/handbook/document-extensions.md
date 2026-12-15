@@ -1,4 +1,4 @@
-# Build and run a declarative extension
+# Build and run a text extension
 
 ## Standalone SDK
 
@@ -49,7 +49,7 @@ In **Event totals**, select **Event decoder** as the input provider. Preview
 The preview accepts up to 4,096 characters and uses no model. Replacing the
 provider requires an explicit choice. A compatible provider has the same
 service name and major version and takes direct input. An absent or disabled
-provider prevents the call. No package can load code or resolve a Host handle.
+provider prevents the call. The service receives a string and no Host handles.
 
 For an editor request, grant the same Bot access to both packages and the
 project. In **File on disk**, select the saved JSON text, choose the Bot and
@@ -75,9 +75,80 @@ node "$kit" withdraw studio.events 1.1.0 ./source
 
 Discover again to apply the withdrawal. The Host rechecks the live index
 on installation. Installed packages can run offline until a withdrawal is
-observed. The source is identified by the loopback origin and digest.
-Author names are self-declared. This protocol provides no publisher
-signature or public distribution.
+observed. The port-only example uses an unsigned loopback source. Author
+names are self-declared.
+
+## Operator-selected sources
+
+For a signed local registry, generate a publishing key outside the served
+directory and copy its printed public key to the consuming Host over a
+trusted channel. Keep the private key on the publisher.
+
+```bash
+node "$kit" keygen publisher.pem
+node "$kit" serve ./source 17859 publisher.pem
+```
+
+Configure the consuming Host with `EXODUS_EXTENSION_CATALOG_URL=http://127.0.0.1:17859`
+and `EXODUS_EXTENSION_CATALOG_KEY` set to the printed base64 SPKI. Unset
+`EXODUS_EXTENSION_CATALOG_PORT`. For an HTTPS reverse proxy, pass the exact
+public HTTPS origin as the final serve argument and configure that origin
+on the Host. The SDK still listens on loopback. The Host checks the Ed25519
+signature, origin, expiry, sequence and release digests. Discovery and
+installation refresh the registry. There is no background polling.
+
+The operator can also set `EXODUS_EXTENSION_LOCAL_SOURCES` to a JSON array
+of up to 16 trusted locations. Replace the sample paths and Git object ID.
+
+```json
+[
+  { "kind": "directory", "path": "/srv/demo" },
+  { "kind": "git", "path": "/srv/checkout", "commit": "0123456789012345678901234567890123456789" },
+  { "kind": "npm", "path": "/srv/demo.tgz" }
+]
+```
+
+Place the built `exodus-extension.json` at the directory or commit root,
+or at `package/exodus-extension.json` inside the npm archive. The Host reads
+the artifact locally. It never runs npm installation scripts or a Git checkout.
+
+## Isolated text functions
+
+Use `build-ts` for a synchronous TypeScript expression with erasable types.
+This example counts Unicode code points in a decoder result. Save it as
+`size.json`, then run `node "$kit" build-ts size.json size-release.json`.
+Use the compiled release for testing and publication. Plain JavaScript
+uses the `javascript` field and the ordinary `build` command.
+
+```json
+{
+  "manifest": {
+    "apiVersion": 1,
+    "id": "studio.size",
+    "version": "1.0.0",
+    "provides": { "name": "studio.characters", "major": 1 },
+    "input": { "name": "studio.lines", "major": 2 }
+  },
+  "title": "Character count",
+  "permissions": ["selection", "manualInput"],
+  "component": "badge",
+  "program": {
+    "apiVersion": 1,
+    "typescript": "(value: string): string => String(Array.from(value).length)"
+  },
+  "tests": [{ "input": "🌍!", "expected": "2" }]
+}
+```
+
+Each sample or invocation uses a fresh QuickJS WASM instance in the worker.
+No module loader, native plugin, filesystem, network or Host callbacks are
+provided. Source is limited to 8 KiB, input and output to 64 KiB each.
+The 4 MiB guest allocation limit excludes the WASM engine and Node worker.
+The VM checks a 100 ms deadline cooperatively. The Host terminates a worker
+after five seconds. Tests run against embedded examples before installation.
+The `quickjs` runtime requires explicit `acceptScript: true` on installation
+or approval. A manual preview can return a passive `badge` with a single
+nonempty plain text label up to 128 UTF-16 units. Rendering is client-owned.
 
 For a private package, paste its JSON in **Document package JSON**, choose
 **Check package** and **Install privately**. **Publish to local catalog**
@@ -104,7 +175,7 @@ Reauthorize the listener after replacing the package or cycling its enabled stat
 The [package](../../packages/observation-core/src/documentPackage.ts) accepts
 1–8 test cases and up to 64 KiB of JSON. Use your own dotted lowercase ID.
 Avoid the reserved `exodus.*` namespace. The [program](../../packages/observation-core/src/documentProgram.ts)
-is data only, with up to 8 KiB and 16 steps drawn from `keepLines`, `replace`,
+in its declarative form accepts up to 8 KiB and 16 steps drawn from `keepLines`, `replace`,
 `stripMarkdownHeadings`, `uppercase`, `lowercase`, `jsonField` (top-level string) and `countLines` (nonblank line frequencies). The interpreter limits
 input and output to 64 KiB each and work to 524,288 units per run.
 

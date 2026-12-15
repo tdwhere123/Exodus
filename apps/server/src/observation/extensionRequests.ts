@@ -53,6 +53,54 @@ const receipt = ({ requestId, digest, status, tests, workUnits }: ExtensionInsta
     workUnits,
   }) as const;
 
+const search = Effect.fn("ExtensionRequests.search")(function* (
+  input: Extract<ExtensionAssistantInput, { action: "search" }>,
+  live: Effect.Effect<boolean>,
+) {
+  // Refresh only configured sources. The private query never leaves this Host.
+  yield* discoverExtensions(true);
+  const query = input.query.toLowerCase().trim();
+  const items = [];
+  for (const entry of yield* availableDocumentExtensions()) {
+    for (const release of entry.releases) {
+      // Personal drafts and shared configuration never enter another Bot's context.
+      if (
+        release.withdrawn ||
+        release.source === "personal" ||
+        ![entry.id, release.title, release.provides.name].some((value) =>
+          value.toLowerCase().includes(query),
+        )
+      )
+        continue;
+      const { title, version, digest, provides, source } = release;
+      const permissions: ExtensionInstallRequest["permissions"][number][] = ["selection"];
+      if (release.preview) permissions.push("manualInput");
+      if (release.summary) permissions.push("observationSummary");
+      items.push({
+        id: entry.id,
+        title,
+        version,
+        digest,
+        provides,
+        source,
+        permissions,
+        ...(release.runtime ? { runtime: release.runtime } : {}),
+        ...(release.component ? { component: release.component } : {}),
+      });
+      if (items.length > 8) break;
+    }
+    if (items.length > 8) break;
+  }
+  return (yield* live)
+    ? ({
+        kind: "matches",
+        items: items.slice(0, 8),
+        more: items.length > 8,
+        ...(items.length === 0 ? { example } : {}),
+      } as const)
+    : rejected("permission_denied");
+});
+
 const assist = Effect.fn("ExtensionRequests.assist")(function* (
   input: ExtensionAssistantInput,
   caller: Caller,
@@ -60,41 +108,8 @@ const assist = Effect.fn("ExtensionRequests.assist")(function* (
   live: Effect.Effect<boolean>,
 ) {
   if (!(yield* live)) return rejected("permission_denied");
+  if (input.action === "search") return yield* search(input, live);
   const sql = yield* SqlClient.SqlClient;
-  if (input.action === "search") {
-    // Refresh only configured sources. The private query never leaves this Host.
-    yield* discoverExtensions(true);
-    const query = input.query.toLowerCase().trim();
-    const items = [];
-    for (const entry of yield* availableDocumentExtensions()) {
-      for (const release of entry.releases) {
-        // Personal drafts and shared configuration never enter another Bot's context.
-        if (
-          release.withdrawn ||
-          release.source === "personal" ||
-          ![entry.id, release.title, release.provides.name].some((value) =>
-            value.toLowerCase().includes(query),
-          )
-        )
-          continue;
-        const { title, version, digest, provides, source } = release;
-        const permissions: ExtensionInstallRequest["permissions"][number][] = ["selection"];
-        if (release.preview) permissions.push("manualInput");
-        if (release.summary) permissions.push("observationSummary");
-        items.push({ id: entry.id, title, version, digest, provides, source, permissions });
-        if (items.length > 8) break;
-      }
-      if (items.length > 8) break;
-    }
-    return (yield* live)
-      ? ({
-          kind: "matches",
-          items: items.slice(0, 8),
-          more: items.length > 8,
-          ...(items.length === 0 ? { example } : {}),
-        } as const)
-      : rejected("permission_denied");
-  }
   const digest = input.action === "draft" ? documentPackageDigest(input.json) : input.digest;
   const replay = Effect.gen(function* () {
     const [existing] =
@@ -157,6 +172,8 @@ const assist = Effect.fn("ExtensionRequests.assist")(function* (
     provides,
     digest,
     permissions: pkg.permissions,
+    ...("javascript" in pkg.program ? { runtime: "quickjs" as const } : {}),
+    ...(pkg.component ? { component: pkg.component } : {}),
     title: pkg.title,
     ...(pkg.author ? { author: pkg.author } : {}),
     tests: trial.tests.length,
@@ -247,6 +264,7 @@ export const manageInstallRequests = Effect.fn("ExtensionRequests.manage")(funct
           expectedRevision,
           digest,
           acceptPreview: true,
+          ...(input.acceptScript ? { acceptScript: true as const } : {}),
           acceptSummary: true,
         } as const;
         yield* changeDocumentExtension(
