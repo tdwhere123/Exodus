@@ -1,4 +1,5 @@
 import { ThreadTitleWrites } from "../../../../src/execution/engine/commands/title/threadTitle.ts";
+import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
 import { WorkspaceThreadCommands } from "../../../../src/workspace/project/store/workspaceThreadPorts.ts";
 import {
   AssetFavicon,
@@ -13,6 +14,7 @@ import {
 } from "@exodus/contracts/access";
 import {
   AuthSessionId,
+  RequestId,
   ProviderDriverKind,
   ProviderInstanceId,
   CommandId,
@@ -32,6 +34,7 @@ import {
   WS_METHODS,
   WsRpcGroup,
   EXODUS_PERSONA_QUERY_METHODS,
+  EXODUS_MATTER_METHODS,
   EXODUS_WS_METHODS,
   ExodusCommandRpcGroup,
   ExodusQueryRpcGroup,
@@ -311,6 +314,73 @@ const makeComposedHandlersLayer = (session: EnvironmentAuth.AuthenticatedSession
   layerWsRpc(session, {} as ServerBrowser.ServerBrowser["Service"], () => Effect.void, {
     secretReferences: true,
   });
+
+it.effect(
+  "separates matter writes from document reads and folder creation on the same session",
+  () =>
+    Effect.gen(function* () {
+      const { query, change } = EXODUS_MATTER_METHODS;
+      const { workbenchDocuments, workbenchFolder } = WS_METHODS;
+      const connect = (scopes: typeof testSession.scopes) =>
+        RpcTest.makeClient(
+          omitAllExcept([query, change, workbenchDocuments, workbenchFolder]),
+        ).pipe(
+          Effect.provide(
+            makeComposedHandlersLayer({ ...testSession, scopes }).pipe(
+              Layer.provide(admissionLayer),
+              Layer.merge(RpcAuthorization.layer(scopes)),
+              Layer.merge(rpcInstrumentationLayer),
+            ),
+          ),
+        );
+      const reader = yield* connect([AuthOrchestrationReadScope]);
+      const organize = {
+        action: "organize",
+        requestId: RequestId.make("matter-wire"),
+        draft: {
+          text: {
+            title: "Book club",
+            goal: "Read",
+            decisions: "",
+            progress: "",
+            next: "Meet",
+            questions: ["When?"],
+          },
+          sources: [],
+          documentIds: [],
+        },
+      } as const;
+      assert.equal(
+        (yield* reader[change](organize).pipe(Effect.flip))._tag,
+        "EnvironmentAuthorizationError",
+      );
+      assert.equal(
+        (yield* reader[workbenchDocuments]({ action: "list" }).pipe(Effect.flip))._tag,
+        "EnvironmentAuthorizationError",
+      );
+      const list = { action: "list", history: false } as const;
+      assert.deepEqual(yield* reader[query](list), { kind: "list", items: [] });
+      const operator = yield* connect([...testSession.scopes, AuthFilesystemReadScope]);
+      assert.equal(
+        (yield* operator[workbenchFolder]({
+          action: "confirm",
+          path: "/unused",
+          childName: "new",
+          identity: "unused",
+        }).pipe(Effect.flip))._tag,
+        "EnvironmentAuthorizationError",
+      );
+      const created = yield* operator[change](organize);
+      assert.deepEqual(yield* operator[change](organize), created);
+      const result = yield* reader[query](list);
+      if (result.kind !== "list") return yield* Effect.die(result);
+      assert.deepEqual(
+        result.items.map((item) => item.matterId),
+        [created.matterId],
+      );
+      assert.deepEqual(result.items[0]?.questions, ["When?"]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerRuntimeInfra, layerBaseMocks))),
+);
 
 it("partitions WebSocket RPCs and applies both middleware services per domain", () => {
   const contractTags = WS_DOMAIN_RPC_GROUPS.flatMap((group) => [...group.requests.keys()]);
