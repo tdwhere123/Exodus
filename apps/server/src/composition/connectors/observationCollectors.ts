@@ -1,3 +1,4 @@
+import { makeSourceExtensions } from "../runtime/sourceExtensions.ts";
 import { calendarSourceDefinition } from "@exodus/connector-calendar/definition";
 import {
   gmailConfigFromRecord,
@@ -296,7 +297,16 @@ export const layerObservationCollectors = Layer.effect(
     const imapDriver = yield* makeImapObservationCollector();
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
-    const watch = makeWorkspaceFileWatcher();
+    const extensions = yield* makeSourceExtensions();
+    const files = extensions.register(
+      {
+        id: workspaceFileSourceDefinition.kind,
+        apiVersion: 1,
+        activate: makeWorkspaceFileWatcher,
+      },
+      {},
+    );
+    const watch = yield* Effect.promise(files.ready);
     const pushSessions = new Map<
       ObservationSubscriptionId,
       { version: number; driver: PushObservationCollector }
@@ -474,8 +484,9 @@ export const layerObservationCollectors = Layer.effect(
     };
     const mounted: ReadonlyArray<MountedObservationCollector> = [
       ...builtinPolls,
-      workspaceFiles,
       ...contributions,
+      // Existing subscriptions and mount receipts belong to this provider.
+      workspaceFiles,
     ];
     const selected = (collector: MountedObservationCollector) =>
       selectObservationCollector(collector.definition.kind, mounted) === collector;

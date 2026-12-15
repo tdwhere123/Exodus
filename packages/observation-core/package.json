@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./extension": {
+      "types": "./src/extension.ts",
+      "import": "./src/extension.ts"
+    },
     "./source": {
       "types": "./src/source.ts",
       "import": "./src/source.ts"

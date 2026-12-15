@@ -171,6 +171,22 @@ it.live("starts an independent worker for an external file change and does not w
       });
       if (created.outcome.kind !== "success") return yield* Effect.die(created.outcome);
       const { subscription } = created.outcome.value;
+      const watch = yield* WorkspaceFileWatchReadout;
+      yield* Effect.promise(() =>
+        expect
+          .poll(() => watch.readReceipt(subscriptionId, subscription.version), { timeout: 10_000 })
+          .toMatchObject({ state: "watching" }),
+      );
+      yield* fs.writeFileString(path.join(root, "quiet.txt"), "no rule");
+      const quiet = yield* waitFor(
+        sql<{ sourceId: string }>`SELECT source_id AS sourceId FROM exodus_observation_events
+          WHERE subscription_id = ${subscriptionId} AND payload_json LIKE '%quiet.txt%'`,
+        (rows) => rows.length > 0,
+      );
+      expect(quiet[0]?.sourceId).toBeTruthy();
+      yield* drainAutomationFeed();
+      yield* execution.drain();
+      expect(pi.endpoint.requestCount).toBe(0);
       const { grantId, audience } = yield* grantObservationWorker({
         id: "grant:workspace-files",
         botId: bot.botId,
@@ -206,14 +222,6 @@ it.live("starts an independent worker for an external file change and does not w
         createdAt: now,
         updatedAt: now,
       });
-      // The production layer owns the native watch and initial cursor. A second
-      // instance here would race its baseline; wait for this subscription's mount instead.
-      const watch = yield* WorkspaceFileWatchReadout;
-      yield* Effect.promise(() =>
-        expect
-          .poll(() => watch.readReceipt(subscriptionId, subscription.version), { timeout: 10_000 })
-          .toMatchObject({ state: "watching" }),
-      );
       pi.endpoint.enqueue({ chunks: [{ text: "Observed the file." }] });
       yield* fs.writeFileString(path.join(root, "external.txt"), "outside");
       const deliveries = () =>
