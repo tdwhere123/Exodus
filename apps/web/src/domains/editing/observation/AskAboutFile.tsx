@@ -1,5 +1,11 @@
 import { makeMainSendEnvelope } from "@exodus/client-runtime/conversation";
-import type { CurrentFileRequest } from "@exodus/contracts/observation";
+import type {
+  CurrentFileRequest,
+  EditorDisclosure,
+  DocumentExtensionState,
+} from "@exodus/contracts/observation";
+import { useAtomCommand } from "~/rpc/atomHooks";
+import { documentExtensionsCommand } from "~/domains/environment/observation/observationQueries";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
@@ -38,6 +44,23 @@ export function AskAboutFile({
   const [name, setName] = useState(false);
   const [excerpt, setExcerpt] = useState(false);
   const [translate, setTranslate] = useState(false);
+  const [provider, setProvider] = useState<EditorDisclosure["extractor"]>();
+  const [catalog, setCatalog] = useState<readonly DocumentExtensionState[] | null>();
+  const list = useAtomCommand(documentExtensionsCommand, { reportFailure: false });
+  async function loadExtractors() {
+    setProvider(undefined);
+    setCatalog(undefined);
+    try {
+      const response = await list({ environmentId, input: { action: "list" } });
+      setCatalog(
+        response._tag === "Success" && response.value.kind === "catalog"
+          ? response.value.extensions
+          : null,
+      );
+    } catch {
+      setCatalog(null);
+    }
+  }
   const [check, setCheck] = useState(false);
   const busy = useRef(false);
   const [status, setStatus] = useState<
@@ -78,6 +101,7 @@ export function AskAboutFile({
             includeName: name,
             diagnostics: check && diagnostics,
             ...(excerpt && translate ? { translateSelection: true as const } : {}),
+            ...(excerpt && translate && provider ? { extractor: provider } : {}),
             ...(excerpt && range ? { selection: { from: range.start, to: range.end } } : {}),
           },
         }),
@@ -87,7 +111,9 @@ export function AskAboutFile({
           ? "unknown"
           : result.value.outcome.kind === "success"
             ? "accepted"
-            : "rejected",
+            : result.value.outcome.error._tag === "unknown_outcome"
+              ? "unknown"
+              : "rejected",
       );
     } catch {
       setStatus("unknown");
@@ -138,6 +164,7 @@ export function AskAboutFile({
         value={recipient}
         onChange={(event) => {
           setRecipient(event.currentTarget.value);
+          setProvider(undefined);
           setName(false);
           setCheck(false);
           setExcerpt(false);
@@ -177,11 +204,50 @@ export function AskAboutFile({
       )}
       {excerpt && (
         <label className="flex items-center gap-2">
-          <Checkbox checked={translate} onCheckedChange={setTranslate} />
+          <Checkbox
+            checked={translate}
+            onCheckedChange={(value) => {
+              setTranslate(value);
+              setProvider(undefined);
+              if (value) void loadExtractors();
+            }}
+          />
           <T>
             Extract Markdown headings and translate known error terms into Chinese locally. Other
             words stay unchanged.
           </T>
+        </label>
+      )}
+      {excerpt && translate && bot && (
+        <label className="grid gap-1">
+          <T>Selection extractor</T>
+          <select
+            className="min-w-0 max-w-full"
+            value={provider?.digest ?? ""}
+            onChange={(event) => {
+              const item = catalog?.find(
+                (entry) => entry.installedDigest === event.currentTarget.value,
+              );
+              setProvider(
+                item?.installedDigest
+                  ? { id: item.id, revision: item.revision, digest: item.installedDigest }
+                  : undefined,
+              );
+            }}
+          >
+            <option value="">{gt("Built-in Markdown")}</option>
+            {catalog?.map((entry) => {
+              const selected = entry.releases.find(
+                (release) => !release.withdrawn && release.digest === entry.installedDigest,
+              );
+              return selected && entry.enabled && entry.botIds.includes(bot.botId) ? (
+                <option key={entry.id} value={selected.digest}>
+                  {selected.title} · {entry.id} · {selected.version}
+                </option>
+              ) : null;
+            })}
+          </select>
+          {catalog === null && <T>Installed extensions unavailable</T>}
         </label>
       )}
       {diagnostics ? (
