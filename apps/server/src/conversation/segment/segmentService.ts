@@ -190,7 +190,12 @@ export const makeSegmentDispatch = Effect.fn("SegmentService.makeDispatch")(func
             envelope,
             Result.isFailure(prepared)
               ? Effect.fail(prepared.failure)
-              : writeSegmentCommandInTx(envelope, prepared.success.workspace, authorization),
+              : writeSegmentCommandInTx(
+                  envelope,
+                  prepared.success.workspace,
+                  authorization,
+                  fileSystem,
+                ),
           )
           .pipe(
             Effect.tap((receipt) => {

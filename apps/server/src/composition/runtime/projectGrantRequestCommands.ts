@@ -22,18 +22,15 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
-import { grantBotProject } from "../../access/project-grants/ProjectGrants.ts";
+import { grantBotProject, readGrant } from "../../access/project-grants/ProjectGrants.ts";
 import {
   decodePendingProjectGrantPayload,
   markProjectGrantRequestApprovedInTx,
   markProjectGrantRequestRejectedInTx,
   readProjectGrantRequestWithPayloadInTx,
+  type PendingMainProjectSwitchPayload,
 } from "../../access/project-grants/projectGrantRequestStore.ts";
-import {
-  prepareSegmentProjectSwitchResume,
-  resumeSegmentProjectSwitchInTx,
-  type PreparedSegmentProjectSwitchResume,
-} from "../../conversation/segment/segmentCommands.ts";
+import { resumeSegmentProjectSwitchInTx } from "../../conversation/segment/segmentCommands.ts";
 import {
   CommandAdmission,
   type PreconditionError,
@@ -70,16 +67,12 @@ type PreparedApprovalPlan =
       readonly kind: "worker_dispatch";
       readonly resume: PreparedWorkItemApprovalResume;
     }
-  | {
-      readonly kind: "main_project_switch";
-      readonly resume: PreparedSegmentProjectSwitchResume;
-    };
+  | PendingMainProjectSwitchPayload;
 
 const prepareGrantApproval = Effect.fn("ProjectGrantRequestCommands.prepareApproval")(function* (
   sql: SqlClient.SqlClient,
   rawPayload: unknown,
   work: WorkService["Service"] | undefined,
-  fileSystem: FileSystem.FileSystem | undefined,
 ): Effect.fn.Return<
   {
     readonly payload: ApproveProjectGrantRequestPayload;
@@ -118,20 +111,7 @@ const prepareGrantApproval = Effect.fn("ProjectGrantRequestCommands.prepareAppro
       },
     };
   }
-  return {
-    payload,
-    plan: {
-      kind: "main_project_switch",
-      resume: yield* prepareSegmentProjectSwitchResume(
-        found.request,
-        pendingPayload,
-        fileSystem,
-      ).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.catchTags({ SqlError: () => Effect.fail(internalFault) }),
-      ),
-    },
-  };
+  return { payload, plan: pendingPayload };
 });
 
 export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDispatch.make")(
@@ -153,14 +133,18 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
         return yield* admission.admit(envelope, Effect.fail(internalFault));
       }
 
-      const prepared = yield* Effect.result(
-        prepareGrantApproval(sql, envelope.payload, work, fileSystem),
-      );
+      const prepared = yield* Effect.result(prepareGrantApproval(sql, envelope.payload, work));
       return yield* admission.admit(
         envelope,
         Effect.gen(function* () {
           if (Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
           const { payload, plan } = prepared.success;
+          if (plan.kind === "main_project_switch") {
+            const prior = yield* readGrant(plan.botId, plan.projectId);
+            if ((prior?.revision ?? null) !== plan.target?.grantRevision) {
+              return yield* Effect.fail(invalidated);
+            }
+          }
           const approved = yield* markProjectGrantRequestApprovedInTx(
             payload.requestId,
             payload.expectedVersion,
@@ -192,8 +176,10 @@ export const makeProjectGrantRequestDispatch = Effect.fn("ProjectGrantRequestDis
           }
           const switched = yield* resumeSegmentProjectSwitchInTx(
             envelope.requestId,
-            plan.resume,
+            approved.request,
+            plan,
             authorization,
+            fileSystem,
           );
           return {
             value: {

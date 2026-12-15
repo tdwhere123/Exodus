@@ -11,6 +11,7 @@ import {
   EntityVersion,
   ProjectGrantRequestId,
   ProjectId,
+  Revision,
   RunId,
   TrimmedNonEmptyString,
   type IsoDateTime,
@@ -53,6 +54,16 @@ export const PendingMainProjectSwitchPayload = Schema.Struct({
   conversationId: ConversationId,
   projectId: ProjectId,
   createNew: Schema.optionalKey(Schema.Boolean),
+  // Older pending requests can still be rejected or superseded, never approved by path alone.
+  target: Schema.optionalKey(
+    Schema.Struct({
+      realPath: Schema.NonEmptyString,
+      device: Schema.String,
+      inode: Schema.String,
+      birthtime: Schema.NullOr(Schema.Number),
+      grantRevision: Schema.NullOr(Revision),
+    }),
+  ),
   expectedBindingId: Schema.NullOr(BindingId),
   expectedVersion: Schema.NullOr(EntityVersion),
 });

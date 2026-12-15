@@ -20,11 +20,13 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { readGrant } from "../../access/project-grants/ProjectGrants.ts";
 import {
   cancelPendingMainSwitchRequestsInTx,
   createProjectGrantRequestInTx,
@@ -325,17 +327,39 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
   );
 });
 
+const identifyProjectRoot = Effect.fn("SegmentCommands.identifyProjectRoot")(function* (
+  cwd: string,
+  fileSystem: FileSystem.FileSystem | undefined,
+) {
+  if (fileSystem === undefined) return yield* Effect.fail(unavailable);
+  const realPath = yield* fileSystem.realPath(cwd).pipe(Effect.mapError(() => unavailable));
+  const stat = yield* fileSystem.stat(realPath).pipe(Effect.mapError(() => unavailable));
+  if (stat.type !== "Directory" || Option.isNone(stat.ino) || stat.ino.value === 0n) {
+    return yield* Effect.fail(unavailable);
+  }
+  return {
+    realPath,
+    device: String(stat.dev),
+    inode: String(stat.ino.value),
+    birthtime: Option.isSome(stat.birthtime) ? stat.birthtime.value.getTime() : null,
+  };
+});
+
 export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(function* <
   K extends SegmentCommand["command"],
 >(
   envelope: CommandEnvelope<K>,
   workspace: SegmentWorkspace | undefined,
   authorization: SourceAuthorization["Service"] | undefined,
+  fileSystem: FileSystem.FileSystem | undefined,
 ) {
   const decision = yield* inspectSegmentCommand(envelope);
   const { command, current, conversationId, botId, projectId, grant } = decision;
   if (!grant && projectId !== null) {
     if (command.command === SegmentSwitchProjectCommand) {
+      if (decision.project === undefined) return yield* Effect.fail(unavailable);
+      const root = yield* identifyProjectRoot(decision.project.cwd, fileSystem);
+      const priorGrant = yield* readGrant(botId, projectId);
       const created = yield* createProjectGrantRequestInTx({
         targetKind: "main_project_switch",
         botId,
@@ -347,6 +371,7 @@ export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(functi
           botId,
           conversationId,
           projectId,
+          target: { ...root, grantRevision: priorGrant?.revision ?? null },
           ...(command.payload.createNew === undefined
             ? {}
             : { createNew: command.payload.createNew }),
@@ -397,40 +422,18 @@ export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(functi
   };
 });
 
-export interface PreparedSegmentProjectSwitchResume {
-  readonly pending: PendingMainProjectSwitchPayload;
-  readonly workspace: SegmentWorkspace;
-}
-
-const requireMatchingMainSwitchTargetInTx = Effect.fn("SegmentCommands.requireMainSwitchTarget")(
-  function* (pending: PendingMainProjectSwitchPayload) {
-    const bot = yield* readBotById(pending.botId);
-    const conversation = yield* readMainConversationInTx(pending.botId);
-    if (bot?.lifecycle !== "active" || conversation?.conversationId !== pending.conversationId) {
-      return yield* Effect.fail(invalid);
-    }
-    const current = yield* readCurrentMainBindingInTx(pending.conversationId);
-    if (
-      (current?.bindingId ?? null) !== pending.expectedBindingId ||
-      (current?.pointerVersion ?? null) !== pending.expectedVersion
-    ) {
-      return yield* Effect.fail(invalid);
-    }
-    return { conversation, current };
-  },
-);
-
-export const prepareSegmentProjectSwitchResume = Effect.fn("SegmentCommands.prepareSwitchResume")(
+// A failed validation rolls back both the grant and the approval in CommandAdmission.
+export const resumeSegmentProjectSwitchInTx = Effect.fn("SegmentCommands.resumeSwitchInTx")(
   function* (
+    requestId: SegmentCommand["requestId"],
     request: ProjectGrantRequest,
     pending: PendingMainProjectSwitchPayload,
+    authorization: SourceAuthorization["Service"] | undefined,
     fileSystem: FileSystem.FileSystem | undefined,
-  ): Effect.fn.Return<
-    PreparedSegmentProjectSwitchResume,
-    typeof invalid | typeof unavailable | import("effect/sql/SqlError").SqlError,
-    SqlClient.SqlClient
-  > {
+  ) {
+    const { target } = pending;
     if (
+      target === undefined ||
       request.targetKind !== "main_project_switch" ||
       pending.botId !== request.botId ||
       pending.projectId !== request.projectId ||
@@ -438,59 +441,7 @@ export const prepareSegmentProjectSwitchResume = Effect.fn("SegmentCommands.prep
     ) {
       return yield* Effect.fail(invalid);
     }
-    yield* requireMatchingMainSwitchTargetInTx(pending);
-    const project = yield* readSegmentProjectInTx(pending.projectId);
-    if (project === undefined || fileSystem === undefined) return yield* Effect.fail(unavailable);
-    const projectStat = yield* fileSystem
-      .stat(project.cwd)
-      .pipe(Effect.mapError(() => unavailable));
-    if (projectStat.type !== "Directory") return yield* Effect.fail(unavailable);
-
-    const candidate =
-      pending.createNew === true
-        ? undefined
-        : yield* readMainSegmentInTx(pending.conversationId, pending.botId, {
-            projectId: pending.projectId,
-          });
-    const unsafe =
-      candidate !== undefined && (yield* hasUnsafeHandoffReplay(candidate.bindingId))
-        ? candidate
-        : undefined;
-    const existing = unsafe === undefined ? candidate : undefined;
-    if (existing !== undefined) {
-      const existingStat = yield* fileSystem
-        .stat(existing.cwd)
-        .pipe(Effect.mapError(() => unavailable));
-      if (existingStat.type !== "Directory") return yield* Effect.fail(unavailable);
-      return {
-        pending,
-        workspace: {
-          projectId: existing.projectId,
-          cwd: existing.cwd,
-          threadId: existing.threadId,
-        },
-      };
-    }
-    return {
-      pending,
-      workspace: {
-        projectId: pending.projectId,
-        cwd: project.cwd,
-        threadId: freshSegmentThreadId(),
-      },
-    };
-  },
-);
-
-export const resumeSegmentProjectSwitchInTx = Effect.fn("SegmentCommands.resumeSwitchInTx")(
-  function* (
-    requestId: SegmentCommand["requestId"],
-    prepared: PreparedSegmentProjectSwitchResume,
-    authorization: SourceAuthorization["Service"] | undefined,
-  ) {
-    const { pending, workspace } = prepared;
-    yield* requireMatchingMainSwitchTargetInTx(pending);
-    const syntheticCommand: SegmentCommand = {
+    const decision = yield* inspectDecodedSegmentCommand({
       requestId,
       command: SegmentSwitchProjectCommand,
       expectedVersion: pending.expectedVersion,
@@ -499,9 +450,31 @@ export const resumeSegmentProjectSwitchInTx = Effect.fn("SegmentCommands.resumeS
         projectId: pending.projectId,
         ...(pending.createNew === undefined ? {} : { createNew: pending.createNew }),
       },
+    });
+    const { project, existing, current } = decision;
+    if (
+      !decision.grant ||
+      project === undefined ||
+      decision.conversationId !== pending.conversationId ||
+      (current?.bindingId ?? null) !== pending.expectedBindingId ||
+      (existing !== undefined && existing.cwd !== project.cwd)
+    ) {
+      return yield* Effect.fail(invalid);
+    }
+    const root = yield* identifyProjectRoot(project.cwd, fileSystem);
+    if (
+      root.realPath !== target.realPath ||
+      root.device !== target.device ||
+      root.inode !== target.inode ||
+      root.birthtime !== target.birthtime
+    ) {
+      return yield* Effect.fail(invalid);
+    }
+    const workspace = existing ?? {
+      projectId: pending.projectId,
+      cwd: project.cwd,
+      threadId: freshSegmentThreadId(),
     };
-    const decision = yield* inspectDecodedSegmentCommand(syntheticCommand);
-    if (!decision.grant) return yield* Effect.fail(invalid);
     const result = yield* advanceSegment(decision, workspace, authorization);
     return {
       bindingId: result.value.binding.bindingId,
