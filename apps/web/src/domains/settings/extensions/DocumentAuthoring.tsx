@@ -69,7 +69,9 @@ export function RequestPackage({
             gt(
               "Draft a document DSL v1 package for review. Reply with one strict JSON object using the exact fields in the example, a new package ID and synthetic tests. No Markdown, tools, private data, installation or publishing.",
             ),
-            gt("Use only the selection permission and these operations."),
+            gt(
+              "Start permissions with selection. Only when explicitly requested, append manualInput for a preview or observationSummary for file event titles, in that order. Use only these operations.",
+            ),
             "stripMarkdownHeadings, uppercase, lowercase, keepLines (contains), replace (find, with)",
             example,
             gt("Requested transformation"),

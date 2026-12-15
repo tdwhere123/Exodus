@@ -331,6 +331,8 @@ it("sends only the request and public example to the chosen Bot, without install
   expect(envelope.payload).toEqual({ botId: "a", documentDraft: true, text: expect.any(String) });
   expect(envelope.payload.text).toContain("Keep TODO lines");
   expect(envelope.payload.text).toContain("document.extract");
+  expect(envelope.payload.text).toContain("manualInput");
+  expect(envelope.payload.text).toContain("observationSummary");
   expect(envelope.payload.text).toContain('"tests"');
   expect(envelope.payload.text).not.toContain("private-draft");
   await expect
