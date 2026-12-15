@@ -157,6 +157,17 @@ export function buildToolTurnItem(input: {
   const detailsRec = isRecord(input.details) ? input.details : {};
   if (input.toolName === "bash" || input.toolName === "powershell") {
     const command = typeof argsRec["command"] === "string" ? argsRec["command"] : "";
+    const location = detailsRec["exodusCommandLocation"];
+    const executionLocation =
+      input.toolName === "bash" &&
+      input.turn.providerThread.driver === "pi" &&
+      isRecord(location) &&
+      typeof location["host"] === "string" &&
+      location["host"].trim() &&
+      typeof location["cwd"] === "string" &&
+      location["cwd"].startsWith("/")
+        ? { host: location["host"], cwd: location["cwd"] }
+        : undefined;
     const exitCode =
       typeof detailsRec["exitCode"] === "number" && Number.isInteger(detailsRec["exitCode"])
         ? detailsRec["exitCode"]
@@ -165,6 +176,7 @@ export function buildToolTurnItem(input: {
       ...base,
       type: "command_execution",
       input: command,
+      ...(executionLocation ? { executionLocation } : {}),
       ...(input.outputText ? { output: input.outputText } : {}),
       ...(exitCode !== undefined ? { exitCode } : {}),
     };

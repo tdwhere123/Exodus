@@ -10,7 +10,6 @@ import {
 } from "react";
 
 import { cn } from "~/ui/cn";
-import { PushPin } from "~/ui/icons";
 import {
   CARD_EXIT_TRANSITION,
   CARD_TRANSITION,
@@ -35,8 +34,6 @@ export interface ConnectedRightPanelProps {
   readonly activeTabId: string;
   readonly onActiveTabChange: (tabId: string) => void;
   readonly onCloseTab?: ((tabId: string) => void) | undefined;
-  /** Writes the active resource back to the saved Space layout. */
-  readonly onPinTab?: ((tabId: string) => void) | undefined;
   readonly ariaLabel: string;
   /** Pauses the flare's layout projection while resizing or dragging. */
   readonly suppressLayoutAnimation?: boolean | undefined;
@@ -62,7 +59,6 @@ export function ConnectedRightPanel({
   activeTabId,
   onActiveTabChange,
   onCloseTab,
-  onPinTab,
   ariaLabel,
   suppressLayoutAnimation = false,
   presentation = "docked",
@@ -100,22 +96,7 @@ export function ConnectedRightPanel({
       tabBarRef={tabBarRef}
     />
   );
-  const trailing =
-    actions || (onPinTab && activeTab) ? (
-      <div data-connected="actions">
-        {onPinTab && activeTab ? (
-          <button
-            type="button"
-            data-connected="action"
-            aria-label={gt("Pin {title} to this Space", { title: activeTab.title })}
-            onClick={() => onPinTab(activeTab.id)}
-          >
-            <PushPin aria-hidden size={14} weight="regular" />
-          </button>
-        ) : null}
-        {actions}
-      </div>
-    ) : null;
+  const trailing = actions ? <div data-connected="actions">{actions}</div> : null;
   const tabPanel = (part: "card" | "sheet-body") => (
     <div
       id={panelId}

@@ -2,6 +2,7 @@ import {
   selectActiveBots,
   selectAvailableSkillsForBot,
   selectBotById,
+  selectBotModelReadiness,
 } from "@exodus/client-runtime/bot";
 import {
   selectForkById,
@@ -39,6 +40,7 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import * as Option from "effect/Option";
 
+import { isForkInteractionAvailable } from "./composerSendState";
 import type {
   ConversationQueueLoadState,
   ConversationQueueState,
@@ -235,6 +237,10 @@ export function deriveComposerTargetBinding(input: {
       projectId,
       projectName: resolveProjectName(visibleProjects, projectId),
       expectedVersion: fork?.version ?? null,
+      canUpdateModelOverride: isForkInteractionAvailable(fork, bot ?? null),
+      ...(fork
+        ? ({ modelSource: fork.modelOverride === null ? "inherited" : "override" } as const)
+        : {}),
     };
   }
 
@@ -375,6 +381,44 @@ export function hasLiveComposerResourceDemand(
   return (
     resolveActiveThreadRun(thread) !== null ||
     thread.runs.some((run) => run.status === "queued" && thread.thread.queuePause?.hold == null)
+  );
+}
+
+export function isMainThinking(state: EnvironmentThreadState, queue: ConversationQueueState) {
+  const active = queue.activeRun;
+  if (
+    !active?.canSteer ||
+    queue.scope?.kind !== "main" ||
+    state.status !== "live" ||
+    Option.isNone(state.data) ||
+    Option.isSome(state.error)
+  )
+    return false;
+  const thread = state.data.value;
+  if (
+    thread.thread.id !== queue.threadId ||
+    thread.runtimeRequests.some((request) => request.status === "pending")
+  )
+    return false;
+  let turn: (typeof thread.providerTurns)[number] | undefined;
+  for (const candidate of thread.providerTurns) {
+    if (
+      candidate.runAttemptId === active.attemptVersion &&
+      (!turn || candidate.ordinal > turn.ordinal)
+    )
+      turn = candidate;
+  }
+  if (
+    turn?.status !== "running" ||
+    thread.nodes.some(
+      (node) =>
+        node.providerTurnId === turn.id && node.kind === "tool_call" && node.status === "running",
+    )
+  )
+    return false;
+  return !thread.visibleTurnItems.some(
+    ({ item }) =>
+      item.runId === active.runId && item.type === "assistant_message" && item.text.trim(),
   );
 }
 
@@ -528,24 +572,36 @@ export function deriveComposerModelSummary(
   fallbackModelLabel?: string,
   effortDisplay?: ComposerModelSummary["effortDisplay"],
   preferences?: ModelPreferences["providerModelPreferences"],
+  cwd?: string | null,
 ): ComposerModelSummary | undefined {
   if (target === null || target.kind === "room") return undefined;
+  const bot = selectBotById(domainState, target.botId);
   const selection =
     target.kind === "main"
-      ? (selectBotById(domainState, target.botId)?.defaultModel ?? null)
+      ? (bot?.defaultModel ?? null)
       : selectForkEffectiveModel(domainState, target.forkConversationId);
   const { options, matched } = buildComposerModelOptions(providers, selection, preferences);
   if (selection === null) {
-    if (options.length === 0 && fallbackModelLabel === undefined) return undefined;
+    const missingTarget =
+      !bot || (target.kind === "fork" && !selectForkById(domainState, target.forkConversationId));
     return {
       selection: null,
-      modelLabel: fallbackModelLabel ?? options[0]?.label ?? "",
+      blockedReason: missingTarget ? "unknown" : "unconfigured",
+      modelLabel: fallbackModelLabel ?? "",
       ...(effortDisplay === undefined ? {} : { effortDisplay }),
       ...(options.length > 0 ? { options } : {}),
     };
   }
+  // A missing catalog differs from a loaded catalog with no usable provider.
+  const blockedReason =
+    !bot || providers === undefined
+      ? "unknown"
+      : selectBotModelReadiness({ botId: target.botId, defaultModel: selection }, providers, {
+          cwd: cwd ?? null,
+        }).reason;
   return {
     selection,
+    ...(blockedReason === null ? {} : { blockedReason }),
     modelLabel: matched?.label ?? selection.model,
     effortLabel: selection.effort,
     ...(matched?.effortLevels ? { effortLevels: matched.effortLevels } : {}),

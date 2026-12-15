@@ -136,8 +136,54 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   color: var(--ex-text);
 }
 
-:is([data-ex-shell-topbar-left] > [data-ex-icon-btn], [data-ex-topbar-btn]):active {
-  transform: scale(var(--ex-press-scale));
+/* Apply optical weight to the existing line art only. Brand marks, avatars and
+   filled state symbols retain their original silhouettes. */
+[data-ex-desktop]
+  :is(
+    [data-ex-shell-topbar],
+    [data-ex-nav-rail],
+    [data-slot="composer-footer"],
+    [data-ex-activity-tabs],
+    [data-slot="conversation-header-project"]
+  )
+  [data-solar-icon]
+  [stroke-width="1.5"] {
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-ex-desktop]:not([data-ex-reduced-motion="true"])
+    :is(
+      [data-ex-icon-btn],
+      [data-ex-topbar-btn],
+      [data-ex-space-trigger],
+      [data-ex-pending-btn],
+      [data-ex-cluster-btn],
+      [data-relation="contact-add"],
+      [data-slot="navigation-inbox-toggle"],
+      [data-slot="expandable-search-trigger"],
+      [data-slot="composer-icon-btn"],
+      [data-slot="composer-send-button"],
+      [data-slot="composer-stop-button"],
+      [data-slot="voice-dictation-setup-trigger"],
+      [data-slot="conversation-header-project"],
+      [data-slot="conversation-header-menu"]
+    ):enabled {
+    & > svg,
+    & > [data-ex-cluster-glyph] > svg {
+      transition:
+        translate var(--ex-duration-micro) var(--ex-ease-crisp),
+        scale var(--ex-duration-micro) var(--ex-ease-crisp);
+    }
+    &:active > svg,
+    &:active > [data-ex-cluster-glyph] > svg {
+      translate: 0 0.65px;
+      scale: 0.95;
+      transition-duration: calc(var(--ex-duration-micro) * 0.4);
+    }
+  }
 }
 
 /* In-flow Inbox expansion makes room on the left of the fixed window controls. */
@@ -244,10 +290,6 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   background-color: var(--ex-btn-surface-hover-bg);
 }
 
-[data-ex-space-trigger]:active {
-  transform: scale(0.98);
-}
-
 [data-ex-space-trigger]:focus-visible,
 [data-ex-shell-topbar-left] > [data-ex-icon-btn]:focus-visible,
 [data-ex-window-controls] button:focus-visible,
@@ -266,6 +308,8 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 }
 
 [data-ex-space-menu-content] {
+  max-block-size: var(--available-height, calc(100dvh - 60px));
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -298,8 +342,9 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  height: 28px;
-  padding: 0 7px;
+  min-height: 28px;
+  padding: 4px 7px;
+  overflow-wrap: anywhere;
   border: 0;
   border-radius: var(--ex-radius-control);
   background: transparent;
@@ -355,10 +400,6 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
 [data-ex-space-menu] [data-ex-icon-btn]:hover {
   color: var(--ex-text);
   background-color: var(--ex-hover-fill);
-}
-
-[data-ex-space-menu] [data-ex-icon-btn]:active {
-  transform: scale(var(--ex-press-scale));
 }
 
 [data-ex-space-menu-label] {
@@ -436,10 +477,6 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   background-color: var(--ex-hover-fill-strong);
 }
 
-[data-ex-pending-btn]:active {
-  transform: scale(var(--ex-press-scale));
-}
-
 [data-ex-pending-dot] {
   width: 7px;
   height: 7px;
@@ -447,71 +484,6 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   background-color: var(--ex-warning);
   box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--ex-warning) 18%, transparent);
   flex: 0 0 auto;
-}
-
-[data-exodus-shell] [data-ex-temp-layer-bar] {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 10px 6px 14px;
-  flex: 0 0 auto;
-  background-color: var(--ex-rail);
-  font-size: var(--ex-text-caption);
-}
-
-[data-exodus-shell] [data-ex-temp-layer-meta] {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  color: var(--ex-text-muted);
-}
-
-[data-exodus-shell] [data-ex-temp-layer-meta] > strong {
-  color: var(--ex-text);
-  font-size: var(--ex-text-ui);
-  font-weight: var(--ex-weight-medium);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-[data-exodus-shell] [data-ex-temp-layer-meta] > span {
-  flex: none;
-  white-space: nowrap;
-}
-
-[data-exodus-shell] [data-ex-temp-layer-actions] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  white-space: nowrap;
-}
-
-/* Preserve the full status and both actions even with large type on a narrow window. */
-@media (max-width: 399px) {
-  [data-exodus-shell] [data-ex-temp-layer-meta] {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-  }
-  [data-exodus-shell] [data-ex-temp-layer-meta] > strong {
-    max-width: 100%;
-  }
-}
-
-@media (max-width: 520px) {
-  [data-exodus-shell] [data-ex-temp-layer-bar] {
-    padding-inline: 8px;
-  }
-
-  [data-exodus-shell] [data-ex-temp-layer-actions] > button {
-    padding-inline: 8px;
-  }
 }
 
 [data-exodus-shell] [data-ex-shell-body] {
@@ -522,6 +494,21 @@ html[data-ex-window-radius="floating"] [data-testid="exodus-shell"] {
   min-height: 0;
   overflow: hidden;
   background-color: var(--ex-rail);
+}
+
+/* Fade the reading layer without moving the scroll root or remounting its rows. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-ex-desktop]:not([data-ex-reduced-motion="true"]) [data-ex-shell-body] {
+    [data-slot="conversation-timeline-body"] {
+      transition: opacity var(--ex-duration-micro) var(--ex-ease-smooth)
+        calc(var(--ex-duration-micro) / 3);
+    }
+    &[data-overlay-open] [data-slot="conversation-timeline-body"] {
+      opacity: 0;
+      transition-duration: calc(var(--ex-duration-micro) / 2);
+      transition-delay: 0ms;
+    }
+  }
 }
 
 /* One fixed group, two real controls. Giving both active states the same

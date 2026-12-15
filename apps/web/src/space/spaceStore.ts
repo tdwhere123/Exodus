@@ -12,6 +12,8 @@ import {
   createDefaultSpaceLayout,
   createViewRef,
   DEFAULT_SPACE_ID,
+  editLayoutNavigation,
+  type NavigationChange,
   findViewLocation,
   getActivePaneView,
   getActiveResourceView,
@@ -53,7 +55,6 @@ import type {
 import {
   allowsViewContainer,
   createViewRegistry,
-  describeResourceTitle,
   resolvePreferredResourcesWidth,
   resourcesWidthKey,
   type AnyViewManifest,
@@ -86,7 +87,6 @@ export interface CreateSpaceOptions {
 export interface TemporaryLayerEntry {
   readonly layout: SpaceLayout;
   readonly presentation: ResourcePresentation;
-  readonly label?: string;
   /** A temporary timeline can move out of activity without changing which layer owns Back. */
   readonly openedTimelineKey?: string;
   readonly openedResourceKey?: string;
@@ -101,6 +101,8 @@ export interface SpaceStoreSnapshot {
   readonly temporaryStacksBySpaceId: ReadonlyMap<string, readonly TemporaryLayerEntry[]>;
   readonly effectiveLayout: SpaceLayout;
   readonly effectivePresentation: ResourcePresentation;
+  /** Explicit reveal intent also applies to an already active view. Never serialized. */
+  readonly resourceOpenRequest?: number;
   /** An active view can ask for room without changing any saved or temporary arrangement. */
   readonly requestedResourcesWidthPx?: number | undefined;
   /** View-local command context. The explicit interaction target stays outside Space. */
@@ -127,6 +129,7 @@ export interface SpaceStore {
   subscribe(listener: () => void): () => void;
   switchSpace(spaceId: string): boolean;
   focusConversationView(identityKey: string | null): void;
+  releaseResourceFocus(): void;
   createSpace(options: CreateSpaceOptions): SpaceRecord;
   renameSpace(spaceId: string, name: string): boolean;
   duplicateSpace(spaceId: string, name?: string): SpaceRecord | null;
@@ -148,24 +151,19 @@ export interface SpaceStore {
     resource: ResourceRef,
     minWidthPx: number | null,
   ): boolean;
-  pushTemporaryLayer(
-    layout: SpaceLayout,
-    presentation?: ResourcePresentation,
-    label?: string,
-  ): void;
+  pushTemporaryLayer(layout: SpaceLayout, presentation?: ResourcePresentation): void;
   openResourceInTemporaryLayer(
     resource: ResourceRef,
     options?: {
       readonly container?: "activity" | "resources";
       readonly presentation?: ResourcePresentation;
-      readonly label?: string;
       readonly paneIndex?: number;
     },
   ): boolean;
-  openFocusMode(resource?: ResourceRef, label?: string): boolean;
+  openFocusMode(resource?: ResourceRef): boolean;
   popTemporaryLayer(): boolean;
   clearTemporaryLayers(): void;
-  pinTemporaryToSaved(): boolean;
+  saveCurrentLayout(): boolean;
   activateView(
     group: "activity" | "resources",
     identityKey: string | null,
@@ -177,6 +175,7 @@ export interface SpaceStore {
     paneIndex?: number,
   ): void;
   toggleNavigationExpanded(): void;
+  editNavigation(change: NavigationChange): void;
   setResourcesCollapsed(collapsed: boolean): void;
   setViewKindEnabled(kind: ResourceRefKind, enabled: boolean): boolean;
   flushPersistence(): void;
@@ -218,6 +217,11 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   let spaces: SpaceRecord[] = [defaultSpaceRecord()];
   let activeSpaceId = DEFAULT_SPACE_ID;
   let focusedPaneKey: string | null = null;
+  const activateSpace = (id: string, paneKey: string | null = null) => {
+    if (activeSpaceId === id) return;
+    activeSpaceId = id;
+    focusedPaneKey = paneKey;
+  };
   let temporaryStacksBySpaceId = new Map<string, readonly TemporaryLayerEntry[]>();
   let viewAvailabilityOverrides: Partial<Record<ResourceRefKind, boolean>> = {};
   const registry = createViewRegistry(
@@ -225,6 +229,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     (kind) => viewAvailabilityOverrides[kind],
   );
   let revision = 1;
+  let resourceOpenRequest = 0;
   let requestedResourcesWidthPx: number | undefined;
   const allowsContainer = (view: ViewRef, container: ContainerKind) =>
     allowsViewContainer(view, container, registry);
@@ -245,7 +250,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     },
     installDocument: (document, overrides, persistOverrides) => {
       spaces = [...document.spaces];
-      activeSpaceId = document.activeSpaceId;
+      activateSpace(document.activeSpaceId);
       if (overrides !== undefined) {
         viewAvailabilityOverrides = overrides;
         if (persistOverrides) persistence.saveViewOverrides(viewAvailabilityOverrides);
@@ -266,7 +271,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const loadedSpaces = persistence.loadSpaces(decodeCollection);
   if (loadedSpaces.decoded) {
     spaces = [...loadedSpaces.decoded.spaces];
-    activeSpaceId = loadedSpaces.decoded.activeSpaceId;
+    activateSpace(loadedSpaces.decoded.activeSpaceId);
   }
   const loadedOverrides = persistence.loadViewOverrides();
   if (loadedOverrides) viewAvailabilityOverrides = { ...loadedOverrides };
@@ -293,6 +298,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       temporaryStacksBySpaceId,
       effectiveLayout,
       effectivePresentation,
+      resourceOpenRequest,
       requestedResourcesWidthPx,
       viewConversationId: focused ?? activityConversationId(effectiveLayout),
       viewAvailabilityOverrides,
@@ -305,7 +311,6 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   sync.listenToRecoveryStorage();
 
   function notify(bumpRevision = true) {
-    if (snapshot.activeSpaceId !== activeSpaceId) focusedPaneKey = null;
     if (bumpRevision) revision += 1;
     const next = buildSnapshot();
     if (
@@ -351,11 +356,11 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
   const pushTemporaryLayer = (
     layout: SpaceLayout,
     presentation: ResourcePresentation = "dock",
-    label?: string,
     openedTimelineKey?: string,
     openedResourceKey?: string,
   ) => {
     const nextLayout = requireLayout(layout, presentation);
+    if (openedResourceKey) resourceOpenRequest++;
     const returnFocusKey = focusedPaneKey;
     if (activityConversationId(nextLayout) !== activityConversationId(snapshot.effectiveLayout))
       focusedPaneKey = null;
@@ -364,7 +369,6 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       {
         layout: nextLayout,
         presentation,
-        ...(label ? { label } : {}),
         ...(openedTimelineKey && { openedTimelineKey }),
         ...(openedResourceKey && { openedResourceKey }),
         ...(returnFocusKey && { returnFocusKey }),
@@ -417,6 +421,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     const changedFocus = focusKey !== undefined && selectConversationView(nextLayout, focusKey);
     if (nextLayout === snapshot.effectiveLayout) {
       if (changedFocus) notify();
+      else if (snapshot.resourceOpenRequest !== resourceOpenRequest) notify(false);
       return;
     }
     const top = stack.at(-1);
@@ -434,7 +439,6 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     {
       container = "resources",
       presentation = "dock",
-      label,
       paneIndex = 0,
     }: NonNullable<Parameters<SpaceStore["openResourceInTemporaryLayer"]>[1]> = {},
   ) => {
@@ -455,7 +459,6 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     pushTemporaryLayer(
       next,
       presentation,
-      label ?? describeResourceTitle(resource, m),
       container === "activity" &&
         resource.kind === "conversation" &&
         resource.presentation !== "composer"
@@ -503,10 +506,15 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       return nextResources === layout.resources ? layout : { ...layout, resources: nextResources };
     });
 
-  const appendCustomSpace = (name: string, saved: SpaceLayout, activate = true): SpaceRecord => {
+  const appendCustomSpace = (
+    name: string,
+    saved: SpaceLayout,
+    activate = true,
+    paneKey: string | null = null,
+  ): SpaceRecord => {
     const record: SpaceRecord = { id: nextCustomSpaceId(spaces), name, isDefault: false, saved };
     spaces = [...spaces, record];
-    if (activate) activeSpaceId = record.id;
+    if (activate) activateSpace(record.id, paneKey);
     commit(true);
     return record;
   };
@@ -520,20 +528,28 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         listeners.delete(listener);
       };
     },
+    releaseResourceFocus: () => {
+      const layout = snapshot.effectiveLayout;
+      if (!focusedPaneKey || findViewLocation(layout, focusedPaneKey)?.container !== "resources")
+        return;
+      focusedPaneKey = null;
+      notify(false);
+    },
     focusConversationView: (key) => {
       if (selectConversationView(snapshot.effectiveLayout, key)) notify();
     },
     switchSpace: (spaceId) => {
       if (!spaces.some((space) => space.id === spaceId)) return false;
       if (activeSpaceId === spaceId) return true;
-      activeSpaceId = spaceId;
+      activateSpace(spaceId);
       commit(true);
       return true;
     },
     createSpace: ({ name, mode, sourceSpaceId, activate = true }) => {
       const title = name.trim() || m(msg("Space"));
-      // Capture the visible arrangement without pinning temporary layers in the source space.
-      if (mode === "current") return appendCustomSpace(title, snapshot.effectiveLayout, activate);
+      // Saving the visible panes keeps their current conversation without persisting focus.
+      if (mode === "current")
+        return appendCustomSpace(title, snapshot.effectiveLayout, activate, focusedPaneKey);
       const source =
         (sourceSpaceId ? spaces.find((space) => space.id === sourceSpaceId) : undefined) ??
         snapshot.activeSpace;
@@ -567,7 +583,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       if (!target || target.isDefault || target.id === DEFAULT_SPACE_ID) return false;
       spaces = spaces.filter((space) => space.id !== spaceId);
       setTemporaryStack(spaceId, []);
-      if (activeSpaceId === spaceId) activeSpaceId = DEFAULT_SPACE_ID;
+      if (activeSpaceId === spaceId) activateSpace(DEFAULT_SPACE_ID);
       commit(true);
       return true;
     },
@@ -575,7 +591,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       replaceSavedLayout(DEFAULT_SPACE_ID, createDefaultSpaceLayout());
       setTemporaryStack(DEFAULT_SPACE_ID, []);
       persistence.unblock();
-      activeSpaceId = DEFAULT_SPACE_ID;
+      activateSpace(DEFAULT_SPACE_ID);
       commit(true);
     },
     updateSavedLayout: (updater) => {
@@ -595,14 +611,20 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       }
       const next = applyDockCommandToLayout(snapshot.effectiveLayout, command, registry);
       if (!next || next === snapshot.effectiveLayout) return false;
-      // Temporary float, dock, and split stay on the current layer. Only pinTemporaryToSaved writes it.
+      if (
+        command.kind !== "reorder-tab" &&
+        findViewLocation(next, command.identityKey)?.container === "resources"
+      )
+        resourceOpenRequest++;
+      // Temporary float, dock, and split stay on the current layer. Only saveCurrentLayout writes it.
       updateCurrentLayerLayout(() => next, command.identityKey);
       return true;
     },
     addViewToResources: (resource, paneIndex = 0) => {
       const view = createViewRef(resource);
       if (!allowsContainer(view, "resources")) return false;
-      // Opening another resource from a temporary view is not consent to pin that layer.
+      resourceOpenRequest++;
+      // Opening another resource from a temporary view does not save that layer.
       updateCurrentLayerLayout((layout) => placeViewInResourcesLayout(layout, view, paneIndex));
       return true;
     },
@@ -611,6 +633,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       if (!allowsContainer(view, target.container)) return false;
       const next = openViewInPaneLayout(snapshot.effectiveLayout, view, target);
       if (!next) return false;
+      if (target.container === "resources") resourceOpenRequest++;
       updateCurrentLayerLayout(() => next, view.identityKey);
       return true;
     },
@@ -712,13 +735,13 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
     },
     pushTemporaryLayer,
     openResourceInTemporaryLayer: openResource,
-    openFocusMode: (resource, label) => {
+    openFocusMode: (resource) => {
       if (resource) {
-        return openResource(resource, { presentation: "focus", ...(label ? { label } : {}) });
+        return openResource(resource, { presentation: "focus" });
       }
       const activeResource = getActiveResourceView(snapshot.effectiveLayout.resources);
       if (activeResource && !allowsContainer(activeResource, "focus")) return false;
-      pushTemporaryLayer(snapshot.effectiveLayout, "focus", label);
+      pushTemporaryLayer(snapshot.effectiveLayout, "focus");
       return true;
     },
     popTemporaryLayer,
@@ -727,7 +750,7 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
       setTemporaryStack(snapshot.activeSpace.id, []);
       commit(false);
     },
-    pinTemporaryToSaved: () => {
+    saveCurrentLayout: () => {
       if (snapshot.temporaryStack.length === 0) return false;
       saveLayoutDirectly(snapshot.effectiveLayout, true);
       return true;
@@ -738,12 +761,15 @@ export function createSpaceStore(options?: SpaceStoreOptions): SpaceStore {
         group === "activity" || identityKey !== null ? identityKey : undefined,
       ),
     closeView,
+    editNavigation: (change) =>
+      updateCurrentLayerLayout((layout) => editLayoutNavigation(layout, change)),
     toggleNavigationExpanded: () =>
       updateCurrentLayerLayout((layout) => ({
         ...layout,
         navigation: { ...layout.navigation, expanded: !layout.navigation.expanded },
       })),
     setResourcesCollapsed: (collapsed) => {
+      if (!collapsed) resourceOpenRequest++;
       if (collapsed && snapshot.effectivePresentation === "focus" && popTemporaryLayer()) return;
       updateResources((res) => (res.collapsed === collapsed ? res : { ...res, collapsed }));
     },

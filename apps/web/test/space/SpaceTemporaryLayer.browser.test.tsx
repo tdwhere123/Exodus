@@ -2,7 +2,7 @@ import type { ProjectId } from "@exodus/contracts/protocol/identity";
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { GTProvider, initializeGT } from "gt-react";
 import { useState } from "react";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -53,37 +53,14 @@ function fullViewportContainer() {
   return container;
 }
 
-function expectNarrowStripGeometry({
-  bar,
-  title,
-  status,
-  back,
-  pin,
-}: Record<"bar" | "title" | "status" | "back" | "pin", Element>) {
-  const barBounds = bar.getBoundingClientRect();
-  const titleBounds = title.getBoundingClientRect();
-  const statusBounds = status.getBoundingClientRect();
-  const backBounds = back.getBoundingClientRect();
-  const pinBounds = pin.getBoundingClientRect();
-
-  expect(barBounds.width).toBe(420);
-  expect(titleBounds.width).toBeGreaterThan(0);
-  expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
-  expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
-  expect(status.scrollHeight).toBeLessThanOrEqual(status.clientHeight);
-  expect(titleBounds.right).toBeLessThanOrEqual(statusBounds.left);
-  expect(statusBounds.right).toBeLessThanOrEqual(backBounds.left);
-  expect(backBounds.right).toBeLessThanOrEqual(pinBounds.left);
-  for (const bounds of [titleBounds, statusBounds, backBounds, pinBounds]) {
-    expect(bounds.left).toBeGreaterThanOrEqual(barBounds.left);
-    expect(bounds.right).toBeLessThanOrEqual(barBounds.right);
-    expect(bounds.top).toBeGreaterThanOrEqual(barBounds.top);
-    expect(bounds.bottom).toBeLessThanOrEqual(barBounds.bottom);
-  }
-  for (const [button, bounds] of [
-    [back, backBounds],
-    [pin, pinBounds],
-  ] as const) {
+function expectReachableMenuActions(buttons: Element[]) {
+  for (const button of buttons) {
+    const bounds = button.getBoundingClientRect();
+    expect(bounds.left).toBeGreaterThanOrEqual(0);
+    expect(bounds.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(bounds.top).toBeGreaterThanOrEqual(0);
+    expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
     expect(
       button.contains(
         document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2),
@@ -101,21 +78,21 @@ const localeLabels = [
   {
     locale: "en",
     focus: "Focus mode",
-    unsaved: "Not saved in this Space",
-    back: "Back",
-    pin: "Pin to Space",
+    create: "Save current layout as new space",
+    back: "Back to previous layout",
+    update: "Update current space",
   },
   {
     locale: "zh",
     focus: "专注模式",
-    unsaved: "未保存在此 Space",
-    back: "返回",
-    pin: "固定到 Space",
+    create: "将当前布局存为新空间",
+    back: "返回上一布局",
+    update: "更新当前空间",
   },
 ] as const;
 
 it.each(layouts.flatMap((layout) => localeLabels.map((labels) => ({ ...layout, ...labels }))))(
-  "names the focused resource and hides the entire temporary bar in Settings ($locale, $width px)",
+  "offers localized layout actions in the space menu and preserves focus mode through Settings ($locale, $width px)",
   async (labels) => {
     await page.viewport(labels.width, labels.height);
     using fixture = createDisposableSpaceStore();
@@ -154,65 +131,87 @@ it.each(layouts.flatMap((layout) => localeLabels.map((labels) => ({ ...layout, .
     await using screen = await render(<Workspace />, { container: fullViewportContainer() });
     const bar = screen.getByTestId("shell-temporary-layer-bar");
     const focus = screen.getByRole("button", { name: labels.focus });
-    const title = bar.getByText(labels.path, { exact: true });
-    const status = bar.getByText(labels.unsaved, { exact: true });
-    const back = bar.getByRole("button", { name: labels.back, exact: true });
-    const pin = bar.getByRole("button", { name: labels.pin, exact: true });
-    const checkNarrowStrip = () =>
-      expectNarrowStripGeometry({
-        bar: bar.element(),
-        title: title.element(),
-        status: status.element(),
-        back: back.element(),
-        pin: pin.element(),
-      });
+    const menu = screen.getByTestId("space-switcher-trigger");
+    const create = page.getByRole("menuitem", { name: labels.create, exact: true });
+    const update = page.getByRole("menuitem", { name: labels.update, exact: true });
+    const back = page.getByRole("menuitem", { name: labels.back, exact: true });
 
     await expect.element(bar).not.toBeInTheDocument();
+    if (labels.narrow) {
+      await expect.element(focus).not.toBeInTheDocument();
+      expect(screen.container.querySelector("[data-ex-sheet-panel]")).toBeNull();
+      store.setResourcesCollapsed(false);
+    }
     await userEvent.click(focus);
     const file = screen.getByTestId(`file-scroll-${labels.path}`);
     await expect.element(file).toBeVisible();
     const view = file.element();
-    await expect.element(title).toBeVisible();
-    await expect.element(status).toBeVisible();
-    await expect.element(pin).toBeVisible();
-    await document.fonts.ready;
-    if (labels.narrow) checkNarrowStrip();
+    await expect.element(bar).not.toBeInTheDocument();
+    expect(store.getSnapshot().effectivePresentation).toBe("focus");
 
     await userEvent.keyboard("{Control>},{/Control}");
     const close = screen.getByRole("button", { name: "Return from Settings" });
     await expect.element(close).toBeVisible();
     await expect.element(bar).not.toBeInTheDocument();
-    await expect.element(screen.getByTestId("temp-layer-pin")).not.toBeInTheDocument();
-    await expect.element(screen.getByTestId("temp-layer-back")).not.toBeInTheDocument();
+    await expect.element(menu).not.toBeInTheDocument();
     expect(store.getSnapshot().temporaryStack).toHaveLength(1);
     expect(store.getSnapshot().activeSpace.saved).toEqual(savedBeforeFocus);
 
     await userEvent.click(close);
-    await expect.element(title).toBeVisible();
+    await expect.element(file).toBeVisible();
     expect(file.element()).toBe(view);
     if (labels.narrow) {
-      checkNarrowStrip();
-      (back.element() as HTMLElement).focus();
-      await expect.element(back).toHaveFocus();
-      await userEvent.keyboard("{Tab}");
-      await expect.element(pin).toHaveFocus();
-      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      (menu.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+    } else {
+      await menu.click();
+    }
+    await expect.element(create).toBeVisible();
+    await expect.element(update).toBeVisible();
+    await expect.element(back).toBeVisible();
+    await document.fonts.ready;
+    await vi.waitFor(() => {
+      expectReachableMenuActions([create.element(), update.element(), back.element()]);
+    });
+    if (labels.narrow) {
+      await expect.element(page.getByTestId("space-option-default")).toHaveFocus();
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.element(create).toHaveFocus();
+      await userEvent.keyboard("{ArrowDown}");
+      await expect.element(update).toHaveFocus();
+      await userEvent.keyboard("{ArrowDown}");
       await expect.element(back).toHaveFocus();
       await userEvent.keyboard("{Enter}");
+      await expect.element(menu).toHaveFocus();
+      await expect.poll(() => screen.container.querySelector("[data-ex-sheet-panel]")).toBeNull();
     } else {
       await userEvent.click(back);
     }
     await expect.element(bar).not.toBeInTheDocument();
     expect(store.getSnapshot().temporaryStack).toHaveLength(0);
+    expect(store.getSnapshot().effectivePresentation).toBe("dock");
     expect(store.getSnapshot().activeSpace.saved).toEqual(savedBeforeFocus);
 
-    if (labels.narrow) {
-      await userEvent.click(focus);
-      await expect.element(pin).toBeVisible();
-      checkNarrowStrip();
-      await userEvent.click(pin);
-      await expect.element(bar).not.toBeInTheDocument();
-      expect(store.getSnapshot().temporaryStack).toHaveLength(0);
-    }
+    expect(
+      store.openResourceInTemporaryLayer({
+        kind: "file",
+        projectId: "proj-1" as ProjectId,
+        path: "src/revision.ts",
+      }),
+    ).toBe(true);
+    await expect.element(screen.getByTestId("file-scroll-src/revision.ts")).toBeVisible();
+    const changed = store.getSnapshot().effectiveLayout;
+    expect(changed).not.toEqual(savedBeforeFocus);
+    expect(store.getSnapshot().activeSpace.saved).toEqual(savedBeforeFocus);
+    await menu.click();
+    await update.click();
+    await expect.element(menu).toHaveFocus();
+    expect(store.getSnapshot().temporaryStack).toHaveLength(0);
+    expect(store.getSnapshot().spaces).toHaveLength(1);
+    expect(store.getSnapshot().activeSpace.saved).toEqual(changed);
+    await menu.click();
+    await expect.element(create).toBeVisible();
+    await expect.element(update).not.toBeInTheDocument();
+    await expect.element(back).not.toBeInTheDocument();
   },
 );

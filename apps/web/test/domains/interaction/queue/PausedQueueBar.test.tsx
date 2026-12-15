@@ -80,9 +80,9 @@ const drawerProps: ComponentProps<typeof QueuedItemsDrawer> = {
 
 it("attaches the paused queue and offers resume and clear", () => {
   const html = render(<PausedQueueBar {...pauseProps} />);
-  expect(html).toContain('data-slot="composer-banner-attachment"');
-  expect(html).toContain('data-variant="warning"');
-  expect(html).toContain("Stopped · 2 queued paused");
+  expect(html).toContain('data-slot="queue-status"');
+  expect(html).not.toContain('data-slot="composer-banner-attachment"');
+  expect(html).toContain("Queue paused · 2 queued");
   expect(html).toContain(">Resume</button>");
   expect(html).toContain(">Clear</button>");
   expect(html).not.toContain('disabled=""');
@@ -109,6 +109,7 @@ it("blocks both choices when the current pause differs from the displayed prompt
 it("disables controls while the action is pending or its outcome is unknown", () => {
   const pending = render(<PausedQueueBar {...pauseProps} inFlight />);
   expect(pending).toContain('aria-busy="true"');
+  expect(pending).toContain("Waiting for server confirmation…");
   expect(pending.match(/<button[^>]* disabled=""/g)).toHaveLength(2);
   const unknown = render(<PausedQueueBar {...pauseProps} failure={{ kind: "unknown" }} />);
   expect(unknown.match(/<button[^>]* disabled=""/g)).toHaveLength(2);
@@ -120,7 +121,7 @@ it("disables controls while the action is pending or its outcome is unknown", ()
 
 it("delegates non-English locales to gt-react instead of manual locale branching", () => {
   const paused = render(<PausedQueueBar {...pauseProps} />, "zh");
-  expect(paused).toContain("Stopped · 2 queued paused");
+  expect(paused).toContain("Queue paused · 2 queued");
   expect(paused).toContain(">Resume</button>");
   expect(paused).toContain(">Clear</button>");
   const prompt = render(<PausedQueueBar {...pauseProps} {...dispositionProps} />, "zh");
@@ -136,8 +137,8 @@ it("shows memory, CPU, or stale telemetry in an independent informational banner
       <ResourceWaitBanner resourceWait={resourceWait} />
     </>,
   );
-  expect(constrained).not.toContain('data-variant="warning"');
-  expect(constrained).toContain('data-variant="info"');
+  expect(constrained).not.toContain("Queue paused");
+  expect(constrained).toContain('data-slot="queue-status"');
   expect(constrained).toContain("Waiting for host resources");
   expect(constrained).toContain("Memory headroom 5%");
   expect(constrained).toContain("CPU utilization 95%");
@@ -147,8 +148,8 @@ it("shows memory, CPU, or stale telemetry in an independent informational banner
       <ResourceWaitBanner resourceWait={{ ...resourceWait, status: "stale" }} />
     </>,
   );
-  expect(stale).toContain('data-variant="warning"');
-  expect(stale).toContain('data-variant="info"');
+  expect(stale).toContain("Queue paused");
+  expect(stale).toContain('data-slot="queue-status"');
   expect(stale).toContain("Host telemetry is stale");
   expect(stale).not.toContain("Waiting for host resources");
   expect(stale).not.toContain("Memory headroom");
@@ -223,7 +224,7 @@ it("shows attached messages and limits only text editing", () => {
   const html = render(
     <QueuedItemsDrawer {...drawerProps} state={{ ...state, queuedItems: [item] }} />,
   );
-  expect(html).toContain('data-variant="default"');
+  expect(html).toContain('data-slot="queue-status"');
   expect(html).toContain(queuedItem.text);
   expect(html).toContain('aria-label="Attachments: 1"');
   expect(html).toContain(">Edit</button>");
@@ -319,7 +320,9 @@ it("hides promote if the active run cannot steer, enables Fork actions, and requ
   );
   expect(unsupported).not.toContain('data-slot="queue-reorder-up"');
   expect(unsupported).not.toContain('data-slot="queue-reorder-down"');
-  expect(unsupported).toContain("Queued messages (2)");
+  expect(unsupported).toContain("Queue paused · 2 queued");
+  expect(unsupported).toContain('aria-expanded="false"');
+  expect(unsupported).not.toContain("Queued messages (2)");
   expect(unsupported).toContain(">Resume</button>");
   expect(unsupported).toContain(">Clear</button>");
   const multi = render(

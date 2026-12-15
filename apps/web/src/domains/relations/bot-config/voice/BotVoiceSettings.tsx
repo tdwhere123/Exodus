@@ -7,7 +7,6 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 import { FormRow } from "~/ui/form/FormRow";
-import { FormSection } from "~/ui/form/FormSection";
 import { InsetGroup } from "~/ui/form/InsetGroup";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
@@ -52,10 +51,7 @@ export function BotVoiceSettings({ profile, disabled, saving, onSave }: BotVoice
   const saved = sameVoice(profile, draft);
 
   return (
-    <FormSection
-      title={<T>Bot voice</T>}
-      description={<T>Choose a voice for reading this Bot’s replies aloud.</T>}
-    >
+    <div data-relation="bot-voice">
       {disabled && (
         <p data-relation="relation-note">
           <T>Voice settings are read-only here.</T>
@@ -69,7 +65,7 @@ export function BotVoiceSettings({ profile, disabled, saving, onSave }: BotVoice
       >
         <InsetGroup>
           <FormRow
-            label={<T>Speech source</T>}
+            label={<T>Bot voice</T>}
             description={
               provider === null ? undefined : cloud ? (
                 <T>The provider needs credentials configured on this host.</T>
@@ -167,6 +163,6 @@ export function BotVoiceSettings({ profile, disabled, saving, onSave }: BotVoice
           ) : null}
         </InsetGroup>
       </form>
-    </FormSection>
+    </div>
   );
 }

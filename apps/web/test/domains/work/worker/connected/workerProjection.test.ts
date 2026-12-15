@@ -7,8 +7,10 @@ import type {
 import {
   ConversationId,
   EntityVersion,
+  EnvironmentId,
   NodeId,
   ObservationDeliveryId,
+  PositiveInt,
   RequestId,
   Revision,
   RuntimeRequestId,
@@ -54,6 +56,103 @@ import {
 const DT_NOW = DateTime.makeUnsafe(TEST_ISO_TS);
 
 describe("workerProjection", () => {
+  it("separates Worker binding, process and command locations and rejects unrelated run evidence", () => {
+    const workItemId = WorkItemId.make("work-location");
+    const workItem = makeWorkerItem({ workItemId });
+    const runId = RunId.make("worker-run");
+    const attempt = makeWorkerAttempt(workItemId, { runId });
+    const threadId = attempt.childThreadId;
+    const domainState: DomainProjectionState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: { [workItemId]: workItem },
+      workAttempts: { [attempt.attemptId]: attempt },
+      bindings: {
+        [attempt.bindingId]: {
+          bindingId: attempt.bindingId,
+          conversationId: null,
+          botId: BOT_ADA,
+          kind: "ephemeral_worker",
+          generation: PositiveInt.make(1),
+          projectId: workItem.projectId,
+          threadId,
+          version: EntityVersion.make(1),
+          createdAt: TEST_ISO_TS,
+          updatedAt: TEST_ISO_TS,
+          status: "valid",
+          invalidationReason: null,
+          workLocationCwd: "/admitted",
+        },
+      },
+    };
+    const executionLocation = { host: "desk", cwd: "/worker-copy" };
+    const command: OrchestrationV2TurnItem = {
+      type: "command_execution",
+      id: TurnItemId.make("command"),
+      threadId,
+      nodeId: NodeId.make("node-1"),
+      runId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "completed",
+      title: null,
+      startedAt: DT_NOW,
+      completedAt: DT_NOW,
+      updatedAt: DT_NOW,
+      input: "pwd",
+    };
+    const view = projectWorkerReadOnlyView({
+      domainState,
+      workItemId,
+      threadDetail: {
+        runs: [{ id: runId, threadId, executionLocation }],
+        turnItems: [
+          command,
+          {
+            ...command,
+            id: TurnItemId.make("subdir"),
+            executionLocation: { host: "desk", cwd: "/worker-copy/src" },
+          },
+        ],
+      },
+    });
+    expect(view?.location).toEqual({
+      targetHost: "Controller",
+      acceptedCwd: "/admitted",
+      startedIn: executionLocation,
+    });
+    expect(view?.steps[0]?.executionLocation).toBeUndefined();
+    expect(view?.steps[1]?.executionLocation).toEqual({ host: "desk", cwd: "/worker-copy/src" });
+    expect(view?.steps[1]?.detail).toBeUndefined();
+    const unrelated = projectWorkerReadOnlyView({
+      domainState,
+      workItemId,
+      threadDetail: {
+        runs: [
+          { id: runId, threadId: ThreadId.make("other"), executionLocation },
+          { id: RunId.make("prior"), threadId, executionLocation },
+        ],
+      },
+    });
+    expect(unrelated?.location.startedIn).toBeNull();
+
+    const remote = { ...attempt, targetEnvironmentId: EnvironmentId.make("peer-lab") };
+    for (const current of [remote, { ...remote, remoteWorkspacePath: "/peer-only" }]) {
+      const projected = projectWorkerReadOnlyView({
+        domainState: { ...domainState, workAttempts: { [attempt.attemptId]: current } },
+        workItemId,
+        threadDetail: { runs: [{ id: runId, threadId, executionLocation }] },
+      });
+      expect(projected?.location).toEqual({
+        targetHost: "peer-lab",
+        acceptedCwd: current.remoteWorkspacePath ?? null,
+        startedIn: null,
+      });
+    }
+  });
+
   it("updates delegation state in place without incrementing Main unread and tracks unviewed outcome", () => {
     const workId = WorkItemId.make("work-1");
     const runningState: DomainProjectionState = {

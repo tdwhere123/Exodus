@@ -38,6 +38,13 @@ import "~/space/space.css";
 import "~/domains/interaction/composer/composer.css";
 
 import { act, render } from "../../../render";
+import {
+  adaId,
+  linId,
+  makeRoomMessage,
+  makeRun,
+  message as invitation,
+} from "../room/delivery/roomDeliveryFixtures";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { MAIN_TARGET, makeMemoryStorage } from "../../interaction/composer/composer.test-fixtures";
@@ -155,6 +162,68 @@ function fixture() {
     },
   };
 }
+
+it("keeps an empty sibling signature off the page until the reply is opened", async () => {
+  using view = fixture();
+  function reply(seq: number, botId: typeof adaId, bodyText: string) {
+    const run = makeRun(botId);
+    return makeRoomMessage(seq, {
+      author: { kind: "bot", botId },
+      nativeSource: { threadId: run.threadId, runId: run.id, messageId: null },
+      replyToMessageId: invitation.messageId,
+      publicationStatus: bodyText ? "committed" : "publishing",
+      bodyText,
+    });
+  }
+  const rows = [invitation, reply(2, adaId, "First reply")];
+  const scene = (messages: readonly RoomMessage[]) =>
+    view.timeline({
+      readState: null,
+      source: {
+        kind: "room",
+        roomId: invitation.roomId,
+        messages,
+        resolveBotName: (id) => (id === adaId ? "Ada" : "Lin"),
+      },
+      renderComposer: () => <textarea />,
+    });
+  await using screen = await render(scene(rows));
+  await expect.element(screen.getByText("First reply")).toBeVisible();
+  await screen.rerender(scene([...rows, reply(3, linId, "")]));
+  const signatures = () =>
+    screen.container.querySelectorAll('[data-slot="conversation-timeline-author"]');
+  expect(signatures()).toHaveLength(1);
+  await screen.rerender(scene([...rows, reply(3, linId, "Second reply")]));
+  expect(signatures()).toHaveLength(1);
+  await screen.getByRole("button", { name: /Read Lin/ }).click();
+  await expect.element(screen.getByText("Second reply")).toBeVisible();
+  expect(signatures()).toHaveLength(2);
+});
+
+it("does not present the stop reason as a receipt before the provider confirms", async () => {
+  using view = fixture();
+  const request = {
+    ...timelineItem("stop", 1),
+    messageId: null,
+    textPreview: "Stopped by user",
+    item: {
+      ...turnItemBase("stop", 1),
+      type: "run_interrupt_request" as const,
+      message: "Stopped by user",
+    },
+  };
+  await using screen = await render(
+    view.timeline({
+      source: {
+        kind: "native",
+        queries: { latest: async () => timelineWindow([request]), windowAround: vi.fn() },
+      },
+      readState: null,
+    }),
+  );
+  await expect.element(screen.getByText("Stop requested")).toBeVisible();
+  await expect.element(screen.getByText("Stopped by user", { exact: true })).not.toBeVisible();
+});
 
 it.each([
   { width: 460, docked: false },

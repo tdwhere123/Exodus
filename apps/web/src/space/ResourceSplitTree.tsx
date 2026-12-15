@@ -33,6 +33,7 @@ export interface PaneChrome {
 }
 
 interface SplitEngine {
+  readonly minimumWidth: (node: LayoutNode) => number;
   readonly emitSurfaceChange: (change: LayoutChange) => void;
   readonly getLatestRevision: () => number;
   readonly readRevision: () => number;
@@ -173,7 +174,8 @@ function SplitBranch({
   const firstId = `split-${node.id}-a`;
   const secondId = `split-${node.id}-b`;
   const ratio = clampSplitRatio(node.ratio);
-  const revisionRef = useSeparatorResize({
+  const horizontal = node.orientation === "horizontal";
+  const { revisionRef } = useSeparatorResize({
     engine,
     separatorRef,
     enabled: true,
@@ -216,7 +218,12 @@ function SplitBranch({
       data-split-id={node.id}
       onLayoutChanged={handleLayoutChanged}
     >
-      <Panel id={firstId} defaultSize={`${Math.round(ratio * 100)}%`} minSize="25%">
+      <Panel
+        id={firstId}
+        defaultSize={`${Math.round(ratio * 100)}%`}
+        minSize={horizontal ? engine.minimumWidth(node.first) : "25%"}
+        maxSize="75%"
+      >
         {Children.toArray(children)[0]}
       </Panel>
       <Separator
@@ -226,7 +233,11 @@ function SplitBranch({
         data-orientation={node.orientation}
         aria-label={gt("Resize split resource panes")}
       />
-      <Panel id={secondId} minSize="25%">
+      <Panel
+        id={secondId}
+        minSize={horizontal ? engine.minimumWidth(node.second) : "25%"}
+        maxSize="75%"
+      >
         {Children.toArray(children)[1]}
       </Panel>
     </Group>

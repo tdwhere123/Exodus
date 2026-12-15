@@ -144,7 +144,6 @@ it.each([
   ["using_tool", "Using a tool", "Stop Ada"],
   ["replying", "Replying", "Stop Ada"],
   ["waiting", "Waiting"],
-  ["completed", "Completed"],
   ["stopped", "Stopped"],
   ["failed", "Failed", "Retry delivery to Ada"],
   ["unknown", "Checking status…"],
@@ -171,7 +170,19 @@ it.each([
   },
 );
 
-it("clusters multi-recipient deliveries into a collapsed HoverScatterStack by default and expands to show actions", () => {
+it("keeps completed recipient details available without repeating the author by default", () => {
+  const deliveries = [{ ...ada, status: "completed" as const }];
+  const closed = render(<RoomDeliveryStrip deliveries={deliveries} />);
+  expect(closed).toContain("Delivery details");
+  expect(closed).not.toContain("Ada");
+  expect(closed).toContain('aria-expanded="false"');
+  const open = render(<RoomDeliveryStrip deliveries={deliveries} defaultExpanded />);
+  expect(open).toContain("Ada");
+  expect(open).toContain("Completed");
+  expect(open).toContain('data-status="completed"');
+  expect(open).not.toContain('data-slot="room-delivery-action"');
+});
+it("summarizes recipients without duplicate portraits and expands to show actions", () => {
   const ren = { botId: "ren", name: "Ren", portraitSrc: "/ren.webp" };
   const ellis = { botId: "ellis", name: "Ellis", portraitSrc: "/ellis.webp" };
   const multiDeliveries: readonly RoomDelivery[] = [
@@ -188,7 +199,7 @@ it("clusters multi-recipient deliveries into a collapsed HoverScatterStack by de
       onRetryMember={() => {}}
     />,
   );
-  expect(collapsed).toContain('data-slot="hover-scatter-stack"');
+  expect(collapsed).not.toContain('data-slot="hover-scatter-stack"');
   expect(collapsed).toContain('data-slot="room-delivery-trigger"');
   expect(collapsed).toContain('aria-expanded="false"');
   expect(collapsed).toContain('data-tone="danger"');
@@ -224,5 +235,28 @@ it("clusters multi-recipient deliveries into a collapsed HoverScatterStack by de
   );
   expect(settled).toContain('data-tone="muted"');
   expect(settled).toContain("2 members");
-  expect(settled).toContain("All completed");
+  expect(settled).not.toContain("All completed");
+});
+
+it("keeps stops distinct from cancellations and only flags the failed peer", () => {
+  const pair = (status: RoomDelivery["status"]) =>
+    render(
+      <RoomDeliveryStrip
+        deliveries={[
+          { ...lin, status: "completed" },
+          { ...ada, status },
+        ]}
+      />,
+    );
+  const stopped = pair("stopped");
+  expect(stopped).toContain("2 members");
+  expect(stopped).toContain("1 stopped");
+  expect(stopped).not.toMatch(/Completed|Ada|Lin|portrait-stage/);
+  expect(pair("cancelled")).toContain("1 cancelled");
+  expect(pair("failed")).toContain("Ada: Failed");
+  expect(pair("failed")).not.toContain("Lin");
+  expect(pair("unknown")).toContain("Ada: Checking status…");
+  expect(pair("accepted")).toContain("1 accepted");
+  expect(pair("dispatching")).toContain("1 dispatching");
+  expect(pair("dispatching")).not.toContain("running");
 });

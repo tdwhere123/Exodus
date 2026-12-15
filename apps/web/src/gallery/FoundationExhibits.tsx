@@ -239,7 +239,6 @@ function ExhibitStateBanner({ state }: { readonly state: ExhibitRenderContext["s
 }
 
 function ShellSpaceExhibit({ state, theme }: ExhibitRenderContext) {
-  const gt = useGT();
   const [store] = useState(() =>
     createSpaceStore({ storage: null, viewManifests: DEMO_VIEW_MANIFESTS }),
   );
@@ -257,10 +256,11 @@ function ShellSpaceExhibit({ state, theme }: ExhibitRenderContext) {
           type="button"
           data-ex-button=""
           onClick={() =>
-            store.openResourceInTemporaryLayer(
-              { kind: "file", projectId: DEMO_PROJECT_ID, path: "src/space/spaceLayout.ts" },
-              { label: gt("Inspect spaceLayout.ts") },
-            )
+            store.openResourceInTemporaryLayer({
+              kind: "file",
+              projectId: DEMO_PROJECT_ID,
+              path: "src/space/spaceLayout.ts",
+            })
           }
         >
           <File size={14} weight="regular" aria-hidden="true" />
@@ -270,10 +270,7 @@ function ShellSpaceExhibit({ state, theme }: ExhibitRenderContext) {
           type="button"
           data-ex-button=""
           onClick={() =>
-            store.openResourceInTemporaryLayer(
-              { kind: "terminal", terminalId: "term-1" },
-              { label: gt("Disabled terminal") },
-            )
+            store.openResourceInTemporaryLayer({ kind: "terminal", terminalId: "term-1" })
           }
         >
           <TerminalWindow size={14} weight="regular" aria-hidden="true" />

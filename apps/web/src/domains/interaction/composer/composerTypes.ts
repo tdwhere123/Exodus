@@ -1,5 +1,6 @@
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { AtomCommandResult } from "@exodus/client-runtime/transport/rpc";
+import type { BotModelReadinessReason } from "@exodus/contracts/bot";
 import type { OrchestrationMessageContext } from "@exodus/contracts/content";
 import type { MainHeldQueueDisposition, RoomMessage } from "@exodus/contracts/conversation";
 import type { ClientSettings } from "@exodus/contracts/host";
@@ -65,6 +66,8 @@ export interface MainComposerTargetBinding {
 
 export interface ForkComposerTargetBinding {
   readonly kind: "fork";
+  readonly modelSource?: "inherited" | "override";
+  readonly canUpdateModelOverride?: boolean;
   readonly conversationId: ConversationId;
   readonly forkConversationId: ConversationId;
   readonly botId: BotId;
@@ -208,6 +211,7 @@ export type ComposerEffortDisplayMode = "label" | "dots" | "bars";
 
 export interface ComposerModelSummary {
   readonly selection: PiModelSelection | null;
+  readonly blockedReason?: BotModelReadinessReason | "unknown";
   readonly modelLabel: string;
   readonly effortLabel?: string | null;
   readonly effortLevels?: readonly ComposerModelEffortOption[];
@@ -267,6 +271,7 @@ export interface ExodusComposerProps {
   readonly placeholder?: string | undefined;
   readonly sendShortcut?: ClientSettings["sendShortcut"] | undefined;
   readonly followUpBehavior?: ClientSettings["followUpBehavior"] | undefined;
+  readonly workLocation?: ReactNode;
   readonly contextUsage?: BotContextUsage | null | undefined;
   readonly contextCompaction?:
     | {
@@ -283,7 +288,10 @@ export interface ExodusComposerProps {
   readonly onSelectMentionFile?: ((candidate: FileMentionCandidate) => void) | undefined;
   readonly onSendAccepted?: (() => void) | undefined;
   readonly onUpdateModel?:
-    | ((selection: PiModelSelection, envelope: CommandEnvelope | null) => void | Promise<unknown>)
+    | ((
+        selection: PiModelSelection | null,
+        envelope: CommandEnvelope | null,
+      ) => void | Promise<unknown>)
     | undefined;
   readonly createRequestId?: (() => RequestId) | undefined;
   readonly className?: string | undefined;

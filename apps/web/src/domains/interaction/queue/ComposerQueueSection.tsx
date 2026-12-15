@@ -69,12 +69,13 @@ async function dispatchComposerQueueAction(
   }
 }
 
-type StopFeedback =
+type QueueFeedback =
   | { readonly kind: "pending" }
   | Exclude<QueueReceiptOutcome, { kind: "success" }>;
 
 export function useComposerQueueController(input: {
-  readonly scopeKey: string;
+  readonly pauseScopeKey: string;
+  readonly queuedItems: ConversationQueueState["queuedItems"];
   readonly stopScopeKey: string | null;
   readonly queueBusy: boolean;
   readonly queueFailure: Exclude<QueueReceiptOutcome, { kind: "success" }> | undefined;
@@ -85,20 +86,27 @@ export function useComposerQueueController(input: {
   readonly onDispatchEnvelope: ExodusComposerProps["onDispatchEnvelope"];
   readonly onDispatchQueueAction: ExodusComposerProps["onDispatchQueueAction"];
 }) {
-  const [localQueueBusy, setLocalQueueBusy] = useState(false);
-  const [localQueueFailure, setLocalQueueFailure] = useState<{
-    readonly scopeKey: string;
-    readonly failure: Exclude<QueueReceiptOutcome, { kind: "success" }>;
+  const [pauseAction, setPauseAction] = useState<{
+    readonly key: string;
+    readonly feedback: QueueFeedback;
   } | null>(null);
-  const [localPendingRunIds, setLocalPendingRunIds] = useState<readonly RunId[]>([]);
-  const [localItemFailures, setLocalItemFailures] = useState<
-    ReadonlyMap<RunId, Exclude<QueueReceiptOutcome, { kind: "success" }>>
+  const pauseFeedback = pauseAction?.key === input.pauseScopeKey ? pauseAction.feedback : undefined;
+  const [itemActions, setItemActions] = useState<
+    ReadonlyMap<RunId, { readonly revision: number; readonly feedback: QueueFeedback }>
   >(() => new Map());
+  const pendingRunIds = new Set<RunId>(input.pendingQueuedRunIds);
+  const itemFailures = new Map(input.queuedItemFailures);
+  for (const item of input.queuedItems) {
+    const action = itemActions.get(item.runId);
+    if (action?.revision !== item.revision) continue;
+    if (action.feedback.kind === "pending") pendingRunIds.add(item.runId);
+    else itemFailures.set(item.runId, action.feedback);
+  }
 
   // A Stop receipt belongs to one view of an exact run attempt, not to the queue itself.
   const [stop, setStop] = useState<{
     readonly scope: { readonly key: string | null };
-    readonly feedback: StopFeedback | undefined;
+    readonly feedback: QueueFeedback | undefined;
   }>(() => ({ scope: { key: input.stopScopeKey }, feedback: undefined }));
   const pendingStop = useRef<{
     readonly scope: typeof stop.scope;
@@ -133,35 +141,39 @@ export function useComposerQueueController(input: {
 
   const dispatchAction = async (action: QueueDispatchAction | null, runId?: RunId) => {
     if (action === null || (!input.onDispatchEnvelope && !input.onDispatchQueueAction)) return;
-    const currentScope = input.scopeKey;
-    if (runId === undefined) setLocalQueueBusy(true);
-    else setLocalPendingRunIds((prev) => [...prev, runId]);
-    const outcome = await dispatchComposerQueueAction(action, {
-      onDispatchEnvelope: input.onDispatchEnvelope,
-      onDispatchQueueAction: input.onDispatchQueueAction,
-    });
     if (runId === undefined) {
-      setLocalQueueBusy(false);
-      setLocalQueueFailure(
-        outcome.kind === "success" ? null : { scopeKey: currentScope, failure: outcome },
-      );
+      if (input.queueBusy || pauseFeedback?.kind === "pending" || pauseFeedback?.kind === "unknown")
+        return;
+      const pending = { key: input.pauseScopeKey, feedback: { kind: "pending" as const } };
+      setPauseAction(pending);
+      const outcome = await dispatchComposerQueueAction(action, input);
+      // A late receipt must not overwrite a newer hold's action on this binding.
+      setPauseAction((current) => {
+        if (current !== pending) return current;
+        return outcome.kind === "success" ? null : { key: pending.key, feedback: outcome };
+      });
       return;
     }
-    setLocalPendingRunIds((prev) => prev.filter((id) => id !== runId));
-    if (outcome.kind !== "success") {
-      setLocalItemFailures((prev) => new Map(prev).set(runId, outcome));
-    }
+    const item = input.queuedItems.find((row) => row.runId === runId);
+    if (!item || pendingRunIds.has(runId) || itemFailures.get(runId)?.kind === "unknown") return;
+    const pending = { revision: item.revision, feedback: { kind: "pending" as const } };
+    setItemActions((prev) => new Map(prev).set(runId, pending));
+    const outcome = await dispatchComposerQueueAction(action, input);
+    setItemActions((prev) => {
+      if (prev.get(runId) !== pending) return prev;
+      const next = new Map(prev);
+      if (outcome.kind === "success") next.delete(runId);
+      else next.set(runId, { revision: item.revision, feedback: outcome });
+      return next;
+    });
   };
 
   return {
-    inFlight: input.queueBusy || localQueueBusy,
+    inFlight: input.queueBusy || pauseFeedback?.kind === "pending",
     queueFailure:
-      input.queueFailure ??
-      (localQueueFailure?.scopeKey === input.scopeKey ? localQueueFailure.failure : undefined),
-    pendingRunIds:
-      input.pendingQueuedRunIds ??
-      (localPendingRunIds.length > 0 ? new Set(localPendingRunIds) : undefined),
-    itemFailures: input.queuedItemFailures ?? localItemFailures,
+      input.queueFailure ?? (pauseFeedback?.kind === "pending" ? undefined : pauseFeedback),
+    pendingRunIds,
+    itemFailures,
     stopFeedback: stop.feedback,
     dispatchStop,
     dispatchAction,
@@ -171,10 +183,11 @@ export function useComposerQueueController(input: {
 export interface ComposerQueueBannerItemsInput {
   readonly queueState: ConversationQueueState;
   readonly queueAuthoritative: boolean;
+  readonly roomRecipients?: boolean;
   readonly inFlight: boolean;
   readonly queueFailure: Exclude<QueueReceiptOutcome, { kind: "success" }> | undefined;
   readonly pendingRunIds: ReadonlySet<RunId> | undefined;
-  readonly stopFeedback?: StopFeedback | undefined;
+  readonly stopFeedback?: QueueFeedback | undefined;
   readonly itemFailures: ReadonlyMap<RunId, Exclude<QueueReceiptOutcome, { kind: "success" }>>;
   readonly openQuestionCount: number | null;
   readonly activeDispositionPrompt: ComposerSendDispositionPromptState | null;
@@ -187,6 +200,7 @@ export interface ComposerQueueBannerItemsInput {
 export function buildComposerQueueBannerItems({
   queueState,
   queueAuthoritative,
+  roomRecipients,
   inFlight,
   queueFailure,
   pendingRunIds,
@@ -226,64 +240,57 @@ export function buildComposerQueueBannerItems({
     items.push({
       id: "composer-stop-action",
       content: (
-        <ComposerBanner.Attachment>
-          <ComposerBanner.Root
-            variant={pending || stopFeedback.kind === "unknown" ? "info" : "warning"}
-          >
-            <ComposerBanner.Row>
-              <ComposerBanner.Content>
-                <T>Stop run</T>
-              </ComposerBanner.Content>
-            </ComposerBanner.Row>
-            <ComposerBanner.Body>
-              {pending ? (
-                <p role="status">
-                  <T>Waiting for server confirmation…</T>
-                </p>
-              ) : (
-                <QueueActionFeedback failure={stopFeedback} />
-              )}
-            </ComposerBanner.Body>
-          </ComposerBanner.Root>
-        </ComposerBanner.Attachment>
+        <div data-slot="queue-status">
+          <div data-slot="queue-status-line">
+            <T>Stop run</T>
+            {pending ? (
+              <p role="status">
+                <T>Waiting for server confirmation…</T>
+              </p>
+            ) : (
+              <QueueActionFeedback failure={stopFeedback} />
+            )}
+          </div>
+        </div>
       ),
     });
   }
-  if (queueAuthoritative && queueState.pausedQueue.isPaused) {
-    items.push({
-      id: "composer-queue-paused",
-      content: (
-        <PausedQueueBar
-          pausedQueue={queueState.pausedQueue}
-          inFlight={inFlight}
-          {...(queueFailure === undefined ? {} : { failure: queueFailure })}
-          onResume={(expectedPauseVersion) =>
-            void onDispatchAction(
-              resumePausedQueue(queueState, createRequestId(), expectedPauseVersion),
-            )
-          }
-          onClear={(expectedPauseVersion) =>
-            void onDispatchAction(
-              clearPausedQueue(queueState, createRequestId(), expectedPauseVersion),
-            )
-          }
-          {...(activeDispositionPrompt !== null
-            ? {
-                dispositionPromptOpen: true as const,
-                dispositionPauseVersion: activeDispositionPrompt.pauseVersion,
-                onDisposition,
-                onCancelDisposition,
-              }
-            : { dispositionPromptOpen: false as const })}
-        />
-      ),
-    });
-  }
-  if (queuedWork) {
+  const showPause = queueAuthoritative && queueState.pausedQueue.isPaused && !roomRecipients;
+  if (queuedWork || showPause) {
     items.push({
       id: "composer-queue-items",
       content: (
         <QueuedItemsDrawer
+          renderPause={
+            showPause
+              ? (disclosure) => (
+                  <PausedQueueBar
+                    disclosure={disclosure}
+                    pausedQueue={queueState.pausedQueue}
+                    inFlight={inFlight}
+                    {...(queueFailure === undefined ? {} : { failure: queueFailure })}
+                    onResume={(expectedPauseVersion) =>
+                      void onDispatchAction(
+                        resumePausedQueue(queueState, createRequestId(), expectedPauseVersion),
+                      )
+                    }
+                    onClear={(expectedPauseVersion) =>
+                      void onDispatchAction(
+                        clearPausedQueue(queueState, createRequestId(), expectedPauseVersion),
+                      )
+                    }
+                    {...(activeDispositionPrompt !== null
+                      ? {
+                          dispositionPromptOpen: true as const,
+                          dispositionPauseVersion: activeDispositionPrompt.pauseVersion,
+                          onDisposition,
+                          onCancelDisposition,
+                        }
+                      : { dispositionPromptOpen: false as const })}
+                  />
+                )
+              : undefined
+          }
           state={queueState}
           openQuestionCount={openQuestionCount}
           {...(pendingRunIds === undefined ? {} : { pendingRunIds })}

@@ -11,7 +11,10 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "../../protocol/identity/baseSchemas.ts";
-import { OrchestrationV2RuntimeRequest } from "../../execution/engine/v2/v2RunRecords.ts";
+import {
+  OrchestrationV2Run,
+  OrchestrationV2RuntimeRequest,
+} from "../../execution/engine/v2/v2RunRecords.ts";
 import { ChatAttachment } from "../../content/attachment/chatAttachment.ts";
 import { TimelineBotBatchResultCard } from "../../bot/identity/bots.ts";
 import { OrchestrationV2TurnItem } from "../../execution/engine/v2/v2TurnItems.ts";
@@ -245,6 +248,13 @@ export const TimelineWindowItem = Schema.Struct({
   runId: Schema.NullOr(RunId),
   messageId: Schema.NullOr(NativeMessageId),
   item: OrchestrationV2TurnItem,
+  /** This binding's own historical run only. Neither value follows the current project. */
+  runLocation: Schema.optionalKey(
+    Schema.Struct({
+      acceptedCwd: Schema.NullOr(TrimmedNonEmptyString),
+      started: OrchestrationV2Run.fields.executionLocation,
+    }),
+  ),
   /** Only a Host-confirmed completed run, not just a persisted user message. */
   userRunCompleted: Schema.optionalKey(Schema.Literal(true)),
   runtimeRequestStatus: Schema.optionalKey(OrchestrationV2RuntimeRequest.fields.status),

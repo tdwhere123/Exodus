@@ -1,14 +1,8 @@
 import type { LegendListRef } from "@legendapp/list/react";
-import {
-  type RefObject,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { observeResize } from "~/ui/dom/observeResize";
+import { useStableCallback } from "~/ui/hooks/useStableCallback";
 
 import { anchorRowIsPaintable, viewportAtEnd } from "./timelineViewportGeometry";
 
@@ -93,7 +87,7 @@ export function useTimelineScrollAnchor({
   const syncAnchorLayout = useEffectEvent(alignAndSettleAnchor);
   const abandonJump = useEffectEvent(onAbandonUnpaintedJump);
 
-  const alignTailToEnd = useEffectEvent(() => {
+  const alignTailToEnd = useStableCallback(() => {
     if (anchorIndex >= 0 || timelineMode !== "live") return;
     listRef.current?.scrollToEnd?.({ animated: false });
     const viewport = listRef.current?.getScrollableNode();
@@ -125,22 +119,22 @@ export function useTimelineScrollAnchor({
       lastTailScroll.current = { token: tailToken, nonce: followTailNonce };
       alignTailToEnd();
     }
-  }, [visible, isAnchoring, anchorToken, tailToken, followTailNonce, cancelScrollHandoff]);
+  }, [
+    visible,
+    isAnchoring,
+    anchorToken,
+    tailToken,
+    followTailNonce,
+    cancelScrollHandoff,
+    alignTailToEnd,
+  ]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- A parked view cannot paint an anchor. Detach observers and its timeout as soon as it hides.
   useLayoutEffect(() => {
     if (!visible || !isAnchoring || anchorToken === null) return;
-    const viewport = listRef.current?.getScrollableNode() ?? null;
-    const cleanups: Array<() => void> = [];
-    if (viewport) {
-      cleanups.push(observeResize(viewport, () => syncAnchorLayout()));
-      if (viewport.firstElementChild instanceof HTMLElement) {
-        cleanups.push(observeResize(viewport.firstElementChild, () => syncAnchorLayout()));
-      }
-    }
-    if (anchorRowElement) {
-      cleanups.push(observeResize(anchorRowElement, () => syncAnchorLayout()));
-    }
+    const stop = anchorRowElement
+      ? observeResize(anchorRowElement, () => syncAnchorLayout())
+      : null;
     const timeoutId = window.setTimeout(() => {
       if (abandonedAnchorRef.current === anchorToken) return;
       abandonedAnchorRef.current = anchorToken;
@@ -148,52 +142,42 @@ export function useTimelineScrollAnchor({
     }, ANCHORED_ESCAPE_TIMEOUT_MS);
     return () => {
       window.clearTimeout(timeoutId);
-      for (const cleanup of cleanups) cleanup();
+      stop?.();
     };
-  }, [visible, isAnchoring, anchorToken, anchorRowElement, listRef]);
+  }, [visible, isAnchoring, anchorToken, anchorRowElement]);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Pin tail alignment across content resizes after Return to latest without remounting LegendList.
-  useEffect(() => {
-    // LegendList owns animated following. An instant resize correction would cancel it.
-    if (
-      glide ||
-      !visible ||
-      anchorPhase !== "follow-tail" ||
-      tailToken === null ||
-      tailToken === "0:0"
-    ) {
-      return;
-    }
+  const hasRows = rowCount > 0;
+  const pinnedToken =
+    !glide && anchorPhase === "follow-tail" && tailToken !== "0:0" ? tailToken : null;
+  const pinCancelled = useRef(false);
+  function onViewportLayout(viewport: HTMLElement) {
+    // LegendList owns animated following. Never force a reader back down.
+    if (!visible || glide || isAnchoring || pinCancelled.current || viewportAtEnd(viewport)) return;
+    if (pinnedToken !== null || listRef.current?.getState().isFollowingEnd) alignTailToEnd();
+  }
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- User input releases the pin until the next explicit tail alignment.
+  useLayoutEffect(() => {
+    if (!visible || !hasRows || pinnedToken === null) return;
     const viewport = listRef.current?.getScrollableNode() ?? null;
     if (!viewport) return;
-    let cancelled = false;
+    pinCancelled.current = false;
     const stopTailPin = () => {
-      cancelled = true;
+      pinCancelled.current = true;
     };
     viewport.addEventListener("wheel", stopTailPin, { passive: true, once: true });
     viewport.addEventListener("pointerdown", stopTailPin, { passive: true, once: true });
-    const realign = () => {
-      if (!cancelled && !viewportAtEnd(viewport)) {
-        alignTailToEnd();
-      }
-    };
-    const stopViewportResize = observeResize(viewport, realign);
-    const stopContentResize =
-      viewport.firstElementChild instanceof HTMLElement
-        ? observeResize(viewport.firstElementChild, realign)
-        : undefined;
     return () => {
-      stopViewportResize();
-      stopContentResize?.();
       viewport.removeEventListener("wheel", stopTailPin);
       viewport.removeEventListener("pointerdown", stopTailPin);
     };
-  }, [glide, visible, anchorPhase, tailToken, listRef]);
+  }, [visible, hasRows, pinnedToken, listRef]);
 
   return {
     isAnchoring,
     awaitingViewportMount,
     onAnchorRowMount,
+    onViewportLayout,
     alignAndSettleAnchor,
     clearAnchoredSettlement,
   };

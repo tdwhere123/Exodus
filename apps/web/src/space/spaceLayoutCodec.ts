@@ -14,6 +14,9 @@ import {
   createPaneNode,
   DEFAULT_RESOURCES_PANE_ID,
   DEFAULT_SPACE_ID,
+  DEFAULT_NAVIGATION_SECTIONS,
+  navigationWithSections,
+  type NavigationSection,
   FLOAT_MIN_HEIGHT_PX,
   FLOAT_MIN_WIDTH_PX,
   getActiveResourceView,
@@ -143,12 +146,33 @@ function decodeViewGroup(
   return { views, activeKey };
 }
 
-function decodeNavigationSlot(raw: unknown): NavigationSlotLayout | null {
-  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, ["expanded", "view"])) return null;
+function decodeNavigationSlot(raw: unknown, version: number): NavigationSlotLayout | null {
+  if (
+    !isPlainRecord(raw) ||
+    !hasOnlyKeys(raw, version === 3 ? ["expanded", "view", "sections"] : ["expanded", "view"])
+  )
+    return null;
   if (typeof raw.expanded !== "boolean") return null;
-  if (raw.view === null) return { expanded: raw.expanded, view: null };
-  const view = decodeViewRef(raw.view);
-  return view ? { expanded: raw.expanded, view } : null;
+  const view = raw.view === null ? null : decodeViewRef(raw.view);
+  if (raw.view !== null && !view) return null;
+  const slot = { expanded: raw.expanded, view };
+  if (!("sections" in raw)) return slot;
+  if (!Array.isArray(raw.sections) || raw.sections.length !== DEFAULT_NAVIGATION_SECTIONS.length)
+    return null;
+  const sections: NavigationSection[] = [];
+  for (const item of raw.sections) {
+    if (!isPlainRecord(item) || !hasOnlyKeys(item, ["id", "visible", "expanded"])) return null;
+    const section = DEFAULT_NAVIGATION_SECTIONS.find((s) => s.id === item.id);
+    if (
+      !section ||
+      sections.some((s) => s.id === section.id) ||
+      typeof item.visible !== "boolean" ||
+      typeof item.expanded !== "boolean"
+    )
+      return null;
+    sections.push({ id: section.id, visible: item.visible, expanded: item.expanded });
+  }
+  return navigationWithSections(slot, sections);
 }
 
 function decodeV1SpaceLayout(
@@ -504,7 +528,7 @@ export function decodeSpaceLayout(raw: unknown): SpaceLayout | null {
   if (!hasOnlyKeys(raw, versionKeys)) return null;
   if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) return null;
 
-  const navigation = decodeNavigationSlot(raw.navigation);
+  const navigation = decodeNavigationSlot(raw.navigation, raw.version);
   if (!navigation) return null;
 
   const seenKeys = new Set(navigation.view ? [navigation.view.identityKey] : []);

@@ -4,6 +4,7 @@ import { detectComposerTrigger } from "@exodus/shared/composerTrigger";
 import { useGT } from "gt-react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 
+import { Pause } from "~/ui/icons";
 import { useStableCallback } from "~/ui/hooks/useStableCallback";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
@@ -14,6 +15,7 @@ import {
   buildComposerQueueBannerItems,
   useComposerQueueController,
 } from "../queue/ComposerQueueSection";
+import { QueuePauseLabel } from "../queue/PausedQueueBar";
 import { isQueueStateAuthoritative, stopActiveRun } from "../queue/queueController";
 import type { QueuedSendDisposition } from "../queue/queueTypes";
 import { ComposerSendRecovery } from "../send/ComposerSendRecovery";
@@ -97,6 +99,7 @@ export function ExodusComposer({
   sendShortcut,
   followUpBehavior,
   contextUsage,
+  workLocation,
   contextCompaction,
   initialSendState,
   initialDispositionPrompt = null,
@@ -114,7 +117,7 @@ export function ExodusComposer({
   const inputId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const focusInput = () => textareaRef.current?.focus({ preventScroll: true });
+  const focusInput = useStableCallback(() => textareaRef.current?.focus({ preventScroll: true }));
   const effectiveQueueState = queueStateProp ?? createDefaultQueueState(target, resourceWait);
   const queueAuthoritative = isQueueStateAuthoritative(effectiveQueueState);
   const scopeKey = getComposerScopeKey(target, effectiveQueueState.scope);
@@ -132,6 +135,15 @@ export function ExodusComposer({
     store.getComposerSendState(sendScope) ?? initialSendState ?? IDLE_SEND_STATE;
   const sendState = useSyncExternalStore(store.subscribe, readSendState, readSendState);
   const sendUncertain = sendState.phase === "unknown";
+  // Steering uses the running attempt's frozen model. The default only gates new turns.
+  const modelBlock =
+    target?.kind === "main" || target?.kind === "fork"
+      ? (modelSummary?.blockedReason ?? (modelSummary?.selection === null ? "unconfigured" : null))
+      : null;
+  const blockedForDraft =
+    modelBlock !== null &&
+    target !== null &&
+    resolveComposerSteerTarget(target, effectiveQueueState, draft, followUpBehavior) === undefined;
 
   const [dispositionPrompt, setDispositionPrompt] =
     useState<ComposerSendDispositionPromptState | null>(initialDispositionPrompt);
@@ -164,6 +176,7 @@ export function ExodusComposer({
     !readOnlyReason &&
     pausedRoomRecipients.length > 0;
   const activeDispositionPrompt =
+    !blockedForDraft &&
     dispositionPrompt !== null &&
     dispositionPrompt.scopeKey === scopeKey &&
     dispositionPrompt.submittedDraft === draft &&
@@ -188,7 +201,13 @@ export function ExodusComposer({
 
   const stoppableRun = queueAuthoritative && target !== null ? effectiveQueueState.activeRun : null;
   const queueCtrl = useComposerQueueController({
-    scopeKey,
+    queuedItems: effectiveQueueState.queuedItems,
+    pauseScopeKey: JSON.stringify([
+      environmentId,
+      scopeKey,
+      effectiveQueueState.threadId,
+      effectiveQueueState.pausedQueue.pauseVersion,
+    ]),
     stopScopeKey:
       stoppableRun === null
         ? null
@@ -242,6 +261,7 @@ export function ExodusComposer({
     sendPhase: sendState.phase,
     queueState: effectiveQueueState,
     roomRecipientQueues,
+    modelBlocked: blockedForDraft,
     attachmentsReady:
       resolveComposerAttachments(draft?.attachments ?? [], uploads, environmentId) !== null,
     disabled,
@@ -259,6 +279,13 @@ export function ExodusComposer({
   ) => {
     if (target === null || !onDispatchEnvelope) return;
     const liveDraft = store.getDraft(target.conversationId);
+    const steerTargetRunId = resolveComposerSteerTarget(
+      target,
+      effectiveQueueState,
+      liveDraft,
+      followUpBehavior,
+    );
+    if (modelBlock !== null && steerTargetRunId === undefined) return;
     if (
       !canDispatchComposerSend({
         target,
@@ -292,12 +319,7 @@ export function ExodusComposer({
       environmentId,
       requestId,
       submittedDraft: liveDraft,
-      steerTargetRunId: resolveComposerSteerTarget(
-        target,
-        effectiveQueueState,
-        liveDraft,
-        followUpBehavior,
-      ),
+      steerTargetRunId,
       queueState: effectiveQueueState,
       roomRecipientQueues,
       roomRecipientChoices: roomChoices,
@@ -346,14 +368,14 @@ export function ExodusComposer({
     focusInput();
   };
 
-  const handleModelSelection = (nextSelection: PiModelSelection) => {
+  const handleModelSelection = async (nextSelection: PiModelSelection | null) => {
     if (target === null) return;
     const envelope = buildComposerModelUpdateEnvelope(target, nextSelection, createRequestId());
     if (onUpdateModel) {
-      void onUpdateModel(nextSelection, envelope);
+      await onUpdateModel(nextSelection, envelope);
       return;
     }
-    if (envelope !== null && onDispatchEnvelope) void onDispatchEnvelope(envelope);
+    if (envelope !== null && onDispatchEnvelope) await onDispatchEnvelope(envelope);
   };
 
   const handleNativeFilesSelected = (files: FileList | null) => {
@@ -416,6 +438,7 @@ export function ExodusComposer({
   const displayedSendState =
     sendState.phase === "accepted_queued" &&
     (!queueAuthoritative ||
+      effectiveQueueState.pausedQueue.isPaused ||
       !effectiveQueueState.queuedItems.some((item) => item.status === "queued"))
       ? IDLE_SEND_STATE
       : sendState;
@@ -426,6 +449,7 @@ export function ExodusComposer({
   const queueBanners = buildComposerQueueBannerItems({
     queueState: effectiveQueueState,
     queueAuthoritative,
+    roomRecipients: Boolean(roomRecipientQueues),
     inFlight: queueCtrl.inFlight || sendState.phase === "sending",
     queueFailure: queueCtrl.queueFailure,
     stopFeedback: queueCtrl.stopFeedback,
@@ -436,11 +460,14 @@ export function ExodusComposer({
     createRequestId,
     onDispatchAction: queueCtrl.dispatchAction,
     onDisposition: (choice) => handleSend(choice),
-    onCancelDisposition: () => setDispositionPrompt(null),
+    onCancelDisposition: () => {
+      setDispositionPrompt(null);
+      focusInput();
+    },
   });
   const stackedBanners = [
     ...extraBanners,
-    ...queueBanners.filter((item) => !(roomRecipientQueues && item.id === "composer-queue-paused")),
+    ...queueBanners,
     ...(pausedRoomRecipients.length > 0
       ? [
           {
@@ -457,22 +484,17 @@ export function ExodusComposer({
                 }}
               />
             ) : (
-              <ComposerBanner.Attachment>
-                <ComposerBanner.Root variant="warning">
-                  <ComposerBanner.Content role="status">
-                    {pausedRoomRecipients
-                      .map(
-                        ({ botId, queueState }) =>
-                          (knownBots.get(botId) ?? botId) +
-                          " · " +
-                          gt("Stopped · {count} queued paused", {
-                            count: queueState.pausedQueue.heldCount,
-                          }),
-                      )
-                      .join("； ")}
-                  </ComposerBanner.Content>
-                </ComposerBanner.Root>
-              </ComposerBanner.Attachment>
+              <div data-slot="queue-status" role="status">
+                {pausedRoomRecipients.map(({ botId, queueState }) => (
+                  <div data-slot="queue-status-line" key={botId}>
+                    <Pause aria-hidden />
+                    <span>
+                      {knownBots.get(botId) ?? botId} ·{" "}
+                      <QueuePauseLabel count={queueState.pausedQueue.heldCount} />
+                    </span>
+                  </div>
+                ))}
+              </div>
             ),
           },
         ]
@@ -507,7 +529,11 @@ export function ExodusComposer({
         <ComposerSurface.Host ref={hostRef}>
           <ComposerSurface.Main>
             {showTargetStrip ? (
-              <ComposerTargetStrip target={target} sendState={displayedSendState} />
+              <ComposerTargetStrip
+                target={target}
+                sendState={displayedSendState}
+                showProject={!workLocation}
+              />
             ) : showInlineStatus ? (
               <div data-slot="composer-inline-status">
                 <SendStatusPill state={displayedSendState} />
@@ -620,6 +646,21 @@ export function ExodusComposer({
               <div data-slot="composer-readonly-note" role="status">
                 {readOnlyReason}
               </div>
+            ) : blockedForDraft &&
+              eligibility.hasContent &&
+              !sendUncertain &&
+              sendState.phase !== "sending" ? (
+              <div data-slot="composer-model-status" role="status">
+                {modelBlock === "unconfigured"
+                  ? gt("Model not configured")
+                  : modelBlock === "provider_unavailable"
+                    ? gt("Provider unavailable")
+                    : modelBlock === "model_unavailable"
+                      ? gt("Model unavailable")
+                      : modelBlock === "effort_unavailable"
+                        ? gt("Effort unavailable")
+                        : gt("Checking model availability…")}
+              </div>
             ) : null}
 
             <ComposerFooter
@@ -655,11 +696,14 @@ export function ExodusComposer({
             />
           </ComposerSurface.Main>
         </ComposerSurface.Host>
-        {contextUsage !== undefined && (
+        {workLocation || contextUsage !== undefined ? (
           <ComposerSurface.ContextStrip>
-            <ComposerContextMeter usage={contextUsage} compact={compact} />
+            {workLocation && <div data-slot="composer-location">{workLocation}</div>}
+            {contextUsage !== undefined ? (
+              <ComposerContextMeter usage={contextUsage} compact={compact} />
+            ) : null}
           </ComposerSurface.ContextStrip>
-        )}
+        ) : null}
       </div>
     </ComposerSurface.Shell>
   );

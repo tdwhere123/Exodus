@@ -25,6 +25,30 @@ const FILE_TWO_REF = {
 } as const;
 
 describe("spaceLayout v2 and v1 migration", () => {
+  it("keeps old navigation intact and rejects partial, duplicate or malformed section sets", () => {
+    const layout = createDefaultSpaceLayout();
+    const neighbors = { id: "neighbors", visible: false, expanded: true };
+    const rooms = { id: "rooms", visible: true, expanded: false };
+    const withSections = (sections: unknown) => ({
+      ...layout,
+      navigation: { ...layout.navigation, sections },
+    });
+    expect(decodeSpaceLayout(layout)).toEqual(layout);
+    const custom = withSections([rooms, neighbors]);
+    expect(decodeSpaceLayout(custom)).toEqual(custom);
+    for (const invalid of [
+      null,
+      [],
+      [rooms],
+      [rooms, rooms],
+      [rooms, { ...neighbors, visible: 0 }],
+      [rooms, { ...neighbors, id: "missing" }],
+      [rooms, { ...neighbors, other: true }],
+      [rooms, neighbors, rooms],
+    ]) {
+      expect(decodeSpaceLayout(withSections(invalid))).toBeNull();
+    }
+  });
   it("canonicalizes a resource independently of subsequent caller mutation", () => {
     const resource = { ...FILE_REF, path: "README.md" };
     const view = createViewRef(resource);

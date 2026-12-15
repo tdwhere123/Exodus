@@ -10,14 +10,7 @@ import { DEFAULT_COMPOSER_FLOATING_BOUNDS } from "~/space/spaceLayout";
 import { useProjects } from "~/environments/entities";
 import { useEnvironment } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
-import {
-  ArrowsInSimple,
-  ArrowsOutSimple,
-  FolderSimple,
-  GitFork,
-  Monitor,
-  UsersThree,
-} from "~/ui/icons";
+import { ArrowsInSimple, ArrowsOutSimple, GitFork, Monitor, UsersThree } from "~/ui/icons";
 
 import { InlineSelectionHost } from "../selection/InlineSelectionHost";
 import { defaultInteractionTargetStore } from "../target/interactionTargetStore";
@@ -145,7 +138,6 @@ function FloatingEditor({
   const current =
     targets.find((target) => target.conversationId === activeTarget?.conversationId) ?? null;
   const hostLabel = environment?.label?.trim() || gt("Local host");
-  const projectLabel = binding?.projectName ?? gt("No project");
 
   return (
     <FloatingComposerFrame
@@ -171,10 +163,6 @@ function FloatingEditor({
           <span data-slot="floating-composer-meta">
             <Monitor size={12} aria-hidden="true" />
             <span>{hostLabel}</span>
-          </span>
-          <span data-slot="floating-composer-meta">
-            <FolderSimple size={12} aria-hidden="true" />
-            <span>{projectLabel}</span>
           </span>
           {standalone ? (
             <button

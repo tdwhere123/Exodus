@@ -1,24 +1,17 @@
 [data-slot="fork-header"] {
-  box-sizing: border-box;
-  flex: none;
+  container: fork-header / inline-size;
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 10px;
-  min-block-size: 44px;
-  padding: 6px 18px;
-  border-bottom: 1px solid var(--ex-border);
+  gap: 8px;
+  min-block-size: 38px;
+  padding: 4px clamp(8px, 1.2vw, 16px);
   color: var(--ex-text);
-  min-inline-size: 0;
 }
 
 [data-slot="fork-actions"] {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
 }
 
 [data-slot="fork-identity"] {
@@ -29,22 +22,7 @@
 }
 
 [data-slot="fork-header"] [data-slot="fork-identity"] {
-  flex: 1 1 180px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-[data-slot="fork-bot-avatar"] {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-}
-
-[data-slot="fork-bot-name"] {
-  flex: none;
-  color: var(--ex-text-muted);
-  font-size: var(--ex-text-caption);
-  font-weight: var(--ex-weight-medium);
+  flex: 1;
 }
 
 [data-slot="fork-identity"] > svg {
@@ -54,40 +32,41 @@
 
 [data-slot="fork-source"] {
   flex: none;
+  max-inline-size: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-ui);
-  font-weight: var(--ex-weight-medium);
-  line-height: 1.25;
 }
 
-button[data-slot="fork-source"] {
-  padding: 2px 6px;
-  margin-inline-start: -6px;
+button[data-slot="fork-source"],
+[data-slot="fork-details-trigger"] {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 4px;
+  min-block-size: 26px;
   border: 0;
   border-radius: var(--ex-radius-control);
   background: transparent;
-  color: var(--ex-text);
-  font-family: inherit;
-  font-weight: var(--ex-weight-semibold);
+  color: inherit;
+  font: inherit;
   cursor: pointer;
-  outline: none;
   transition: background-color var(--ex-duration-micro) var(--ex-ease-crisp);
 }
 
-button[data-slot="fork-source"]:is(:hover, [aria-pressed="true"]) {
+:is(button[data-slot="fork-source"], [data-slot="fork-details-trigger"]):is(
+  :hover,
+  [aria-pressed="true"],
+  [aria-expanded="true"]
+) {
   background: var(--ex-hover-fill);
 }
 
-button[data-slot="fork-source"]:focus-visible {
-  box-shadow:
-    0 0 0 1px var(--ex-focus-rim),
-    0 0 0 3px var(--ex-focus-halo);
-}
-
-[data-slot="fork-separator"] {
-  flex: none;
-  color: var(--ex-text-muted);
-  font-size: var(--ex-text-ui);
+:is(button[data-slot="fork-source"], [data-slot="fork-details-trigger"]):focus-visible {
+  outline: 1.5px solid var(--ex-focus-ring);
+  outline-offset: 1px;
 }
 
 [data-slot="fork-identity"] h2,
@@ -98,25 +77,46 @@ button[data-slot="fork-source"]:focus-visible {
   color: var(--ex-text);
 }
 
-[data-slot="fork-identity"] h2 {
+[data-slot="fork-identity"] h2,
+[data-slot="fork-details-trigger"] > span {
   min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.25;
 }
 
-[data-slot="fork-project"] {
-  display: inline-flex;
+[data-slot="fork-details-trigger"] {
+  max-inline-size: 100%;
+}
+
+[data-slot="fork-identity"] h2:not(:has(button)),
+[data-slot="fork-details-trigger"] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-slot="fork-details-trigger"] > svg {
   flex: none;
-  align-items: center;
-  padding: 2px 9px;
-  border: 0;
-  border-radius: var(--ex-radius-pill);
-  background: var(--ex-well-bg);
+  color: var(--ex-text-muted);
+}
+
+[data-slot="fork-details"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  overflow-wrap: anywhere;
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
-  line-height: 1.35;
+}
+
+[data-slot="fork-details-meta"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+@container fork-header (max-width: 32em) {
+  [data-slot="fork-bring-label"] {
+    display: none;
+  }
 }
 
 [data-slot="fork-banner-title"] {
@@ -224,8 +224,18 @@ button[data-slot="fork-source"]:focus-visible {
   min-inline-size: 0;
 }
 
+[data-slot="fork-layer-model-badge"] {
+  max-inline-size: 100%;
+  height: auto;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 [data-slot="fork-layer-model-trigger"] {
   display: inline-flex;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 5px;
   padding: 3px 10px;

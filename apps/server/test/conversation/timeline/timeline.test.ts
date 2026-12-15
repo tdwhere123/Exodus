@@ -352,6 +352,41 @@ function scopeLayerForTest(scopes: ReadonlyArray<AuthEnvironmentScope>) {
 }
 
 describe("Exodus cross-binding timeline queries", () => {
+  it.effect("keeps accepted and provider-observed locations scoped to the historical binding", () =>
+    Effect.gen(function* () {
+      const { sql } = yield* seedMultiSegmentFixture;
+      const query = yield* TimelineQuery.TimelineQuery;
+      const read = () =>
+        query.windowAround({
+          conversationId: CONV_MAIN,
+          bindingId: BIND_2,
+          turnItemId: TurnItemId.make("item-s2-2"),
+          beforeCount: 0,
+          afterCount: 0,
+        });
+      expect((yield* read()).items[0]?.runLocation).toEqual({ acceptedCwd: null });
+      yield* sql`
+        INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json, run_id)
+        VALUES ('historical', json_object(
+          'snapshotId', 'historical', 'bindingId', ${BIND_2}, 'bindingGeneration', 2,
+          't3ThreadId', ${THREAD_2}, 'projectId', ${PROJ_ALPHA},
+          'workspaceIdentity', json_object('cwd', '/alpha/worktree')
+        ), 'run-s2-2')
+      `;
+      expect((yield* read()).items[0]?.runLocation).toEqual({ acceptedCwd: "/alpha/worktree" });
+      yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = json_set(
+        payload_json, '$.executionLocation', json_object('host', 'pi-test', 'cwd', '/actual')
+      ) WHERE run_id = 'run-s2-2'`;
+      expect((yield* read()).items[0]?.runLocation).toEqual({
+        acceptedCwd: "/alpha/worktree",
+        started: { host: "pi-test", cwd: "/actual" },
+      });
+      yield* sql`UPDATE exodus_execution_snapshots SET snapshot_json =
+        json_set(snapshot_json, '$.bindingGeneration', 1) WHERE run_id = 'run-s2-2'`;
+      expect((yield* read()).items[0]?.runLocation).toEqual({ acceptedCwd: null });
+    }).pipe(Effect.provide(Layer.fresh(baseLayers))),
+  );
+
   it.effect(
     "carries closure evidence for historical user turns, never for a merely submitted item",
     () =>
@@ -372,6 +407,7 @@ describe("Exodus cross-binding timeline queries", () => {
             afterCount: 0,
           });
         const first = yield* read();
+        expect(first.items[0]).not.toHaveProperty("runLocation");
         expect(first.items[0]).toMatchObject({
           runId: "run-s1-2",
           threadId: THREAD_1,

@@ -1,7 +1,9 @@
-import { T, Var } from "gt-react";
+import { T, Var, useGT } from "gt-react";
 import type { ReactNode, Ref } from "react";
 
-import { ArrowBendUpLeft, ArrowUDownLeft, GitFork } from "~/ui/icons";
+import { ArrowBendUpLeft, ArrowUDownLeft, CaretDown, GitFork } from "~/ui/icons";
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/ui/overlays/popover";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 
@@ -47,51 +49,100 @@ export function ForkHeaderBar({
   companionAnchorRef,
   onToggleCompanion,
 }: ForkHeaderBarProps) {
-  const hasActions = Boolean(modeBadge || statusBadge || modelControlSlot || onBack || onBringBack);
-
+  const gt = useGT();
+  const back = backLabel ?? gt("Back to main");
+  const bring = gt("Bring back conclusion");
+  const hasDetails = Boolean(
+    modeBadge || statusBadge || modelControlSlot || projectName || botAvatar,
+  );
+  const source = botAvatar ?? sourceLabel;
   return (
     <header data-slot="fork-header">
+      {onBack && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button size="icon-xs" variant="ghost-muted" aria-label={back} onClick={onBack} />
+            }
+          >
+            <ArrowBendUpLeft size={15} aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipPopup>
+            {back} · {sourceLabel}
+          </TooltipPopup>
+        </Tooltip>
+      )}
       <div data-slot="fork-identity">
-        {botAvatar ? <span data-slot="fork-bot-avatar">{botAvatar}</span> : null}
         {onToggleCompanion ? (
           <button
             ref={companionAnchorRef}
             type="button"
             data-slot="fork-source"
+            aria-label={botAvatar ? (botName ?? sourceLabel) : undefined}
             aria-pressed={companionOpen}
             onClick={onToggleCompanion}
           >
-            {sourceLabel}
+            {source}
           </button>
         ) : (
-          <span data-slot="fork-source">{sourceLabel}</span>
+          <span data-slot="fork-source">{source}</span>
         )}
-        {botName && botName !== sourceLabel ? (
-          <span data-slot="fork-bot-name">{botName}</span>
-        ) : null}
-        <span data-slot="fork-separator" aria-hidden="true">
-          /
-        </span>
         <GitFork size={14} aria-hidden="true" />
-        <h2>{title}</h2>
-        {projectName ? <span data-slot="fork-project">{projectName}</span> : null}
+        <h2>
+          {hasDetails ? (
+            <Popover>
+              <PopoverTrigger
+                data-slot="fork-details-trigger"
+                aria-label={gt("Branch details: {title}", { title })}
+              >
+                <span>{title}</span>
+                <CaretDown size={12} aria-hidden="true" />
+              </PopoverTrigger>
+              <PopoverPopup side="bottom" align="start" width="md" padding="compact">
+                <div data-slot="fork-details">
+                  <PopoverTitle>{title}</PopoverTitle>
+                  <div>
+                    {gt("Origin conversation")} · {sourceLabel}
+                  </div>
+                  {botName && botName !== sourceLabel && <div>{botName}</div>}
+                  {projectName && (
+                    <div>
+                      {gt("Project")} · {projectName}
+                    </div>
+                  )}
+                  <div data-slot="fork-details-meta">
+                    {modeBadge}
+                    {statusBadge}
+                  </div>
+                  {modelControlSlot}
+                </div>
+              </PopoverPopup>
+            </Popover>
+          ) : (
+            title
+          )}
+        </h2>
       </div>
-      {hasActions && (
+      {onBringBack && (
         <div data-slot="fork-actions">
-          {modeBadge}
-          {statusBadge}
-          {modelControlSlot}
-          {onBack && (
-            <Button variant="ghost-muted" size="compact" onClick={onBack}>
-              <ArrowBendUpLeft size={13} aria-hidden="true" />
-              {backLabel ?? <T>Back to main</T>}
-            </Button>
-          )}
-          {onBringBack && (
-            <Button variant="secondary" size="compact" onClick={onBringBack}>
-              <T>Bring back conclusion</T>
-            </Button>
-          )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="compact"
+                  aria-label={bring}
+                  onClick={onBringBack}
+                />
+              }
+            >
+              <ArrowUDownLeft size={14} aria-hidden="true" />
+              <span data-slot="fork-bring-label">{bring}</span>
+            </TooltipTrigger>
+            <TooltipPopup>
+              {bring} · {sourceLabel}
+            </TooltipPopup>
+          </Tooltip>
         </div>
       )}
     </header>

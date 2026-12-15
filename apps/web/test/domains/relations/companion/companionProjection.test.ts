@@ -671,7 +671,8 @@ describe("companionProjection", () => {
         }),
       ),
     );
-    expect(html).toContain("Bind project");
+    expect(html).not.toContain("Bind project");
+    expect(html).toContain('data-slot="companion-overflow-trigger"');
     expect(html).not.toContain("Internal Scratch");
     expect(html).not.toContain("Foreign Project");
     expect(html).not.toContain(scratchProjectId);

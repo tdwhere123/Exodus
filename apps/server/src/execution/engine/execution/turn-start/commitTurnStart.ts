@@ -16,6 +16,20 @@ import type { makeTurnStartSettlement } from "./turnStartSettlement.ts";
 import type { prepareTurnStartPermit } from "./turnStartPermit.ts";
 import type { prepareTurnStartContext } from "./prepareTurnStartContext.ts";
 
+function startAttempt(
+  attempt: OrchestrationV2RunAttempt,
+  thread: OrchestrationV2ProviderThread,
+  startedAt: DateTime.Utc,
+): OrchestrationV2RunAttempt {
+  const nativeThreadId = thread.nativeThreadRef?.nativeId;
+  return {
+    ...attempt,
+    ...(nativeThreadId == null ? {} : { nativeThreadId }),
+    status: "running",
+    startedAt,
+  };
+}
+
 export const commitTurnStart = Effect.fnUntraced(function* ({
   eventSink,
   settleNativeFork,
@@ -120,8 +134,9 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
     });
     return;
   }
+  let executionLocation: OrchestrationV2Run["executionLocation"];
   if (sql !== undefined && snapshot !== undefined && frozenStart?._tag === "Success") {
-    const adopted = yield* recordProviderExecutionAdoption({
+    const observation = yield* recordProviderExecutionAdoption({
       runId,
       session,
       skills,
@@ -129,7 +144,7 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
       workspaceIdentity: frozenStart.success.workspaceIdentity,
       multiRootDegraded: resolvedRuntimePolicy.workspaceResolution?.multiRootDegraded ?? null,
     }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    if (!adopted) {
+    if (!observation.adopted) {
       yield* settleStartFailure({
         signal: "execution-adoption",
         title: "Pi did not adopt the frozen execution",
@@ -137,6 +152,7 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
       });
       return;
     }
+    if (snapshot.projectId !== null) executionLocation = observation.executionLocation;
   }
   const runningProviderThread: OrchestrationV2ProviderThread = {
     ...loadedProviderThread,
@@ -160,17 +176,11 @@ export const commitTurnStart = Effect.fnUntraced(function* ({
   };
   const runningRun: OrchestrationV2Run = {
     ...run,
+    ...(executionLocation ? { executionLocation } : {}),
     status: "running",
     startedAt: run.startedAt ?? now,
   };
-  const runningAttempt: OrchestrationV2RunAttempt = {
-    ...attempt,
-    ...(runningProviderThread.nativeThreadRef?.nativeId == null
-      ? {}
-      : { nativeThreadId: runningProviderThread.nativeThreadRef.nativeId }),
-    status: "running",
-    startedAt: now,
-  };
+  const runningAttempt = startAttempt(attempt, runningProviderThread, now);
   const runningRootNode: OrchestrationV2ExecutionNode = {
     ...rootNode,
     status: "running",

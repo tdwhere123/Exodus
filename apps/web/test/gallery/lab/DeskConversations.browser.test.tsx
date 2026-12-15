@@ -478,7 +478,8 @@ it("saves a visible fork and its neighboring panes as a new space and keeps the 
   await menu.click();
   await page.getByTestId("space-option-default").click();
   await menu.click();
-  await page.getByTestId("temp-layer-back").click();
+  await expect.element(page.getByRole("menuitem", { name: "更新当前空间" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "返回上一布局" }).click();
   await expect.element(tab).not.toBeInTheDocument();
   await menu.click();
   await page.getByRole("menuitemradio", { name: "空间 2" }).click();

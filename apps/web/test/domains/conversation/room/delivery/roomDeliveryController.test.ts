@@ -249,10 +249,10 @@ it("keeps committed sequence order and marks a removed author's unfinished reply
     ),
   };
   expect(projectRoomTimelineMessages(state, roomId)).toEqual([
-    { message, replyStatus: "committed" },
-    { message: lateFinisher, replyStatus: "committed" },
-    { message: removedAuthor, replyStatus: "interrupted" },
-    { message: fastFinisher, replyStatus: "committed" },
+    message,
+    lateFinisher,
+    { ...removedAuthor, publicationStatus: "interrupted" },
+    fastFinisher,
   ]);
 });
 

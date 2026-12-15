@@ -5,14 +5,16 @@ import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from "re
 
 import {
   ArrowBendUpLeft,
+  ArrowDown,
+  ArrowUp,
   ArrowCounterClockwise,
   CaretDown,
   Check,
+  CheckCircle,
   Copy,
   House,
   PencilSimple,
   Plus,
-  PushPin,
   Trash,
 } from "~/ui/icons";
 import {
@@ -27,17 +29,81 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "~/ui/overlays/popover";
 import { Button } from "~/ui/primitives/button";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
-
-export interface LayoutMenu {
-  readonly create: string;
-  readonly pin: string;
-  readonly back: string;
-}
+import { DEFAULT_NAVIGATION_SECTIONS } from "../space/spaceLayout";
 
 interface SpaceSwitcherProps {
   readonly store: SpaceStore;
   readonly snapshot: SpaceStoreSnapshot;
-  readonly layoutMenu?: LayoutMenu | undefined;
+}
+
+function NavigationMenu({ store, snapshot }: SpaceSwitcherProps) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const { sections = DEFAULT_NAVIGATION_SECTIONS } = snapshot.effectiveLayout.navigation;
+  return (
+    <>
+      <button
+        type="button"
+        role="menuitem"
+        data-ex-space-menu-item=""
+        data-ex-navigation-menu=""
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <CaretDown size={14} aria-hidden />
+        {gt("Customize navigation")}
+      </button>
+      {open && (
+        <div role="group" aria-label={gt("Navigation sections")}>
+          {sections.map(({ id, visible }, index) => {
+            const name = id === "neighbors" ? gt("Neighbors") : gt("Rooms");
+            const up = index > 0;
+            const Arrow = up ? ArrowUp : ArrowDown;
+            return (
+              <div key={id} data-ex-space-row="" data-ex-section={id}>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={visible}
+                  data-ex-space-menu-item=""
+                  onClick={() => store.editNavigation({ action: "toggleVisible", id })}
+                >
+                  <Check size={14} aria-hidden visibility={visible ? "visible" : "hidden"} />
+                  {name}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-ex-icon-btn=""
+                  aria-label={
+                    up ? gt("Move {name} up", { name }) : gt("Move {name} down", { name })
+                  }
+                  onClick={() => store.editNavigation({ action: up ? "up" : "down", id })}
+                >
+                  <Arrow size={14} aria-hidden />
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            role="menuitem"
+            data-ex-space-menu-item=""
+            data-ex-reset-navigation=""
+            onClick={() => store.editNavigation({ action: "reset" })}
+          >
+            <ArrowCounterClockwise size={14} aria-hidden />
+            {gt("Restore default navigation")}
+          </button>
+          {snapshot.layoutSync === "pending" && (
+            <span role="status" data-ex-space-menu-label="">
+              {gt("Layout not yet synced")}
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
 }
 
 function SpaceRenameField({
@@ -95,7 +161,7 @@ function formatRecoveryTime(savedAt: number): string {
   return `${clock}.${String(date.getMilliseconds()).padStart(3, "0")}`;
 }
 
-export function SpaceSwitcher({ store, snapshot, layoutMenu }: SpaceSwitcherProps) {
+export function SpaceSwitcher({ store, snapshot }: SpaceSwitcherProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const switcherId = useId();
@@ -352,23 +418,23 @@ export function SpaceSwitcher({ store, snapshot, layoutMenu }: SpaceSwitcherProp
               }}
             >
               <Plus size={14} weight="regular" aria-hidden="true" />
-              {layoutMenu?.create ?? <T>New space</T>}
+              {gt("Save current layout as new space")}
             </button>
 
-            {layoutMenu && snapshot.temporaryStack.length > 0 && (
+            {snapshot.temporaryStack.length > 0 && (
               <>
                 <button
                   type="button"
                   role="menuitem"
                   data-ex-space-menu-item=""
-                  data-testid="temp-layer-pin"
+                  data-testid="space-update-current"
                   onClick={() => {
-                    store.pinTemporaryToSaved();
+                    store.saveCurrentLayout();
                     closeMenu();
                   }}
                 >
-                  <PushPin size={14} aria-hidden />
-                  {layoutMenu.pin}
+                  <CheckCircle size={14} aria-hidden />
+                  {gt("Update current space")}
                 </button>
                 <button
                   type="button"
@@ -381,12 +447,13 @@ export function SpaceSwitcher({ store, snapshot, layoutMenu }: SpaceSwitcherProp
                   }}
                 >
                   <ArrowBendUpLeft size={14} aria-hidden />
-                  {layoutMenu.back}
+                  {gt("Back to previous layout")}
                 </button>
               </>
             )}
+            <NavigationMenu key={activeSpace.id} store={store} snapshot={snapshot} />
 
-            {layoutMenu && <div data-ex-space-menu-divider="" />}
+            <div data-ex-space-menu-divider="" />
             <button
               type="button"
               role="menuitem"

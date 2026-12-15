@@ -144,8 +144,7 @@
   background-image: var(--ex-glass-sheen, none);
 }
 
-/* Glass-like sheen and a contact shadow separate the dock from prose without a drawn rim.
-   The opaque backing also covers the scrollbar and prose when the desktop compositor cannot blur. */
+/* Keep scrolling prose behind an opaque writing surface. */
 [data-slot="composer-surface"],
 [data-slot="composer-host"][data-context-row="true"] {
   border-color: transparent;
@@ -157,9 +156,8 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background-color: var(--ex-glass-base, var(--ex-surface));
-  background-image: var(--ex-composer-glass-sheen);
-  box-shadow: var(--ex-composer-glass-shadow);
+  background-color: var(--desk-composer, var(--ex-surface));
+  box-shadow: var(--ex-composer-shadow);
   content: "";
   pointer-events: none;
 }
@@ -193,7 +191,18 @@
   }
 }
 
-/* Light bottom mist that keeps scrolled prose luminous and visible behind the frosted composer. */
+[data-slot="composer-context-strip"]:has(> [data-slot="composer-location"]) {
+  padding: 5px 4px 10px 0;
+  gap: 4px;
+}
+
+[data-slot="composer-location"] {
+  display: flex;
+  min-inline-size: 0;
+  flex: 1;
+}
+
+/* Ease the scroll edge into the writing surface. */
 [data-slot="composer-veil"] {
   pointer-events: none;
   background: linear-gradient(
@@ -820,6 +829,17 @@
 )[data-ending-style] {
   transition-duration: var(--ex-duration-card-exit);
   transition-timing-function: var(--ex-ease-exit);
+}
+
+/* The companion card owns its reversible transition, including dismissal. */
+[data-slot="popover-popup"][data-floating-details-motion]:is(
+    [data-starting-style],
+    [data-ending-style]
+  ),
+[data-slot="popover-popup"][data-floating-details-motion] {
+  transition: none;
+  transform: none;
+  opacity: 1;
 }
 
 /* L1 Micro tooltip transition */

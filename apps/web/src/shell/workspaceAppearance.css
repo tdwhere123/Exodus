@@ -37,11 +37,7 @@ body:has([data-ex-desktop]) {
   --desk-pigment: var(--ex-accent);
   /* Grove uses a quiet ink wash for large surfaces, not the full action color.
      Keep it at base specificity: custom palettes share Grove's theme attributes. */
-  --desk-tint: color-mix(
-    in srgb,
-    var(--ex-text-muted) 60%,
-    color-mix(in srgb, var(--ex-accent), var(--ex-info) 48%)
-  );
+  --desk-tint: var(--ex-moss);
   &[data-exodus-theme="ocean"] {
     --desk-tint: color-mix(in hsl, var(--ex-accent), var(--ex-info) 28%);
   }
@@ -127,33 +123,119 @@ body[data-exodus-shell]:has(
   --ex-accent: var(--desk-dark-accent);
 }
 
-/* Blur the writing surface only. Keep controls and floating menus on their own layers. */
-@media (forced-colors: none) {
-  [data-ex-desktop][data-exodus-shell]
+/* Custom palettes use the Grove theme too. Only the named pigment owns this wash. */
+:root[data-desk-palette="grove"][data-exodus-theme="grove"]:has([data-ex-desktop]),
+:root[data-desk-palette="grove"] :is(body, [data-ex-desktop])[data-exodus-theme="grove"],
+[data-palette-swatch="light"][data-pigment="grove"][data-exodus-shell] {
+  --ex-text: var(--ex-celadon-ink);
+  --ex-text-muted: var(--ex-celadon-secondary);
+  --ex-accent: var(--ex-celadon-accent);
+  --ex-bubble-user: var(--ex-celadon-bubble);
+  --desk-current-contact: var(--ex-celadon-selection);
+  --desk-composer: var(--ex-celadon-nap);
+  --desk-scatter: var(--ex-celadon-diffuse);
+}
+
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  :root[data-desk-palette="grove"] [data-ex-desktop][data-exodus-theme="grove"] {
+    background-image: linear-gradient(
+      140deg,
+      var(--ex-moss-light),
+      var(--ex-moss-mid) 55%,
+      var(--ex-moss-shade)
+    );
+
+    /* The drawer floats over the page and must keep its opaque backing. */
+    :is(
+      [data-ex-shell-topbar],
+      [data-ex-shell-body],
+      [data-ex-space-workspace],
+      [data-ex-nav-rail]:not([data-ex-navigation-drawer]),
+      [data-relation="contacts-rail"]
+    ) {
+      background-color: transparent;
+    }
+  }
+}
+
+@media (forced-colors: none) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  [data-ex-desktop]
     :is(
       [data-slot="composer-surface"],
       [data-slot="composer-host"][data-context-row="true"]
     )::before {
-    background-color: var(--desk-composer);
-    background-image: linear-gradient(
-      to bottom,
-      color-mix(in srgb, var(--desk-rim) 35%, transparent),
-      transparent 36%
-    );
-    box-shadow: var(
-      --desk-composer-shadow,
-      inset 0 1px var(--desk-rim),
-      0 1px 4px color-mix(in srgb, var(--ex-shadow-ink) 5%, transparent),
-      0 10px 26px -9px color-mix(in srgb, var(--ex-shadow-ink) 17%, transparent)
-    );
+    --scatter: var(--desk-scatter, var(--desk-composer));
+    background-image:
+      radial-gradient(
+        ellipse at 24% 20%,
+        color-mix(in srgb, var(--scatter) 71%, transparent),
+        transparent 78%
+      ),
+      url("./composer-nap.svg");
+    background-size:
+      cover,
+      192px 96px;
+    background-blend-mode: normal, multiply;
+  }
+}
 
-    @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-      @media not (prefers-reduced-transparency: reduce) {
-        background-color: color-mix(in srgb, var(--desk-composer) 74%, transparent);
-        backdrop-filter: blur(24px) saturate(115%);
-        -webkit-backdrop-filter: blur(24px) saturate(115%);
-      }
+/* The Bot card and reading sheet share a stock. Other dock surfaces stay independent. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-slot="floating-details-card"]:has([data-slot="companion-identity"]) {
+    position: relative;
+    background: var(--ex-surface);
+    border-radius: 12px;
+    box-shadow:
+      0 1px 0 var(--ex-rail),
+      0 2px 4px color-mix(in srgb, var(--ex-shadow-ink) 10%, transparent),
+      0 7px 13px -6px color-mix(in srgb, var(--ex-shadow-ink) 13%, transparent);
+  }
+  :root:not(.dark) [data-slot="floating-details-card"]:has([data-slot="companion-identity"]) {
+    background: var(--ex-reading-paper);
+    box-shadow:
+      0 1px 0 var(--ex-paper-edge),
+      0 2px 4px color-mix(in srgb, var(--ex-shadow-ink) 9%, transparent),
+      0 7px 13px -6px color-mix(in srgb, var(--ex-shadow-ink) 12%, transparent);
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: url("./paper-fiber.svg") repeat;
+      mask-image: radial-gradient(ellipse at 50% 45%, transparent 28%, currentColor 90%);
     }
+  }
+  [data-ex-desktop][data-exodus-shell]:not([data-exodus-theme="dark"])
+    [data-ex-activity-column]:has([data-slot="conversation-timeline"]) {
+    --ex-canvas: var(--ex-reading-paper);
+    isolation: isolate;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      background: url("./paper-fiber.svg") repeat;
+      mask-image: radial-gradient(
+        ellipse at 50% 47%,
+        transparent 18%,
+        color-mix(in srgb, currentColor 24%, transparent) 55%,
+        currentColor 78%
+      );
+    }
+  }
+
+  [data-ex-desktop]
+    [data-ex-workspace-stage]:has([data-slot="conversation-timeline"]):not(
+      :has([data-ex-resources-panel])
+    ),
+  [data-ex-desktop]
+    [data-ex-workspace-stage]:has([data-ex-resources-panel])
+    [data-ex-activity-column]:has([data-slot="conversation-timeline"]) {
+    box-shadow:
+      0 1.5px 0 light-dark(var(--ex-paper-edge), var(--ex-rail)),
+      0 3px 5px color-mix(in srgb, var(--ex-shadow-ink) 11%, transparent),
+      0 7px 12px -6px color-mix(in srgb, var(--ex-shadow-ink) 12%, transparent);
   }
 }
 
@@ -393,6 +475,17 @@ body[data-exodus-shell]:has(
   container: desk-conversation / inline-size;
 }
 
+/* Balance the single branch track only out of surplus space. Wider forks
+   keep their extra columns and a narrow split keeps its full reading width. */
+[data-ex-desktop] [data-slot="conversation-timeline-stage"]:has([data-branch-rail]:not([hidden])) {
+  padding-inline-start: clamp(
+    0px,
+    100% - var(--ex-right-dock-reserve, 0px) - var(--ex-timeline-lane-max) - 2 *
+      var(--ex-timeline-gutter) - 48px,
+    28px
+  );
+}
+
 [data-ex-desktop] [data-slot="conversation-timeline-return"] {
   inset-block-end: calc(var(--ex-timeline-composer-block, 0px) + 8px);
   width: 28px;
@@ -437,9 +530,11 @@ body[data-exodus-shell]:has(
   [data-slot="conversation-timeline-message"] .chat-markdown {
     text-autospace: normal;
     font-size: var(--ex-text-body);
-    line-height: var(--ex-leading-reading);
+    line-height: calc(var(--ex-leading-reading) + 0.1);
     font-weight: var(--desk-reading-weight);
-    text-wrap: pretty;
+    &:not([data-streaming]) {
+      text-wrap: pretty;
+    }
     :is(pre, code) {
       font-family: var(--ex-font-mono);
       font-size: var(--ex-text-code);
@@ -457,13 +552,13 @@ body[data-exodus-shell]:has(
       text-wrap: balance;
     }
     > :is(p, ol, ul, .chat-markdown-table-container) {
-      margin-block: 0.65em;
+      margin-block: 0.6em;
     }
     :is(h1, h2, h3, h4, h5, h6) + * {
       margin-block-start: 0;
     }
     li + li {
-      margin-block-start: 0.35em;
+      margin-block-start: 0.28em;
     }
     li::marker {
       color: var(--ex-text-muted);

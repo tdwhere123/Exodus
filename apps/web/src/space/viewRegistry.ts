@@ -35,6 +35,8 @@ import {
 } from "~/ui/icons";
 import {
   clampResourcesWidth,
+  type LayoutNode,
+  PANEL_SEPARATOR_WIDTH_PX,
   type ContainerKind,
   getActivePaneView,
   resourcePanes,
@@ -451,4 +453,18 @@ export function describeResourceSummary(ref: ResourceRef): string {
     default:
       return "";
   }
+}
+
+// Neither side of a horizontal split can take more than 75% of its usable width.
+export function minimumDockWidth(node: LayoutNode, registry?: Pick<ViewRegistry, "get">): number {
+  if (node.kind === "pane") {
+    const view = getActivePaneView(node);
+    const hint = view && registry?.get(view.resource.kind)?.widthHint;
+    return Math.max(RESOURCES_MIN_WIDTH_PX, hint?.minPx ?? 0);
+  }
+  const first = minimumDockWidth(node.first, registry);
+  const second = minimumDockWidth(node.second, registry);
+  return node.orientation === "horizontal"
+    ? Math.max(first + second, Math.ceil(Math.max(first, second) / 0.75)) + PANEL_SEPARATOR_WIDTH_PX
+    : Math.max(first, second);
 }

@@ -3,7 +3,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { flushSync } from "react-dom";
 
 import type { MessageResolver } from "~/i18n/messages";
-import { ArrowsInSimple, ArrowsOutSimple, File, X } from "~/ui/icons";
+import { ArrowsInSimple, ArrowsOutSimple, File, Layout, X } from "~/ui/icons";
 import { TabStrip } from "~/ui/navigation/TabStrip";
 import type { DockSourceLocation } from "../dock/dockCommands";
 import { resourcePaneTabsZone } from "../dock/dockZones";
@@ -98,6 +98,10 @@ export function ActivityTabsBar({
       closable: true,
     })),
   ];
+  const singleConversation =
+    freeformDocking?.textOnly === true &&
+    tabs.length === 1 &&
+    active?.resource.kind === "conversation";
   const target = dockDrag.dragState?.target;
 
   return (
@@ -105,6 +109,7 @@ export function ActivityTabsBar({
       <div data-ex-activity-tabs="" data-connected={freeformDocking ? "strip" : undefined}>
         <ConnectedTabBar
           textOnly={freeformDocking?.textOnly}
+          showDragHandle={singleConversation}
           showSingleTabClose={!freeformDocking}
           featuredTabs={freeformDocking?.featuredTabs}
           tabs={tabs}
@@ -147,6 +152,7 @@ export function ActivityTabsBar({
         />
         {freeformDocking && active && (
           <PaneActions
+            icon={singleConversation ? Layout : undefined}
             config={freeformDocking}
             store={store}
             source={sourceFor(active)}
@@ -310,9 +316,7 @@ export function buildResourcePaneChrome({
               data-connected="action"
               data-ex-focus-trigger=""
               aria-label={gt("Focus mode")}
-              onClick={() =>
-                store.openFocusMode(undefined, resolveViewTitle(active, registry, translate))
-              }
+              onClick={() => store.openFocusMode()}
             >
               <ArrowsOutSimple size={14} weight="regular" aria-hidden="true" />
             </button>

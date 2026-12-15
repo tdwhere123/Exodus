@@ -6,7 +6,6 @@ export interface BranchRailLink {
 }
 
 export interface BranchRailMetrics {
-  readonly viewportHeight: number;
   readonly laneGap: number;
   readonly insetX: number;
   readonly insetY: number;
@@ -24,6 +23,7 @@ export interface BranchRailPlacedNode<T extends BranchRailLink> {
 }
 
 export interface BranchRailEdge {
+  readonly depth: number;
   readonly id: string;
   readonly d: string;
   readonly lit: boolean;
@@ -36,13 +36,16 @@ export interface BranchRailLayout<T extends BranchRailLink> {
   readonly laneCount: number;
   readonly maxDepth: number;
   readonly activePath: readonly T[];
-  readonly spacing: number;
+  readonly rowOffsets: readonly number[];
+  readonly rowStarts: readonly number[];
   readonly width: number;
   readonly height: number;
 }
 
-const MIN_SPACING = 10;
-const MAX_SPACING = 22;
+const NODE_SPACING = 20;
+const FORK_SPACING = 36;
+const OUTER_FORK_SPACING = 44;
+const WINDOW_ROWS = 11;
 const PROXIMITY_RADIUS = 52;
 
 function resolveDepths<T extends BranchRailLink>(turns: readonly T[], byId: Map<string, T>) {
@@ -111,10 +114,13 @@ export function resolveBranchRailActivePath<T extends BranchRailLink>(
 export function resolveBranchRailEdgePath(
   from: { readonly x: number; readonly y: number },
   to: { readonly x: number; readonly y: number },
+  laneGap: number,
 ): string {
   if (from.x === to.x) return `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
-  const bend = (to.y - from.y) * 0.62;
-  return `M ${from.x} ${from.y} C ${from.x} ${from.y + bend}, ${to.x} ${to.y - bend}, ${to.x} ${to.y}`;
+  // Each branch leaves the dot horizontally and turns once into its own lane.
+  const direction = Math.sign(to.x - from.x);
+  const radius = Math.min(laneGap * 0.6, Math.abs(to.x - from.x), to.y - from.y);
+  return `M ${from.x} ${from.y} H ${to.x - direction * radius} A ${radius} ${radius} 0 0 ${direction > 0 ? 1 : 0} ${to.x} ${from.y + radius} V ${to.y}`;
 }
 
 export function resolveBranchRailLayout<T extends BranchRailLink>(input: {
@@ -131,17 +137,49 @@ export function resolveBranchRailLayout<T extends BranchRailLink>(input: {
   const activePath = resolveBranchRailActivePath(turns, input.activeBranchId);
   const pathIndex = new Map(activePath.map((turn, index) => [turn.id, index]));
   const maxDepth = turns.reduce((max, turn) => Math.max(max, depths.get(turn.id) ?? 0), 0);
-  const spacing = resolveBranchRailSpacing(metrics.viewportHeight, maxDepth, metrics.insetY);
+  // Every lane shares the same rows. Give just the intervals containing a
+  // fork more room, including the longer sweep around an occupied inner lane.
+  const crossings = new Map<number, number>();
+  const rowOffsets = Array<number>(maxDepth + 1).fill(NODE_SPACING);
+  rowOffsets[0] = 0;
+  for (const turn of turns) {
+    const parent = turn.parentId === null ? undefined : byId.get(turn.parentId);
+    if (!parent || parent.branchId === turn.branchId) continue;
+    const depth = depths.get(turn.id)!;
+    const lanesCrossed = Math.abs(lanes.get(turn.branchId)! - lanes.get(parent.branchId)!);
+    if (lanesCrossed > 1 && lanes.get(parent.branchId) === 0) {
+      crossings.set(depth - 1, Math.max(lanesCrossed, crossings.get(depth - 1) ?? 0));
+    }
+    rowOffsets[depth] = Math.max(
+      rowOffsets[depth]!,
+      lanesCrossed > 1 ? OUTER_FORK_SPACING : FORK_SPACING,
+    );
+  }
+  // Keep a previous branch's terminal dot clear of the next horizontal stroke.
+  const lifted = new Set<string>();
+  for (const turn of turns) {
+    const depth = depths.get(turn.id)!;
+    const lane = lanes.get(turn.branchId)!;
+    if (depth > 0 && lane > 0 && lane < (crossings.get(depth) ?? 0)) {
+      lifted.add(turn.id);
+      rowOffsets[depth] = Math.max(rowOffsets[depth]!, NODE_SPACING * 1.5);
+    }
+  }
+  for (let depth = 1; depth <= maxDepth; depth++) {
+    rowOffsets[depth] = rowOffsets[depth - 1]! + rowOffsets[depth]!;
+  }
 
+  const rowStarts = rowOffsets.slice();
   const nodes = turns.map((turn) => {
     const depth = depths.get(turn.id) ?? 0;
     const lane = lanes.get(turn.branchId) ?? 0;
+    if (lifted.has(turn.id)) rowStarts[depth] = rowOffsets[depth]! - NODE_SPACING / 2;
     return {
       turn,
       depth,
       lane,
       x: metrics.insetX + lane * metrics.laneGap,
-      y: metrics.insetY + depth * spacing,
+      y: metrics.insetY + (lifted.has(turn.id) ? rowStarts[depth]! : rowOffsets[depth]!),
       lit: pathIndex.has(turn.id),
       pathIndex: pathIndex.get(turn.id) ?? null,
     };
@@ -153,7 +191,8 @@ export function resolveBranchRailLayout<T extends BranchRailLink>(input: {
     if (!parent) continue;
     edges.push({
       id: `${parent.turn.id}->${node.turn.id}`,
-      d: resolveBranchRailEdgePath(parent, node),
+      depth: node.depth,
+      d: resolveBranchRailEdgePath(parent, node, metrics.laneGap),
       lit: parent.lit && node.lit,
       fork: parent.lane !== node.lane,
     });
@@ -164,21 +203,11 @@ export function resolveBranchRailLayout<T extends BranchRailLink>(input: {
     laneCount,
     maxDepth,
     activePath,
-    spacing,
+    rowOffsets,
+    rowStarts,
     width: metrics.insetX * 2 + (laneCount - 1) * metrics.laneGap,
-    height: metrics.insetY * 2 + maxDepth * spacing,
+    height: metrics.insetY * 2 + rowOffsets[maxDepth]!,
   };
-}
-
-/** Row spacing that fills the viewport when the tree is short and compresses it when long. */
-function resolveBranchRailSpacing(
-  viewportHeight: number,
-  maxDepth: number,
-  insetY: number,
-): number {
-  if (maxDepth <= 0) return MAX_SPACING;
-  const fitted = (viewportHeight - insetY * 2) / maxDepth;
-  return Math.min(MAX_SPACING, Math.max(MIN_SPACING, fitted));
 }
 
 /** Cosine bell: 1 under the pointer, easing to exactly 0 at the proximity radius. */
@@ -187,14 +216,28 @@ export function resolveBranchRailProximity(distance: number, radius = PROXIMITY_
   return (1 + Math.cos(t * Math.PI)) / 2;
 }
 
-/** Centers a short tree in its viewport; keeps the focused row centered when the tree is taller. */
-export function resolveBranchRailScrollOffset(input: {
-  readonly contentHeight: number;
-  readonly viewportHeight: number;
-  readonly focusY: number | null;
-}): number {
-  const overflow = input.contentHeight - input.viewportHeight;
-  if (overflow <= 0) return overflow / 2;
-  const target = (input.focusY ?? input.contentHeight) - input.viewportHeight / 2;
-  return Math.min(overflow, Math.max(0, target));
+/** Keep whole hit targets inside the clip. Depth, unlike path index, includes sibling lanes. */
+export function resolveBranchRailWindow<T extends BranchRailLink>(
+  layout: BranchRailLayout<T>,
+  availableHeight: number,
+  focusDepth: number,
+) {
+  const { rowOffsets, rowStarts, maxDepth } = layout;
+  const padding = layout.height - rowOffsets[maxDepth]!;
+  const span = Math.min((WINDOW_ROWS - 1) * NODE_SPACING, availableHeight - padding);
+  let start = Math.max(0, Math.min(focusDepth, maxDepth));
+  let end = start;
+  // Center on the actual vertical position, then use any room left at the ends.
+  while (start > 0 && rowOffsets[end]! - rowStarts[start - 1]! <= span / 2) start--;
+  while (end < maxDepth && rowOffsets[end + 1]! - rowStarts[start]! <= span) end++;
+  while (start > 0 && rowOffsets[end]! - rowStarts[start - 1]! <= span) start--;
+  return {
+    height: padding + rowOffsets[end]! - rowStarts[start]!,
+    offset: rowStarts[start]!,
+    start,
+    end,
+    nodes: layout.nodes.filter(({ depth }) => depth >= start && depth <= end),
+    // Include the strokes crossing the two faded ends.
+    edges: layout.edges.filter(({ depth }) => depth >= start && depth <= end + 1),
+  };
 }

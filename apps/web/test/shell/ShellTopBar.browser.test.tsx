@@ -54,6 +54,39 @@ it("toggles the active Space's desktop navigation from the titlebar", async () =
   }
 });
 
+it("recovers both hidden groups by keyboard while the rail stays collapsed", async () => {
+  const store = createSpaceStore({ storage: null });
+  try {
+    store.toggleNavigationExpanded();
+    await using screen = await render(<ExodusShell store={store} />);
+    await screen.getByTestId("space-switcher-trigger").click();
+    const customize = page.getByRole("menuitem", { name: "Customize navigation" });
+    await customize.click();
+    await page.getByRole("menuitem", { name: "Move Rooms up" }).click();
+    for (const name of ["Rooms", "Neighbors"])
+      await page.getByRole("menuitemcheckbox", { name }).click();
+    expect(
+      store.getSnapshot().effectiveLayout.navigation.sections?.map((s) => [s.id, s.visible]),
+    ).toEqual([
+      ["rooms", false],
+      ["neighbors", false],
+    ]);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(screen.getByTestId("space-switcher-trigger")).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(customize).toBeVisible();
+    await userEvent.keyboard("{End}{ArrowUp}{Enter}{ArrowDown} ");
+    await expect
+      .element(page.getByRole("menuitemcheckbox", { name: "Rooms" }))
+      .toHaveAttribute("aria-checked", "true");
+    await page.getByRole("menuitem", { name: "Restore default navigation" }).click();
+    expect(store.getSnapshot().effectiveLayout.navigation.sections).toBeUndefined();
+    expect(store.getSnapshot().effectiveLayout.navigation.expanded).toBe(false);
+  } finally {
+    store.dispose();
+  }
+});
+
 it("offers the temporary attention view only when no dock controls occupy the top bar", async () => {
   const store = createSpaceStore({ storage: null });
   registerExodusViewManifests(store);

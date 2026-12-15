@@ -287,7 +287,8 @@ it.effect(
             }),
           },
         });
-        expect(adopted).toBe(false);
+        expect(adopted.adopted).toBe(false);
+        expect(adopted.executionLocation).toBeUndefined();
         expect(yield* listExecutionAdoptions(runId)).toMatchObject([
           {
             skillIds: [],

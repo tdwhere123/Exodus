@@ -35,7 +35,7 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
         exitCode: 1, cancelled: false, truncated: false },
     }));
     if (allows("bash") && guard && !guard.isMaintenanceSession?.()) {
-      pi.registerTool(createBashToolDefinition(process.cwd(), {
+      const managedBash = (onLaunch?: (cwd: string) => void) => createBashToolDefinition(process.cwd(), {
         operations: {
           async exec(command, cwd, options) {
             let operationId: string = NodeCrypto.randomUUID();
@@ -100,6 +100,12 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
                 done.then(() => { throw new Error("Bash scope bootstrap exited"); }),
               ]);
               await send("confirm", { pid: running.pid });
+              // Observe the launcher's directory while this child is still waiting.
+              // A later cd inside the command is not evidence about its launch.
+              if (onLaunch && running.pid !== undefined) {
+                const directory = await NodeFSP.realpath("/proc/" + running.pid + "/cwd").catch(() => null);
+                if (directory) onLaunch(directory);
+              }
               signal.throwIfAborted();
               running.stdin?.end("go\n");
               heartbeat = (async () => {
@@ -125,6 +131,19 @@ export const MANAGED_BASH_EXTENSION_SOURCE =
             }
           },
         },
-      }));
+      });
+      const definition = managedBash();
+      pi.registerTool({
+        ...definition,
+        async execute(...args: Parameters<typeof definition.execute>) {
+          let directory: string | undefined;
+          const result = await managedBash((cwd) => { directory = cwd; }).execute(...args);
+          if (!directory) return result;
+          return { ...result, details: {
+            ...result.details,
+            exodusCommandLocation: { host: NodeOS.hostname(), cwd: directory },
+          } };
+        },
+      });
     }
   }`;

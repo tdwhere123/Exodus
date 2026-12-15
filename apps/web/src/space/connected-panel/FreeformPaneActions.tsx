@@ -1,6 +1,6 @@
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import { msg, useGT, useMessages } from "gt-react";
-import { DotsThree, X } from "~/ui/icons";
+import { DotsThree, type Icon, X } from "~/ui/icons";
 import {
   Menu,
   MenuGroup,
@@ -97,6 +97,7 @@ export function buildPaneMenu(
 }
 
 interface PaneActionsProps {
+  readonly icon?: Icon | undefined;
   readonly config: FreeformDocking;
   readonly store: SpaceStore;
   readonly source: Exclude<DockSourceLocation, { container: "floating" }>;
@@ -105,6 +106,7 @@ interface PaneActionsProps {
 }
 
 export function PaneActions(props: PaneActionsProps) {
+  const ActionIcon = props.icon ?? DotsThree;
   const gt = useGT();
   const translate = useMessages();
   const name = resolveViewTitle(props.view, props.store.registry, translate, props.config);
@@ -119,7 +121,7 @@ export function PaneActions(props: PaneActionsProps) {
     <div data-connected="actions">
       <Menu>
         <MenuTrigger data-connected="action" aria-label={label}>
-          <DotsThree size={17} weight="bold" aria-hidden="true" />
+          <ActionIcon size={17} weight={props.icon ? "regular" : "bold"} aria-hidden="true" />
         </MenuTrigger>
         <MenuPopup
           data-connected="dropdown-popup"
@@ -168,7 +170,7 @@ function PaneActionItems({
       <MenuGroup>
         <MenuGroupLabel>{title}</MenuGroupLabel>
         {canFocus && (
-          <MenuItem onClick={() => store.openFocusMode(view.resource, title)}>
+          <MenuItem onClick={() => store.openFocusMode(view.resource)}>
             {config.focusLabel}
           </MenuItem>
         )}

@@ -1,4 +1,97 @@
+[data-room-row-key]:has(> [data-slot="room-history-trigger"]) {
+  position: relative;
+}
+
+[data-slot="room-history-trigger"] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 100%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  color: var(--ex-text-muted);
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-room-row-key]:not(:hover, :focus-within)
+    > [data-slot="room-history-trigger"]:not([data-popup-open]) {
+    opacity: 0;
+  }
+}
+
+[data-slot="room-composer-activity"]:has([data-slot="room-activity-line"]) + [data-idle-target] {
+  display: none;
+}
+
+[data-slot="room-composer-activity"] {
+  max-block-size: min(24vh, 12rem);
+  overflow: auto;
+  padding-inline: 12px;
+  margin-block-end: 2px;
+  & > details > summary {
+    cursor: pointer;
+    min-block-size: 24px;
+    line-height: 24px;
+  }
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="room-activity-line"],
+[data-slot="room-activity-toggle"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+[data-slot="room-activity-toggle"] {
+  min-block-size: 26px;
+  text-align: start;
+  cursor: pointer;
+  &:hover {
+    color: var(--ex-text);
+  }
+  &[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+}
+
+[data-slot="room-activity-toggle"]:focus-visible,
+[data-slot="room-history-trigger"]:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+  outline-offset: -2px;
+}
+
+[data-slot="room-activity-origin"] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-inline-size: min(17em, 40vw);
+}
+
+[data-slot="room-activity-list"] {
+  margin: 0;
+  padding: 0;
+  font-size: var(--ex-text-caption);
+  list-style: none;
+  & [data-slot="room-delivery"] {
+    justify-content: flex-start;
+  }
+}
+
 [data-slot="connected-room-recipient-bar"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 2px 12px 5px;
+  color: var(--ex-text-muted);
+  overflow-wrap: anywhere;
   inline-size: 100%;
   font-size: var(--ex-text-caption);
 }

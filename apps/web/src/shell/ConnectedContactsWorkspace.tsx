@@ -1,3 +1,4 @@
+import { DEFAULT_NAVIGATION_SECTIONS } from "~/space/spaceLayout";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
@@ -79,6 +80,17 @@ export function ConnectedContactsWorkspace(props: ViewProps<"contacts">) {
         )}
         <div data-relation="contacts-content" hidden={inboxOpen}>
           <ContactsView
+            navigation={
+              props.container === "navigation"
+                ? {
+                    sections:
+                      spaceSnapshot.effectiveLayout.navigation.sections ??
+                      DEFAULT_NAVIGATION_SECTIONS,
+                    onToggle: (id) =>
+                      defaultSpaceStore.editNavigation({ action: "toggleExpanded", id }),
+                  }
+                : undefined
+            }
             onConversationPointerDown={
               props.container === "navigation" && !compactNavigation?.open
                 ? contactActions?.onConversationPointerDown

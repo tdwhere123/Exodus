@@ -68,10 +68,11 @@ it("renders a calm Fork header without actions or duplicate model picker by defa
   );
   expect(unified.match(/data-slot="fork-header"/g)).toHaveLength(1);
   expect(unified).toContain('data-testid="fork-avatar"');
-  expect(unified).toContain("Exodus");
-  expect(unified).toContain('data-testid="mode-badge"');
-  expect(unified).toContain('data-testid="status-badge"');
-  expect(unified).toContain('data-testid="model-slot"');
+  expect(unified).toContain("Branch details: Stable sorting");
+  expect(unified).not.toContain("Exodus");
+  expect(unified).not.toContain('data-testid="mode-badge"');
+  expect(unified).not.toContain('data-testid="status-badge"');
+  expect(unified).not.toContain('data-testid="model-slot"');
   expect(unified).toContain("Back to origin conversation");
   expect(unified).toContain("Bring back conclusion");
 });

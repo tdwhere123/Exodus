@@ -658,6 +658,7 @@ export const inspectRemoteWorkspace = Effect.fn("RemoteWorkerLease.inspect")(fun
 export const locatorFromLease = (
   environmentId: string,
   lease: RemoteLeaseView,
+  receiptKey: string | null | undefined,
 ): RemoteRunLocator | null => {
   if (
     lease.phase === "unknown" ||
@@ -670,6 +671,9 @@ export const locatorFromLease = (
   }
   return {
     environmentId: environmentId as RemoteRunLocator["environmentId"],
+    ...(lease.receiptKey === receiptKey && lease.workspacePath?.trim()
+      ? { workspacePath: lease.workspacePath }
+      : {}),
     remoteProjectId:
       lease.remoteProjectId === null
         ? null

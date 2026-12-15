@@ -115,6 +115,7 @@ function resolveBotStatusSubtitle(
   if (bot.lifecycle === "archived") return resolve(msg("Archived"));
   if (bot.lifecycle === "deleting") return resolve(msg("Deleting…"));
   const storedReadiness = domainState.botReadiness[bot.botId];
+  if (!providers && bot.defaultModel && !storedReadiness) return resolve(msg("Loading…"));
   const readiness = selectBotModelReadiness(
     bot,
     providers,
@@ -132,7 +133,7 @@ function resolveBotStatusSubtitle(
         return resolve(msg("Effort unavailable"));
     }
   }
-  return bot.isMain ? resolve(msg("Main Bot")) : undefined;
+  return undefined;
 }
 
 function formatWorkerElapsed(createdAt: string, nowMs: number, resolve: MessageResolver): string {
@@ -283,7 +284,7 @@ export function mapDomainProjectionToCompanionBot(
   return {
     id: bot.botId,
     displayName: bot.name,
-    ...(statusSubtitle ? { statusSubtitle } : {}),
+    ...(statusSubtitle ? { statusSubtitle, modelIssue: bot.lifecycle === "active" } : {}),
     ...(portrait.src ? { portraitSrc: portrait.src } : {}),
     ...(bot.defaultModel?.model ? { modelId: bot.defaultModel.model } : {}),
     modelLabel,

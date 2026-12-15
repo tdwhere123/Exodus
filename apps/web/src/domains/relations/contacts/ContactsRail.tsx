@@ -1,3 +1,4 @@
+import { DEFAULT_NAVIGATION_SECTIONS, type NavigationSection } from "~/space/spaceLayout";
 import type { BotPresenceJumpTarget } from "@exodus/client-runtime/bot";
 import { T, useGT } from "gt-react";
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
@@ -84,6 +85,8 @@ export function RoomPortrait({
 }
 
 function ContactGroup({
+  section,
+  onToggle,
   name,
   collapsed,
   forceOpen = false,
@@ -91,6 +94,8 @@ function ContactGroup({
   createLabel,
   children,
 }: {
+  section: NavigationSection;
+  onToggle: ((id: NavigationSection["id"]) => void) | undefined;
   name: ReactNode;
   collapsed: boolean;
   forceOpen?: boolean;
@@ -102,7 +107,7 @@ function ContactGroup({
   const listId = useId();
   const headingId = useId();
   const collapsedHeadingId = useId();
-  const isExpanded = forceOpen || open;
+  const isExpanded = forceOpen || (onToggle ? section.expanded : open);
   const headerAdd = onCreate && (
     <button
       type="button"
@@ -136,7 +141,13 @@ function ContactGroup({
           aria-expanded={isExpanded}
           aria-controls={listId}
           tabIndex={collapsed ? -1 : undefined}
-          onClick={() => setOpen(!open)}
+          aria-disabled={forceOpen || undefined}
+          onClick={() => {
+            if (!forceOpen) {
+              if (onToggle) onToggle(section.id);
+              else setOpen(!open);
+            }
+          }}
         >
           <span id={headingId}>{name}</span>
           <CaretDown size={11} />
@@ -306,6 +317,7 @@ function ContactRow({
 }
 
 export function ContactsRail({
+  navigation,
   bots,
   rooms,
   mainBotId,
@@ -452,82 +464,94 @@ export function ContactsRail({
             <T>No matching neighbors, rooms, or conversations</T>
           </p>
         ) : (
-          <>
-            {(!hasQuery || filtered.bots.length > 0) && (
-              <ContactGroup
-                name={<T>Neighbors</T>}
-                createLabel={gt("Create Bot")}
-                collapsed={collapsed}
-                forceOpen={hasQuery}
-                onCreate={onCreateBot}
-              >
-                {activeBots.map(renderBotRow)}
-                {archivedBots.length > 0 &&
-                  (!collapsed && activeBots.length > 0 && !hasQuery ? (
-                    <div data-relation="contact-archived-group">
-                      <button
-                        type="button"
-                        data-relation="contact-archived-toggle"
-                        aria-expanded={archivedOpen}
-                        aria-controls={archivedListId}
-                        onClick={() => setArchivedOpen(!archivedOpen)}
-                      >
-                        <span>{gt("Archived ({count})", { count: archivedBots.length })}</span>
-                        <CaretDown size={11} aria-hidden="true" />
-                      </button>
-                      <RevealDisclosure id={archivedListId} open={archivedOpen}>
-                        {archivedBots.map(renderBotRow)}
-                      </RevealDisclosure>
-                    </div>
-                  ) : !collapsed || activeBots.length === 0 ? (
-                    archivedBots.map(renderBotRow)
-                  ) : null)}
-                {!collapsed && !hasQuery && !bots.length && (
-                  <p data-relation="contact-empty">
-                    <T>No neighbors yet</T>
-                  </p>
-                )}
-              </ContactGroup>
-            )}
-            {(!hasQuery || filtered.rooms.length > 0) && (
-              <ContactGroup
-                name={<T>Rooms</T>}
-                createLabel={gt("Create Room")}
-                collapsed={collapsed}
-                forceOpen={hasQuery}
-                onCreate={onCreateRoom}
-              >
-                {filtered.rooms.map((room) => (
-                  <ContactRow
-                    key={room.id}
-                    contact={room}
+          (navigation?.sections ?? DEFAULT_NAVIGATION_SECTIONS).map((section) => {
+            if (!hasQuery && !section.visible) return null;
+            if (section.id === "neighbors")
+              return (
+                (!hasQuery || filtered.bots.length > 0) && (
+                  <ContactGroup
+                    key={section.id}
+                    section={section}
+                    onToggle={navigation?.onToggle}
+                    name={<T>Neighbors</T>}
+                    createLabel={gt("Create Bot")}
                     collapsed={collapsed}
-                    selected={selected?.kind === "room" && selected.id === room.id}
-                    onSelect={onSelectRoom}
-                    onPointerDown={onRoomPointerDown}
-                    onContextMenu={
-                      hasRoomMenu
-                        ? (event) => {
-                            event.preventDefault();
-                            setContextMenu({
-                              kind: "room",
-                              room,
-                              x: event.clientX,
-                              y: event.clientY,
-                            });
-                          }
-                        : undefined
-                    }
-                  />
-                ))}
-                {!collapsed && !hasQuery && !rooms.length && (
-                  <p data-relation="contact-empty">
-                    <T>No rooms yet</T>
-                  </p>
-                )}
-              </ContactGroup>
-            )}
-          </>
+                    forceOpen={hasQuery}
+                    onCreate={onCreateBot}
+                  >
+                    {activeBots.map(renderBotRow)}
+                    {archivedBots.length > 0 &&
+                      (!collapsed && activeBots.length > 0 && !hasQuery ? (
+                        <div data-relation="contact-archived-group">
+                          <button
+                            type="button"
+                            data-relation="contact-archived-toggle"
+                            aria-expanded={archivedOpen}
+                            aria-controls={archivedListId}
+                            onClick={() => setArchivedOpen(!archivedOpen)}
+                          >
+                            <span>{gt("Archived ({count})", { count: archivedBots.length })}</span>
+                            <CaretDown size={11} aria-hidden="true" />
+                          </button>
+                          <RevealDisclosure id={archivedListId} open={archivedOpen}>
+                            {archivedBots.map(renderBotRow)}
+                          </RevealDisclosure>
+                        </div>
+                      ) : !collapsed || activeBots.length === 0 ? (
+                        archivedBots.map(renderBotRow)
+                      ) : null)}
+                    {!collapsed && !hasQuery && !bots.length && (
+                      <p data-relation="contact-empty">
+                        <T>No neighbors yet</T>
+                      </p>
+                    )}
+                  </ContactGroup>
+                )
+              );
+            return (
+              (!hasQuery || filtered.rooms.length > 0) && (
+                <ContactGroup
+                  key={section.id}
+                  section={section}
+                  onToggle={navigation?.onToggle}
+                  name={<T>Rooms</T>}
+                  createLabel={gt("Create Room")}
+                  collapsed={collapsed}
+                  forceOpen={hasQuery}
+                  onCreate={onCreateRoom}
+                >
+                  {filtered.rooms.map((room) => (
+                    <ContactRow
+                      key={room.id}
+                      contact={room}
+                      collapsed={collapsed}
+                      selected={selected?.kind === "room" && selected.id === room.id}
+                      onSelect={onSelectRoom}
+                      onPointerDown={onRoomPointerDown}
+                      onContextMenu={
+                        hasRoomMenu
+                          ? (event) => {
+                              event.preventDefault();
+                              setContextMenu({
+                                kind: "room",
+                                room,
+                                x: event.clientX,
+                                y: event.clientY,
+                              });
+                            }
+                          : undefined
+                      }
+                    />
+                  ))}
+                  {!collapsed && !hasQuery && !rooms.length && (
+                    <p data-relation="contact-empty">
+                      <T>No rooms yet</T>
+                    </p>
+                  )}
+                </ContactGroup>
+              )
+            );
+          })
         )}
       </div>
       {footerSlot ? <div data-relation="contacts-footer">{footerSlot}</div> : null}

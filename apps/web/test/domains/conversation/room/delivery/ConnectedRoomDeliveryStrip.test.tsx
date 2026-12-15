@@ -11,11 +11,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
-import { ConnectedRoomDeliveryStrip } from "~/domains/conversation/room/delivery/ConnectedRoomDeliveryStrip";
+import {
+  ConnectedRoomDeliveryStrip,
+  RoomComposerActivity,
+} from "~/domains/conversation/room/delivery/ConnectedRoomDeliveryStrip";
 import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
 import {
   buildRetryFailedRecipientsEnvelope,
   clearRoomDeliveryAttempt,
+  projectRoomTimelineMessages,
   readRoomDeliveryAttempt,
   rememberRoomDeliveryAttempt,
   type RoomDeliveryRun,
@@ -109,13 +113,14 @@ it("names confirmed Room statuses before expansion and keeps the recipient actio
   const collapsed = render(
     <ConnectedRoomDeliveryStrip {...{ environmentId, roomId }} messageId={message.messageId} />,
   );
-  expect(collapsed).toContain("Ada: Working · Lin queued");
+  expect(collapsed).toContain("Lin queued · Ada Thinking…");
+  expect(collapsed.match(/data-slot="thinking-dots"/g)).toHaveLength(1);
   expect(collapsed).toContain('aria-expanded="false"');
-  expect(collapsed).toMatch(/data-slot="room-delivery-panel"[^>]*hidden=""/);
+  expect(collapsed).toMatch(/data-slot="room-activity-list"[^>]*hidden=""/);
 
   const expanded = render();
   expect(expanded).toContain('aria-expanded="true"');
-  expect(expanded).not.toMatch(/data-slot="room-delivery-panel"[^>]*hidden=""/);
+  expect(expanded).not.toMatch(/data-slot="room-activity-list"[^>]*hidden=""/);
   expect(expanded).toContain('data-target-status="queued"');
   expect(expanded.match(/>Queued<\//g)).toHaveLength(1);
   expect(expanded).toContain("Stop Ada");
@@ -164,7 +169,7 @@ it("shows Stop for the running member and no retry for a failed native run", () 
   expect(html).not.toContain("Retry delivery to Lin");
 });
 
-it("shows the invited member's actual delivery under the Bot's invitation, not under a reply", () => {
+it("keeps stop at the composer and offers history only on the original invitation", () => {
   const { invitation, state } = makeInvitationState();
   const run = makeRun(adaId);
   const reply = makeRoomMessage(3, {
@@ -190,9 +195,49 @@ it("shows the invited member's actual delivery under the Bot's invitation, not u
         onOpenAnchor={() => {}}
       />,
     );
-  expect(show(invitation)).toContain("Stop Ada");
+  expect(show(invitation)).toContain("Delivery details");
+  expect(show(invitation)).not.toContain("Stop Ada");
+  const activity = render(<RoomComposerActivity {...{ environmentId, roomId }} />);
+  expect(activity).toContain("Stop Ada");
+  expect(activity).toContain("Replying…");
+  expect(activity).not.toContain("Thinking");
   expect(show(message)).not.toContain("Stop Ada");
-  expect(show(reply)).not.toContain("room-delivery-panel");
+  expect(show(reply)).not.toContain("Delivery details");
+});
+
+it("excludes deleted rounds and only hands off thinking to matching readable replies", () => {
+  const run = makeRun(adaId);
+  const state = makeRoomState([makeDelivery(adaId, "native_accepted")]);
+  const reply = makeRoomMessage(2, {
+    author: { kind: "bot", botId: adaId },
+    replyToMessageId: message.messageId,
+    nativeSource: { threadId: run.threadId, runId: run.id, messageId: null },
+  });
+  mock.runs.set(run.threadId, [run]);
+  const show = (item: typeof message, source = message) => {
+    mock.state = { ...state, roomMessages: { [source.messageId]: source, [item.messageId]: item } };
+    return render(<RoomComposerActivity {...{ environmentId, roomId }} />);
+  };
+  expect(show({ ...reply, bodyText: " " })).toContain("Thinking");
+  expect(show({ ...reply, replyToMessageId: null })).toContain("Thinking");
+  expect(
+    show({ ...reply, nativeSource: { ...reply.nativeSource!, runId: makeRun(linId).id } }),
+  ).toContain("Thinking");
+  expect(show(reply)).toContain("Replying…");
+  expect(show(reply)).not.toContain("thinking-dots");
+  expect(show(reply, { ...message, publicationStatus: "deleted" })).toBe("");
+  mock.runs.set(run.threadId, [makeRun(adaId, "completed")]);
+  expect(show(reply)).toBe("");
+  expect(
+    render(
+      <ConnectedRoomDeliveryStrip
+        environmentId={environmentId}
+        roomId={roomId}
+        messageId={message.messageId}
+        placement="history"
+      />,
+    ),
+  ).toContain("Completed");
 });
 
 it("keeps a removed author's reply visible as Interrupted", () => {
@@ -209,8 +254,15 @@ it("keeps a removed author's reply visible as Interrupted", () => {
     },
     roomMessages: { ...state.roomMessages, [reply.messageId]: reply },
   };
+  const projected = projectRoomTimelineMessages(mock.state, roomId).find(
+    (item) => item.messageId === reply.messageId,
+  )!;
   const html = render(
-    <ConnectedRoomDeliveryStrip {...{ environmentId, roomId }} messageId={reply.messageId} />,
+    <TimelineRow
+      row={{ kind: "room", key: reply.messageId, message: projected }}
+      environmentId={environmentId}
+      onOpenAnchor={() => {}}
+    />,
   );
   expect(html).toContain("Interrupted");
 });
@@ -234,7 +286,7 @@ it("shows the Coordinator default, explicit chips and unavailable-recipient feed
         {...props}
       />,
     );
-  const defaultHint = "Without a mention, the coordinator receives your message.";
+  const defaultHint = `To ${coordinator.name} · Coordinator`;
   expect(show([])).toContain(defaultHint);
   const explicit = show([adaId, linId]);
   expect(explicit).not.toContain(defaultHint);
@@ -290,6 +342,13 @@ it("keeps an unresolved request when the control is no longer offered", () => {
   expect(settledProjection).toContain("Retry delivery to Ada");
   expect(settledProjection).not.toContain("Request accepted.");
   expect(settledProjection).toContain("Retry delivery to Lin");
+  const run = makeRun(adaId);
+  mock.runs.set(run.threadId, [run]);
+  mock.state = makeRoomState([makeDelivery(adaId, "native_accepted", 3), linRejected]);
+  const running = render(<RoomComposerActivity {...{ environmentId, roomId }} />);
+  expect(running).toContain("Stop Ada");
+  expect(running).toContain("Retry delivery to Ada");
+  expect(running).toContain("The same request is still unresolved.");
   expect(readRoomDeliveryAttempt(environmentId, "retry", adaRejected.deliveryId)?.envelope).toEqual(
     envelope,
   );

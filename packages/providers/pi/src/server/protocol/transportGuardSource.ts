@@ -16,6 +16,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { registerHooks, syncBuiltinESMExports } from "node:module";
+import { hostname } from "node:os";
 import { fileURLToPath, pathToFileURL, urlToHttpOptions } from "node:url";
 import { once } from "node:events";
 import { Readable, pipeline } from "node:stream";
@@ -288,6 +289,7 @@ function frameCustomMessage(content) {
 }
 
 const guard = Object.freeze({
+  executionLocation: Object.freeze({ host: hostname(), cwd: process.cwd() }),
   installTransport(undici) {
     if (installedTransport) return;
     installingTransport = true;
@@ -541,7 +543,7 @@ const codingAgent = (source) => {
     "options2?.sessionId===sessionManager.getSessionId()&&(globalThis.__exodusTransportGuard.notePromptCache(sessionManager.getSessionId(),model2,getPromptCacheTtlMs(model2,requestOptions)),cacheWarmer.start({model:model2,context,options:requestOptions},cacheContextIsCurrent(model2)))");
   patched = replaceOnce(patched,
     'case"get_state":{let state2={model:session.model,',
-    'case"get_state":{let state2={model:session.model,exodusSessionLeafId:session.sessionManager.getLeafId(),exodusPromptCache:globalThis.__exodusTransportGuard.promptCacheFor(session),exodusCompactionReserveTokens:globalThis.__exodusTransportGuard.compactionReserveFor(session),');
+    'case"get_state":{let state2={model:session.model,exodusExecutionLocation:globalThis.__exodusTransportGuard.executionLocation,exodusSessionLeafId:session.sessionManager.getLeafId(),exodusPromptCache:globalThis.__exodusTransportGuard.promptCacheFor(session),exodusCompactionReserveTokens:globalThis.__exodusTransportGuard.compactionReserveFor(session),');
   // A standalone native /compact starts without before_agent_start. Assemble its
   // instructions before acknowledging this Run; automatic compaction uses the agent turn's ack.
   return replaceOnce(patched,

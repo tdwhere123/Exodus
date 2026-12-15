@@ -1,10 +1,11 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { T, useGT, Var } from "gt-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import {
   useId,
   useLayoutEffect,
+  useRef,
   useState,
   type ComponentProps,
   type Dispatch,
@@ -23,8 +24,10 @@ import {
   CARD_EXIT_TRANSITION,
   CARD_TRANSITION,
   INSTANT_TRANSITION,
+  SPRING_SNAP,
   useExodusReducedMotion,
 } from "../motion/motionTokens";
+import { animatePanelSpring } from "../motion/panelSpring";
 import { Button } from "../primitives/button";
 import { AnimatedHeight } from "../surfaces/AnimatedHeight";
 import { Popover, PopoverCreateHandle, PopoverPopup } from "./popover";
@@ -217,20 +220,25 @@ export function FloatingDetailsCard({
     </div>
   );
 
-  const dockedNode = (
-    <FloatingDetailsDock
-      open={mode === "docked" && open}
-      ariaLabel={ariaLabel}
-      placement={placement}
-      topInset={topInset}
-      density={density}
-      className={dockedClassName}
-    >
-      {card}
-    </FloatingDetailsDock>
+  // Closing releases the activity column's portal immediately. Presence must
+  // retain that portal and its last geometry to reverse a close in place.
+  const docked = (
+    <AnimatePresence initial={false}>
+      {mode === "docked" && open ? (
+        <FloatingDetailsDock
+          key="floating-details-dock"
+          portalContainer={portalContainer}
+          ariaLabel={ariaLabel}
+          placement={placement}
+          topInset={topInset}
+          density={density}
+          className={dockedClassName}
+        >
+          {card}
+        </FloatingDetailsDock>
+      ) : null}
+    </AnimatePresence>
   );
-  const docked =
-    mode === "docked" && portalContainer ? createPortal(dockedNode, portalContainer) : dockedNode;
 
   if (mode === "docked" && !anchor) return docked;
 
@@ -242,6 +250,8 @@ export function FloatingDetailsCard({
     >
       {docked}
       <PopoverPopup
+        render={<FloatingDetailsPopup open={mode === "popover" && open} />}
+        data-floating-details-motion=""
         anchor={anchor}
         align={align}
         alignOffset={alignOffset}
@@ -264,9 +274,33 @@ export function FloatingDetailsCard({
   );
 }
 
-// L2 overlay layer: glides crisply in from the right margin with zero overshoot.
-const DOCK_HIDDEN = { opacity: 0, x: 12, scale: 0.97 } as const;
-const DOCK_SHOWN = { opacity: 1, x: 0, scale: 1 } as const;
+function FloatingDetailsPopup({ open, ref, ...props }: ComponentProps<"div"> & { open: boolean }) {
+  const popup = useRef<HTMLDivElement>(null);
+  const travel = useRef({ position: open ? 0 : 1, velocity: 0 });
+  const reducedMotion = useExodusReducedMotion();
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- start on the Base UI popup before it checks native animations for exit completion
+  useLayoutEffect(() => {
+    const element = popup.current;
+    const to = open ? 1 : 0;
+    const { position, velocity } = travel.current;
+    if (reducedMotion || !element?.animate || (position === to && !velocity)) {
+      travel.current = { position: to, velocity: 0 };
+      return;
+    }
+    const spring = animatePanelSpring(element, position, to, velocity, (progress) => ({
+      opacity: progress,
+      transform: `translateY(${-6 * (1 - progress)}px)`,
+    }));
+    return () => {
+      travel.current = spring.interrupt();
+    };
+  }, [open, reducedMotion]);
+
+  return useRender({ ref: [popup, ref ?? null], props });
+}
+
+const DOCK_HIDDEN = { opacity: 0, x: 10, y: -3 } as const;
+const DOCK_SHOWN = { opacity: 1, x: 0, y: 0 } as const;
 
 function FloatingDetailsBody({
   contentKey,
@@ -313,7 +347,7 @@ function FloatingDetailsBody({
 }
 
 function FloatingDetailsDock({
-  open,
+  portalContainer,
   ariaLabel,
   placement,
   topInset,
@@ -321,7 +355,7 @@ function FloatingDetailsDock({
   className,
   children,
 }: {
-  readonly open: boolean;
+  readonly portalContainer: HTMLElement | null;
   readonly ariaLabel: string | undefined;
   readonly placement: FloatingDetailsCardPlacement | null;
   readonly topInset: number;
@@ -330,48 +364,42 @@ function FloatingDetailsDock({
   readonly children: ReactNode;
 }) {
   const reducedMotion = useExodusReducedMotion();
-  return (
-    <AnimatePresence initial={false}>
-      {open ? (
-        <motion.aside
-          key="floating-details-dock"
-          aria-label={ariaLabel}
-          className={cn(
-            "z-20",
-            placement && "absolute",
-            topInset > 0 &&
-              "transition-[top] duration-(--ex-duration-micro) ease-(--ex-ease-crisp) motion-reduce:transition-none",
-            className,
-          )}
-          style={
-            placement
-              ? {
-                  right: placement.right,
-                  top: placement.y,
-                  width: placement.width,
-                  maxHeight: placement.height,
-                }
-              : {}
-          }
-          initial={reducedMotion ? false : DOCK_HIDDEN}
-          animate={{
-            ...DOCK_SHOWN,
-            transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
-          }}
-          exit={
-            reducedMotion
-              ? { opacity: 0, transition: INSTANT_TRANSITION }
-              : { ...DOCK_HIDDEN, transition: CARD_EXIT_TRANSITION }
-          }
-          data-density={density}
-          data-floating-details-panel="docked"
-          data-slot="floating-details-dock"
-        >
-          {children}
-        </motion.aside>
-      ) : null}
-    </AnimatePresence>
+  const present = useIsPresent();
+  // In-flow cards already occupy their full gutter at both widths.
+  const hidden = placement ? DOCK_HIDDEN : { opacity: 0 };
+  const panel = (
+    <motion.aside
+      inert={!present}
+      aria-label={ariaLabel}
+      className={cn(
+        "z-20",
+        placement && "absolute",
+        topInset > 0 &&
+          "transition-[top] duration-(--ex-duration-micro) ease-(--ex-ease-crisp) motion-reduce:transition-none",
+        className,
+      )}
+      style={
+        placement
+          ? {
+              right: placement.right,
+              top: placement.y,
+              width: placement.width,
+              maxHeight: placement.height,
+            }
+          : {}
+      }
+      initial={reducedMotion ? false : hidden}
+      animate={DOCK_SHOWN}
+      exit={reducedMotion ? { opacity: 0 } : hidden}
+      transition={reducedMotion ? INSTANT_TRANSITION : SPRING_SNAP}
+      data-density={density}
+      data-floating-details-panel="docked"
+      data-slot="floating-details-dock"
+    >
+      {children}
+    </motion.aside>
   );
+  return portalContainer ? createPortal(panel, portalContainer) : panel;
 }
 
 /** Compact identity header: portrait, name, role/presence subtitle and a trailing overflow slot. */

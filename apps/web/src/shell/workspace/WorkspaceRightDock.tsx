@@ -100,9 +100,7 @@ export function renderWorkspaceCompanion({
             }
           }}
           onBindProject={(botId) => openBotConfig(botId, "access")}
-          onSelectSkill={() => openBotConfig(activeConversation.botId, "skills")}
           onOpenPersona={openPersona}
-          onOpenPersonaHistory={openPersona}
           onCreateFork={() => handleCreateFork()}
           onCreateAutomation={(botId) => {
             createAutomation(botId);

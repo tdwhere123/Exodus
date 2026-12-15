@@ -291,6 +291,38 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     expect(commands).toHaveLength(2);
   });
 
+  it("only offers a workspace link when the exact copy and its opener are known", () => {
+    const workItemId = WorkItemId.make("work-copy");
+    const attempt = makeWorkerAttempt(workItemId);
+    const domainState = {
+      ...makeWorkerBaseDomainState(),
+      workItems: { [workItemId]: makeWorkerItem({ workItemId }) },
+      workAttempts: { [attempt.attemptId]: attempt },
+    };
+    const onOpenWorkspaceCopy = vi.fn();
+    for (const worktreePath of [null, "/copies/feature"]) {
+      const html = render(
+        <WorkerLayerSurface
+          domainState={domainState}
+          workItemId={workItemId}
+          threadDetail={{ branch: "feature", worktreePath }}
+          onOpenWorkspaceCopy={onOpenWorkspaceCopy}
+          onBack={() => {}}
+        />,
+      );
+      if (!worktreePath) {
+        expect(html).toContain("Git branch");
+        expect(capturedReadOnlyProps?.onOpenWorkspaceCopy).toBeUndefined();
+      } else {
+        expect(html).toContain("Open workspace copy");
+        capturedReadOnlyProps?.onOpenWorkspaceCopy?.();
+        expect(onOpenWorkspaceCopy).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ worktreePath }),
+        );
+      }
+    }
+  });
+
   it("renders waiting_resource host notice and allows cancelling while waiting", () => {
     const workId = WorkItemId.make("work-wait-res");
     const commands: CommandEnvelope[] = [];
@@ -316,6 +348,9 @@ describe("ConnectedWorkerDelegation and ConnectedWorkerLayerView", () => {
     );
 
     expect(html).toContain('data-slot="worker-resource-wait-notice"');
+    expect(html).toContain('data-slot="worker-location"');
+    expect(html).toContain("Started in");
+    expect(html).toContain("Unknown");
     expect(html).toContain("Low available host memory headroom");
     expect(html).toContain(">Stop</button>");
 

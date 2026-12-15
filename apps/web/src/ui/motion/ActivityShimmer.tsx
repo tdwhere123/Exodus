@@ -30,13 +30,16 @@ export function ActivityShimmer({
 export function ThinkingDots({
   label,
   className,
+  floating = false,
 }: {
+  readonly floating?: boolean;
   readonly label?: string | undefined;
   readonly className?: string | undefined;
 }) {
   return (
     <span
       data-slot="thinking-dots"
+      data-floating={floating || undefined}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}

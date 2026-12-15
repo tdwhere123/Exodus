@@ -150,7 +150,6 @@ function ConversationBody({
     if (visible && owner.kind === "main") markRead(owner.botId);
   }, [visible, owner.botId, owner.kind]);
   const clock = useConversationClock(scene.clock);
-  const translate = useMessages();
   const { store, placement, locale } = scene;
   const desk = placement === "collage" && !scene.isReference;
   const fork = forks.find((f) => f.owner.conversationId === owner.conversationId);
@@ -168,8 +167,7 @@ function ConversationBody({
         desk && !documentPanel && owner.kind === "main" && branch
           ? (order, text) => {
               const next = branch(owner, order, text);
-              if (openDeskFork(store, next, translate))
-                setReveal?.({ destination: "branch", fork: next });
+              if (openDeskFork(store, next)) setReveal?.({ destination: "branch", fork: next });
             }
           : undefined
       }
@@ -615,24 +613,6 @@ export default function LabWorkspace({
           >
             <DeskCreationDialogs />
             <ExodusShell
-              layoutMenu={
-                placement === "collage" && !context.isReference
-                  ? {
-                      create: pick(
-                        { zh: "将当前布局存为新空间", en: "Save layout as new space" },
-                        context.locale,
-                      ),
-                      pin: pick(
-                        { zh: "更新当前空间布局", en: "Update current layout" },
-                        context.locale,
-                      ),
-                      back: pick(
-                        { zh: "返回上一布局", en: "Back to previous layout" },
-                        context.locale,
-                      ),
-                    }
-                  : undefined
-              }
               navigationToggleSlot={
                 placement === "collage" ? (
                   <DeskNavigationToggle

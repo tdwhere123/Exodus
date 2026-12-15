@@ -3,6 +3,7 @@ import { makeMilestoneDeepLinkOpenRequest } from "@exodus/client-runtime/protoco
 import type { ArtifactResourceRef, ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceWaitSummary } from "@exodus/client-runtime/host";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
+import { selectCurrentWorkAttempt } from "@exodus/client-runtime/work";
 import type {
   EnvironmentId,
   RequestId,
@@ -10,6 +11,7 @@ import type {
   WorkItemId,
 } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
+import { isRemotePlacement, resolveWorkPlacement } from "@exodus/contracts/work";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -275,26 +277,6 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
     );
   };
 
-  const handleOpenWorkspaceCopy = projected.identity.workspaceCopyLabel
-    ? () => {
-        if (props.onOpenWorkspaceCopy) {
-          props.onOpenWorkspaceCopy(projected.delegation);
-          return;
-        }
-        if (projected.delegation.workItem.projectId) {
-          spaceStore.openResourceInTemporaryLayer(
-            {
-              kind: "git",
-              projectId: projected.delegation.workItem.projectId,
-            },
-            ...(projected.identity.workspaceCopyLabel
-              ? [{ label: projected.identity.workspaceCopyLabel }]
-              : []),
-          );
-        }
-      }
-    : undefined;
-
   const handleOpenArtifact = async (artifactId: string) => {
     const attempt = ++artifactRead.current;
     const work = projected.delegation.workItem;
@@ -360,6 +342,7 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
   return (
     <WorkerReadOnlyView
       {...projected.identity}
+      location={projected.location}
       containerRef={attachTheme}
       appearance={props.appearance ?? theme.appearance}
       brief={projected.brief}
@@ -396,7 +379,11 @@ export function WorkerLayerSurface(props: WorkerLayerSurfaceProps) {
           }
         : {})}
       {...(projected.result ? { result: projected.result } : {})}
-      {...(handleOpenWorkspaceCopy ? { onOpenWorkspaceCopy: handleOpenWorkspaceCopy } : {})}
+      {...(projected.identity.workspaceCopyLabel &&
+      projected.delegation.worktreePath &&
+      props.onOpenWorkspaceCopy
+        ? { onOpenWorkspaceCopy: () => props.onOpenWorkspaceCopy?.(projected.delegation) }
+        : {})}
       onOpenArtifact={handleOpenArtifact}
       onBringIntoConversation={handleBringIntoConversation}
     />
@@ -418,6 +405,36 @@ export interface ConnectedWorkerLayerViewProps {
   readonly onOpenArtifact?: ((artifactId: string) => void) | undefined;
 }
 
+export function useWorkerThreadDetail(
+  environmentId: EnvironmentId | null,
+  state: DomainProjectionState,
+  workItemId: WorkItemId | null,
+) {
+  const currentAttempt = workItemId ? selectCurrentWorkAttempt(state, workItemId) : null;
+  // A remote attempt has a controller-side placeholder, not a local execution thread.
+  const localThreadId =
+    currentAttempt && !isRemotePlacement(resolveWorkPlacement(currentAttempt))
+      ? currentAttempt.childThreadId
+      : null;
+  const childThreadState = useEnvironmentThread(environmentId, localThreadId);
+  const childThreadProjection = Option.getOrNull(childThreadState.data);
+
+  if (!childThreadProjection || childThreadProjection.thread.id !== localThreadId) return null;
+  const { thread, runs, messages, turnItems, runtimeRequests } = childThreadProjection;
+  return {
+    threadId: thread.id,
+    detail: {
+      runs,
+      messages,
+      turnItems,
+      runtimeRequests,
+      model: thread.modelSelection.model,
+      branch: thread.branch,
+      worktreePath: thread.worktreePath,
+    } satisfies WorkerThreadDetailInput,
+  };
+}
+
 export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId =
@@ -426,28 +443,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
   const domain = useExodusDomainProjection(environmentId);
   const physicalResource = useExodusPassivePhysicalResource(environmentId);
   const dispatchExodus = useExodusDispatchCommand({ reportFailure: false });
-
-  const workItem = domain.state.workItems[props.workItemId];
-  const currentAttempt =
-    workItem && workItem.currentAttemptId !== null
-      ? (domain.state.workAttempts[workItem.currentAttemptId] ?? null)
-      : null;
-  const childThreadState = useEnvironmentThread(
-    environmentId,
-    currentAttempt?.childThreadId ?? null,
-  );
-  const childThreadProjection = Option.getOrNull(childThreadState.data);
-
-  const threadDetail: WorkerThreadDetailInput | undefined = childThreadProjection
-    ? {
-        messages: childThreadProjection.messages,
-        turnItems: childThreadProjection.turnItems,
-        runtimeRequests: childThreadProjection.runtimeRequests,
-        model: childThreadProjection.thread.modelSelection.model,
-        branch: childThreadProjection.thread.branch,
-        worktreePath: childThreadProjection.thread.worktreePath,
-      }
-    : undefined;
+  const child = useWorkerThreadDetail(environmentId, domain.state, props.workItemId);
 
   const dispatchCommand: DispatchWorkerCommand | undefined =
     environmentId === null
@@ -474,7 +470,7 @@ export function ConnectedWorkerLayerView(props: ConnectedWorkerLayerViewProps) {
       status={status}
       physicalResourceWait={physicalResource.waitSummary}
       physicalResourceAdmission={physicalResource.admission.state}
-      threadDetail={threadDetail}
+      threadDetail={child?.detail}
       interactionStore={props.interactionStore}
       spaceStore={props.spaceStore}
       dispatchCommand={dispatchCommand}

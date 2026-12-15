@@ -125,6 +125,7 @@ export interface HistoryRailSelectionHandlers {
 }
 
 interface MainTrackDraft {
+  readonly bindingId: BindingId | null;
   readonly id: string;
   readonly role: BranchRailRole;
   readonly displayOrder: number;
@@ -205,6 +206,7 @@ export function resolveRulerTargetAtOffset(
 function collectAnchors(input: ConversationHistoryProjectionInput) {
   const { conversationId } = input;
   const chaptersById = new Map<string, ChapterAnchorProjection>();
+  const removedMarks = new Set<string>();
   const fromState = input.projectionState
     ? selectChapterAnchorsForConversation(input.projectionState, conversationId)
     : [];
@@ -214,6 +216,15 @@ function collectAnchors(input: ConversationHistoryProjectionInput) {
     }
   }
   for (const anchor of input.ruler?.anchors ?? []) {
+    // A retained ruler can predate a deletion. The live projection owns manual marks.
+    if (
+      input.projectionState &&
+      anchor.kind === "user_mark" &&
+      !chaptersById.has(anchor.anchorId)
+    ) {
+      removedMarks.add(anchor.anchorId);
+      continue;
+    }
     if (anchor.conversationId === conversationId && isNonWorkerChapterAnchor(anchor)) {
       chaptersById.set(anchor.anchorId, chaptersById.get(anchor.anchorId) ?? anchor);
     }
@@ -235,17 +246,23 @@ function collectAnchors(input: ConversationHistoryProjectionInput) {
     a.anchorId.localeCompare(b.anchorId);
   return {
     chapterAnchors: [...chaptersById.values()].toSorted(byOrder),
+    removedMarks,
     forkAnchors: [...forksById.values()].toSorted(byOrder),
   };
 }
 
 function findMainDraftForOrder(
   drafts: readonly MainTrackDraft[],
-  turnItemId: TurnItemId | null,
-  displayOrder: number,
+  {
+    bindingId,
+    turnItemId,
+    displayOrder,
+  }: Pick<ChapterAnchorProjection, "bindingId" | "turnItemId" | "displayOrder">,
 ): MainTrackDraft | null {
   if (turnItemId !== null) {
-    const exact = drafts.find((draft) => draft.turnItemId === turnItemId);
+    const exact = drafts.find(
+      (draft) => draft.bindingId === bindingId && draft.turnItemId === turnItemId,
+    );
     if (exact) return exact;
   }
   const containing = drafts.find(
@@ -260,8 +277,31 @@ function findMainDraftForOrder(
   return preceding ?? drafts[0] ?? null;
 }
 
+export function historyTurnTarget(
+  conversationId: ConversationId,
+  { bindingId, turnItemId, displayOrder }: TimelineWindowItem,
+  options?: WindowCountOptions,
+): HistoryRailTurnItemTarget {
+  return {
+    kind: "turn_item",
+    conversationId,
+    bindingId,
+    turnItemId,
+    displayOrder,
+    anchorId: null,
+    chapterAnchor: null,
+    request: makeTimelineWindowAroundTurnItemRequest({
+      conversationId,
+      bindingId,
+      turnItemId,
+      ...options,
+    }),
+  };
+}
+
 function buildMainTrackDrafts(
   input: ConversationHistoryProjectionInput,
+  removedMarks: ReadonlySet<string>,
   loadedMessages: readonly LoadedMessageWindowItem[],
   windowOptions: WindowCountOptions,
   labels: {
@@ -272,7 +312,9 @@ function buildMainTrackDrafts(
   },
 ): MainTrackDraft[] {
   const { conversationId } = input;
-  const loadedTurnIds = new Set(loadedMessages.map((item) => item.turnItemId));
+  const loadedTurnIds = new Set(
+    loadedMessages.map((item) => JSON.stringify([item.bindingId, item.turnItemId])),
+  );
   let minLoaded = Number.POSITIVE_INFINITY;
   let maxLoaded = Number.NEGATIVE_INFINITY;
   for (const item of input.loadedItems) {
@@ -281,14 +323,20 @@ function buildMainTrackDrafts(
   }
   const drafts: MainTrackDraft[] = [];
 
-  for (const bucket of input.ruler?.buckets ?? []) {
+  for (const original of input.ruler?.buckets ?? []) {
+    const bucket =
+      original.representativeAnchorId !== null && removedMarks.has(original.representativeAnchorId)
+        ? { ...original, representativeAnchorId: null }
+        : original;
     const overlaps =
       input.loadedItems.length > 0 &&
       bucket.endDisplayOrder >= minLoaded &&
       bucket.startDisplayOrder <= maxLoaded;
     if (
       overlaps &&
-      (loadedTurnIds.has(bucket.representativeTurnItemId) ||
+      (loadedTurnIds.has(
+        JSON.stringify([bucket.representativeBindingId, bucket.representativeTurnItemId]),
+      ) ||
         (bucket.startDisplayOrder >= minLoaded && bucket.endDisplayOrder <= maxLoaded))
     ) {
       continue;
@@ -296,6 +344,7 @@ function buildMainTrackDrafts(
     const request = buildWindowAroundBucketRequest(conversationId, bucket, windowOptions);
     drafts.push({
       id: `bucket:${bucket.bucketIndex}:${bucket.representativeTurnItemId}`,
+      bindingId: bucket.representativeBindingId,
       role: "assistant",
       displayOrder: bucket.startDisplayOrder,
       markdown: `${labels.bucket} #${bucket.bucketIndex + 1}`,
@@ -323,14 +372,9 @@ function buildMainTrackDrafts(
     const role: BranchRailRole = item.item.type === "user_message" ? "user" : "assistant";
     const bindingSwitched = previousBindingId !== null && previousBindingId !== item.bindingId;
     previousBindingId = item.bindingId;
-    const request = makeTimelineWindowAroundTurnItemRequest({
-      conversationId,
-      bindingId: item.bindingId,
-      turnItemId: item.turnItemId,
-      ...windowOptions,
-    });
     drafts.push({
       id: `turn:${item.bindingId}:${item.turnItemId}`,
+      bindingId: item.bindingId,
       role,
       displayOrder: item.displayOrder,
       markdown: item.item.text.trim() || item.textPreview,
@@ -341,16 +385,7 @@ function buildMainTrackDrafts(
       maxDisplayOrder: item.displayOrder,
       landmark: bindingSwitched ? { kind: "segment", label: labels.segment } : undefined,
       chapterAnchor: null,
-      target: {
-        kind: "turn_item",
-        conversationId,
-        bindingId: item.bindingId,
-        turnItemId: item.turnItemId,
-        displayOrder: item.displayOrder,
-        anchorId: null,
-        chapterAnchor: null,
-        request,
-      },
+      target: historyTurnTarget(conversationId, item, windowOptions),
     });
   }
 
@@ -365,7 +400,7 @@ function applyChapterAnchorsToDrafts(
   assistantLabel: string,
 ): void {
   for (const anchor of chapterAnchors) {
-    const host = findMainDraftForOrder(drafts, anchor.turnItemId, anchor.displayOrder);
+    const host = findMainDraftForOrder(drafts, anchor);
     const incoming = {
       kind: (anchor.kind === "user_mark" ? "chapter" : "segment") as "chapter" | "segment",
       label: anchor.title,
@@ -390,6 +425,7 @@ function applyChapterAnchorsToDrafts(
         authorLabel: assistantLabel,
         timestamp: formatRailTime(anchor.anchoredAt, input),
         turnItemId: anchor.turnItemId,
+        bindingId: anchor.bindingId,
         minDisplayOrder: anchor.displayOrder,
         maxDisplayOrder: anchor.displayOrder,
         landmark: incoming,
@@ -432,7 +468,7 @@ export function projectConversationBranchHistory(
     ...(input.beforeCount === undefined ? {} : { beforeCount: input.beforeCount }),
     ...(input.afterCount === undefined ? {} : { afterCount: input.afterCount }),
   };
-  const { chapterAnchors, forkAnchors } = collectAnchors(input);
+  const { chapterAnchors, forkAnchors, removedMarks } = collectAnchors(input);
   // Navigate prompts, not the Bot's intermediate replies. Preserve the exact location
   // of explicit forks and landmarks even when they were attached to a Bot reply.
   const landmarkItems = new Set(
@@ -459,10 +495,14 @@ export function projectConversationBranchHistory(
       landmarkItems.has(JSON.stringify([item.bindingId, item.turnItemId])),
   );
 
-  const drafts = buildMainTrackDrafts(input, loadedMessages, windowOptions, labels);
+  const drafts = buildMainTrackDrafts(input, removedMarks, loadedMessages, windowOptions, labels);
   for (const item of input.loadedItems) {
     if (item.item.type !== "handoff" && item.item.type !== "compaction") continue;
-    const host = findMainDraftForOrder(drafts, null, item.displayOrder);
+    const host = findMainDraftForOrder(drafts, {
+      bindingId: item.bindingId,
+      turnItemId: null,
+      displayOrder: item.displayOrder,
+    });
     if (host && host.landmark === undefined) {
       host.landmark = { kind: "segment", label: item.textPreview.trim() || labels.segment };
     }
@@ -492,7 +532,7 @@ export function projectConversationBranchHistory(
   }
 
   for (const fork of forkAnchors) {
-    const parentDraft = findMainDraftForOrder(drafts, fork.turnItemId, fork.displayOrder);
+    const parentDraft = findMainDraftForOrder(drafts, fork);
     const id = `fork:${fork.forkConversationId}:${fork.anchorId}`;
     turns.push({
       id,
@@ -533,14 +573,18 @@ export function resolveVisibleRailRangeForDisplayOrder(
   const mainTurns = projection.turns.filter((turn) => turn.branchId === projection.mainBranchId);
   let start: number | null = null;
   let end: number | null = null;
+  let preceding: number | null = null;
   for (let index = 0; index < mainTurns.length; index += 1) {
     const order = projection.displayOrderByTurnId.get(mainTurns[index]!.id);
+    if (order !== undefined && order < visibleRange.start) preceding = index;
     if (order !== undefined && order >= visibleRange.start && order <= visibleRange.end) {
       start ??= index;
       end = index;
     }
   }
-  return start === null || end === null ? null : { start, end };
+  // Long replies and tool rows can fill the viewport without their user turn.
+  if (start !== null && end !== null) return { start, end };
+  return preceding === null ? null : { start: preceding, end: preceding };
 }
 
 export function dispatchHistoryRailSelection(

@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
 import { WarningCircle } from "~/ui/icons";
 import { AutosaveStatus } from "~/ui/form/AutosaveStatus";
@@ -22,14 +22,20 @@ import { BotVoiceSettings } from "./voice/BotVoiceSettings";
 import { OptionPicker, PortraitPicker, RelationDialog } from "./CreateBotModal";
 import type { BotConfigModalProps, SkillConfigOption, SkillsSnapshot } from "./botConfigTypes";
 
-export function BotConfigModal({ open, onOpenChange, ...props }: BotConfigModalProps) {
+export function BotConfigModal({
+  open,
+  onOpenChange,
+  onOpenChangeComplete,
+  ...props
+}: BotConfigModalProps) {
   const gt = useGT();
   return (
     <RelationDialog
       open={open}
+      onOpenChangeComplete={onOpenChangeComplete}
       onOpenChange={onOpenChange}
       wide
-      heading={gt("Configure {name}", { name: props.bot.displayName })}
+      heading={gt("Bot settings")}
     >
       <BotSettings key={props.bot.id} {...props} />
     </RelationDialog>
@@ -42,13 +48,14 @@ function BotSettings(props: BotModalSettingsProps) {
   const gt = useGT();
   const reducedMotion = useReducedMotion() === true;
   const [section, setSection] = useState<Section>(props.initialSection ?? "general");
+  const accessTab = useRef<HTMLButtonElement>(null);
   const isReadOnly =
     props.bot.archived || props.bot.lifecycle === "deleting" || props.bot.lifecycle === "deleted";
   const sections: Record<Section, string> = {
     general: gt("General"),
     access: gt("Project access"),
     skills: gt("Skills"),
-    persona: gt("Persona"),
+    persona: gt("Long-Term Agreements"),
     more: gt("More"),
   };
   return (
@@ -58,8 +65,12 @@ function BotSettings(props: BotModalSettingsProps) {
           <button
             type="button"
             key={id}
+            ref={id === "access" ? accessTab : undefined}
             aria-pressed={section === id}
-            onClick={() => setSection(id)}
+            onClick={() => {
+              if (id === "persona") props.onOpenAgreements?.();
+              setSection(id);
+            }}
           >
             {sections[id]}
           </button>
@@ -77,13 +88,48 @@ function BotSettings(props: BotModalSettingsProps) {
           {section === "general" && (
             <>
               <General {...props} readOnly={isReadOnly} />
-              {props.voiceSettings ? (
+              {props.voiceSettings && (
                 <BotVoiceSettings
                   key={JSON.stringify(props.voiceSettings.profile)}
                   {...props.voiceSettings}
                   disabled={isReadOnly || props.voiceSettings.disabled}
                 />
-              ) : null}
+              )}
+              <div data-relation="bot-access-summary">
+                <InsetGroup>
+                  <FormRow
+                    label={<T>Project access</T>}
+                    interactive
+                    onClick={() => {
+                      accessTab.current?.focus();
+                      setSection("access");
+                    }}
+                    control={
+                      <span data-relation="bot-grants">
+                        {props.projects.length ? (
+                          <>
+                            {props.projects.filter((p) => p.granted).length} /{" "}
+                            {props.projects.length}
+                          </>
+                        ) : (
+                          <T>No registered projects</T>
+                        )}{" "}
+                        <span aria-hidden="true">›</span>
+                      </span>
+                    }
+                  />
+                  <FormRow
+                    label={<T>History inspection</T>}
+                    description={
+                      <T>
+                        This Bot has read-only access to history from its own conversations, Forks,
+                        and active Rooms. Workers do not inherit this access.
+                      </T>
+                    }
+                    control={<T>Enabled by default</T>}
+                  />
+                </InsetGroup>
+              </div>
             </>
           )}
           {section === "access" && (
@@ -140,34 +186,24 @@ function BotSettings(props: BotModalSettingsProps) {
           )}
           {section === "persona" && (
             <>
-              {isReadOnly && (
-                <p data-relation="relation-note">
-                  <T>Restore this Bot to revert or reset persona documents.</T>
-                </p>
-              )}
-              <p data-relation="relation-note">
-                <T>
-                  Managed autonomously by this Bot through conversation. View history, revert, or
-                  reset here.
-                </T>
-              </p>
-              {props.personaLoading && <LoadingNote label={<T>Loading persona…</T>} />}
+              {props.personaLoading && <LoadingNote label={<T>Loading…</T>} />}
               {props.personaError && (
                 <Alert variant="error">
                   <WarningCircle size={16} aria-hidden="true" />
                   <AlertDescription>{props.personaError}</AlertDescription>
                 </Alert>
               )}
-              {(["self_agreement", "self_habits"] as const).map((kind) => (
+              {!props.personaLoading && !props.personaError && (
                 <PersonaSection
-                  key={kind + props.persona[kind].revision}
-                  kind={kind}
-                  document={props.persona[kind]}
+                  key={props.persona.self_agreement.revision}
+                  kind="self_agreement"
+                  onOpenHistory={props.onOpenAgreementHistory}
+                  document={props.persona.self_agreement}
                   readOnly={isReadOnly}
                   onResetPersona={props.onResetPersona}
                   onRevertPersona={props.onRevertPersona}
                 />
-              ))}
+              )}
             </>
           )}
           {section === "more" && <LifecycleSection {...props} />}
@@ -194,39 +230,43 @@ function General({
 }: BotModalSettingsProps & { readonly readOnly: boolean }) {
   const gt = useGT();
   const nameId = useId();
+  const [choosing, setChoosing] = useState(false);
   const catalogPortrait = resolveNeighborPortrait(bot.avatarId);
   const portrait = bot.portraitSrc ?? catalogPortrait.src;
   const opticalCenter =
     bot.opticalCenter ?? (!bot.portraitSrc ? catalogPortrait.opticalCenter : null);
   return (
-    <FormSection
-      title={<T>General</T>}
-      action={
-        <span data-relation="relation-readiness">
-          {bot.modelReady ? <T>Ready</T> : <T>Model not ready</T>}
-        </span>
-      }
-    >
+    <div data-relation="bot-profile">
       {readOnly && (
         <p data-relation="relation-note">
           <T>This Bot is read-only while archived or deleting. Restore it in More to edit.</T>
         </p>
       )}
       <div data-relation="config-identity">
-        <PortraitStage
-          src={portrait}
-          alt={bot.displayName}
-          variant="headshot"
-          size={48}
-          shape="soft-round"
-          fallbackLabel={bot.displayName}
-          {...(opticalCenter ? { opticalCenter } : {})}
-        />
+        <button
+          data-relation="change-avatar"
+          type="button"
+          disabled={readOnly}
+          aria-expanded={choosing}
+          onClick={() => setChoosing(!choosing)}
+        >
+          <PortraitStage
+            src={portrait}
+            alt=""
+            variant="headshot"
+            size={44}
+            shape="soft-round"
+            fallbackLabel={bot.displayName}
+            {...(opticalCenter ? { opticalCenter } : {})}
+          />
+          <span>{gt("Change avatar")}</span>
+        </button>
         <div data-relation="relation-field">
           <label htmlFor={nameId}>
             <T>Display name</T>
           </label>
           <Input
+            size="sm"
             key={bot.displayName}
             id={nameId}
             defaultValue={bot.displayName}
@@ -243,47 +283,40 @@ function General({
           />
         </div>
       </div>
-      <PortraitPicker
-        selected={bot.avatarId}
-        disabled={readOnly}
-        onPick={onPickAvatar}
-        onUpload={onUploadAvatar}
-      />
-      <div data-relation="config-model">
-        <OptionPicker
-          label={gt("Default model")}
-          options={models}
-          value={bot.modelId}
+      {choosing && (
+        <PortraitPicker
+          selected={bot.avatarId}
           disabled={readOnly}
-          onChange={onSelectModel}
-          emptyLabel={gt("No default model")}
+          onPick={onPickAvatar}
+          onUpload={onUploadAvatar}
         />
-        {efforts.length > 0 || bot.effortId !== null ? (
+      )}
+      <div data-relation="bot-model-group">
+        <div data-relation="config-model">
           <OptionPicker
-            label={gt("Reasoning effort")}
-            options={efforts}
-            value={bot.effortId}
+            label={gt("Default model")}
+            options={models}
+            value={bot.modelId}
             disabled={readOnly}
-            onChange={onSelectEffort}
-            emptyLabel={gt("Model default")}
+            onChange={onSelectModel}
+            emptyLabel={gt("No default model")}
           />
-        ) : null}
+          {efforts.length > 0 || bot.effortId !== null ? (
+            <OptionPicker
+              label={gt("Reasoning effort")}
+              options={efforts}
+              value={bot.effortId}
+              disabled={readOnly}
+              onChange={onSelectEffort}
+              emptyLabel={gt("Model default")}
+            />
+          ) : null}
+        </div>
+        <span data-relation="relation-readiness">
+          {bot.modelReady ? <T>Ready</T> : <T>Model not ready</T>}
+        </span>
       </div>
-      <FormSection title={<T>Capabilities</T>}>
-        <InsetGroup>
-          <FormRow
-            label={<T>History inspection</T>}
-            description={
-              <T>
-                This Bot has read-only access to history from its own conversations, Forks, and
-                active Rooms. Workers do not inherit this access.
-              </T>
-            }
-            control={<T>Enabled by default</T>}
-          />
-        </InsetGroup>
-      </FormSection>
-    </FormSection>
+    </div>
   );
 }
 

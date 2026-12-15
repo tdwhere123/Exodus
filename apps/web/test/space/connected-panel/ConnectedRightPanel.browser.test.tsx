@@ -21,7 +21,6 @@ const TABS: readonly ConnectedPanelTab[] = [
 function Harness({
   presentation = "docked",
   suppressLayoutAnimation = false,
-  onPinTab,
   onSheetOpenChange,
   width = 720,
   height = 480,
@@ -30,7 +29,6 @@ function Harness({
 }: {
   readonly presentation?: "docked" | "sheet";
   readonly suppressLayoutAnimation?: boolean;
-  readonly onPinTab?: (tabId: string) => void;
   readonly onSheetOpenChange?: (open: boolean) => void;
   readonly width?: number;
   readonly height?: number;
@@ -59,7 +57,6 @@ function Harness({
           setTabs(tabs.filter((tab) => tab.id !== tabId));
           if (tabId === active) setActive("diff");
         }}
-        onPinTab={onPinTab}
         ariaLabel="Resources"
         presentation={presentation}
         suppressLayoutAnimation={suppressLayoutAnimation}
@@ -214,16 +211,13 @@ describe("ConnectedRightPanel", () => {
     );
   });
 
-  it("freezes the flare while the host drag-resizes and pins the active tab", async () => {
+  it("freezes the flare while the host drag-resizes", async () => {
     await page.viewport(1200, 800);
-    const onPinTab = vi.fn();
-    await using screen = await render(<Harness suppressLayoutAnimation onPinTab={onPinTab} />, {
+    await using screen = await render(<Harness suppressLayoutAnimation />, {
       router: false,
     });
     const flare = screen.container.querySelector<HTMLElement>('[data-connected="flare"]')!;
     expect(flare.dataset.layoutAnimated).toBe("false");
-    await userEvent.click(screen.getByRole("button", { name: "Pin Diff to this Space" }));
-    expect(onPinTab).toHaveBeenCalledWith("diff");
   });
 
   it("degrades to a bottom sheet that closes on Escape and from its handle", async () => {

@@ -4,11 +4,14 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import "~/ui/crate.css";
+import "~/shell/workspaceAppearance.css";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import { resolveExodusThemeAttributes } from "~/ui/theme";
 import { ComposerModelPicker } from "~/domains/interaction/composer/ComposerControls";
+import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
+import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { render } from "../../../render";
-import { MAIN_TARGET } from "./composer.test-fixtures";
+import { FORK_TARGET, MAIN_TARGET, REQ_1 } from "./composer.test-fixtures";
 
 const rgba = (value: string) => {
   const canvas = document.createElement("canvas");
@@ -32,7 +35,7 @@ it.each(["ember", "dark"] as const)(
   "separates the %s writing surface optically, without a rim or loss of keyboard focus",
   async (theme) => {
     await using screen = await render(
-      <div {...resolveExodusThemeAttributes(theme)} data-slot="exodus-composer">
+      <div data-ex-desktop="" {...resolveExodusThemeAttributes(theme)} data-slot="exodus-composer">
         <button>Before</button>
         <ComposerSurface.Host contextRow={theme === "dark"}>
           <textarea aria-label="Draft" data-slot="composer-input" />
@@ -93,6 +96,66 @@ const modelSummary = {
     { id: "high", label: "High" },
   ],
 } as const;
+
+it("preserves inherited off when selecting the same Fork model without an effort tray", async () => {
+  const onSelectModel = vi.fn();
+  const selection = { ...modelSummary.selection, effort: "off" };
+  await using screen = await render(
+    <ComposerModelPicker
+      target={{ ...FORK_TARGET, modelSource: "inherited" }}
+      summary={{ ...modelSummary, selection, effortLevels: [] }}
+      disabled={false}
+      onSelectModel={onSelectModel}
+    />,
+    { router: false },
+  );
+  await screen.getByRole("button", { name: "Choose model and effort" }).click();
+  await expect.element(screen.getByText("deepseek/flash (off)")).toBeVisible();
+  await screen.getByText("DeepSeek Flash", { exact: true }).last().click();
+  expect(onSelectModel).toHaveBeenCalledExactlyOnceWith(selection);
+});
+
+it("restores the Bot default by keyboard without model options and preserves the Fork draft", async () => {
+  const update = vi.fn();
+  const store = createInteractionTargetStore({ storage: null });
+  store.setDraftText(FORK_TARGET.conversationId, "分支草稿");
+  const composer = (modelSource: "inherited" | "override", canUpdateModelOverride = true) => (
+    <ExodusComposer
+      target={{ ...FORK_TARGET, modelSource, canUpdateModelOverride }}
+      store={store}
+      modelSummary={{ selection: modelSummary.selection, modelLabel: modelSummary.modelLabel }}
+      createRequestId={() => REQ_1}
+      onUpdateModel={update}
+    />
+  );
+  await using screen = await render(composer("override"), { router: false });
+  const trigger = screen.getByRole("button", { name: "Choose model and effort" });
+  const reset = screen.getByRole("button", { name: "Restore Bot default" });
+  await trigger.click();
+  await expect.element(reset).toBeVisible();
+  (reset.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(update).toHaveBeenCalledExactlyOnceWith(
+    null,
+    expect.objectContaining({
+      command: "fork.updateModelOverride",
+      payload: expect.objectContaining({
+        expectedVersion: FORK_TARGET.expectedVersion,
+        forkConversationId: FORK_TARGET.forkConversationId,
+        modelOverride: null,
+      }),
+    }),
+  );
+  await expect.element(trigger).toHaveFocus();
+  await screen.rerender(composer("inherited"));
+  await trigger.click();
+  await expect.element(screen.getByText("Using Bot default.")).toBeVisible();
+  await expect.element(reset).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await screen.rerender(composer("override", false));
+  await expect.element(trigger).toBeDisabled();
+  expect(store.getDraft(FORK_TARGET.conversationId)?.text).toBe("分支草稿");
+});
 
 it("keeps effort keys inside the slider when a different model is highlighted", async () => {
   const selectModel = vi.fn();

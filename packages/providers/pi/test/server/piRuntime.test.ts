@@ -109,6 +109,7 @@ const makeFakePiHarness = (defer?: "compact" | "compactAndPrompts"): Effect.Effe
                   type === "get_state"
                     ? {
                         sessionId: "native-pi-sess-1",
+                        exodusExecutionLocation: { host: "pi-test", cwd: "/actual/pi-session" },
                         sessionFile: "/tmp/pi-sess-1.jsonl",
                         model: { provider: "anthropic", id: "claude-sonnet-4-5" },
                         thinkingLevel: "medium",
@@ -480,6 +481,12 @@ describe("AgentRuntimeProtocol PiRuntimeDriver", () => {
                 });
                 assert.strictEqual(setRes.modelSlug, "anthropic/claude-sonnet-4-5");
                 const tr = yield* session.readTranscript();
+                assert.isUndefined(tr.executionLocation);
+                const observed = yield* session.readTranscript({ includeSkills: true });
+                assert.deepEqual(observed.executionLocation, {
+                  host: "pi-test",
+                  cwd: "/actual/pi-session",
+                });
                 assert.strictEqual(tr.activeModel, "anthropic/claude-sonnet-4-5");
                 assert.strictEqual(tr.entries.length, 1);
                 const cmp = yield* session.compact({ instructions: "brief" });

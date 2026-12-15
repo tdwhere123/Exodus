@@ -58,7 +58,7 @@ export interface ComposerFooterProps {
   readonly voiceControl?: Omit<VoiceDictationControlProps, "onInsertTranscript"> | undefined;
   readonly onAttachFiles?: (() => void) | undefined;
   readonly onNativeFilesSelected: (files: FileList | null) => void;
-  readonly onSelectModel: (selection: PiModelSelection) => void;
+  readonly onSelectModel: (selection: PiModelSelection | null) => void | Promise<void>;
   readonly onStop: () => void;
   readonly onSend: () => void;
   readonly onTranscriptInserted: () => void;
@@ -150,6 +150,7 @@ export function ComposerFooter({
       <div data-slot="composer-footer-trail">
         {target && target.kind !== "room" && modelSummary ? (
           <ComposerModelPicker
+            key={target.conversationId}
             target={target}
             summary={modelSummary}
             effortDisplay={effortDisplay}

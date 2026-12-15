@@ -325,6 +325,7 @@ export const insertForkRowAndBuildChangesInTx = Effect.fn("ExodusForkStore.inser
       updatedAt: input.now,
     });
     const binding = yield* decodeBindingProjection({
+      workLocationCwd: input.projectId === null ? null : input.cwd,
       bindingId: input.bindingId,
       conversationId: input.forkConversationId,
       botId: input.botId,

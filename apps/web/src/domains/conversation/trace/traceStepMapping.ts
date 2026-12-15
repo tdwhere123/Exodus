@@ -157,6 +157,7 @@ function mapCommandStep(
     step: {
       id: item.id,
       kind: "command",
+      ...(item.executionLocation ? { executionLocation: item.executionLocation } : {}),
       label: commandLabel(program, item.status, status, resolve),
       ...(commandText ? { detail: commandText } : {}),
       ...(monoOutput !== undefined ? { monoOutput } : {}),

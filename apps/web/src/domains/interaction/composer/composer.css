@@ -1,3 +1,14 @@
+[data-slot="main-thinking"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 26px;
+  margin-block-end: 2px;
+  padding-inline: 12px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+
 [data-slot="composer-shell"] {
   box-sizing: border-box;
   padding: 0 16px 16px;
@@ -515,12 +526,6 @@
   background-color: var(--ex-hover-fill);
 }
 
-[data-slot="composer-send-button"]:not(:disabled):active,
-[data-slot="composer-stop-button"]:not(:disabled):active,
-[data-slot="composer-icon-btn"]:not(:disabled):active {
-  transform: scale(var(--ex-press-scale));
-}
-
 [data-slot="composer-send-button"]:focus-visible,
 [data-slot="composer-stop-button"]:focus-visible {
   outline: none;
@@ -705,6 +710,27 @@
   font-size: var(--ex-text-caption);
 }
 
+[data-slot="composer-model-fork"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-inline-start: 6px;
+  color: var(--ex-text-muted);
+}
+
+[data-slot="composer-fork-selection"] {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  color: var(--ex-text);
+}
+
+[data-slot="composer-model-fork"] [data-slot="composer-model-manage"] {
+  min-height: 24px;
+  color: var(--ex-accent);
+}
+
 [data-slot="composer-model-footer"] {
   display: flex;
   align-items: center;
@@ -740,6 +766,12 @@
 [data-slot="composer-model-manage"]:hover {
   background-color: var(--ex-hover-fill);
   color: var(--ex-text);
+}
+
+[data-slot="composer-model-status"] {
+  margin: 0 14px 4px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
 }
 
 [data-slot="composer-readonly-note"] {

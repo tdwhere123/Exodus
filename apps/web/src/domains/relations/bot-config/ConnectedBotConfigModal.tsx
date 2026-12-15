@@ -5,7 +5,7 @@ import type { DomainProjectionState } from "@exodus/client-runtime/protocol/proj
 import type {
   BotArchiveImpact,
   BotDeletionJobProgress,
-  PersonaBotDocuments,
+  PersonaDocumentView,
 } from "@exodus/contracts/bot";
 import { SkillId } from "@exodus/contracts/execution";
 import type { ServerProvider } from "@exodus/contracts/host";
@@ -21,6 +21,7 @@ import {
 } from "@exodus/contracts/protocol/identity";
 import { msg, T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { usePortraitUpload } from "../avatar/usePortraitUpload";
 import { useProviderSkillCatalogs } from "~/environments/server";
 import { m } from "~/i18n/messages";
 import { useProjects } from "~/environments/entities";
@@ -87,7 +88,7 @@ export interface ConnectedBotConfigModalProps extends ModalControls {
 interface PersonaSessionState {
   readonly loading: boolean;
   readonly error: string | null;
-  readonly documents: PersonaBotDocuments | null;
+  readonly documents: PersonaDocumentView | null;
   readonly historyByKind: Partial<Record<PersonaDocumentKind, PersonaHistoryState>>;
 }
 
@@ -137,6 +138,9 @@ export function ConnectedBotConfigModal({
     });
   }
 
+  const releaseTarget = (shown: boolean) => {
+    if (!shown) setRetainedTarget(null);
+  };
   const effectiveEnvId = open ? environmentId : (retainedTarget?.environmentId ?? null);
   const effectiveBotId = open ? botId : (retainedTarget?.botId ?? null);
   const effectiveInitialSection = open ? initialSection : retainedTarget?.initialSection;
@@ -153,7 +157,13 @@ export function ConnectedBotConfigModal({
     if (!open) return null;
     const isLoading = domainProjection.status === "loading" || domainProjection.status === "idle";
     return (
-      <RelationDialog open={open} onOpenChange={onOpenChange} wide heading={gt("Bot settings")}>
+      <RelationDialog
+        onOpenChangeComplete={releaseTarget}
+        open={open}
+        onOpenChange={onOpenChange}
+        wide
+        heading={gt("Bot settings")}
+      >
         <div data-relation="relation-body">
           {isLoading ? (
             <div data-relation="skills-loading" aria-busy="true">
@@ -190,6 +200,7 @@ export function ConnectedBotConfigModal({
   return (
     <ConnectedBotConfigSession
       key={`${effectiveEnvId}:${effectiveBotId}`}
+      onOpenChangeComplete={releaseTarget}
       open={open}
       onOpenChange={onOpenChange}
       environmentId={effectiveEnvId}
@@ -263,6 +274,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
     reportFailure: false,
   });
 
+  const portrait = usePortraitUpload(props.open);
   const [saveFeedback, setSaveFeedback] = useState<Record<string, SaveFeedback>>({});
   const [personaState, setPersonaState] = useState<PersonaSessionState>({
     loading: true,
@@ -311,31 +323,43 @@ function ConnectedBotConfigSession(props: SessionProps) {
       opts?.signal ? { signal: opts.signal } : undefined,
     );
 
-  const loadInitialPersona = useEffectEvent((signal: AbortSignal) => {
-    void Promise.all([
-      runPersonaCurrent({ environmentId, input: { botId: bot.botId } }, { signal }),
-      fetchHistory("self_agreement", { signal }),
-      fetchHistory("self_habits", { signal }),
-    ]).then(([currentRes, agreementRes, habitsRes]) => {
-      if (signal.aborted) return;
+  const [agreementsOpened, setAgreementsOpened] = useState(false);
+  const [historyOpened, setHistoryOpened] = useState(false);
+  const readAgreement = (signal?: AbortSignal) =>
+    runPersonaCurrent(
+      { environmentId, input: { selector: { kind: "self_agreement", botId: bot.botId } } },
+      signal ? { signal } : undefined,
+    ).then((result) => {
+      if (signal?.aborted) return;
+      const view =
+        result._tag === "Success" &&
+        "selector" in result.value &&
+        result.value.selector.kind === "self_agreement" &&
+        result.value.selector.botId === bot.botId
+          ? result.value
+          : null;
       setPersonaState((cur) => ({
+        ...cur,
         loading: false,
+        documents: view,
         error:
-          currentRes._tag === "Failure"
-            ? formatBotConfigFailureCause(currentRes.cause)
-            : !("publicBaseline" in currentRes.value)
-              ? m(msg("Expected full Bot persona documents."))
-              : null,
-        documents:
-          currentRes._tag === "Success" && "publicBaseline" in currentRes.value
-            ? currentRes.value
-            : cur.documents,
-        historyByKind: {
-          self_agreement: applyHistoryPageResult(cur.historyByKind.self_agreement, agreementRes),
-          self_habits: applyHistoryPageResult(cur.historyByKind.self_habits, habitsRes),
-        },
+          result._tag === "Failure"
+            ? formatBotConfigFailureCause(result.cause)
+            : view
+              ? null
+              : m(msg("Unable to load agreements.")),
       }));
     });
+  const loadAgreement = useEffectEvent((signal: AbortSignal) => {
+    void readAgreement(signal);
+  });
+  const readHistory = (signal?: AbortSignal) =>
+    fetchHistory("self_agreement", signal ? { signal } : undefined).then((res) => {
+      if (!signal?.aborted)
+        updateHistorySlice("self_agreement", () => applyHistoryPageResult(undefined, res));
+    });
+  const loadHistory = useEffectEvent((signal: AbortSignal) => {
+    void readHistory(signal);
   });
 
   const loadLifecycle = useEffectEvent((lifecycle: Bot["lifecycle"], signal: AbortSignal) => {
@@ -388,12 +412,21 @@ function ConnectedBotConfigSession(props: SessionProps) {
     }
   });
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- fetches persona RPC snapshots once per open modal session and aborts on close
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- request only the explicit agreement on first visit
   useEffect(() => {
+    if (!props.open || (!agreementsOpened && props.initialSection !== "persona")) return;
     const controller = new AbortController();
-    loadInitialPersona(controller.signal);
+    loadAgreement(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [agreementsOpened, props.open, props.initialSection]);
+
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- history is a separate opt-in read
+  useEffect(() => {
+    if (!historyOpened || !props.open) return;
+    const controller = new AbortController();
+    loadHistory(controller.signal);
+    return () => controller.abort();
+  }, [historyOpened, props.open]);
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- loads archive impact or deletion job progress for the Bot's current lifecycle while open
   useEffect(() => {
@@ -402,22 +435,9 @@ function ConnectedBotConfigSession(props: SessionProps) {
     return () => controller.abort();
   }, [bot.lifecycle]);
 
-  const refreshPersonaKind = async (kind: PersonaDocumentKind) => {
-    const [currentRes, historyRes] = await Promise.all([
-      runPersonaCurrent({ environmentId, input: { botId: bot.botId } }),
-      fetchHistory(kind),
-    ]);
-    setPersonaState((cur) => ({
-      ...cur,
-      documents:
-        currentRes._tag === "Success" && "publicBaseline" in currentRes.value
-          ? currentRes.value
-          : cur.documents,
-      historyByKind: {
-        ...cur.historyByKind,
-        [kind]: applyHistoryPageResult(cur.historyByKind[kind], historyRes),
-      },
-    }));
+  const refreshAgreement = async () => {
+    await readAgreement();
+    if (historyOpened) await readHistory();
   };
 
   const handleLoadMoreHistory = async (kind: PersonaDocumentKind) => {
@@ -477,7 +497,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
     ) {
       settle({
         status: "error",
-        error: m(msg("Persona changed concurrently. Refreshed to latest revision.")),
+        error: m(msg("Agreements changed. Check the latest text.")),
       });
       await onSuccess?.(receipt);
       return false;
@@ -571,8 +591,10 @@ function ConnectedBotConfigSession(props: SessionProps) {
     activeProjectId,
     skillScope,
     personaDocs: {
-      documents: personaState.documents,
-      historyByKind: personaState.historyByKind,
+      documents: personaState.documents ? { selfAgreement: personaState.documents } : null,
+      historyByKind: {
+        self_agreement: personaState.historyByKind.self_agreement ?? { entries: [], loading: true },
+      },
       onLoadMoreHistory: (kind) => void handleLoadMoreHistory(kind),
       onInspectHistoryEntry: (kind, revision) => void handleInspectHistoryEntry(kind, revision),
     },
@@ -591,6 +613,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
   return (
     <BotConfigModal
       open={props.open}
+      onOpenChangeComplete={props.onOpenChangeComplete}
       onOpenChange={props.onOpenChange}
       {...(props.initialSection === undefined ? {} : { initialSection: props.initialSection })}
       {...(props.automationsSlot === undefined ? {} : { automationsSlot: props.automationsSlot })}
@@ -611,6 +634,8 @@ function ConnectedBotConfigSession(props: SessionProps) {
       globalSkills={view.globalSkills}
       projectSkills={view.projectSkills}
       persona={view.persona}
+      onOpenAgreements={() => setAgreementsOpened(true)}
+      onOpenAgreementHistory={() => setHistoryOpened(true)}
       personaLoading={personaState.loading}
       personaError={personaState.error}
       saveStatus={saveStatus}
@@ -650,33 +675,24 @@ function ConnectedBotConfigSession(props: SessionProps) {
       onNameChange={(name) =>
         runBuilt("name", buildRenameBotEnvelope({ bot, name, requestId: newExodusRequestId() }))
       }
-      onPickAvatar={(avatar) =>
+      onPickAvatar={(avatar) => {
+        portrait.cancel();
         void runCmd(
           "avatar",
           buildUpdateAvatarEnvelope({ bot, avatar, requestId: newExodusRequestId() }),
-        )
-      }
+        );
+      }}
       onUploadAvatar={
         props.onUploadAvatar ??
-        ((file) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === "string") {
-              void runCmd(
-                "avatar",
-                buildUpdateAvatarEnvelope({
-                  bot,
-                  avatar: reader.result,
-                  requestId: newExodusRequestId(),
-                }),
-              );
-            }
-          };
-          reader.onerror = () => {
-            setSaveFailure("avatar", m(msg("Could not read the selected image file.")));
-          };
-          reader.readAsDataURL(file);
-        })
+        ((file) =>
+          portrait.read(file, (avatar) => {
+            if (avatar === null)
+              return setSaveFailure("avatar", m(msg("Could not read the selected image file.")));
+            void runCmd(
+              "avatar",
+              buildUpdateAvatarEnvelope({ bot, avatar, requestId: newExodusRequestId() }),
+            );
+          }))
       }
       onSelectModel={(modelOptionId) =>
         void runCmd(
@@ -732,7 +748,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
             expectedRevision,
             requestId: newExodusRequestId(),
           }),
-          () => refreshPersonaKind(kind),
+          refreshAgreement,
         )
       }
       onResetPersona={(kind, expectedRevision) =>
@@ -744,7 +760,7 @@ function ConnectedBotConfigSession(props: SessionProps) {
             expectedRevision,
             requestId: newExodusRequestId(),
           }),
-          () => refreshPersonaKind(kind),
+          refreshAgreement,
         )
       }
       {...(bot.lifecycle === "active" && !bot.isMain

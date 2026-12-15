@@ -299,10 +299,12 @@ describe("traceProjection", () => {
     expect(liveGroup.id).toBe(stepId);
     expect(liveGroup.steps[0]?.id).toBe(stepId);
     expect(liveGroup.steps[0]?.status).toBe("running");
+    expect(liveGroup.steps[0]?.executionLocation).toBeUndefined();
     expect(liveGroup.durationLabel).toBe("1.5s");
 
     const finalizedItem: OrchestrationV2TurnItem = {
       ...liveItem,
+      executionLocation: { host: "pi-test", cwd: "/workspace/subdirectory" },
       status: "completed",
       completedAt: END_DT,
       updatedAt: END_DT,
@@ -313,6 +315,10 @@ describe("traceProjection", () => {
     expect(doneGroup.id).toBe(liveGroup.id);
     expect(doneGroup.steps[0]?.id).toBe(liveGroup.steps[0]?.id);
     expect(doneGroup.steps[0]?.status).toBe("done");
+    expect(doneGroup.steps[0]?.executionLocation).toEqual({
+      host: "pi-test",
+      cwd: "/workspace/subdirectory",
+    });
     expect(doneGroup.status).toBe("done");
 
     const failedItem: OrchestrationV2TurnItem = {

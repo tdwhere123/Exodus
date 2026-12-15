@@ -1,4 +1,10 @@
-import type { BotId, ConversationId, PiModelSelection } from "@exodus/contracts/protocol/identity";
+import type { ForkProjection } from "@exodus/contracts/conversation";
+import type {
+  Bot,
+  BotId,
+  ConversationId,
+  PiModelSelection,
+} from "@exodus/contracts/protocol/identity";
 import {
   isSlashCommand,
   replaceTextRange,
@@ -97,6 +103,7 @@ export function resolveComposerSubmitEligibility(input: {
   readonly queueState: ConversationQueueState;
   readonly roomRecipientQueues?: readonly RoomRecipientQueue[] | undefined;
   readonly attachmentsReady?: boolean;
+  readonly modelBlocked?: boolean;
   readonly disabled?: boolean;
   readonly readOnlyReason?: string | null;
 }) {
@@ -144,6 +151,7 @@ export function resolveComposerSubmitEligibility(input: {
     hasContent,
     canSubmit:
       !isBlocked &&
+      !input.modelBlocked &&
       !threadBlocked &&
       !roomBlocked &&
       !sendFrozen &&
@@ -245,6 +253,14 @@ export function formatSelectionChipLabel(selection: SelectionReference): string 
   if (startLine === undefined) return selection.label;
   if (endLine === undefined || endLine === startLine) return `${selection.label} L${startLine}`;
   return `${selection.label} L${startLine}-${endLine}`;
+}
+
+export function isForkInteractionAvailable(fork: ForkProjection | null, bot: Bot | null) {
+  return (
+    bot?.lifecycle === "active" &&
+    bot.deletionBarrierAt === null &&
+    (fork?.status === "active" || fork?.status === "pending_native_fork")
+  );
 }
 
 export function buildComposerScopeModelSelection(

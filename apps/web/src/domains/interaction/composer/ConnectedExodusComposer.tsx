@@ -1,19 +1,33 @@
+import { AuthFilesystemReadScope } from "@exodus/contracts/access";
+import { PROJECT_FILES_ROOT_PATH } from "~/space/viewRegistry";
+import { useEnvironmentQuery } from "~/rpc/environmentQuery";
+import { vcsEnvironment } from "~/environments/workspace/sourceControl";
 import { selectBotById } from "@exodus/client-runtime/bot";
-import { selectForkById, selectMainBindingForBot } from "@exodus/client-runtime/conversation";
+import {
+  selectConversationWorkLocation,
+  selectForkById,
+  selectMainBindingForBot,
+} from "@exodus/client-runtime/conversation";
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { T, useGT, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
+import { ConversationWorkLocation } from "~/domains/conversation/header/ConversationHeader";
 import { ConnectedRoomRecipientBar } from "~/domains/conversation/room/delivery/ConnectedRoomRecipientBar";
+import { RoomComposerActivity } from "~/domains/conversation/room/delivery/ConnectedRoomDeliveryStrip";
 import {
   useClientSettings,
   useEnvironmentModelPreferences,
   useToggleEnvironmentModelFavorite,
 } from "~/environments/settings/clientSettings";
 import { useProjects } from "~/environments/entities";
-import { dispatchOrchestrationCommand } from "~/environments/access";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
+import { useEnvironmentScope, dispatchOrchestrationCommand } from "~/environments/access";
+import {
+  useEnvironment,
+  useEnvironmentProviders,
+  usePrimaryEnvironmentId,
+} from "~/environments/environments";
 import {
   newExodusRequestId,
   useExodusDispatchCommand,
@@ -25,6 +39,7 @@ import { useEnvironmentThread, useQuietEnvironmentThreads } from "~/environments
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { WarningCircle } from "~/ui/icons";
+import { ThinkingDots } from "~/ui/motion/ActivityShimmer";
 import { toastManager } from "~/ui/layout/toast";
 import { ComposerBanner, type ComposerBannerStackItem } from "~/ui/surfaces/ComposerBanner";
 
@@ -45,6 +60,7 @@ import { useComposerLookupTrigger } from "./useComposerLookupTrigger";
 import { composerSurfaceVisibility, useComposerMode } from "./placement/composerPlacement";
 import {
   deriveComposerContextUsage,
+  isMainThinking,
   deriveComposerContextCompaction,
   deriveComposerModelSummary,
   deriveComposerSkills,
@@ -65,12 +81,14 @@ import type { ComposerDispatchResult, ConnectedExodusComposerProps } from "./com
 import { useProviderSkillCatalogs } from "~/environments/server";
 
 interface ParsedRoomDraftRouting {
+  readonly composing: boolean;
   readonly roomRecipientBotIds: readonly BotId[] | undefined;
   readonly roomRecipientSelectionInvalid: true | undefined;
   readonly mentionedBotIds: readonly BotId[];
 }
 
 const EMPTY_ROOM_DRAFT_ROUTING: ParsedRoomDraftRouting = {
+  composing: false,
   roomRecipientBotIds: undefined,
   roomRecipientSelectionInvalid: undefined,
   mentionedBotIds: [],
@@ -78,12 +96,14 @@ const EMPTY_ROOM_DRAFT_ROUTING: ParsedRoomDraftRouting = {
 
 function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
   if (key === "") return EMPTY_ROOM_DRAFT_ROUTING;
-  const [explicitIds, invalid, mentionedIds] = JSON.parse(key) as readonly [
+  const [explicitIds, invalid, mentionedIds, composing] = JSON.parse(key) as readonly [
     readonly BotId[] | null,
     boolean,
     readonly BotId[],
+    boolean,
   ];
   return {
+    composing,
     roomRecipientBotIds: explicitIds ?? undefined,
     roomRecipientSelectionInvalid: invalid ? true : undefined,
     mentionedBotIds: mentionedIds,
@@ -92,11 +112,13 @@ function parseRoomDraftRoutingKey(key: string): ParsedRoomDraftRouting {
 
 function ComposerFloatingNotice() {
   return (
-    <div data-slot="composer-dock-restore" data-composer-placement="dock">
-      <span>
-        <T>Composer is floating</T>
-      </span>
-    </div>
+    <>
+      <div data-slot="composer-dock-restore" data-composer-placement="dock">
+        <span>
+          <T>Composer is floating</T>
+        </span>
+      </div>
+    </>
   );
 }
 
@@ -152,6 +174,7 @@ function ConnectedExodusComposerLive({
   const resolvedEnvironmentId =
     environmentIdProp === undefined ? primaryEnvironmentId : environmentIdProp;
   const allProjects = useProjects();
+  const environment = useEnvironment(resolvedEnvironmentId);
   const providersByEnvironment = useEnvironmentProviders();
   const domainProjection = useExodusDomainProjection(resolvedEnvironmentId);
   const domainState = domainProjection.state;
@@ -159,11 +182,14 @@ function ConnectedExodusComposerLive({
   const dispatchOrchestration = useAtomCommand(dispatchOrchestrationCommand, {
     reportFailure: false,
   });
-  const { effortDisplay, sendShortcut, followUpBehavior } = useClientSettings((settings) => ({
-    effortDisplay: settings.effortDisplay,
-    sendShortcut: settings.sendShortcut,
-    followUpBehavior: settings.followUpBehavior,
-  }));
+  const { effortDisplay, sendShortcut, followUpBehavior, workLocationDisplay } = useClientSettings(
+    (settings) => ({
+      effortDisplay: settings.effortDisplay,
+      workLocationDisplay: settings.workLocationDisplay,
+      sendShortcut: settings.sendShortcut,
+      followUpBehavior: settings.followUpBehavior,
+    }),
+  );
   const modelPreferences = useEnvironmentModelPreferences(resolvedEnvironmentId);
   const toggleModelFavorite = useToggleEnvironmentModelFavorite(resolvedEnvironmentId);
   const activeTarget = useActiveInteractionTarget(store);
@@ -201,6 +227,7 @@ function ConnectedExodusComposerLive({
       current.roomRecipientBotIds ?? null,
       current.roomRecipientSelectionInvalid === true,
       mentionedBotIds,
+      !!current.text?.trim() || current.attachments.length > 0,
     ]);
   };
   const roomDraftRoutingKey = useSyncExternalStore(
@@ -248,31 +275,37 @@ function ConnectedExodusComposerLive({
     topSlot !== undefined ? (
       topSlot
     ) : target?.kind === "room" && roomMembership !== null && roomRouting !== null ? (
-      <ConnectedRoomRecipientBar
-        members={roomMembership.members}
-        coordinator={roomMembership.coordinator}
-        selectedBotIds={roomRouting.explicitBotIds}
-        inlineMentionBotIds={roomDraftRouting.mentionedBotIds}
-        unavailableRecipientLabels={roomRouting.unavailableBotIds.map(
-          (id) => domainState.bots[id]?.name ?? id,
+      <>
+        {resolvedEnvironmentId && (
+          <RoomComposerActivity environmentId={resolvedEnvironmentId} roomId={target.roomId} />
         )}
-        {...(roomRouting.blockedReason === "blocked_invalid_recipient_selection"
-          ? {
-              onRemoveInvalidRecipients: () => {
-                const current = store.getDraft(target.conversationId);
-                if (current?.roomRecipientSelectionInvalid === true) {
-                  store.setDraftRoomRecipientBotIds(
-                    target.conversationId,
-                    current.roomRecipientBotIds ?? [],
-                  );
-                }
-              },
-            }
-          : {})}
-        onToggleMember={(id) =>
-          toggleRoomDraftRecipient(store, target.conversationId, roomMembership, id)
-        }
-      />
+        <ConnectedRoomRecipientBar
+          composing={roomDraftRouting.composing}
+          members={roomMembership.members}
+          coordinator={roomMembership.coordinator}
+          selectedBotIds={roomRouting.explicitBotIds}
+          inlineMentionBotIds={roomDraftRouting.mentionedBotIds}
+          unavailableRecipientLabels={roomRouting.unavailableBotIds.map(
+            (id) => domainState.bots[id]?.name ?? id,
+          )}
+          {...(roomRouting.blockedReason === "blocked_invalid_recipient_selection"
+            ? {
+                onRemoveInvalidRecipients: () => {
+                  const current = store.getDraft(target.conversationId);
+                  if (current?.roomRecipientSelectionInvalid === true) {
+                    store.setDraftRoomRecipientBotIds(
+                      target.conversationId,
+                      current.roomRecipientBotIds ?? [],
+                    );
+                  }
+                },
+              }
+            : {})}
+          onToggleMember={(id) =>
+            toggleRoomDraftRecipient(store, target.conversationId, roomMembership, id)
+          }
+        />
+      </>
     ) : undefined;
 
   const targetConversationId = target?.conversationId ?? null;
@@ -295,6 +328,30 @@ function ConnectedExodusComposerLive({
 
   const threadId = resolveComposerThreadId(domainState, target);
   const threadState = useEnvironmentThread(resolvedEnvironmentId, threadId, { quiet: true });
+  const location =
+    target && target.kind !== "room"
+      ? selectConversationWorkLocation(
+          domainState,
+          target.conversationId,
+          threadState.data._tag === "Some" ? threadState.data.value.thread : null,
+        )
+      : null;
+  const online =
+    domainProjection.status === "ready" && environment?.connection.phase === "connected";
+  const canReadFiles = useEnvironmentScope(resolvedEnvironmentId, AuthFilesystemReadScope);
+  const cwd =
+    location?.kind === "bound" && boundProject?.id === location.projectId && !boundProject.isScratch
+      ? location.cwd
+      : null;
+  const git = useEnvironmentQuery(
+    online && canReadFiles && cwd && resolvedEnvironmentId
+      ? vcsEnvironment.status({
+          environmentId: resolvedEnvironmentId,
+          input: { cwd, includeRemote: false },
+        })
+      : null,
+    resolveMessage,
+  );
   const resourceWaitSummary = useExodusPhysicalResourceWaitSummary(
     hasLiveComposerResourceDemand(target, threadState) ? resolvedEnvironmentId : null,
   );
@@ -344,14 +401,15 @@ function ConnectedExodusComposerLive({
           };
         });
   const serverProviders =
-    resolvedEnvironmentId === null ? [] : (providersByEnvironment.get(resolvedEnvironmentId) ?? []);
+    resolvedEnvironmentId === null ? undefined : providersByEnvironment.get(resolvedEnvironmentId);
   const modelSummary = deriveComposerModelSummary(
     domainState,
     target,
-    serverProviders,
+    online && domainState.resync === null ? serverProviders : undefined,
     gt("Choose model"),
     effortDisplay,
     modelPreferences.providerModelPreferences,
+    location?.kind === "bound" ? location.cwd : null,
   );
   const mentionBots = deriveMentionBotsFromProjection(domainState, target);
   const skillCwd =
@@ -373,12 +431,12 @@ function ConnectedExodusComposerLive({
     deriveComposerSkills({
       state: domainState,
       target,
-      providers: serverProviders,
+      providers: serverProviders ?? [],
       cwd: skillCwd,
       roomRecipientBotIds: skillRecipientIds,
     });
   const derivedSlashCommands =
-    slashCommands ?? deriveComposerSlashCommandsFromProviders(serverProviders);
+    slashCommands ?? deriveComposerSlashCommandsFromProviders(serverProviders ?? []);
 
   const voiceBindingId =
     target?.kind === "main"
@@ -552,7 +610,7 @@ function ConnectedExodusComposerLive({
       <ExodusComposer
         target={target}
         environmentId={resolvedEnvironmentId}
-        onOpenSelection={({ resource, label }) => {
+        onOpenSelection={({ resource }) => {
           // Preview the quoted project, never whichever project happens to be active.
           if (
             resolvedEnvironmentId === null ||
@@ -562,7 +620,7 @@ function ConnectedExodusComposerLive({
             !envProjects.some((project) => project.id === resource.projectId)
           )
             return false;
-          return defaultSpaceStore.openResourceInTemporaryLayer(resource, { label });
+          return defaultSpaceStore.openResourceInTemporaryLayer(resource);
         }}
         attachmentUploadTarget={
           resolvedEnvironmentId === null
@@ -581,6 +639,44 @@ function ConnectedExodusComposerLive({
           domainProjection.status === "ready" && resolvedEnvironmentId !== null
             ? deriveComposerContextCompaction(domainState, target, threadState, envProjects)
             : undefined
+        }
+        workLocation={
+          target && target.kind !== "room" && resolvedEnvironmentId && location ? (
+            <ConversationWorkLocation
+              key={target.conversationId}
+              domainState={domainState}
+              projects={envProjects}
+              botId={target.kind === "main" ? target.botId : null}
+              location={
+                location.kind === "bound" && git.isSuccess && git.data
+                  ? { ...location, branch: git.data.isRepo ? git.data.refName : null }
+                  : location
+              }
+              onOpenFolder={
+                canReadFiles &&
+                online &&
+                cwd &&
+                boundProject &&
+                boundProject.workspaceRoot === cwd &&
+                resolvedEnvironmentId === primaryEnvironmentId
+                  ? () =>
+                      defaultSpaceStore.openResourceInTemporaryLayer({
+                        kind: "file",
+                        projectId: boundProject.id,
+                        path: PROJECT_FILES_ROOT_PATH,
+                      })
+                  : undefined
+              }
+              host={
+                resolvedEnvironmentId === primaryEnvironmentId
+                  ? null
+                  : (environment?.label ?? resolvedEnvironmentId)
+              }
+              online={online}
+              display={workLocationDisplay}
+              onDispatchEnvelope={(envelope) => dispatchCommand(resolvedEnvironmentId, envelope)}
+            />
+          ) : null
         }
         contextUsage={
           target?.kind === "main" || target?.kind === "fork"
@@ -603,7 +699,18 @@ function ConnectedExodusComposerLive({
         {...(onManageModels === undefined ? {} : { onManageModels })}
         onCursorOffsetChange={onCursorOffsetChange}
         {...(showTargetStrip === undefined ? {} : { showTargetStrip })}
-        {...(resolvedTopSlot === undefined ? {} : { topSlot: resolvedTopSlot })}
+        {...(resolvedTopSlot !== undefined
+          ? { topSlot: resolvedTopSlot }
+          : target?.kind === "main" && isMainThinking(threadState, queueState)
+            ? {
+                topSlot: (
+                  <div data-slot="main-thinking" role="status">
+                    <ThinkingDots floating />
+                    {gt("Thinking")}…
+                  </div>
+                ),
+              }
+            : {})}
         extraBanners={threadBanners}
         {...(leftToolbarSlot === undefined ? {} : { leftToolbarSlot })}
         mentionBots={mentionBots}

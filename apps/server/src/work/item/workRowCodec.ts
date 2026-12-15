@@ -2,6 +2,7 @@ import { SourceOwner, SourceRevisionRef } from "@exodus/contracts/source";
 import {
   RemoteRunLocator,
   WorkAttempt,
+  type WorkAttemptProjection,
   WorkDeliveryProjection,
   WorkItem,
 } from "@exodus/contracts/work";
@@ -186,6 +187,22 @@ export const toWorkAttempt = Effect.fn("ExodusWorkStore.toWorkAttempt")(function
     ...(completionWake === "origin" ? {} : { completionWake }),
   });
 }, Effect.orDie);
+
+export function projectWorkAttempt({ remoteRun, ...attempt }: WorkAttempt): WorkAttemptProjection {
+  // A late or unrelated peer receipt cannot supply a location for this attempt.
+  if (
+    remoteRun?.workspacePath &&
+    remoteRun.environmentId === attempt.targetEnvironmentId &&
+    remoteRun.remoteProjectId === (attempt.remoteProjectId ?? null) &&
+    remoteRun.runId !== null &&
+    remoteRun.runId === attempt.runId &&
+    remoteRun.threadId !== null &&
+    remoteRun.bindingId !== null
+  ) {
+    return { ...attempt, remoteWorkspacePath: remoteRun.workspacePath };
+  }
+  return attempt;
+}
 
 export const toWorkDelivery = (row: WorkDeliveryRow) =>
   decodeWorkDelivery({

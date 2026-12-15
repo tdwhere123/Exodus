@@ -4,7 +4,6 @@ import { TimelineBotBatchResultCard } from "@exodus/contracts/bot";
 import { type BotId, type EnvironmentId, type RoomId } from "@exodus/contracts/protocol/identity";
 import type { ResourceRef } from "@exodus/contracts/protocol/resource-ref";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
 import { type ComponentProps, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { createForkAnchorL1Registration } from "~/domains/conversation/fork/connected/ConnectedForkAnchorCard";
@@ -122,7 +121,6 @@ registerDefaultExodusWorkspaceResources();
 
 function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }) {
   useDesktopWindowSession(spaceId);
-  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const domainProjection = useExodusDomainProjection(environmentId);
   const observationProjection = useExodusObservationProjection(environmentId);
@@ -196,7 +194,7 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     environmentId,
     captureFocus: captureWorkspaceFocus,
     onFocusConversation: (conversationId) => {
-      if (openWorkspaceForkLayer(conversationId, gt("Fork branch"))) setRightDockSlot(null);
+      if (openWorkspaceForkLayer(conversationId)) setRightDockSlot(null);
     },
   });
 
@@ -220,6 +218,14 @@ function ExodusWorkspaceSession({ spaceId }: { readonly spaceId: string | null }
     botId: BotId,
     initialSection: NonNullable<BotConfigModalProps["initialSection"]> = "general",
   ) => {
+    // The gear unmounts with the card. Let Dialog remember its persistent trigger instead.
+    if (rightDockSlot === "companion" && activeConversation?.kind !== "room") {
+      const trigger =
+        activeConversation?.kind === "fork"
+          ? `[data-slot="fork-layer-view"][data-fork-conversation-id="${CSS.escape(activeConversation.conversationId)}"] button[data-slot="fork-source"]`
+          : 'button[data-slot="conversation-header-subject"][aria-pressed="true"]:is([aria-expanded="true"],:not([aria-expanded]))';
+      document.querySelector<HTMLElement>(trigger)?.focus({ preventScroll: true });
+    }
     setBotConfigModal({
       botId,
       initialSection,

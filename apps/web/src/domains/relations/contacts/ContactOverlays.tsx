@@ -100,7 +100,7 @@ function buildBotMenuActions(bot: BotContact, handlers: BotMenuHandlers): BotMen
     actions.push({
       id: "persona",
       icon: BookOpen,
-      label: <T>View persona</T>,
+      label: <T>Long-Term Agreements</T>,
       section: "primary",
       onSelect: () => handlers.onOpenPersona?.(bot.id),
     });

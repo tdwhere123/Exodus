@@ -132,17 +132,20 @@ const renderModal = (overrides: Partial<BotConfigModalProps> = {}) =>
   renderTree(<BotConfigModal {...makeProps(overrides)} />);
 
 describe("BotConfigModal", () => {
-  it("renders General section with readiness, 12 portraits, model/effort pickers, and no Long-term memory tab", () => {
+  it("shows the current portrait and model without mounting the avatar library", () => {
     const html = renderModal({
       bot: {
         ...makeProps().bot,
         modelReady: false,
       },
     });
-    expect(html).toContain("Configure Lin");
+    expect(html).toContain("Bot settings");
+    expect(html).not.toContain("Configure Lin");
+    expect(html).toContain("Change avatar");
     expect(html).toContain("Model not ready");
     expect(html).toContain("Reasoning effort");
-    expect(html.match(/aria-label="[^"]+ portrait"/g)?.length).toBe(12);
+    expect(html).not.toContain('data-relation="portrait-picker"');
+    expect(html.match(/data-slot="portrait-stage"/g)).toHaveLength(1);
     expect(html).not.toContain("Long-term memory");
     expect(html).not.toContain("Alaya");
   });
@@ -251,9 +254,9 @@ describe("BotConfigModal", () => {
 
   it("keeps Persona revision history collapsed by default and supports paginated lazy-loaded history", () => {
     const collapsedHtml = renderModal({ initialSection: "persona" });
-    expect(collapsedHtml).toContain("Managed autonomously by this Bot through conversation.");
+    expect(collapsedHtml).not.toContain("Managed autonomously by this Bot through conversation.");
     expect(collapsedHtml).toContain("Long-Term Agreements");
-    expect(collapsedHtml).toContain("Self-Identity &amp; Habits");
+    expect(collapsedHtml).not.toContain("Self-Identity &amp; Habits");
     expect(collapsedHtml).toContain("Keep code concise.");
     expect(collapsedHtml).toContain("Revision r3");
     expect(collapsedHtml).toContain("Revision history");
@@ -266,8 +269,7 @@ describe("BotConfigModal", () => {
 
     const expandedHtml = renderModal({
       initialSection: "persona",
-      personaLoading: true,
-      personaError: "Failed to load latest agreement.",
+
       persona: {
         self_agreement: {
           ...makeProps().persona.self_agreement,
@@ -282,11 +284,17 @@ describe("BotConfigModal", () => {
             { id: "r1", label: "Revision r1", defaultOpen: true, contentError: "Revision missing" },
           ],
         },
-        self_habits: makeProps().persona.self_habits,
       },
     });
-    expect(expandedHtml).toContain("Loading persona…");
-    expect(expandedHtml).toContain("Failed to load latest agreement.");
+    const loading = renderModal({ initialSection: "persona", personaLoading: true });
+    expect(loading).toContain("Loading…");
+    expect(loading).not.toContain("Keep code concise.");
+    const failed = renderModal({
+      initialSection: "persona",
+      personaError: "Failed to load latest agreement.",
+    });
+    expect(failed).toContain("Failed to load latest agreement.");
+    expect(failed).not.toContain("Reset to empty");
     expect(expandedHtml).toContain("Loading revision…");
     expect(expandedHtml).toContain("Revision missing");
     expect(expandedHtml).toContain("Older page unavailable.");
@@ -364,7 +372,7 @@ describe("BotConfigModal", () => {
     expect(deletingHtml).toContain('role="progressbar"');
     expect(deletingHtml).toContain('aria-valuenow="60"');
     expect(deletingHtml).toContain("60%");
-    expect(deletingHtml).toContain("Removing persona documents");
+    expect(deletingHtml).toContain("Removing Bot records");
     expect(deletingHtml).toContain("Disk busy");
     expect(deletingHtml).toContain("Resume cleanup");
     expect(deletingHtml).not.toContain("Delete permanently");

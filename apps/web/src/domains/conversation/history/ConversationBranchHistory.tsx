@@ -1,3 +1,4 @@
+import { SelectedMessageActions } from "./SelectedMessageActions";
 import "./history.css";
 
 import { errorDisplayMessage } from "@exodus/client-runtime/host/diagnostics";
@@ -25,7 +26,6 @@ import {
   ListBullets,
   PencilSimple,
   Plus,
-  Tag,
   Trash,
   WarningCircle,
   X,
@@ -38,6 +38,7 @@ import { Input } from "~/ui/primitives/input";
 import { SmartBranchRail, type BranchRailVisibleRange } from "../branch-rail/SmartBranchRail";
 import {
   buildDefaultChapterTitle,
+  historyTurnTarget,
   buildWindowAroundAnchorRequest,
   createChapterMarkCommand,
   deleteChapterMarkCommand,
@@ -65,76 +66,57 @@ function committedTurn(item: TimelineWindowItem | null | undefined): TimelineWin
 }
 
 function NarrowTurnPicker({
-  items,
+  turns,
   selectedTurn,
+  onChapters,
   onSelect,
 }: {
-  readonly items: readonly TimelineWindowItem[];
+  readonly turns: readonly TimelineWindowItem[];
+  readonly onChapters: (() => void) | undefined;
   readonly selectedTurn: TimelineWindowItem | null;
   readonly onSelect: (item: TimelineWindowItem) => void;
 }) {
   const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const turns = items
-    .filter((item) => committedTurn(item) !== null)
-    .toSorted((a, b) => a.displayOrder - b.displayOrder);
-  if (turns.length === 0) return null;
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            data-slot="history-turn-trigger"
-            aria-label={gt("Select turn")}
-          />
-        }
-      >
-        <ListBullets aria-hidden />
-      </PopoverTrigger>
-      <PopoverPopup
-        side="bottom"
-        align="end"
-        width="md"
-        padding="compact"
-        data-slot="history-turn-picker"
-        data-ex-glass="dropdown"
-      >
-        <PopoverTitle>
-          <T>Select turn</T>
-        </PopoverTitle>
-        <ul data-slot="chapter-list">
-          {turns.map((item, index) => (
-            <li
-              key={JSON.stringify([item.bindingId, item.turnItemId])}
-              data-slot="chapter-list-item"
+    <PopoverPopup
+      side="bottom"
+      align="end"
+      width="md"
+      padding="compact"
+      data-slot="history-turn-picker"
+      data-ex-glass="dropdown"
+    >
+      <PopoverTitle>
+        <T>Select turn</T>
+      </PopoverTitle>
+      {onChapters && (
+        <Button variant="ghost" size="xs" onClick={onChapters}>
+          {gt("Chapter marks")}
+        </Button>
+      )}
+      <ul data-slot="chapter-list">
+        {turns.map((item, index) => (
+          <li key={JSON.stringify([item.bindingId, item.turnItemId])} data-slot="chapter-list-item">
+            <button
+              type="button"
+              data-slot="chapter-jump-button"
+              aria-pressed={
+                selectedTurn?.bindingId === item.bindingId &&
+                selectedTurn.turnItemId === item.turnItemId
+              }
+              onClick={() => onSelect(item)}
             >
-              <button
-                type="button"
-                data-slot="chapter-jump-button"
-                aria-pressed={
-                  selectedTurn?.bindingId === item.bindingId &&
-                  selectedTurn.turnItemId === item.turnItemId
-                }
-                onClick={() => {
-                  onSelect(item);
-                  setOpen(false);
-                }}
-              >
-                <span>{index + 1}. </span>
-                <span>
-                  {item.item.type === "user_message" ? gt("You") : gt("Assistant")}
-                  {": "}
-                </span>
-                <span data-slot="chapter-jump-title">{item.textPreview}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </PopoverPopup>
-    </Popover>
+              <span>{index + 1}. </span>
+              <span>
+                {item.item.type === "user_message" ? gt("You") : gt("Assistant")}
+                {": "}
+              </span>
+              <span data-slot="chapter-jump-title">{item.textPreview}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </PopoverPopup>
   );
 }
 
@@ -146,6 +128,8 @@ export interface ConversationBranchHistoryProps {
   readonly projectionState?: DomainProjectionState | null;
   readonly chapterAnchors?: readonly ChapterAnchorProjection[];
   readonly forkAnchors?: readonly ForkAnchorL1[];
+  readonly page?: { readonly hasOlder: boolean; readonly hasNewer: boolean } | undefined;
+  readonly atLatest?: boolean;
   readonly visibleRange?: BranchRailVisibleRange | null;
   readonly visibleDisplayOrderRange?: { readonly start: number; readonly end: number } | null;
   readonly userAuthorLabel?: string;
@@ -166,7 +150,7 @@ export interface ConversationBranchHistoryProps {
   readonly onChapterCommand?: (envelope: ChapterMarkCommandEnvelope) => void | Promise<unknown>;
   readonly onForkFromHere?: ((item: TimelineWindowItem) => void) | undefined;
   readonly selectedTurn?: TimelineWindowItem | null;
-  readonly onSelectCommittedTurn?: ((item: TimelineWindowItem) => void) | undefined;
+  readonly onSelectCommittedTurn?: ((item: TimelineWindowItem | null) => void) | undefined;
 }
 
 let fallbackRequestCounter = 0;
@@ -220,6 +204,8 @@ export function ConversationBranchHistory({
   projectionState,
   chapterAnchors,
   forkAnchors,
+  page,
+  atLatest,
   visibleRange,
   visibleDisplayOrderRange,
   userAuthorLabel,
@@ -241,6 +227,7 @@ export function ConversationBranchHistory({
   const rootRef = useRef<HTMLDivElement>(null);
   const [hostWidth, setHostWidth] = useState<number | null>(null);
   const [popoverOpen, setOpen] = useState(false);
+  const [choosingTurn, setChoosingTurn] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [editingAnchorId, setEditingAnchorId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
@@ -274,9 +261,24 @@ export function ConversationBranchHistory({
     bucketLabelPrefix: gt("History"),
   });
 
+  const lastMain = projection.turns.findLastIndex(
+    (turn) => turn.branchId === projection.mainBranchId,
+  );
   const resolvedVisibleRange =
     visibleRange ??
-    resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null);
+    (atLatest && lastMain >= 0
+      ? { start: lastMain, end: lastMain }
+      : resolveVisibleRailRangeForDisplayOrder(projection, visibleDisplayOrderRange ?? null));
+  // Unloaded pages can already be represented by a whole-history ruler bucket.
+  const firstTarget = projection.targetsByTurnId.get(projection.turns[0]?.id ?? "");
+  const lastTarget = projection.targetsByTurnId.get(projection.turns[lastMain]?.id ?? "");
+  const hasEarlier = Boolean(
+    page?.hasOlder &&
+    !(firstTarget?.kind === "ruler_bucket" && firstTarget.bucket.startOffset === 0),
+  );
+  const hasLater = Boolean(
+    page?.hasNewer && !(lastTarget?.kind === "ruler_bucket" && lastTarget.bucket.endOffset === 1),
+  );
   const railHidden = hostWidth !== null && hostWidth < HIDE_BELOW_HOST_WIDTH;
   const showChapters = projection.chapterAnchors.length > 0 || !!onChapterCommand;
   // Keep the selection, not the closure state from when a user message was first picked.
@@ -290,9 +292,61 @@ export function ConversationBranchHistory({
       ),
   );
   const selectTurn = (item: TimelineWindowItem) => {
-    if (committedTurn(item)) onSelectCommittedTurn?.(item);
+    if (!committedTurn(item)) return;
+    if (selected !== item) setNewTitle("");
+    onSelectCommittedTurn?.(item);
   };
-  const forkTarget = onForkFromHere ? selected : null;
+  const turns =
+    railHidden && onSelectCommittedTurn
+      ? loadedItems
+          .filter((item) => committedTurn(item) !== null)
+          .toSorted((a, b) => a.displayOrder - b.displayOrder)
+      : [];
+  const showPicker = railHidden && (turns.length > 0 || projection.chapterAnchors.length > 0);
+  const selectionActions =
+    selected && (onForkFromHere || showChapters) ? (
+      <div data-slot="history-selection-actions">
+        {onForkFromHere && (
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            data-slot="history-fork-trigger"
+            aria-label={gt("Fork from here")}
+            onClick={() => onForkFromHere(selected)}
+          >
+            <GitFork aria-hidden />
+          </Button>
+        )}
+        {showChapters && (
+          <PopoverTrigger
+            render={
+              <Button size="xs" variant="ghost-muted" data-slot="chapter-selection-trigger" />
+            }
+            onClick={() => setChoosingTurn(false)}
+          >
+            {gt("Chapter marks")}
+          </PopoverTrigger>
+        )}
+        {onSelectCommittedTurn && (
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={gt("Close")}
+            onClick={() => {
+              const origin = rootRef.current?.querySelector<HTMLElement>(
+                railHidden
+                  ? '[data-slot="history-turn-trigger"]'
+                  : '[data-branch-node][tabindex="0"]',
+              );
+              onSelectCommittedTurn(null);
+              origin?.focus({ preventScroll: true });
+            }}
+          >
+            <X aria-hidden />
+          </Button>
+        )}
+      </div>
+    ) : null;
   const fallbackChapterTitle = gt("Chapter");
   const defaultTitlePreview = selected
     ? buildDefaultChapterTitle(selected.createdAt, selected.textPreview, {
@@ -401,7 +455,7 @@ export function ConversationBranchHistory({
       align="end"
       side={railHidden ? "bottom" : "left"}
       sideOffset={8}
-      anchor={railHidden ? (timelineRef ?? rootRef) : undefined}
+      anchor={selected || railHidden ? undefined : rootRef}
       collisionAvoidance={{ side: "flip", align: "shift" }}
       width="md"
       padding="compact"
@@ -545,60 +599,73 @@ export function ConversationBranchHistory({
 
   return (
     <div ref={rootRef} data-slot="conversation-branch-history" className={cn(className)}>
-      <div data-slot="history-rail-frame" hidden={railHidden}>
-        {loadedItems.length > 0 && (showChapters || forkTarget) ? (
-          <div data-slot="history-rail-actions">
-            {onForkFromHere && forkTarget ? (
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                data-slot="history-fork-trigger"
-                aria-label={gt("Fork from here")}
-                onClick={() => onForkFromHere(forkTarget)}
-              >
-                <GitFork aria-hidden />
-              </Button>
-            ) : null}
-            {forkTarget ? (
-              <span data-slot="history-action-target">{forkTarget.textPreview}</span>
-            ) : null}
-
-            {!railHidden && showChapters ? (
-              <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-                <PopoverTrigger
-                  render={
-                    <Button
-                      size="icon-xs"
-                      variant="ghost-muted"
-                      data-slot="chapter-popover-trigger"
-                      aria-label={gt("Chapter marks")}
-                    />
-                  }
-                >
-                  <Tag aria-hidden />
-                </PopoverTrigger>
-                {chapterPopoverContent}
-              </Popover>
-            ) : null}
+      <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+        {showPicker ? (
+          <div data-slot="history-narrow-actions">
+            <PopoverTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  data-slot="history-turn-trigger"
+                  aria-label={gt("Select turn")}
+                />
+              }
+              onClick={() => setChoosingTurn(turns.length > 0)}
+            >
+              <ListBullets aria-hidden />
+            </PopoverTrigger>
           </div>
         ) : null}
-
+        {selectionActions && <SelectedMessageActions>{selectionActions}</SelectedMessageActions>}
+        {choosingTurn && showPicker && turns.length > 0 ? (
+          <NarrowTurnPicker
+            turns={turns}
+            selectedTurn={selected}
+            onChapters={showChapters ? () => setChoosingTurn(false) : undefined}
+            onSelect={(item) => {
+              selectTurn(item);
+              setPopoverOpen(false);
+              const target = historyTurnTarget(conversationId, item);
+              onJumpToTurnItem?.(target.request, target);
+            }}
+          />
+        ) : (
+          chapterPopoverContent
+        )}
+      </Popover>
+      <div data-slot="history-rail-frame" hidden={railHidden}>
         <div data-slot="history-rail-body">
           <SmartBranchRail
             items={projection.turns}
             activeBranchId={activeBranchId ?? projection.mainBranchId}
             visibleRange={resolvedVisibleRange}
+            hasEarlier={hasEarlier}
+            hasLater={hasLater}
             timelineRef={timelineRef}
-            hostRef={readingPaneRef}
+            hidden={railHidden}
             onSelectTurn={(turn) => {
               const target = projection.targetsByTurnId.get(turn.id);
-              if (target?.kind === "turn_item") {
-                const item = loadedItems.find(
-                  (candidate) =>
-                    candidate.turnItemId === target.turnItemId &&
-                    candidate.bindingId === target.bindingId,
-                );
-                if (item) selectTurn(item);
+              const item =
+                target?.kind === "turn_item"
+                  ? committedTurn(
+                      loadedItems.find(
+                        (candidate) =>
+                          candidate.turnItemId === target.turnItemId &&
+                          candidate.bindingId === target.bindingId,
+                      ),
+                    )
+                  : null;
+              if (item && onSelectCommittedTurn) {
+                selectTurn(item);
+              } else if (
+                target?.kind === "chapter_anchor" ||
+                (target && "chapterAnchor" in target && target.chapterAnchor)
+              ) {
+                // A chapter outside the loaded window has no selectable turn yet.
+                onSelectCommittedTurn?.(null);
+                setChoosingTurn(false);
+                setPopoverOpen(true);
               }
               dispatchHistoryRailSelection(turn, projection, {
                 ...(onJumpToAnchor ? { onJumpToAnchor } : {}),
@@ -609,49 +676,6 @@ export function ConversationBranchHistory({
           />
         </div>
       </div>
-
-      {railHidden && (onSelectCommittedTurn || showChapters) ? (
-        <div data-slot="history-narrow-actions">
-          {onSelectCommittedTurn && (
-            <NarrowTurnPicker items={loadedItems} selectedTurn={selected} onSelect={selectTurn} />
-          )}
-          {onForkFromHere && forkTarget ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              data-slot="history-fork-trigger"
-              data-narrow=""
-              aria-label={gt("Fork from here")}
-              onClick={() => onForkFromHere(forkTarget)}
-            >
-              <GitFork aria-hidden />
-            </Button>
-          ) : null}
-          {forkTarget ? (
-            <span data-slot="history-action-target" data-narrow="">
-              {forkTarget.textPreview}
-            </span>
-          ) : null}
-          {showChapters && (
-            <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-              <PopoverTrigger
-                render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    data-slot="chapter-popover-trigger"
-                    data-narrow=""
-                    aria-label={gt("Chapter marks")}
-                  />
-                }
-              >
-                <Tag aria-hidden />
-              </PopoverTrigger>
-              {chapterPopoverContent}
-            </Popover>
-          )}
-        </div>
-      ) : null}
     </div>
   );
 }

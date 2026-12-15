@@ -11,12 +11,14 @@ import {
   ConversationId,
   DeliveryId,
   EntityVersion,
+  EnvironmentId,
   NonNegativeInt,
   ObservationDeliveryId,
   PositiveInt,
   ProjectId,
   RequestId,
   Revision,
+  RunId,
   SourceId,
   ThreadId,
   WorkAttemptId,
@@ -27,6 +29,7 @@ import type {
   WorkDeliveryProjection,
   WorkItemProjection,
 } from "@exodus/contracts/work";
+import * as Option from "effect/Option";
 import { GTProvider, initializeGT } from "gt-react";
 import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -37,6 +40,26 @@ import { createInteractionTargetStore } from "~/domains/interaction/target/inter
 import type { BackgroundWorkSection } from "~/domains/work/background/BackgroundWorkList";
 
 const capturedSections = new Map<string, ComponentProps<typeof BackgroundWorkSection>>();
+
+const hooks = vi.hoisted(() => ({ domain: vi.fn(), thread: vi.fn() }));
+vi.mock("~/environments/environments", async (original) => ({
+  ...(await original<typeof import("~/environments/environments")>()),
+  usePrimaryEnvironmentId: () => "controller",
+}));
+vi.mock("~/environments/exodus", async (original) => ({
+  ...(await original<typeof import("~/environments/exodus")>()),
+  useExodusDomainProjection: hooks.domain,
+  useExodusPassivePhysicalResource: () => ({ waitSummary: null, admission: { state: null } }),
+  useExodusDispatchCommand: () => vi.fn(),
+}));
+vi.mock("~/environments/threads", async (original) => ({
+  ...(await original<typeof import("~/environments/threads")>()),
+  useEnvironmentThread: hooks.thread,
+}));
+vi.mock("~/rpc/atomHooks", async (original) => ({
+  ...(await original<typeof import("~/rpc/atomHooks")>()),
+  useAtomCommand: () => vi.fn(),
+}));
 
 vi.mock("~/domains/work/background/BackgroundWorkList", async (importOriginal) => {
   const actual =
@@ -255,6 +278,67 @@ beforeEach(() => {
 });
 
 describe("BackgroundWorkResourceView and BackgroundWorkWorkspace", () => {
+  it("only shows the matching local child run in the background work resource", () => {
+    const workItemId = WorkItemId.make("work-location");
+    const runId = RunId.make("run-local");
+    const attempt = makeAttempt(workItemId, { runId });
+    const Resource = BackgroundWorkModule.default;
+    const open = (current: WorkAttemptProjection, observed: ThreadId) => {
+      hooks.domain.mockReturnValue({
+        status: "ready",
+        state: {
+          ...makeBaseDomainState(),
+          workItems: { [workItemId]: makeWorkItem({ workItemId }) },
+          workAttempts: { [current.attemptId]: current },
+        },
+      });
+      hooks.thread.mockReturnValue({
+        data: Option.some({
+          thread: {
+            id: observed,
+            branch: "feature",
+            worktreePath: "/copy",
+            modelSelection: { model: "test" },
+          },
+          runs: [
+            {
+              id: runId,
+              threadId: attempt.childThreadId,
+              executionLocation: { host: "desk", cwd: "/only-local" },
+            },
+          ],
+          messages: [],
+          turnItems: [],
+          runtimeRequests: [],
+        }),
+      });
+      return render(
+        <Resource
+          container="resources"
+          visible
+          resource={{ kind: "background-work", filter: { workItemId } }}
+        />,
+      );
+    };
+    const local = open(attempt, attempt.childThreadId);
+    expect(local).toContain("/only-local");
+    expect(local).toContain("Isolated copy");
+    expect(local).not.toContain("Open workspace copy");
+    const stale = open(attempt, ThreadId.make("previous"));
+    expect(stale).not.toContain("/only-local");
+    expect(stale).not.toContain("Isolated copy");
+    const remote = open(
+      {
+        ...attempt,
+        targetEnvironmentId: EnvironmentId.make("peer:lab"),
+        remoteWorkspacePath: "/only-remote",
+      },
+      attempt.childThreadId,
+    );
+    expect(hooks.thread).toHaveBeenLastCalledWith("controller", null);
+    expect(remote).not.toContain("/only-local");
+    expect(remote).toContain("/only-remote");
+  });
   it("exports BackgroundWorkResourceView as default export only and BackgroundWorkWorkspace as named export", () => {
     expect(typeof BackgroundWorkModule.default).toBe("function");
     expect(typeof BackgroundWorkModule.BackgroundWorkWorkspace).toBe("function");

@@ -39,6 +39,7 @@ import {
   useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
 import { Skeleton } from "~/ui/layout/skeleton";
+import type { ContactsRailProps } from "./contactsTypes";
 import { ContactsRail } from "./ContactsRail";
 import { mapDomainProjectionToContacts } from "./contactsProjection";
 import {
@@ -50,6 +51,7 @@ import "./contacts.css";
 
 export interface ContactsViewProps extends ViewProps<"contacts"> {
   readonly environmentId?: EnvironmentId | null;
+  readonly navigation?: ContactsRailProps["navigation"];
   readonly collapsed?: boolean;
   readonly interactionStore?: InteractionTargetStore;
   readonly onSelectConversation?: (conversationId: ConversationId) => void;
@@ -125,6 +127,7 @@ function buildLatestMessagePreviewByConversationId(
 
 export default function ContactsView({
   environmentId,
+  navigation,
   collapsed = false,
   interactionStore = defaultInteractionTargetStore,
   onSelectConversation,
@@ -336,6 +339,7 @@ export default function ContactsView({
 
   return (
     <ContactsRail
+      navigation={navigation}
       bots={projected.bots}
       rooms={projected.rooms}
       mainBotId={projected.mainBotId}

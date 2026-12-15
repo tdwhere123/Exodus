@@ -85,7 +85,7 @@ export function toWorkerStackItems(
       ...(delegation.workspaceCopyLabel
         ? { workspaceCopyLabel: delegation.workspaceCopyLabel }
         : {}),
-      ...(delegation.workspaceCopyLabel && handlers.onOpenWorkspaceCopy
+      ...(delegation.workspaceCopyLabel && delegation.worktreePath && handlers.onOpenWorkspaceCopy
         ? { onOpenWorkspaceCopy: () => handlers.onOpenWorkspaceCopy?.(delegation) }
         : {}),
       onOpenWorker: () => handlers.onInspectWorker(delegation.id),

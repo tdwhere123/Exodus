@@ -42,7 +42,12 @@ export interface TimelineChanges {
 }
 
 export type TimelineDisplayRow =
-  | { readonly kind: "item"; readonly key: string; readonly item: TimelineWindowItem }
+  | {
+      readonly kind: "item";
+      readonly key: string;
+      readonly item: TimelineWindowItem;
+      readonly interruptRequestKey?: string;
+    }
   | { readonly kind: "trace"; readonly key: string; readonly items: readonly TimelineWindowItem[] }
   | { readonly kind: "room"; readonly key: string; readonly message: RoomMessage }
   | {

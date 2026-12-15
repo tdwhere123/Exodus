@@ -63,6 +63,12 @@ const DEFAULT_SEARCH_LIMIT = 50;
 
 interface TurnPayloadRow {
   readonly turn_item_id: string;
+  readonly snapshot_binding_id: string | null;
+  readonly snapshot_generation: number | null;
+  readonly snapshot_project_id: string | null;
+  readonly accepted_cwd: string | null;
+  readonly started_host: string | null;
+  readonly started_cwd: string | null;
   readonly completed_user_run_id: string | null;
   readonly payload_json: string;
 }
@@ -331,19 +337,56 @@ const resolveWindowSliceInTx = Effect.fn("ExodusTimelineQuery.resolveWindowSlice
   return yield* sliceWindowByCursor(request, entries);
 });
 
+function projectRunLocation(
+  conversationKind: "main" | "fork" | "room",
+  entry: ConversationTimelineEntry,
+  decoded: Effect.Success<ReturnType<typeof decodeTurnItemPayload>>,
+  row: TurnPayloadRow,
+): TimelineWindowItem["runLocation"] {
+  if (
+    conversationKind === "room" ||
+    entry.projectId === null ||
+    entry.runId === null ||
+    decoded.runId !== entry.runId ||
+    decoded.threadId !== entry.threadId ||
+    (decoded.type !== "user_message" && decoded.type !== "assistant_message")
+  )
+    return undefined;
+  if (
+    row.snapshot_binding_id !== entry.bindingId ||
+    row.snapshot_generation !== entry.bindingGeneration ||
+    row.snapshot_project_id !== entry.projectId
+  )
+    return { acceptedCwd: null };
+  return {
+    acceptedCwd: row.accepted_cwd,
+    ...(row.started_host && row.started_cwd
+      ? { started: { host: row.started_host, cwd: row.started_cwd } }
+      : {}),
+  };
+}
+
 const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeItems")(function* (
   sql: SqlClient.SqlClient,
   slicedEntries: ReadonlyArray<ConversationTimelineEntry>,
-  includeBotBatchResults = false,
+  conversationKind: "main" | "fork" | "room" = "room",
 ) {
   if (slicedEntries.length === 0) return [] as ReadonlyArray<TimelineWindowItem>;
   const encodedIds = encodeIdList(slicedEntries.map((entry) => entry.turnItemId));
   const payloadRows = yield* sql<TurnPayloadRow>`
-    SELECT item.turn_item_id, item.payload_json, run.run_id AS completed_user_run_id
+    SELECT item.turn_item_id, item.payload_json,
+      CASE WHEN run.status = 'completed' AND run.completed_at IS NOT NULL THEN run.run_id END AS completed_user_run_id,
+      snapshot.binding_id AS snapshot_binding_id, snapshot.binding_generation AS snapshot_generation,
+      json_extract(snapshot.snapshot_json, '$.projectId') AS snapshot_project_id,
+      json_extract(snapshot.snapshot_json, '$.workspaceIdentity.cwd') AS accepted_cwd,
+      json_extract(run.payload_json, '$.executionLocation.host') AS started_host,
+      json_extract(run.payload_json, '$.executionLocation.cwd') AS started_cwd
     FROM orchestration_v2_projection_turn_items AS item
     LEFT JOIN orchestration_v2_projection_runs AS run
-      ON item.type = 'user_message' AND run.run_id = item.run_id AND run.thread_id = item.thread_id
-      AND run.status = 'completed' AND run.completed_at IS NOT NULL
+      ON item.type IN ('user_message', 'assistant_message')
+      AND run.run_id = item.run_id AND run.thread_id = item.thread_id
+    LEFT JOIN exodus_execution_snapshots AS snapshot
+      ON snapshot.run_id = run.run_id AND snapshot.thread_id = run.thread_id
     WHERE item.turn_item_id IN (SELECT value FROM json_each(${encodedIds}))
   `;
   const payloadById = new Map<string, TurnPayloadRow>();
@@ -352,6 +395,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
     readonly entry: ConversationTimelineEntry;
     readonly decoded: Effect.Success<ReturnType<typeof decodeTurnItemPayload>>;
     readonly userRunCompleted: boolean;
+    readonly runLocation: TimelineWindowItem["runLocation"];
   }> = [];
   const runtimeRequestIds = new Set<string>();
   for (const entry of slicedEntries) {
@@ -367,7 +411,8 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       entry.runId !== null &&
       decoded.runId === entry.runId &&
       row.completed_user_run_id === entry.runId;
-    decodedEntries.push({ entry, decoded, userRunCompleted });
+    const runLocation = projectRunLocation(conversationKind, entry, decoded, row);
+    decodedEntries.push({ entry, decoded, userRunCompleted, runLocation });
     if (decoded.type === "approval_request" || decoded.type === "user_input_request") {
       runtimeRequestIds.add(decoded.requestId);
     }
@@ -387,18 +432,19 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       }
     }
   }
-  const botBatchCards = includeBotBatchResults
-    ? yield* readTimelineBotBatchCards({
-        conversationId: slicedEntries[0]!.conversationId,
-        messageIds: decodedEntries.flatMap(({ entry, decoded }) =>
-          decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
-            ? [entry.messageId]
-            : [],
-        ),
-      })
-    : undefined;
+  const botBatchCards =
+    conversationKind === "main"
+      ? yield* readTimelineBotBatchCards({
+          conversationId: slicedEntries[0]!.conversationId,
+          messageIds: decodedEntries.flatMap(({ entry, decoded }) =>
+            decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
+              ? [entry.messageId]
+              : [],
+          ),
+        })
+      : undefined;
   const items: Array<TimelineWindowItem> = [];
-  for (const { entry, decoded, userRunCompleted } of decodedEntries) {
+  for (const { entry, decoded, userRunCompleted, runLocation } of decodedEntries) {
     const botBatchResults =
       decoded.type === "user_message" && entry.messageId !== null && !entry.messageStreaming
         ? botBatchCards?.get(entry.messageId)
@@ -419,6 +465,7 @@ const materializeWindowItemsInTx = Effect.fn("ExodusTimelineQuery.materializeIte
       runId: entry.runId,
       messageId: entry.messageId,
       item: projected,
+      ...(runLocation ? { runLocation } : {}),
       ...(userRunCompleted ? { userRunCompleted: true as const } : {}),
       ...(runtimeRequestStatus === undefined ? {} : { runtimeRequestStatus }),
       ...(botBatchResults === undefined ? {} : { botBatchResults }),
@@ -641,7 +688,7 @@ const make = Effect.gen(function* () {
             const items = yield* materializeWindowItemsInTx(
               sql,
               timeline.entries.slice(slice.startIndex, slice.endIndex),
-              timeline.conversation.kind === "main",
+              timeline.conversation.kind,
             );
             const response = buildWindowResponse({
               conversationId: request.conversationId,

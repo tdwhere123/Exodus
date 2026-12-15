@@ -52,30 +52,6 @@
   pointer-events: auto;
 }
 
-/* Park the same project control above the first draft. Its own row keeps the
-   send/stop button reachable even with long project names or enlarged type. */
-[data-slot="first-message-project"]:not(:empty) {
-  display: flex;
-  padding: 0 8px 6px;
-  pointer-events: none;
-}
-
-[data-slot="first-message-project"] > button[data-slot="conversation-header-project"] {
-  pointer-events: auto;
-  max-inline-size: min(100%, 28rem);
-  min-block-size: 28px;
-}
-
-[data-slot="first-message-project"] > button:not(:focus-visible, :hover, [aria-expanded="true"]) {
-  box-shadow: none;
-  opacity: 1;
-  background: var(--ex-surface-subtle);
-}
-
-[data-slot="first-message-project"] svg {
-  flex: none;
-}
-
 /* The timeline already supplies the shared inline gutters. */
 [data-slot="conversation-timeline-composer"] [data-slot="composer-shell"] {
   padding-inline: 0;
@@ -118,13 +94,29 @@
   overflow-wrap: anywhere;
 }
 
+[data-slot="timeline-run-location"] {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin-block: 6px 0;
+  gap: 2px 8px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="timeline-run-location"] dd {
+  margin: 0;
+}
+
 [data-slot="conversation-timeline-message"] {
   inline-size: fit-content;
   max-inline-size: 100%;
 }
 
-[data-slot="conversation-timeline-message"][data-search-highlighted="true"],
-[data-slot="conversation-timeline-message"][data-selected="true"] {
+[data-slot="conversation-timeline-message"][data-search-highlighted="true"] {
   border-radius: var(--ex-radius-card);
   background: var(--ex-surface-subtle);
   outline: 2px solid var(--ex-focus-ring);
@@ -138,6 +130,22 @@
   border: 0;
   border-radius: 16px;
   background: var(--ex-bubble-user);
+}
+
+[data-slot="conversation-timeline-message"][data-selected="true"]:not([data-author="user"]) {
+  border-radius: var(--ex-radius-card);
+  background: color-mix(in srgb, var(--ex-accent) 8%, var(--ex-surface));
+}
+
+[data-slot="conversation-timeline-message"][data-selected="true"][data-author="user"] {
+  background: color-mix(in srgb, var(--ex-accent) 12%, var(--ex-bubble-user));
+}
+
+@media (forced-colors: active), (prefers-contrast: more) {
+  [data-slot="conversation-timeline-message"][data-selected="true"] {
+    outline: 1px solid var(--ex-focus-ring);
+    outline-offset: -1px;
+  }
 }
 /* Concentric Soft Minimalism x Subtle Tactility L1 system request cards (zero decorative icons) */
 [data-slot="timeline-runtime-request"],
@@ -1000,6 +1008,32 @@
   background: var(--ex-well-bg);
 }
 
+[data-room-row-key][data-author="bot"] {
+  padding-inline-start: 30px;
+}
+
+[data-room-row-key][data-author="bot"] [data-slot="conversation-timeline-author"] {
+  margin-inline-start: -30px;
+  gap: 8px;
+  margin-block-end: 1px;
+  font-size: var(--ex-text-body);
+  overflow-wrap: anywhere;
+}
+
+[data-room-row-key][data-author="bot"] [data-slot="conversation-timeline-author-name"] {
+  font-weight: var(--ex-weight-medium);
+}
+
+[data-room-row-key]:has(> [data-slot="conversation-timeline-author-status"]) {
+  > .chat-markdown,
+  > [data-inline-selection] > .chat-markdown {
+    &:has(> p:only-child),
+    > p:only-child {
+      display: inline;
+    }
+  }
+}
+
 [data-slot="conversation-timeline-author"] {
   display: flex;
   align-items: center;
@@ -1017,7 +1051,9 @@
 
 [data-slot="conversation-timeline-author-status"] {
   color: var(--ex-text-muted);
-  font-size: var(--ex-text-micro);
+  margin-inline-start: 0.5em;
+  white-space: nowrap;
+  font-size: var(--ex-text-caption);
 }
 
 [data-slot="conversation-timeline-notice"],
@@ -1267,4 +1303,52 @@
   [data-slot="timeline-secret-mode-tab"]:active:not(:disabled) {
     transform: none;
   }
+}
+
+[data-slot="selected-message-tools"] {
+  scroll-margin-block-end: 3.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: start;
+  gap: 2px;
+  margin-block-start: 3px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+}
+[data-slot="selected-message-tools"][data-author="user"] {
+  justify-content: end;
+}
+[data-slot="selected-message-tools"] details,
+[data-slot="selected-message-tools"] details::details-content {
+  display: contents;
+}
+[data-slot="selected-message-tools"] summary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 26px;
+  padding-inline: 6px;
+  gap: 4px;
+  border-radius: var(--ex-radius-control);
+  cursor: pointer;
+}
+[data-slot="selected-message-tools"] summary::-webkit-details-marker {
+  display: none;
+}
+[data-slot="selected-message-tools"] summary:hover,
+[data-slot="selected-message-tools"] details[open] summary {
+  color: var(--ex-accent);
+  background: var(--ex-hover-fill);
+}
+[data-slot="selected-message-tools"] summary:focus-visible {
+  outline: 2px solid var(--ex-focus-ring);
+}
+[data-slot="selected-message-tools"] details:not([open]) dl {
+  display: none;
+}
+[data-slot="selected-message-tools"] dl {
+  order: 1;
+  inline-size: 100%;
+  grid-template-columns: auto minmax(0, max-content);
+  justify-content: end;
 }

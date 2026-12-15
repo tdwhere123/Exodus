@@ -185,7 +185,6 @@ function revealConversationView(store: SpaceStore, view: ViewRef) {
 // visible timeline and its composer, while Back restores the previous layout.
 export function openWorkspaceForkLayer(
   conversationId: ConversationId,
-  label: string,
   store: SpaceStore = defaultSpaceStore,
 ): boolean {
   const top = store.getSnapshot().temporaryStack.at(-1);
@@ -194,7 +193,7 @@ export function openWorkspaceForkLayer(
     revealConversationView(store, view);
     return true;
   }
-  return store.openResourceInTemporaryLayer(view.resource, { container: "activity", label });
+  return store.openResourceInTemporaryLayer(view.resource, { container: "activity" });
 }
 
 export function popWorkspaceForkLayer(

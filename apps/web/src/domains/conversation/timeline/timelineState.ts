@@ -3,6 +3,7 @@ import {
   resolveModelSwitchChange,
 } from "@exodus/client-runtime/conversation";
 import type {
+  ChapterAnchorProjection,
   ConversationReadAnchor,
   ConversationReadState,
   RoomMessage,
@@ -112,6 +113,27 @@ export function openTimelineWindow(
     anchoredTargetDisplayOrder: mode === "anchored" ? response.targetDisplayOrder : null,
     isViewingHistory: mode === "anchored" || response.hasNewer,
   };
+}
+
+/** The ruler and an anchored window can outlive a mark edit. Resolve live marks
+ * against the window's actual binding + item, never a cached display order. */
+export function resolveWindowChapters(
+  state: TimelineState,
+  chapters: readonly ChapterAnchorProjection[],
+): readonly TimelineAnchorL1[] {
+  const marks = chapters.filter((anchor) => anchor.kind === "user_mark");
+  if (!marks.length && !state.anchors.some((anchor) => anchor.kind === "user_mark"))
+    return state.anchors;
+  const anchors: TimelineAnchorL1[] = state.anchors.filter((anchor) => anchor.kind !== "user_mark");
+  const orders = new Map(state.items.map((item) => [timelineItemKey(item), item.displayOrder]));
+  for (const mark of marks) {
+    if (mark.turnItemId === null) continue;
+    const displayOrder = orders.get(
+      timelineItemKey({ bindingId: mark.bindingId, turnItemId: mark.turnItemId }),
+    );
+    if (displayOrder !== undefined) anchors.push({ ...mark, displayOrder });
+  }
+  return anchors;
 }
 
 export function withTimelineViewport(state: TimelineState, atEnd: boolean): TimelineState {
@@ -234,7 +256,22 @@ export function buildTimelineRows(
     (row) => JSON.stringify([row.bindingId, row.runId]),
   );
   const changes = new Map<string, TimelineDisplayRow>();
+  const interruptRequests = new Map<TimelineWindowItem, string>();
+  const pairedRequests = new Set<TimelineWindowItem>();
   for (const [runKey, items] of runItems) {
+    // A stop receipt can repeat the request reason. Preserve both source
+    // identities for history jumps without hiding a different outcome.
+    const request = items.find((row) => row.item.type === "run_interrupt_request");
+    if (request?.item.type === "run_interrupt_request") {
+      const result = items.find((row) => row.item.type === "run_interrupt_result");
+      if (
+        result?.item.type === "run_interrupt_result" &&
+        result.item.message === request.item.message
+      ) {
+        pairedRequests.add(request);
+        interruptRequests.set(result, timelineItemKey(request));
+      }
+    }
     const summary = buildTurnChanges(items);
     const reply = items.findLast(
       (row) => row.item.type === "assistant_message" && timelineReadAnchor(row) !== null,
@@ -384,7 +421,15 @@ export function buildTimelineRows(
           });
         }
       }
-      rows.push({ kind: "item", key, item: row });
+      if (!pairedRequests.has(row)) {
+        const interruptRequestKey = interruptRequests.get(row);
+        rows.push({
+          kind: "item",
+          key,
+          item: row,
+          ...(interruptRequestKey && { interruptRequestKey }),
+        });
+      }
       if (timelineReadAnchor(row) && item.providerThreadId)
         sourceByProviderThread.set(item.providerThreadId, row);
     }
@@ -403,7 +448,7 @@ export function buildTimelineRows(
 export function displayRowContainsItem(row: TimelineDisplayRow, itemKey: string): boolean {
   return row.kind === "trace"
     ? row.items.some((item) => timelineItemKey(item) === itemKey)
-    : row.key === itemKey;
+    : row.key === itemKey || (row.kind === "item" && row.interruptRequestKey === itemKey);
 }
 
 export function roomTimelineRows(messages: readonly RoomMessage[]): readonly TimelineDisplayRow[] {

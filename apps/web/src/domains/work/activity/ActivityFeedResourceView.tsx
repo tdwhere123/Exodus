@@ -137,7 +137,7 @@ export default function ActivityFeedResourceView({
     setInspectNotice(null);
     setInspectFailure(null);
     const openResolvedResource = (resource: ResourceRef) => {
-      if (!openWorkSource(target, resource, context.title)) {
+      if (!openWorkSource(target, resource)) {
         setInspectNotice(
           gt("Source reference ready ({source}): {title}", {
             source: context.sourceLabel,
@@ -182,7 +182,7 @@ export default function ActivityFeedResourceView({
       return;
     }
     const route = result.value.route;
-    if (openWorkSource(target, route.resource, context.title)) return;
+    if (openWorkSource(target, route.resource)) return;
     if (route.workItemId !== undefined) {
       openResolvedResource({ kind: "background-work", filter: { workItemId: route.workItemId } });
       return;

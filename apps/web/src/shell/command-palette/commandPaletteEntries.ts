@@ -363,8 +363,8 @@ function buildDefaultGlobalCommands(
     {
       id: "command:new-space",
       group: "commands",
-      title: translate(msg("New Space")),
-      subtitle: translate(msg("Create a new space in this window")),
+      title: translate(msg("Save current layout as new space")),
+      subtitle: translate(msg("Save the current layout in a separate space")),
       keywords: ["new space", "create space", "space", "workspace", "新建空间"],
       iconKind: "new-space",
       action: { kind: "new-space" },

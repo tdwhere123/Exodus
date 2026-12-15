@@ -140,88 +140,65 @@ describe("CompanionCard", () => {
     expect(renderSkills("ready")).toContain("No skills attached");
   });
 
-  it("renders sections in strict frequency order without a redundant branch list", () => {
+  it("keeps idle configuration out of the reading surface and preserves worker actions", () => {
     const html = renderEn(
       <CompanionCard
-        automationsSlot={<div data-testid="automations-slot">Automations · 2</div>}
         bot={sampleBot}
-        onCreateFork={() => {}}
         onManageBot={() => {}}
+        onOpenWorker={() => {}}
+        automationsSlot={<div>Automations · 0</div>}
       />,
     );
-
-    const headerIdx = html.indexOf('data-slot="floating-details-header"');
-    const modelIdx = html.indexOf('data-slot="companion-model-row"');
-    const projectIdx = html.indexOf('data-slot="companion-project-row"');
-    const workersIdx = html.indexOf('data-slot="companion-workers-section"');
-    const automationsIdx = html.indexOf('data-slot="companion-automations-slot"');
-    const skillsIdx = html.indexOf('data-slot="companion-skills-trigger"');
-    const personaIdx = html.indexOf('data-slot="companion-persona-row"');
-
-    expect(headerIdx).toBeGreaterThan(-1);
-    expect(modelIdx).toBeGreaterThan(headerIdx);
-    expect(projectIdx).toBeGreaterThan(modelIdx);
-    expect(workersIdx).toBeGreaterThan(projectIdx);
-    expect(automationsIdx).toBeGreaterThan(workersIdx);
-    expect(skillsIdx).toBeGreaterThan(automationsIdx);
-    expect(personaIdx).toBeGreaterThan(skillsIdx);
-
-    expect(html).toContain('data-slot="portrait-stage"');
-    expect(html).toContain('data-variant="headshot"');
-    expect(html).toContain("width:40px;height:40px");
+    expect(html).toContain('data-slot="companion-identity"');
     expect(html).toContain('src="/avatars/lin-headshot.webp"');
-    expect(html).toContain("Claude Sonnet");
-    expect(html).toContain("Medium");
-    expect(html).toContain("21%");
-    expect(html).toContain("Exodus");
     expect(html).toContain("Audit token contrast");
-    expect(html).toContain("2m 14s");
-    expect(html).toContain("Automations · 2");
-    expect(html).toContain("Skills");
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("Direct, concise collaborator who verifies before claiming.");
-    expect(html).toContain('data-slot="companion-overflow-trigger"');
-    expect(html).not.toContain("Branches");
-    expect(html).not.toContain(" title=");
-  });
-
-  it("omits running workers when idle and shows quiet Bind project when unbound", () => {
-    const idleBot: CompanionBotModel = {
-      ...sampleBot,
-      contextUsage: { usedTokens: null, limitTokens: 200_000 },
-      project: null,
-      runningWorkers: [],
-    };
-    const html = renderEn(<CompanionCard bot={idleBot} onBindProject={() => {}} />);
-
-    expect(html).not.toContain('data-slot="companion-workers-section"');
-    expect(html).not.toContain('data-slot="companion-automations-slot"');
-    expect(html).toContain('data-bound="false"');
-    expect(html).toContain("Bind project");
-    expect(html).toContain('data-slot="context-ring-label">—</span>');
-    expect(html).not.toContain(">0%<");
-
-    const { portraitSrc: _omitted, ...noPortraitBot } = idleBot;
-    const idleHtmlFallback = renderEn(<CompanionCard bot={noPortraitBot} />);
-    expect(idleHtmlFallback).toContain('data-slot="portrait-stage-fallback"');
-    expect(idleHtmlFallback).toContain('data-slot="portrait-stage-initial"');
-    expect(idleHtmlFallback).toContain(">L</span>");
-    expect(idleHtmlFallback).not.toContain('data-slot="companion-portrait-fallback"');
-  });
-
-  it("keeps informational rows out of the tab order when actions are unavailable", () => {
-    const html = renderEn(<CompanionCard bot={sampleBot} />);
-    expect(html).not.toMatch(
-      /<button[^>]*data-slot="companion-(model|project|worker|persona)-row"/u,
-    );
+    expect(html).toMatch(/<button[^>]*data-slot="companion-worker-row"/u);
     expect(html).not.toContain('data-slot="companion-overflow-trigger"');
-    expect(html).toContain('aria-label="Context usage 21 percent, 42,000 of 200,000 tokens"');
+    for (const text of [
+      "Automations · 0",
+      "Direct, concise",
+      "Visual QA",
+      "Bind project",
 
-    const actionable = renderEn(
-      <CompanionCard bot={sampleBot} onOpenWorker={() => {}} onSelectModel={() => {}} />,
+      "companion-model-row",
+      "companion-persona-row",
+    ])
+      expect(html).not.toContain(text);
+  });
+  it("sets the name on its own line and keeps real context and actions", () => {
+    const html = renderEn(
+      <CompanionCard
+        bot={{ ...sampleBot, displayName: "Lin · Reading partner", modelId: "sonnet" }}
+        onOpenPersona={() => {}}
+      />,
     );
-    expect(actionable).toMatch(/<button[^>]*data-slot="companion-model-row"/u);
-    expect(actionable).toMatch(/<button[^>]*data-slot="companion-worker-row"/u);
+    expect(html).toContain("<strong>Lin</strong>");
+    expect(html).toContain("Reading partner");
+    expect(html).toContain("Claude Sonnet");
+    expect(html).toContain("Exodus");
+    expect(html).toContain("Long-Term Agreements");
+    expect(html).toContain('aria-label="Context usage 21 percent, 42,000 of 200,000 tokens"');
+  });
+  it("surfaces automation decisions and actionable readiness without making static workers clickable", () => {
+    const html = renderEn(
+      <CompanionCard
+        bot={{ ...sampleBot, modelIssue: true, statusSubtitle: "Model unavailable" }}
+        onSelectModel={() => {}}
+        automationAttention
+        automationsSlot={<div>Review approval</div>}
+      />,
+    );
+    expect(html).toContain("Review approval");
+    expect(html).toContain("Model unavailable");
+    expect(html).toContain("Choose model");
+    expect(html).not.toMatch(/<button[^>]*data-slot="companion-worker-row"/u);
+  });
+  it("keeps the monogram fallback and omits idle rows", () => {
+    const { portraitSrc: _src, ...bot } = sampleBot;
+    const html = renderEn(<CompanionCard bot={{ ...bot, project: null, runningWorkers: [] }} />);
+    expect(html).toContain('data-slot="portrait-stage-fallback"');
+    expect(html).not.toContain('data-slot="companion-workers-section"');
+    expect(html).not.toContain('data-slot="companion-overflow-trigger"');
   });
 
   it("expands attached skills when requested and renders loading, empty, and error states", () => {
@@ -273,7 +250,7 @@ describe("Companion actions and Worker identity", () => {
     );
     expect(html).toContain('data-slot="companion-configure-btn"');
     expect(html).toContain('aria-label="Configure Lin"');
-    expect(html).toContain(">Configure<");
+    expect(html).not.toContain(">Configure<");
     expect(html).not.toContain('data-slot="companion-overflow-trigger"');
     expect(html).toContain('data-slot="worker-avatar"');
     expect(html).toContain('aria-description="Dispatched by Lin"');

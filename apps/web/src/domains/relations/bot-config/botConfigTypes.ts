@@ -55,6 +55,7 @@ export interface PersonaDocument {
 }
 
 export interface ModalControls {
+  onOpenChangeComplete?: ((open: boolean) => void) | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -127,7 +128,9 @@ export interface BotConfigModalProps extends ModalControls {
   globalSkills: SkillsSnapshot;
   projectSkills: SkillsSnapshot;
   readonly skillCatalogRefresh?: ReactNode;
-  persona: Record<PersonaDocumentKind, PersonaDocument>;
+  persona: { self_agreement: PersonaDocument; self_habits?: PersonaDocument };
+  onOpenAgreements?: () => void;
+  onOpenAgreementHistory?: () => void;
   personaLoading?: boolean;
   personaError?: string | null;
   automationsSlot?: ReactNode;

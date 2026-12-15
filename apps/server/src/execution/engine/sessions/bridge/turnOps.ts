@@ -318,6 +318,7 @@ const makeObserveAndIdleCompactOps = ({ driver, openInput, state }: BridgeTurnOp
         observeExecution: Effect.suspend(() =>
           state.currentRuntime!.session.readTranscript({ includeSkills: true }).pipe(
             Effect.map((tr) => ({
+              ...(tr.executionLocation ? { executionLocation: tr.executionLocation } : {}),
               model: tr.activeModel ?? openInput.modelSelection.model,
               effort: tr.thinkingLevel ?? "",
               skills: tr.skills ?? [],

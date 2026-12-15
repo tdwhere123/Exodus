@@ -1,3 +1,4 @@
+import { minimumDockWidth, type ViewRegistry } from "./viewRegistry";
 import { useGT } from "gt-react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import {
@@ -24,10 +25,9 @@ import {
 } from "react-resizable-panels";
 
 import {
-  CARD_EXIT_TRANSITION,
-  CARD_TRANSITION,
   INSTANT_TRANSITION,
   PANEL_TRANSITION,
+  SPRING_SNAP,
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
 import { type DockZoneKind } from "./dock/dockZones";
@@ -43,7 +43,6 @@ import {
   type LayoutEngine,
   type LayoutFrame,
   type LayoutOutletBinder,
-  minimumDockWidth,
   MIN_DOCKED_WORKSPACE_WIDTH_PX,
   PANEL_GAP_PX,
   PANEL_SEPARATOR_WIDTH_PX,
@@ -125,6 +124,7 @@ export function createPanelsLayoutEngineInstance(
 }
 
 export interface PanelsLayoutSurfaceProps {
+  readonly registry?: ViewRegistry;
   readonly engine: PanelsLayoutEngineInternal;
   readonly frame: LayoutFrame;
   readonly availableWidthPx: number;
@@ -141,6 +141,7 @@ export interface PanelsLayoutSurfaceProps {
 }
 
 export function PanelsLayoutSurface({
+  registry,
   engine,
   frame,
   availableWidthPx,
@@ -215,12 +216,19 @@ export function PanelsLayoutSurface({
 
   // Budget the two gutters in the group, not inside the reading columns. They can
   // yield at the breakpoint; 420px of activity should mean 420px of visible content.
+  const minWidth = minimumDockWidth(resources.root, registry);
   const gap = Math.max(
     0,
-    Math.min(PANEL_GAP_PX, Math.floor((availableWidthPx - MIN_DOCKED_WORKSPACE_WIDTH_PX) / 2)),
+    Math.min(
+      PANEL_GAP_PX,
+      Math.floor(
+        (availableWidthPx - MIN_DOCKED_WORKSPACE_WIDTH_PX - (minWidth - RESOURCES_MIN_WIDTH_PX)) /
+          2,
+      ),
+    ),
   );
   const panelBudget = availableWidthPx - 2 * gap;
-  const dockMinimum = clampResourcesWidth(minimumDockWidth(resources.root), panelBudget);
+  const dockMinimum = clampResourcesWidth(minWidth, panelBudget);
   const clampedResourcesWidth = Math.max(
     dockMinimum,
     clampResourcesWidth(
@@ -241,10 +249,11 @@ export function PanelsLayoutSurface({
     clampedResourcesWidth,
     reducedMotion || showDockZones,
   );
-  const resizeRevisionRef = useSeparatorResize({
+  const { revisionRef: resizeRevisionRef, collapsing } = useSeparatorResize({
     engine,
     separatorRef,
     enabled: showDockedResources && !dockMoving,
+    collapseAt: dockMinimum + gap,
     restore: () => resourcesPanelRef.current?.resize(clampedResourcesWidth),
   });
   const activityMinSize =
@@ -275,12 +284,15 @@ export function PanelsLayoutSurface({
   }, [clampedResourcesWidth, groupRef, resizeRevisionRef, resourcesPanelRef, showDockedResources]);
 
   const handleLayoutChanged = (layout: Layout, meta: LayoutChangedMeta) => {
-    if (!meta.isUserInteraction || !showDockedResources) return;
+    if (collapsing.current || !meta.isUserInteraction || !showDockedResources) return;
     const pct = meta.requestedLayout?.resources ?? layout.resources;
     if (typeof pct !== "number" || !Number.isFinite(pct)) return;
     const panelSpacePx = Math.max(0, panelBudget - PANEL_SEPARATOR_WIDTH_PX);
     if (panelSpacePx <= 0) return;
-    const nextWidthPx = clampResourcesWidth((pct / 100) * panelSpacePx, panelBudget);
+    const nextWidthPx = Math.max(
+      dockMinimum,
+      clampResourcesWidth((pct / 100) * panelSpacePx, panelBudget),
+    );
     if (nextWidthPx === clampedResourcesWidth) return;
     engine.emitSurfaceChange({
       kind: "user-commit",
@@ -300,6 +312,7 @@ export function PanelsLayoutSurface({
         emitSurfaceChange: engine.emitSurfaceChange,
         getLatestRevision: engine.getLatestRevision,
         readRevision: () => effectiveFrame.revision,
+        minimumWidth: (node) => minimumDockWidth(node, registry),
       }}
       showDockZones={showDockZones}
       registerDockZone={registerDockZone}
@@ -384,52 +397,9 @@ export function PanelsLayoutSurface({
       </Group>
       <AnimatePresence initial={false}>
         {showSheetResources ? (
-          <motion.div
-            key="sheet-backdrop"
-            data-ex-sheet-backdrop=""
-            role="presentation"
-            initial={reducedMotion ? false : { opacity: 0 }}
-            animate={{
-              opacity: 1,
-              transition: reducedMotion ? INSTANT_TRANSITION : CARD_TRANSITION,
-            }}
-            exit={{
-              opacity: 0,
-              pointerEvents: "none",
-              transition: reducedMotion ? INSTANT_TRANSITION : CARD_EXIT_TRANSITION,
-            }}
-            onClick={(event) => {
-              if (event.target === event.currentTarget) onCloseSheet?.();
-            }}
-          >
-            <motion.div
-              data-ex-sheet-panel=""
-              role="dialog"
-              aria-modal="false"
-              aria-label={gt("Resource panel")}
-              initial={reducedMotion ? false : { y: "100%", opacity: 0.92 }}
-              animate={{
-                y: 0,
-                opacity: 1,
-                transition: reducedMotion ? INSTANT_TRANSITION : PANEL_TRANSITION,
-              }}
-              exit={
-                reducedMotion
-                  ? { opacity: 0, transition: INSTANT_TRANSITION }
-                  : { y: "100%", opacity: 0.92, transition: CARD_EXIT_TRANSITION }
-              }
-            >
-              <button
-                type="button"
-                data-connected="sheet-handle"
-                aria-label={gt("Collapse panel")}
-                onClick={() => onCloseSheet?.()}
-              >
-                <span aria-hidden="true" />
-              </button>
-              {tree}
-            </motion.div>
-          </motion.div>
+          <ResourceSheet key="sheet-backdrop" onClose={onCloseSheet}>
+            {tree}
+          </ResourceSheet>
         ) : null}
       </AnimatePresence>
       {/* The same pane outlets return to the dock immediately. An exiting copy would intercept input. */}
@@ -451,6 +421,54 @@ export function PanelsLayoutSurface({
         </motion.div>
       ) : null}
     </>
+  );
+}
+
+function ResourceSheet({
+  onClose,
+  children,
+}: {
+  readonly onClose: (() => void) | undefined;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const present = useIsPresent();
+  const reducedMotion = useExodusReducedMotion();
+  const transition = reducedMotion ? INSTANT_TRANSITION : SPRING_SNAP;
+  return (
+    <motion.div
+      data-ex-sheet-backdrop=""
+      inert={!present}
+      role="presentation"
+      initial={reducedMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={transition}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose?.();
+      }}
+    >
+      <motion.div
+        data-ex-sheet-panel=""
+        role="dialog"
+        aria-modal="false"
+        aria-label={gt("Resource panel")}
+        initial={reducedMotion ? false : { y: "100%" }}
+        animate={{ y: "0%" }}
+        exit={reducedMotion ? { opacity: 0 } : { y: "100%" }}
+        transition={transition}
+      >
+        <button
+          type="button"
+          data-connected="sheet-handle"
+          aria-label={gt("Collapse panel")}
+          onClick={() => onClose?.()}
+        >
+          <span aria-hidden="true" />
+        </button>
+        {children}
+      </motion.div>
+    </motion.div>
   );
 }
 

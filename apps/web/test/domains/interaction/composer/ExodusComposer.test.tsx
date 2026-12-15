@@ -172,7 +172,7 @@ describe("ExodusComposer UI rendering and target/project purity", () => {
     expect(html).toContain("index.ts L2-6");
     expect(html).toContain('data-slot="composer-attachment-chip"');
     expect(html).toContain("diagram.png");
-    expect(html).toContain("Stopped · 1 queued paused");
+    expect(html).toContain("Queue paused · 1 queued");
     expect(html).toContain('aria-busy="true"');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Resume &amp; send<\/button>/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Clear &amp; send<\/button>/);

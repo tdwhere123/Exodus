@@ -207,6 +207,10 @@ describe("ConversationHeader", () => {
       { ...shell, runtime: { status: "failed", activeRunId: null } },
     ]);
     expect(renderStatus()).toBe('<span data-presence-state="failed">Last turn failed</span>');
+    useQuietThreadShells.mockReturnValue([
+      { ...shell, runtime: { status: "idle", activeRunId: null } },
+    ]);
+    expect(renderStatus()).toBe("");
   });
 
   it("keeps the project and segment triggers separate without duplicating search in Main", () => {
@@ -226,7 +230,7 @@ describe("ConversationHeader", () => {
     expect(html).toContain("Lin");
     expect(html).toContain('data-slot="conversation-header-project"');
     expect(html).toContain('data-projectless="true"');
-    expect(html).toContain("Attach project");
+    expect(html).toContain("Select project");
     expect(html).not.toContain('data-slot="conversation-header-search"');
     expect(html).toContain('data-slot="conversation-header-menu"');
     expect(html).toContain('<span class="sr-only">Actions</span>');

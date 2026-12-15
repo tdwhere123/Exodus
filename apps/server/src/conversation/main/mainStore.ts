@@ -233,6 +233,7 @@ export const insertMainBindingInTx = Effect.fn("ExodusMainStore.insertBinding")(
     updatedAt: input.now,
   };
   const projectionBinding = decodeBindingProjection({
+    workLocationCwd: binding.projectId === null ? null : binding.cwd,
     bindingId: binding.bindingId,
     conversationId: binding.conversationId,
     botId: binding.botId,

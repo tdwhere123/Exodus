@@ -159,15 +159,16 @@ export function BotCompanionView({
     botId === null
       ? null
       : selectMainBindingForBot(domain.state, botId, (id) => scratchIds.has(id));
-  const skillScope = rawBot
-    ? resolveBotSkillScope({
-        state: domain.state,
-        bot: rawBot,
-        mainProjectId: currentMainBinding?.projectId ?? null,
-        forkId: skillForkId,
-        isScratch: (id) => scratchIds.has(id),
-      })
-    : null;
+  const skillScope =
+    defaultSkillsExpanded && rawBot
+      ? resolveBotSkillScope({
+          state: domain.state,
+          bot: rawBot,
+          mainProjectId: currentMainBinding?.projectId ?? null,
+          forkId: skillForkId,
+          isScratch: (id) => scratchIds.has(id),
+        })
+      : null;
   const skillCwd = projects.find((project) => project.id === skillScope?.projectId)?.workspaceRoot;
   const skillInstanceId = skillScope?.modelSelection?.instanceId;
   useProviderSkillCatalogs(
@@ -437,7 +438,7 @@ export function BotCompanionView({
         rules={automations}
         status={automationsStatus}
         {...(automationsError ? { errorMessage: automationsError } : {})}
-        defaultExpanded={defaultAutomationsExpanded}
+        defaultExpanded={true}
         pendingToggleIds={pendingToggleIds}
         onToggleEnabled={handleToggleAutomationEnabled}
         {...(onOpenInboxApproval
@@ -478,6 +479,11 @@ export function BotCompanionView({
         status={status}
         {...(errorMessage ? { errorMessage } : {})}
         automationsSlot={automationsSlot}
+        automationAttention={
+          automationsStatus === "error" ||
+          defaultAutomationsExpanded ||
+          automations.some((rule) => Boolean(rule.pendingApprovalId))
+        }
         modelInComposer={modelInComposer}
         defaultSkillsExpanded={defaultSkillsExpanded}
         {...(botId && onManageBot ? { onManageBot: () => onManageBot(botId) } : {})}

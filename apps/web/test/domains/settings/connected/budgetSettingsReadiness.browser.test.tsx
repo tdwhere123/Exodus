@@ -113,6 +113,7 @@ vi.mock(import("~/environments/exodus"), async (original) => {
 });
 
 import { ConnectedSettingsOverlay } from "~/domains/settings/connected/ConnectedSettingsOverlay";
+import { readBrowserClientSettings } from "~/host/clientPersistenceStorage";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 
@@ -615,6 +616,25 @@ it("writes individual billing rules, rejects alias loops and shows only the sele
   await expect.element(target).toBeDisabled();
   await expect.element(remove).toBeDisabled();
   expect(settingsWrites()).toHaveLength(5);
+});
+
+it("saves path display on this device without requiring a writable Host", async () => {
+  const viewer = EnvironmentId.make("location-read-only");
+  controls.settings.set(viewer, Atom.make<ServerSettings | null>(DEFAULT_SERVER_SETTINGS));
+  controls.readOnlyHost = viewer;
+  await using fixture = await openSettings(viewer, "general");
+  const option = (name: string) => fixture.screen.getByRole("tab", { name, exact: true });
+  await expect.element(option("Smart")).toHaveAttribute("aria-selected", "true");
+  for (const [name, mode] of [
+    ["Relative path", "relative"],
+    ["Full path", "full"],
+    ["Smart", "smart"],
+  ] as const) {
+    await option(name).click();
+    await expect.element(option(name)).toHaveAttribute("aria-selected", "true");
+    expect(readBrowserClientSettings()?.workLocationDisplay).toBe(mode);
+  }
+  expect(settingsWrites()).toEqual([]);
 });
 
 it("waits for the selected Host's reply mode without blocking local keyboard settings", async () => {

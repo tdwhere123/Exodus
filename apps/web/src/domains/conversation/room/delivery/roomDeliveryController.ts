@@ -384,7 +384,7 @@ export function buildStopRoomMemberEnvelope(input: {
   });
 }
 
-export function resolveRoomReplyStatus(
+function resolveRoomReplyStatus(
   state: DomainProjectionState,
   message: RoomMessage,
 ): RoomMessage["publicationStatus"] {
@@ -396,10 +396,12 @@ export function resolveRoomReplyStatus(
 }
 
 export function projectRoomTimelineMessages(state: DomainProjectionState, roomId: RoomId) {
-  return selectRoomTimelineMessages(state, roomId).map((message) => ({
-    message,
-    replyStatus: resolveRoomReplyStatus(state, message),
-  }));
+  return selectRoomTimelineMessages(state, roomId).map((message) => {
+    const publicationStatus = resolveRoomReplyStatus(state, message);
+    return publicationStatus === message.publicationStatus
+      ? message
+      : { ...message, publicationStatus };
+  });
 }
 
 export type RoomDeliveryAttemptAction = "retry" | "stop" | "cancel";

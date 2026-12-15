@@ -53,7 +53,7 @@ function forkView(
 }
 type DeskFork = ReturnType<typeof forkView>;
 
-export function openDeskFork(store: SpaceStore, branch: DeskFork, translate: MessageResolver) {
+export function openDeskFork(store: SpaceStore, branch: DeskFork) {
   const { effectiveLayout: layout, temporaryStack } = store.getSnapshot();
   if (findViewLocation(layout, branch.ref.identityKey)) return openDeskChat(store, branch);
   const panes = resourcePanes(layout.resources);
@@ -71,7 +71,6 @@ export function openDeskFork(store: SpaceStore, branch: DeskFork, translate: Mes
   }
   return store.openResourceInTemporaryLayer(branch.resource, {
     paneIndex: Math.max(0, paneIndex),
-    label: branch.title(translate),
   });
 }
 type DeskChat = (typeof deskChats)[number];

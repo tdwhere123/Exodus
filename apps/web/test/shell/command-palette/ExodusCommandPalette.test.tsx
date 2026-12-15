@@ -335,7 +335,7 @@ describe("ExodusCommandPalette", () => {
     expect(html).toContain("Git workbench");
     expect(html).toContain("Daily reading digest");
     expect(html).toContain("Pending");
-    expect(html).toContain("New Space");
+    expect(html).toContain("Save current layout as new space");
     expect(html).toContain("Open Settings");
     expect(html).toContain("Switch Theme");
     expect(html).not.toContain("Devices");

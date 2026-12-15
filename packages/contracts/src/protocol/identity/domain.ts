@@ -160,6 +160,8 @@ export const ExecutionBinding = Schema.Union([
 export type ExecutionBinding = typeof ExecutionBinding.Type;
 
 export const ExecutionBindingProjection = Schema.Struct({
+  // Bound target only. Run and command start evidence belongs to the execution.
+  workLocationCwd: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   ...bindingFields,
   status: Schema.Literals(["valid", "invalidated"]),
   invalidationReason: Schema.NullOr(TrimmedNonEmptyString),

@@ -221,12 +221,27 @@ describe("ConversationBranchHistory", () => {
     expect(html).toContain('data-branch-landmark="chapter"');
     expect(html).toContain('aria-description="Rollout milestone"');
     expect(html).toContain('data-fork="true"');
-    expect(html).toContain('data-slot="chapter-popover-trigger"');
+    expect(html).toContain("Chapter marks");
     expect(html).toContain('data-slot="history-fork-trigger"');
     expect(html).not.toContain('data-slot="history-search-trigger"');
     expect(html).not.toContain("Worker: verify checksums");
     expect(html).not.toContain('data-slot="history-back-to-latest"');
     expect(html).not.toMatch(/\stitle="/);
+  });
+
+  it("keeps existing chapters on the rail without reserving an idle actions row", () => {
+    const html = render(
+      <ConversationBranchHistory
+        conversationId={CONV_ID}
+        ruler={RULER}
+        loadedItems={LOADED_ITEMS}
+        onChapterCommand={() => {}}
+        onForkFromHere={() => {}}
+      />,
+    );
+    expect(html).toContain('data-branch-landmark="chapter"');
+    expect(html).not.toContain('data-slot="history-rail-actions"');
+    expect(html).not.toContain("Chapter marks");
   });
 
   it("suppresses rail action icons when the timeline is empty so empty states stay quiet", () => {
@@ -241,7 +256,7 @@ describe("ConversationBranchHistory", () => {
 
     expect(emptyHtml).not.toContain('data-slot="history-rail-actions"');
     expect(emptyHtml).not.toContain('data-slot="history-search-trigger"');
-    expect(emptyHtml).not.toContain('data-slot="chapter-popover-trigger"');
+    expect(emptyHtml).not.toContain("Chapter marks");
   });
 
   it("defers return-to-latest to the unified timeline pill without duplicating history-back-to-latest", () => {

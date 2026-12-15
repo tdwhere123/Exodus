@@ -7,10 +7,9 @@ import { defaultSpaceStore } from "~/space/spaceStore";
 
 import type { AttentionRow } from "./attentionController";
 
-export function openWorkSource(selected: ResourceRef, resource = selected, label?: string) {
+export function openWorkSource(selected: ResourceRef, resource = selected) {
   const opened = defaultSpaceStore.openResourceInTemporaryLayer(resource, {
     container: resource.kind === "conversation" ? "activity" : "resources",
-    ...(label === undefined ? {} : { label }),
   });
   // A conversation supplied only as a fallback can be inspected without retargeting the composer.
   if (

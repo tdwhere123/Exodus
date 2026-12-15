@@ -132,7 +132,9 @@ export function SendStatusPill({ state }: { readonly state: ComposerSendState })
 export function ComposerTargetStrip({
   target,
   sendState,
+  showProject = true,
 }: {
+  readonly showProject?: boolean;
   readonly target: ComposerTargetBinding | null;
   readonly sendState: ComposerSendState;
 }) {
@@ -143,7 +145,7 @@ export function ComposerTargetStrip({
           <>
             <TargetIdentityIcon kind={target.kind} />
             <span data-slot="composer-target-label">{target.targetLabel}</span>
-            {target.projectId !== null && target.projectName ? (
+            {showProject && target.projectId !== null && target.projectName ? (
               <span data-slot="composer-project-chip">
                 <FolderSimple size={12} />
                 <span>{target.projectName}</span>
@@ -347,7 +349,7 @@ export function ComposerModelPicker({
   readonly effortDisplay?: ComposerEffortDisplayMode | undefined;
   readonly favorites?: readonly ComposerModelFavorite[] | undefined;
   readonly disabled: boolean;
-  readonly onSelectModel: (selection: PiModelSelection) => void;
+  readonly onSelectModel: (selection: PiModelSelection | null) => void | Promise<void>;
   readonly onToggleFavorite?: ((instanceId: ProviderInstanceId, model: string) => void) | undefined;
   readonly onManageModels?: (() => void) | undefined;
 }) {
@@ -356,6 +358,18 @@ export function ComposerModelPicker({
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [updatingFork, setUpdatingFork] = useState(false);
+  const readOnly = disabled || (target.kind === "fork" && target.canUpdateModelOverride === false);
+  const updateDisabled = readOnly || updatingFork;
+  const selectModel = async (selection: PiModelSelection | null) => {
+    if (updateDisabled) return;
+    if (target.kind === "fork") setUpdatingFork(true);
+    try {
+      await onSelectModel(selection);
+    } finally {
+      if (target.kind === "fork") setUpdatingFork(false);
+    }
+  };
   const [optimisticEffort, setOptimisticEffort] = useState<{
     readonly modelKey: string;
     readonly baseEffort: string | null;
@@ -425,15 +439,13 @@ export function ComposerModelPicker({
     const same =
       option.instanceId === summary.selection?.instanceId &&
       option.model === summary.selection.model;
-    const effort = same
-      ? (effortLevels.find((level) => level.id === summary.selection?.effort)?.id ?? null)
-      : null;
+    const effort = same ? summary.selection.effort : null;
     const next = buildComposerScopeModelSelection(summary.selection, {
       instanceId: option.instanceId,
       model: option.model,
       effort,
     });
-    if (next) onSelectModel(next);
+    if (next) void selectModel(next);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -443,6 +455,7 @@ export function ComposerModelPicker({
       setHighlightedIndex(-1);
     }
   };
+  if (open && readOnly) handleOpenChange(false);
 
   const renderOptionRow = (option: ComposerModelOption, flatIndex: number) => {
     const selected =
@@ -462,6 +475,7 @@ export function ComposerModelPicker({
           role="menuitemradio"
           aria-checked={selected}
           data-slot="composer-model-option"
+          disabled={updateDisabled}
           data-highlighted={highlighted ? "true" : undefined}
           onMouseEnter={() => setHighlightedIndex(flatIndex)}
           onClick={() => selectOption(option)}
@@ -524,7 +538,7 @@ export function ComposerModelPicker({
         aria-label={gt("Choose model and effort")}
         className=""
         data-slot="composer-model-trigger"
-        disabled={disabled}
+        disabled={readOnly}
       >
         {summary.selection?.model ? <ProviderMark id={activeBrand} size={14} /> : null}
         <span data-slot="composer-model-label">{summary.modelLabel}</span>
@@ -663,24 +677,58 @@ export function ComposerModelPicker({
                   levels={[{ id: "default", label: gt("Model default") }, ...effortLevels]}
                   value={currentEffort ?? "default"}
                   onValueChange={(nextEffortId) => {
-                    setOptimisticEffort({
-                      modelKey: activeModelKey,
-                      baseEffort: committedEffort,
-                      pending: nextEffortId,
-                    });
+                    if (target.kind !== "fork") {
+                      setOptimisticEffort({
+                        modelKey: activeModelKey,
+                        baseEffort: committedEffort,
+                        pending: nextEffortId,
+                      });
+                    }
                     const next = buildComposerScopeModelSelection(summary.selection, {
                       effort: nextEffortId === "default" ? null : nextEffortId,
                     });
-                    if (next) onSelectModel(next);
+                    if (next) void selectModel(next);
                   }}
                   title={<T>Effort</T>}
                   ariaLabel={effortLabelText}
-                  disabled={disabled}
+                  disabled={updateDisabled}
                   stopRole="menuitemradio"
                 />
               </motion.div>
             ) : null}
           </AnimatePresence>
+          {target.kind === "fork" && target.modelSource ? (
+            <div data-slot="composer-model-fork">
+              {summary.selection ? (
+                <span data-slot="composer-fork-selection">
+                  {summary.selection.model}
+                  {summary.selection.effort ? ` (${summary.selection.effort})` : ""}
+                </span>
+              ) : null}
+              {target.modelSource === "inherited" ? (
+                <span>
+                  <T>Using Bot default.</T>
+                </span>
+              ) : (
+                <>
+                  <span>
+                    <T>Fork override</T>
+                  </span>
+                  <button
+                    type="button"
+                    data-slot="composer-model-manage"
+                    disabled={updateDisabled}
+                    onClick={() => {
+                      handleOpenChange(false);
+                      void selectModel(null);
+                    }}
+                  >
+                    <T>Restore Bot default</T>
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
           <div data-slot="composer-model-footer">
             <div data-slot="composer-model-scope">
               {target.kind === "fork" ? (

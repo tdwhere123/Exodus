@@ -3,7 +3,6 @@ import type { RichAnyView } from "@exodus/client-runtime/content";
 import { RichComponentId, type RichContentReplayResponse } from "@exodus/contracts/content";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { RoomMessage, TimelineWindowItem } from "@exodus/contracts/conversation";
-import type { ServerProvider } from "@exodus/contracts/host";
 import {
   BindingId,
   CheckpointId,
@@ -25,6 +24,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ConversationBranchHistoryProps } from "~/domains/conversation/history/ConversationBranchHistory";
+import { historyTurnTarget } from "~/domains/conversation/history/historyProjection";
 import { createChapterMarkCommand } from "~/domains/conversation/history/chapterCommands";
 import type { RichContentHostProps } from "~/domains/conversation/rich-content/registry/RichContentHost";
 import type {
@@ -52,7 +52,6 @@ import {
   roomHistoryMessage,
   roomId,
   sampleForkReply,
-  sampleProviders,
   sampleRuler,
   sampleSearchTransport,
   toolRow,
@@ -80,7 +79,6 @@ const mocked = vi.hoisted(() => ({
   dispatchCommand: vi.fn(),
   atomCommand: vi.fn<() => Promise<RichReplaySuccess>>(),
   persistedViews: new Map<string, RichAnyView>(),
-  providers: [] as readonly ServerProvider[],
   controlsItems: [] as readonly TimelineWindowItem[],
   controlsRoomMessages: undefined as readonly RoomMessage[] | undefined,
   controlsResolveRoomBotName: undefined as ((id: string) => string | undefined) | undefined,
@@ -113,7 +111,6 @@ vi.mock("~/environments/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => environmentId,
   readPrimaryEnvironmentId: () => environmentId,
-  useEnvironmentProviders: () => new Map([[environmentId, mocked.providers]]),
 }));
 vi.mock("~/environments/entities", () => ({
   useProjects: () => [{ id: projectId, environmentId, title: "Exodus" }],
@@ -340,7 +337,6 @@ beforeEach(() => {
   mocked.controlsItems = [];
   mocked.controlsRoomMessages = undefined;
   mocked.controlsResolveRoomBotName = undefined;
-  mocked.providers = sampleProviders;
   mocked.activeTarget = { conversationId: mainId };
   mocked.spaceRevision = 1;
   mocked.persistedViews = new Map<string, RichAnyView>([
@@ -384,6 +380,16 @@ function renderRichView(viewId: RichAnyView["viewId"]) {
 }
 
 describe("ConnectedConversationWorkspace", () => {
+  it("reveals an already loaded turn selected from history without changing the send target", () => {
+    render(mainId);
+    const target = historyTurnTarget(mainId, sampleForkReply);
+    mocked.branchRailProps.at(-1)!.onJumpToTurnItem!(target.request, target);
+    expect(mocked.lastControls!.openAnchor).toHaveBeenCalledExactlyOnceWith(
+      { bindingId: target.bindingId, turnItemId: target.turnItemId },
+      { revealLoaded: true },
+    );
+    expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
+  });
   it("opens a historical Segment through the read-only anchor without dispatching commands", () => {
     render(mainId);
     const openAnchor = mocked.lastControls!.openAnchor;
@@ -713,7 +719,7 @@ describe("ConnectedConversationWorkspace", () => {
     await vi.waitFor(() => {
       expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
         { kind: "conversation", conversationId: forkId, presentation: "timeline" },
-        { container: "activity", label: "Fork branch" },
+        { container: "activity" },
       );
       expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
       expect(mocked.activateView).not.toHaveBeenCalled();
@@ -784,7 +790,7 @@ describe("ConnectedConversationWorkspace", () => {
     await vi.waitFor(() => {
       expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
         { kind: "conversation", conversationId: childFork, presentation: "timeline" },
-        { container: "activity", label: "Fork branch" },
+        { container: "activity" },
       );
       expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
       expect(mocked.activateView).not.toHaveBeenCalled();
@@ -1007,7 +1013,7 @@ describe("ConnectedConversationWorkspace", () => {
     expect(mocked.dispatchCommand).not.toHaveBeenCalled();
   });
 
-  it("wires Fork model options, inline worker/fork/runtime-request slots, and companion toggles", async () => {
+  it("leaves model selection to the Fork composer and wires inline slots and companion toggles", async () => {
     const onOpenBotCompanion = vi.fn();
     const onOpenRoomCompanion = vi.fn();
     renderToStaticMarkup(
@@ -1045,7 +1051,7 @@ describe("ConnectedConversationWorkspace", () => {
     mainTimeline.onOpenForkLayer?.(forkId, {} as never);
     expect(mocked.openResourceInTemporaryLayer).toHaveBeenCalledExactlyOnceWith(
       { kind: "conversation", conversationId: forkId, presentation: "timeline" },
-      { container: "activity", label: "Fork branch" },
+      { container: "activity" },
     );
     expect(mocked.setExplicitTarget).not.toHaveBeenCalled();
 
@@ -1062,7 +1068,7 @@ describe("ConnectedConversationWorkspace", () => {
     headerProps.onOpenCompanion?.();
     expect(onOpenBotCompanion).toHaveBeenCalledWith(botId);
 
-    // Fork receives provider-derived modelOptions and toggles companion in-place without calling onOpenBotCompanion
+    // The connected composer owns model selection in this view.
     const onToggleCompanion = vi.fn();
     onOpenBotCompanion.mockClear();
     renderToStaticMarkup(
@@ -1089,7 +1095,8 @@ describe("ConnectedConversationWorkspace", () => {
       readonly modelOptions?: readonly { readonly label: string }[];
       readonly onToggleCompanion?: () => void;
     };
-    expect(forkProps.modelOptions?.map((option) => option.label)).toEqual(["Claude Sonnet 4"]);
+    expect(forkProps.modelOptions).toBeUndefined();
+    expect(mocked.composerProps.at(-1)).toMatchObject({ conversationId: forkId });
     forkProps.onToggleCompanion?.();
     expect(onToggleCompanion).toHaveBeenCalledTimes(1);
     expect(onOpenBotCompanion).not.toHaveBeenCalled();

@@ -92,6 +92,10 @@ export const OrchestrationV2Run = Schema.Struct({
   ),
   delegatedCompletion: Schema.optional(OrchestrationV2DelegatedCompletionCohort),
   workspacePreparation: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+  /** Provider process at startup. Never inferred from a thread, project, or queued target. */
+  executionLocation: Schema.optionalKey(
+    Schema.Struct({ host: TrimmedNonEmptyString, cwd: TrimmedNonEmptyString }),
+  ),
   /** Starts a new provider conversation; earlier runs stay visible but never reach the provider. */
   freshContext: Schema.optional(Schema.Boolean),
   /** The JSON Schema of the result this run was asked to return as data. */

@@ -21,6 +21,7 @@ import {
   createSpaceStore,
   DISABLED_VIEWS_STORAGE_KEY,
   SPACES_STORAGE_KEY,
+  type SpaceStore,
   type StorageLike,
 } from "~/space/spaceStore";
 import { defineViewManifest } from "~/space/viewRegistry";
@@ -106,6 +107,155 @@ function createDisposableStore(options?: Parameters<typeof createSpaceStore>[0])
 }
 
 describe("spaceStore", () => {
+  it("adopts a later window restoring the same section state as an earlier acknowledged edit", async () => {
+    using store = createDisposableStore({ storage: null });
+    const { activeSpaceId, spaces } = store.getSnapshot();
+    let receive!: (value: SpaceLayoutServerDocument) => void;
+    const saved: SpaceLayoutServerDocument[] = [];
+    store.attachServer({
+      read: async () => ({
+        revision: 1,
+        layout: { version: 3, activeSpaceId, spaces },
+        viewOverrides: {},
+      }),
+      subscribe: (listener) => {
+        receive = listener;
+        return () => {};
+      },
+      put: async ({ expectedRevision, layout, viewOverrides }) => {
+        const document = { revision: expectedRevision + 1, layout, viewOverrides };
+        saved.push(document);
+        return { status: "ok", document };
+      },
+    });
+    await Promise.resolve();
+    store.editNavigation({ action: "toggleExpanded", id: "rooms" });
+    await vi.waitFor(() => expect(store.getSnapshot().layoutSync).toBe("synced"));
+    store.editNavigation({ action: "toggleVisible", id: "neighbors" });
+    await vi.waitFor(() => expect(store.getSnapshot().layoutSync).toBe("synced"));
+    expect(saved.map((d) => d.revision)).toEqual([2, 3]);
+    receive({ ...saved[0]!, revision: 4 });
+    expect(store.getSnapshot().effectiveLayout.navigation.sections?.[0]?.visible).toBe(true);
+    await Promise.resolve();
+    expect(saved).toHaveLength(2);
+  });
+  it("does not let a queued section edit overwrite another window after a late conflict", async () => {
+    using store = createDisposableStore({ storage: null });
+    using other = createDisposableStore({ storage: null });
+    const document = (window: SpaceStore, revision: number) => ({
+      revision,
+      viewOverrides: {},
+      layout: { version: 3, activeSpaceId: DEFAULT_SPACE_ID, spaces: window.getSnapshot().spaces },
+    });
+    const base = document(store, 1);
+    other.editNavigation({ action: "up", id: "rooms" });
+    const writes: number[] = [];
+    const pending = Promise.withResolvers<Awaited<ReturnType<SpaceLayoutServerPort["put"]>>>();
+    store.attachServer({
+      read: async () => base,
+      subscribe: () => () => {},
+      put: (input) => {
+        writes.push(input.expectedRevision);
+        return pending.promise;
+      },
+    });
+    await Promise.resolve();
+    store.editNavigation({ action: "toggleExpanded", id: "rooms" });
+    await vi.waitFor(() => expect(writes).toEqual([1]));
+    store.editNavigation({ action: "toggleVisible", id: "neighbors" });
+    pending.resolve({ status: "conflict", latest: document(other, 2) });
+    await vi.waitFor(() => expect(store.getSnapshot().layoutSync).toBe("conflict"));
+    expect(writes).toEqual([1]);
+    expect(store.chooseSavedLayout()).toBe(true);
+    expect(store.getSnapshot().effectiveLayout.navigation).toEqual(
+      other.getSnapshot().effectiveLayout.navigation,
+    );
+  });
+  it("does not advance the write revision past unreadable groups and recovers from a valid snapshot", async () => {
+    using store = createDisposableStore({ storage: null });
+    const { activeSpace, activeSpaceId } = store.getSnapshot();
+    const room = { id: "rooms", visible: true, expanded: true };
+    const broken = {
+      revision: 4,
+      viewOverrides: {},
+      layout: {
+        version: 3,
+        activeSpaceId,
+        spaces: [
+          {
+            ...activeSpace,
+            saved: {
+              ...activeSpace.saved,
+              navigation: { ...activeSpace.saved.navigation, sections: [room, room] },
+            },
+          },
+        ],
+      },
+    };
+    let receive!: (value: SpaceLayoutServerDocument) => void;
+    const revisions: number[] = [];
+    store.attachServer({
+      read: async () => broken,
+      subscribe: (listener) => {
+        receive = listener;
+        return () => {};
+      },
+      put: async (input) => {
+        revisions.push(input.expectedRevision);
+        return { status: "conflict", latest: broken };
+      },
+    });
+    await Promise.resolve();
+    store.editNavigation({ action: "toggleVisible", id: "neighbors" });
+    await vi.waitFor(() => expect(store.getSnapshot().layoutSync).toBe("pending"));
+    await Promise.resolve();
+    expect(revisions).toEqual([0]);
+    receive({
+      revision: 5,
+      layout: { version: 3, activeSpaceId, spaces: store.getSnapshot().spaces },
+      viewOverrides: {},
+    });
+    expect(store.getSnapshot().layoutSync).toBe("synced");
+  });
+
+  it("round trips to the legacy representation when order and visibility are restored", () => {
+    using store = createDisposableStore({ storage: null });
+    const initial = store.getSnapshot().effectiveLayout;
+    store.editNavigation({ action: "up", id: "rooms" });
+    store.editNavigation({ action: "toggleVisible", id: "neighbors" });
+    store.editNavigation({ action: "down", id: "rooms" });
+    store.editNavigation({ action: "toggleVisible", id: "neighbors" });
+    expect(store.getSnapshot().effectiveLayout).toStrictEqual(initial);
+  });
+  it("saves section edits by space, drops temporary edits on Back and resets only the groups", () => {
+    const storage = createMemoryStorage();
+    using store = createDisposableStore({ storage, persistDebounceMs: 0 });
+    store.addViewToResources(FILE_REF);
+    store.toggleNavigationExpanded();
+    const original = store.getSnapshot().effectiveLayout;
+    const b = store.createSpace({ name: "B", mode: "current" });
+    store.editNavigation({ action: "up", id: "rooms" });
+    store.editNavigation({ action: "toggleExpanded", id: "rooms" });
+    store.editNavigation({ action: "toggleVisible", id: "neighbors" });
+    const custom = store.getSnapshot().effectiveLayout;
+    expect(custom.navigation.sections).toEqual([
+      { id: "rooms", visible: true, expanded: false },
+      { id: "neighbors", visible: false, expanded: true },
+    ]);
+    store.switchSpace(DEFAULT_SPACE_ID);
+    expect(store.getSnapshot().effectiveLayout).toEqual(original);
+    store.switchSpace(b.id);
+    expect(store.openResourceInTemporaryLayer({ ...FILE_REF, path: "other.md" })).toBe(true);
+    store.editNavigation({ action: "reset" });
+    expect(store.getSnapshot().effectiveLayout.navigation.sections).toBeUndefined();
+    store.popTemporaryLayer();
+    expect(store.getSnapshot().effectiveLayout).toEqual(custom);
+    store.flushPersistence();
+    using reopened = createDisposableStore({ storage });
+    expect(reopened.getSnapshot().effectiveLayout).toEqual(custom);
+    reopened.editNavigation({ action: "reset" });
+    expect(reopened.getSnapshot().effectiveLayout).toEqual(original);
+  });
   it("rejects an old Space revision even when the new Space shares the same layout", () => {
     using store = createDisposableStore({ storage: null });
     store.addViewToResources(FILE_REF);
@@ -170,7 +320,7 @@ describe("spaceStore", () => {
     const last = store.createSpace({ name: "Reading", mode: "blank" });
     const invalidRef = { ...FILE_REF, contents: "must never be persisted" };
     expect(() => store.openResourceInTemporaryLayer(invalidRef)).toThrow();
-    expect(store.pinTemporaryToSaved()).toBe(false);
+    expect(store.saveCurrentLayout()).toBe(false);
     expect(() =>
       store.updateSavedLayout((layout) => ({
         ...layout,
@@ -195,7 +345,7 @@ describe("spaceStore", () => {
     expect(store.getSnapshot().activeSpace.saved).toBe(last.saved);
 
     expect(store.openResourceInTemporaryLayer(FILE_REF)).toBe(true);
-    expect(store.pinTemporaryToSaved()).toBe(true);
+    expect(store.saveCurrentLayout()).toBe(true);
     using reloaded = createDisposableStore({ storage, persistDebounceMs: 0 });
     expect(reloaded.getSnapshot().spaces.map((space) => space.id)).toEqual([
       "default",
@@ -448,7 +598,7 @@ describe("spaceStore", () => {
     expect(store.addViewToResources(GIT_REF)).toBe(true);
 
     // The saved layer is the current layer, so this split reloads with the tree.
-    // applyDockCommand does not pin a temporary layer or clear its back stack.
+    // applyDockCommand does not save a temporary layer or clear its back stack.
     expect(
       store.applyDockCommand({
         kind: "split-resources",
@@ -566,7 +716,7 @@ describe("spaceStore", () => {
     expect(store.getSnapshot().activeSpace.saved).toEqual(original);
   });
 
-  it("keeps temporary layer stack off disk and separate from saved layout until pinned", () => {
+  it("keeps temporary layer stack off disk and separate from saved layout until explicitly saved", () => {
     const storage = createMemoryStorage();
     using store = createDisposableStore({ storage, persistDebounceMs: 0 });
 
@@ -577,7 +727,7 @@ describe("spaceStore", () => {
       path: "src/space/spaceStore.ts",
     };
 
-    store.openResourceInTemporaryLayer(fileRef, { label: "Inspect store" });
+    store.openResourceInTemporaryLayer(fileRef);
     expect(store.getSnapshot().temporaryStack).toHaveLength(1);
     expect(resourcePanes(store.getSnapshot().effectiveLayout.resources)[0]!.views).toHaveLength(1);
     expect(store.getSnapshot().effectiveLayout.resources.collapsed).toBe(false);
@@ -588,8 +738,8 @@ describe("spaceStore", () => {
     expect(store.getSnapshot().effectivePresentation).toBe("focus");
 
     store.flushPersistence();
-    const persistedBeforePin = decodePersistedSpaces(storage.data.get(SPACES_STORAGE_KEY) ?? "");
-    const persistedResources = persistedBeforePin?.spaces[0]?.saved.resources;
+    const persistedBeforeSave = decodePersistedSpaces(storage.data.get(SPACES_STORAGE_KEY) ?? "");
+    const persistedResources = persistedBeforeSave?.spaces[0]?.saved.resources;
     expect(
       (persistedResources
         ? resourcePanes(persistedResources)[0]?.views
@@ -600,7 +750,7 @@ describe("spaceStore", () => {
     expect(store.getSnapshot().temporaryStack).toHaveLength(1);
     expect(store.getSnapshot().effectivePresentation).toBe("dock");
 
-    expect(store.pinTemporaryToSaved()).toBe(true);
+    expect(store.saveCurrentLayout()).toBe(true);
     expect(store.getSnapshot().temporaryStack).toHaveLength(0);
     expect(resourcePanes(store.getSnapshot().activeSpace.saved.resources)[0]!.views).toHaveLength(
       1,
@@ -609,9 +759,9 @@ describe("spaceStore", () => {
       resourcePanes(store.getSnapshot().activeSpace.saved.resources)[0]!.views[0]?.identityKey,
     ).toBe(resourceRefIdentityKey(fileRef));
 
-    const persistedAfterPin = decodePersistedSpaces(storage.data.get(SPACES_STORAGE_KEY) ?? "");
-    const pinnedResources = persistedAfterPin?.spaces[0]?.saved.resources;
-    expect(pinnedResources ? resourcePanes(pinnedResources)[0]?.views : []).toHaveLength(1);
+    const persistedAfterSave = decodePersistedSpaces(storage.data.get(SPACES_STORAGE_KEY) ?? "");
+    const savedResources = persistedAfterSave?.spaces[0]?.saved.resources;
+    expect(savedResources ? resourcePanes(savedResources)[0]?.views : []).toHaveLength(1);
   });
 
   it("emits zero network/RPC calls on space switch and persists disabled view flags", () => {

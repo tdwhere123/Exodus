@@ -26,16 +26,17 @@ import "./bot-config.css";
 export function RelationDialog({
   open,
   onOpenChange,
+  onOpenChangeComplete,
   heading,
   wide = false,
   children,
 }: ModalControls & { heading: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <DialogPopup
         bottomStickOnMobile={false}
         data-relation="relation-dialog"
-        data-ex-glass="dropdown"
+        data-ex-glass={wide ? undefined : "dropdown"}
         data-wide={wide}
       >
         <DialogHeader>

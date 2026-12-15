@@ -220,6 +220,48 @@
   }
 }
 
+[data-connected="tab-grip"] {
+  display: none;
+}
+
+/* A direct conversation already identifies the only tab. Keep its real drag
+   target and keyboard trigger, and let the portrait receive pointer events. */
+[data-ex-desktop]
+  [data-ex-activity-column]:has(> [data-ex-activity-tabs] [data-connected="tab-grip"]):has(
+    > [data-ex-activity-card-host]:empty
+  ):has([data-slot="conversation-header"][data-companion-island], [data-slot="room-header"]) {
+  --ex-activity-actions-width: 64px;
+
+  > [data-ex-activity-tabs] {
+    position: absolute;
+    inset: 4px 0 auto;
+    pointer-events: none;
+  }
+
+  > [data-ex-activity-tabs] :is([data-connected="tab-trigger"], [data-connected="action"]) {
+    pointer-events: auto;
+  }
+
+  > [data-ex-activity-tabs] [data-connected="tab-label"] {
+    position: absolute;
+    inline-size: 1px;
+    clip-path: inset(50%);
+  }
+
+  > [data-ex-activity-tabs] [data-connected="tab-grip"] {
+    display: block;
+    color: var(--ex-text-muted);
+  }
+
+  @media (hover: hover) and (forced-colors: none) {
+    &:not(:has(:is([data-slot="conversation-header"], [data-slot="room-header"]):hover))
+      > [data-ex-activity-tabs]:not(:hover, :focus-within)
+      [data-connected="tab-grip"] {
+      opacity: 0;
+    }
+  }
+}
+
 [data-exodus-shell] [data-ex-panel-separator] {
   position: relative;
   width: 1px;
@@ -464,7 +506,10 @@
   outline-offset: -2px;
 }
 
-[data-exodus-shell] [data-ex-icon-btn]:active,
+[data-exodus-shell] [data-ex-icon-btn]:active {
+  background-color: var(--ex-pressed-fill);
+}
+
 [data-exodus-shell] [data-ex-button]:active {
   transform: scale(var(--ex-press-scale));
 }

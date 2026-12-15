@@ -35,6 +35,12 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+vi.mock(import("~/ui/overlays/popover"), async (original) => ({
+  ...(await original()),
+  PopoverPopup: ({ children }) => <div>{children}</div>,
+  PopoverTitle: ({ children }) => <h3>{children}</h3>,
+}));
+
 // Render Dialog portal contents directly inside Node SSR tests.
 vi.mock("~/ui/overlays/dialog", () => ({
   Dialog: ({ open, children }: { open: boolean; children: ReactNode }) =>
@@ -260,7 +266,7 @@ function makeAnchor(status: ForkAnchorL1["status"] = "active"): ForkAnchorL1 {
 }
 
 describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
-  it("renders ForkLayerView with a single unified ForkHeaderBar, Bot avatar, Fork model override, and slots", () => {
+  it("keeps the Fork avatar and actions in one header and leaves model controls to the composer", () => {
     const html = renderEn(
       <ForkLayerView
         forkConversationId={CONV_FORK}
@@ -277,15 +283,30 @@ describe("ForkLayerView, dialogs, and ConnectedForkAnchorCard", () => {
     expect(html).not.toContain('data-slot="fork-layer-bar"');
     expect(html).not.toContain('data-slot="fork-layer-origin-back"');
     expect(html).toContain('data-slot="neighbor-avatar"');
-    expect(html).toContain("Exodus");
+    expect(html).toContain('data-slot="fork-details-trigger"');
     expect(html).toContain("Back to origin conversation");
     expect(html).not.toContain("Back to main");
     expect(html).toContain("Bring back conclusion");
-    expect(html).toContain("Fork model: ");
-    expect(html).toContain("openai/gpt-5 (high)");
+    expect(html).not.toContain('data-slot="fork-layer-model-trigger"');
+    expect(html).not.toContain("openai/gpt-5 (high)");
     expect(html).toContain("Fork messages");
     expect(html).toContain("Fork composer");
     expect(html).not.toContain(" title=");
+  });
+
+  it("keeps the configured model in details when the archived Fork composer is read-only", () => {
+    const html = renderEn(
+      <ForkLayerView
+        forkConversationId={CONV_FORK}
+        domainState={makeState({ status: "archived" })}
+        composerSlot={<div>Archived composer</div>}
+        onDispatchEnvelope={async () => undefined}
+        onBack={() => {}}
+      />,
+    );
+    expect(html).toContain("Fork model:");
+    expect(html).toContain("openai/gpt-5 (high)");
+    expect(html).not.toContain('data-slot="fork-layer-model-trigger"');
   });
 
   it("renders BringBackConclusionDialog with zero-model warning and requires accepted receipt to succeed", async () => {

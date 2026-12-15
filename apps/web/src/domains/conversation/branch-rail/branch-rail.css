@@ -1,7 +1,8 @@
 [data-exodus-shell] [data-branch-rail] {
   --ex-branch-scale-max: 1.55;
   --ex-branch-rail-bg: var(--ex-canvas);
-  --ex-rail-dot-base: 0.52;
+  --ex-rail-dot-base: 0.57;
+  pointer-events: none;
   position: relative;
   height: 100%;
   min-width: 24px;
@@ -11,7 +12,7 @@
 }
 
 [data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) {
-  --ex-rail-dot-base: 1;
+  --ex-rail-dot-base: 0.84;
 }
 
 [data-exodus-shell] [data-branch-rail][hidden] {
@@ -20,33 +21,39 @@
 
 [data-exodus-shell] [data-branch-part="rail-viewport"] {
   position: absolute;
-  inset: 0;
-  overflow: hidden;
+  inset-inline: 0;
+  top: 50%;
+  translate: 0 -50%;
+  overflow: clip;
+  pointer-events: auto;
+}
+
+/* Extend the unused half of the symmetric fade past a real history boundary. */
+[data-exodus-shell] [data-branch-part="rail-viewport"]:is([data-fade-start], [data-fade-end]) {
   mask-image: var(--ex-branch-fade);
-  -webkit-mask-image: var(--ex-branch-fade);
+  mask-repeat: no-repeat;
+}
+
+[data-exodus-shell] [data-branch-part="rail-viewport"][data-fade-start]:not([data-fade-end]) {
+  mask-size: 100% 200%;
+}
+
+[data-exodus-shell] [data-branch-part="rail-viewport"][data-fade-end]:not([data-fade-start]) {
+  mask-size: 100% 200%;
+  mask-position: bottom;
 }
 
 [data-exodus-shell] [data-branch-part="rail-content"] {
   position: relative;
-  transition: transform var(--ex-duration-panel) var(--ex-ease-smooth);
 }
 
-/* Quiet at rest: viewport highlight appears only when inspecting the rail. */
-[data-exodus-shell] [data-branch-part="rail-window"] {
-  position: absolute;
-  top: 0;
-  left: 3px;
-  right: 3px;
-  border-radius: var(--ex-radius-pill);
-  background-color: var(--ex-branch-window);
+[data-exodus-shell] [data-branch-rail] [data-reveal] {
+  transition: opacity var(--ex-duration-card) var(--ex-ease-smooth);
+}
+
+[data-exodus-shell] [data-branch-rail]:not(:hover, :has(:focus-visible)) [data-reveal] {
   opacity: 0;
-  transition:
-    transform var(--ex-duration-card) var(--ex-ease-crisp),
-    opacity var(--ex-duration-panel) var(--ex-ease-smooth);
-}
-
-[data-exodus-shell] [data-branch-rail]:is(:hover, :focus-within) [data-branch-part="rail-window"] {
-  opacity: 1;
+  pointer-events: none;
 }
 
 [data-exodus-shell] [data-branch-part="rail-edges"] {
@@ -58,7 +65,7 @@
 }
 
 [data-exodus-shell] [data-branch-part="rail-paths"] {
-  opacity: 0.16;
+  opacity: 0.48;
   transition: opacity var(--ex-duration-panel) var(--ex-ease-smooth);
 }
 
@@ -69,28 +76,31 @@
 [data-exodus-shell] [data-branch-part="rail-edges"] path {
   fill: none;
   stroke: var(--ex-branch-muted);
-  stroke-width: 1.25;
+  stroke-width: 1;
   stroke-linecap: round;
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: 0;
-  transition:
-    stroke-dashoffset var(--ex-duration-card) var(--ex-ease-crisp),
-    stroke var(--ex-duration-micro) var(--ex-ease-crisp);
-}
-
-@starting-style {
-  [data-exodus-shell] [data-branch-part="rail-edges"] path {
-    stroke-dashoffset: 1;
-  }
 }
 
 [data-exodus-shell] [data-branch-part="rail-edges"] path[data-lit] {
-  stroke: color-mix(in srgb, var(--ex-branch-active) 62%, var(--ex-branch-trunk));
-  stroke-width: 1.5;
+  stroke: color-mix(in srgb, var(--ex-branch-active) 22%, var(--ex-branch-trunk));
 }
 
-[data-exodus-shell] [data-branch-part="rail-edges"] path[data-lit][data-fork] {
+[data-exodus-shell] [data-branch-part="rail-edges"] path[data-fork] {
   stroke: var(--ex-branch-active);
+}
+
+[data-branch-part="fork-choices"] {
+  display: grid;
+  max-height: min(45vh, 20rem);
+  overflow: auto;
+}
+
+[data-exodus-shell] [data-branch-node][data-fork-node] {
+  --ex-node-rest: 0.6;
+  --ex-node-color: var(--ex-branch-active);
+}
+
+[data-exodus-shell] [data-branch-node][data-grouped] [data-branch-dot] {
+  box-shadow: 3px -3px 0 var(--ex-branch-node);
 }
 
 [data-exodus-shell] [data-branch-landmark] line {
@@ -113,9 +123,9 @@
   --ex-node-color: var(--ex-text-muted);
   position: absolute;
   display: grid;
-  width: 20px;
+  width: 15px;
   height: 20px;
-  margin: -10px 0 0 -10px;
+  translate: -50% -50%;
   padding: 0;
   place-items: center;
   border: 0;
@@ -132,7 +142,7 @@
 }
 
 [data-exodus-shell] [data-branch-node][data-current] {
-  --ex-node-rest: 0.68;
+  --ex-node-rest: 1;
   --ex-node-color: var(--ex-branch-active);
 }
 
@@ -174,39 +184,24 @@
 [data-exodus-shell] [data-branch-node][data-current] [data-branch-dot] {
   transform: scale(
     calc(
-      max(0.76, var(--ex-rail-dot-base)) +
-        (var(--ex-branch-scale-max) - max(0.76, var(--ex-rail-dot-base))) * var(--ex-node-k)
+      max(0.88, var(--ex-rail-dot-base)) +
+        (var(--ex-branch-scale-max) - max(0.88, var(--ex-rail-dot-base))) * var(--ex-node-k)
     )
   );
 }
 
-[data-exodus-shell] [data-branch-node][data-role="user"] [data-branch-dot] {
+[data-exodus-shell] [data-branch-node][data-role="user"]:not([data-current]) [data-branch-dot] {
   background-color: var(--ex-branch-rail-bg);
   box-shadow: inset 0 0 0 1.5px var(--ex-node-color);
 }
 
-[data-exodus-shell]
-  [data-branch-rail]:is(:hover, :focus-within)
-  [data-branch-node][data-current]
-  [data-branch-dot] {
-  box-shadow: 0 0 0 3px var(--ex-branch-halo);
+[data-exodus-shell] [data-branch-node][data-current] [data-branch-dot] {
+  box-shadow: 0 0 3px 1px var(--ex-branch-halo);
 }
 
-[data-exodus-shell]
-  [data-branch-rail]:is(:hover, :focus-within)
-  [data-branch-node][data-current][data-role="user"]
-  [data-branch-dot] {
-  box-shadow:
-    inset 0 0 0 1.5px var(--ex-node-color),
-    0 0 0 3px var(--ex-branch-halo);
-}
-
-[data-exodus-shell] [data-branch-node]:focus-visible [data-branch-dot] {
-  opacity: 1;
-  box-shadow:
-    inset 0 0 0 1.5px var(--ex-node-color),
-    0 0 0 2px var(--ex-branch-rail-bg),
-    0 0 0 3.5px var(--ex-focus-ring);
+[data-exodus-shell] [data-branch-node]:focus-visible {
+  outline: 1.5px solid var(--ex-focus-ring);
+  outline-offset: -1px;
 }
 
 [data-exodus-shell] [data-branch-part="preview"] {
@@ -309,16 +304,19 @@
   white-space: nowrap;
 }
 
+:root[data-ex-reduced-motion="true"] [data-exodus-shell] [data-branch-node] [data-branch-dot] {
+  transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-exodus-shell] [data-branch-part="rail-content"],
-  [data-exodus-shell] [data-branch-part="rail-window"],
+  [data-exodus-shell] [data-branch-rail] [data-reveal],
   [data-exodus-shell] [data-branch-part="rail-paths"],
   [data-exodus-shell] [data-branch-part="rail-edges"] path,
   [data-exodus-shell] [data-branch-dot] {
     transition: none;
   }
 
-  [data-exodus-shell] [data-branch-dot] {
+  [data-exodus-shell] [data-branch-rail] [data-branch-node] [data-branch-dot] {
     transform: none;
   }
 }

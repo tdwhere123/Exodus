@@ -186,7 +186,11 @@ export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoptio
       },
       skills.map(({ id }) => id),
     );
-    return adoption?.discrepancies.every((reason) => reason === "tool_policy_unobserved") === true;
+    return {
+      adopted:
+        adoption?.discrepancies.every((reason) => reason === "tool_policy_unobserved") === true,
+      executionLocation: observed?.executionLocation,
+    };
   },
 );
 

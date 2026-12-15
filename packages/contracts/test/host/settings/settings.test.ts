@@ -329,6 +329,24 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+describe("ClientSettings work location display", () => {
+  it("defaults missing preferences to smart without adding a change to an empty patch", () => {
+    expect(decodeClientSettings({}).workLocationDisplay).toBe("smart");
+    expect(decodeClientSettingsPatch({})).not.toHaveProperty("workLocationDisplay");
+    expect(() => decodeClientSettings({ workLocationDisplay: "locked" })).toThrow();
+    expect(() => decodeClientSettingsPatch({ workLocationDisplay: "locked" })).toThrow();
+  });
+
+  it.each(["smart", "relative", "full"])("round-trips %s through patches and storage", (mode) => {
+    const input = { workLocationDisplay: mode };
+    const patch = decodeClientSettingsPatch(input);
+    expect(patch).toEqual(input);
+    expect(decodeClientSettings(encodeClientSettings(decodeClientSettings(patch)))).toMatchObject(
+      input,
+    );
+  });
+});
+
 describe("ClientSettings notifications", () => {
   it("requires opt-in when existing settings omit notification preferences", () => {
     expect(decodeClientSettings({}).notificationMode).toBe("off");

@@ -9,7 +9,12 @@ import type {
 } from "@exodus/contracts/execution";
 import type { Bot, WorkItemId } from "@exodus/contracts/protocol/identity";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
-import type { WorkDeliveryProjection, WorkItemProjection } from "@exodus/contracts/work";
+import {
+  LOCAL_TARGET_ENVIRONMENT,
+  resolveWorkPlacement,
+  type WorkDeliveryProjection,
+  type WorkItemProjection,
+} from "@exodus/contracts/work";
 import { msg } from "gt-react";
 
 import { resolveNeighborPortrait } from "~/domains/relations/avatar/NeighborAvatar";
@@ -17,6 +22,7 @@ import { m, type MessageResolver } from "~/i18n/messages";
 
 import type {
   WorkerIdentity,
+  WorkerLocation,
   WorkerResult,
   WorkerRuntimeRequest,
   WorkerStep,
@@ -32,6 +38,7 @@ import {
 export interface ProjectedWorkerReadOnlyView {
   readonly delegation: ProjectedWorkerDelegation;
   readonly identity: WorkerIdentity;
+  readonly location: WorkerLocation;
   readonly brief: string;
   readonly restrictedReason?: string | undefined;
   readonly waitingResourceNotice?: string | undefined;
@@ -75,6 +82,7 @@ function mapTurnItemsToWorkerSteps(
           id: item.id,
           kind: "command",
           label: item.input || resolve(msg("Ran command")),
+          ...(item.executionLocation ? { executionLocation: item.executionLocation } : {}),
           ...(item.output !== undefined ? { monoOutput: item.output } : {}),
           status: item.outputIndicatesFailure ? "error" : status,
         });
@@ -309,6 +317,32 @@ export function projectWorkerReadOnlyView(input: {
   const delegation = delegations.find((candidate) => candidate.id === input.workItemId);
   if (!delegation) return null;
 
+  const { targetEnvironmentId } = resolveWorkPlacement(currentAttempt ?? workItem);
+  const local = targetEnvironmentId === LOCAL_TARGET_ENVIRONMENT;
+  const binding = currentAttempt ? input.domainState.bindings[currentAttempt.bindingId] : undefined;
+  const run =
+    local && currentAttempt?.runId
+      ? input.threadDetail?.runs?.find(
+          (entry) =>
+            entry.id === currentAttempt.runId && entry.threadId === currentAttempt.childThreadId,
+        )
+      : undefined;
+  const location: WorkerLocation = {
+    targetHost: local ? resolve(msg("Controller")) : targetEnvironmentId,
+    ...(currentAttempt
+      ? {
+          acceptedCwd: !local
+            ? (currentAttempt.remoteWorkspacePath ?? null)
+            : binding?.kind === "ephemeral_worker" &&
+                binding.threadId === currentAttempt.childThreadId
+              ? (binding.workLocationCwd ?? null)
+              : null,
+        }
+      : {}),
+    // Executor acceptance is not evidence of process startup.
+    startedIn: run?.executionLocation ?? null,
+  };
+
   const turnItems = input.threadDetail?.turnItems ?? [];
   const steps = mapTurnItemsToWorkerSteps(turnItems, resolve);
   const { requests, projectGrantRequestsById } = projectWorkerRequests({
@@ -363,6 +397,7 @@ export function projectWorkerReadOnlyView(input: {
 
   return {
     delegation,
+    location,
     identity: {
       title: delegation.row.title,
       status: delegation.status,

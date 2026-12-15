@@ -10,7 +10,10 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { createDefaultQueueState } from "~/domains/interaction/composer/composerSendState";
-import type { MainComposerTargetBinding } from "~/domains/interaction/composer/composerTypes";
+import type {
+  ComposerModelSummary,
+  MainComposerTargetBinding,
+} from "~/domains/interaction/composer/composerTypes";
 import { ExodusComposer } from "~/domains/interaction/composer/ExodusComposerView";
 import type {
   QueueDispatchAction,
@@ -18,7 +21,14 @@ import type {
 } from "~/domains/interaction/queue/queueTypes";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import { act, render } from "../../../render";
-import { BOT_BETA, CONV_MAIN, MAIN_TARGET, REQ_1, RUN_ACTIVE } from "./composer.test-fixtures";
+import {
+  BOT_BETA,
+  CONV_MAIN,
+  MAIN_TARGET,
+  PROVIDER_MAIN,
+  REQ_1,
+  RUN_ACTIVE,
+} from "./composer.test-fixtures";
 
 it("blocks Send and Enter, retries the frozen request, and permits a new ID after acknowledgement", async () => {
   const store = createInteractionTargetStore({ storage: null });
@@ -103,6 +113,16 @@ it("removes a queued send receipt when the authoritative queue drains", async ()
     .element(screen.getByText("Only plain-text messages can be edited before they start."))
     .toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Cancel queued item" })).toBeEnabled();
+  await screen.rerender(
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      queueState={{ ...queued, pausedQueue: { isPaused: true, pauseVersion: 2, heldCount: 1 } }}
+      initialSendState={receipt}
+    />,
+  );
+  await expect.element(status).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Queue paused · 1 queued")).toBeVisible();
 
   await screen.rerender(
     <ExodusComposer
@@ -113,6 +133,57 @@ it("removes a queued send receipt when the authoritative queue drains", async ()
     />,
   );
   await expect.element(status).not.toBeInTheDocument();
+});
+
+it("limits queued item failures to the submitted revision and clears them on retry", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const retry = Promise.withResolvers<QueueReceiptOutcome>();
+  const dispatch = vi
+    .fn<() => Promise<QueueReceiptOutcome>>()
+    .mockResolvedValueOnce({ kind: "error" })
+    .mockReturnValueOnce(retry.promise)
+    .mockResolvedValueOnce({ kind: "unknown" });
+  const view = (revision: number) => (
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      onDispatchQueueAction={dispatch}
+      queueState={{
+        ...createDefaultQueueState(MAIN_TARGET, null, { status: "ready" }),
+        queuedItems: [
+          {
+            runId: RunId.make("queued-item"),
+            revision,
+            text: "Queued turn",
+            status: "queued",
+            hasEditableText: true,
+            hasOutputSchema: false,
+            canSteer: false,
+            attachmentsCount: 0,
+          },
+        ],
+      }}
+    />
+  );
+  await using screen = await render(view(1), { router: false });
+  const cancel = screen.getByRole("button", { name: "Cancel queued item" });
+  const failure = screen.getByRole("alert");
+  await cancel.click();
+  await expect.element(failure).toBeVisible();
+  await cancel.click();
+  await expect.element(failure).not.toBeInTheDocument();
+  await expect.element(cancel).toBeDisabled();
+  await screen.rerender(view(2));
+  await cancel.click();
+  await act(() => retry.resolve({ kind: "success" }));
+  await expect
+    .element(failure)
+    .toHaveTextContent("Waiting for the host to confirm the queue action.");
+  await expect.element(cancel).toBeDisabled();
+  await screen.rerender(view(3));
+  await expect.element(failure).not.toBeInTheDocument();
+  await expect.element(cancel).toBeEnabled();
+  expect(dispatch).toHaveBeenCalledTimes(3);
 });
 
 it("shows measured context below the surface and removes details when the limit is unknown", async () => {
@@ -198,6 +269,63 @@ function running(target: MainComposerTargetBinding, attemptVersion = STOP_ATTEMP
   };
 }
 
+it("keeps the draft, model settings and Stop reachable while new sends await a usable model", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const dispatch = vi.fn(async (_envelope: CommandEnvelope) => ({
+    kind: "accepted_running" as const,
+    accepted: true as const,
+  }));
+  const manage = vi.fn();
+  const ready = {
+    selection: { instanceId: PROVIDER_MAIN, model: "local/reader", effort: "off" },
+    modelLabel: "reader",
+  };
+  const view = (
+    modelSummary: ComposerModelSummary,
+    active = false,
+    behavior: "steer" | "queue" = "queue",
+  ) => (
+    <ExodusComposer
+      target={MAIN_TARGET}
+      store={store}
+      modelSummary={modelSummary}
+      followUpBehavior={behavior}
+      onManageModels={manage}
+      onDispatchEnvelope={dispatch}
+      queueState={active ? running(MAIN_TARGET) : createDefaultQueueState(MAIN_TARGET, null)}
+    />
+  );
+  await using screen = await render(view({ selection: null, modelLabel: "Choose model" }), {
+    router: false,
+  });
+  const input = screen.getByRole("textbox", { name: "Message composer" });
+  const send = screen.getByRole("button", { name: "Send", exact: true });
+  await input.fill("配置后再发");
+  await expect.element(send).toBeDisabled();
+  await userEvent.keyboard("{Enter}{Control>}{Enter}{/Control}{Meta>}{Enter}{/Meta}");
+  expect(dispatch).not.toHaveBeenCalled();
+  await expect.element(input).toHaveValue("配置后再发");
+  await screen.getByRole("button", { name: "Choose model and effort" }).click();
+  await page.getByRole("button", { name: "Manage models…" }).click();
+  expect(manage).toHaveBeenCalledOnce();
+
+  await screen.rerender(view({ ...ready, blockedReason: "unknown" }, true));
+  await expect.element(send).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Stop run" })).toBeEnabled();
+  await expect.element(screen.getByText("Checking model availability…")).toBeVisible();
+  await screen.rerender(view({ selection: null, modelLabel: "Choose model" }, true, "steer"));
+  await expect.element(send).toBeEnabled();
+  await screen.rerender(view(ready));
+  await expect.element(input).toHaveValue("配置后再发");
+  await input.click();
+  await userEvent.keyboard("{Enter}");
+  expect(dispatch).toHaveBeenCalledOnce();
+  expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
+    command: "main.send",
+    payload: { text: "配置后再发" },
+  });
+});
+
 it("uses the configured shortcut and preserves the original steer target on retry", async () => {
   const store = createInteractionTargetStore({ storage: null });
   store.setDraftText(CONV_MAIN, "Follow up");
@@ -255,12 +383,68 @@ it("requires a held queue choice even with steering enabled and a still-running 
   );
   await screen.getByRole("button", { name: "Send", exact: true }).click();
   expect(dispatch).not.toHaveBeenCalled();
+  await expect.element(screen.getByRole("button", { name: "Cancel", exact: true })).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  const draft = screen.getByRole("textbox", { name: "Message composer" });
+  await expect.element(draft).toHaveFocus();
+  await expect.element(draft).toHaveValue("After the stop");
+  expect(dispatch).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Enter}");
   await screen.getByRole("button", { name: "Resume & send" }).click();
   const envelope = dispatch.mock.calls[0]![0];
   expect(envelope.payload).toMatchObject({
     heldQueueDisposition: { action: "resume_then_send", expectedPauseVersion: 3 },
   });
   expect(envelope.payload).not.toHaveProperty("steerTargetRunId");
+});
+
+it("keeps pending and unknown actions on their own pause version", async () => {
+  const store = createInteractionTargetStore({ storage: null });
+  const old = Promise.withResolvers<QueueReceiptOutcome>();
+  const latest = Promise.withResolvers<QueueReceiptOutcome>();
+  const dispatch = vi
+    .fn<() => Promise<QueueReceiptOutcome>>()
+    .mockResolvedValueOnce({ kind: "error" })
+    .mockReturnValueOnce(old.promise)
+    .mockReturnValueOnce(latest.promise);
+  const view = (pauseVersion: number) => (
+    <ExodusComposer
+      store={store}
+      target={MAIN_TARGET}
+      queueState={{
+        ...createDefaultQueueState(MAIN_TARGET, null, { status: "ready" }),
+        pausedQueue: { isPaused: true, pauseVersion, heldCount: 0 },
+      }}
+      onDispatchQueueAction={dispatch}
+    />
+  );
+  await using screen = await render(view(2), { router: false });
+  const resume = screen.getByRole("button", { name: "Resume", exact: true });
+  const clear = screen.getByRole("button", { name: "Clear", exact: true });
+  const waiting = screen.getByText("Waiting for server confirmation…");
+  await expect.element(screen.getByText("Queue paused", { exact: true })).toBeVisible();
+  await resume.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("The queue action could not be completed.");
+  await resume.click();
+  await expect.element(waiting).toBeVisible();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  await expect.element(clear).toBeDisabled();
+  await screen.rerender(view(4));
+  await clear.click();
+  await act(() => old.resolve({ kind: "unknown" }));
+  await expect.element(waiting).toBeVisible();
+  await act(() => latest.resolve({ kind: "unknown" }));
+  await expect.element(resume).toBeDisabled();
+  await expect.element(clear).toBeDisabled();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Waiting for the host to confirm the queue action.");
+  await screen.rerender(view(6));
+  await expect.element(resume).toBeEnabled();
+  await expect.element(clear).toBeEnabled();
+  expect(dispatch).toHaveBeenCalledTimes(3);
 });
 
 it("shows pending and negative Stop receipts without claiming the run stopped", async () => {
@@ -294,7 +478,7 @@ it("shows pending and negative Stop receipts without claiming the run stopped", 
     exact: true,
   });
   const failed = screen.getByText("The queue action could not be completed.", { exact: true });
-  const paused = screen.getByText("Stopped · 0 queued paused", { exact: true });
+  const paused = screen.getByText("Queue paused", { exact: true });
 
   await stop.click();
   await expect.element(pending).toBeVisible();

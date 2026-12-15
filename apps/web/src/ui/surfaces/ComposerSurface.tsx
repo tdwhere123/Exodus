@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import { type ComponentProps } from "react";
 
 import { cn } from "../cn";
 
@@ -46,8 +46,8 @@ function Main({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-/** Secondary strip below the composer card showing target context without heavy chrome. */
-function ContextStrip({ className, ...props }: ComponentProps<"div">) {
+function ContextStrip({ className, children, ...props }: ComponentProps<"div">) {
+  if (children == null) return null;
   return (
     <div
       data-slot="composer-context-strip"
@@ -56,7 +56,9 @@ function ContextStrip({ className, ...props }: ComponentProps<"div">) {
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+    </div>
   );
 }
 

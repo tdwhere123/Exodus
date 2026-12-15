@@ -39,8 +39,12 @@ import { resolveExodusThemeAttributes } from "~/ui/theme";
 import zh from "~/i18n/translations/zh.json";
 import { render } from "../../../render";
 import { ConversationTimelineContent } from "~/domains/conversation/timeline/ConversationTimelineContent";
+import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 import { timelineItem, timelineWindow } from "../timeline/timeline.test-fixtures";
-import { ConversationHeader } from "~/domains/conversation/header/ConversationHeader";
+import {
+  ConversationHeader,
+  ConversationWorkLocation,
+} from "~/domains/conversation/header/ConversationHeader";
 import { RestartSummaryConfirmationCard } from "~/domains/conversation/header/RestartSegmentDialog";
 import type { HeaderProjectLike } from "~/domains/conversation/header/headerTypes";
 
@@ -190,8 +194,7 @@ function makeSwitchedReceipt(
 }
 
 describe("ConversationHeader interactive flows", () => {
-  it("parks one grant-aware menu beside the empty draft, then returns it without remounting the editor", async () => {
-    const onGrantRequired = vi.fn();
+  it("keeps one grant-aware location below the draft through the first message", async () => {
     const dispatch = vi.fn();
     const state = makeDomainState(null);
     const layout = (empty: boolean) => (
@@ -225,14 +228,33 @@ describe("ConversationHeader interactive flows", () => {
           dispatch={dispatch}
           renderHeader={() => (
             <ConversationHeader
+              showProjectMenu={false}
               botId={BOT_ID}
               domainState={state}
               projects={PROJECTS}
-              onGrantRequired={onGrantRequired}
               onDispatchEnvelope={dispatch}
             />
           )}
-          renderComposer={() => <textarea aria-label="Draft" />}
+          renderComposer={() => (
+            <>
+              <textarea aria-label="Draft" />
+              <ComposerSurface.ContextStrip>
+                <div data-slot="composer-location">
+                  <ConversationWorkLocation
+                    botId={BOT_ID}
+                    domainState={state}
+                    projects={PROJECTS}
+                    location={{ kind: "none" }}
+                    host={null}
+                    online
+                    display="smart"
+                    onDispatchEnvelope={dispatch}
+                  />
+                </div>
+                <span data-composer-context="">Context window</span>
+              </ComposerSurface.ContextStrip>
+            </>
+          )}
         />
       </div>
     );
@@ -240,21 +262,38 @@ describe("ConversationHeader interactive flows", () => {
     const input = screen.getByRole("textbox", { name: "Draft" });
     await input.fill("Keep this draft");
     const editor = input.element();
-    const trigger = screen.getByRole("button", { name: "Attach project", exact: true });
+    const trigger = screen.getByRole("button", { name: "Select project", exact: true });
     await expect.element(trigger).toBeVisible();
     expect(
       trigger.element().closest('[data-slot="conversation-timeline-composer"]'),
     ).not.toBeNull();
+    const location = trigger.element();
+    expect(location.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      editor.getBoundingClientRect().bottom,
+    );
+    location.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("menu")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(trigger).toHaveFocus();
     await trigger.click();
     await userEvent.click(page.getByText("/work/restricted", { exact: true }));
-    expect(onGrantRequired).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: PROJ_UNGRANTED }),
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    expect(page.getByRole("dialog").element().textContent).toContain(
+      "Allow Lin to access /work/restricted and switch",
     );
+    await userEvent.keyboard("{Escape}");
     expect(dispatch).not.toHaveBeenCalled();
     await screen.rerender(layout(false));
     await expect.element(screen.getByText("hello")).toBeVisible();
     await expect.element(trigger).toBeVisible();
-    expect(trigger.element().closest("header")).not.toBeNull();
+    expect(trigger.element()).toBe(location);
+    expect(location.closest("header")).toBeNull();
+    const strip = location.closest('[data-slot="composer-context-strip"]')!;
+    const meter = strip.querySelector("[data-composer-context]")!;
+    expect(location.getBoundingClientRect().right).toBeLessThanOrEqual(
+      meter.getBoundingClientRect().left,
+    );
     expect(input.element()).toBe(editor);
     await expect.element(input).toHaveValue("Keep this draft");
     expect(
@@ -280,7 +319,7 @@ describe("ConversationHeader interactive flows", () => {
       { router: false },
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Attach project", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Select project", exact: true }));
     await expect.element(page.getByText("/work/exodus", { exact: true })).toBeVisible();
     await expect.element(page.getByText("/work/restricted", { exact: true })).toBeVisible();
     await userEvent.click(page.getByText("/work/restricted", { exact: true }));
@@ -323,7 +362,7 @@ describe("ConversationHeader interactive flows", () => {
     expect(screen.container.querySelector('[data-slot="conversation-header-search"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Actions", exact: true }).query()).not.toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Attach project", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Select project", exact: true }));
     await expect.element(page.getByRole("menuitem", { name: "Exodus", exact: true })).toBeVisible();
     expect(page.getByRole("menu").elements()).toHaveLength(1);
     await expect
@@ -383,7 +422,7 @@ describe("ConversationHeader interactive flows", () => {
     expect(onDispatchEnvelope).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "Project context: Exodus" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Return to personal (no project)" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Leave folder" }));
 
     expect(onDispatchEnvelope).toHaveBeenCalledTimes(1);
     expect(onDispatchEnvelope.mock.calls[0]![0]).toMatchObject({
@@ -451,7 +490,7 @@ describe("ConversationHeader interactive flows", () => {
       .element(page.getByRole("menuitem", { name: "Exodus Current project" }))
       .not.toBeInTheDocument();
     await expect
-      .element(page.getByRole("menuitem", { name: "Return to personal (no project)" }))
+      .element(page.getByRole("menuitem", { name: "Leave folder" }))
       .not.toBeInTheDocument();
 
     await userEvent.hover(page.getByRole("menuitem", { name: "Restore segment" }));
@@ -470,7 +509,7 @@ describe("ConversationHeader interactive flows", () => {
     container.style.width = "720px";
     const onOpenCompanion = vi.fn();
     const botName = "小林 · Field Research and Writing";
-    await using screen = await render(
+    const view = (replying: boolean) => (
       <GTProvider locale="en" translations={{ en: {} }}>
         <div {...resolveExodusThemeAttributes("ember")} data-timeline-source-status="ready">
           <ConversationHeader
@@ -478,13 +517,13 @@ describe("ConversationHeader interactive flows", () => {
             domainState={makeDomainState(PROJ_EXODUS, botName)}
             projects={[{ id: PROJ_EXODUS, title: "Research and Writing Workspace" }]}
             companionOpen
-            companionStatus="Replying"
+            companionStatus={replying ? "Replying" : <></>}
             onOpenCompanion={onOpenCompanion}
           />
         </div>
-      </GTProvider>,
-      { container, router: false },
+      </GTProvider>
     );
+    await using screen = await render(view(true), { container, router: false });
     await document.fonts.ready;
     const header = screen.getByRole("banner").element();
     const subject = screen.getByRole("button", { name: botName, exact: true }).element();
@@ -497,10 +536,12 @@ describe("ConversationHeader interactive flows", () => {
     expect(subject.getAttribute("aria-describedby")).toBe(status.id);
     expect(status.textContent).toBe("Replying");
     expect(header.querySelector('[data-slot="conversation-header-companion"]')).toBeNull();
-    expect(caption.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      portrait.getBoundingClientRect().bottom,
-    );
-    for (const width of [720, 320]) {
+    for (const [width, actions] of [
+      [720, 0],
+      [320, 0],
+      [320, 64],
+    ] as const) {
+      container.style.setProperty("--ex-activity-actions-width", actions + "px");
       container.style.width = width + "px";
       const bounds = header.getBoundingClientRect();
       const trigger = subject.getBoundingClientRect();
@@ -508,10 +549,14 @@ describe("ConversationHeader interactive flows", () => {
       expect(project.getBoundingClientRect().right).toBeLessThanOrEqual(trigger.left);
       expect(menu.getBoundingClientRect().left).toBeGreaterThanOrEqual(trigger.right);
       expect(status.clientWidth).toBeGreaterThan(0);
+      expect(caption.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        portrait.getBoundingClientRect().bottom,
+      );
+      await screen.rerender(view(false));
+      expect(status.textContent).toBe("");
+      expect(header.getBoundingClientRect().bottom).toBe(bounds.bottom);
+      await screen.rerender(view(true));
     }
-    expect(caption.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-      portrait.getBoundingClientRect().right,
-    );
     subject.focus();
     await userEvent.keyboard("{Enter}");
     expect(onOpenCompanion).toHaveBeenCalledOnce();
@@ -544,6 +589,7 @@ describe("ConversationHeader interactive flows", () => {
     const header = screen.getByRole("banner").element();
     const subject = screen.getByRole("button", { name: botName, exact: true });
     const project = screen.getByRole("button", { name: `Project context: ${projectName}` });
+    await expect.element(project).toHaveAttribute("aria-description", "/work/exodus");
     const botLabel = subject.element().querySelector('[data-slot="conversation-header-title"]')!;
     const projectLabel = project
       .element()

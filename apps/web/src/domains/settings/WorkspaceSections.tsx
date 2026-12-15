@@ -138,7 +138,7 @@ export function SpacesSettingsSection({
       <SettingsGroup
         title={gt("Saved layouts")}
         description={gt(
-          "Arrange your tabs, then choose New space at the top left to save that layout.",
+          "Arrange your tabs, then save the current layout as a new space from the top-left menu.",
         )}
         action={
           onRestoreDefaultSpaces ? (

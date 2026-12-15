@@ -11,27 +11,66 @@
   font-weight: var(--ex-weight-regular);
 }
 
-[data-slot="companion-card"] [data-slot="companion-configure-btn"] {
-  height: 24px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: var(--ex-radius-pill);
-  background: var(--ex-btn-surface-bg);
+[data-slot="companion-identity"] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+}
+[data-slot="companion-identity"] strong {
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: var(--ex-text-ui);
+  font-weight: var(--ex-weight-semibold);
+  line-height: 1.55;
+}
+[data-slot="companion-byline"],
+[data-slot="companion-default-model"] {
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-text-muted);
+  line-height: 1.5;
+}
+[data-slot="companion-links"] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  margin: 0 12px;
+  border-top: 1px solid color-mix(in srgb, var(--ex-text) 8%, transparent);
+}
+[data-slot="companion-links"] button {
+  padding: 4px;
+  min-height: 27px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  cursor: pointer;
+}
+[data-slot="companion-links"] button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   color: var(--ex-text);
-  font-size: var(--ex-text-micro);
-  font-weight: var(--ex-weight-medium);
-  line-height: 1;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-
-[data-slot="companion-card"] [data-slot="companion-configure-btn"]:hover {
-  background: var(--ex-btn-surface-hover-bg);
+[data-slot="companion-actions"] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: flex;
+  gap: 2px;
+}
+[data-slot="companion-model-issue"] {
+  min-height: 24px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  cursor: pointer;
+}
+[data-slot="companion-model-issue"]:is(:hover, :focus-visible) {
   color: var(--ex-text);
+  text-decoration: underline;
 }
-
-[data-slot="companion-card"] [data-slot="companion-configure-btn"]:active {
-  background: var(--ex-btn-surface-active-bg);
-}
-
 [data-slot="companion-card"]
   [data-slot="floating-details-portrait"]:has([data-slot="room-portraits"]) {
   align-items: center;
@@ -44,11 +83,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-[data-slot="companion-effort-label"] {
-  color: var(--ex-text-muted);
-  font-weight: var(--ex-weight-regular);
 }
 
 :is([data-slot="companion-trailing-icon"], [data-slot="companion-chevron"]) {
@@ -150,16 +184,6 @@ button[data-slot="companion-skill-item"]:focus-visible {
   color: var(--ex-text-muted);
   font-size: var(--ex-text-caption);
   line-height: var(--ex-leading-caption);
-}
-
-[data-slot="companion-persona-summary"] {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--ex-text-muted);
-  font-weight: var(--ex-weight-regular);
 }
 
 [data-slot="companion-state-block"] {

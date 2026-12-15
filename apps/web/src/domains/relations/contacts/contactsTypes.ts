@@ -1,3 +1,4 @@
+import type { NavigationSection } from "~/space/spaceLayout";
 import type { BotPresenceJumpTarget, BotPresenceSummary } from "@exodus/client-runtime/bot";
 import type { PointerEvent, ReactNode } from "react";
 
@@ -61,6 +62,12 @@ export interface RoomContact extends ContactActivity {
 }
 
 export interface ContactsRailProps {
+  readonly navigation?:
+    | {
+        readonly sections: readonly NavigationSection[];
+        readonly onToggle: (id: NavigationSection["id"]) => void;
+      }
+    | undefined;
   readonly bots: readonly BotContact[];
   readonly rooms: readonly RoomContact[];
   readonly mainBotId: string | null;

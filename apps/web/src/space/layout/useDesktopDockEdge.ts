@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { PANEL_TRANSITION } from "~/ui/motion/motionTokens";
+import { animatePanelSpring } from "~/ui/motion/panelSpring";
 
 /** The library owns committed sizes. This clip changes the *actual flex boundary*
  * between them without changing its layout/drag state or scaling the editor. */
@@ -13,7 +13,7 @@ export function useDesktopDockEdge(
   const panelRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
   const last = useRef({ desktop, open });
-  const running = useRef<Animation | null>(null);
+  const running = useRef<ReturnType<typeof animatePanelSpring> | null>(null);
   const [held, setHeld] = useState(open);
   const [moving, setMoving] = useState(false);
 
@@ -23,10 +23,10 @@ export function useDesktopDockEdge(
     last.current = { desktop, open };
     const panel = panelRef.current;
     const column = columnRef.current;
-    const interrupted = running.current !== null;
+    const interrupted = running.current;
     // Sample before cancelling: the underlying library layout already holds its final size.
     const paintedWidth = panel?.getBoundingClientRect().width ?? 0;
-    running.current?.cancel();
+    const velocity = interrupted?.interrupt().velocity ?? 0;
     running.current = null;
     if (panel?.style.maxWidth === "0px") panel.style.removeProperty("max-width");
 
@@ -50,21 +50,19 @@ export function useDesktopDockEdge(
 
     const from = open && !interrupted ? 0 : paintedWidth;
     const to = open ? width : 0;
-    if (Math.abs(to - from) < 1) {
+    if (Math.abs(to - from) < 1 && !velocity) {
       settle();
       return;
     }
     setHeld(true);
     setMoving(true);
     column.style.width = `${open || interrupted ? width : paintedWidth}px`;
-    const animation = panel.animate([{ maxWidth: `${from}px` }, { maxWidth: `${to}px` }], {
-      duration: PANEL_TRANSITION.duration * 1000 * Math.min(1, Math.abs(to - from) / width),
-      easing: `cubic-bezier(${PANEL_TRANSITION.ease.join(",")})`,
-      fill: "both",
-    });
-    running.current = animation;
+    running.current = animatePanelSpring(panel, from, to, velocity, (size) => ({
+      maxWidth: `${size}px`,
+    }));
+    const { animation } = running.current;
     animation.onfinish = () => {
-      if (running.current !== animation) return;
+      if (running.current?.animation !== animation) return;
       // Keep the zero-width cap until React unmounts the closed track.
       if (!open) panel.style.maxWidth = "0px";
       animation.cancel();
@@ -76,7 +74,7 @@ export function useDesktopDockEdge(
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- discard a compositor effect belonging to an unmounted workspace
   useLayoutEffect(
     () => () => {
-      running.current?.cancel();
+      running.current?.animation.cancel();
       running.current = null;
     },
     [],

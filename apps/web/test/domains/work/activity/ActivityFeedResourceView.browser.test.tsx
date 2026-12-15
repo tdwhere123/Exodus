@@ -120,7 +120,7 @@ it.each(["selected", "fallback", "rejected"] as const)(
       await expect.poll(() => open.mock.calls.length).toBe(scenario === "fallback" ? 2 : 1);
       expect(open).toHaveBeenLastCalledWith(
         { ...source, conversationId },
-        { container: "activity", label: "Source" },
+        { container: "activity" },
       );
       if (scenario === "rejected") {
         await expect.element(screen.getByRole("status")).toBeVisible();

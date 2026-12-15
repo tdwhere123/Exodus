@@ -47,7 +47,6 @@
 
 [data-slot="expandable-search-trigger"]:active {
   background: var(--ex-pressed-fill);
-  transform: scale(var(--ex-press-scale));
 }
 
 [data-slot="expandable-search-trigger"]:focus-visible {
@@ -352,6 +351,43 @@
 
 :is(.ex-thinking-dots, [data-slot="thinking-dots"]) > span:nth-child(3) {
   animation-delay: 320ms;
+}
+
+@keyframes ex-thinking-float {
+  0%,
+  65%,
+  100% {
+    opacity: 0.45;
+    transform: translateY(1px) scale(0.85);
+  }
+  31% {
+    opacity: 1;
+    transform: translateY(-2.2px) scale(1.1);
+  }
+}
+
+:where([data-slot="thinking-dots"])[data-floating] {
+  inline-size: 24px;
+  block-size: 18px;
+  gap: 0;
+  & > span {
+    background: var(--ex-accent);
+    inline-size: 3.7px;
+    block-size: 3.7px;
+    animation: ex-thinking-float 2.55s ease-in-out infinite;
+    will-change: auto;
+    &:nth-child(2) {
+      inline-size: 4.6px;
+      block-size: 4.6px;
+      margin-inline: 2.85px 3.1px;
+      animation-delay: -2.25s;
+    }
+    &:nth-child(3) {
+      inline-size: 3.2px;
+      block-size: 3.2px;
+      animation-delay: -1.95s;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {

@@ -220,7 +220,8 @@ it("renders the first-meeting empty stage with a custom portrait slot or fallbac
   );
   expect(roomWelcome).toContain('data-slot="conversation-empty"');
   expect(roomWelcome).toContain('data-empty-kind="room"');
-  expect(roomWelcome).toContain("Design Studio");
+  expect(roomWelcome).toContain('aria-label="Design Studio"');
+  expect(roomWelcome).not.toContain('data-slot="conversation-empty-title"');
 
   const forkWelcome = markup(
     { kind: "unbound" },
@@ -228,7 +229,8 @@ it("renders the first-meeting empty stage with a custom portrait slot or fallbac
   );
   expect(forkWelcome).toContain('data-slot="conversation-empty"');
   expect(forkWelcome).toContain('data-empty-kind="fork"');
-  expect(forkWelcome).toContain("Alt rollout");
+  expect(forkWelcome).toContain('aria-label="Alt rollout"');
+  expect(forkWelcome).not.toContain('data-slot="conversation-empty-title"');
 });
 
 it("hands every slot render function the same timeline controls", () => {
@@ -303,6 +305,33 @@ it("renders distinct visible and accessible author attribution for committed Roo
   expect(html).toContain('data-slot="conversation-timeline-author-name">Lin<');
   expect(html).toContain('aria-label="Message from Lin"');
   expect(html.match(/data-slot="neighbor-avatar"/g)).toHaveLength(2);
+});
+
+it("shows selected-turn locations without treating the accepted directory as startup proof", () => {
+  const base = timelineItem("reply-location", 1, firstBinding, { text: "Committed answer" });
+  const render = (selected: boolean, started?: { host: string; cwd: string }) => {
+    const item = {
+      ...base,
+      runLocation: { acceptedCwd: "/accepted", ...(started ? { started } : {}) },
+    };
+    return renderToStaticMarkup(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <TimelineRow
+          row={{ kind: "item", key: "position", item }}
+          selectedCommittedTurn={selected ? item : null}
+          environmentId={null}
+          onOpenAnchor={vi.fn()}
+        />
+      </GTProvider>,
+    );
+  };
+  expect(render(false)).not.toContain("/accepted");
+  const unknown = render(true);
+  expect(unknown).toContain("<details>");
+  expect(unknown.indexOf("</article>")).toBeLessThan(unknown.indexOf("/accepted"));
+  expect(unknown).toContain("Unknown");
+  expect(unknown.match(/\/accepted/g)).toHaveLength(1);
+  expect(render(true, { host: "pi-test", cwd: "/actual" })).toContain("pi-test · /actual");
 });
 
 it("renders inline worker delegation slots, runtime approval/question cards, and committed per-message actions", () => {

@@ -1,0 +1,57 @@
+@media (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-1) {
+    color: color-mix(in srgb, currentColor 32%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-2) {
+    color: color-mix(in srgb, currentColor 44%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-3) {
+    color: color-mix(in srgb, currentColor 58%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-4) {
+    color: color-mix(in srgb, currentColor 73%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-5) {
+    color: color-mix(in srgb, currentColor 86%, transparent);
+  }
+  :is(.chat-markdown[data-streaming], [data-room-ink] .chat-markdown) ::highlight(ink-6) {
+    color: color-mix(in srgb, currentColor 95%, transparent);
+  }
+}
+
+[data-slot="conversation-timeline-composer"]:has(> [data-slot="room-read-now"]) [data-idle-target] {
+  display: none;
+}
+
+[data-slot="room-read-now"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding-inline: 12px;
+  font-size: var(--ex-text-caption);
+  color: var(--ex-accent);
+  min-block-size: 26px;
+  max-block-size: 12vh;
+  overflow: auto;
+  align-items: center;
+}
+
+@keyframes room-signature {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+  [data-room-ink] [data-slot="conversation-timeline-author"] {
+    animation: room-signature 720ms ease-in-out;
+  }
+  [data-room-ink] .chat-markdown ::highlight(room-ink-clear) {
+    color: transparent;
+  }
+  [data-room-ink] .chat-markdown ::highlight(room-ink-light) {
+    color: color-mix(in srgb, currentColor 13%, transparent);
+  }
+}

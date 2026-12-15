@@ -518,6 +518,10 @@ it.effect("restores published remote Work placement without exposing receipt-onl
       });
     const z = yield* create("z");
     const a = yield* create("a");
+    yield* sql`INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
+      VALUES (${id}, 'project:fixture', 'active', 1, ${now}, ${now})`;
+    yield* sql`UPDATE exodus_execution_bindings SET project_id = 'project:fixture',
+      environment_id = 'peer:fixture', cwd = 'remote://peer:fixture' WHERE binding_id = 'binding:z'`;
     const delta = (yield* collect(initial.snapshot.cursor)).flatMap((entry) =>
       entry.kind === "delta" && entry.delta.event.change.kind === "upsert"
         ? [entry.delta.event.change.entity.value]
@@ -537,6 +541,12 @@ it.effect("restores published remote Work placement without exposing receipt-onl
     yield* sql`UPDATE exodus_work_attempts SET remote_run_json = ${JSON.stringify(receiptOnly)}
       WHERE attempt_id = ${z.attempt.attemptId}`;
     const restored = (yield* collect(null)).filter((entry) => entry.kind === "snapshot");
+    expect(
+      restored
+        .flatMap(({ snapshot }) => snapshot.bindings)
+        .filter((binding) => binding.kind === "ephemeral_worker")
+        .map((binding) => binding.workLocationCwd),
+    ).toEqual([null, null]);
     const items = restored.flatMap(({ snapshot }) => snapshot.workItems ?? []);
     const attempts = restored.flatMap(({ snapshot }) => snapshot.workAttempts ?? []);
     expect(delta).toEqual([z.workItem, z.attempt, a.workItem, a.attempt]);
@@ -612,7 +622,7 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
         (binding_id, conversation_id, bot_id, kind, generation, project_id, cwd,
          thread_id, status, version, created_at, updated_at)
       VALUES ('binding:worker:1', 'main:1', 'bot:001', 'ephemeral_worker', 1, 'project:1',
-              '/project', 'thread:worker:1', 'valid', 1, ${now}, ${now})
+              '/project/worker-copy', 'thread:worker:1', 'valid', 1, ${now}, ${now})
     `;
     yield* sql`
       INSERT INTO exodus_source_refs
@@ -774,6 +784,18 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
       pages.flatMap(({ snapshot }) => snapshot.bindings).map(({ threadId }) => threadId),
       ["thread:fork:1", "thread:main", "thread:member", "thread:worker:1"],
     );
+    expect(
+      pages.flatMap(({ snapshot }) => snapshot.bindings).map((b) => b.workLocationCwd),
+    ).toEqual(["/project", null, null, "/project/worker-copy"]);
+    const reconnected = yield* subscribe({ after: null }).pipe(
+      Stream.takeUntil((item) => item.kind === "synchronized"),
+      Stream.runCollect,
+    );
+    expect(
+      reconnected
+        .flatMap((item) => (item.kind === "snapshot" ? item.snapshot.bindings : []))
+        .find((binding) => binding.threadId === "thread:worker:1")?.workLocationCwd,
+    ).toBeNull();
     expect(
       pages.flatMap(({ snapshot }) => snapshot.currentBindings).map(({ scope }) => scope),
     ).toEqual([

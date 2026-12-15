@@ -59,8 +59,6 @@ import {
 } from "./ForkFailureContinuationDialog";
 import "../fork.css";
 
-export { deriveForkModelOptionsFromProviders } from "./forkController";
-
 export {
   BringBackConclusionDialog,
   ForkFailureContinuationDialog,
@@ -209,7 +207,9 @@ export function ForkLayerView({
 
   const modelControlSlot = (
     <div data-slot="fork-layer-model-indicator">
-      {modelOptions.length > 0 && onDispatchEnvelope ? (
+      {view.canUpdateModelOverride &&
+      (modelOptions.length > 0 || view.isModelOverridden) &&
+      onDispatchEnvelope ? (
         <Menu>
           <Tooltip>
             <TooltipTrigger
@@ -220,7 +220,7 @@ export function ForkLayerView({
                       type="button"
                       data-slot="fork-layer-model-trigger"
                       data-override={view.isModelOverridden ? "true" : "false"}
-                      disabled={!view.canUpdateModelOverride || modelUpdating}
+                      disabled={modelUpdating}
                       aria-label={gt("Fork-only model override: {model}", {
                         model: view.modelLabel,
                       })}
@@ -312,11 +312,13 @@ export function ForkLayerView({
             </Badge>
           }
           statusBadge={
-            <Badge variant={view.isFailed ? "error" : "secondary"} size="sm">
-              <span>{view.statusLabel}</span>
-            </Badge>
+            view.fork?.status !== "active" && (
+              <Badge variant={view.isFailed ? "error" : "secondary"} size="sm">
+                <span>{view.statusLabel}</span>
+              </Badge>
+            )
           }
-          modelControlSlot={modelControlSlot}
+          modelControlSlot={composerSlot && view.canUpdateModelOverride ? null : modelControlSlot}
           backLabel={gt("Back to origin conversation")}
           onBack={onBack}
           {...(view.canBringBack ? { onBringBack: () => setBringBackOpen(true) } : {})}
@@ -443,11 +445,12 @@ export function ConnectedForkLayerView({
     targetEnvironmentId === null
       ? []
       : allProjects.filter((project) => project.environmentId === targetEnvironmentId);
-  const resolvedModelOptions =
-    modelOptionsProp ??
-    deriveForkModelOptionsFromProviders(
-      targetEnvironmentId === null ? [] : (providersByEnv.get(targetEnvironmentId) ?? []),
-    );
+  const resolvedModelOptions = props.composerSlot
+    ? []
+    : (modelOptionsProp ??
+      deriveForkModelOptionsFromProviders(
+        targetEnvironmentId === null ? [] : (providersByEnv.get(targetEnvironmentId) ?? []),
+      ));
 
   return (
     <ForkLayerView

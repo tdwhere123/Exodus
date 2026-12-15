@@ -1,5 +1,6 @@
 import { readDomReducedMotion, useExodusReducedMotion } from "~/ui/motion/motionTokens";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type StreamFrame, useStreamInk } from "./useStreamInk";
 
 export interface StreamTextSmootherOptions {
   readonly requestFrame?: (callback: FrameRequestCallback) => number;
@@ -30,7 +31,7 @@ function clampRevealBoundary(text: string, start: number, index: number): number
  */
 export class StreamTextSmoother {
   private target: string;
-  private displayed: string;
+  private frame: StreamFrame;
   private streaming = false;
   private frameId: number | null = null;
   private lastFrameTime: number | null = null;
@@ -41,7 +42,7 @@ export class StreamTextSmoother {
 
   constructor(initialText = "", options: StreamTextSmootherOptions = {}) {
     this.target = initialText;
-    this.displayed = initialText;
+    this.frame = { text: initialText, appended: 0 };
     this.requestFrame =
       options.requestFrame ??
       (typeof requestAnimationFrame === "function"
@@ -60,7 +61,7 @@ export class StreamTextSmoother {
     };
   };
 
-  readonly getSnapshot = (): string => this.displayed;
+  readonly getSnapshot = () => this.frame;
 
   setTarget(nextText: string, streaming = true): void {
     this.target = nextText;
@@ -69,14 +70,14 @@ export class StreamTextSmoother {
       this.flush(nextText);
       return;
     }
-    if (!nextText.startsWith(this.displayed)) {
-      this.displayed = nextText;
+    if (!nextText.startsWith(this.frame.text)) {
+      this.frame = { text: nextText, appended: 0 };
       this.cancelPendingFrame();
       this.lastFrameTime = null;
       this.emit();
       return;
     }
-    if (nextText.length <= this.displayed.length) {
+    if (nextText.length <= this.frame.text.length) {
       this.cancelPendingFrame();
       this.lastFrameTime = null;
       return;
@@ -87,8 +88,8 @@ export class StreamTextSmoother {
   flush(nextText: string = this.target): void {
     this.target = nextText;
     this.stop();
-    if (this.displayed !== nextText) {
-      this.displayed = nextText;
+    if (this.frame.text !== nextText || this.frame.appended !== 0) {
+      this.frame = { text: nextText, appended: 0 };
       this.emit();
     }
   }
@@ -118,7 +119,8 @@ export class StreamTextSmoother {
       this.flush(this.target);
       return;
     }
-    const backlog = this.target.length - this.displayed.length;
+    const start = this.frame.text.length;
+    const backlog = this.target.length - start;
     if (backlog <= 0) {
       this.lastFrameTime = null;
       return;
@@ -129,12 +131,12 @@ export class StreamTextSmoother {
     const step = Math.max(2, Math.ceil((backlog * dt) / 85));
     const nextEnd = clampRevealBoundary(
       this.target,
-      this.displayed.length,
-      Math.min(this.target.length, this.displayed.length + step),
+      start,
+      Math.min(this.target.length, start + step),
     );
     const nextDisplayed = this.target.slice(0, nextEnd);
-    if (nextDisplayed !== this.displayed) {
-      this.displayed = nextDisplayed;
+    if (nextDisplayed !== this.frame.text) {
+      this.frame = { text: nextDisplayed, appended: nextEnd - start };
       this.emit();
     }
     if (nextEnd < this.target.length) {
@@ -151,23 +153,33 @@ export class StreamTextSmoother {
   }
 }
 
-export function useSmoothedStreamText(text: string, streaming: boolean): string {
+export function useSmoothedStreamText(text: string, streaming: boolean, visible: boolean) {
   const reducedMotion = useExodusReducedMotion();
+  const active = streaming && visible && !reducedMotion;
+  const wasActive = useRef(active);
   const [smoother] = useState(() => new StreamTextSmoother(text));
-  const displayed = useSyncExternalStore(smoother.subscribe, smoother.getSnapshot, () => text);
+  const frame = useSyncExternalStore(
+    smoother.subscribe,
+    smoother.getSnapshot,
+    smoother.getSnapshot,
+  );
 
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- drives the external rAF text smoother and flushes synchronously on terminal settlement
   useEffect(() => {
-    if (!streaming || reducedMotion) {
+    // Resuming a parked timeline must not replay a backlog as new prose.
+    const resume = !wasActive.current;
+    wasActive.current = active;
+    if (!active || resume) {
       smoother.flush(text);
       return;
     }
     smoother.setTarget(text, true);
-  }, [smoother, text, streaming, reducedMotion]);
+  }, [smoother, text, active]);
 
   // React can reattach this row with the same smoother. useSyncExternalStore owns its subscription.
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- cancel the pending frame while the row is detached
   useEffect(() => () => smoother.stop(), [smoother]);
 
-  return !streaming || reducedMotion ? text : displayed;
+  const rootRef = useStreamInk(active ? frame : null);
+  return { text: active ? frame.text : text, rootRef };
 }

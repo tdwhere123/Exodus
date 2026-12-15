@@ -34,8 +34,11 @@ export function clampResourcesWidth(
 export function shouldUseSheetPresentation(
   availableWorkspaceWidthPx: number,
   resourcesOpen: boolean,
+  minimum = RESOURCES_MIN_WIDTH_PX,
 ): boolean {
   if (!resourcesOpen) return false;
   if (!Number.isFinite(availableWorkspaceWidthPx) || availableWorkspaceWidthPx <= 0) return false;
-  return availableWorkspaceWidthPx < MIN_DOCKED_WORKSPACE_WIDTH_PX;
+  return (
+    availableWorkspaceWidthPx < CENTER_ACTIVITY_MIN_WIDTH_PX + minimum + PANEL_SEPARATOR_WIDTH_PX
+  );
 }

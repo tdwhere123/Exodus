@@ -101,6 +101,24 @@ export function GeneralSettingsSection({
         />
       </SettingsGroup>
 
+      <SettingsGroup title={<T>Work location</T>}>
+        <SettingsSegmentedRow<GeneralSettingsData["workLocationDisplay"]>
+          rowKey="work-location"
+          label={<T>Path display</T>}
+          ariaLabel={gt("Path display")}
+          description={<T>Changes how paths appear without changing the folder or permissions.</T>}
+          value={g.workLocationDisplay}
+          optimistic={false}
+          disabled={off}
+          items={[
+            ["smart", <T key="smart">Smart</T>],
+            ["relative", <T key="relative">Relative path</T>],
+            ["full", <T key="full">Full path</T>],
+          ]}
+          onValueChange={(workLocationDisplay) => onChangeGeneral?.({ workLocationDisplay })}
+        />
+      </SettingsGroup>
+
       <SettingsGroup
         title={<T>Conversation display</T>}
         description={

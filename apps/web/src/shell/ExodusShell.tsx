@@ -3,15 +3,15 @@ import "./shell.css";
 import "./workspaceAppearance.css";
 
 import type { ConversationId } from "@exodus/contracts/protocol/identity";
-import { T } from "gt-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useState, useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { ExodusFontPreloads } from "~/ui/ExodusFontPreloads";
-import { ArrowCounterClockwise, ExodusIconProvider, PushPin } from "~/ui/icons";
+import { ExodusIconProvider } from "~/ui/icons";
 import {
-  CRISP_TRANSITION,
+  PAGE_ENTER,
+  PAGE_EXIT,
   INSTANT_TRANSITION,
   useExodusReducedMotion,
 } from "~/ui/motion/motionTokens";
@@ -23,23 +23,17 @@ import {
   resolveExodusThemeAttributes,
 } from "~/ui/theme";
 import type { ConnectedAddableView } from "../space/connected-panel/ConnectedTabBar";
-import {
-  minimumDockWidth,
-  PANEL_GAP_PX,
-  PANEL_SEPARATOR_WIDTH_PX,
-  RESOURCES_DEFAULT_WIDTH_PX,
-} from "../space/spaceLayout";
+import { minimumDockWidth } from "../space/viewRegistry";
+import { PANEL_GAP_PX, PANEL_SEPARATOR_WIDTH_PX } from "../space/spaceLayout";
 import { defaultSpaceStore, type SpaceStore } from "../space/spaceStore";
 import { SpaceWorkspace, type SpaceWorkspaceProps } from "../space/SpaceWorkspace";
 import { useMediaQuery } from "~/ui/hooks/useMediaQuery";
 import { CompactNavigation, NAV_COMPACT_WIDTH, NAV_HIDE_RAIL_WIDTH } from "./CompactNavigation";
 import { ShellBottomCluster } from "./ShellBottomCluster";
-import { ShellTopBar } from "./ShellTopBar";
-import type { LayoutMenu } from "./SpaceSwitcher";
+import { ShellTopBar, RevealWorkbench } from "./ShellTopBar";
 import "./workspace/shellViewLoaders";
 
 interface ExodusShellProps {
-  readonly layoutMenu?: LayoutMenu | undefined;
   readonly theme?: ExodusThemeId;
   readonly textScale?: TypographyScale;
   readonly wordmarkVariant?: ExodusWordmarkVariant | undefined;
@@ -63,7 +57,6 @@ interface ExodusShellProps {
 }
 
 export function ExodusShell({
-  layoutMenu,
   theme = DEFAULT_EXODUS_THEME_ID,
   textScale,
   wordmarkVariant = "l2",
@@ -86,7 +79,6 @@ export function ExodusShell({
   children,
 }: ExodusShellProps) {
   const reducedMotion = useExodusReducedMotion() === true;
-  const overlayTransition = reducedMotion ? INSTANT_TRANSITION : CRISP_TRANSITION;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const { resources } = snapshot.effectiveLayout;
   // Borrow the rail for wide reading surfaces without changing the Space's navigation choice.
@@ -94,18 +86,17 @@ export function ExodusShell({
   const dockWidth =
     !resources.collapsed && snapshot.effectivePresentation === "dock"
       ? Math.max(
-          minimumDockWidth(resources.root),
+          minimumDockWidth(resources.root, store.registry),
           snapshot.requestedResourcesWidthPx ?? resources.preferredWidthPx,
         )
       : 0;
   const compact = useMediaQuery({
     max:
       NAV_COMPACT_WIDTH +
-      (dockWidth > RESOURCES_DEFAULT_WIDTH_PX
-        ? dockWidth + PANEL_SEPARATOR_WIDTH_PX + 2 * PANEL_GAP_PX
-        : 0),
+      (dockWidth > 0 ? dockWidth + PANEL_SEPARATOR_WIDTH_PX + 2 * PANEL_GAP_PX : 0),
   });
   const hideRail = useMediaQuery({ max: NAV_HIDE_RAIL_WIDTH });
+  const [workbenchHidden, onWorkbenchHidden] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [floatingDock, setFloatingDock] = useState<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -152,7 +143,6 @@ export function ExodusShell({
     return () => window.removeEventListener("keydown", handleEscape);
   }, [drawerVisible]);
 
-  const activeTempLayer = snapshot.temporaryStack.at(-1);
   const themeAttributes = resolveExodusThemeAttributes(theme);
   const overlay = settingsOpen
     ? (renderSettingsOverlay?.() ?? null)
@@ -175,55 +165,29 @@ export function ExodusShell({
               data-testid="exodus-shell"
             >
               <ShellTopBar
-                layoutMenu={layoutMenu}
                 floatingDockRef={setFloatingDock}
                 store={store}
                 snapshot={snapshot}
                 pendingCount={pendingCount}
                 wordmarkVariant={wordmarkVariant}
                 overlayMode={overlay !== null || onboardingMode}
-                trailingSlot={topBarTrailingSlot}
+                trailingSlot={
+                  topBarTrailingSlot === undefined ? undefined : (
+                    <RevealWorkbench.Provider
+                      value={workbenchHidden ? () => store.setResourcesCollapsed(false) : null}
+                    >
+                      {topBarTrailingSlot}
+                    </RevealWorkbench.Provider>
+                  )
+                }
                 navigationToggleSlot={compact ? undefined : navigationToggleSlot}
                 windowControlsSlot={windowControlsSlot}
               />
 
-              {!layoutMenu &&
-              !onboardingMode &&
-              overlay === null &&
-              snapshot.temporaryStack.length > 0 ? (
-                <div data-ex-temp-layer-bar="" data-testid="shell-temporary-layer-bar">
-                  <div data-ex-temp-layer-meta="">
-                    <strong>{activeTempLayer?.label ?? <T>Temporary view</T>}</strong>
-                    <span>
-                      <T>Not saved in this Space</T>
-                    </span>
-                  </div>
-                  <div data-ex-temp-layer-actions="">
-                    <button
-                      type="button"
-                      data-ex-button=""
-                      data-testid="temp-layer-back"
-                      onClick={() => store.popTemporaryLayer()}
-                    >
-                      <ArrowCounterClockwise size={13} weight="regular" aria-hidden="true" />
-                      <T>Back</T>
-                    </button>
-                    <button
-                      type="button"
-                      data-ex-button="primary"
-                      data-testid="temp-layer-pin"
-                      onClick={() => store.pinTemporaryToSaved()}
-                    >
-                      <PushPin size={13} weight="regular" aria-hidden="true" />
-                      <T>Pin to Space</T>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
-              <div data-ex-shell-body="">
+              <div data-ex-shell-body="" data-overlay-open={overlay !== null || undefined}>
                 {children ?? (
                   <SpaceWorkspace
+                    onWorkbenchHidden={onWorkbenchHidden}
                     floatingDock={floatingDock}
                     store={store}
                     activeConversationId={activeConversationId}
@@ -250,10 +214,15 @@ export function ExodusShell({
                     <motion.div
                       key="workspace-overlay"
                       data-ex-stage-overlay="fullscreen"
-                      initial={reducedMotion ? false : { opacity: 0, scale: 0.99 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
-                      transition={overlayTransition}
+                      initial={reducedMotion ? false : { opacity: 0 }}
+                      animate={{
+                        opacity: 1,
+                        transition: reducedMotion ? INSTANT_TRANSITION : PAGE_ENTER,
+                      }}
+                      exit={{
+                        opacity: 0,
+                        transition: reducedMotion ? INSTANT_TRANSITION : PAGE_EXIT,
+                      }}
                     >
                       {overlay}
                     </motion.div>

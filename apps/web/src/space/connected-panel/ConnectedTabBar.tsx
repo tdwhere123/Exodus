@@ -12,7 +12,7 @@ import {
 import { flushSync } from "react-dom";
 import { observeResize } from "~/ui/dom/observeResize";
 import { useExodusReducedMotion } from "~/ui/motion/motionTokens";
-import { X } from "~/ui/icons";
+import { DotsSixVertical, X } from "~/ui/icons";
 import {
   computeHorizontalOverflowState,
   isSameOverflowState,
@@ -190,6 +190,7 @@ function useHorizontalTabOverflow(scroller: HTMLDivElement | null, selectedId: s
 
 export interface ConnectedTabBarProps {
   readonly textOnly?: boolean | undefined;
+  readonly showDragHandle?: boolean;
   readonly showSingleTabClose?: boolean;
   readonly featuredTabs?:
     | readonly {
@@ -226,6 +227,7 @@ export function connectedTabId(idBase: string, tabId: string) {
 
 export function ConnectedTabBar({
   textOnly = false,
+  showDragHandle = false,
   showSingleTabClose = true,
   tabs,
   featuredTabs,
@@ -411,6 +413,9 @@ export function ConnectedTabBar({
                     )
                   ) : (
                     <>
+                      {showDragHandle && (
+                        <DotsSixVertical data-connected="tab-grip" aria-hidden size={14} />
+                      )}
                       {!textOnly && <TabIcon aria-hidden size={14} weight="regular" />}
                       <span data-connected="tab-label">{tab.title}</span>
                     </>

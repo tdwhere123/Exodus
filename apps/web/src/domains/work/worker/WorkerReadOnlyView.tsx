@@ -19,6 +19,7 @@ import { WorkerStatus, WorkerWorkspaceCopy } from "./WorkerDelegationCard";
 import type {
   WorkerDetailQuestion,
   WorkerIdentity,
+  WorkerLocation,
   WorkerPermissionApproval,
   WorkerReadOnlyBanners,
   WorkerReadOnlyState,
@@ -29,6 +30,7 @@ import type {
 import "./worker.css";
 
 export interface WorkerReadOnlyViewProps extends Partial<WorkerIdentity> {
+  readonly location?: WorkerLocation;
   readonly state?: WorkerReadOnlyState | undefined;
   readonly stateMessage?: string | undefined;
   readonly banners?: WorkerReadOnlyBanners | undefined;
@@ -344,6 +346,7 @@ function WorkerTopBanners({
 }
 
 export function WorkerReadOnlyView({
+  location,
   state = "ready",
   stateMessage,
   containerRef,
@@ -474,6 +477,32 @@ export function WorkerReadOnlyView({
                 </div>
               </article>
             )}
+            {location && (
+              <dl data-slot="worker-location">
+                <dt>{gt("Target host")}</dt>
+                <dd>
+                  <bdi>{location.targetHost}</bdi>
+                </dd>
+                {location.acceptedCwd !== undefined && (
+                  <>
+                    <dt>{gt("Accepted directory")}</dt>
+                    <dd>
+                      <bdi>{location.acceptedCwd ?? gt("Unknown")}</bdi>
+                    </dd>
+                  </>
+                )}
+                <dt>{gt("Started in")}</dt>
+                <dd>
+                  {location.startedIn ? (
+                    <>
+                      <bdi>{location.startedIn.host}</bdi> · <bdi>{location.startedIn.cwd}</bdi>
+                    </>
+                  ) : (
+                    gt("Unknown")
+                  )}
+                </dd>
+              </dl>
+            )}
             {traceSlot ??
               (steps?.length ? (
                 <ConversationToolTrace
@@ -492,6 +521,9 @@ export function WorkerReadOnlyView({
                     id: step.id,
                     kind: step.kind ?? "command",
                     label: step.label,
+                    ...(step.executionLocation
+                      ? { executionLocation: step.executionLocation }
+                      : {}),
                     ...(step.detail ? { detail: step.detail } : {}),
                     ...(step.monoOutput !== undefined ? { monoOutput: step.monoOutput } : {}),
                     ...(step.status ? { status: step.status } : {}),

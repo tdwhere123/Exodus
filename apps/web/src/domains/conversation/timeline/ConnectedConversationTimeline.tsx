@@ -2,12 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import {
   selectActiveRoomMembers,
+  selectChapterAnchorsForConversation,
   selectConversationReadCursor,
   selectConversationReadState,
   selectForkById,
   selectMainBindingForBot,
   selectRoomById,
-  selectRoomTimelineMessages,
   selectSegmentBindingsForConversation,
 } from "@exodus/client-runtime/conversation";
 import type { EnvironmentThreadState } from "@exodus/client-runtime/execution";
@@ -35,6 +35,7 @@ import { environmentSession } from "~/environments/access";
 import { environmentThreadDetails, useEnvironmentThread } from "~/environments/threads";
 
 import { createRoomTimelineContentRenderer } from "../room/delivery/RoomTimelineContent";
+import { projectRoomTimelineMessages } from "../room/delivery/roomDeliveryController";
 import { ConversationEmptyState } from "./ConversationEmptyState";
 import {
   ConversationTimelineContent,
@@ -158,7 +159,7 @@ export function ConnectedConversationTimeline({
           ? {
               kind: "room",
               roomId: conversation.roomId,
-              messages: selectRoomTimelineMessages(projection.state, conversation.roomId),
+              messages: projectRoomTimelineMessages(projection.state, conversation.roomId),
               resolveBotName: (botId) => projection.state.bots[botId]?.name,
               renderContent: visible
                 ? createRoomTimelineContentRenderer({
@@ -176,6 +177,10 @@ export function ConnectedConversationTimeline({
             ? { kind: "unbound" }
             : {
                 kind: "native",
+                chapterAnchors: selectChapterAnchorsForConversation(
+                  projection.state,
+                  conversationId,
+                ),
                 queries,
                 liveItems,
                 runtimeRequestStatusById,

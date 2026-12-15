@@ -1,3 +1,4 @@
+import { isForkInteractionAvailable } from "~/domains/interaction/composer/composerSendState";
 import { selectBotById } from "@exodus/client-runtime/bot";
 import { selectForkById, selectForkEffectiveModel } from "@exodus/client-runtime/conversation";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
@@ -166,7 +167,7 @@ export function projectForkLayerState(input: {
   const isFailed = fork !== null && (fork.status === "failed" || binding?.status === "invalidated");
   const isArchived = fork !== null && fork.status === "archived";
   const isPendingNativeFork = fork !== null && fork.status === "pending_native_fork";
-  const botActive = bot !== null && bot.lifecycle === "active" && bot.deletionBarrierAt === null;
+  const available = isForkInteractionAvailable(fork, bot);
 
   return {
     fork,
@@ -186,17 +187,9 @@ export function projectForkLayerState(input: {
     isPendingNativeFork,
     isFailed,
     isArchived,
-    canSend:
-      fork !== null &&
-      botActive &&
-      binding?.status === "valid" &&
-      (fork.status === "active" || fork.status === "pending_native_fork"),
-    canUpdateModelOverride:
-      fork !== null &&
-      botActive &&
-      (fork.status === "active" || fork.status === "pending_native_fork"),
-    canBringBack:
-      fork !== null && botActive && fork.status === "active" && binding?.status === "valid",
+    canSend: available && binding?.status === "valid",
+    canUpdateModelOverride: available,
+    canBringBack: available && fork?.status === "active" && binding?.status === "valid",
     failure: fork !== null && isFailed ? classifyForkCreateFailure(fork) : null,
     bringBackCandidates: extractForkBringBackCandidates(input.forkTimelineItems ?? []),
   };

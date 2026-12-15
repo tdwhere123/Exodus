@@ -503,8 +503,7 @@ describe("mapDomainBotToConfigView", () => {
     expect(view!.persona.self_agreement.hasPrevious).toBe(true);
     expect(view!.persona.self_agreement.hasMoreHistory).toBe(true);
     expect(view!.persona.self_agreement.history[0]?.contentLoading).toBe(true);
-    expect(view!.persona.self_habits.revision).toBe("0");
-    expect(view!.persona.self_habits.hasPrevious).toBe(false);
+    expect(view!.persona).not.toHaveProperty("self_habits");
     // No capabilities reported: allow clearing the old preference but invent no choices.
     expect(view!.efforts).toEqual([]);
   });
@@ -1178,7 +1177,7 @@ describe("pure envelope builders", () => {
 
 describe("formatting helpers", () => {
   it("formats deletion steps, command receipt errors, and effect causes", () => {
-    expect(formatDeletionStepLabel("cleanup_persona")).toBe("Removing persona documents");
+    expect(formatDeletionStepLabel("cleanup_persona")).toBe("Removing Bot records");
     expect(formatDeletionStepLabel(null)).toBe("Preparing deletion cleanup");
 
     expect(

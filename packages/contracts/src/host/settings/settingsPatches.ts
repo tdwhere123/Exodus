@@ -86,6 +86,7 @@ import {
   ToolCallVisibility,
   VoiceMicrophoneEntry,
   VoiceShortcutMode,
+  WorkLocationDisplay,
 } from "./clientSettings.ts";
 import {
   IdleCompactionMode,
@@ -392,6 +393,7 @@ export const ClientSettingsPatch = Schema.Struct({
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),
+  workLocationDisplay: Schema.optionalKey(WorkLocationDisplay),
   effortDisplay: Schema.optionalKey(EffortDisplay),
   loadBalancingEnabled: Schema.optionalKey(Schema.Boolean),
   loadBalancingWeights: Schema.optionalKey(LoadBalancingWeights),

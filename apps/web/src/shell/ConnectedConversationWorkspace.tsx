@@ -5,12 +5,11 @@ import type {
   TimelineWindowItem,
 } from "@exodus/contracts/conversation";
 import type { ConversationId, EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { T, useGT } from "gt-react";
-import { use, useRef, useState, type RefObject } from "react";
+import { T } from "gt-react";
+import { use, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 import {
   ConnectedForkLayerView,
-  deriveForkModelOptionsFromProviders,
   useForkFromTimelineItem,
 } from "~/domains/conversation/fork/connected/ForkLayerView";
 import { ConnectedConversationHeader } from "~/domains/conversation/header/ConversationHeader";
@@ -34,7 +33,9 @@ import { ConnectedExodusComposer } from "~/domains/interaction/composer/ExodusCo
 import { NeighborAvatar } from "~/domains/relations/avatar/NeighborAvatar";
 import { ConnectedWorkerDelegation } from "~/domains/work/worker/connected/ConnectedWorkerDelegation";
 import type { ViewProps } from "~/space/viewRegistry";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "~/environments/environments";
+import { usePrimaryEnvironmentId } from "~/environments/environments";
+import { getActivePaneView, resourcePanes } from "~/space/spaceLayout";
+import { defaultSpaceStore } from "~/space/spaceStore";
 import { useExodusDispatchCommand, useExodusDomainProjection } from "~/environments/exodus";
 
 import { usePendingWorkspaceHistoryJump } from "./workspace/historyWorkspaceNavigation";
@@ -64,7 +65,10 @@ function openAnchorForRequest(
 ) {
   if ("anchorId" in request) controls.openAnchor({ anchorId: request.anchorId });
   else if ("turnItemId" in request)
-    controls.openAnchor({ bindingId: request.bindingId, turnItemId: request.turnItemId });
+    controls.openAnchor(
+      { bindingId: request.bindingId, turnItemId: request.turnItemId },
+      { revealLoaded: true },
+    );
 }
 
 function WorkspaceHistoryJump({
@@ -100,18 +104,12 @@ function useSharedTimelineSlotProps(input: {
   | "renderWorkerDelegationSlot"
   | "renderRichContentSlot"
 > & { readonly onOpenForkLayer: (id: ConversationId) => boolean } {
-  const gt = useGT();
-  const openFork = (forkId: ConversationId) =>
-    openWorkspaceForkLayer(
-      forkId,
-      selectForkById(input.domainState, forkId)?.title ?? gt("Fork branch"),
-    );
   const { onJumpToSource, onOpenArtifactPreview, ...navigation } = useTimelineNavigation(input);
   const richViews = useConversationRichViews(input.environmentId, input.conversationId);
 
   return {
     ...navigation,
-    onOpenForkLayer: openFork,
+    onOpenForkLayer: (forkId) => openWorkspaceForkLayer(forkId),
     renderWorkerDelegationSlot: ({ bindingId }) => (
       <ConnectedWorkerDelegation
         environmentId={input.environmentId}
@@ -143,7 +141,9 @@ function TimelineComposerMount({
   environmentId,
   conversationId,
   notifyUserSent,
+  showTargetStrip,
 }: {
+  readonly showTargetStrip?: boolean;
   readonly environmentId: EnvironmentId;
   readonly conversationId: ConversationId;
   readonly notifyUserSent: () => void;
@@ -151,6 +151,7 @@ function TimelineComposerMount({
   const contactActions = use(WorkspaceContactActions);
   return (
     <ConnectedExodusComposer
+      showTargetStrip={showTargetStrip}
       environmentId={environmentId}
       conversationId={conversationId}
       onSendAccepted={notifyUserSent}
@@ -263,6 +264,8 @@ function useWorkspaceBranchRail({
             visibleDisplayOrderRange={controls.visibleDisplayOrderRange}
             {...(assistantAuthorLabel ? { assistantAuthorLabel } : {})}
             timelineRef={bodyRef}
+            page={controls.railPage}
+            atLatest={!controls.isViewingHistory}
             onJumpToAnchor={(request) => openAnchorForRequest(controls, request)}
             onJumpToTurnItem={(request) => openAnchorForRequest(controls, request)}
             onForkFromHere={onForkFromHere}
@@ -276,13 +279,31 @@ function useWorkspaceBranchRail({
   };
 }
 
+function hasSecondaryConversation() {
+  const { resources, floating } = defaultSpaceStore.getSnapshot().effectiveLayout;
+  return (
+    (!resources.collapsed &&
+      resourcePanes(resources).some(
+        (pane) => getActivePaneView(pane)?.resource.kind === "conversation",
+      )) ||
+    floating.some(
+      (pane) =>
+        !pane.minimized && getActivePaneView(pane.viewGroup)?.resource.kind === "conversation",
+    )
+  );
+}
+
 function ForkWorkspace({
   conversationId,
   environmentId,
   visible,
   domainState,
 }: WorkspaceProps & { readonly domainState: DomainState }) {
-  const providersByEnv = useEnvironmentProviders();
+  const multipleConversations = useSyncExternalStore(
+    defaultSpaceStore.subscribe,
+    hasSecondaryConversation,
+    hasSecondaryConversation,
+  );
   const contactActions = use(WorkspaceContactActions);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const fork = selectForkById(domainState, conversationId);
@@ -300,7 +321,6 @@ function ForkWorkspace({
     bodyRef,
     assistantAuthorLabel: fork ? selectBotById(domainState, fork.botId)?.name : undefined,
   });
-  const modelOptions = deriveForkModelOptionsFromProviders(providersByEnv.get(environmentId) ?? []);
 
   return (
     <ConnectedConversationTimeline
@@ -331,7 +351,6 @@ function ForkWorkspace({
           environmentId={environmentId}
           forkConversationId={conversationId}
           forkTimelineItems={controls.items}
-          modelOptions={modelOptions}
           onBack={() => {
             if (!popWorkspaceForkLayer(conversationId) && fork !== null) {
               focusWorkspaceConversation(fork.originConversationId);
@@ -349,6 +368,7 @@ function ForkWorkspace({
           timelineSlot={timeline}
           composerSlot={
             <TimelineComposerMount
+              showTargetStrip={multipleConversations}
               environmentId={environmentId}
               conversationId={conversationId}
               notifyUserSent={controls.notifyUserSent}
@@ -392,6 +412,7 @@ function WorkspaceHeader({
   if (conversation?.kind !== "main") return null;
   return (
     <ConnectedConversationHeader
+      showProjectMenu={false}
       environmentId={environmentId}
       botId={conversation.botId}
       visible={visible}
@@ -428,6 +449,11 @@ function TimelineWorkspace({
 }) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const isMain = conversation?.kind === "main";
+  const multipleConversations = useSyncExternalStore(
+    defaultSpaceStore.subscribe,
+    hasSecondaryConversation,
+    hasSecondaryConversation,
+  );
   const mainBot =
     conversation?.kind === "main" ? selectBotById(domainState, conversation.botId) : undefined;
   const sharedSlots = useSharedTimelineSlotProps({
@@ -483,6 +509,7 @@ function TimelineWorkspace({
       )}
       renderComposer={(controls) => (
         <TimelineComposerMount
+          {...(conversation?.kind === "room" ? { showTargetStrip: multipleConversations } : {})}
           environmentId={environmentId}
           conversationId={conversationId}
           notifyUserSent={controls.notifyUserSent}

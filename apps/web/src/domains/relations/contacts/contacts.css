@@ -16,10 +16,13 @@
     margin: 6px auto 0;
   }
   &[data-collapsed="false"] {
+    [data-relation="contacts-rail"] {
+      padding: 0 9px 6px;
+    }
     [data-slot="navigation-inbox"]:not([data-open]) {
       position: absolute;
-      inset-block-start: 8px;
-      inset-inline-end: 14px;
+      inset-block-start: 2px;
+      inset-inline-end: 9px;
       z-index: 1;
     }
     &:has([data-slot="expandable-search"][data-expanded])
@@ -27,28 +30,23 @@
       display: none;
     }
     [data-relation="contacts-search"] {
+      padding-inline: 0;
       padding-block-end: 4px;
     }
     [data-relation="contact-group-toggle"] {
       font-size: var(--ex-text-micro);
     }
     [data-relation="contact-row"] {
-      min-height: 46px;
-      gap: 9px;
+      min-height: 44px;
+      gap: 7px;
     }
     [data-slot="portrait-stage"] {
       max-width: 32px;
       max-height: 32px;
     }
-    [data-relation="contact-name"] {
-      font-weight: var(--ex-weight-medium);
-    }
     [data-relation="contact-preview"] {
       font-size: var(--ex-text-micro);
       line-height: var(--ex-leading-caption);
-    }
-    [data-relation="contact-row"][aria-current] {
-      background: color-mix(in srgb, var(--ex-surface) 70%, transparent);
     }
   }
 }
@@ -158,9 +156,6 @@
   width: 24px;
   height: 24px;
 }
-[data-relation="contact-add"]:active {
-  transform: scale(var(--ex-press-scale));
-}
 [data-relation="contact-entry"] {
   position: relative;
 }
@@ -174,18 +169,18 @@
   border-radius: var(--ex-radius-row);
   transition:
     background-color var(--ex-duration-micro) var(--ex-ease-crisp),
-    transform var(--ex-duration-micro) var(--ex-ease-crisp),
     gap var(--ex-duration-panel) var(--ex-ease-smooth),
     padding var(--ex-duration-panel) var(--ex-ease-smooth);
-}
-[data-relation="contact-row"]:active {
-  transform: scale(var(--ex-press-scale));
 }
 [data-relation="contacts-rail"] button:hover {
   background: var(--ex-hover-fill);
 }
 [data-relation="contact-row"][aria-current="true"] {
-  background: var(--ex-surface-subtle);
+  background: var(
+    --desk-current-contact,
+    color-mix(in srgb, var(--ex-surface) 78%, var(--ex-rail))
+  );
+  color: var(--ex-text);
 }
 [data-relation="contacts-rail"] button:focus-visible {
   outline: 2px solid var(--ex-focus-ring);
@@ -402,10 +397,6 @@
   [data-relation="contact-archived-toggle"],
   [data-relation="contact-archived-toggle"] svg {
     transition: none;
-  }
-  [data-relation="contact-row"]:active,
-  [data-relation="contact-add"]:active {
-    transform: none;
   }
 }
 [data-relation="contacts-rail"][data-collapsed="true"] [data-relation="contact-indicator"] {

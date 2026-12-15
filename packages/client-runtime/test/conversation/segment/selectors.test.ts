@@ -17,6 +17,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { foldDomainProjectionStream } from "../../../src/protocol/projection/projectionReducer.ts";
 import {
   formatRestartSummaryConfirmationPreview,
+  selectConversationWorkLocation,
   selectCurrentSegmentBindingForBot,
   selectProjectSwitchTargetState,
   selectRestorableSegmentsForBot,
@@ -156,6 +157,21 @@ describe("Exodus client-runtime segments", () => {
 
     const current = selectCurrentSegmentBindingForBot(state, BOT_ID);
     expect(current?.binding.bindingId).toBe(BIND_2);
+    expect(selectConversationWorkLocation(state, CONV_ID, null)).toEqual({ kind: "unknown" });
+    const thread = {
+      id: "thread-2",
+      projectId: PROJ_1,
+      worktreePath: "/copies/feature",
+      branch: "feature",
+    };
+    expect(selectConversationWorkLocation(state, CONV_ID, thread)).toMatchObject({
+      kind: "bound",
+      cwd: "/copies/feature",
+      branch: "feature",
+    });
+    expect(selectConversationWorkLocation(state, CONV_ID, { ...thread, id: "thread-1" })).toEqual({
+      kind: "unknown",
+    });
 
     const restorable = selectRestorableSegmentsForBot(state, BOT_ID);
     expect(restorable.map((binding) => binding.bindingId)).toEqual([BIND_1]);

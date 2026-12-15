@@ -6,11 +6,7 @@ import {
 import { resourceRefIdentityKey } from "@exodus/client-runtime/protocol/resource-ref";
 import * as Schema from "effect/Schema";
 
-import {
-  PANEL_SEPARATOR_WIDTH_PX,
-  RESOURCES_DEFAULT_WIDTH_PX,
-  RESOURCES_MIN_WIDTH_PX,
-} from "./layout/layoutSizing";
+import { RESOURCES_DEFAULT_WIDTH_PX } from "./layout/layoutSizing";
 
 export {
   CENTER_ACTIVITY_MIN_WIDTH_PX,
@@ -58,9 +54,57 @@ export interface ViewGroup {
   readonly activeKey: string | null;
 }
 
+export interface NavigationSection {
+  readonly id: "neighbors" | "rooms";
+  readonly visible: boolean;
+  readonly expanded: boolean;
+}
+
+export const DEFAULT_NAVIGATION_SECTIONS: readonly NavigationSection[] = [
+  { id: "neighbors", visible: true, expanded: true },
+  { id: "rooms", visible: true, expanded: true },
+];
+
 export interface NavigationSlotLayout {
+  readonly sections?: readonly NavigationSection[];
   readonly expanded: boolean;
   readonly view: ViewRef | null;
+}
+
+// The three-way merge compares serialized slots. Returning to the original order
+// must also restore the representation of layouts saved before section editing.
+export function navigationWithSections(
+  { expanded, view }: NavigationSlotLayout,
+  sections: readonly NavigationSection[],
+): NavigationSlotLayout {
+  return sameJson(sections, DEFAULT_NAVIGATION_SECTIONS)
+    ? { expanded, view }
+    : { expanded, view, sections };
+}
+export type NavigationChange =
+  | {
+      readonly id: NavigationSection["id"];
+      readonly action: "toggleVisible" | "toggleExpanded" | "up" | "down";
+    }
+  | { readonly action: "reset" };
+export function editLayoutNavigation(layout: SpaceLayout, change: NavigationChange): SpaceLayout {
+  const { sections = DEFAULT_NAVIGATION_SECTIONS, ...slot } = layout.navigation;
+  if (change.action === "reset")
+    return layout.navigation.sections ? { ...layout, navigation: slot } : layout;
+  const index = sections.findIndex((s) => s.id === change.id);
+  const section = sections[index];
+  if (!section) return layout;
+  const next = [...sections];
+  if (change.action === "up" || change.action === "down") {
+    const to = index + (change.action === "up" ? -1 : 1);
+    if (!sections[to]) return layout;
+    next[index] = sections[to];
+    next[to] = section;
+  } else {
+    const key = change.action === "toggleVisible" ? "visible" : "expanded";
+    next[index] = { ...section, [key]: !section[key] };
+  }
+  return { ...layout, navigation: navigationWithSections(slot, next) };
 }
 
 export interface ActivitySlotLayout {
@@ -88,14 +132,6 @@ export interface SplitNode {
 
 export type LayoutNode = SplitNode | PaneNode;
 
-export function minimumDockWidth(node: LayoutNode): number {
-  if (node.kind === "pane") return RESOURCES_MIN_WIDTH_PX;
-  const first = minimumDockWidth(node.first);
-  const second = minimumDockWidth(node.second);
-  return node.orientation === "horizontal"
-    ? first + second + PANEL_SEPARATOR_WIDTH_PX
-    : Math.max(first, second);
-}
 export type ResourcesPaneLayout = PaneNode;
 
 export interface FloatingBounds {
@@ -168,6 +204,7 @@ export type LayoutChange =
       readonly splitId: string;
       readonly ratio: number;
     }
+  | { readonly kind: "collapse"; readonly revision: number }
   | { readonly kind: "reset-width"; readonly revision: number }
   | { readonly kind: "resize"; readonly revision: number; readonly active: boolean };
 

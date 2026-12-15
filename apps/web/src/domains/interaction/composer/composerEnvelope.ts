@@ -14,12 +14,11 @@ import {
 } from "@exodus/contracts/content";
 import type { MainHeldQueueDisposition, RoomMention } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
-import {
-  EntityVersion,
-  type BindingId,
-  type BotId,
-  type PiModelSelection,
-  type RequestId,
+import type {
+  BindingId,
+  BotId,
+  PiModelSelection,
+  RequestId,
 } from "@exodus/contracts/protocol/identity";
 import {
   sanitizeComposerContextLabel,
@@ -347,11 +346,12 @@ export function buildComposerModelUpdateEnvelope(
           target.botVersion !== undefined ? target.botVersion : (target.expectedVersion ?? null),
       });
     case "fork":
+      if (target.expectedVersion == null || target.canUpdateModelOverride === false) return null;
       return makeUpdateForkModelOverrideEnvelope({
         requestId,
         forkConversationId: target.forkConversationId,
         modelOverride: selection,
-        expectedVersion: target.expectedVersion ?? EntityVersion.make(1),
+        expectedVersion: target.expectedVersion,
       });
     case "room":
       return null;

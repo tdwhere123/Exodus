@@ -31,6 +31,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createInteractionTargetStore } from "~/domains/interaction/target/interactionTargetStore";
 import {
   deriveComposerContextCompaction,
+  deriveConversationQueueStateFromThread,
+  isMainThinking,
   deriveComposerModelSummary,
   deriveComposerTargetBinding,
   deriveMentionBotsFromProjection,
@@ -66,6 +68,7 @@ const mockedConnectedState = vi.hoisted(() => ({
 vi.mock("~/environments/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/environments/environments")>()),
   usePrimaryEnvironmentId: () => mockedConnectedState.environmentId,
+  useEnvironment: () => ({ connection: { phase: "connected" } }),
   useEnvironmentProviders: () => mockedConnectedState.providersByEnvironment,
 }));
 
@@ -348,6 +351,35 @@ describe("ConnectedExodusComposer projection wiring", () => {
     expect(accepted?.hasRun("my-request")).toBe(true);
     expect(accepted?.hasRun("other")).toBe(false);
     expect(derivedScratchTarget?.projectName).toBeNull();
+    const thinking = (fields: object) => {
+      const threadState: EnvironmentThreadState = {
+        ...liveThread,
+        data: Option.some({
+          ...liveThreadProjection,
+          runs: [{ id: "answer", status: "running", activeAttemptId: "attempt" }],
+          providerTurns: [{ id: "turn", runAttemptId: "attempt", ordinal: 1, status: "running" }],
+          nodes: [],
+          ...fields,
+        } as unknown as OrchestrationV2ThreadProjection),
+      };
+      const { queueState } = deriveConversationQueueStateFromThread({
+        target: derivedScratchTarget,
+        threadState,
+        threadId,
+        resourceWait: null,
+      });
+      return isMainThinking(threadState, queueState);
+    };
+    expect(thinking({})).toBe(true);
+    expect(
+      thinking({
+        visibleTurnItems: [{ item: { type: "assistant_message", runId: "answer", text: "你好" } }],
+      }),
+    ).toBe(false);
+    expect(
+      thinking({ nodes: [{ providerTurnId: "turn", kind: "tool_call", status: "running" }] }),
+    ).toBe(false);
+    expect(thinking({ providerTurns: [] })).toBe(false);
     expect(
       deriveMentionBotsFromProjection(mockedConnectedState.domainState, derivedScratchTarget),
     ).toEqual([]);

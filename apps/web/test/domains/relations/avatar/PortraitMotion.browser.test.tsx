@@ -1,5 +1,5 @@
 import { MotionConfig } from "motion/react";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { NEIGHBOR_AVATARS } from "~/assets/avatars/avatarCatalog";
@@ -68,6 +68,7 @@ it("retains the compact face at its actual 24 and 38px sizes and registers stati
 });
 
 it("gives every prominent neighbor a distinct local one-shot gesture and keeps the offscreen portrait still", async () => {
+  using consoleError = vi.spyOn(console, "error");
   await page.viewport(1040, 640);
   await using screen = await render(
     <>
@@ -85,6 +86,9 @@ it("gives every prominent neighbor a distinct local one-shot gesture and keeps t
   );
   const cast = screen.getByTestId("cast").element();
   await expect.poll(() => eyeAnimations(cast).length).toBe(12);
+  expect(consoleError.mock.calls.map(([message]) => String(message))).not.toContainEqual(
+    expect.stringContaining("Encountered two children with the same key"),
+  );
   const animations = eyeAnimations(cast);
   const gestures = animations.map((animation) => {
     const effect = animation.effect as KeyframeEffect;

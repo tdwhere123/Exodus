@@ -188,6 +188,7 @@ export function LabComposer({
         locale,
       )}
       onUpdateModel={(next) => {
+        if (next === null) return;
         if (next.model !== models.activeSlug) models.onSelectModel(next.model);
         else models.onSelectEffort(next.effort as EffortLevelId | null);
       }}

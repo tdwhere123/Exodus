@@ -1,7 +1,9 @@
 import type { TimelineWindowItem } from "@exodus/contracts/conversation";
 import {
+  AnchorId,
   BindingId,
   ConversationId,
+  EntityVersion,
   MessageId,
   NonNegativeInt,
   PositiveInt,
@@ -15,6 +17,7 @@ import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { MessageActionHost } from "~/domains/conversation/history/SelectedMessageActions";
 import { ConversationBranchHistory } from "~/domains/conversation/history/ConversationBranchHistory";
 import { TimelineRow } from "~/domains/conversation/timeline/TimelineRow";
 import "~/domains/conversation/timeline/timeline.css";
@@ -95,27 +98,29 @@ function HistoryFixture({
   const [selected, setSelected] = useState<TimelineWindowItem | null>(null);
   return (
     <div ref={hostRef} style={{ width, height: 520 }} data-exodus-shell="">
-      {[earlier, later].map((item) => (
-        <TimelineRow
-          key={item.turnItemId}
-          row={{ kind: "item", key: item.turnItemId, item }}
-          environmentId={null}
-          onOpenAnchor={() => undefined}
-          selectedCommittedTurn={selected}
+      <MessageActionHost>
+        {[earlier, later].map((item) => (
+          <TimelineRow
+            key={item.turnItemId}
+            row={{ kind: "item", key: item.turnItemId, item }}
+            environmentId={null}
+            onOpenAnchor={() => undefined}
+            selectedCommittedTurn={selected}
+          />
+        ))}
+        <ConversationBranchHistory
+          conversationId={CONV_ID}
+          ruler={null}
+          loadedItems={[earlier, later]}
+          timelineRef={hostRef}
+          selectedTurn={selected}
+          onSelectCommittedTurn={setSelected}
+          onForkFromHere={({ bindingId, turnItemId }) => onFork({ bindingId, turnItemId })}
+          onChapterCommand={(envelope) => {
+            if (envelope.command === "chapter.createMark") onChapter(envelope.payload);
+          }}
         />
-      ))}
-      <ConversationBranchHistory
-        conversationId={CONV_ID}
-        ruler={null}
-        loadedItems={[earlier, later]}
-        timelineRef={hostRef}
-        selectedTurn={selected}
-        onSelectCommittedTurn={setSelected}
-        onForkFromHere={({ bindingId, turnItemId }) => onFork({ bindingId, turnItemId })}
-        onChapterCommand={(envelope) => {
-          if (envelope.command === "chapter.createMark") onChapter(envelope.payload);
-        }}
-      />
+      </MessageActionHost>
     </div>
   );
 }
@@ -138,6 +143,9 @@ it.each([559, 561])(
     const selector = screen.getByRole("button", { name: "Select turn", exact: true });
     const forkButton = screen.getByRole("button", { name: "Fork from here" });
     await expect.element(forkButton).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Chapter marks" }))
+      .not.toBeInTheDocument();
     if (width < 560) {
       await expect.element(selector).toBeVisible();
       await userEvent.tab();
@@ -159,8 +167,13 @@ it.each([559, 561])(
       await userEvent.click(second);
     }
     await expect.poll(() => articles[1]!.dataset.selected).toBe("true");
+    expect(getComputedStyle(articles[1]!).outlineStyle).toBe("none");
     expect(articles[0]!.dataset.selected).toBeUndefined();
     expect(articles.map((article) => article.getBoundingClientRect().height)).toEqual(heights);
+    expect(forkButton.element().closest("[data-slot=selected-message-tools]")).not.toBeNull();
+    expect(forkButton.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      articles[1]!.getBoundingClientRect().bottom,
+    );
 
     const target = { bindingId: later.bindingId, turnItemId: later.turnItemId };
     await userEvent.click(forkButton);
@@ -169,6 +182,13 @@ it.each([559, 561])(
     await userEvent.type(page.getByRole("textbox", { name: "New chapter title" }), "Here");
     await userEvent.click(page.getByRole("button", { name: "Add chapter mark" }));
     expect(chapter).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(target));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
+    await expect.element(forkButton).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Chapter marks" }))
+      .not.toBeInTheDocument();
+    await expect.poll(() => articles[1]!.dataset.selected).toBeUndefined();
   },
 );
 
@@ -181,10 +201,63 @@ it("does not target the latest turn before the user selects one", async () => {
   await expect
     .element(screen.getByRole("button", { name: "Select turn", exact: true }))
     .toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Chapter marks" }));
+  await userEvent.click(screen.getByRole("button", { name: "Select turn" }));
+  await userEvent.click(page.getByRole("button", { name: "Chapter marks" }));
   await expect
     .element(page.getByText("Select a committed turn to mark a chapter.", { exact: true }))
     .toBeVisible();
   expect(fork).not.toHaveBeenCalled();
   expect(chapter).not.toHaveBeenCalled();
+});
+
+it.each([450, 800])("reaches older marks with no loaded turns at %ipx", async (width) => {
+  const anchorId = AnchorId.make("old-chapter");
+  const jump = vi.fn();
+  await using screen = await render(
+    <div data-exodus-shell="" style={{ width, height: 520 }}>
+      <ConversationBranchHistory
+        conversationId={CONV_ID}
+        ruler={null}
+        loadedItems={[]}
+        chapterAnchors={[
+          {
+            anchorId,
+            conversationId: CONV_ID,
+            bindingId: BINDING_ID,
+            threadId: THREAD_ID,
+            turnItemId: TurnItemId.make("old-turn"),
+            kind: "user_mark",
+            title: "Earlier chapter",
+            projectId: PROJECT_ID,
+            displayOrder: NonNegativeInt.make(1),
+            anchoredAt: ISO_TIME,
+            metadata: {},
+            deletedAt: null,
+            version: EntityVersion.make(1),
+            createdAt: ISO_TIME,
+            updatedAt: ISO_TIME,
+          },
+        ]}
+        onJumpToAnchor={jump}
+        onChapterCommand={vi.fn()}
+      />
+    </div>,
+  );
+  const entry = screen.getByRole("button", {
+    name: width < 560 ? "Select turn" : /Earlier chapter/,
+  });
+  await expect.element(entry).toBeVisible();
+  await userEvent.tab();
+  await expect.element(entry).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("button", { name: "Rename chapter" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Delete chapter" })).toBeVisible();
+  await expect
+    .element(page.getByRole("textbox", { name: "New chapter title" }))
+    .not.toBeInTheDocument();
+  await userEvent.click(page.getByRole("button", { name: "Earlier chapter", exact: true }));
+  expect(jump).toHaveBeenLastCalledWith(
+    expect.objectContaining({ anchorId }),
+    expect.objectContaining({ kind: "chapter_anchor" }),
+  );
 });

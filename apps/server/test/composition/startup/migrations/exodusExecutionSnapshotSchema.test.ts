@@ -125,6 +125,7 @@ it.effect(
           session: {
             instanceId: snapshot.modelSelection.instanceId,
             observeExecution: Effect.succeed({
+              executionLocation: { host: "pi-test", cwd: "/observed" },
               model: snapshot.modelSelection.model,
               effort: snapshot.modelSelection.effort,
               skills,
@@ -132,12 +133,15 @@ it.effect(
             }),
           },
         });
-      expect(yield* observe([expected])).toBe(true);
-      expect(yield* observe([expected, unexpected])).toBe(false);
-      expect(yield* observe([])).toBe(false);
-      expect(yield* observe([expected], Revision.make(snapshot.toolPolicyRevision + 1))).toBe(
-        false,
-      );
+      expect(yield* observe([expected])).toEqual({
+        adopted: true,
+        executionLocation: { host: "pi-test", cwd: "/observed" },
+      });
+      expect((yield* observe([expected, unexpected])).adopted).toBe(false);
+      expect((yield* observe([])).adopted).toBe(false);
+      expect(
+        (yield* observe([expected], Revision.make(snapshot.toolPolicyRevision + 1))).adopted,
+      ).toBe(false);
       expect(yield* listExecutionAdoptions(runId)).toMatchObject([
         { toolPolicyRevision: null, skillIds: [id], discrepancies: ["tool_policy_unobserved"] },
         {

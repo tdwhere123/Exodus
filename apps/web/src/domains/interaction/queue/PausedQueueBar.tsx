@@ -1,7 +1,8 @@
 import { T, useGT, useLocale } from "gt-react";
+import { useEffect, useRef } from "react";
 
-import { Cpu, Pause } from "~/ui/icons";
-import { Button } from "~/ui/primitives/button";
+import { CaretDown, Cpu, Pause } from "~/ui/icons";
+import { InlineButton } from "~/ui/primitives/button";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 
 import type {
@@ -28,7 +29,14 @@ export function QueueActionFeedback({ failure }: { readonly failure: QueueFailur
   );
 }
 
+export interface QueueDisclosure {
+  readonly listId: string;
+  readonly expanded: boolean;
+  readonly toggle: () => void;
+}
+
 type PausedQueueBarProps = {
+  readonly disclosure?: QueueDisclosure | undefined;
   readonly pausedQueue: ConversationQueueState["pausedQueue"];
   readonly inFlight?: boolean;
   readonly failure?: QueueFailure;
@@ -44,90 +52,134 @@ type PausedQueueBarProps = {
     }
 );
 
+export function QueuePauseLabel({ count }: { readonly count: number }) {
+  const gt = useGT();
+  return count === 0 ? gt("Queue paused") : gt("Queue paused · {count} queued", { count });
+}
+
 export function PausedQueueBar(props: PausedQueueBarProps) {
   const gt = useGT();
   const { isPaused, heldCount, pauseVersion } = props.pausedQueue;
+  const cancel = useRef<HTMLButtonElement>(null);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Enter again must not submit a disposition before the user has chosen one.
+  useEffect(() => {
+    if (isPaused && props.dispositionPromptOpen) cancel.current?.focus({ preventScroll: true });
+  }, [isPaused, props.dispositionPromptOpen]);
   if (!isPaused) return null;
 
   const inFlight = props.inFlight || props.failure?.kind === "unknown";
+  const disclosure = props.disclosure;
   const promptStale = props.dispositionPromptOpen && props.dispositionPauseVersion !== pauseVersion;
   return (
-    <ComposerBanner.Attachment>
-      <ComposerBanner.Root variant="warning" aria-busy={inFlight}>
-        <ComposerBanner.Row layout="wrap-actions">
-          <ComposerBanner.Icon>
-            <Pause />
-          </ComposerBanner.Icon>
-          <ComposerBanner.Content role="status">
-            {gt("Stopped · {count} queued paused", { count: heldCount })}
-          </ComposerBanner.Content>
-          <ComposerBanner.Actions>
-            {props.dispositionPromptOpen ? (
-              <>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={inFlight || promptStale}
-                  onClick={() =>
-                    props.onDisposition({
-                      kind: "resume_then_send",
-                      expectedPauseVersion: props.dispositionPauseVersion,
-                    })
-                  }
-                >
-                  {gt("Resume & send")}
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost-destructive"
-                  disabled={inFlight || promptStale}
-                  onClick={() =>
-                    props.onDisposition({
-                      kind: "clear_and_send",
-                      expectedPauseVersion: props.dispositionPauseVersion,
-                    })
-                  }
-                >
-                  {gt("Clear & send")}
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  disabled={props.inFlight}
-                  onClick={props.onCancelDisposition}
-                >
-                  {gt("Cancel")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={inFlight}
-                  onClick={() => props.onResume(pauseVersion)}
-                >
-                  {gt("Resume")}
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost-destructive"
-                  disabled={inFlight}
-                  onClick={() => props.onClear(pauseVersion)}
-                >
-                  {gt("Clear")}
-                </Button>
-              </>
-            )}
-          </ComposerBanner.Actions>
-        </ComposerBanner.Row>
-        <ComposerBanner.Body>
-          <QueueActionFeedback
-            failure={promptStale ? { kind: "conflict", reason: "version_conflict" } : props.failure}
-          />
-        </ComposerBanner.Body>
-      </ComposerBanner.Root>
-    </ComposerBanner.Attachment>
+    <div data-slot="queue-status">
+      <div data-slot="queue-status-line">
+        <span role="status">
+          <Pause aria-hidden />
+          {disclosure ? (
+            <InlineButton
+              tone="muted"
+              touchTarget="padded"
+              aria-expanded={disclosure.expanded}
+              aria-controls={disclosure.listId}
+              onClick={disclosure.toggle}
+            >
+              <QueuePauseLabel count={heldCount} />
+              <CaretDown
+                aria-hidden
+                motion="crispDisclosure"
+                className={disclosure.expanded ? undefined : "rotate-180"}
+              />
+            </InlineButton>
+          ) : (
+            <QueuePauseLabel count={heldCount} />
+          )}
+        </span>
+        <div
+          data-slot="queue-status-actions"
+          aria-busy={props.inFlight}
+          role="group"
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Escape" ||
+              event.defaultPrevented ||
+              !props.dispositionPromptOpen ||
+              props.inFlight
+            )
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            props.onCancelDisposition();
+          }}
+        >
+          {props.dispositionPromptOpen ? (
+            <>
+              <InlineButton
+                touchTarget="padded"
+                data-resume=""
+                disabled={inFlight || promptStale}
+                onClick={() =>
+                  props.onDisposition({
+                    kind: "resume_then_send",
+                    expectedPauseVersion: props.dispositionPauseVersion,
+                  })
+                }
+              >
+                {gt("Resume & send")}
+              </InlineButton>
+              <InlineButton
+                touchTarget="padded"
+                tone="muted"
+                disabled={inFlight || promptStale}
+                onClick={() =>
+                  props.onDisposition({
+                    kind: "clear_and_send",
+                    expectedPauseVersion: props.dispositionPauseVersion,
+                  })
+                }
+              >
+                {gt("Clear & send")}
+              </InlineButton>
+              <InlineButton
+                ref={cancel}
+                touchTarget="padded"
+                tone="muted"
+                disabled={props.inFlight}
+                onClick={props.onCancelDisposition}
+              >
+                {gt("Cancel")}
+              </InlineButton>
+            </>
+          ) : (
+            <>
+              <InlineButton
+                touchTarget="padded"
+                data-resume=""
+                disabled={inFlight}
+                onClick={() => props.onResume(pauseVersion)}
+              >
+                {gt("Resume")}
+              </InlineButton>
+              <InlineButton
+                touchTarget="padded"
+                tone="muted"
+                disabled={inFlight}
+                onClick={() => props.onClear(pauseVersion)}
+              >
+                {gt("Clear", { $context: "clear paused queue" })}
+              </InlineButton>
+            </>
+          )}
+        </div>
+      </div>
+      {props.inFlight && (
+        <p role="status">
+          <T>Waiting for server confirmation…</T>
+        </p>
+      )}
+      <QueueActionFeedback
+        failure={promptStale ? { kind: "conflict", reason: "version_conflict" } : props.failure}
+      />
+    </div>
   );
 }
 
@@ -152,43 +204,37 @@ export function ResourceWaitBanner({
       ? gt("CPU utilization {percent}", { percent: percent.format(cpuUtilization) })
       : null;
   return (
-    <ComposerBanner.Attachment>
-      <ComposerBanner.Root variant="info">
-        <ComposerBanner.Row layout="wrap-actions">
-          <ComposerBanner.Icon>
-            <Cpu />
-          </ComposerBanner.Icon>
-          <ComposerBanner.Content role="status" className="flex-wrap">
-            {resourceWait.status === "stale" ? (
-              <T>Host telemetry is stale</T>
-            ) : (
-              <>
-                <T>Waiting for host resources</T>
-                <span data-slot="conversation-queue-detail">
-                  {resourceWait.containment === "unknown" && (
-                    <>
-                      <ComposerBanner.Separator />
-                      <T>Host resource limits are unknown</T>
-                    </>
-                  )}
-                  {memory !== null && (
-                    <>
-                      <ComposerBanner.Separator />
-                      {memory}
-                    </>
-                  )}
-                  {cpu !== null && (
-                    <>
-                      <ComposerBanner.Separator />
-                      {cpu}
-                    </>
-                  )}
-                </span>
-              </>
-            )}
-          </ComposerBanner.Content>
-        </ComposerBanner.Row>
-      </ComposerBanner.Root>
-    </ComposerBanner.Attachment>
+    <div data-slot="queue-status">
+      <div data-slot="queue-status-line" role="status">
+        <Cpu aria-hidden />
+        {resourceWait.status === "stale" ? (
+          <T>Host telemetry is stale</T>
+        ) : (
+          <>
+            <T>Waiting for host resources</T>
+            <span data-slot="conversation-queue-detail">
+              {resourceWait.containment === "unknown" && (
+                <>
+                  <ComposerBanner.Separator />
+                  <T>Host resource limits are unknown</T>
+                </>
+              )}
+              {memory !== null && (
+                <>
+                  <ComposerBanner.Separator />
+                  {memory}
+                </>
+              )}
+              {cpu !== null && (
+                <>
+                  <ComposerBanner.Separator />
+                  {cpu}
+                </>
+              )}
+            </span>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

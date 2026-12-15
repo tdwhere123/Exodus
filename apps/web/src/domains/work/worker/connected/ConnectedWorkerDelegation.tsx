@@ -163,27 +163,11 @@ export function WorkerDelegationSurface(props: WorkerDelegationSurfaceProps) {
 
   if (delegations.length === 0) return null;
 
-  const handleOpenWorkspaceCopy = (delegation: ProjectedWorkerDelegation) => {
-    if (props.onOpenWorkspaceCopy) {
-      props.onOpenWorkspaceCopy(delegation);
-      return;
-    }
-    if (delegation.workItem.projectId) {
-      spaceStore.openResourceInTemporaryLayer(
-        {
-          kind: "git",
-          projectId: delegation.workItem.projectId,
-        },
-        ...(delegation.workspaceCopyLabel ? [{ label: delegation.workspaceCopyLabel }] : []),
-      );
-    }
-  };
-
   const stackItems = toWorkerStackItems(delegations, {
     onInspectWorker: handleInspectWorker,
     onBringIntoConversation: handleBringIntoConversation,
     onRetryWorker: props.dispatchCommand ? handleRetryWorker : undefined,
-    onOpenWorkspaceCopy: handleOpenWorkspaceCopy,
+    onOpenWorkspaceCopy: props.onOpenWorkspaceCopy,
     resolve: resolveMessages,
   });
 

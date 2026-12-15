@@ -13,12 +13,22 @@ import {
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { layer as botHostGrantLayer } from "../../../src/access/project-grants/BotHostGrants.ts";
 import { runMigrations } from "../../../src/composition/startup/migrations/Migrations.ts";
+import {
+  OrchestrationEventStore,
+  layer as eventStoreLayer,
+} from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
+import {
+  readWorkAttemptProjectionPageInTx,
+  readWorkAttemptInTx,
+} from "../../../src/work/item/workReads.ts";
+import { projectWorkAttempt } from "../../../src/work/item/workRowCodec.ts";
 import { WorkspaceFileSystem } from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
 import {
   acceptRemoteWorkerLease,
@@ -292,6 +302,8 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     `;
     assert.equal(unknown[0]?.phase, "dispatch_unknown");
     assert.equal(unknown[0]?.dispatch_receipt_key, receiptKey);
+    const initial = yield* readWorkAttemptProjectionPageInTx(sql, undefined, 10);
+    assert.isUndefined(initial.find((a) => a.attemptId === attemptId)?.remoteWorkspacePath);
     const remoteCount = yield* runRemote(
       Effect.gen(function* () {
         const remoteSql = yield* SqlClient.SqlClient;
@@ -308,6 +320,10 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
       SELECT phase FROM exodus_work_attempts WHERE attempt_id = ${attemptId}
     `;
     assert.equal(running[0]?.phase, "result_pending");
+    const snapshot = yield* readWorkAttemptProjectionPageInTx(sql, undefined, 10);
+    const started = snapshot.find((a) => a.attemptId === attemptId);
+    assert.equal(started?.remoteWorkspacePath, workspaceRoot);
+    assert.notProperty(started!, "remoteRun");
     const again = yield* runRemote(
       acceptRemoteWorkerLease(
         {
@@ -350,6 +366,34 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     `;
     assert.equal(done[0]?.phase, "result_committed");
     assert.equal(done[0]?.terminal_outcome, "completed");
+    const settled = yield* readWorkAttemptInTx(attemptId);
+    if (!settled?.remoteRun) return yield* Effect.die("Expected peer receipt");
+    assert.equal(settled.remoteRun.resultText, "Remote conclusion");
+    assert.isUndefined(
+      projectWorkAttempt({ ...settled, runId: RunId.make("other-run") }).remoteWorkspacePath,
+    );
+    assert.isUndefined(
+      projectWorkAttempt({ ...settled, targetEnvironmentId: EnvironmentId.make("other-host") })
+        .remoteWorkspacePath,
+    );
+    const reconnected = yield* readWorkAttemptProjectionPageInTx(sql, undefined, 10);
+    const finished = reconnected.find((a) => a.attemptId === attemptId);
+    assert.equal(finished?.remoteWorkspacePath, workspaceRoot);
+    assert.notProperty(finished!, "remoteRun");
+    const events = yield* OrchestrationEventStore;
+    const page = yield* events.readExodusEventsPage({
+      afterSequence: 0,
+      throughSequence: yield* events.latestExodusSequence,
+      limit: 100,
+    });
+    const attemptsWithPath = page.flatMap(({ event: { change } }) =>
+      change.kind === "upsert" &&
+      change.entity.entity === "work_attempt" &&
+      change.entity.value.remoteWorkspacePath
+        ? [change.entity.value]
+        : [],
+    );
+    assert.deepEqual(attemptsWithPath, [started, finished]);
     assert.equal(done[0]?.input_tokens, null);
     assert.equal(done[0]?.token_state, "unknown");
     const [confirmation] = yield* sql<{ readonly attempt_id: string }>`
@@ -504,7 +548,9 @@ it.effect("places, reconciles, and stops a remote worker without a second run", 
     assert.equal(focused.value.attempt.completionWake, "origin");
   }).pipe(
     Effect.provideService(RemoteDispatchCapability, remoteExecution),
-    Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
+    Effect.provide(
+      eventStoreLayer.pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" }))),
+    ),
   ),
 );
 

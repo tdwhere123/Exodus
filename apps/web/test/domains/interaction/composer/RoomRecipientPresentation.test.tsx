@@ -23,10 +23,10 @@ it("shows only a quiet default hint, not the repeated recipient chooser", () => 
       onToggleMember={() => {}}
     />,
   );
-  expect(html).toContain("Without a mention");
+  expect(html).toContain("To Research · Coordinator");
   expect(html).not.toContain('data-slot="room-recipient-toggle"');
 });
-it("does not repeat valid inline mentions but preserves legacy removal and unavailable warnings", () => {
+it("shows resolved inline recipients once but preserves legacy removal and unavailable warnings", () => {
   const props = {
     members: [member],
     coordinator: member,
@@ -34,9 +34,9 @@ it("does not repeat valid inline mentions but preserves legacy removal and unava
     unavailableRecipientLabels: [],
     onToggleMember: () => {},
   };
-  expect(
-    render(<ConnectedRoomRecipientBar {...props} inlineMentionBotIds={[botId]} />),
-  ).not.toContain("Research");
+  expect(render(<ConnectedRoomRecipientBar {...props} inlineMentionBotIds={[botId]} />)).toContain(
+    "To Research",
+  );
   expect(render(<ConnectedRoomRecipientBar {...props} />)).toContain(
     "Remove Research from recipients",
   );
@@ -49,6 +49,28 @@ it("does not repeat valid inline mentions but preserves legacy removal and unava
     />,
   );
   expect(html).toContain("Remove unavailable recipient");
+});
+it("counts the entire resolved selection and only offers removal for extra saved recipients", () => {
+  const members = Array.from({ length: 5 }, (_, index) => ({
+    ...member,
+    botId: BotId.make(`bot-${index}`),
+    name: `Member ${index}`,
+    isCoordinator: index === 0,
+  }));
+  const ids = members.map((entry) => entry.botId);
+  const html = render(
+    <ConnectedRoomRecipientBar
+      members={members}
+      coordinator={members[0]!}
+      selectedBotIds={ids}
+      inlineMentionBotIds={[...ids.slice(0, 4), ids[0]!]}
+      unavailableRecipientLabels={[]}
+      onToggleMember={() => {}}
+    />,
+  );
+  expect(html).toContain("To 5 members");
+  expect(html).toContain("Remove Member 4 from recipients");
+  expect(html).not.toContain("Remove Member 0");
 });
 it("uses the actual custom portrait in the mention popup", () => {
   const html = render(

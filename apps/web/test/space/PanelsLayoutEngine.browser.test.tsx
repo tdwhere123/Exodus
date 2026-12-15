@@ -229,6 +229,40 @@ describe("PanelsLayoutEngine spatial transitions", () => {
     expect(activity.getBoundingClientRect().width).toBeCloseTo(full, 0);
   });
 
+  it("carries the edge velocity through both reversals and settles immediately when motion is reduced", async () => {
+    await page.viewport(1200, 800);
+    await using screen = await render(<LayoutHarness onBindOutlet={vi.fn()} />);
+    const toggle = screen
+      .getByRole("button", { name: "Toggle resources" })
+      .element() as HTMLButtonElement;
+    const click = () => flushSync(() => toggle.click());
+    click();
+    const panel = screen.container.querySelector<HTMLElement>("[data-ex-resources-panel]")!;
+    const widthAt = (ms: number) => {
+      const animation = panel.getAnimations()[0]!;
+      animation.pause();
+      animation.currentTime = ms;
+      return panel.getBoundingClientRect().width;
+    };
+    const opening = widthAt(56);
+    click();
+    expect(widthAt(0)).toBeCloseTo(opening, 0);
+    expect(widthAt(8)).toBeGreaterThan(opening);
+    const closing = widthAt(88);
+    expect(closing).toBeLessThan(opening);
+    click();
+    expect(widthAt(0)).toBeCloseTo(closing, 0);
+    expect(widthAt(8)).toBeLessThan(closing);
+    try {
+      applyReducedMotionPreference(true);
+      await expect.poll(() => panel.getAnimations().length).toBe(0);
+      expect(panel.inert).toBe(false);
+      expect(panel.getBoundingClientRect().width).toBeGreaterThanOrEqual(280);
+    } finally {
+      applyReducedMotionPreference(false);
+    }
+  });
+
   it("opens and closes the dock without a single travel frame under reduced motion", async () => {
     await page.viewport(1200, 800);
     try {
@@ -246,6 +280,21 @@ describe("PanelsLayoutEngine spatial transitions", () => {
     } finally {
       applyReducedMotionPreference(false);
     }
+  });
+
+  it("makes a closing sheet inert and reuses the same panel on immediate reopen", async () => {
+    await using screen = await render(
+      <LayoutHarness initialPresentation="sheet" initialCollapsed={false} onBindOutlet={vi.fn()} />,
+    );
+    const backdrop = screen.container.querySelector<HTMLElement>("[data-ex-sheet-backdrop]")!;
+    const toggle = screen
+      .getByRole("button", { name: "Toggle resources" })
+      .element() as HTMLButtonElement;
+    flushSync(() => toggle.click());
+    expect(backdrop.inert).toBe(true);
+    flushSync(() => toggle.click());
+    expect(screen.container.querySelector("[data-ex-sheet-backdrop]")).toBe(backdrop);
+    expect(backdrop.inert).toBe(false);
   });
 
   it("closes sheet immediately without leaving stale overlays when reduced motion is enabled", async () => {

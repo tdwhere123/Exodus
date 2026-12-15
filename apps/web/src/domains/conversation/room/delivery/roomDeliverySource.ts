@@ -58,7 +58,12 @@ export function selectRoomMessageDeliveries(
   messageId: MessageId,
 ) {
   const message = state.roomMessages[messageId];
-  if (message?.roomId !== roomId || !mayHaveRoomDeliveries(message)) return [];
+  if (
+    message?.roomId !== roomId ||
+    message.publicationStatus === "deleted" ||
+    !mayHaveRoomDeliveries(message)
+  )
+    return [];
   if (message.author.kind === "user") {
     return selectDeliveriesForMessage(state, messageId).filter(
       (delivery) => delivery.roomId === undefined || delivery.roomId === roomId,

@@ -210,6 +210,52 @@ it("derives segment, model handoff, compaction, and a turn change summary from h
   ]);
 });
 
+it("joins a stop request to its matching receipt without losing either history target", () => {
+  const signal = (
+    id: string,
+    order: number,
+    type: "run_interrupt_request" | "run_interrupt_result",
+    message = "Stopped by user",
+    binding = firstBinding,
+  ) => ({
+    ...timelineItem(id, order, binding),
+    textPreview: message,
+    messageId: null,
+    item: {
+      ...turnItemBase(id, order, binding, {
+        status: type === "run_interrupt_request" ? "completed" : "interrupted",
+      }),
+      type,
+      message,
+    },
+  });
+  const request = signal("request", 1, "run_interrupt_request");
+  const receipt = signal("result", 3, "run_interrupt_result");
+  const pending = openTimelineWindow(timelineWindow([request]), "live");
+  expect(buildTimelineRows(pending, () => undefined)).toMatchObject([{ item: request }]);
+  const other = signal("another", 2, "run_interrupt_request", "Stopped by user", secondBinding);
+  const state = mergeTimelinePage(pending, timelineWindow([other, receipt]), "newer");
+  const rows = buildTimelineRows(state, () => undefined);
+  expect(rows).toMatchObject([
+    { kind: "handoff", handoff: { kind: "segment-switch" } },
+    { item: other },
+    { item: receipt },
+  ]);
+  expect(state.items).toHaveLength(3);
+  expect(displayRowContainsItem(rows[2]!, timelineItemKey(request))).toBe(true);
+  expect(displayRowContainsItem(rows[2]!, timelineItemKey(receipt))).toBe(true);
+  expect(displayRowContainsItem(rows[2]!, timelineItemKey(other))).toBe(false);
+  const distinct = signal(
+    "result",
+    3,
+    "run_interrupt_result",
+    "Run interrupted before provider start",
+  );
+  expect(
+    buildTimelineRows({ ...pending, items: [request, distinct] }, () => undefined),
+  ).toMatchObject([{ item: request }, { item: distinct }]);
+});
+
 it("keeps routine checkpoints out of chat while retaining real file changes and failures", () => {
   const reply = timelineItem("reply", 1);
   const checkpoint = (

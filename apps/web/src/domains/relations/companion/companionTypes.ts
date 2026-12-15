@@ -104,6 +104,7 @@ export interface CompanionBotModel {
   readonly id: string;
   readonly displayName: string;
   readonly statusSubtitle?: string;
+  readonly modelIssue?: boolean;
   readonly portrait?: ReactNode;
   readonly portraitSrc?: string;
   readonly portraitAlt?: string;
@@ -124,6 +125,7 @@ export interface CompanionCardProps {
   readonly bot: CompanionBotModel | null;
   readonly status?: CompanionCardStatus;
   readonly errorMessage?: string;
+  readonly automationAttention?: boolean;
   readonly automationsSlot?: ReactNode;
   readonly defaultSkillsExpanded?: boolean | undefined;
   readonly modelInComposer?: boolean | undefined;

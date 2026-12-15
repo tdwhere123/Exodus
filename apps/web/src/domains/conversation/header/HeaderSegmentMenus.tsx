@@ -141,7 +141,7 @@ export function HeaderProjectMenuItems({
           <MenuItem disabled={disabled} onClick={onReturnToProjectless}>
             <SignOut size={14} aria-hidden="true" />
             <MenuItemLabel>
-              <T>Return to personal (no project)</T>
+              <T>Leave folder</T>
             </MenuItemLabel>
           </MenuItem>
         </>

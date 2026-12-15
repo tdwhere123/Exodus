@@ -213,7 +213,8 @@ it("uses one request per Room member in the timeline and inbox, even with member
     /PRIVATE MODEL DETAIL|PRIVATE TOOL PATH|PRIVATE TOOL RESULT/,
   );
   registry.set(active, false);
-  await expect.element(room.getByText("All completed")).toBeVisible();
+  await expect.element(room.getByRole("button")).not.toBeInTheDocument();
+  expect(room.getByText("Completed", { exact: true }).elements()).toHaveLength(0);
   await expect.element(room.getByText("Ada: Using a tool · Lin replying")).not.toBeInTheDocument();
   expect(sendResponse).toHaveBeenCalledTimes(2);
   expect(sendResponse).toHaveBeenNthCalledWith(
@@ -241,7 +242,9 @@ it("does not show request contents or decisions when the current session cannot 
   sendResponse.mockClear();
   try {
     await using screen = await render(wrap(false), { router: false });
-    await expect.element(screen.getByText("2 waiting for approval")).toBeVisible();
+    await expect
+      .element(screen.getByText("Ada: Waiting for approval · Lin: Waiting for approval"))
+      .toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     await expect.element(screen.getByText("Review ada's fixture")).not.toBeInTheDocument();
     expect(sendResponse).not.toHaveBeenCalled();

@@ -22,9 +22,8 @@ function statusMessage({ bot, mainConversation }: BotPresenceSummary) {
     case "invalidated":
       return msg("Binding invalidated");
     case "unbound":
-      return msg("Not started");
     case "idle":
-      return msg("Idle");
+      return null;
     case "unknown":
       return msg("Unknown");
   }
@@ -56,9 +55,11 @@ export function MainConversationStatus({
       ? presence.mainConversation.state
       : presence?.bot.lifecycle;
   const replying = state === "active" && presence?.mainConversation.isRunning;
+  const message = presence ? statusMessage(presence) : msg("Unknown");
+  if (!message) return null;
   return (
     <span data-presence-state={state ?? "unknown"} data-replying={replying || undefined}>
-      {resolve(presence ? statusMessage(presence) : msg("Unknown"))}
+      {resolve(message)}
     </span>
   );
 }

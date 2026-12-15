@@ -414,6 +414,7 @@ const insertWorkerBinding = Effect.fn("WorkerAdmission.insertBinding")(function*
     )
     RETURNING binding_id AS bindingId, conversation_id AS conversationId, bot_id AS botId,
               kind, generation, project_id AS projectId, thread_id AS threadId, status, version,
+              CASE WHEN project_id IS NOT NULL THEN cwd END AS workLocationCwd,
               invalidation_reason AS invalidationReason, created_at AS createdAt, updated_at AS updatedAt
   `;
   return yield* decodeBinding(record).pipe(Effect.orDie);

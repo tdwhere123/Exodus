@@ -83,6 +83,7 @@ import {
 export type { ChatMarkdownContextReference };
 
 export interface ChatMarkdownProps {
+  rootRef?: React.RefObject<HTMLElement | null> | undefined;
   renderInsights?: boolean | undefined;
   /** Compact markdown transforms remove blocks before rendering inside a label. */
   inline?: boolean | undefined;
@@ -711,6 +712,7 @@ const MarkdownSource = memo(function MarkdownSource({
 
 function ChatMarkdown({
   text,
+  rootRef,
   className,
   inline = false,
   lineBreaks = false,
@@ -740,6 +742,7 @@ function ChatMarkdown({
   const Root = inline ? "span" : "div";
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
+    if (rootRef) rootRef.current = node;
   };
   const markdown = resolveMarkdownOptions(extensions, {
     math: componentState.mathEnabled,

@@ -36,6 +36,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { initializeGT } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
+import { sampleProviders } from "../../conversationWorkspace.test-fixtures";
 
 import {
   buildBringBackConclusionEnvelope,
@@ -44,6 +45,7 @@ import {
   buildSummaryContinuationEnvelope,
   classifyForkBringBackDispatchResult,
   classifyForkCreateFailure,
+  deriveForkModelOptionsFromProviders,
   evaluateForkCutPointEligibility,
   extractForkBringBackCandidates,
   planForkLayerClose,
@@ -611,4 +613,10 @@ describe("forkController eligibility and envelopes", () => {
     const emptyThread = projectForkAnchorCardState({ ...projection, forkThread: { runs: [] } });
     expect(emptyThread.turnCount).toBe(0);
   });
+});
+
+it("offers provider models for branches without a composer", () => {
+  expect(deriveForkModelOptionsFromProviders(sampleProviders)).toMatchObject([
+    { label: "Claude Sonnet 4", selection: { model: "claude-sonnet-4" } },
+  ]);
 });

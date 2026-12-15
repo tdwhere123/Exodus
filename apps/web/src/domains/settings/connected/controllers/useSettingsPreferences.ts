@@ -128,6 +128,7 @@ const toAccountState = (p: GoogleProfile | null): GoogleAccountState | null =>
 const GEN_CLIENT = [
   "sendShortcut",
   "followUpBehavior",
+  "workLocationDisplay",
   "toolCallVisibility",
   "notificationMode",
   "inAppNotificationsEnabled",

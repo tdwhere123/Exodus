@@ -325,6 +325,7 @@ export function SpecimenComposer({
         placeholder={placeholder}
         onAttachFiles={() => {}}
         onUpdateModel={(nextSelection) => {
+          if (nextSelection === null) return;
           if (nextSelection.model !== activeModel.slug) {
             context.models.onSelectModel(nextSelection.model);
           } else if (nextSelection.effort !== (activeEffort?.id ?? null)) {

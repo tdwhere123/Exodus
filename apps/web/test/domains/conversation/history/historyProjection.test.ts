@@ -33,6 +33,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolveBranchRailLayout } from "~/domains/conversation/branch-rail/branchRailGeometry";
 import {
+  emptyTimeline,
+  resolveWindowChapters,
+} from "~/domains/conversation/timeline/timelineState";
+import {
   buildDefaultChapterTitle,
   createChapterMarkCommand,
   deleteChapterMarkCommand,
@@ -238,6 +242,78 @@ const BUCKETS: readonly TimelineRulerBucket[] = [
 ];
 
 describe("projectConversationBranchHistory", () => {
+  it("locates compaction by order on the preceding turn", () => {
+    const projection = projectConversationBranchHistory({
+      conversationId: CONV_ID,
+      ruler: null,
+      loadedItems: [
+        makeMessage(1, "start", "user", "First"),
+        {
+          ...makeMessage(2, "compact", "assistant", "Compacted context"),
+          item: {
+            ...makeBaseItem(2, "compact"),
+            type: "compaction",
+            driver: null,
+            beforeTokenCount: 1500,
+            afterTokenCount: 0,
+            summary: "Compacted context",
+          },
+        },
+      ],
+    });
+    expect(projection.turns[0]?.landmark).toEqual({ kind: "segment", label: "Compacted context" });
+  });
+  it("attaches a chapter to the matching binding when message ids repeat", () => {
+    const mark = {
+      ...makeChapterAnchor("second", "user_mark", "Second", 5, "same"),
+      bindingId: BINDING_B,
+    };
+    const projection = projectConversationBranchHistory({
+      conversationId: CONV_ID,
+      ruler: null,
+      loadedItems: [
+        makeMessage(2, "same", "user", "First"),
+        makeMessage(5, "same", "user", "Second", BINDING_B),
+      ],
+      chapterAnchors: [mark],
+    });
+    expect(projection.turns.find((turn) => turn.landmark?.label === "Second")?.id).toBe(
+      `turn:${BINDING_B}:same`,
+    );
+  });
+  it("does not restore a removed mark from an older ruler or anchored window", () => {
+    const mark = makeChapterAnchor("anchor-ch-early", "user_mark", "Earlier", 5, "turn-10");
+    const loadedItems = [makeMessage(10, "turn-10", "user", "Hello")];
+    const projection = projectConversationBranchHistory({
+      conversationId: CONV_ID,
+      loadedItems,
+      projectionState: emptyDomainProjectionState,
+      ruler: {
+        conversationId: CONV_ID,
+        snapshotVersion: NonNegativeInt.make(2),
+        totalVisibleTurns: NonNegativeInt.make(16),
+        buckets: BUCKETS,
+        anchors: [mark],
+      },
+    });
+    expect(projection.chapterAnchors).toEqual([]);
+    const onJumpToTurnItem = vi.fn();
+    dispatchHistoryRailSelection({ id: "bucket:0:turn-0" }, projection, {
+      onJumpToTurnItem,
+      onJumpToAnchor: vi.fn(),
+    });
+    expect(onJumpToTurnItem).toHaveBeenCalledWith(
+      expect.objectContaining({ bindingId: BINDING_A, turnItemId: "turn-0" }),
+      expect.objectContaining({ kind: "ruler_bucket", anchorId: null }),
+    );
+    const window = { ...emptyTimeline, items: loadedItems, anchors: [mark] };
+    expect(resolveWindowChapters(window, [])).toEqual([]);
+    expect(resolveWindowChapters(window, [{ ...mark, title: "New title" }])).toMatchObject([
+      { title: "New title", displayOrder: 10 },
+    ]);
+    expect(resolveWindowChapters(window, [{ ...mark, bindingId: BINDING_B }])).toEqual([]);
+  });
+
   it("navigates user messages without dots for Bot replies or worker items", () => {
     const ruler: TimelineRulerResponse = {
       conversationId: CONV_ID,
@@ -261,6 +337,10 @@ describe("projectConversationBranchHistory", () => {
 
     expect(projection.turns.some((turn) => turn.id.includes("worker"))).toBe(false);
     expect(projection.turns.some((turn) => turn.markdown.includes("Worker:"))).toBe(false);
+    expect(resolveVisibleRailRangeForDisplayOrder(projection, { start: 11, end: 13 })).toEqual({
+      start: 1,
+      end: 1,
+    });
     expect(projection.chapterAnchors).toHaveLength(0);
     expect(projection.forkAnchors).toHaveLength(0);
     expect(projection.turns.map((turn) => turn.id)).toEqual([
@@ -297,7 +377,7 @@ describe("projectConversationBranchHistory", () => {
     const layout = resolveBranchRailLayout({
       turns: projection.turns,
       activeBranchId: CONV_ID,
-      metrics: { viewportHeight: 400, laneGap: 15, insetX: 12, insetY: 40 },
+      metrics: { laneGap: 15, insetX: 12, insetY: 40 },
     });
     expect(layout.edges.filter((edge) => edge.fork)).toHaveLength(1);
 

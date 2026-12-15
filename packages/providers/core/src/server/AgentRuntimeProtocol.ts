@@ -350,6 +350,7 @@ export interface AgentRuntimeReadTranscriptInput {
 }
 
 export interface AgentRuntimeReadTranscriptResult {
+  readonly executionLocation?: { readonly host: string; readonly cwd: string };
   readonly sessionId: string | undefined;
   readonly leafId: string | null;
   readonly activeModel?: string | undefined;

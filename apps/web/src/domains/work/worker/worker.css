@@ -112,6 +112,21 @@
   min-inline-size: 0;
 }
 
+[data-slot="worker-location"] {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: 1.5;
+}
+
+[data-slot="worker-location"] dd {
+  margin: 0;
+  color: var(--ex-text);
+}
+
 [data-slot="worker-top-fade"] {
   position: absolute;
   inset: 0 0 auto;

@@ -22,6 +22,12 @@ export interface WorkerIdentity {
   readonly onOpenWorkspaceCopy?: (() => void) | undefined;
 }
 
+export interface WorkerLocation {
+  readonly targetHost: string;
+  readonly acceptedCwd?: string | null;
+  readonly startedIn: { readonly host: string; readonly cwd: string } | null;
+}
+
 export interface WorkerStackItem extends WorkerIdentity {
   readonly id: string;
   readonly onOpenWorker: () => void;
@@ -66,6 +72,7 @@ export interface WorkerPermissionApproval {
 export type WorkerRuntimeRequest = WorkerDetailQuestion | WorkerPermissionApproval;
 
 export interface WorkerStep {
+  readonly executionLocation?: { readonly host: string; readonly cwd: string };
   readonly id: string;
   readonly kind?: "thinking" | "read" | "edit" | "command" | "search" | "delegate";
   readonly label: string;

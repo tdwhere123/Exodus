@@ -100,7 +100,7 @@ function TraceStep({
     detail !== undefined &&
     detail.length > 0 &&
     (step.kind === "thinking" || detail.includes("\n") || detail.length > 80);
-  const expandable = hasSeparateDetails || hasLongOrMultilineDetail;
+  const expandable = step.kind === "command" || hasSeparateDetails || hasLongOrMultilineDetail;
   const showInlineDetail =
     detail !== undefined &&
     detail.length > 0 &&

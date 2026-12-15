@@ -8,7 +8,6 @@ import type {
 } from "@exodus/contracts/protocol/identity";
 import type { BackgroundWorkFilter } from "@exodus/contracts/protocol/resource-ref";
 import type { PhysicalResourceAdmissionProjectionSnapshotSchema } from "@exodus/contracts/protocol/rpc";
-import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
@@ -25,7 +24,6 @@ import {
   useExodusDomainProjection,
   useExodusPassivePhysicalResource,
 } from "~/environments/exodus";
-import { useEnvironmentThread } from "~/environments/threads";
 import { Clock, WarningCircle } from "~/ui/icons";
 import { Alert, AlertDescription } from "~/ui/layout/alert";
 import {
@@ -50,6 +48,7 @@ import type { DispatchWorkerCommand } from "../worker/connected/ConnectedWorkerD
 import {
   WorkerLayerSurface,
   useWorkerArtifactReadback,
+  useWorkerThreadDetail,
   type ReadWorkerArtifact,
 } from "../worker/connected/ConnectedWorkerLayerView";
 import {
@@ -434,29 +433,7 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
     props.resource.filter.workItemId ?? null,
   );
 
-  const selectedWorkItem = selectedWorkItemId
-    ? domain.state.workItems[selectedWorkItemId]
-    : undefined;
-  const selectedAttempt =
-    selectedWorkItem && selectedWorkItem.currentAttemptId !== null
-      ? (domain.state.workAttempts[selectedWorkItem.currentAttemptId] ?? null)
-      : null;
-  const childThreadState = useEnvironmentThread(
-    targetEnvironmentId,
-    selectedAttempt?.childThreadId ?? null,
-  );
-  const childThreadProjection = Option.getOrNull(childThreadState.data);
-  const threadDetailsByThreadId =
-    selectedAttempt && childThreadProjection
-      ? {
-          [selectedAttempt.childThreadId]: {
-            turnItems: childThreadProjection.turnItems,
-            runtimeRequests: childThreadProjection.runtimeRequests,
-            branch: childThreadProjection.thread.branch,
-            worktreePath: childThreadProjection.thread.worktreePath,
-          },
-        }
-      : undefined;
+  const child = useWorkerThreadDetail(targetEnvironmentId, domain.state, selectedWorkItemId);
 
   const status =
     domain.status === "error" ? "error" : domain.status !== "ready" ? "loading" : "ready";
@@ -482,7 +459,7 @@ export default function BackgroundWorkResourceView(props: ViewProps<"background-
       initialFilter={props.resource.filter}
       physicalResourceWait={physicalResource.waitSummary}
       physicalResourceAdmission={physicalResource.admission.state}
-      threadDetailsByThreadId={threadDetailsByThreadId}
+      threadDetailsByThreadId={child ? { [child.threadId]: child.detail } : undefined}
       dispatchCommand={dispatchCommand}
       onSelectedWorkItemChange={setSelectedWorkItemId}
     />

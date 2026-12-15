@@ -52,7 +52,12 @@ import {
   waitForUnknownDispatch,
 } from "./workState.ts";
 import { cancelPendingProjectGrantRequestsForWorkItemInTx } from "../../access/project-grants/projectGrantRequestStore.ts";
-import { encodeArtifactsJson, encodeAudienceJson, encodeRemoteRunJson } from "./workRowCodec.ts";
+import {
+  encodeArtifactsJson,
+  encodeAudienceJson,
+  encodeRemoteRunJson,
+  projectWorkAttempt,
+} from "./workRowCodec.ts";
 import {
   listWorkAttemptsForItemInTx,
   readWorkAttemptInTx,
@@ -78,7 +83,7 @@ const workItemChange = (value: WorkItem): DomainProjectionChange => ({
 
 export const workAttemptChange = (value: WorkAttempt): DomainProjectionChange => ({
   kind: "upsert",
-  entity: { entity: "work_attempt", value },
+  entity: { entity: "work_attempt", value: projectWorkAttempt(value) },
 });
 
 const workDeliveryChange = (value: WorkDeliveryProjection): DomainProjectionChange => ({

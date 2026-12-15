@@ -1,17 +1,16 @@
 import "./shell.css";
 
 import { useGT } from "gt-react";
-import { useContext, type ReactNode, type Ref } from "react";
+import { createContext, useContext, type ReactNode, type Ref } from "react";
 import { CompactNavigation } from "./CompactNavigation";
 
 import { ExodusWordmark, type ExodusWordmarkVariant } from "~/ui/brand/ExodusWordmark";
 import { SidebarSimple } from "~/ui/icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import type { SpaceStore, SpaceStoreSnapshot } from "../space/spaceStore";
-import { SpaceSwitcher, type LayoutMenu } from "./SpaceSwitcher";
+import { SpaceSwitcher } from "./SpaceSwitcher";
 
 interface ShellTopBarProps {
-  readonly layoutMenu?: LayoutMenu | undefined;
   readonly floatingDockRef?: Ref<HTMLDivElement>;
   readonly store: SpaceStore;
   readonly snapshot: SpaceStoreSnapshot;
@@ -23,6 +22,8 @@ interface ShellTopBarProps {
   readonly windowControlsSlot?: ReactNode;
 }
 
+export const RevealWorkbench = createContext<(() => void) | null>(null);
+
 export function WorkbenchToggle({
   open,
   onToggle,
@@ -32,6 +33,7 @@ export function WorkbenchToggle({
 }) {
   const gt = useGT();
   const label = gt("Workbench");
+  const reveal = useContext(RevealWorkbench);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -40,8 +42,9 @@ export function WorkbenchToggle({
             type="button"
             data-ex-topbar-btn=""
             aria-label={label}
-            aria-pressed={open}
-            onClick={onToggle}
+            data-ex-workbench-toggle=""
+            aria-pressed={open && !reveal}
+            onClick={reveal ?? onToggle}
           >
             <SidebarSimple mirrored size={17} aria-hidden="true" />
           </button>
@@ -53,7 +56,6 @@ export function WorkbenchToggle({
 }
 
 export function ShellTopBar({
-  layoutMenu,
   floatingDockRef,
   store,
   snapshot,
@@ -73,9 +75,7 @@ export function ShellTopBar({
       data-ex-pending-btn=""
       data-testid="shell-pending-indicator"
       aria-label={gt("{count} pending items", { count: pendingCount })}
-      onClick={() =>
-        store.openResourceInTemporaryLayer({ kind: "attention" }, { label: gt("Pending") })
-      }
+      onClick={() => store.openResourceInTemporaryLayer({ kind: "attention" })}
     >
       <span data-ex-pending-dot="" aria-hidden="true" />
       <span data-ex-tabular="">{pendingCount}</span>
@@ -103,9 +103,7 @@ export function ShellTopBar({
         <span data-ex-wordmark="">
           <ExodusWordmark variant={wordmarkVariant} size="compact" />
         </span>
-        {!overlayMode && (
-          <SpaceSwitcher store={store} snapshot={snapshot} layoutMenu={layoutMenu} />
-        )}
+        {!overlayMode && <SpaceSwitcher store={store} snapshot={snapshot} />}
       </div>
 
       <div data-ex-shell-topbar-right="" data-testid="shell-topbar-right">

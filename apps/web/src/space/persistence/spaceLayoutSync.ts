@@ -91,6 +91,7 @@ export function createSpaceLayoutSync({
   let confirmed: MergeableSpaceDocument | null = null;
   let sentRecords: Array<{
     readonly seq: number;
+    readonly expectedRevision: number;
     readonly layoutJson: string;
     readonly overridesJson: string;
   }> = [];
@@ -148,28 +149,41 @@ export function createSpaceLayoutSync({
     notify(false);
   };
 
-  const enqueuePut = (expectedRevision: () => number) => {
+  const enqueuePut = (replacementRevision?: number) => {
     const port = serverPort;
     if (!port || applyingRemote) return;
     const generation = serverGeneration;
     serverChain = serverChain.then(async () => {
       if (serverPort !== port || generation !== serverGeneration || applyingRemote) return;
+      // A preceding write can discover a conflict after this edit was queued.
+      if (
+        replacementRevision === undefined
+          ? layoutConflict !== null || confirmingRecovery
+          : layoutConflict?.revision !== replacementRevision || seenRevision !== replacementRevision
+      )
+        return;
       // Read the revision and the document at send time. An edit that landed while an
       // older put was in flight must not reuse that put's expected revision.
       const sentSeq = localPublishSeq;
+      const expectedRevision = replacementRevision ?? serverRevision;
       const { activeSpaceId, spaces, viewOverrides } = currentDocument();
       const layout = { version: 3, activeSpaceId, spaces };
       sentRecords = [
         ...sentRecords.slice(-7),
         {
           seq: sentSeq,
+          expectedRevision,
           layoutJson: JSON.stringify(layout),
           overridesJson: JSON.stringify(viewOverrides),
         },
       ];
       let result: Awaited<ReturnType<SpaceLayoutServerPort["put"]>>;
       try {
-        result = await port.put({ expectedRevision: expectedRevision(), layout, viewOverrides });
+        result = await port.put({
+          expectedRevision,
+          layout,
+          viewOverrides,
+        });
       } catch {
         return;
       }
@@ -184,7 +198,7 @@ export function createSpaceLayoutSync({
     // An unresolved conflict stays local. Publishing the whole layout at the
     // remote revision would overwrite the other window.
     if (!serverPort || applyingRemote || layoutConflict !== null || confirmingRecovery) return;
-    enqueuePut(() => serverRevision);
+    enqueuePut();
   };
 
   const retryUnconfirmed = () => {
@@ -294,17 +308,10 @@ export function createSpaceLayoutSync({
         : null;
     if (!decoded) {
       noteSeen(document.revision);
-      if (document.revision === 0) {
+      // An unreadable document is never a write base. Only an empty store can be seeded.
+      if (document.revision === 0 && Object.keys(document.layout).length === 0) {
         publishServer();
-        return;
       }
-      const blocked =
-        origin === "conflict" &&
-        sentSeq !== null &&
-        sentSeq === localPublishSeq &&
-        !hasEditsSinceLastSend();
-      if (!blocked && layoutConflict === null) noteSaveBase(document.revision);
-      if (!blocked && sentSeq !== null && sentSeq !== localPublishSeq) retryUnconfirmed();
       return;
     }
     const remoteOverrides: Record<string, boolean> = {};
@@ -363,14 +370,16 @@ export function createSpaceLayoutSync({
     }
     const rawLayoutJson = JSON.stringify(document.layout);
     const olderSnapshot =
-      !lastSendConflict &&
+      origin !== "conflict" &&
       (sentRecords.some(
         (record) =>
+          record.seq > ackedSeq &&
+          record.expectedRevision + 1 === document.revision &&
           record.seq < localPublishSeq &&
           record.layoutJson === rawLayoutJson &&
           record.overridesJson === remoteOverridesJson,
       ) ||
-        (sentSeq !== null && sentSeq !== localPublishSeq && origin !== "snapshot"));
+        (sentSeq !== null && sentSeq !== localPublishSeq && origin === "ok"));
     if (olderSnapshot) {
       noteSeen(document.revision);
       if (layoutConflict === null) {
@@ -565,7 +574,7 @@ export function createSpaceLayoutSync({
       markPending();
       const saveRevision = conflict.revision;
       notify();
-      enqueuePut(() => saveRevision);
+      enqueuePut(saveRevision);
       return true;
     },
     attachServer: (port: SpaceLayoutServerPort | null) => {

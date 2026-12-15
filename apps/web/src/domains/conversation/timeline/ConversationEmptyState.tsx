@@ -21,17 +21,14 @@ export function ConversationEmptyState({
 
   if (kind === "room") {
     return (
-      <section data-slot="conversation-empty" data-empty-kind="room">
+      <section data-slot="conversation-empty" data-empty-kind="room" aria-label={botName}>
         {portrait ?? (
           <div data-slot="conversation-empty-monogram" aria-hidden="true">
             <UsersThree size={28} weight="light" />
           </div>
         )}
-        <h2 data-slot="conversation-empty-title">{botName}</h2>
         <p data-slot="conversation-empty-subtitle">
-          {subtitle ?? (
-            <T>Start the discussion. Mention a member or speak to everyone in this Room.</T>
-          )}
+          {subtitle ?? <T>Use @ to choose who replies.</T>}
         </p>
       </section>
     );
@@ -39,13 +36,12 @@ export function ConversationEmptyState({
 
   if (kind === "fork") {
     return (
-      <section data-slot="conversation-empty" data-empty-kind="fork">
+      <section data-slot="conversation-empty" data-empty-kind="fork" aria-label={botName}>
         {portrait ?? (
           <div data-slot="conversation-empty-monogram" aria-hidden="true">
             <GitFork size={26} weight="light" />
           </div>
         )}
-        <h2 data-slot="conversation-empty-title">{botName}</h2>
         <p data-slot="conversation-empty-subtitle">
           {subtitle ?? (
             <T>Explore this branch freely, and bring back a conclusion whenever you're ready.</T>

@@ -113,6 +113,7 @@ export const mapGeneralFromSettings = ({
   hostAccess: !s ? "pending" : canWriteSettings ? "editable" : "readOnly",
   sendShortcut: c?.sendShortcut ?? DEFAULT_GENERAL.sendShortcut,
   followUpBehavior: c?.followUpBehavior ?? DEFAULT_GENERAL.followUpBehavior,
+  workLocationDisplay: c?.workLocationDisplay ?? DEFAULT_GENERAL.workLocationDisplay,
   toolCallVisibility: c?.toolCallVisibility ?? DEFAULT_GENERAL.toolCallVisibility,
   promptSuggestionsEnabled: Boolean(s?.promptSuggestionsEnabled),
   responseStreamingMode: s?.responseStreamingMode ?? DEFAULT_GENERAL.responseStreamingMode,

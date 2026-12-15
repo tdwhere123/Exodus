@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -10,6 +11,8 @@ import {
   useActivityColumn,
 } from "~/space/layout/activityColumn";
 import { CENTER_ACTIVITY_MIN_WIDTH_PX } from "~/space/layout/layoutSizing";
+import { PopoverCreateHandle, PopoverTrigger } from "~/ui/overlays/popover";
+import "~/ui/crate.css";
 import "~/domains/conversation/timeline/timeline.css";
 import "~/domains/interaction/composer/composer.css";
 import "~/space/space.css";
@@ -114,6 +117,24 @@ function OpenColumn({ width }: { readonly width: number }) {
   );
 }
 
+function CompanionPopover() {
+  const [open, setOpen] = useState(false);
+  const [handle] = useState(() => PopoverCreateHandle());
+  return (
+    <>
+      <PopoverTrigger handle={handle}>Companion</PopoverTrigger>
+      <RightDockCardHost
+        activeSlot={open ? "companion" : null}
+        companionContent={<button type="button">Companion action</button>}
+        inboxContent={null}
+        handle={handle}
+        mode="popover"
+        onOpenChange={setOpen}
+      />
+    </>
+  );
+}
+
 function NarrowConversation() {
   const [open, setOpen] = useState(false);
   const { bindActivityColumn, bindActivityCardHost } = useActivityColumn();
@@ -201,6 +222,59 @@ const timelineContentWidth = (container: ParentNode) => {
 };
 
 describe("activity right dock placement", () => {
+  it("retargets the same companion popup during exit and returns focus after Escape", async () => {
+    await using screen = await render(<CompanionPopover />);
+    const trigger = screen.getByRole("button", { name: "Companion" });
+    await trigger.click();
+    const popup = document.querySelector<HTMLElement>("[data-floating-details-motion]")!;
+    const button = trigger.element() as HTMLButtonElement;
+    const toggle = () => flushSync(() => button.click());
+    const opacityAt = (time: number) => {
+      const animation = popup.getAnimations()[0]!;
+      animation.pause();
+      animation.currentTime = time;
+      return Number(getComputedStyle(popup).opacity);
+    };
+    const opening = opacityAt(56);
+    toggle();
+    expect(opacityAt(0)).toBeCloseTo(opening, 2);
+    expect(opacityAt(8)).toBeGreaterThan(opening);
+    const closing = opacityAt(88);
+    toggle();
+    expect(document.querySelector("[data-floating-details-motion]")).toBe(popup);
+    expect(opacityAt(0)).toBeCloseTo(closing, 2);
+    expect(opacityAt(8)).toBeLessThan(closing);
+    popup.getAnimations()[0]!.finish();
+    popup.querySelector("button")!.focus();
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => popup.isConnected).toBe(false);
+    await expect.element(trigger).toHaveFocus();
+  });
+
+  it("keeps the closing companion in its original portal and reverses without a second card", async () => {
+    await using screen = await render(
+      <ActivityColumnContext value={createActivityColumn()}>
+        <NarrowConversation />
+      </ActivityColumnContext>,
+    );
+    const opener = screen
+      .getByRole("button", { name: "Companion", exact: true })
+      .element() as HTMLButtonElement;
+    const host = screen.getByTestId("companion-inline-host").element();
+    await userEvent.click(opener);
+    const card = host.querySelector<HTMLElement>('[data-slot="floating-details-dock"]')!;
+    expect(card.inert).toBe(false);
+    flushSync(() => opener.click());
+    expect(card.inert).toBe(true);
+    expect(host.contains(card)).toBe(true);
+    flushSync(() => opener.click());
+    expect(host.querySelectorAll('[data-slot="floating-details-dock"]')).toHaveLength(1);
+    expect(host.firstElementChild).toBe(card);
+    expect(card.inert).toBe(false);
+    flushSync(() => opener.click());
+    await expect.poll(() => host.contains(card)).toBe(false);
+  });
+
   it("keeps the narrow companion in flow above chat and leaves the composer usable", async () => {
     await using screen = await render(
       <ActivityColumnContext value={createActivityColumn()}>

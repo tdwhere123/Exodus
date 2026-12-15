@@ -33,6 +33,20 @@ export const SETTINGS_NAVIGATION = [
             keywords: ["enter", "send shortcut", "发送快捷键", "回车", "发送方式"],
           },
           {
+            id: "work-location",
+            title: msg("Work location"),
+            keywords: [
+              "path display",
+              "relative path",
+              "full path",
+              "工作位置",
+              "路径显示",
+              "相对路径",
+              "完整路径",
+              "智能显示",
+            ],
+          },
+          {
             id: "tool-visibility",
             title: msg("Tool call visibility"),
             keywords: [

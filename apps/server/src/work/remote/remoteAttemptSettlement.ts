@@ -1,10 +1,12 @@
 import {
   CommandId,
+  EventId,
   MessageId,
   ThreadId,
   type IsoDateTime,
   type WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
+import type { DomainProjectionChange } from "@exodus/contracts/protocol/projection";
 import type {
   RemoteRunLocator,
   WorkAttempt,
@@ -14,17 +16,24 @@ import type {
 } from "@exodus/contracts/work";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import { recordUsageCostInTx } from "../../execution/usage/usageBudget.ts";
+import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import {
   confirmedWorkerFollowUpText,
   deliverWorkerOriginNotice,
   recordConfirmedOriginObligationInTx,
 } from "../attempt/originConfirmation.ts";
 import { encodeRemoteRunJson } from "../item/workRowCodec.ts";
-import { recordAttemptTerminalInTx } from "../item/workStore.ts";
+import {
+  readWorkAttemptInTx,
+  readWorkItemInTx,
+  recordAttemptTerminalInTx,
+  workAttemptChange,
+} from "../item/workStore.ts";
 import {
   completionWakeOf,
   locatorFromLease,
@@ -32,31 +41,76 @@ import {
   type RemoteWorkerReturn,
 } from "./remoteLease.ts";
 
-/** Apply peer receipts to the local attempt, journal, and origin; this module never calls a peer. */
-const writeRemoteProgress = Effect.fn("RemoteWorker.writeProgress")(function* (input: {
-  readonly attemptId: string;
+// Peer calls have already completed. Publish the same redacted attempt as a reconnect snapshot.
+const commitReceipt = Effect.fn("RemoteWorker.commitReceipt")(function* <
+  A extends { readonly changes: ReadonlyArray<DomainProjectionChange> },
+  E,
+>(now: IsoDateTime, write: Effect.Effect<A, E, SqlClient.SqlClient>) {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* Effect.serviceOption(OrchestrationEventStore);
+  const result = yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const result = yield* write;
+      if (Option.isSome(events) && result.changes.length > 0) {
+        yield* events.value.appendExodusEvents(
+          result.changes.map((change) => ({
+            eventId: EventId.make(uuidV4Unsafe()),
+            requestId: null,
+            occurredAt: now,
+            change,
+          })),
+        );
+      }
+      return result;
+    }),
+  );
+  if (Option.isSome(events) && result.changes.length > 0) yield* events.value.notifyExodusCommitted;
+  return result;
+});
+
+interface RemoteProgress {
+  readonly attempt: WorkAttempt;
   readonly lease: RemoteLease;
   readonly environmentId: string;
   readonly now: IsoDateTime;
-}) {
-  const locator = locatorFromLease(input.environmentId, input.lease);
+}
+
+const writeRemoteProgress = Effect.fn("RemoteWorker.writeProgress")(function* (
+  input: RemoteProgress,
+) {
+  const { attemptId, dispatchReceiptKey } = input.attempt;
+  const locator = locatorFromLease(input.environmentId, input.lease, dispatchReceiptKey);
   const remoteRunJson =
     locator === null ? null : yield* encodeRemoteRunJson(locator).pipe(Effect.orDie);
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`
+  const updated = yield* sql`
     UPDATE exodus_work_attempts
     SET phase = 'result_pending',
         run_id = COALESCE(run_id, ${input.lease.runId}),
         remote_run_json = ${remoteRunJson},
         version = version + 1,
         updated_at = ${input.now}
-    WHERE attempt_id = ${input.attemptId} AND phase <> 'result_committed'
+    WHERE attempt_id = ${attemptId} AND phase <> 'result_committed'
+      AND (phase <> 'result_pending' OR remote_run_json IS NOT ${remoteRunJson})
+    RETURNING attempt_id
   `;
-  yield* sql`
+  const changes: DomainProjectionChange[] = [];
+  if (updated.length === 0) return { changes };
+  const itemUpdated = yield* sql`
     UPDATE exodus_work_items
     SET status = 'running', waiting_reason = NULL, version = version + 1, updated_at = ${input.now}
-    WHERE current_attempt_id = ${input.attemptId} AND status = 'open'
+    WHERE current_attempt_id = ${attemptId} AND status = 'open'
+    RETURNING work_item_id
   `;
+  // A terminal receipt publishes the final attempt in this same transaction.
+  if (input.lease.phase !== "running") return { changes };
+  const attempt = yield* readWorkAttemptInTx(attemptId);
+  if (attempt) changes.push(workAttemptChange(attempt));
+  if (itemUpdated.length > 0) {
+    const value = yield* readWorkItemInTx(input.attempt.workItemId);
+    if (value) changes.push({ kind: "upsert", entity: { entity: "work_item", value } });
+  }
+  return { changes };
 });
 
 export const writeDispatchUnknown = Effect.fn("RemoteWorker.writeUnknown")(function* (
@@ -168,20 +222,27 @@ export const finishLocalAttempt = Effect.fn("RemoteWorker.finishLocal")(function
   readonly attemptId: WorkAttemptId;
   readonly outcome: "completed" | "failed" | "cancelled" | "interrupted";
   readonly failureReason?: string;
+  readonly receipt?: RemoteProgress;
   readonly now: IsoDateTime;
 }) {
-  const committed = yield* recordAttemptTerminalInTx({
-    attemptId: input.attemptId,
-    outcome: input.outcome,
-    result: null,
-    failureReason:
-      input.failureReason !== undefined
-        ? input.failureReason
-        : input.outcome === "completed"
-          ? null
-          : input.outcome,
-    now: input.now,
-  });
+  const committed = yield* commitReceipt(
+    input.now,
+    Effect.gen(function* () {
+      if (input.receipt) yield* writeRemoteProgress(input.receipt);
+      return yield* recordAttemptTerminalInTx({
+        attemptId: input.attemptId,
+        outcome: input.outcome,
+        result: null,
+        failureReason:
+          input.failureReason !== undefined
+            ? input.failureReason
+            : input.outcome === "completed"
+              ? null
+              : input.outcome,
+        now: input.now,
+      });
+    }),
+  );
   const attempt = committed.attempt;
   const workItem = committed.workItem;
   const wake = completionWakeOf(attempt.completionWake);
@@ -230,13 +291,9 @@ export const applyLease = Effect.fn("RemoteWorker.applyLease")(function* (input:
       yield* writeDispatchUnknown(input.attempt.attemptId, input.now);
     return;
   }
+  const receipt = { attempt: input.attempt, lease: input.lease, environmentId, now: input.now };
   if (input.lease.phase === "running") {
-    yield* writeRemoteProgress({
-      attemptId: input.attempt.attemptId,
-      lease: input.lease,
-      environmentId,
-      now: input.now,
-    });
+    yield* commitReceipt(input.now, writeRemoteProgress(receipt));
     yield* recordReturns({
       attemptId: input.attempt.attemptId,
       initiatorKind: input.workItem.origin.initiator.kind,
@@ -247,12 +304,6 @@ export const applyLease = Effect.fn("RemoteWorker.applyLease")(function* (input:
     });
     return;
   }
-  yield* writeRemoteProgress({
-    attemptId: input.attempt.attemptId,
-    lease: input.lease,
-    environmentId,
-    now: input.now,
-  });
   const outcome =
     input.lease.phase === "completed"
       ? "completed"
@@ -261,6 +312,7 @@ export const applyLease = Effect.fn("RemoteWorker.applyLease")(function* (input:
         : "cancelled";
   const finished = yield* finishLocalAttempt({
     attemptId: input.attempt.attemptId,
+    receipt,
     outcome,
     now: input.now,
   });

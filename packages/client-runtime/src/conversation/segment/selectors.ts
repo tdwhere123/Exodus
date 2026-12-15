@@ -141,3 +141,43 @@ export function formatRestartSummaryConfirmationPreview(
     defaultMode: card.defaultMode,
   };
 }
+
+// The next send follows the current binding, never the selected resource or a Worker focus.
+export function selectConversationWorkLocation(
+  state: DomainProjectionState,
+  conversationId: ConversationId,
+  thread: {
+    readonly id: string;
+    readonly projectId: string;
+    readonly worktreePath: string | null;
+    readonly branch: string | null;
+  } | null,
+) {
+  const conversation = state.conversations[conversationId];
+  const pointer =
+    state.currentBindings[currentBindingKey({ kind: "conversation", conversationId })];
+  const unknown = { kind: "unknown" } as const;
+  if (!conversation || conversation.kind === "room") return unknown;
+  if (!pointer) return conversation.kind === "main" ? ({ kind: "none" } as const) : unknown;
+  const binding = state.bindings[pointer.bindingId];
+  if (
+    !binding ||
+    binding.status !== "valid" ||
+    binding.conversationId !== conversationId ||
+    binding.botId !== conversation.botId ||
+    binding.kind !== (conversation.kind === "main" ? "bot_main" : "bot_fork") ||
+    (conversation.kind === "fork" && state.forks[conversationId]?.bindingId !== binding.bindingId)
+  )
+    return unknown;
+  if (binding.projectId === null) return { kind: "none" } as const;
+  if (thread && (thread.id !== binding.threadId || thread.projectId !== binding.projectId))
+    return unknown;
+  const cwd = thread?.worktreePath ?? binding.workLocationCwd;
+  if (!cwd) return unknown;
+  return {
+    kind: "bound",
+    cwd,
+    projectId: binding.projectId,
+    branch: thread?.branch ?? null,
+  } as const;
+}

@@ -73,7 +73,7 @@ export interface BotPersonaHistorySlice {
 }
 
 export interface BotPersonaBundleInput {
-  readonly documents: PersonaBotDocuments | null;
+  readonly documents: Pick<PersonaBotDocuments, "selfAgreement"> | null;
   readonly historyByKind?: Partial<Record<PersonaDocumentKind, BotPersonaHistorySlice>>;
   readonly onLoadMoreHistory?: (kind: PersonaDocumentKind) => void;
   readonly onInspectHistoryEntry?: (kind: PersonaDocumentKind, revision: string) => void;
@@ -100,7 +100,7 @@ export interface MappedBotConfigView {
   readonly projects: BotConfigModalProps["projects"];
   readonly globalSkills: SkillsSnapshot;
   readonly projectSkills: SkillsSnapshot;
-  readonly persona: Record<PersonaDocumentKind, PersonaDocument>;
+  readonly persona: { self_agreement: PersonaDocument };
   readonly deletionImpact: string;
   readonly lifecycleBlockers: BotLifecycleHandoverProps;
 }
@@ -112,11 +112,11 @@ interface CatalogModelEntry {
   readonly model: ServerProviderModel;
 }
 
-const TRIGGER_LABELS: Record<PersonaTriggerSource, string> = {
-  seed: msg("Cognitive seed"),
+const TRIGGER_LABELS: Record<PersonaTriggerSource, string | null> = {
+  seed: null,
   user_edit: msg("User edit"),
   bot_self_agreement: msg("Agreed with you"),
-  bot_self_habits: msg("Self update"),
+  bot_self_habits: null,
   user_revert: msg("Reverted"),
   user_reset: msg("Reset"),
   product_release: msg("Product baseline"),
@@ -126,7 +126,7 @@ const STEP_LABELS: Record<BotDeletionStepKind, string> = {
   stop_active_runs: msg("Stopping active runs"),
   cleanup_observation_rules: msg("Cleaning up automation rules"),
   cleanup_rich_content: msg("Cleaning up rich content"),
-  cleanup_persona: msg("Removing persona documents"),
+  cleanup_persona: msg("Removing Bot records"),
   cleanup_private_sessions: msg("Cleaning up private sessions"),
   cleanup_attachments_and_avatar: msg("Removing attachments and portrait"),
   cleanup_execution_snapshots: msg("Removing execution snapshots"),
@@ -300,17 +300,19 @@ function mapPersonaDocument(
   bundle: BotPersonaBundleInput | null | undefined,
 ): PersonaDocument {
   const slice = bundle?.historyByKind?.[kind];
-  const history: PersonaHistoryItem[] = (slice?.entries ?? []).map((entry) => {
-    const id = String(entry.revision);
-    const err = slice?.revisionErrors?.[id];
-    return {
-      id,
-      label: `v${entry.revision} · ${m(TRIGGER_LABELS[entry.triggerSource])} · ${formatShortTimestamp(entry.createdAt)}`,
-      ...(entry.content !== undefined ? { content: entry.content } : {}),
-      ...(slice?.loadingRevisions?.[id] ? { contentLoading: true } : {}),
-      ...(err ? { contentError: err } : {}),
-    };
-  });
+  const history: PersonaHistoryItem[] = (slice?.entries ?? [])
+    .filter((entry) => TRIGGER_LABELS[entry.triggerSource] !== null)
+    .map((entry) => {
+      const id = String(entry.revision);
+      const err = slice?.revisionErrors?.[id];
+      return {
+        id,
+        label: `v${entry.revision} · ${m(TRIGGER_LABELS[entry.triggerSource]!)} · ${formatShortTimestamp(entry.createdAt)}`,
+        ...(entry.content !== undefined ? { content: entry.content } : {}),
+        ...(slice?.loadingRevisions?.[id] ? { contentLoading: true } : {}),
+        ...(err ? { contentError: err } : {}),
+      };
+    });
   return {
     body: view?.content ?? "",
     revision: view?.revision != null ? String(view.revision) : "0",
@@ -431,13 +433,13 @@ function buildDeletionImpactSummary(bot: Bot, blockers: BotLifecycleHandoverProp
   if (blockers.returnsToOnboarding) {
     return m(
       msg(
-        "Permanently deletes this Bot and its persona history. Since no other active Bot remains, Exodus will return to initial onboarding.",
+        "Permanently deletes this Bot and its agreements. With no active Bots left, Exodus will return to setup.",
       ),
     );
   }
   return m(
     msg(
-      "Permanently deletes this Bot, cancels its active work, revokes project access, and removes its persona documents.",
+      "Permanently deletes this Bot and its agreements, cancels active work and revokes project access.",
     ),
   );
 }
@@ -579,7 +581,6 @@ export function mapDomainBotToConfigView(
     projectSkills,
     persona: {
       self_agreement: mapPersonaDocument("self_agreement", docs?.selfAgreement, personaDocs),
-      self_habits: mapPersonaDocument("self_habits", docs?.selfHabits, personaDocs),
     },
     deletionImpact: buildDeletionImpactSummary(bot, lifecycleBlockers),
     lifecycleBlockers,

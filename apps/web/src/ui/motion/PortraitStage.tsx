@@ -173,7 +173,7 @@ export function PortraitStage({
           {image}
           {hasMotionLayer && loadedArt === normalizedSrc && (
             <PortraitEye
-              key={normalizedSrc}
+              key={`eye:${normalizedSrc}`}
               profile={art}
               animated={expressive}
               imageRef={imageRef}

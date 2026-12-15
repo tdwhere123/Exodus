@@ -292,9 +292,26 @@ describe("composerSendState envelope builders", () => {
       expect(forkEnv.payload.modelOverride).toEqual(selection);
     }
 
-    expect(buildComposerModelUpdateEnvelope(FORK_TARGET, null, REQ_1)?.command).toBe(
-      "fork.updateModelOverride",
-    );
+    expect(buildComposerModelUpdateEnvelope(FORK_TARGET, null, REQ_1)).toMatchObject({
+      command: "fork.updateModelOverride",
+      payload: {
+        expectedVersion: FORK_TARGET.expectedVersion,
+        forkConversationId: CONV_FORK,
+        modelOverride: null,
+      },
+    });
+    for (const update of [selection, null]) {
+      expect(
+        buildComposerModelUpdateEnvelope({ ...FORK_TARGET, expectedVersion: null }, update, REQ_1),
+      ).toBeNull();
+      expect(
+        buildComposerModelUpdateEnvelope(
+          { ...FORK_TARGET, canUpdateModelOverride: false },
+          update,
+          REQ_1,
+        ),
+      ).toBeNull();
+    }
     expect(buildComposerModelUpdateEnvelope(MAIN_TARGET, null, REQ_1)).toBeNull();
     expect(buildComposerModelUpdateEnvelope(ROOM_TARGET, selection, REQ_1)).toBeNull();
     expect(buildComposerModelUpdateEnvelope(null, selection, REQ_1)).toBeNull();

@@ -1,6 +1,6 @@
 import type { RunId } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { ArrowDown, ArrowUp, Paperclip, Queue } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
@@ -8,7 +8,7 @@ import { Button } from "~/ui/primitives/button";
 import { Textarea } from "~/ui/primitives/textarea";
 import { ComposerBanner } from "~/ui/surfaces/ComposerBanner";
 
-import { QueueActionFeedback } from "./PausedQueueBar";
+import { QueueActionFeedback, type QueueDisclosure } from "./PausedQueueBar";
 import {
   canEditQueuedItem,
   canPromoteQueuedItemToSteer,
@@ -27,6 +27,7 @@ import "./queue.css";
 
 interface QueuedItemsDrawerProps {
   readonly state: ConversationQueueState;
+  readonly renderPause?: ((disclosure?: QueueDisclosure) => ReactNode) | undefined;
   readonly openQuestionCount: number | null;
   readonly pendingRunIds?: ReadonlySet<RunId>;
   readonly failures?: ReadonlyMap<RunId, Exclude<QueueReceiptOutcome, { kind: "success" }>>;
@@ -60,7 +61,8 @@ function QueuedItemRow({
     state.scope.kind === "fork" ||
     state.scope.kind === "room_member";
   const failure = drawer.failures?.get(item.runId);
-  const busy = drawer.pendingRunIds?.has(item.runId) || failure?.kind === "unknown";
+  const pending = drawer.pendingRunIds?.has(item.runId);
+  const busy = pending || failure?.kind === "unknown";
   const target = { runId: item.runId, expectedRevision: item.revision };
   const canSteer = activeRun !== null && canPromoteQueuedItemToSteer(item, state);
   const showReorder = totalCount > 1 && drawer.onReorder !== undefined;
@@ -75,13 +77,13 @@ function QueuedItemRow({
   ) : null;
 
   return (
-    <li aria-busy={busy}>
+    <li aria-busy={pending}>
       <ComposerBanner.Row layout="wrap-actions">
         <ComposerBanner.Icon>
           <ComposerBanner.Dot />
         </ComposerBanner.Icon>
         <ComposerBanner.Content>
-          <span id={textId} className="min-w-0 truncate">
+          <span id={textId} className="min-w-0">
             {item.text}
           </span>
           {item.attachmentsCount > 0 && (
@@ -212,18 +214,19 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
   const items = isQueueStateAuthoritative(props.state)
     ? props.state.queuedItems.filter((item) => item.status === "queued")
     : [];
-  if (items.length === 0) return null;
+  if (items.length === 0) return props.renderPause?.() ?? null;
 
   const collapsible = items.length > 1;
+  const toggle = () => setExpanded((open) => !open);
   return (
-    <ComposerBanner.Attachment>
-      <ComposerBanner.Root variant="default">
-        {collapsible && (
+    <>
+      <div data-slot="queue-status" id={props.renderPause ? listId : undefined}>
+        {!props.renderPause && collapsible && (
           <ComposerBanner.Row
             render={<button type="button" />}
             aria-expanded={expanded}
             aria-controls={listId}
-            onClick={() => setExpanded(!expanded)}
+            onClick={toggle}
           >
             <ComposerBanner.Icon>
               <Queue />
@@ -234,7 +237,10 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
             </ComposerBanner.Content>
           </ComposerBanner.Row>
         )}
-        <RevealDisclosure id={listId} open={!collapsible || expanded}>
+        <RevealDisclosure
+          {...(props.renderPause ? {} : { id: listId })}
+          open={!collapsible || expanded}
+        >
           <ComposerBanner.Scroll>
             <ComposerBanner.Children render={<ul />} aria-label={gt("Queued messages")}>
               {items.map((item, index) => (
@@ -249,7 +255,8 @@ function QueueDrawerContent(props: QueuedItemsDrawerProps) {
             </ComposerBanner.Children>
           </ComposerBanner.Scroll>
         </RevealDisclosure>
-      </ComposerBanner.Root>
-    </ComposerBanner.Attachment>
+      </div>
+      {props.renderPause?.(collapsible ? { listId, expanded, toggle } : undefined)}
+    </>
   );
 }

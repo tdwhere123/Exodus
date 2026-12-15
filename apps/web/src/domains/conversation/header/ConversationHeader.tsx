@@ -1,13 +1,15 @@
+import type { selectConversationWorkLocation } from "@exodus/client-runtime/conversation";
+import type { ClientSettings } from "@exodus/contracts/host";
+import { useCopyToClipboard, namedClipboardTarget } from "~/ui/hooks/useCopyToClipboard";
+import { workLocationLabel } from "./workLocation";
 import type { PopoverCreateHandle } from "~/ui/overlays/popover";
 import type { DomainProjectionState } from "@exodus/client-runtime/protocol/projection";
 import type { SegmentSwitchSuccess } from "@exodus/contracts/conversation";
 import type { CommandEnvelope } from "@exodus/contracts/protocol/command";
 import type { BotId, EntityVersion } from "@exodus/contracts/protocol/identity";
 import { T, useGT } from "gt-react";
-import { use, useState, type ReactNode, type Ref } from "react";
-import { createPortal } from "react-dom";
+import { useState, type ReactNode, type Ref } from "react";
 
-import { FirstMessageProjectSlot } from "./firstMessageProjectSlot";
 import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import {
@@ -25,7 +27,14 @@ import {
   WarningCircle,
   X,
 } from "~/ui/icons";
-import { Menu, MenuPopup, MenuTrigger } from "~/ui/overlays/menu";
+import {
+  Menu,
+  MenuPopup,
+  MenuTrigger,
+  MenuItem,
+  MenuItemLabel,
+  MenuSeparator,
+} from "~/ui/overlays/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
 import { Button } from "~/ui/primitives/button";
 import { Kbd } from "~/ui/primitives/kbd";
@@ -67,6 +76,7 @@ export interface ConversationHeaderBackCrumb {
 }
 
 export interface ConversationHeaderProps {
+  readonly showProjectMenu?: boolean;
   readonly botId?: BotId | null | undefined;
   readonly domainState?: DomainProjectionState | undefined;
   readonly projects?: ReadonlyArray<HeaderProjectLike> | undefined;
@@ -112,52 +122,30 @@ function resolveSubjectFromProps(
   };
 }
 
-export function ConversationHeader({
-  botId = null,
-  domainState,
-  projects,
-  subject: subjectProp,
-  projectName: projectNameProp,
-  backCrumb,
-  contextSlot,
-  companionStatus,
-  companionOpen = false,
-  companionHandle,
-  companionAnchorRef,
-  onOpenCompanion,
-  onToggleCompanion,
-  onOpenSearch,
-  searchShortcut,
-  onDispatchEnvelope,
-  onGrantRequired,
-  onSegmentSwitched,
-  onSegmentError,
-  createRequestId,
-}: ConversationHeaderProps) {
+function useSegmentActions(
+  {
+    domainState,
+    botId,
+    onDispatchEnvelope,
+    onGrantRequired,
+    onSegmentSwitched,
+    onSegmentError,
+    createRequestId,
+  }: Pick<
+    ConversationHeaderProps,
+    | "domainState"
+    | "botId"
+    | "onDispatchEnvelope"
+    | "onGrantRequired"
+    | "onSegmentSwitched"
+    | "onSegmentError"
+    | "createRequestId"
+  >,
+  projection: ConversationHeaderProjection | null,
+) {
   const gt = useGT();
-  const [restartOpen, setRestartOpen] = useState(false);
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-
-  const projection =
-    botId != null && domainState !== undefined
-      ? projectConversationHeaderState({ domainState, botId, projects })
-      : null;
-
-  const subject = resolveSubjectFromProps(
-    subjectProp,
-    projection,
-    gt("Conversation", { $context: "fallback header title when no bot is loaded" }),
-  );
-  const currentProjectTitle =
-    projection !== null ? (projection.currentProject?.title ?? null) : (projectNameProp ?? null);
-  // Main search still lives on Cmd/Ctrl+F and is not duplicated in the header.
-  const isMainSubject = subject.kind === "bot";
-  const firstMessageSlot = use(FirstMessageProjectSlot);
-  const projectSlot = isMainSubject ? firstMessageSlot : null;
-  const showRightSearch = !isMainSubject && onOpenSearch !== undefined;
-  const showSegmentMenu = projection?.canManageSegments === true;
-
   const reportError = (message: string) => {
     setActionError(message);
     onSegmentError?.(message);
@@ -211,6 +199,78 @@ export function ConversationHeader({
   };
   const handleReturnToProjectless = () =>
     runPlan((input) => buildSwitchProjectPlan({ ...input, projectId: null }));
+
+  return {
+    actionPending,
+    actionError,
+    setActionError,
+    runPlan,
+    handleSelectProject,
+    handleReturnToProjectless,
+  };
+}
+
+export function ConversationHeader({
+  botId = null,
+  domainState,
+  projects,
+  subject: subjectProp,
+  projectName: projectNameProp,
+  showProjectMenu = true,
+  backCrumb,
+  contextSlot,
+  companionStatus,
+  companionOpen = false,
+  companionHandle,
+  companionAnchorRef,
+  onOpenCompanion,
+  onToggleCompanion,
+  onOpenSearch,
+  searchShortcut,
+  onDispatchEnvelope,
+  onGrantRequired,
+  onSegmentSwitched,
+  onSegmentError,
+  createRequestId,
+}: ConversationHeaderProps) {
+  const gt = useGT();
+  const [restartOpen, setRestartOpen] = useState(false);
+  const projection =
+    botId != null && domainState !== undefined
+      ? projectConversationHeaderState({ domainState, botId, projects })
+      : null;
+
+  const subject = resolveSubjectFromProps(
+    subjectProp,
+    projection,
+    gt("Conversation", { $context: "fallback header title when no bot is loaded" }),
+  );
+  const currentProjectTitle =
+    projection !== null ? (projection.currentProject?.title ?? null) : (projectNameProp ?? null);
+  // Main search still lives on Cmd/Ctrl+F and is not duplicated in the header.
+  const isMainSubject = subject.kind === "bot";
+  const showRightSearch = !isMainSubject && onOpenSearch !== undefined;
+  const showSegmentMenu = projection?.canManageSegments === true;
+
+  const {
+    actionPending,
+    actionError,
+    setActionError,
+    runPlan,
+    handleSelectProject,
+    handleReturnToProjectless,
+  } = useSegmentActions(
+    {
+      domainState,
+      botId,
+      onDispatchEnvelope,
+      onGrantRequired,
+      onSegmentSwitched,
+      onSegmentError,
+      createRequestId,
+    },
+    projection,
+  );
   const handleOpenNewSegment = () => runPlan(buildOpenNewSegmentPlan);
   const handleRestoreSegment = (segment: HeaderRestorableSegment) =>
     runPlan((input) => buildRestoreSegmentPlan({ ...input, bindingId: segment.bindingId }));
@@ -243,6 +303,7 @@ export function ConversationHeader({
               type="button"
               data-slot="conversation-header-project"
               data-projectless={currentProjectTitle === null ? "true" : undefined}
+              aria-description={projection.currentProject?.workspaceRoot ?? undefined}
               aria-label={
                 currentProjectTitle === null
                   ? undefined
@@ -253,15 +314,11 @@ export function ConversationHeader({
         >
           <FolderSimple size={13} aria-hidden="true" />
           <span data-slot="conversation-header-project-name">
-            {currentProjectTitle ?? <T>Attach project</T>}
+            {currentProjectTitle ?? <T>Select project</T>}
           </span>
           <CaretDown size={11} aria-hidden="true" />
         </MenuTrigger>
-        <MenuPopup
-          align="start"
-          side={projectSlot ? "top" : "bottom"}
-          className="w-[min(22rem,calc(100vw-1rem))]"
-        >
+        <MenuPopup align="start" side="bottom" className="w-[min(22rem,calc(100vw-1rem))]">
           <HeaderProjectMenuItems
             projection={projection}
             actionPending={actionPending}
@@ -303,7 +360,7 @@ export function ConversationHeader({
 
           {!island && subjectControl}
 
-          {projectSlot && projectMenu ? createPortal(projectMenu, projectSlot) : projectMenu}
+          {showProjectMenu && projectMenu}
 
           {contextSlot ? <div data-slot="conversation-header-context">{contextSlot}</div> : null}
         </div>
@@ -477,12 +534,159 @@ export function ConnectedConversationHeader({
       {onGrantRequired === undefined ? (
         <ProjectGrantConfirmDialog
           blocker={grantBlocker}
+          projectName={envProjects.find((p) => p.id === grantBlocker?.projectId)?.workspaceRoot}
           domainState={domain.state}
           onClose={() => setGrantBlocker(null)}
           onDispatchEnvelope={dispatchEnvelope}
           createRequestId={() => newExodusRequestId()}
         />
       ) : null}
+    </>
+  );
+}
+
+export function ConversationWorkLocation({
+  domainState,
+  projects,
+  botId,
+  location,
+  host,
+  display,
+  onOpenFolder,
+  online,
+  onDispatchEnvelope,
+}: {
+  readonly domainState: DomainProjectionState;
+  readonly projects: readonly HeaderProjectLike[];
+  readonly botId: BotId | null;
+  readonly location: ReturnType<typeof selectConversationWorkLocation>;
+  readonly host: string | null;
+  readonly display: ClientSettings["workLocationDisplay"];
+  readonly onOpenFolder?: (() => boolean) | undefined;
+  readonly online: boolean;
+  readonly onDispatchEnvelope: NonNullable<ConversationHeaderProps["onDispatchEnvelope"]>;
+}) {
+  const gt = useGT();
+  const projection =
+    botId === null ? null : projectConversationHeaderState({ domainState, botId, projects });
+  const [blocker, setBlocker] = useState<ProjectGrantRequiredOutcome | null>(null);
+  const {
+    actionPending,
+    actionError,
+    setActionError,
+    handleSelectProject,
+    handleReturnToProjectless,
+  } = useSegmentActions(
+    {
+      domainState,
+      botId,
+      onDispatchEnvelope,
+      onGrantRequired: setBlocker,
+      createRequestId: newExodusRequestId,
+    },
+    projection,
+  );
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: namedClipboardTarget(gt("Full path")),
+  });
+  const project =
+    location.kind === "bound" ? projects.find((p) => p.id === location.projectId) : null;
+  const cwd = location.kind === "bound" && !project?.isScratch ? location.cwd : null;
+  const branch = location.kind === "bound" ? location.branch : null;
+  const label = !online
+    ? gt("Disconnected")
+    : actionPending
+      ? gt("Switching folder…")
+      : location.kind === "unknown"
+        ? gt("Location unknown")
+        : cwd
+          ? workLocationLabel(
+              cwd,
+              project?.workspaceRoot ?? null,
+              projects.flatMap((p) => (p.workspaceRoot && !p.isScratch ? [p.workspaceRoot] : [])),
+              display,
+            )
+          : projection
+            ? gt("Select project")
+            : gt("No folder");
+  const description = [host, label, branch].filter(Boolean).join(" · ");
+  return (
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              type="button"
+              data-slot="conversation-header-project"
+              data-projectless={!cwd || undefined}
+              aria-label={description}
+              aria-description={cwd ?? undefined}
+              aria-busy={actionPending}
+            />
+          }
+        >
+          <FolderSimple size={13} aria-hidden="true" />
+          {host && <span data-slot="location-host">{host}</span>}
+          <span data-slot="conversation-header-project-name" dir={cwd ? "rtl" : undefined}>
+            <bdi dir="ltr">{label}</bdi>
+          </span>
+          {branch && online && !actionPending && (
+            <span data-slot="location-branch">· {branch}</span>
+          )}
+          <CaretDown size={11} aria-hidden="true" />
+        </MenuTrigger>
+        <MenuPopup align="start" side="top" className="w-[min(22rem,calc(100vw-1rem))]">
+          <div data-slot="location-info">
+            <span>
+              <T>Next message</T> · {host ?? gt("Controller")}
+            </span>
+            <bdi dir="ltr">{cwd ?? label}</bdi>
+            {branch && <span>{gt("Git branch · {branch}", { branch })}</span>}
+            {!online && <span>{gt("Disconnected")}</span>}
+          </div>
+          {cwd && (
+            <>
+              {onOpenFolder && (
+                <MenuItem
+                  onClick={() => {
+                    if (!onOpenFolder()) setActionError(gt("Could not open folder."));
+                  }}
+                >
+                  <MenuItemLabel>{gt("Open folder")}</MenuItemLabel>
+                </MenuItem>
+              )}
+              <MenuItem onClick={() => void copyToClipboard(cwd, undefined)}>
+                <MenuItemLabel>{isCopied ? gt("Copied") : gt("Copy full path")}</MenuItemLabel>
+              </MenuItem>
+              <div data-slot="location-info">
+                <T>Location locking is unavailable. Commands and Workers cannot enforce it yet.</T>
+              </div>
+            </>
+          )}
+          {projection && (
+            <>
+              <MenuSeparator />
+              <HeaderProjectMenuItems
+                projection={projection}
+                actionPending={actionPending || !online}
+                onSelectProject={handleSelectProject}
+                onReturnToProjectless={handleReturnToProjectless}
+              />
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
+      {actionError && <span role="alert">{actionError}</span>}
+      {blocker && (
+        <ProjectGrantConfirmDialog
+          blocker={blocker}
+          projectName={projects.find((p) => p.id === blocker.projectId)?.workspaceRoot}
+          domainState={domainState}
+          onClose={() => setBlocker(null)}
+          onDispatchEnvelope={onDispatchEnvelope}
+          createRequestId={newExodusRequestId}
+        />
+      )}
     </>
   );
 }

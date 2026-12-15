@@ -36,7 +36,7 @@ function SubscribedRoomReplyAvatar({
   readonly displayName: string;
 }) {
   const avatar = useAtomValue(botAvatarAtomFamily(JSON.stringify([environmentId, botId])));
-  return <NeighborAvatar avatar={avatar} name={displayName} size={24} />;
+  return <NeighborAvatar avatar={avatar} name={displayName} size={22} />;
 }
 
 /** Subscribes only to the target bot's avatar field within domainProjection. */
@@ -50,7 +50,7 @@ export function RoomReplyAvatar({
   readonly displayName: string;
 }) {
   if (environmentId === null || typeof exodusStreams?.domainProjection !== "function") {
-    return <NeighborAvatar avatar={null} name={displayName} size={24} />;
+    return <NeighborAvatar avatar={null} name={displayName} size={22} />;
   }
   return (
     <SubscribedRoomReplyAvatar

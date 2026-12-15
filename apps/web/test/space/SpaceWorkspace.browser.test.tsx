@@ -41,6 +41,11 @@ function TestConversationView({ resource, visible }: ViewProps<"conversation">) 
       data-visible={visible ? "true" : "false"}
       style={{ display: "flex", flexDirection: "column", height: "100%", padding: 12, gap: 8 }}
     >
+      {resource.conversationId === mainId && (
+        <header data-slot="conversation-header" data-subject-kind="bot" data-companion-island="">
+          Mira
+        </header>
+      )}
       <input
         aria-label={`Draft ${resource.conversationId}`}
         value={draft}
@@ -266,6 +271,18 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     const draft = screen.getByRole("textbox", { name: `Draft ${mainId}` });
     await draft.fill("main draft");
     const editor = draft.element();
+    const tab = screen.getByRole("tab", { name: "Mira" });
+    const strip = tab.element().closest("[data-ex-activity-tabs]")!;
+    expect(getComputedStyle(strip).position).toBe("absolute");
+    const header = screen.container.querySelector<HTMLElement>("[data-companion-island]")!;
+    header.removeAttribute("data-companion-island");
+    expect(getComputedStyle(strip).position).not.toBe("absolute");
+    header.setAttribute("data-companion-island", "");
+    tab.element().focus();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await expect.element(page.getByRole("menu", { name: "Tab layout actions" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(tab).toHaveFocus();
     await commands.dragDockTab("Mira", '[data-dock="collapsed-resources-zone"]');
     await expect.poll(() => editor.closest('[data-ex-outlet="resources"]')).not.toBeNull();
     expect(screen.getByRole("tab", { name: "Mira" }).elements()).toHaveLength(1);
@@ -275,6 +292,11 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     await page.getByRole("menuitem", { name: "Study", exact: true }).click();
     const room = screen.getByRole("textbox", { name: `Draft ${roomConversationId}` });
     await room.fill("room draft");
+    expect(
+      getComputedStyle(
+        screen.getByRole("tab", { name: "Study" }).element().closest("[data-ex-activity-tabs]")!,
+      ).position,
+    ).toBe("relative");
     expect(store.getSnapshot().viewConversationId).toBe(roomConversationId);
     await commands.dragDockTab("Study", '[data-dock="split-zone"][data-side="bottom"]');
     await expect
@@ -282,6 +304,14 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       .toHaveLength(2);
     await draft.click();
     expect(store.getSnapshot().viewConversationId).toBe(mainId);
+    const split = store.getSnapshot().effectiveLayout;
+    await page.viewport(700, 900);
+    await expect.poll(() => store.getSnapshot().viewConversationId).toBeNull();
+    await page.viewport(1600, 900);
+    await expect.element(draft).toBeVisible();
+    expect(store.getSnapshot().effectiveLayout).toBe(split);
+    await expect.element(room).toHaveValue("room draft");
+    await draft.click();
     await room.click();
     expect(store.getSnapshot().viewConversationId).toBe(roomConversationId);
     await commands.dragDockTab(
@@ -553,10 +583,11 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       projectId: "proj-1" as ProjectId,
       path: "src/space/spaceLayout.ts",
     });
-    await expect.element(screen.getByTestId("shell-temporary-layer-bar")).toBeVisible();
+    await expect.element(screen.getByTestId("shell-temporary-layer-bar")).not.toBeInTheDocument();
     await expect.element(screen.getByTestId("file-scroll-src/space/spaceLayout.ts")).toBeVisible();
 
-    await userEvent.click(screen.getByTestId("temp-layer-back"));
+    await userEvent.click(screen.getByTestId("space-switcher-trigger"));
+    await userEvent.click(page.getByRole("menuitem", { name: "Back to previous layout" }));
     await expect.element(screen.getByTestId("conv-view-main")).toBeVisible();
     await vi.waitFor(() => {
       expect(screen.getByTestId("conv-scroll-main").element()).toBe(originalNode);
@@ -616,21 +647,40 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     store.activateView("resources", resourceRefIdentityKey(file));
     await expect.poll(dock).toBeCloseTo(640, 0);
     store.commitResourcesWidth(store.getSnapshot().revision, 395);
-    await expect.poll(dock).toBeCloseTo(395, 0);
+    await expect.poll(dock).toBeCloseTo(520, 0);
     const separator = screen.getByRole("separator", { name: "Resize resource panel" });
     (separator.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
     await expect.poll(dock).toBeCloseTo(640, 0);
 
-    for (const viewport of [1120, 980, 765]) {
+    for (const viewport of [1120, 1040, 1005]) {
       await page.viewport(viewport, 820);
       await expect.poll(activity).toBeCloseTo(420, 0);
       expect(activity()).toBeGreaterThanOrEqual(420);
-      expect(dock()).toBeGreaterThanOrEqual(280);
+      expect(dock()).toBeGreaterThanOrEqual(520);
       expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBe(640);
     }
-    await page.viewport(764, 820);
+    for (const viewport of [1004, 1005, 1036, 764]) {
+      await page.viewport(viewport, 820);
+      await expect.poll(dock).toBeUndefined();
+      await expect
+        .element(screen.getByRole("dialog", { name: "Resource panel" }))
+        .not.toBeInTheDocument();
+      expect(store.getSnapshot().effectiveLayout.resources.collapsed).toBe(false);
+    }
+    await page.viewport(1037, 820);
+    await expect.poll(dock).toBeGreaterThanOrEqual(520);
+    await page.viewport(720, 820);
+    await expect.poll(dock).toBeUndefined();
+    const layer = store.getSnapshot().effectiveLayout;
+    expect(store.openFocusMode()).toBe(true);
+    await expect.poll(() => screen.container.querySelector("[data-ex-focus-stage]")).not.toBeNull();
+    store.popTemporaryLayer();
+    await expect.poll(() => screen.container.querySelector("[data-ex-focus-stage]")).toBeNull();
+    expect(screen.container.querySelector("[data-ex-sheet-panel]")).toBeNull();
+    expect(openWorkspaceResource(store, file, true)).toBe(true);
     await expect.element(screen.getByRole("dialog", { name: "Resource panel" })).toBeVisible();
+    expect(store.getSnapshot().effectiveLayout).toEqual(layer);
     await page.viewport(1440, 820);
     await expect.poll(navigation).toBe(248);
     await expect.poll(dock).toBeCloseTo(640, 0);
@@ -639,7 +689,7 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
   });
 
   it("lets the portal handle Escape first and restores the editor, selection and scroll after the sheet", async () => {
-    await page.viewport(800, 720);
+    await page.viewport(680, 720);
     using fixture = createDisposableSpaceStore();
     const { store } = fixture;
     await using screen = await render(
@@ -681,7 +731,7 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(scroller.scrollTop).toBe(170);
   });
 
-  it("enforces center >= 420px floor, degrades to Sheet cleanly without ResizeObserver errors, and keeps disabled components unloaded until enabled", async () => {
+  it("enforces center >= 420px floor, auto-hides cleanly without ResizeObserver errors, and keeps disabled components unloaded until enabled", async () => {
     using errorCapture = captureBrowserErrors();
     await page.viewport(1280, 800);
 
@@ -714,15 +764,18 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(workspaceEl.getAttribute("data-ex-presentation")).toBe("dock");
     expect(activityEl.getBoundingClientRect().width).toBeGreaterThanOrEqual(420);
 
-    await page.viewport(800, 800);
+    await page.viewport(730, 800);
     await vi.waitFor(() => {
-      expect(workspaceEl.getAttribute("data-ex-presentation")).toBe("sheet");
+      expect(workspaceEl.getAttribute("data-ex-presentation")).toBe("dock");
       expect(activityEl.getBoundingClientRect().width).toBeGreaterThanOrEqual(420);
-      expect(screen.getByRole("dialog", { name: "Resource panel" }).element()).toBeTruthy();
+      expect(
+        screen.container.querySelector("[data-ex-resources-panel], [data-ex-sheet-panel]"),
+      ).toBeNull();
     });
 
     await page.viewport(1280, 800);
     await vi.waitFor(() => {
+      expect(screen.container.querySelector("[data-ex-resources-panel]")).toBeTruthy();
       expect(workspaceEl.getAttribute("data-ex-presentation")).toBe("dock");
       expect(activityEl.getBoundingClientRect().width).toBeGreaterThanOrEqual(420);
     });
@@ -734,7 +787,7 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
   });
 
   it("enables a terminal in place and keeps it visible during Sheet-to-Sheet resize", async () => {
-    await page.viewport(800, 800);
+    await page.viewport(660, 800);
     const load = vi.fn(async () => ({ default: TestLazyTerminalView }));
     const terminalManifest = testViewManifests(load).find(
       (manifest) => manifest.kind === "terminal",
@@ -742,11 +795,11 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     using fixture = createDisposableSpaceStore([terminalManifest]);
     const { store } = fixture;
     const subscribe = vi.spyOn(store.registry, "subscribe");
-    store.openResourceInTemporaryLayer({ kind: "terminal", terminalId: "sheet-terminal" });
     await using screen = await render(<ExodusShell store={store} />, {
       container: fullViewportContainer(),
     });
     const sheet = screen.getByRole("dialog", { name: "Resource panel" });
+    store.openResourceInTemporaryLayer({ kind: "terminal", terminalId: "sheet-terminal" });
     await expect.element(sheet.getByTestId("generic-resource-enable")).toBeVisible();
     expect(subscribe).not.toHaveBeenCalled();
     expect(load).not.toHaveBeenCalled();
@@ -759,7 +812,7 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
     expect(load).toHaveBeenCalledTimes(1);
     expect(subscribe).toHaveBeenCalledTimes(1);
 
-    await page.viewport(840, 800);
+    await page.viewport(700, 800);
     await expect.element(terminal).toBeVisible();
     expect(terminal.element()).toBe(node);
     expect(node.closest('[data-ex-outlet="sheet"]')).toBe(outlet);
@@ -858,6 +911,35 @@ describe("SpaceWorkspace & ExodusShell browser verification", () => {
       .poll(() => workspace?.getAttribute("data-ex-layout-animation-suppressed"))
       .toBe("false");
     expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBeGreaterThan(before);
+  });
+
+  it("resists a short pull, collapses past the minimum, and retains the last usable width", async () => {
+    await page.viewport(1280, 800);
+    using fixture = createDisposableSpaceStore();
+    const { store } = fixture;
+    store.setResourcesCollapsed(false);
+    await using screen = await render(<ExodusShell store={store} />, {
+      container: fullViewportContainer(),
+    });
+    const panel = screen.container.querySelector<HTMLElement>("[data-ex-resources-panel]")!;
+    const before = store.getSnapshot().effectiveLayout.resources.preferredWidthPx;
+    await commands.panelPointer("down");
+    try {
+      await commands.panelPointer("move", panel.clientWidth - 280 + 18);
+      await expect.poll(() => panel.style.clipPath).toContain("inset");
+      expect(store.getSnapshot().effectiveLayout.resources.collapsed).toBe(false);
+      await commands.panelPointer("move", 64);
+    } finally {
+      await commands.panelPointer("up");
+    }
+    await expect.poll(() => store.getSnapshot().effectiveLayout.resources.collapsed).toBe(true);
+    expect(store.getSnapshot().effectiveLayout.resources.preferredWidthPx).toBe(before);
+    await page.viewport(1540, 800);
+    await expect.poll(() => panel.isConnected).toBe(false);
+    store.setResourcesCollapsed(false);
+    await expect
+      .poll(() => screen.container.querySelector("[data-ex-resources-panel]")?.clientWidth)
+      .toBe(before);
   });
 
   it("closes only the focused nested file and hands focus to its surviving tab", async () => {

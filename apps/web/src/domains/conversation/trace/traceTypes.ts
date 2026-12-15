@@ -19,6 +19,7 @@ export interface ToolTraceStep {
   readonly kind: "thinking" | "read" | "edit" | "command" | "search" | "delegate";
   readonly label: string;
   readonly detail?: string;
+  readonly executionLocation?: { readonly host: string; readonly cwd: string };
   readonly lineStats?: {
     readonly additions: number | undefined;
     readonly deletions: number | undefined;

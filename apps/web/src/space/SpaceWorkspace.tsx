@@ -25,6 +25,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { observeResize } from "~/ui/dom/observeResize";
+import { useResponsiveResources } from "./layout/useResponsiveResources";
 import { registerExodusViewManifests } from "./exodusViewManifests";
 import type { ConnectedAddableView } from "./connected-panel/ConnectedTabBar";
 import { ActivityTabsBar, buildResourcePaneChrome } from "./connected-panel/ResourcePaneStrip";
@@ -53,7 +54,6 @@ import {
   type LayoutOutletSlot,
   resourcePanes,
   type ResourcePresentation,
-  shouldUseSheetPresentation,
   type ViewRef,
 } from "./spaceLayout";
 import { SpaceLayoutConflictNotice } from "./SpaceLayoutConflictNotice";
@@ -79,6 +79,7 @@ export interface SpaceWorkspaceProps {
       }
     | null
     | undefined;
+  readonly onWorkbenchHidden?: (hidden: boolean) => void;
   readonly onPresentationChange?: (presentation: ResourcePresentation) => void;
 }
 
@@ -129,6 +130,7 @@ export function SpaceWorkspace({
   stageOverlay,
   suppressLayoutAnimation: externalSuppressLayoutAnimation = false,
   compactNavigation = null,
+  onWorkbenchHidden,
   onPresentationChange,
 }: SpaceWorkspaceProps) {
   const expandedNavigation = compactNavigation?.open;
@@ -159,7 +161,14 @@ export function SpaceWorkspace({
     createPanelsLayoutEngineInstance(snapshot.effectiveLayout),
   );
   const activeEngine = layoutEngine ?? internalEngine;
-  const effectiveLayout = snapshot.effectiveLayout;
+  const { layout: effectiveLayout, presentation: effectivePresentation } = useResponsiveResources(
+    snapshot,
+    store,
+    stageWidthPx,
+    stageRef,
+    lastWorkspaceFocus,
+    onWorkbenchHidden,
+  );
   const reducedMotion = useExodusReducedMotion();
   const dockDrag = useDockDrag({
     reducedMotion,
@@ -189,6 +198,8 @@ export function SpaceWorkspace({
       if (change.kind === "resize") setIsDraggingResize(change.active);
       else if (change.kind === "user-commit") {
         store.commitResourcesWidth(change.revision, change.preferredWidthPx);
+      } else if (change.kind === "collapse") {
+        if (change.revision === store.getSnapshot().revision) store.setResourcesCollapsed(true);
       } else if (change.kind === "reset-width") {
         store.resetResourcesWidth(change.revision);
       } else if (change.kind === "split-commit") {
@@ -198,12 +209,6 @@ export function SpaceWorkspace({
   }, [activeEngine, store]);
 
   const resourcesOpen = !effectiveLayout.resources.collapsed;
-  const effectivePresentation: ResourcePresentation =
-    snapshot.effectivePresentation !== "dock"
-      ? snapshot.effectivePresentation
-      : shouldUseSheetPresentation(stageWidthPx, resourcesOpen)
-        ? "sheet"
-        : "dock";
 
   const overlay =
     resourcesOpen || effectivePresentation === "focus" ? effectivePresentation : "dock";
@@ -245,17 +250,39 @@ export function SpaceWorkspace({
     window.addEventListener("keydown", onEscape);
     return () => {
       window.removeEventListener("keydown", onEscape);
-      if (!trigger) return;
+      const focusedPane =
+        document.activeElement?.closest<HTMLElement>("[data-pane-id]")?.dataset.paneId;
       // The old focus button is recreated with the dock. Wait for the portal transfer.
       requestAnimationFrame(() => {
         if (!stage.isConnected || store.getSnapshot().activeSpaceId !== spaceId) return;
         if (document.activeElement !== document.body && !surface.contains(document.activeElement))
           return;
-        const destination = trigger.isConnected
-          ? trigger
-          : trigger.hasAttribute("data-ex-focus-trigger")
-            ? stage.querySelector<HTMLElement>("[data-ex-focus-trigger]")
+        // Widening the sheet transfers its view to the dock. Focusing the old
+        // activity editor here would also switch the active conversation.
+        const { effectiveLayout, viewConversationId } = store.getSnapshot();
+        const dock =
+          overlay === "sheet" && !effectiveLayout.resources.collapsed
+            ? stage.querySelector("[data-ex-resources-panel]:not([inert])")
             : null;
+        const paneId =
+          focusedPane ??
+          (dock &&
+            resourcePanes(effectiveLayout.resources).find((pane) => {
+              const resource = getActivePaneView(pane)?.resource;
+              return (
+                resource?.kind === "conversation" && resource.conversationId === viewConversationId
+              );
+            })?.id);
+        const dockTab = dock?.querySelector<HTMLElement>(
+          `${paneId ? `[data-pane-id="${CSS.escape(paneId)}"] ` : ""}[role="tab"][aria-selected="true"]`,
+        );
+        const destination =
+          dockTab ??
+          (trigger?.isConnected
+            ? trigger
+            : trigger?.hasAttribute("data-ex-focus-trigger")
+              ? stage.querySelector<HTMLElement>("[data-ex-focus-trigger]")
+              : null);
         if (
           !destination ||
           !shell?.contains(destination) ||
@@ -335,7 +362,8 @@ export function SpaceWorkspace({
   const activeActivityView = activeExtraView ?? anchorViewRef;
   const panes = resourcePanes(effectiveLayout.resources);
   const placements = resolveKeepAlivePlacements({
-    snapshot,
+    snapshot:
+      effectiveLayout === snapshot.effectiveLayout ? snapshot : { ...snapshot, effectiveLayout },
     anchorViewRef,
     activeActivityView,
     outlets,
@@ -505,6 +533,7 @@ export function SpaceWorkspace({
           ) : (
             <PanelsLayoutSurface
               engine={internalEngine}
+              registry={registry}
               frame={frame}
               availableWidthPx={stageWidthPx}
               bindOutlet={bindOutlet}

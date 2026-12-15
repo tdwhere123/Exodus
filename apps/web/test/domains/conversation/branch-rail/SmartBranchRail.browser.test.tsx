@@ -68,6 +68,163 @@ function Host({
 }
 
 describe("SmartBranchRail", () => {
+  it("keeps the resting and expanded curve on its real buttons when the window is translated", async () => {
+    await page.viewport(1200, 800);
+    const items = Array.from({ length: 40 }, (_, i) =>
+      turn(String(i), "user", i ? String(i - 1) : null),
+    );
+    const branch = turn("child", "assistant", "37", "fork");
+    const select = vi.fn();
+    await using screen = await render(
+      <div {...resolveExodusThemeAttributes()} style={{ width: 900, height: 520 }}>
+        <SmartBranchRail
+          items={[...items, branch]}
+          activeBranchId="main"
+          visibleRange={{ start: 39, end: 39 }}
+          onSelectTurn={select}
+        />
+      </div>,
+      { router: false },
+    );
+    const edge = screen.container.querySelector<SVGPathElement>("path[data-fork]")!;
+    const parent = screen.container.querySelector<HTMLElement>('[data-turn-id="37"]')!;
+    const child = screen.container.querySelector<HTMLElement>('[data-turn-id="child"]')!;
+    const checkAlignment = () => {
+      const matrix = edge.getScreenCTM()!;
+      for (const [distance, button] of [
+        [0, parent],
+        [edge.getTotalLength(), child],
+      ] as const) {
+        const point = edge.getPointAtLength(distance).matrixTransform(matrix);
+        const rect = button.getBoundingClientRect();
+        expect(point.x).toBeCloseTo(rect.left + rect.width / 2, 0);
+        expect(point.y).toBeCloseTo(rect.top + rect.height / 2, 0);
+        expect(button.contains(document.elementFromPoint(point.x, point.y))).toBe(true);
+      }
+    };
+    expect(child.getBoundingClientRect().top - parent.getBoundingClientRect().top).toBeGreaterThan(
+      30,
+    );
+    checkAlignment();
+    await userEvent.hover(child);
+    checkAlignment();
+    await userEvent.click(child);
+    await expect
+      .poll(() => screen.container.querySelector('[data-branch-part="preview"]'))
+      .toBeNull();
+    expect(select).toHaveBeenCalledExactlyOnceWith(branch);
+  });
+
+  it("keeps sibling fork shortcuts bounded and opens each real branch by keyboard", async () => {
+    await page.viewport(1200, 800);
+    const branches = Array.from({ length: 20 }, (_, i) =>
+      turn("f" + i, "assistant", "29", "fork" + i),
+    );
+    const onSelectTurn = vi.fn();
+    await using screen = await render(
+      <div {...resolveExodusThemeAttributes()} style={{ width: 900, height: 520 }}>
+        <SmartBranchRail
+          items={[
+            ...Array.from({ length: 30 }, (_, i) =>
+              turn(String(i), "user", i ? String(i - 1) : null),
+            ),
+            ...branches,
+          ]}
+          activeBranchId="main"
+          visibleRange={{ start: 0, end: 0 }}
+          onSelectTurn={onSelectTurn}
+        />
+      </div>,
+      { router: false },
+    );
+    const rail = screen.container.querySelector<HTMLElement>("[data-branch-rail]")!;
+    expect(rail.offsetWidth).toBeLessThan(60);
+    expect(rail.querySelectorAll("[data-branch-node]")).toHaveLength(11);
+    rail.querySelector<HTMLElement>("[tabindex='0']")!.focus();
+    await userEvent.keyboard("{End}{Enter}");
+    const choices = () =>
+      document.querySelectorAll<HTMLElement>('[data-branch-part="fork-choices"] button');
+    await vi.waitFor(() => expect(choices()).toHaveLength(20));
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("data-turn-id")).toBe("f0"));
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(choices()).toHaveLength(20));
+    expect(onSelectTurn).not.toHaveBeenCalled();
+    choices()[19]!.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onSelectTurn).toHaveBeenCalledExactlyOnceWith(branches[19]);
+  });
+  it("keeps a bounded, hittable slice and mounts distant keyboard destinations before focus", async () => {
+    await page.viewport(1200, 800);
+    const items = Array.from({ length: 1000 }, (_, i) =>
+      turn(String(i), "user", i ? String(i - 1) : null),
+    );
+    const select = vi.fn();
+    const timelineRef = { current: document.createElement("div") };
+    const host = (start: number, rows = items) => (
+      <div {...resolveExodusThemeAttributes()} style={{ width: 900, height: 520 }}>
+        <SmartBranchRail
+          timelineRef={timelineRef}
+          items={rows}
+          activeBranchId="main"
+          visibleRange={{ start, end: start }}
+          onSelectTurn={select}
+        />
+      </div>
+    );
+    await using screen = await render(host(480), { router: false });
+    const viewport = screen.container.querySelector<HTMLElement>(
+      '[data-branch-part="rail-viewport"]',
+    )!;
+    const buttons = () => viewport.querySelectorAll<HTMLElement>("[data-branch-node]");
+    const visible = () =>
+      [...buttons()].filter((button) => Number(getComputedStyle(button).opacity) > 0);
+    await vi.waitFor(() =>
+      expect(visible().map((button) => button.dataset.turnId)).toEqual(["479", "480", "481"]),
+    );
+    expect(getComputedStyle(buttons()[0]!).pointerEvents).toBe("none");
+    await userEvent.hover(viewport);
+    await vi.waitFor(() => expect(visible()).toHaveLength(11));
+    await userEvent.unhover(viewport);
+    await vi.waitFor(() => expect(visible()).toHaveLength(3));
+    expect(buttons()).toHaveLength(11);
+    expect(viewport.querySelectorAll("path")).toHaveLength(12);
+    expect(viewport.dataset.fadeStart).toBe("true");
+    expect(viewport.dataset.fadeEnd).toBe("true");
+    const rect = viewport.getBoundingClientRect();
+    expect(rect.height).toBe(224);
+    expect(
+      document.elementFromPoint(rect.left + 12, rect.top - 10)?.closest("[data-branch-rail]"),
+    ).toBeNull();
+    viewport.querySelector<HTMLElement>('[tabindex="0"]')!.focus();
+    for (const [key, id] of [
+      ["Home", "0"],
+      ["End", "999"],
+      ["ArrowUp", "998"],
+    ] as const) {
+      await userEvent.keyboard("{" + key + "}");
+      const active = document.activeElement!;
+      expect(active.getAttribute("data-turn-id")).toBe(id);
+      expect(active.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.top);
+      expect(active.getBoundingClientRect().bottom).toBeLessThanOrEqual(rect.bottom);
+      expect(getComputedStyle(active).outlineStyle).not.toBe("none");
+    }
+    await userEvent.keyboard("{Enter}");
+    expect(select).toHaveBeenCalledWith(items[998]);
+    await screen.rerender(host(0, items.slice(0, 30)));
+    await screen.rerender(host(0));
+    expect(viewport.dataset.fadeStart).toBeUndefined();
+    viewport.querySelector<HTMLElement>('[tabindex="0"]')!.focus();
+    await userEvent.keyboard("{End}");
+    viewport.dispatchEvent(
+      new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 16 }),
+    );
+    await vi.waitFor(() => expect(viewport.dataset.fadeStart).toBeUndefined());
+    await screen.rerender(host(999));
+    expect(viewport.dataset.fadeEnd).toBeUndefined();
+    expect(buttons()).toHaveLength(11);
+  });
+
   it("draws only conversation turns, with hollow user and filled assistant nodes", async () => {
     await page.viewport(1200, 800);
     await using screen = await render(<Host width={900} />, { router: false });
@@ -88,6 +245,11 @@ describe("SmartBranchRail", () => {
     expect(getComputedStyle(userDot).boxShadow).toContain("inset");
     expect(getComputedStyle(assistantDot).boxShadow).toBe("none");
     expect(screen.container.querySelectorAll("path[data-fork]")).toHaveLength(1);
+    expect(
+      [...nodes]
+        .filter((node) => !node.hasAttribute("data-reveal"))
+        .map((node) => node.dataset.turnId),
+    ).toEqual(["a1", "u2", "a2", "f1", "f2"]);
     expect(screen.container.querySelector('[data-turn-id="f1"]')?.hasAttribute("data-lit")).toBe(
       false,
     );

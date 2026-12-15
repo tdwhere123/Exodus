@@ -1,5 +1,5 @@
+import { useState } from "react";
 import { T, useGT } from "gt-react";
-import { ProviderMark, resolveProviderMarkId } from "~/ui/brand/ProviderMark";
 import { WorkerAvatar } from "~/ui/brand/WorkerAvatar";
 
 import {
@@ -8,11 +8,10 @@ import {
   CaretRight,
   CaretUpDown,
   Check,
-  Clock,
   DotsThree,
   FolderSimple,
   GitFork,
-  IdentificationCard,
+  Gear,
   Lock,
   MinusCircle,
   Wrench,
@@ -23,7 +22,6 @@ import { PortraitStage } from "~/ui/motion/PortraitStage";
 import {
   FloatingDetailsControl,
   FloatingDetailsDivider,
-  FloatingDetailsHeader,
   FloatingDetailsSection,
 } from "~/ui/overlays/FloatingDetailsCard";
 import {
@@ -125,11 +123,7 @@ function CompanionState({
 
 type CompanionMenuActions = Pick<
   CompanionCardProps,
-  | "onSelectModel"
-  | "onOpenPersonaHistory"
-  | "onCreateFork"
-  | "onSetMainBot"
-  | "onResetConversationView"
+  "onSelectModel" | "onCreateFork" | "onSetMainBot" | "onResetConversationView"
 >;
 
 function CompanionDetails({
@@ -152,91 +146,125 @@ function CompanionDetails({
   readonly bot: CompanionBotModel;
 }) {
   const gt = useGT();
+  const [panel, setPanel] = useState<"project" | "automation" | null>(null);
+  const showAutomation = Boolean(
+    automationsSlot && (menuActions.automationAttention || panel === "automation"),
+  );
+  const hasProject = Boolean(onBindProject || onChooseProject || onSelectProject || bot.project);
+  const agreements = onOpenPersona ?? menuActions.onOpenPersonaHistory;
+  const divider = bot.displayName.indexOf(" · ");
+  const hasByline = divider > 0 && divider + 3 < bot.displayName.length;
   const hasMenu = Boolean(
-    (modelInComposer && onSelectModel) ||
-    menuActions.onOpenPersonaHistory ||
+    (hasProject && !bot.project) ||
+    onSelectModel ||
     menuActions.onCreateFork ||
     menuActions.onSetMainBot ||
     menuActions.onResetConversationView,
   );
-
   return (
     <div className={className} data-slot="companion-card" data-status="ready">
-      <FloatingDetailsHeader
-        actions={
-          <>
-            {onManageBot && (
-              <FloatingDetailsControl
-                part="meta"
-                data-slot="companion-configure-btn"
-                aria-label={gt("Configure {name}", { name: bot.displayName })}
-                onClick={onManageBot}
-              >
-                <T>Configure</T>
-              </FloatingDetailsControl>
-            )}
-            {hasMenu && (
-              <CompanionMenu
-                {...menuActions}
-                onSelectModel={modelInComposer ? onSelectModel : undefined}
-                name={bot.displayName}
-              />
-            )}
-          </>
-        }
-        portrait={<BotPortrait bot={bot} />}
-        subtitle={bot.statusSubtitle}
-        title={bot.displayName}
-      />
-
-      <FloatingDetailsDivider />
-      <CompanionModelAndProject
-        modelInComposer={modelInComposer}
-        bot={bot}
-        onBindProject={onBindProject}
-        onChooseProject={onChooseProject}
-        onSelectModel={onSelectModel}
-        onSelectProject={onSelectProject}
-        projectOptions={projectOptions}
-      />
-
-      {bot.runningWorkers.length > 0 ? (
+      <div data-slot="companion-identity">
+        <BotPortrait bot={bot} />
+        <strong>{hasByline ? bot.displayName.slice(0, divider) : bot.displayName}</strong>
+        {hasByline && (
+          <span data-slot="companion-byline">{bot.displayName.slice(divider + 3)}</span>
+        )}
+        {bot.modelId && !bot.modelIssue && (
+          <span data-slot="companion-default-model">
+            {gt("Default model")} · {bot.modelLabel}
+            {bot.effortLabel && <> · {bot.effortLabel}</>}
+          </span>
+        )}
+        {!modelInComposer && bot.contextUsage && <ContextRing usage={bot.contextUsage} />}
+        {bot.statusSubtitle &&
+          (onSelectModel && bot.modelIssue ? (
+            <button type="button" data-slot="companion-model-issue" onClick={onSelectModel}>
+              {bot.statusSubtitle} · {gt("Choose model")}
+            </button>
+          ) : (
+            <span data-slot="companion-meta">{bot.statusSubtitle}</span>
+          ))}
+        <div data-slot="companion-actions">
+          {onManageBot && (
+            <FloatingDetailsControl
+              part="icon"
+              data-slot="companion-configure-btn"
+              aria-label={gt("Configure {name}", { name: bot.displayName })}
+              onClick={onManageBot}
+            >
+              <Gear aria-hidden="true" size={16} />
+            </FloatingDetailsControl>
+          )}
+          {hasMenu && (
+            <CompanionMenu
+              {...menuActions}
+              name={bot.displayName}
+              onSelectModel={onSelectModel}
+              onLocation={
+                hasProject && !bot.project
+                  ? () => setPanel(panel === "project" ? null : "project")
+                  : undefined
+              }
+            />
+          )}
+        </div>
+      </div>
+      {(agreements || (automationsSlot && !menuActions.automationAttention)) && (
+        <div data-slot="companion-links">
+          {agreements && (
+            <button type="button" onClick={agreements}>
+              <T>Long-Term Agreements</T>
+            </button>
+          )}
+          {automationsSlot && !menuActions.automationAttention && (
+            <button
+              type="button"
+              aria-expanded={showAutomation}
+              onClick={() => setPanel(panel === "automation" ? null : "automation")}
+            >
+              <T>Automations</T>
+            </button>
+          )}
+        </div>
+      )}
+      {showAutomation && <div data-slot="companion-automations-slot">{automationsSlot}</div>}
+      {bot.runningWorkers.length > 0 && (
         <CompanionWorkers bot={bot} onOpenWorker={onOpenWorker} workers={bot.runningWorkers} />
-      ) : null}
-
-      {automationsSlot ? (
-        <>
-          <FloatingDetailsDivider />
-          <div data-slot="companion-automations-slot">{automationsSlot}</div>
-        </>
-      ) : null}
-
-      <FloatingDetailsDivider />
-      <FloatingDetailsSection>
+      )}
+      {(bot.project || panel === "project") && (
+        <CompanionProject
+          bot={bot}
+          onBindProject={onBindProject}
+          onChooseProject={onChooseProject}
+          onSelectProject={onSelectProject}
+          projectOptions={projectOptions}
+        />
+      )}
+      {defaultSkillsExpanded && (
         <CompanionSkills
-          defaultSkillsExpanded={defaultSkillsExpanded}
+          defaultSkillsExpanded
           onSelectSkill={onSelectSkill}
           skills={bot.skills}
           skillsStatus={bot.skillsStatus}
         />
-        <CompanionPersona onOpenPersona={onOpenPersona} persona={bot.persona} />
-      </FloatingDetailsSection>
+      )}
     </div>
   );
 }
 
 function CompanionMenu({
   name,
+  onLocation,
   onSelectModel,
-  onOpenPersonaHistory,
   onCreateFork,
   onSetMainBot,
   onResetConversationView,
-}: CompanionMenuActions & { readonly name: string }) {
+}: CompanionMenuActions & {
+  readonly name: string;
+  onLocation: (() => void) | undefined;
+}) {
   const gt = useGT();
-  const hasPrimaryActions = Boolean(
-    onSelectModel || onOpenPersonaHistory || onCreateFork || onSetMainBot,
-  );
+  const hasPrimaryActions = Boolean(onLocation || onSelectModel || onCreateFork || onSetMainBot);
   return (
     <Menu>
       <MenuTrigger
@@ -251,17 +279,14 @@ function CompanionMenu({
         <DotsThree aria-hidden="true" size={15} weight="regular" />
       </MenuTrigger>
       <MenuPopup align="end">
+        {onLocation && (
+          <MenuItem onClick={onLocation}>
+            <MenuItemLabel>{gt("Main conversation work location")}</MenuItemLabel>
+          </MenuItem>
+        )}
         {onSelectModel ? (
           <MenuItem onClick={onSelectModel}>
             <MenuItemLabel>{gt("Change model in settings")}</MenuItemLabel>
-          </MenuItem>
-        ) : null}
-        {onOpenPersonaHistory ? (
-          <MenuItem onClick={onOpenPersonaHistory}>
-            <Clock aria-hidden="true" size={15} weight="regular" />
-            <MenuItemLabel>
-              <T>Persona history</T>
-            </MenuItemLabel>
           </MenuItem>
         ) : null}
         {onCreateFork ? (
@@ -294,22 +319,15 @@ function CompanionMenu({
   );
 }
 
-function CompanionModelAndProject({
+function CompanionProject({
   bot,
-  modelInComposer,
-  onSelectModel,
   onSelectProject,
   onBindProject,
   projectOptions,
   onChooseProject,
 }: Pick<
   CompanionCardProps,
-  | "modelInComposer"
-  | "onSelectModel"
-  | "onSelectProject"
-  | "onBindProject"
-  | "projectOptions"
-  | "onChooseProject"
+  "onSelectProject" | "onBindProject" | "projectOptions" | "onChooseProject"
 > & {
   readonly bot: CompanionBotModel;
 }) {
@@ -318,34 +336,7 @@ function CompanionModelAndProject({
   const hasProjectDropdown =
     Boolean(onChooseProject) && ((projectOptions?.length ?? 0) > 0 || bot.project !== null);
   return (
-    <FloatingDetailsSection>
-      {!modelInComposer && (
-        <FloatingDetailsControl
-          className={onSelectModel ? undefined : "cursor-default"}
-          data-slot="companion-model-row"
-          onClick={onSelectModel}
-          part="row"
-          render={onSelectModel ? undefined : <div />}
-          title={onSelectModel ? gt("Change model in settings") : undefined}
-        >
-          <ProviderMark id={resolveProviderMarkId(bot.modelId ?? bot.modelLabel)} size={15} />
-          <span data-slot="companion-row-label">
-            <span>{bot.modelLabel}</span>
-            {bot.effortLabel ? (
-              <span data-slot="companion-effort-label"> · {bot.effortLabel}</span>
-            ) : null}
-          </span>
-          <ContextRing usage={bot.contextUsage} />
-          {onSelectModel ? (
-            <CaretRight
-              aria-hidden="true"
-              data-slot="companion-trailing-icon"
-              size={14}
-              weight="regular"
-            />
-          ) : null}
-        </FloatingDetailsControl>
-      )}
+    <FloatingDetailsSection label={gt("Main conversation work location")}>
       {hasProjectDropdown && onChooseProject ? (
         <Menu>
           <MenuTrigger
@@ -544,40 +535,5 @@ function SkillItem({
     </button>
   ) : (
     <div {...data}>{content}</div>
-  );
-}
-
-function CompanionPersona({
-  persona,
-  onOpenPersona,
-}: Pick<CompanionCardProps, "onOpenPersona"> & { readonly persona: CompanionBotModel["persona"] }) {
-  const gt = useGT();
-  if (!persona?.summary && !onOpenPersona) return null;
-  return (
-    <FloatingDetailsControl
-      aria-label={
-        persona?.summary
-          ? gt("Persona: {summary}", { summary: persona.summary })
-          : gt("Read persona document")
-      }
-      className={onOpenPersona ? undefined : "cursor-default"}
-      data-slot="companion-persona-row"
-      onClick={onOpenPersona}
-      part="row"
-      render={onOpenPersona ? undefined : <div />}
-    >
-      <IdentificationCard aria-hidden="true" size={15} weight="regular" />
-      <span data-slot="companion-persona-summary">
-        {persona?.summary || <T>Read persona document</T>}
-      </span>
-      {onOpenPersona ? (
-        <CaretRight
-          aria-hidden="true"
-          data-slot="companion-trailing-icon"
-          size={14}
-          weight="regular"
-        />
-      ) : null}
-    </FloatingDetailsControl>
   );
 }

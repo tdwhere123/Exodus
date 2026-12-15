@@ -14,6 +14,9 @@ export const CRISP_TRANSITION = {
   ease: EXODUS_EASE_CRISP,
 } as const satisfies Transition;
 
+export const PAGE_ENTER = { duration: 0.13, delay: 0.05, ease: EXODUS_EASE_SMOOTH } as const;
+export const PAGE_EXIT = { duration: 0.07, ease: EXODUS_EASE_EXIT } as const;
+
 export const CARD_TRANSITION = {
   duration: 0.22,
   ease: EXODUS_EASE_SMOOTH,

@@ -1,13 +1,11 @@
 import { T, useGT } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
-import { CaretDown } from "~/ui/icons";
-import { HoverScatterStack } from "~/ui/motion/HoverScatterStack";
-import { PortraitStage } from "~/ui/motion/PortraitStage";
+import { CaretDown, DotsThree } from "~/ui/icons";
 import { RevealDisclosure } from "~/ui/motion/RevealDisclosure";
 import { InlineButton } from "~/ui/primitives/button";
+import { Tooltip, TooltipTrigger, TooltipPopup } from "~/ui/overlays/tooltip";
 
-import { RoomPortrait } from "./RoomHeader";
 import type { RoomDelivery } from "./roomTypes";
 import "./room.css";
 
@@ -52,37 +50,29 @@ function deliveryStatusLabel(status: RoomDelivery["status"], gt: ReturnType<type
   }
 }
 
-function namedDeliveryStatus(delivery: RoomDelivery, gt: ReturnType<typeof useGT>) {
+export function namedDeliveryStatus(delivery: RoomDelivery, gt: ReturnType<typeof useGT>) {
   const { name, status } = delivery;
   if (status === "replying") return gt("{name} replying", { name });
   if (status === "queued") return gt("{name} queued", { name });
   return gt("{name}: {status}", { name, status: deliveryStatusLabel(status, gt) });
 }
 
-function DeliveryRow({
+export function DeliveryRow({
   delivery,
-  portraitSize,
   onStopMember,
   onRetryMember,
   detail,
 }: {
   readonly delivery: RoomDelivery;
-  readonly portraitSize: number;
   readonly onStopMember?: ((botId: string) => void) | undefined;
   readonly onRetryMember?: ((botId: string) => void) | undefined;
   readonly detail?: ReactNode;
 }) {
   const gt = useGT();
-  const { botId, name, portraitSrc, opticalCenter, status } = delivery;
+  const { botId, name, status } = delivery;
 
   return (
     <li data-slot="room-delivery" data-status={status}>
-      <RoomPortrait
-        portraitSrc={portraitSrc}
-        name={name}
-        opticalCenter={opticalCenter}
-        size={portraitSize}
-      />
       <span data-slot="room-delivery-name">{name}</span>
       <span data-slot="room-delivery-status" data-target-status={status}>
         {deliveryStatusLabel(status, gt)}
@@ -122,6 +112,8 @@ function summarizeDeliveries(
   readonly tone: DeliverySummaryTone;
 } {
   let activeCount = 0;
+  let dispatchingCount = 0;
+  let acceptedCount = 0;
   let toolCount = 0;
   let replyingCount = 0;
   let waitingCount = 0;
@@ -129,13 +121,15 @@ function summarizeDeliveries(
   let approvalCount = 0;
   let failedCount = 0;
   let unknownCount = 0;
-  let completedCount = 0;
   let stoppedCount = 0;
+  let cancelledCount = 0;
 
   for (const delivery of deliveries) {
     switch (delivery.status) {
-      case "running":
       case "dispatching":
+        dispatchingCount++;
+        break;
+      case "running":
         activeCount += 1;
         break;
       case "using_tool":
@@ -160,13 +154,15 @@ function summarizeDeliveries(
         unknownCount += 1;
         break;
       case "completed":
-        completedCount += 1;
+        break;
+      case "cancelled":
+        cancelledCount += 1;
         break;
       case "stopped":
-      case "cancelled":
         stoppedCount += 1;
         break;
       case "accepted":
+        acceptedCount++;
         break;
     }
   }
@@ -176,6 +172,8 @@ function summarizeDeliveries(
   const countLabel = gt("{count} members", { count: deliveries.length });
 
   const attentionParts: string[] = [];
+  if (acceptedCount) attentionParts.push(gt("{count} accepted", { count: acceptedCount }));
+  if (dispatchingCount) attentionParts.push(gt("{count} dispatching", { count: dispatchingCount }));
   if (activeCount > 0) attentionParts.push(gt("{count} running", { count: activeCount }));
   if (toolCount > 0) attentionParts.push(gt("{count} using tools", { count: toolCount }));
   if (replyingCount > 0) attentionParts.push(gt("{count} replying", { count: replyingCount }));
@@ -186,39 +184,27 @@ function summarizeDeliveries(
   if (failedCount > 0) attentionParts.push(gt("{count} failed", { count: failedCount }));
   if (unknownCount > 0) attentionParts.push(gt("{count} checking", { count: unknownCount }));
 
-  const pair = deliveries.length === 2 ? deliveries : null;
-  if (pair !== null && pair[0]?.status !== pair[1]?.status) {
+  if (stoppedCount) attentionParts.push(gt("{count} stopped", { count: stoppedCount }));
+  if (cancelledCount) attentionParts.push(gt("{count} cancelled", { count: cancelledCount }));
+
+  // Name actionable recipients, never paint successful peers as failed.
+  const pending = deliveries.filter(({ status }) => status !== "completed");
+  if (
+    deliveries.length === 2 &&
+    ((pending.length === 1 && (failedCount || unknownCount || approvalCount)) ||
+      (pending.length === 2 && pending[0]?.status !== pending[1]?.status))
+  ) {
     return {
       countLabel: null,
-      statusLabel: pair.map((entry) => namedDeliveryStatus(entry, gt)).join(" · "),
+      statusLabel: pending.map((entry) => namedDeliveryStatus(entry, gt)).join(" · "),
       tone,
     };
   }
-
-  if (attentionParts.length > 0) {
-    return { countLabel, statusLabel: attentionParts.join(" · "), tone };
-  }
-
-  if (completedCount === deliveries.length) {
-    return { countLabel, statusLabel: gt("All completed"), tone };
-  }
-
-  if (stoppedCount === deliveries.length) {
-    return { countLabel, statusLabel: gt("Stopped"), tone };
-  }
-
-  if (completedCount > 0 && stoppedCount > 0) {
-    return {
-      countLabel,
-      statusLabel: [
-        gt("{count} completed", { count: completedCount }),
-        gt("{count} stopped", { count: stoppedCount }),
-      ].join(" · "),
-      tone,
-    };
-  }
-
-  return { countLabel, statusLabel: gt("Delivered"), tone };
+  return {
+    countLabel,
+    statusLabel: attentionParts.join(" · "),
+    tone,
+  };
 }
 
 export function RoomDeliveryStrip({
@@ -235,12 +221,12 @@ export function RoomDeliveryStrip({
   if (deliveries.length === 0) return null;
 
   const singleDelivery = deliveries.length === 1 ? deliveries[0] : undefined;
-  if (singleDelivery) {
+  const settled = deliveries.every((d) => d.status === "completed" && !recipientDetail?.(d.botId));
+  if (singleDelivery && !settled) {
     return (
       <ul data-slot="room-delivery-strip" aria-label={gt("Delivery by recipient")} role="list">
         <DeliveryRow
           delivery={singleDelivery}
-          portraitSize={18}
           onStopMember={onStopMember}
           onRetryMember={onRetryMember}
           detail={recipientDetail?.(singleDelivery.botId)}
@@ -256,7 +242,6 @@ export function RoomDeliveryStrip({
         <DeliveryRow
           key={delivery.botId}
           delivery={delivery}
-          portraitSize={20}
           onStopMember={onStopMember}
           onRetryMember={onRetryMember}
           detail={recipientDetail?.(delivery.botId)}
@@ -264,41 +249,52 @@ export function RoomDeliveryStrip({
       ))}
     </ul>
   );
-  const avatarItems = deliveries.map((delivery) => (
-    <span key={delivery.botId} data-slot="room-delivery-stack-avatar" aria-hidden="true">
-      <PortraitStage
-        src={delivery.portraitSrc ?? null}
-        size={22}
-        shape="soft-round"
-        {...(delivery.opticalCenter ? { opticalCenter: delivery.opticalCenter } : {})}
-        fallbackLabel={delivery.name}
-      />
-    </span>
-  ));
 
-  return (
-    <div data-slot="room-delivery-strip" data-expanded={expanded || undefined}>
-      <button
-        type="button"
-        data-slot="room-delivery-trigger"
-        data-tone={tone}
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={() => setExpanded((open) => !open)}
-      >
-        <HoverScatterStack items={avatarItems} overlapPx={7} scatterGapPx={3} maxVisible={4} />
-        <span data-slot="room-delivery-summary" data-tone={tone}>
+  const trigger = (
+    <button
+      type="button"
+      data-slot="room-delivery-trigger"
+      data-tone={tone}
+      aria-expanded={expanded}
+      aria-controls={panelId}
+      aria-label={singleDelivery ? gt("Delivery details") : undefined}
+      onClick={() => setExpanded((open) => !open)}
+    >
+      {singleDelivery ? (
+        <DotsThree size={16} aria-hidden="true" />
+      ) : (
+        <span
+          data-slot="room-delivery-summary"
+          data-tone={tone}
+          data-mixed={
+            deliveries.some((d) => d.status !== "failed" && d.status !== "completed") || undefined
+          }
+        >
           {tone !== "muted" && <span data-slot="room-delivery-dot" aria-hidden="true" />}
           {countLabel !== null && (
             <>
               <span>{countLabel}</span>
-              <span aria-hidden="true">·</span>
+              {statusLabel && <span aria-hidden="true">·</span>}
             </>
           )}
           <span data-slot="room-delivery-summary-status">{statusLabel}</span>
         </span>
+      )}
+      {!singleDelivery && (
         <CaretDown size={12} data-slot="room-delivery-caret" aria-hidden="true" />
-      </button>
+      )}
+    </button>
+  );
+  return (
+    <div data-slot="room-delivery-strip" data-expanded={expanded || undefined}>
+      {singleDelivery ? (
+        <Tooltip>
+          <TooltipTrigger render={trigger} />
+          <TooltipPopup>{gt("Delivery details")}</TooltipPopup>
+        </Tooltip>
+      ) : (
+        trigger
+      )}
       {recipientDetail === undefined ? (
         <RevealDisclosure id={panelId} open={expanded}>
           {items}

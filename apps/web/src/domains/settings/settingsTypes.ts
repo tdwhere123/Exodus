@@ -1,7 +1,9 @@
-import type {
-  ServerSettings,
-  ServerSettingsPatch,
-  WorktreeCleanupRules,
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type ClientSettings,
+  type ServerSettings,
+  type ServerSettingsPatch,
+  type WorktreeCleanupRules,
 } from "@exodus/contracts/host";
 import { resolveWorktreeCleanup } from "@exodus/shared/projectSettings";
 import type { DeskPalette } from "~/appearance/deskPalette";
@@ -65,6 +67,7 @@ export type ActivityHeatmapMode = "daily" | "weekly";
 export const DEFAULT_GENERAL: GeneralSettingsData = {
   sendShortcut: "enter",
   followUpBehavior: "steer",
+  workLocationDisplay: DEFAULT_CLIENT_SETTINGS.workLocationDisplay,
   toolCallVisibility: "showAll",
   promptSuggestionsEnabled: false,
   responseStreamingMode: "paragraph",
@@ -85,6 +88,7 @@ export interface GeneralSettingsData {
   readonly hostAccess?: "pending" | "readOnly" | "editable";
   readonly sendShortcut: "enter" | "mod-enter-multiline" | "mod-enter";
   readonly followUpBehavior: "steer" | "queue";
+  readonly workLocationDisplay: ClientSettings["workLocationDisplay"];
   readonly toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen";
   readonly promptSuggestionsEnabled: boolean;
   readonly responseStreamingMode: "paragraph" | "turn";

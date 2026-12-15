@@ -589,7 +589,11 @@ const piReadTranscriptOp = Effect.fn("PiRuntime.readTranscript")(function* (
         ),
       )
     : undefined;
+  const location = recordField(state, "exodusExecutionLocation");
+  const host = recordString(location, "host");
+  const cwd = recordString(location, "cwd");
   return {
+    ...(adoption && host?.trim() && cwd?.trim() ? { executionLocation: { host, cwd } } : {}),
     sessionId: recordString(state, "sessionFile") ?? ctx.nativeSessionFile ?? undefined,
     leafId: recordString(entriesData, "leafId") ?? null,
     ...(adoption

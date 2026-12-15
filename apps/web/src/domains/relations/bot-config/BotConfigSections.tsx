@@ -14,7 +14,6 @@ import type {
   BotLifecycleHandoverProps,
   BotLifecycleHandoverSelection,
   PersonaDocument,
-  PersonaDocumentKind,
 } from "./botConfigTypes";
 
 export type BotModalSettingsProps = Omit<BotConfigModalProps, "open" | "onOpenChange">;
@@ -30,12 +29,14 @@ export function LoadingNote({ label }: { label: ReactNode }) {
 
 export function PersonaSection({
   kind,
+  onOpenHistory,
   document,
   readOnly = false,
   onResetPersona,
   onRevertPersona,
 }: {
-  kind: PersonaDocumentKind;
+  kind: "self_agreement";
+  onOpenHistory?: (() => void) | undefined;
   document: PersonaDocument;
   readOnly?: boolean;
 } & Pick<BotModalSettingsProps, "onResetPersona" | "onRevertPersona">) {
@@ -49,14 +50,15 @@ export function PersonaSection({
           updated: document.updatedLabel,
         });
   return (
-    <FormSection
-      title={
-        kind === "self_agreement" ? <T>Long-Term Agreements</T> : <T>Self-Identity &amp; Habits</T>
-      }
-      description={description}
-    >
+    <FormSection title={description}>
       <div data-relation="persona-body">{document.body || <T>Empty</T>}</div>
-      <Collapsible defaultOpen={document.defaultHistoryOpen} data-relation="persona-history">
+      <Collapsible
+        onOpenChange={(open) => {
+          if (open) onOpenHistory?.();
+        }}
+        defaultOpen={document.defaultHistoryOpen}
+        data-relation="persona-history"
+      >
         <CollapsibleTrigger>
           <CaretRight size={13} aria-hidden="true" />
           <T>Revision history</T>
@@ -93,7 +95,7 @@ export function PersonaSection({
                   </CollapsiblePanel>
                 </Collapsible>
               ))
-            ) : !document.loadingHistory ? (
+            ) : !document.loadingHistory && !document.historyError ? (
               <p data-relation="relation-note">
                 <T>No earlier revisions</T>
               </p>
@@ -321,7 +323,7 @@ export function LifecycleSection({
 
   return (
     <>
-      {automationsSlot && <FormSection title={<T>Automations</T>}>{automationsSlot}</FormSection>}
+      {automationsSlot}
       <FormSection title={<T>Lifecycle</T>}>
         <FormRow
           label={

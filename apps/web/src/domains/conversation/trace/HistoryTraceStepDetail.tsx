@@ -4,7 +4,7 @@ import { createEnvironmentRpcQueryAtomFamily } from "@exodus/client-runtime/tran
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
-import { T, useLocale, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { ActivityShimmer, ThinkingDots } from "~/ui/motion/ActivityShimmer";
@@ -68,10 +68,23 @@ function HistoryCitations({
 }
 
 export function TraceStepDetail({ step }: { readonly step: ToolTraceStep }) {
+  const gt = useGT();
   const { historyCitations } = step;
   return (
     <>
       {step.detail && <p data-slot="tool-trace-detail-text">{step.detail}</p>}
+      {step.kind === "command" ? (
+        <p data-slot="tool-trace-detail-text">
+          {gt("Command launch directory")} ·{" "}
+          {step.executionLocation ? (
+            <bdi>
+              {step.executionLocation.host} · {step.executionLocation.cwd}
+            </bdi>
+          ) : (
+            gt("Unknown")
+          )}
+        </p>
+      ) : null}
       {step.status === "done" && historyCitations !== undefined ? (
         historyCitations.length > 0 ? (
           <HistoryCitations citations={historyCitations} onOpen={step.onOpenHistoryLink} />

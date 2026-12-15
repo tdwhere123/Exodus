@@ -15,7 +15,6 @@ import { msg, T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { m } from "~/i18n/messages";
-import { useProjects } from "~/environments/entities";
 import {
   Dialog,
   DialogDescription,
@@ -197,17 +196,12 @@ export function ProjectGrantConfirmDialog({
   createRequestId,
 }: ProjectGrantConfirmDialogProps) {
   const gt = useGT();
-  const projects = useProjects();
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const botName =
     botNameProp ?? (blocker ? (domainState.bots[blocker.botId]?.name ?? gt("This Bot")) : "");
-  const projectName =
-    projectNameProp ??
-    (blocker
-      ? (projects.find((project) => project.id === blocker.projectId)?.title ?? blocker.projectId)
-      : "");
+  const projectName = projectNameProp ?? blocker?.projectId ?? "";
 
   const handleConfirm = async () => {
     if (!blocker || submitting) return;

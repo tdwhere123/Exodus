@@ -8,6 +8,7 @@ import {
   selectWorkDelegationRowsL1,
 } from "@exodus/client-runtime/work";
 import type {
+  OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2ConversationMessage,
   OrchestrationV2TurnItem,
@@ -42,6 +43,7 @@ export type BackgroundWorkGroupKey = "needs_you" | "running" | "completed";
 export type BackgroundWorkDispatcherFilter = "all" | "bot" | "automation";
 
 export interface WorkerThreadDetailInput {
+  readonly runs?: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "threadId" | "executionLocation">>;
   readonly messages?:
     | ReadonlyArray<
         Pick<
@@ -96,6 +98,7 @@ export interface ProjectedWorkerDelegation {
   readonly responsibleBotPortraitSrc?: string | undefined;
   readonly modelLabel?: string | undefined;
   readonly workspaceCopyLabel?: string | undefined;
+  readonly worktreePath?: string;
   readonly waitingResourceNotice?: string | undefined;
   readonly unknownOutcomeNotice?: string | undefined;
   readonly restrictedReason?: string | undefined;
@@ -422,7 +425,9 @@ export function projectWorkerDelegations(
     const workspaceCopyLabel =
       threadDetail?.workspaceCopyLabel ??
       (threadDetail?.branch
-        ? resolve(msg("Isolated copy · {branch}", { branch: threadDetail.branch }))
+        ? threadDetail.worktreePath
+          ? resolve(msg("Isolated copy · {branch}", { branch: threadDetail.branch }))
+          : resolve(msg("Git branch · {branch}", { branch: threadDetail.branch }))
         : undefined);
     const elapsedLabel = formatElapsedLabel(
       currentAttempt?.createdAt ?? workItem.createdAt,
@@ -457,6 +462,7 @@ export function projectWorkerDelegations(
         ...(responsibleBotPortraitSrc ? { responsibleBotPortraitSrc } : {}),
         ...(modelLabel ? { modelLabel } : {}),
         ...(workspaceCopyLabel ? { workspaceCopyLabel } : {}),
+        ...(threadDetail?.worktreePath ? { worktreePath: threadDetail.worktreePath } : {}),
         ...(waitingResourceNotice ? { waitingResourceNotice } : {}),
         ...(unknownOutcomeNotice ? { unknownOutcomeNotice } : {}),
         ...(restrictedReason ? { restrictedReason } : {}),

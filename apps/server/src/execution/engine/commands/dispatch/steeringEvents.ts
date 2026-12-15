@@ -26,7 +26,7 @@ import type * as DateTime from "effect/DateTime";
 export function steeringRestartEvents({
   threadId,
   thread,
-  targetRun,
+  targetRun: { executionLocation: _previousLocation, ...targetRun },
   rootNodeId,
   currentAttempt,
   currentRootNode,

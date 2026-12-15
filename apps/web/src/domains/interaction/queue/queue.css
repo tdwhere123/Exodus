@@ -20,3 +20,70 @@ span[data-slot="conversation-queue-detail"] {
 [data-slot="conversation-queue-feedback"] {
   color: var(--ex-error);
 }
+
+[data-slot="queue-status"] {
+  min-inline-size: 0;
+  padding: 0 16px 2px;
+  color: var(--ex-text-muted);
+  font-size: var(--ex-text-caption);
+  line-height: var(--ex-leading-caption);
+  overflow-wrap: anywhere;
+}
+
+[data-slot="queue-status-line"],
+[data-slot="queue-status-actions"],
+[data-slot="queue-status-line"] > [role="status"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-block-size: 26px;
+}
+
+[data-slot="queue-status-line"] > [role="status"] {
+  flex-wrap: nowrap;
+}
+
+[data-slot="queue-status-line"] svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+[data-slot="queue-status-actions"] {
+  margin-inline-start: auto;
+  justify-content: end;
+  max-inline-size: 100%;
+}
+
+[data-slot="queue-status-actions"] > button,
+[data-slot="queue-status-line"] select {
+  max-inline-size: 100%;
+  min-block-size: 26px;
+  min-inline-size: 26px;
+  padding-inline: 5px;
+  white-space: normal;
+}
+
+[data-slot="queue-status-actions"] [data-resume] {
+  color: var(--ex-accent);
+  font-weight: 600;
+}
+
+[data-slot="queue-status-line"] select {
+  color: var(--ex-text);
+  background: var(--ex-surface);
+  border: 1px solid var(--ex-control-border);
+  border-radius: var(--ex-radius-inline);
+}
+
+[data-slot="queue-status"]:empty {
+  padding: 0;
+}
+
+[data-slot="queue-status-line"] button[aria-expanded] {
+  min-block-size: 26px;
+  min-inline-size: 0;
+  flex-shrink: 1;
+  text-align: start;
+}

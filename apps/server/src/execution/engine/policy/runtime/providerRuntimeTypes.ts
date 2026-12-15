@@ -296,6 +296,7 @@ export interface ProviderAdapterV2SessionRuntime {
   ) => Effect.Effect<void, ProviderAdapterV2Error>;
   readonly observeExecution?: Effect.Effect<
     {
+      readonly executionLocation?: { readonly host: string; readonly cwd: string };
       readonly model: string;
       readonly effort: string;
       readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;

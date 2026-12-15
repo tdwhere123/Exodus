@@ -1,3 +1,5 @@
+import { MessageActionTarget } from "../history/SelectedMessageActions";
+import { FolderSimple } from "~/ui/icons";
 import type {
   ForkAnchorL1,
   RoomMessage,
@@ -42,10 +44,12 @@ import {
   type RichL1CardContext,
 } from "../rich-content/registry/richContentRegistry";
 import { mayHaveRoomDeliveries } from "../room/delivery/roomDeliverySource";
-import { ConnectedRoomDeliveryStrip } from "../room/delivery/ConnectedRoomDeliveryStrip";
+import { RoomDeliveryHistory } from "../room/delivery/ConnectedRoomDeliveryStrip";
 import { TurnToolTraceGroup } from "../trace/TurnToolTraceGroup";
 import { TimelineMessageAttachments } from "./TimelineMessageAttachments";
 import { RoomReplyAvatar } from "./live/RoomReplyAvatar";
+import { useRoomReplyInk } from "./live/useStreamInk";
+import { TimelineRunNotice } from "./live/TimelineRunNotice";
 import { useSmoothedStreamText } from "./live/StreamTextSmoother";
 import type {
   TimelineApprovalResponseInput,
@@ -66,6 +70,9 @@ export interface TimelineWorkerDelegationGroup {
 }
 
 interface TimelineRowProps {
+  readonly roomInk?:
+    | { readonly messageId: RoomMessage["messageId"]; readonly duration: number }
+    | undefined;
   readonly row: TimelineDisplayRow;
   readonly visible?: boolean | undefined;
   readonly latestKey?: string | undefined;
@@ -175,7 +182,7 @@ function Message({
     item.type === "user_message" || item.type === "assistant_message"
       ? (liveText ?? (item.text || row.textPreview))
       : "";
-  const smoothedText = useSmoothedStreamText(rawText, streaming);
+  const stream = useSmoothedStreamText(rawText, streaming, visible);
   if (item.type !== "user_message" && item.type !== "assistant_message") return null;
 
   const label = item.type === "user_message" ? gt("Your message") : gt("Assistant message");
@@ -184,64 +191,113 @@ function Message({
     selectedCommittedTurn.turnItemId === row.turnItemId &&
     selectedCommittedTurn.bindingId === row.bindingId;
   return (
-    <article
-      data-slot="conversation-timeline-message"
-      data-timeline-latest={latestKey}
-      data-author={item.type === "user_message" ? "user" : "assistant"}
-      data-selected={selected ? "true" : undefined}
-      aria-label={label}
-    >
-      <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
-      {rawText ? (
-        <MessageText
-          conversationId={selectionConversationId}
-          anchor={row.messageId || row.turnItemId}
-          messageLocation={{ bindingId: row.bindingId, turnItemId: row.turnItemId }}
-          text={rawText}
-          label={label}
-        >
-          <ChatMarkdown
-            cwd={undefined}
-            threadRef={ref ?? undefined}
-            environmentId={environmentId ?? undefined}
-            text={smoothedText}
-            isStreaming={item.type === "assistant_message" ? streaming : undefined}
+    <>
+      <article
+        data-slot="conversation-timeline-message"
+        data-timeline-latest={latestKey}
+        data-author={item.type === "user_message" ? "user" : "assistant"}
+        data-selected={selected ? "true" : undefined}
+        aria-label={label}
+      >
+        <TimelineMessageAttachments attachments={item.attachments} environmentId={environmentId} />
+        {rawText ? (
+          <MessageText
+            conversationId={selectionConversationId}
+            anchor={row.messageId || row.turnItemId}
+            messageLocation={{ bindingId: row.bindingId, turnItemId: row.turnItemId }}
+            text={rawText}
+            label={label}
+          >
+            <ChatMarkdown
+              cwd={undefined}
+              threadRef={ref ?? undefined}
+              environmentId={environmentId ?? undefined}
+              text={stream.text}
+              rootRef={stream.rootRef}
+              isStreaming={item.type === "assistant_message" ? streaming : undefined}
+            />
+          </MessageText>
+        ) : null}
+        {item.type === "assistant_message" &&
+        !streaming &&
+        environmentId !== null &&
+        item.text.trim() ? (
+          <ConnectedMessageReadAloud
+            environmentId={environmentId}
+            bindingId={row.bindingId}
+            conversationId={row.conversationId}
+            threadId={row.threadId}
+            generation={row.bindingGeneration}
+            runId={row.runId}
+            text={item.text}
+            visible={visible}
           />
-        </MessageText>
-      ) : null}
-      {item.type === "assistant_message" &&
-      !streaming &&
-      environmentId !== null &&
-      item.text.trim() ? (
-        <ConnectedMessageReadAloud
-          environmentId={environmentId}
-          bindingId={row.bindingId}
-          conversationId={row.conversationId}
-          threadId={row.threadId}
-          generation={row.bindingGeneration}
-          runId={row.runId}
-          text={item.text}
-          visible={visible}
-        />
-      ) : null}
-    </article>
+        ) : null}
+      </article>
+      {selected && (
+        <div
+          data-slot="selected-message-tools"
+          data-author={item.type === "user_message" ? "user" : "assistant"}
+        >
+          {row.runLocation && (
+            <details
+              key={row.turnItemId}
+              onToggle={({ currentTarget }) => {
+                if (currentTarget.open)
+                  currentTarget
+                    .closest("[data-slot=selected-message-tools]")
+                    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+              }}
+            >
+              <summary>
+                <FolderSimple size={13} aria-hidden />
+                {gt("Work location")}
+              </summary>
+              <dl data-slot="timeline-run-location">
+                <dt>{gt("Accepted directory")}</dt>
+                <dd>
+                  <bdi>{row.runLocation.acceptedCwd ?? gt("Unknown")}</bdi>
+                </dd>
+                <dt>{gt("Run started in")}</dt>
+                <dd>
+                  {row.runLocation.started ? (
+                    <bdi>
+                      {row.runLocation.started.host} · {row.runLocation.started.cwd}
+                    </bdi>
+                  ) : (
+                    gt("Unknown")
+                  )}
+                </dd>
+              </dl>
+            </details>
+          )}
+          <MessageActionTarget />
+        </div>
+      )}
+    </>
   );
 }
 
 function SmoothedChatMarkdown({
+  inkDuration,
   text,
   streaming,
   environmentId,
+  visible,
 }: {
   readonly text: string;
+  readonly inkDuration?: number | undefined;
   readonly streaming: boolean | undefined;
   readonly environmentId: EnvironmentId | undefined;
+  readonly visible: boolean;
 }) {
-  const smoothedText = useSmoothedStreamText(text, streaming === true);
+  const stream = useSmoothedStreamText(text, streaming === true, visible);
+  useRoomReplyInk(stream.rootRef, inkDuration, text);
   return (
     <ChatMarkdown
       cwd={undefined}
-      text={smoothedText}
+      text={stream.text}
+      rootRef={stream.rootRef}
       environmentId={environmentId}
       isStreaming={streaming}
     />
@@ -359,6 +415,7 @@ function RegistryL1Card<Kind extends keyof L1RichCardPayloadMap & string>({
 }
 
 export function TimelineRow({
+  roomInk,
   row,
   visible = true,
   latestKey,
@@ -495,6 +552,7 @@ export function TimelineRow({
             data-author={message.author.kind}
             data-author-id={message.author.kind === "bot" ? message.author.botId : undefined}
             data-room-row-key={row.key}
+            data-room-ink={roomInk?.messageId === message.messageId || undefined}
             data-search-highlighted={highlighted ? "true" : undefined}
             data-timeline-latest={latestKey}
             aria-label={messageLabel}
@@ -509,11 +567,6 @@ export function TimelineRow({
                   />
                 )}
                 <span data-slot="conversation-timeline-author-name">{authorLabel}</span>
-                {message.publicationStatus === "interrupted" ? (
-                  <span data-slot="conversation-timeline-author-status">
-                    <T>Interrupted</T>
-                  </span>
-                ) : null}
               </header>
             ) : null}
             {message.bodyText ? (
@@ -524,7 +577,11 @@ export function TimelineRow({
                 label={messageLabel}
               >
                 <SmoothedChatMarkdown
+                  inkDuration={
+                    roomInk?.messageId === message.messageId ? roomInk.duration : undefined
+                  }
                   text={message.bodyText}
+                  visible={visible}
                   environmentId={environmentId ?? undefined}
                   streaming={
                     message.author.kind === "user"
@@ -535,14 +592,19 @@ export function TimelineRow({
               </MessageText>
             ) : null}
             {renderRoomContent?.(message)}
+            {message.publicationStatus === "interrupted" && (
+              <span data-slot="conversation-timeline-author-status">
+                <T>Interrupted</T>
+              </span>
+            )}
+            {mayHaveRoomDeliveries(message) && environmentId !== null && (
+              <RoomDeliveryHistory
+                environmentId={environmentId}
+                roomId={message.roomId}
+                messageId={message.messageId}
+              />
+            )}
           </article>
-          {mayHaveRoomDeliveries(message) && environmentId !== null && (
-            <ConnectedRoomDeliveryStrip
-              environmentId={environmentId}
-              roomId={message.roomId}
-              messageId={message.messageId}
-            />
-          )}
         </>
       );
     }
@@ -598,7 +660,7 @@ export function TimelineRow({
               resetValue={item}
             />
           ) : (
-            item.textPreview && <p data-slot="conversation-timeline-notice">{item.textPreview}</p>
+            <TimelineRunNotice row={item} />
           )}
           {renderRichContentSlot?.(item)}
         </>

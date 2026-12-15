@@ -1,4 +1,6 @@
+import { MessageActionHost } from "../history/SelectedMessageActions";
 import type {
+  ChapterAnchorProjection,
   ConversationReadState,
   ForkAnchorL1,
   RoomMessage,
@@ -41,7 +43,6 @@ import {
 import { InlineButton } from "~/ui/primitives/button";
 import { ComposerSurface } from "~/ui/surfaces/ComposerSurface";
 
-import { FirstMessageProjectSlot } from "../header/firstMessageProjectSlot";
 import { TimelineUnreadDivider, type TimelineWorkerDelegationGroup } from "./TimelineRow";
 import type {
   TimelineApprovalResponseInput,
@@ -49,9 +50,11 @@ import type {
   TimelineUserInputResponseInput,
 } from "./TimelineRuntimeRequestCard";
 import { useViewportReadCursor } from "./readCursorController";
+import { RoomReadNow, useRoomReading } from "./live/useRoomReading";
 import type { TimelineQueries, TimelineSearchTransport } from "./timelineQueries";
 import {
   buildTimelineRows,
+  resolveWindowChapters,
   compareTimelineItems,
   displayRowContainsItem,
   readAnchorKey,
@@ -76,7 +79,6 @@ import { TimelineViewport, type TimelineSourceStatus } from "./viewport/Timeline
 import { useTimelineScrollAnchor } from "./viewport/timelineScrollAnchor";
 import { createTimelineScrollHandoff } from "./viewport/timelineScrollHandoff";
 import {
-  observeTimelineEndOnResize,
   observeTimelineScrollbar,
   rowIsOnScreen,
   viewportAtEnd,
@@ -109,6 +111,7 @@ export type TimelineSource =
   | {
       readonly kind: "native";
       readonly queries: TimelineQueries;
+      readonly chapterAnchors?: readonly ChapterAnchorProjection[];
       readonly liveItems?: TimelineLiveItems;
       readonly runtimeRequestStatusById?:
         | ReadonlyMap<RuntimeRequestId, OrchestrationV2RuntimeRequest["status"]>
@@ -123,6 +126,7 @@ export interface TimelineSlotControls extends TimelineAnchorControls {
   readonly canOpenAnchor: boolean;
   readonly returnToLatest: () => void;
   readonly isViewingHistory: boolean;
+  readonly railPage?: { readonly hasOlder: boolean; readonly hasNewer: boolean };
   readonly visibleDisplayOrderRange: { readonly start: number; readonly end: number } | null;
   readonly roomId?: RoomId | undefined;
   readonly resolveRoomBotName?: ((botId: BotId) => string | undefined) | undefined;
@@ -254,21 +258,24 @@ function MountedTimeline({
           : row;
       })
     : baseWindow.items;
-  const timeline = withTimelineViewport({ ...baseWindow, items }, atEnd);
+  const anchors =
+    source.kind === "native" && source.chapterAnchors
+      ? resolveWindowChapters(baseWindow, source.chapterAnchors)
+      : baseWindow.anchors;
+  const timeline = withTimelineViewport({ ...baseWindow, items, anchors }, atEnd);
   const isViewingHistory = source.kind === "room" ? roomJump !== null : timeline.isViewingHistory;
   const showReturnToLatest = isViewingHistory || (source.kind === "room" && !atEnd);
 
   const roomMessages = source.kind === "room" ? source.messages : [];
+  const canAnimateReplies = visible && !!renderComposer && !reducedMotion && !isViewingHistory;
+  const reading = useRoomReading(roomMessages, canAnimateReplies, atEnd);
   const latestRoom = roomMessages.findLast((message) => roomReadAnchor(message) !== null);
   const latestItem = items.findLast((item) => timelineReadAnchor(item) !== null);
-  const latest =
-    source.kind === "room"
-      ? latestRoom
-        ? roomReadAnchor(latestRoom)
-        : null
-      : source.kind === "native" && latestItem
-        ? timelineReadAnchor(latestItem)
-        : null;
+  const latest = latestRoom
+    ? roomReadAnchor(latestRoom)
+    : source.kind === "native" && latestItem
+      ? timelineReadAnchor(latestItem)
+      : null;
   const latestKey = latest ? readAnchorKey(latest) : null;
   const gapAnchor = roomReadAheadGap(roomMessages, latest, readState);
   const committedItem =
@@ -290,6 +297,7 @@ function MountedTimeline({
     committed,
     canAdvanceCommitted: gapAnchor !== null || isNewerThanCommitted,
     isLatestInViewport: () => {
+      if (reading.pending.length) return false;
       if (source.kind === "native" && history.isReadBlocked()) return false;
       const viewport = listRef.current?.getScrollableNode();
       if (!viewport) return false;
@@ -315,6 +323,7 @@ function MountedTimeline({
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllFailed, setMarkAllFailed] = useState(false);
   async function markAllRead() {
+    reading.showNow();
     setMarkingAll(true);
     const result = await readCursor.markAllRead();
     setMarkingAll(false);
@@ -323,7 +332,7 @@ function MountedTimeline({
 
   const displayRows =
     source.kind === "room"
-      ? roomTimelineRows(roomMessages)
+      ? roomTimelineRows(reading.displayed)
       : source.kind === "native"
         ? buildTimelineRows(timeline, source.projectName ?? noProjectName)
         : [];
@@ -458,6 +467,7 @@ function MountedTimeline({
     isAnchoring,
     awaitingViewportMount,
     onAnchorRowMount,
+    onViewportLayout,
     alignAndSettleAnchor,
     clearAnchoredSettlement,
   } = useTimelineScrollAnchor({
@@ -493,12 +503,6 @@ function MountedTimeline({
     alignAndSettleAnchor();
     return true;
   }
-  const recheckViewport = useEffectEvent(measureViewport);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- recheck the tail only while a visible reader is away from it
-  useLayoutEffect(() => {
-    if (!visible || atEnd) return;
-    return observeTimelineEndOnResize(listRef.current?.getScrollableNode(), recheckViewport);
-  }, [visible, atEnd, listRef]);
   function publishVisibleRange(next: DisplayOrderRange | null) {
     setVisibleDisplayOrderRange((previous) =>
       previous?.start === next?.start && previous?.end === next?.end ? previous : next,
@@ -518,7 +522,9 @@ function MountedTimeline({
       );
     }
   });
-  const attachViewportList = useLegendListRef(listRef, measureViewport);
+  const attachViewportList = useLegendListRef(listRef, measureViewport, (viewport) => {
+    if (!scrollHandoff.isClamped(viewport)) onViewportLayout(viewport);
+  });
   const attachList = useStableCallback((list: LegendListRef | null) => {
     const stopViewport = attachViewportList(list);
     const stopScrollbar = observeTimelineScrollbar(list?.getScrollableNode());
@@ -588,6 +594,7 @@ function MountedTimeline({
     canOpenAnchor: source.kind === "room" || source.kind === "native",
     returnToLatest,
     isViewingHistory,
+    railPage: { hasOlder: timeline.hasOlder, hasNewer: timeline.hasNewer },
     items,
     visibleDisplayOrderRange,
     ...(source.kind === "room"
@@ -609,28 +616,22 @@ function MountedTimeline({
   const runtimeRequestStatusById =
     source.kind === "native" ? source.runtimeRequestStatusById : undefined;
   const composerNode = renderComposer?.(controls) ?? null;
-  const firstMessage =
-    composerNode !== null &&
-    source.kind !== "room" &&
-    timeline.mode === "live" &&
-    (sourceStatus === "valid-empty" || sourceStatus === "unbound");
-  const [projectSlot, setProjectSlot] = useState<HTMLDivElement | null>(null);
+  const hasComposer = composerNode !== null;
   const stageRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- publishes the live composer height for the return control
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const composer =
-      composerNode === null
-        ? null
-        : stage.querySelector<HTMLElement>("[data-slot='conversation-timeline-composer']");
+    const composer = hasComposer
+      ? stage.querySelector<HTMLElement>("[data-slot='conversation-timeline-composer']")
+      : null;
     const apply = () => {
       stage.style.setProperty("--ex-timeline-composer-block", `${composer?.offsetHeight ?? 0}px`);
     };
     apply();
     if (!composer) return;
     return observeResize(composer, apply);
-  }, [composerNode]);
+  }, [hasComposer]);
   // Navigation reads the current window when clicked. A fresh handler on every
   // timeline update would invalidate Markdown in all visible messages.
   const navigateHistory = useStableCallback((target: HistoryLinkTarget) =>
@@ -644,9 +645,7 @@ function MountedTimeline({
       data-timeline-state={state}
       data-timeline-source-status={sourceStatus}
     >
-      <FirstMessageProjectSlot value={firstMessage ? projectSlot : null}>
-        {renderHeader?.(controls)}
-      </FirstMessageProjectSlot>
+      {renderHeader?.(controls)}
       {source.kind === "native" && history.jumpMissed ? (
         <div data-slot="conversation-timeline-page" role="alert">
           <WarningCircle size={16} aria-hidden="true" />
@@ -691,7 +690,7 @@ function MountedTimeline({
       <div
         ref={stageRef}
         data-slot="conversation-timeline-stage"
-        data-has-composer={composerNode !== null ? "true" : undefined}
+        data-has-composer={hasComposer || undefined}
       >
         <div data-slot="conversation-timeline-body" ref={bodyRef}>
           <TimelineViewport
@@ -701,7 +700,7 @@ function MountedTimeline({
             visible={visible}
             awaitingViewportMount={awaitingViewportMount}
             onAnchorRowMount={onAnchorRowMount}
-            hasComposer={composerNode !== null}
+            hasComposer={hasComposer}
             isLive={timeline.mode === "live"}
             glide={glide}
             anchorIndex={anchorIndex}
@@ -710,7 +709,10 @@ function MountedTimeline({
             highlightedRoomKey={highlightedRoomKey}
             listRef={attachList}
             onLayout={scrollHandoff.onLayout}
-            onUserScroll={scrollHandoff.cancel}
+            onUserScroll={() => {
+              scrollHandoff.cancel();
+              if (source.kind === "room") reading.showNow();
+            }}
             measureViewport={measureViewport}
             onVisibleRangeChange={publishVisibleRange}
             hasOlder={timeline.hasOlder}
@@ -728,6 +730,7 @@ function MountedTimeline({
               selectionConversationId: conversationId,
               environmentId,
               resolveRoomBotName,
+              roomInk: reading.ink,
               runtimeRequestStatusById,
               onOpenAnchor: openAnchor,
               loadProjectHandoff,
@@ -765,11 +768,11 @@ function MountedTimeline({
             ) : null}
           </AnimatePresence>
         </div>
-        {composerNode !== null ? (
+        {hasComposer ? (
           <>
             <ComposerSurface.Veil />
             <div data-slot="conversation-timeline-composer">
-              {firstMessage && <div data-slot="first-message-project" ref={setProjectSlot} />}
+              <RoomReadNow reading={reading} resolveName={resolveRoomBotName} />
               {composerNode}
             </div>
           </>
@@ -788,7 +791,9 @@ function MountedTimeline({
       canJump={visible && controls.canOpenAnchor}
       controls={controls}
     >
-      {renderContainer ? renderContainer({ timeline: content, controls }) : content}
+      <MessageActionHost>
+        {renderContainer ? renderContainer({ timeline: content, controls }) : content}
+      </MessageActionHost>
     </TimelineDraftNavigationHost>
   );
 }

@@ -239,8 +239,15 @@ export const WorkAttempt = Schema.Struct({
   ),
 );
 export type WorkAttempt = typeof WorkAttempt.Type;
-export const WorkAttemptProjection = WorkAttempt;
-export type WorkAttemptProjection = WorkAttempt;
+// A peer receipt can contain private output. Project only its accepted workspace.
+export const WorkAttemptProjection = WorkAttempt.mapFields(
+  ({ remoteRun: _receipt, ...fields }) => ({
+    ...fields,
+    remoteWorkspacePath: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  { unsafePreserveChecks: true },
+);
+export type WorkAttemptProjection = typeof WorkAttemptProjection.Type;
 
 export const WorkDeliveryProjection = Schema.Struct({
   deliveryId: DeliveryId,

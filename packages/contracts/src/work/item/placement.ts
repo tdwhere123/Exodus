@@ -39,6 +39,7 @@ export type RemoteUsageReport = typeof RemoteUsageReport.Type;
 
 export const RemoteRunLocator = Schema.Struct({
   environmentId: EnvironmentId,
+  workspacePath: Schema.optionalKey(TrimmedNonEmptyString),
   remoteProjectId: Schema.NullOr(ProjectId),
   bindingId: Schema.NullOr(BindingId),
   threadId: Schema.NullOr(ThreadId),

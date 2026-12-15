@@ -49,6 +49,45 @@ const rooms: readonly RoomContact[] = [
 ];
 
 describe("ContactsRail interactive search", () => {
+  it("temporarily reveals matches without mutating hidden or folded groups or selecting a contact", async () => {
+    const toggle = vi.fn(),
+      select = vi.fn();
+    await using screen = await render(
+      <GTProvider locale="en" translations={{ en: {} }}>
+        <ContactsRail
+          bots={bots}
+          rooms={rooms}
+          mainBotId="ren"
+          onSelectBot={select}
+          onSelectRoom={select}
+          navigation={{
+            sections: [
+              { id: "rooms", expanded: false, visible: true },
+              { id: "neighbors", visible: false, expanded: true },
+            ],
+            onToggle: toggle,
+          }}
+        />
+      </GTProvider>,
+      { router: false },
+    );
+    const roomsButton = screen.getByRole("button", { name: "Rooms", exact: true });
+    await expect.element(roomsButton).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Search neighbors, rooms, and conversations" }),
+    );
+    const search = screen.getByRole("searchbox");
+    await userEvent.fill(search, "e");
+    await expect.element(roomsButton).toHaveAttribute("aria-expanded", "true");
+    const groups = screen.container.querySelectorAll('[data-relation="contact-group"]');
+    expect(groups).toHaveLength(2);
+    expect(groups[1]?.querySelector('[data-relation="contact-row"]')?.textContent).toContain("Ren");
+    await userEvent.fill(search, "");
+    expect(screen.container.querySelectorAll('[data-relation="contact-group"]')).toHaveLength(1);
+    await expect.element(roomsButton).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).not.toHaveBeenCalled();
+    expect(select).not.toHaveBeenCalled();
+  });
   it("expands ExpandableSearch, filters neighbors and rooms in real time, and shows the empty state", async () => {
     await using screen = await render(
       <GTProvider locale="en" translations={{ en: {} }}>
