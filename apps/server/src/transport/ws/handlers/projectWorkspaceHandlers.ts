@@ -293,14 +293,13 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const taskFolders = yield* TaskFolders.TaskFolders;
     const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-    const documentContext =
-      yield* Effect.context<Effect.Services<ReturnType<typeof workbenchDocuments>>>();
 
     const mutateProject = Effect.fn("ws.projects.mutate")(function* (mutation: ProjectMutation) {
       return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
     });
 
     const handlers = {
+      ...(yield* fileHandlers(deps.currentSession, workspaceFileSystem)),
       [WS_METHODS.projectCloneStart]: (input) =>
         projectCloneTracker.start(input, {
           createProject: (project) =>
@@ -402,37 +401,6 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
               new ProjectListEntriesError({
                 ...input,
                 ...projectEntriesFailureContext(cause),
-                cause,
-              }),
-          ),
-        ),
-      [WS_METHODS.projectsReadFile]: (input) =>
-        workspaceFileSystem.readFile(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProjectReadFileError({
-                ...input,
-                ...projectFileFailureContext(cause),
-                cause,
-              }),
-          ),
-        ),
-      [WS_METHODS.workbenchDocuments]: (input) => {
-        const verify =
-          input.action === "list" || input.action === "read"
-            ? verifyHumanReadPrincipal
-            : verifyHumanOperatePrincipal;
-        if (!verify(deps.currentSession)) return Effect.succeed({ kind: "denied" } as const);
-        return workbenchDocuments(input).pipe(Effect.provide(documentContext));
-      },
-      [WS_METHODS.projectsWriteFile]: (input) =>
-        workspaceFileSystem.writeFile(input).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProjectWriteFileError({
-                cwd: input.cwd,
-                relativePath: input.relativePath,
-                ...projectFileFailureContext(cause),
                 cause,
               }),
           ),
@@ -556,3 +524,49 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
     return handlers;
   },
 );
+
+const fileHandlers = Effect.fn("ws.handlers.files")(function* (
+  currentSession: EnvironmentAuth.AuthenticatedSession,
+  workspaceFileSystem: WorkspaceFileSystem.WorkspaceFileSystem["Service"],
+) {
+  const documentContext =
+    yield* Effect.context<Effect.Services<ReturnType<typeof workbenchDocuments>>>();
+  return {
+    [WS_METHODS.projectsReadFile]: (input) =>
+      workspaceFileSystem.readFile(input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectReadFileError({
+              ...input,
+              ...projectFileFailureContext(cause),
+              cause,
+            }),
+        ),
+      ),
+    [WS_METHODS.workbenchDocuments]: (input) => {
+      const verify =
+        input.action === "list" || input.action === "read"
+          ? verifyHumanReadPrincipal
+          : verifyHumanOperatePrincipal;
+      if (!verify(currentSession)) return Effect.succeed({ kind: "denied" } as const);
+      return workbenchDocuments(input).pipe(Effect.provide(documentContext));
+    },
+    [WS_METHODS.projectsWriteFile]: (input) =>
+      workspaceFileSystem.writeFile(input).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectWriteFileError({
+              cwd: input.cwd,
+              relativePath: input.relativePath,
+              ...projectFileFailureContext(cause),
+              cause,
+            }),
+        ),
+      ),
+  } satisfies Pick<
+    RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof ServerProjectWorkspaceRpcGroup>>,
+    | typeof WS_METHODS.projectsReadFile
+    | typeof WS_METHODS.projectsWriteFile
+    | typeof WS_METHODS.workbenchDocuments
+  >;
+});

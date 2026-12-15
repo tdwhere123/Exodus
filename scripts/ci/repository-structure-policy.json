@@ -1406,7 +1406,7 @@
       "apps/server/src/transport/ws/handlers/collaborationHandlers.ts#ws.handlers.collaboration": 150,
       "apps/server/src/transport/ws/handlers/gitTerminalHandlers.ts#ws.handlers.gitTerminal": 176,
       "apps/server/src/transport/ws/handlers/orchestrationHandlers.ts#ws.handlers.orchestration": 395,
-      "apps/server/src/transport/ws/handlers/projectWorkspaceHandlers.ts#ws.handlers.projectWorkspace": 268,
+      "apps/server/src/transport/ws/handlers/projectWorkspaceHandlers.ts#ws.handlers.projectWorkspace": 247,
       "apps/server/src/transport/ws/handlers/systemDevicePreviewHandlers.ts#ws.handlers.systemDevicePreview": 277,
       "apps/server/src/transport/ws/streams/serverSubscriptions.ts#subscribeServerConfigStream": 164,
       "apps/server/src/transport/ws/streams/shellStreams.ts#ws.orchestrationV2.subscribeShell": 147,

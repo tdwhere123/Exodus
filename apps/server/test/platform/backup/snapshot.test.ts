@@ -87,3 +87,25 @@ it("recognizes a UNC archive root without walking the source filesystem", () => 
     ),
   ).toEqual([native("restored", "app", "docs"), "\\\\server\\other\\app\\docs"]);
 });
+
+it("pins the actual document root when restoring through a directory alias", () => {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "document-remap-"));
+  const dbPath = NodePath.join(dir, "state.sqlite");
+  const actual = NodePath.join(dir, "actual");
+  const alias = NodePath.join(dir, "alias");
+  const db = new NodeSqlite.DatabaseSync(dbPath);
+  try {
+    NodeFS.mkdirSync(actual);
+    NodeFS.symlinkSync(actual, alias, "junction");
+    db.exec(
+      "CREATE TABLE exodus_workbench_documents (project_root TEXT); INSERT INTO exodus_workbench_documents VALUES ('/old')",
+    );
+    applyPathRemaps(dbPath, [{ from: "/old", to: alias }]);
+    expect(
+      db.prepare("SELECT project_root FROM exodus_workbench_documents").get()?.project_root,
+    ).toBe(NodeFS.realpathSync.native(actual));
+  } finally {
+    db.close();
+    NodeFS.rmSync(dir, { recursive: true, force: true });
+  }
+});

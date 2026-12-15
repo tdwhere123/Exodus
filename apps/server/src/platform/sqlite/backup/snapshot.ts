@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- VACUUM INTO is a SQLite file snapshot.
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
@@ -120,7 +121,7 @@ export const applyPathRemaps = (
   const remapValue = makeRemapper(remaps, assertDestination);
   const db = new NodeSqlite.DatabaseSync(databasePath);
   try {
-    const remapColumn = (table: string, column: string) => {
+    const remapColumn = (table: string, column: string, canonical = false) => {
       const exists = db
         .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
         .get(table);
@@ -135,12 +136,16 @@ export const applyPathRemaps = (
       for (const row of rows) {
         if (typeof row.value !== "string") continue;
         const next = remapValue(row.value);
-        if (next !== row.value) update.run(next, row.rowid);
+        if (next === row.value) continue;
+        const target =
+          canonical && NodeFS.existsSync(next) ? NodeFS.realpathSync.native(next) : next;
+        if (target !== next) assertDestination?.(target);
+        update.run(target, row.rowid);
       }
     };
     db.exec("BEGIN");
     remapColumn("projection_projects", "workspace_root");
-    remapColumn("exodus_workbench_documents", "project_root");
+    remapColumn("exodus_workbench_documents", "project_root", true);
     for (const column of ["root", "real_root", "project_root", "project_path"]) {
       remapColumn("task_folders", column);
     }
