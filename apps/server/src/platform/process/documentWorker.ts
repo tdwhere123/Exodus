@@ -56,13 +56,14 @@ function execute(input: Request) {
 
 type Reply = ReturnType<typeof execute> | { _tag: "failed"; reason: DocumentWorkerError["reason"] };
 const entry = "exodus.document.v1";
+const isProgramError = Schema.is(DocumentProgramError);
 const port = NodeWorkerThreads.parentPort;
 if (port && NodeWorkerThreads.workerData === entry) {
   port.once("message", (input: Request) => {
     try {
       port.postMessage(execute(input));
     } catch (error) {
-      const reason = error instanceof DocumentProgramError ? error.reason : "invalid_package";
+      const reason = isProgramError(error) ? error.reason : "invalid_package";
       port.postMessage({ _tag: "failed", reason } satisfies Reply);
     } finally {
       port.close();

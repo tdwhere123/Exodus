@@ -281,7 +281,7 @@ it.effect(
       const state = yield* Effect.gen(function* () {
         yield* runMigrations({ toMigrationInclusive: 6 });
         yield* insertBot(botId);
-        yield* runMigrations();
+        yield* runMigrations({ toMigrationInclusive: 7 });
         expect(yield* listDocumentExtensions()).toEqual([]);
         const installed = yield* change({
           id,
@@ -301,8 +301,12 @@ it.effect(
             change({ id, action: "withdraw", digest: first.digest, expectedRevision: 1 }),
           ),
         ).toMatchObject({ reason: "missing" });
-        yield* change({ id, action: "grant", botId, expectedRevision: 1 });
-        return yield* change({ id, action: "enable", expectedRevision: 2 });
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO exodus_document_grants(extension_id,bot_id) VALUES (${id},${botId})`;
+        yield* sql`UPDATE exodus_document_extensions SET enabled=1,revision=3 WHERE extension_id=${id}`;
+        yield* runMigrations();
+        expect(yield* authorized({ ...target, revision: 2 })).toBeUndefined();
+        return (yield* listDocumentExtensions())[0]!;
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })));
       yield* Effect.gen(function* () {
         expect(yield* listDocumentExtensions()).toEqual([state]);
