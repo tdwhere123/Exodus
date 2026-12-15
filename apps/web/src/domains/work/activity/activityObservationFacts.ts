@@ -31,17 +31,37 @@ function formatTs(formatter: Intl.DateTimeFormat, iso: string): string {
   return Number.isNaN(parsed) ? iso : formatter.format(new Date(parsed));
 }
 
+// Source identity is Host metadata. Payloads, summary titles and target keys
+// can contain private content and are not reliable display names or statuses.
+export function connectorUpdateTitle(source: string, resolve: MessageResolver) {
+  switch (source) {
+    case "pull_request":
+      return resolve(msg("Pull request update"));
+    case "issue":
+      return resolve(msg("Issue update"));
+    case "external.news":
+      return resolve(msg("Feed update"));
+    case "external.mail":
+      return resolve(msg("Mail update"));
+    case "external.calendar":
+      return resolve(msg("Calendar update"));
+    default:
+      return undefined;
+  }
+}
+
 export function collectWiredObservationFacts(
   observationState: ObservationProjectionState,
   filter: ActivityFeedFilter | undefined,
   alertPreferences: ActivitySourceAlertPreferences | undefined,
   formatter: Intl.DateTimeFormat,
   resolve: MessageResolver,
+  deliveredFacts: ReadonlySet<string>,
 ): ReadonlyArray<ActivityStreamEntry> {
   const entries: ActivityStreamEntry[] = [];
   for (const event of Object.values(observationState.events)) {
     const subscription = observationState.subscriptions[event.subscriptionId];
-    if (!subscription) continue;
+    if (!subscription || deliveredFacts.has(event.eventId)) continue;
     if (
       subscription.sourceKind !== "builtin.workspace-files" &&
       subscription.sourceKind !== "external.news"
@@ -91,8 +111,8 @@ function wiredFactEntry(
     sourceKind: subscription.sourceKind,
     alertSourceId,
     alertIntensity: resolveActivityAlertIntensity(alertPreferences, alertSourceId),
-    title: event.summaryTitle,
-    detail: failure?.reason ?? null,
+    title: connectorUpdateTitle(alertSourceId, resolve) ?? event.summaryTitle,
+    detail: failure?.reason && /^HTTP [45]\d{2}$/.test(failure.reason) ? failure.reason : null,
     sourceLabel: formatActivitySourceKindLabel(subscription.sourceKind, resolve),
     status: failure?.tag ?? "recorded",
     statusLabel:

@@ -5345,5 +5345,7 @@
   "6c7ba7b63afea33e": "Esta versão não pode se atualizar pelo canal salvo. Volte ao canal estável ou tente atualizar novamente.",
   "8cf7f4198228b20b": "Para ver o Android no modo somente leitura, o dispositivo anfitrião precisa oferecer suporte a WebRTC.",
   "42ae7ac00c78e04c": "Exodus, conversas",
-  "ccb086c1dc069a33": "O transporte via relay fica desativado até que o Exodus Connect seja configurado."
+  "ccb086c1dc069a33": "O transporte via relay fica desativado até que o Exodus Connect seja configurado.",
+  "3718b46b057ccacd": "Monitoramento do ambiente",
+  "f523b841eaacf690": "Lacuna no histórico"
 }

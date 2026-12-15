@@ -403,7 +403,8 @@ describe("ActivityFeedWorkspace", () => {
 
     // Explicit history_gap notice with affected subscription, reason, window, and refresh button
     expect(html).toContain("History gap in");
-    expect(html).toContain("org/exodus#88");
+    expect(html).toContain("Pull requests");
+    expect(html).not.toContain("org/exodus#88");
     expect(html).toContain("Relay cursor expired before catch-up");
     expect(html).toContain("Window:");
     expect(html).toContain("Refresh");
@@ -416,7 +417,9 @@ describe("ActivityFeedWorkspace", () => {
 
     // Highlighted PR entry without red dots or unread counts
     expect(html).toContain('data-alert-intensity="highlight"');
-    expect(html).toContain("PR #88 review approved");
+    expect(html).toContain("Pull request update");
+    expect(html).toContain("Delivered");
+    expect(html).not.toContain("PR #88 review approved");
     expect(html).not.toContain('data-slot="inbox-anchor-dot"');
     expect(html).not.toContain('data-slot="segmented-control-count"');
     expect(html).not.toMatch(/\bunread\b/iu);
@@ -474,8 +477,11 @@ describe("ActivityFeedResourceView", () => {
     expect(html).toContain('data-slot="activity-feed-view"');
     expect(html).toContain("Running background audit");
     expect(html).toContain("Published work summary");
-    expect(html).toContain("org/exodus#88");
-    expect(html).toContain("PR #88 review approved");
+    expect(html).toContain("Pull requests");
+    expect(html).not.toContain("org/exodus#88");
+    expect(html).toContain("Pull request update");
+    expect(html).toContain("Delivered");
+    expect(html).not.toContain("PR #88 review approved");
     expect(mocks.dispatchCommand).not.toHaveBeenCalled();
     expect(mocks.runAtomCommand).not.toHaveBeenCalled();
   });

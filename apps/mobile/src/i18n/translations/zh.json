@@ -5336,5 +5336,7 @@
   "6c7ba7b63afea33e": "当前版本无法从已保存的更新渠道自动更新。请切回稳定版，或重试更新。",
   "8cf7f4198228b20b": "在 Android 设备上以只读方式查看，需要设备主机支持 WebRTC。",
   "42ae7ac00c78e04c": "Exodus，对话",
-  "ccb086c1dc069a33": "配置 Exodus Connect 后才能使用中继连接。"
+  "ccb086c1dc069a33": "配置 Exodus Connect 后才能使用中继连接。",
+  "3718b46b057ccacd": "环境监听",
+  "f523b841eaacf690": "历史缺口"
 }

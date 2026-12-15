@@ -5345,5 +5345,7 @@
   "6c7ba7b63afea33e": "Cette version ne peut pas se mettre à jour seule depuis le canal enregistré. Revenez au canal stable ou réessayez la mise à jour.",
   "8cf7f4198228b20b": "Pour afficher Android en lecture seule, l’appareil hôte doit prendre en charge WebRTC.",
   "42ae7ac00c78e04c": "Exodus, conversations",
-  "ccb086c1dc069a33": "Le transport par relais est désactivé tant qu’Exodus Connect n’est pas configuré."
+  "ccb086c1dc069a33": "Le transport par relais est désactivé tant qu’Exodus Connect n’est pas configuré.",
+  "3718b46b057ccacd": "Surveillance de l’environnement",
+  "f523b841eaacf690": "Lacune dans l’historique"
 }

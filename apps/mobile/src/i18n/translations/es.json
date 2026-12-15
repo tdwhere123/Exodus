@@ -5346,5 +5346,7 @@
   "6c7ba7b63afea33e": "Esta versión no puede actualizarse por sí sola desde el canal guardado. Vuelve al canal estable o reintenta la actualización.",
   "8cf7f4198228b20b": "Para ver Android en modo de solo lectura, el dispositivo anfitrión debe admitir WebRTC.",
   "42ae7ac00c78e04c": "Exodus, conversaciones",
-  "ccb086c1dc069a33": "El transporte por relé está desactivado hasta que se configure Exodus Connect."
+  "ccb086c1dc069a33": "El transporte por relé está desactivado hasta que se configure Exodus Connect.",
+  "3718b46b057ccacd": "Supervisión del entorno",
+  "f523b841eaacf690": "Brecha en el historial"
 }

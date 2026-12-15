@@ -5,8 +5,6 @@ import * as NodeFS from "node:fs";
 import * as NodeHttps from "node:https";
 import * as NodeTls from "node:tls";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   CALENDAR_DEFAULT_AUDIENCE,
@@ -35,22 +33,16 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
 
-import {
-  ExternalAccountRegistry,
-  layer as externalAccountLayer,
-} from "../../../src/access/secrets/externalAccountRegistry.ts";
+import { ExternalAccountRegistry } from "../../../src/access/secrets/externalAccountRegistry.ts";
 import {
   ExternalAccountHttp,
   OAuthTokenManager,
   externalAccountCredentialScopeKey,
-  layer as tokenLayer,
 } from "../../../src/access/secrets/oauthTokenManager.ts";
-import * as ServerSecretStoreLayer from "../../../src/access/secrets/ServerSecretStore.ts";
 import { makeCalendarObservationDriver } from "../../../src/composition/connectors/calendarObservationCollector.ts";
 import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
-import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
-import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+
+import { oauthHttp, oauthRuntime } from "./calendarOAuthFixture.ts";
 
 const decodeConfig = Schema.decodeUnknownSync(CalendarSubscriptionConfig, {
   onExcessProperty: "error",
@@ -145,45 +137,6 @@ function listen(
       ),
   );
 }
-
-const oauthHttp = ExternalAccountHttp.of({
-  postForm: () =>
-    Effect.succeed({
-      status: 200,
-      bodyText: JSON.stringify({
-        access_token: "access-1",
-        refresh_token: "refresh-1",
-        scope: CALENDAR_GOOGLE_READONLY_SCOPE,
-        expires_in: 7200,
-        token_type: "Bearer",
-      }),
-    }),
-  get: () => Effect.succeed({ status: 204, bodyText: "" }),
-});
-const oauthDns = Layer.succeed(OutboundDnsLookup, {
-  resolve: () => Effect.succeed(["1.1.1.1"]),
-});
-const oauthConfig = ServerConfig.layerTest(process.cwd(), { prefix: "be17-calendar-" }).pipe(
-  Layer.provide(NodeServices.layer),
-);
-const oauthSecrets = ServerSecretStoreLayer.layer.pipe(
-  Layer.provide(oauthConfig),
-  Layer.provide(NodeServices.layer),
-);
-const oauthRuntime = (http = oauthHttp) =>
-  externalAccountLayer.pipe(
-    Layer.provideMerge(
-      tokenLayer.pipe(
-        Layer.provide(Layer.succeed(ExternalAccountHttp, http)),
-        Layer.provide(oauthDns),
-      ),
-    ),
-    Layer.provide(oauthDns),
-    Layer.provideMerge(oauthSecrets),
-    Layer.provideMerge(SqlitePersistence.layerMemory),
-    Layer.provide(NodeServices.layer),
-    Layer.provide(NodeCrypto.layer),
-  );
 
 it.effect("registers an untrusted calendar source with catch-up and snapshot coverage", () =>
   Effect.gen(function* () {
@@ -306,8 +259,30 @@ it.live(
 
 it.effect(
   "isolates the Calendar desktop callback from Gmail, retries decline and stops on revoke",
-  () =>
-    Effect.gen(function* () {
+  () => {
+    const statuses = [403, 200];
+    const http = ExternalAccountHttp.of({
+      ...oauthHttp,
+      get: (request) =>
+        Effect.sync(() => {
+          const url = "https://www.googleapis.com/calendar/v3/calendars/primary?fields=id";
+          expect(request).toEqual({
+            configuredUrl: url,
+            url,
+            statusOnly: true,
+            headers: { authorization: "Bearer access-1" },
+          });
+          const status = statuses.shift();
+          if (!status) throw new Error("unexpected extra request");
+          return {
+            status,
+            get bodyText(): string {
+              throw new Error("a connection probe must not inspect calendar data");
+            },
+          };
+        }),
+    });
+    return Effect.gen(function* () {
       const rpc = yield* makeExternalAccountHandlers();
       const accountId = "calendar-desktop";
       const clientId = "calendar-test.apps.googleusercontent.com";
@@ -322,6 +297,11 @@ it.effect(
         authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
         tokenUrl: "https://oauth2.googleapis.com/token",
       };
+      expect(
+        yield* Effect.flip(
+          rpc[methods.create]({ ...registration, probeUrl: "https://example.com/probe" }),
+        ),
+      ).toMatchObject({ reason: "url_rejected" });
       yield* rpc[methods.create](registration);
       expect((yield* list()).calendarDesktop).toEqual({ configured: false, waitingFor: null });
       expect(yield* Effect.flip(begin(input))).toMatchObject({ reason: "invalid_request" });
@@ -353,9 +333,19 @@ it.effect(
       expect(ok.status).toBe(200);
       expect(yield* ok.text).toContain("Google Calendar");
       yield* TestClock.adjust("1 second");
-      expect((yield* list()).accounts[0]?.status).toBe("active");
+      const beforeProbe = yield* list();
+      expect(beforeProbe.accounts[0]?.status).toBe("active");
+      expect(statuses).toEqual([403, 200]);
+      const probe = rpc[methods.testConnection];
+      expect(yield* probe({ accountId })).toEqual({ ok: false, status: 403 });
+      expect(yield* probe({ accountId })).toEqual({ ok: true, status: 200 });
+      expect(statuses).toEqual([]);
+      expect(yield* list()).toEqual(beforeProbe);
       yield* rpc[methods.revoke]({ accountId });
       expect((yield* list()).accounts[0]?.status).toBe("revoked");
+      expect(yield* Effect.flip(rpc[methods.testConnection]({ accountId }))).toMatchObject({
+        reason: "revoked",
+      });
       const other = "calendar-cancel";
       yield* rpc[methods.create]({ ...registration, accountId: other });
       yield* begin({ ...input, accountId: other, clientId });
@@ -365,7 +355,7 @@ it.effect(
       expect((yield* list()).accounts.every((a) => a.status === "revoked")).toBe(true);
     }).pipe(
       Effect.provide(
-        oauthRuntime().pipe(
+        oauthRuntime(http).pipe(
           Layer.provide(
             ConfigProvider.layer(
               ConfigProvider.fromUnknown({
@@ -377,7 +367,8 @@ it.effect(
           Layer.provideMerge(FetchHttpClient.layer),
         ),
       ),
-    ),
+    );
+  },
 );
 
 it.live("syncs Google Calendar, records a 410 history gap, and stops after revoke", () =>

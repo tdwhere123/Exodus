@@ -5351,5 +5351,7 @@
   "6c7ba7b63afea33e": "Den här versionen kan inte uppdatera sig själv via den sparade uppdateringskanalen. Byt tillbaka till den stabila kanalen eller försök igen.",
   "8cf7f4198228b20b": "För att visa Android i skrivskyddat läge krävs en värdenhet med WebRTC.",
   "42ae7ac00c78e04c": "Exodus, konversationer",
-  "ccb086c1dc069a33": "Anslutning via relä är inaktiverad tills Exodus Connect har konfigurerats."
+  "ccb086c1dc069a33": "Anslutning via relä är inaktiverad tills Exodus Connect har konfigurerats.",
+  "3718b46b057ccacd": "Miljöövervakning",
+  "f523b841eaacf690": "Lucka i historiken"
 }

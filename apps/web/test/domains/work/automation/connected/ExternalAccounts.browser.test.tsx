@@ -574,26 +574,32 @@ describe("External accounts", () => {
       updatedAt: "2026-11-30T10:00:00.000Z",
     } as ObservationSubscription;
 
-    await using _screen = await render(
+    const view = (current: ExternalAccountPublic) => (
       <GTProvider locale="en" translations={{ en: {} }}>
         <AccountRow
-          account={account}
+          account={current}
           subscriptions={[subscription]}
           busy={false}
           onTest={onTest}
           onRevoke={onRevoke}
         />
-      </GTProvider>,
+      </GTProvider>
     );
+    const test = page.getByRole("button", { name: "Test connection", exact: true });
+    const disconnect = page.getByRole("button", { name: "Disconnect", exact: true });
+    const blocked = page.getByText("Collection cannot continue", { exact: false });
+    await using screen = await render(view({ ...account, status: "active", revokedAt: null }));
+    await expect.element(blocked).not.toBeInTheDocument();
+    await expect.element(disconnect).toBeEnabled();
+    await test.click();
+    expect(onTest).toHaveBeenCalledOnce();
 
-    await expect
-      .element(page.getByText("Collection cannot continue", { exact: false }))
-      .toBeVisible();
+    await screen.rerender(view(account));
+    await expect.element(blocked).toBeVisible();
     await expect.element(page.getByText("primary", { exact: false })).toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Disconnect" }).element().hasAttribute("disabled"),
-    ).toBe(true);
-    await page.getByRole("button", { name: "Test connection" }).click();
+    await expect.element(disconnect).toBeDisabled();
+    await expect.element(test).not.toBeInTheDocument();
+    expect(subscription.status).toBe("active");
     expect(onTest).toHaveBeenCalledOnce();
     expect(onRevoke).not.toHaveBeenCalled();
   });

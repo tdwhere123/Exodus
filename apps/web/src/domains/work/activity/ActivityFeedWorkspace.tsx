@@ -295,13 +295,11 @@ function HistoryGapBanners({
               <div data-slot="activity-gap-copy">
                 <p data-slot="activity-gap-title">
                   <T>
-                    History gap in <Var>{gap.targetKey}</Var>
+                    History gap in <Var>{gap.sourceLabel}</Var>
                   </T>
                 </p>
                 <p data-slot="activity-row-detail">{gap.gapReason}</p>
                 <div data-slot="activity-gap-meta">
-                  <span>{gap.sourceLabel}</span>
-                  <span aria-hidden="true">·</span>
                   <span>
                     <T>
                       Window: <Var>{gap.gapWindowLabel}</Var>
@@ -313,7 +311,7 @@ function HistoryGapBanners({
             <div data-slot="activity-gap-actions">
               {onRefreshSubscription || onRefreshAll ? (
                 <Button
-                  aria-label={gt("Refresh {target}", { target: gap.targetKey })}
+                  aria-label={gt("Refresh {target}", { target: gap.sourceLabel })}
                   onClick={() =>
                     onRefreshSubscription
                       ? onRefreshSubscription(gap.subscriptionId)
@@ -330,7 +328,7 @@ function HistoryGapBanners({
                 <Button
                   onClick={() =>
                     onInspectTarget(gap.target, {
-                      title: gap.targetKey,
+                      title: gap.sourceLabel,
                       sourceLabel: gap.sourceLabel,
                     })
                   }

@@ -42,6 +42,8 @@ export function googleConnectorScope(kind: string): string | undefined {
 }
 
 const REFRESH_SKEW_MS = 60_000;
+// Test only the API response, never the event feed or a caller-provided URL.
+const CALENDAR_PRIMARY_PROBE = "https://www.googleapis.com/calendar/v3/calendars/primary?fields=id";
 const GMAIL_PROFILE_PROBE =
   "https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=historyId";
 
@@ -291,7 +293,7 @@ const make = Effect.gen(function* () {
             row.connectorKind === GMAIL_CONNECTOR_KIND
               ? GMAIL_PROFILE_PROBE
               : row.connectorKind === CALENDAR_GOOGLE_CONNECTOR_KIND
-                ? null
+                ? CALENDAR_PRIMARY_PROBE
                 : row.probeUrl,
         } satisfies AccountCredential);
       }),
@@ -762,6 +764,7 @@ const make = Effect.gen(function* () {
     const response = yield* http.get({
       configuredUrl: account.probeUrl,
       url: account.probeUrl,
+      statusOnly: true,
       headers: { authorization: `Bearer ${token}` },
     });
     return { ok: response.status >= 200 && response.status < 300, status: response.status };

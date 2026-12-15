@@ -70,7 +70,6 @@ export interface ActivityInProgressItem {
 export interface ActivityHistoryGapNotice {
   readonly id: string;
   readonly subscriptionId: ObservationSubscriptionId;
-  readonly targetKey: string;
   readonly sourceKind: string;
   readonly sourceLabel: string;
   readonly gapReason: string;

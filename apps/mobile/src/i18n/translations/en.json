@@ -5352,5 +5352,7 @@
   "6c7ba7b63afea33e": "This build can't update from its saved update track on its own. Switch the update track back to Stable, or retry the update.",
   "8cf7f4198228b20b": "Read-only Android viewing requires a device host with WebRTC.",
   "42ae7ac00c78e04c": "Exodus, Threads",
-  "ccb086c1dc069a33": "Relay transport is disabled until Exodus Connect is configured."
+  "ccb086c1dc069a33": "Relay transport is disabled until Exodus Connect is configured.",
+  "3718b46b057ccacd": "Environment monitoring",
+  "f523b841eaacf690": "History gap"
 }
