@@ -1,4 +1,10 @@
 export {
+  DocumentExtensionState,
+  DocumentRegistryChange,
+  DocumentExtensionRequest,
+  DocumentExtensionResponse,
+} from "./documentExtensions.ts";
+export {
   ObservationSubscriptionCreateCommand,
   ObservationSubscriptionDeleteCommand,
   ObservationSubscriptionPauseCommand,

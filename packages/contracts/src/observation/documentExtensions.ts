@@ -1,0 +1,67 @@
+import * as Schema from "effect/Schema";
+import { strictCommandStruct } from "../protocol/command/primitives.ts";
+import { BotId } from "../protocol/identity/ids.ts";
+
+const id = Schema.String.check(Schema.isBetweenLength(1, 128));
+const revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
+const json = Schema.String.check(Schema.isBetweenLength(1, 65536));
+
+export const DocumentExtensionState = Schema.Struct({
+  id,
+  revision,
+  installedDigest: Schema.NullOr(digest),
+  enabled: Schema.Boolean,
+  botIds: Schema.Array(BotId),
+  releases: Schema.Array(
+    Schema.Struct({
+      source: Schema.Literals(["local", "personal"]),
+      title: Schema.String,
+      version: Schema.String,
+      digest,
+      withdrawn: Schema.Boolean,
+    }),
+  ),
+});
+export type DocumentExtensionState = typeof DocumentExtensionState.Type;
+
+const base = { id, expectedRevision: revision };
+export const DocumentRegistryChange = Schema.Union([
+  strictCommandStruct({
+    ...base,
+    action: Schema.Literals(["publish", "installLocal"]),
+    json,
+    digest,
+  }),
+  strictCommandStruct({ ...base, action: Schema.Literals(["install", "withdraw"]), digest }),
+  strictCommandStruct({ ...base, action: Schema.Literals(["enable", "disable", "uninstall"]) }),
+  strictCommandStruct({ ...base, action: Schema.Literals(["grant", "revoke"]), botId: BotId }),
+]);
+export type DocumentRegistryChange = typeof DocumentRegistryChange.Type;
+
+export const DocumentExtensionRequest = Schema.Union([
+  strictCommandStruct({ action: Schema.Literal("list") }),
+  strictCommandStruct({ action: Schema.Literal("inspect"), json }),
+  strictCommandStruct({ action: Schema.Literal("export"), digest }),
+  DocumentRegistryChange,
+]);
+export type DocumentExtensionRequest = typeof DocumentExtensionRequest.Type;
+export const DocumentExtensionResponse = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("catalog"),
+    extensions: Schema.Array(DocumentExtensionState),
+  }),
+  Schema.Struct({ kind: Schema.Literal("package"), json }),
+  Schema.Struct({
+    kind: Schema.Literal("trial"),
+    id,
+    digest,
+    title: Schema.String,
+    version: Schema.String,
+    passed: Schema.Boolean,
+    tests: Schema.Int,
+    workUnits: Schema.Int,
+  }),
+  Schema.Struct({ kind: Schema.Literal("rejected"), reason: Schema.String }),
+]);
+export type DocumentExtensionResponse = typeof DocumentExtensionResponse.Type;

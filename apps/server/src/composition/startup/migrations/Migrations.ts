@@ -20,6 +20,7 @@ import {
 import ExodusV010 from "./ExodusV010.ts";
 import GmailExternalAccountIdentity from "./GmailExternalAccountIdentity.ts";
 import InboxNotificationArchive from "./InboxNotificationArchive.ts";
+import DocumentExtensions from "./DocumentExtensions.ts";
 import ManagedSkillPackages from "./ManagedSkillPackages.ts";
 import { collectionHealthDdl } from "./settings/collectionHealth.ts";
 import { externalMcpDdl } from "./settings/externalMcp.ts";
@@ -40,6 +41,7 @@ const loader = Migrator.fromRecord({
   "4_ManagedSkillPackages": ManagedSkillPackages,
   "5_GmailExternalAccountIdentity": GmailExternalAccountIdentity,
   "6_InboxNotificationArchive": InboxNotificationArchive,
+  "7_DocumentExtensions": DocumentExtensions,
 });
 const migrate = Migrator.make({});
 

@@ -11,6 +11,7 @@ export const releaseMigrationManifest = [
   [4, "ManagedSkillPackages"],
   [5, "GmailExternalAccountIdentity"],
   [6, "InboxNotificationArchive"],
+  [7, "DocumentExtensions"],
 ] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";
