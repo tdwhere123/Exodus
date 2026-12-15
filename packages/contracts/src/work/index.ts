@@ -1,4 +1,13 @@
 export {
+  MatterChange,
+  MatterChangeResult,
+  MatterDraft,
+  MatterQuery,
+  MatterQueryResult,
+  MatterText,
+  type MatterCard,
+} from "./matter/matters.ts";
+export {
   AnswerWorkRuntimeRequestPayload,
   AnswerWorkRuntimeRequestResult,
   CancelWorkPayload,

@@ -29,6 +29,7 @@ import {
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
@@ -141,12 +142,19 @@ import {
   InboxNotificationSetArchivedRequest,
   InboxNotificationSetArchivedResponse,
 } from "../../observation/inboxArchive.ts";
+import {
+  MatterChange,
+  MatterChangeResult,
+  MatterQuery,
+  MatterQueryResult,
+} from "../../work/matter/matters.ts";
 
 export {
   EXODUS_EXTERNAL_ACCOUNT_METHODS,
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
@@ -466,6 +474,16 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
     success: ExternalAccountTestConnectionResponse,
     error: ExternalAccountFault,
   }),
+  Rpc.make(EXODUS_MATTER_METHODS.query, {
+    payload: MatterQuery,
+    success: MatterQueryResult,
+    error: ExodusReadFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
+  Rpc.make(EXODUS_MATTER_METHODS.change, {
+    payload: MatterChange,
+    success: MatterChangeResult,
+    error: ExodusCommandFaultError,
+  }).annotate(Rpc.ParseOptions, { onExcessProperty: "error" }),
   Rpc.make(EXODUS_USAGE_QUERY_METHODS.query, {
     payload: AttributedUsageQueryRequest,
     success: AttributedUsageQueryResponse,

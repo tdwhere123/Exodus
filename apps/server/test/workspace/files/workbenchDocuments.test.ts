@@ -1,6 +1,15 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import {
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  AuthFilesystemReadScope,
+} from "@exodus/contracts/access";
+import { RequestId } from "@exodus/contracts/protocol/identity";
+import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
+import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
 import { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
 import { symlinksSupported } from "@exodus/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
@@ -271,4 +280,64 @@ it.effect("recovers only exact interrupted saves and leaves partial files for hu
       contents: draft.contents,
     });
   }).pipe(Effect.provide(runtime())),
+);
+
+it.effect(
+  "rechecks linked output access without giving a matter participant the document or conversation",
+  () =>
+    Effect.gen(function* () {
+      yield* setup();
+      const principal = verifyHumanOperatePrincipal({
+        sessionId: "human",
+        subject: "local",
+        scopes: [
+          AuthOrchestrationReadScope,
+          AuthOrchestrationOperateScope,
+          AuthFilesystemReadScope,
+        ],
+      })!;
+      const saved = yield* workbenchDocuments(draft);
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      const { documentId } = saved.document;
+      const text = {
+        title: "Travel plan",
+        goal: "Visit",
+        decisions: "",
+        progress: "",
+        questions: [],
+        next: "",
+      };
+      const { matterId, version } = yield* changeMatter(principal, {
+        action: "organize",
+        requestId: RequestId.make("travel"),
+        draft: { text, sources: [], documentIds: [documentId] },
+      });
+      const share = {
+        action: "share",
+        text,
+        matterId,
+        expectedVersion: version,
+        botId: peer,
+        documentIds: [documentId],
+      } as const;
+      expect(
+        yield* Effect.flip(
+          changeMatter(principal, { ...share, requestId: RequestId.make("without-doc") }),
+        ),
+      ).toMatchObject({ _tag: "target_invalidated" });
+      expect((yield* workbenchDocuments({ action: "share", documentId, botId: peer })).kind).toBe(
+        "ok",
+      );
+      yield* changeMatter(principal, { ...share, requestId: RequestId.make("with-doc") });
+      const view = () => queryMatters(principal, { action: "open", matterId, botId: peer });
+      const visible = yield* view();
+      expect(visible).toMatchObject({
+        kind: "open",
+        card: { outputs: [{ documentId, title: draft.name }] },
+      });
+      if (visible.kind === "open")
+        expect(visible.card.outputs).toEqual([{ documentId, title: draft.name }]);
+      yield* workbenchDocuments({ action: "revoke", documentId, botId: peer });
+      expect(yield* view()).toMatchObject({ kind: "open", card: { outputs: [] } });
+    }).pipe(Effect.provide(admissionLayer), Effect.provide(runtime())),
 );

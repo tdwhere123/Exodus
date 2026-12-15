@@ -1,5 +1,8 @@
+import { changeMatter, queryMatters } from "../../../work/matter/matters.ts";
+import type { MatterChange, MatterQuery } from "@exodus/contracts/work";
 import {
   EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
@@ -228,6 +231,10 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     resolveVerifiedHostWsSession(deps),
   );
   const usageAttribution = yield* UsageAttribution;
+  const matterContext =
+    yield* Effect.context<
+      Effect.Services<ReturnType<typeof changeMatter> | ReturnType<typeof queryMatters>>
+    >();
   const lifecycle = yield* LifecycleService;
   const milestoneDeepLink = yield* MilestoneDeepLink;
   const physicalResourceProjection = yield* PhysicalResourceProjection;
@@ -248,6 +255,16 @@ export const makeExodusQueryHandlers = Effect.fn("ws.handlers.exodusQuery")(func
     ...externalAccounts,
     ...externalMcp,
     ...inboxArchive,
+    [EXODUS_MATTER_METHODS.query]: Effect.fn("ws.matters.query")(function* (input: MatterQuery) {
+      const principal = verifyHumanReadPrincipal(yield* resolveVerifiedHostWsSession(deps));
+      if (!principal) return yield* Effect.fail(internalFault);
+      return yield* queryMatters(principal, input).pipe(Effect.provide(matterContext));
+    }),
+    [EXODUS_MATTER_METHODS.change]: Effect.fn("ws.matters.change")(function* (input: MatterChange) {
+      const principal = verifyHumanOperatePrincipal(yield* resolveVerifiedHostWsSession(deps));
+      if (!principal) return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      return yield* changeMatter(principal, input).pipe(Effect.provide(matterContext));
+    }),
     [EXODUS_USAGE_QUERY_METHODS.query]: (input) => attributedUsageQuery(usageAttribution, input),
     [EXODUS_USAGE_QUERY_METHODS.export]: Effect.fn("ws.handlers.exodusQuery.exportUsage")(
       function* (input) {

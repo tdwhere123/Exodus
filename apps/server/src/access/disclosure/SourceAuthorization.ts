@@ -406,24 +406,24 @@ const authorizeSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeSource
   return yield* authorizeProjectAccess(identity, location.projectId);
 });
 
-const authorizeHumanSourceRead = Effect.fn("ExodusSourceAuthorization.authorizeHumanSourceRead")(
-  function* (principal: VerifiedHumanPrincipal, source: SourceRef) {
-    if (!isVerifiedHumanPrincipal(principal)) {
-      return deny("source_scope_denied");
-    }
-    if (source.owner.kind === "bot_private") {
-      const sql = yield* SqlClient.SqlClient;
-      const [bot] = yield* sql<{ readonly lifecycle: string; readonly barrier: string | null }>`
+export const authorizeHumanSourceRead = Effect.fn(
+  "ExodusSourceAuthorization.authorizeHumanSourceRead",
+)(function* (principal: VerifiedHumanPrincipal, source: SourceRef) {
+  if (!isVerifiedHumanPrincipal(principal)) {
+    return deny("source_scope_denied");
+  }
+  if (source.owner.kind === "bot_private") {
+    const sql = yield* SqlClient.SqlClient;
+    const [bot] = yield* sql<{ readonly lifecycle: string; readonly barrier: string | null }>`
         SELECT lifecycle, deletion_barrier_at AS barrier
         FROM exodus_bots WHERE bot_id = ${source.owner.botId} LIMIT 1
       `;
-      if (bot !== undefined && (bot.lifecycle === "deleted" || bot.barrier !== null)) {
-        return deny("bot_not_active");
-      }
+    if (bot !== undefined && (bot.lifecycle === "deleted" || bot.barrier !== null)) {
+      return deny("bot_not_active");
     }
-    return allowExodus;
-  },
-);
+  }
+  return allowExodus;
+});
 
 const authorizePrincipalSourceRead = Effect.fn(
   "ExodusSourceAuthorization.authorizePrincipalSourceRead",

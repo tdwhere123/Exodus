@@ -34,6 +34,7 @@ import {
   WsRpcGroup,
   EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
@@ -96,6 +97,17 @@ describe("RPC authorization scopes", () => {
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
     }
+  });
+
+  it("allows read-only matter queries and requires both scopes for changes", () => {
+    const { query, change } = EXODUS_MATTER_METHODS;
+    expect(requiredScopeForRpcMethod(query)).toBe(AuthOrchestrationReadScope);
+    expect(clientRpcRequiredScopes(query, {})).toEqual([AuthOrchestrationReadScope]);
+    expect(requiredScopeForRpcMethod(change)).toBe(AuthOrchestrationOperateScope);
+    expect(clientRpcRequiredScopes(change, {})).toEqual([
+      AuthOrchestrationOperateScope,
+      AuthOrchestrationReadScope,
+    ]);
   });
 
   it("guards document reads, system reveal and writes separately", () => {

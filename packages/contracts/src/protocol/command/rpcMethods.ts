@@ -299,6 +299,11 @@ export const EXODUS_EXTERNAL_ACCOUNT_METHODS = {
   testConnection: "exodus.externalAccount.testConnection",
 } as const;
 
+export const EXODUS_MATTER_METHODS = {
+  query: "exodus.matter.query",
+  change: "exodus.matter.change",
+} as const;
+
 export const EXODUS_USAGE_QUERY_METHODS = {
   query: "exodus.usage.query",
   export: "exodus.usage.export",

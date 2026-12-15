@@ -1,6 +1,7 @@
 import {
   WS_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_PERSONA_QUERY_METHODS,
@@ -125,6 +126,14 @@ export function createExodusEnvironmentStreams<R, E>(
     richContentReuse: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:rich-content-reuse",
       tag: EXODUS_RICH_CONTENT_QUERY_METHODS.reuse,
+    }),
+    matterQuery: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:matter-query",
+      tag: EXODUS_MATTER_METHODS.query,
+    }),
+    matterChange: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:exodus:matter-change",
+      tag: EXODUS_MATTER_METHODS.change,
     }),
     usageQuery: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:exodus:usage-query",

@@ -28,6 +28,7 @@ import {
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
@@ -93,6 +94,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_EXTERNAL_ACCOUNT_METHODS.testConnection]: AuthSettingsWriteScope,
   [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: AuthOrchestrationReadScope,
   [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: AuthOrchestrationReadScope,
+  [EXODUS_MATTER_METHODS.query]: AuthOrchestrationReadScope,
+  [EXODUS_MATTER_METHODS.change]: AuthOrchestrationOperateScope,
   [EXODUS_USAGE_QUERY_METHODS.query]: AuthOrchestrationReadScope,
   [EXODUS_USAGE_QUERY_METHODS.export]: AuthOrchestrationReadScope,
   [EXODUS_VOICE_METHODS.synthesize]: AuthOrchestrationOperateScope,
@@ -200,6 +203,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === EXODUS_MATTER_METHODS.change)
+    return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
   if (method === WS_METHODS.workbenchDocuments) {
     const action =
       input && typeof input === "object" && "action" in input ? input.action : undefined;

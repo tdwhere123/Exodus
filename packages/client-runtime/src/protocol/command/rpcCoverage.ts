@@ -167,6 +167,16 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "server_only",
     reason: "FE-23 tests an external account. This card exposes the server method only.",
   },
+  "exodus.matter.query": {
+    kind: "client_runtime",
+    binding: "getExodusEnvironmentStreams",
+    member: "matterQuery",
+  },
+  "exodus.matter.change": {
+    kind: "client_runtime",
+    binding: "getExodusEnvironmentStreams",
+    member: "matterChange",
+  },
   "exodus.usage.query": {
     kind: "client_runtime",
     binding: "createExodusUsageQueryCommand",
