@@ -69,8 +69,8 @@ it.live("trials and runs the bundled releases with ordinary installation and Bot
       manageDocumentExtensions(owner, request, executor);
     const catalog = yield* manage({ action: "list" });
     if (catalog.kind !== "catalog") throw new Error("Expected document catalog");
-    const reference = catalog.extensions.find((entry) => entry.id === "reference.markdown");
-    const [current, older] = reference?.releases ?? [];
+    const reference = catalog.extensions.find((entry) => entry.id === "exodus.markdown");
+    const [, current, older] = reference?.releases ?? [];
     if (!reference || !current || !older) throw new Error("Missing bundled versions");
     expect(reference).toMatchObject({
       revision: 0,
@@ -132,6 +132,89 @@ it.live("trials and runs the bundled releases with ordinary installation and Bot
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+it.effect("keeps existing third-party reference IDs manageable alongside the bundled package", () =>
+  Effect.gen(function* () {
+    const pkg = parseDocumentPackage(first.json);
+    const id = "reference.markdown";
+    const json = buildDocumentPackage({ ...pkg, manifest: { ...pkg.manifest, id } });
+    const digest = documentPackageDigest(json);
+    yield* change({ action: "installLocal", id, json, digest, expectedRevision: 0 });
+    const owner = verifyHumanOperatePrincipal({
+      sessionId: "catalog",
+      subject: "owner",
+      scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const catalog = yield* manageDocumentExtensions(
+      owner,
+      { action: "list" },
+      yield* makeDocumentExecutor(),
+    );
+    expect(catalog).toMatchObject({
+      extensions: [
+        { id: "exodus.markdown", installedDigest: null },
+        { id, installedDigest: digest, releases: [{ source: "personal", digest }] },
+      ],
+    });
+    expect(yield* change({ action: "uninstall", id, expectedRevision: 1 })).toMatchObject({
+      installedDigest: null,
+    });
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.live("requires confirmation for manual input and discards results after disable", () =>
+  Effect.gen(function* () {
+    const owner = verifyHumanOperatePrincipal({
+      sessionId: "preview-owner",
+      subject: "owner",
+      scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const executor = yield* makeDocumentExecutor();
+    const json = buildDocumentPackage({
+      ...parseDocumentPackage(second.json),
+      permissions: ["selection", "manualInput"],
+    });
+    const digest = documentPackageDigest(json);
+    yield* change({ action: "installLocal", id, ...first, expectedRevision: 0 });
+    const upgrade = { action: "installLocal", id, json, digest, expectedRevision: 1 } as const;
+    expect(yield* Effect.flip(change(upgrade))).toMatchObject({ reason: "confirmation_required" });
+    expect(yield* listDocumentExtensions()).toMatchObject([
+      { revision: 1, installedDigest: first.digest },
+    ]);
+    yield* change({ ...upgrade, acceptPreview: true });
+    yield* change({ action: "enable", id, expectedRevision: 2 });
+    const request = {
+      action: "preview",
+      id,
+      digest,
+      expectedRevision: 3,
+      text: "# **Heading**",
+    } as const;
+    expect(yield* manageDocumentExtensions(undefined, request, executor)).toMatchObject({
+      reason: "permission_denied",
+    });
+    expect(yield* manageDocumentExtensions(owner, request, executor)).toMatchObject({
+      kind: "preview",
+      text: "**Heading**",
+    });
+    const sql = yield* SqlClient.SqlClient;
+    expect(
+      yield* manageDocumentExtensions(owner, request, {
+        execute: (input) =>
+          executor
+            .execute(input)
+            .pipe(
+              Effect.tap(() =>
+                change({ action: "disable", id, expectedRevision: 3 }).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                  Effect.orDie,
+                ),
+              ),
+            ),
+      }),
+    ).toMatchObject({ kind: "rejected", reason: "conflict" });
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it.effect("never derives a bundled origin from a claimed author or a copied extension ID", () =>
   Effect.gen(function* () {
     const selfReported = {
@@ -150,7 +233,7 @@ it.effect("never derives a bundled origin from a claimed author or a copied exte
     expect(local.releases).toMatchObject([
       { source: "personal", author: "Exodus", navigation: true },
     ]);
-    const reserved = "reference.markdown";
+    const reserved = "exodus.markdown";
     const fake = buildDocumentPackage({
       ...selfReported,
       manifest: { ...selfReported.manifest, id: reserved },

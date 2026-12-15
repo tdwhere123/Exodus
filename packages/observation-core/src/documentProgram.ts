@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+
 /** V1 programs contain data only. Limits are fixed by the interpreter, never by a package. */
 export const DOCUMENT_PROGRAM_LIMITS = Object.freeze({
   programBytes: 8_192,
@@ -19,20 +21,21 @@ export interface DocumentProgram {
   readonly steps: readonly Step[];
 }
 
-type Failure =
-  | "invalid_program"
-  | "invalid_input"
-  | "program_limit"
-  | "input_limit"
-  | "output_limit"
-  | "work_limit"
-  | "aborted";
-
-export class DocumentProgramError extends Error {
-  readonly reason: Failure;
-  constructor(reason: Failure) {
-    super(reason);
-    this.reason = reason;
+const failure = Schema.Literals([
+  "invalid_program",
+  "invalid_input",
+  "program_limit",
+  "input_limit",
+  "output_limit",
+  "work_limit",
+  "aborted",
+]);
+export class DocumentProgramError extends Schema.TaggedError<
+  DocumentProgramError,
+  { readonly brand: unique symbol }
+>()("DocumentProgramError", { reason: failure }) {
+  override get message() {
+    return this.reason;
   }
 }
 
@@ -40,8 +43,8 @@ const limits = DOCUMENT_PROGRAM_LIMITS;
 const utf8 = new TextEncoder();
 const bytes = (text: string) => utf8.encode(text).byteLength;
 
-function fail(reason: Failure): never {
-  throw new DocumentProgramError(reason);
+function fail(reason: typeof failure.Type): never {
+  throw new DocumentProgramError({ reason });
 }
 
 function literal(value: unknown, replacement = false): string {

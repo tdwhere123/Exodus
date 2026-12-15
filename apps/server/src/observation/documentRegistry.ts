@@ -14,6 +14,7 @@ export class DocumentRegistryError extends Schema.TaggedError<
 >()("DocumentRegistryError", {
   reason: Schema.Literals([
     "invalid_package",
+    "confirmation_required",
     "digest_mismatch",
     "conflict",
     "version_conflict",
@@ -69,7 +70,9 @@ export const listDocumentExtensions = Effect.fn("DocumentRegistry.list")(functio
         'title', json_extract(p.document, '$.title'),
         'withdrawn', json(CASE p.withdrawn WHEN 1 THEN 'true' ELSE 'false' END)
       ), json_object('author', json_extract(p.document, '$.author'),
-                     'navigation', p.document -> '$.navigation')) ORDER BY p.rowid DESC)
+                     'navigation', p.document -> '$.navigation',
+                     'preview', CASE WHEN json_extract(p.document, '$.permissions[1]') = 'manualInput'
+                       THEN json('true') END)) ORDER BY p.rowid DESC)
        FROM exodus_document_packages p WHERE p.extension_id = e.extension_id) AS releases
     FROM exodus_document_extensions e
     ${id === undefined ? sql`` : sql`WHERE extension_id = ${id}`}
@@ -196,10 +199,13 @@ const applyChange = Effect.fn("DocumentRegistry.applyChange")(function* (
     case "publish":
       break;
     case "install":
-    case "installLocal":
-      yield* getDocumentPackage(change.digest, id);
+    case "installLocal": {
+      const json = yield* getDocumentPackage(change.digest, id);
+      if (parseDocumentPackage(json).permissions[1] && !change.acceptPreview)
+        return yield* new DocumentRegistryError({ reason: "confirmation_required" });
       next = change.digest;
       break;
+    }
     case "withdraw": {
       const [pkg] = yield* sql<{ withdrawn: number }>`
         SELECT withdrawn FROM exodus_document_packages

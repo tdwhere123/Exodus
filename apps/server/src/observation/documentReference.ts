@@ -4,7 +4,7 @@ import {
 } from "@exodus/observation-core/documentPackage";
 
 // This reference builds against the public SDK alone. Both releases are shipped for rollback.
-export const referenceId = "reference.markdown";
+export const referenceId = "exodus.markdown";
 
 const original = {
   manifest: {
@@ -32,7 +32,14 @@ const current = {
   tests: [...original.tests, { input: "# **标题**", expected: "标题" }],
 } as const satisfies DocumentPackage;
 
-export const referencePackages = [current, original].map((pkg) => ({
+const interactive = {
+  ...current,
+  manifest: { ...current.manifest, version: "1.2.0" },
+  permissions: ["selection", "manualInput"],
+} as const satisfies DocumentPackage;
+
+export const referencePackages = [interactive, current, original].map((pkg) => ({
+  ...(pkg.permissions[1] ? { preview: true as const } : {}),
   json: buildDocumentPackage(pkg),
   title: pkg.title,
   author: pkg.author,

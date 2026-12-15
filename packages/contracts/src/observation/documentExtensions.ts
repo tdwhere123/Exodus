@@ -17,6 +17,7 @@ export const DocumentExtensionState = Schema.Struct({
     Schema.Struct({
       source: Schema.Literals(["local", "personal", "bundled"]),
       navigation: Schema.optionalKey(Schema.Literal(true)),
+      preview: Schema.optionalKey(Schema.Literal(true)),
       author: Schema.optionalKey(Schema.String),
       title: Schema.String,
       version: Schema.String,
@@ -28,20 +29,30 @@ export const DocumentExtensionState = Schema.Struct({
 export type DocumentExtensionState = typeof DocumentExtensionState.Type;
 
 const base = { id, expectedRevision: revision };
+const acceptance = { acceptPreview: Schema.optionalKey(Schema.Literal(true)) };
 export const DocumentRegistryChange = Schema.Union([
   strictCommandStruct({
     ...base,
-    action: Schema.Literals(["publish", "installLocal"]),
+    action: Schema.Literal("installLocal"),
+    ...acceptance,
     json,
     digest,
   }),
-  strictCommandStruct({ ...base, action: Schema.Literals(["install", "withdraw"]), digest }),
+  strictCommandStruct({ ...base, action: Schema.Literal("publish"), json, digest }),
+  strictCommandStruct({ ...base, action: Schema.Literal("install"), digest, ...acceptance }),
+  strictCommandStruct({ ...base, action: Schema.Literal("withdraw"), digest }),
   strictCommandStruct({ ...base, action: Schema.Literals(["enable", "disable", "uninstall"]) }),
   strictCommandStruct({ ...base, action: Schema.Literals(["grant", "revoke"]), botId: BotId }),
 ]);
 export type DocumentRegistryChange = typeof DocumentRegistryChange.Type;
 
 export const DocumentExtensionRequest = Schema.Union([
+  strictCommandStruct({
+    ...base,
+    action: Schema.Literal("preview"),
+    digest,
+    text: Schema.String.check(Schema.isBetweenLength(1, 4096)),
+  }),
   strictCommandStruct({ action: Schema.Literal("list") }),
   strictCommandStruct({ action: Schema.Literal("inspect"), json }),
   strictCommandStruct({ action: Schema.Literal("export"), digest }),
@@ -49,6 +60,7 @@ export const DocumentExtensionRequest = Schema.Union([
 ]);
 export type DocumentExtensionRequest = typeof DocumentExtensionRequest.Type;
 export const DocumentExtensionResponse = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("preview"), text: Schema.String, workUnits: Schema.Int }),
   Schema.Struct({
     kind: Schema.Literal("catalog"),
     extensions: Schema.Array(DocumentExtensionState),
@@ -56,6 +68,7 @@ export const DocumentExtensionResponse = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("package"), json }),
   Schema.Struct({
     kind: Schema.Literal("trial"),
+    preview: Schema.optionalKey(Schema.Literal(true)),
     id,
     digest,
     title: Schema.String,

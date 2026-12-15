@@ -12,7 +12,7 @@ const envelope = Schema.Struct({
     apiVersion: Schema.Literal(1),
     id: Schema.String.check(
       Schema.isMaxLength(128),
-      Schema.isPattern(/^(?!exodus\.)[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/),
+      Schema.isPattern(/^(?:exodus\.markdown|(?!exodus\.)[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+)$/),
     ),
     version: Schema.String.check(
       Schema.isMaxLength(32),
@@ -34,7 +34,10 @@ const envelope = Schema.Struct({
     Schema.isBetweenLength(1, 96),
     Schema.isPattern(/^[^\p{Cc}\p{Cf}]+$/u),
   ),
-  permissions: Schema.Tuple([Schema.Literal("selection")]),
+  permissions: Schema.Union([
+    Schema.Tuple([Schema.Literal("selection")]),
+    Schema.Tuple([Schema.Literal("selection"), Schema.Literal("manualInput")]),
+  ]),
   program: Schema.Json,
   tests: Schema.Array(Schema.Struct({ input: sample, expected: sample })).check(
     Schema.isBetweenLength(1, 8),

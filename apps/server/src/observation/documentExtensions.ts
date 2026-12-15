@@ -60,6 +60,26 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
   ) {
     return { kind: "rejected", reason: "permission_denied" } as const;
   }
+  if (request.action === "preview") {
+    // The input belongs to this one human call. No file handles or Bot grants.
+    const active = Effect.map(
+      listDocumentExtensions(request.id),
+      ([entry]) =>
+        entry?.enabled &&
+        entry.revision === request.expectedRevision &&
+        entry.installedDigest === request.digest &&
+        entry.releases.some(
+          (release) =>
+            release.digest === request.digest && !release.withdrawn && release.preview === true,
+        ),
+    );
+    if (!(yield* active)) return { kind: "rejected", reason: "conflict" } as const;
+    const json = yield* getDocumentPackage(request.digest, request.id);
+    const reply = yield* executor.execute({ operation: "run", json, text: request.text });
+    if (reply._tag !== "run" || !(yield* active))
+      return { kind: "rejected", reason: "conflict" } as const;
+    return { kind: "preview", text: reply.text, workUnits: reply.usage.workUnits } as const;
+  }
   const bundled =
     "digest" in request
       ? bundledDocuments.find((pkg) => pkg.release.digest === request.digest)
@@ -93,6 +113,7 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
       }
       return {
         kind: "trial",
+        ...(pkg.permissions[1] ? { preview: true as const } : {}),
         id: pkg.manifest.id,
         digest: documentPackageDigest(json),
         title: pkg.title,

@@ -51,7 +51,9 @@ it("rejects unsupported versions, duplicate keys, extra fields and malformed ope
     program(replace("", "x")),
     program(replace("a", "\ud800")),
   ]) {
-    expect(() => parseDocumentProgram(json)).toThrow(new DocumentProgramError("invalid_program"));
+    expect(() => parseDocumentProgram(json)).toThrow(
+      new DocumentProgramError({ reason: "invalid_program" }),
+    );
   }
 });
 
@@ -62,14 +64,18 @@ it("bounds program bytes, steps, literals, input, intermediate expansion and tot
     program(replace("文".repeat(limits.matchBytes), "")),
     program(replace("a", "x".repeat(limits.replacementBytes + 1))),
   ]) {
-    expect(() => parseDocumentProgram(json)).toThrow(new DocumentProgramError("program_limit"));
+    expect(() => parseDocumentProgram(json)).toThrow(
+      new DocumentProgramError({ reason: "program_limit" }),
+    );
   }
   const full = "a".repeat(limits.inputBytes);
   expect(() => runDocumentProgram(program(uppercase), "文".repeat(limits.inputBytes))).toThrow(
-    new DocumentProgramError("input_limit"),
+    new DocumentProgramError({ reason: "input_limit" }),
   );
   const expand = program(replace("a", "x".repeat(limits.replacementBytes)), replace("x", ""));
-  expect(() => runDocumentProgram(expand, full)).toThrow(new DocumentProgramError("output_limit"));
+  expect(() => runDocumentProgram(expand, full)).toThrow(
+    new DocumentProgramError({ reason: "output_limit" }),
+  );
   const atLimit = limits.workUnits / (2 * limits.inputBytes);
   expect(
     runDocumentProgram(program(...Array.from({ length: atLimit }, () => ({ ...uppercase }))), full)
@@ -80,7 +86,7 @@ it("bounds program bytes, steps, literals, input, intermediate expansion and tot
       program(...Array.from({ length: atLimit + 1 }, () => ({ ...uppercase }))),
       full,
     ),
-  ).toThrow(new DocumentProgramError("work_limit"));
+  ).toThrow(new DocumentProgramError({ reason: "work_limit" }));
 });
 
 it("does not publish a cancelled result or retain state across independent calls", () => {
@@ -88,7 +94,7 @@ it("does not publish a cancelled result or retain state across independent calls
   const revoked = new AbortController();
   revoked.abort();
   expect(() => runDocumentProgram(json, "first", revoked.signal)).toThrow(
-    new DocumentProgramError("aborted"),
+    new DocumentProgramError({ reason: "aborted" }),
   );
   expect(runDocumentProgram(json, "second").text).toBe("SECOND");
   expect(runDocumentProgram(json, "").usage.workUnits).toBe(0);
