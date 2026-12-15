@@ -5350,5 +5350,7 @@
   "6c7ba7b63afea33e": "Diese Version kann sich über den gespeicherten Updatekanal nicht selbst aktualisieren. Wechsle zurück zum stabilen Kanal oder versuche das Update erneut.",
   "8cf7f4198228b20b": "Die schreibgeschützte Android-Ansicht erfordert ein Hostgerät mit WebRTC.",
   "42ae7ac00c78e04c": "Exodus, Unterhaltungen",
-  "ccb086c1dc069a33": "Die Verbindung über das Relay bleibt deaktiviert, bis Exodus Connect eingerichtet ist."
+  "ccb086c1dc069a33": "Die Verbindung über das Relay bleibt deaktiviert, bis Exodus Connect eingerichtet ist.",
+  "3718b46b057ccacd": "Umgebungsüberwachung",
+  "f523b841eaacf690": "Lücke im Verlauf"
 }

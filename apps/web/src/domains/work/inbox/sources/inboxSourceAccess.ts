@@ -1,6 +1,24 @@
 import type { ResourceRef, ResourceRefResolution } from "@exodus/contracts/protocol/resource-ref";
 import type { SourceRevisionRef } from "@exodus/contracts/source";
 
+import type { InboxActivityEntry } from "../inboxTypes";
+
+export function hasExactObservation(
+  activity: Pick<InboxActivityEntry, "inboxObservationTarget" | "inboxNotification">,
+): boolean {
+  const target = activity.inboxObservationTarget;
+  const ref = activity.inboxNotification;
+  return (
+    !!target?.eventId &&
+    !!target.sourceId &&
+    target.sourceRevision !== undefined &&
+    (!ref ||
+      (ref.eventId === target.eventId &&
+        ref.sourceRef.sourceId === target.sourceId &&
+        ref.sourceRef.revision === target.sourceRevision))
+  );
+}
+
 function sameInboxResource(requested: ResourceRef, returned: ResourceRef) {
   if (requested.kind === "observation" && returned.kind === "observation") {
     return (
@@ -31,13 +49,25 @@ export async function openCurrentInboxSource({
   readonly open: (resource: ResourceRef) => boolean | void;
 }) {
   if (!isCurrent()) return false;
+  if (
+    target.kind === "observation" &&
+    (!target.eventId ||
+      !expectedSource ||
+      target.sourceId !== expectedSource.sourceId ||
+      (target.sourceRevision !== undefined && target.sourceRevision !== expectedSource.revision))
+  )
+    return false;
   const reply = await resolve();
   if (!isCurrent() || reply?.status !== "allowed") return false;
   const { route } = reply;
   if (!sameInboxResource(target, route.resource)) return false;
   if (
     expectedSource &&
-    (route.sourceId !== expectedSource.sourceId || route.revision !== expectedSource.revision)
+    (route.sourceId !== expectedSource.sourceId ||
+      route.revision !== expectedSource.revision ||
+      (route.resource.kind === "observation" &&
+        route.resource.sourceRevision !== undefined &&
+        route.resource.sourceRevision !== expectedSource.revision))
   )
     return false;
   const resource =

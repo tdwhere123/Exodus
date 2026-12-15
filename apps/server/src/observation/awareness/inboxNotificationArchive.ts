@@ -28,6 +28,7 @@ const hostOwnerScope = "local-desktop-owner";
 const redactablePrivateKinds = [builtins.schedule, builtins.webhook, builtins.workflow].flatMap(
   sourceKindAliases,
 );
+const forgeKinds = [builtins.issue, builtins.pullRequest].flatMap(sourceKindAliases);
 const unavailable = { kind: "unavailable" } as const;
 
 const EntryColumns = Schema.Struct({
@@ -70,6 +71,8 @@ const readEntries = (
       e.collection_generation AS collectionGeneration,
       a.revision AS version, a.archived_at AS archivedAt,
       CASE WHEN s.owner_kind = 'user_private' THEN ${PRIVATE_SUMMARY_TITLE}
+        WHEN s.source_kind LIKE 'external.%' OR s.source_kind IN ${sql.in(forgeKinds)}
+          THEN 'Observation update'
         ELSE e.summary_title END AS summaryTitle,
       e.occurred_at AS occurredAt, s.subscription_id AS subscriptionId
     FROM exodus_observation_deliveries d

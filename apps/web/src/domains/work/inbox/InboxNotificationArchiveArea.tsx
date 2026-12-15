@@ -14,6 +14,9 @@ import type {
   InboxObservedKind,
   InboxObservedSource,
 } from "./inboxTypes";
+import { inboxObservedKinds } from "./inboxTypes";
+import { InboxSubscriptionHint } from "./sources/InboxSubscriptionHint";
+import { hasExactObservation } from "./sources/inboxSourceAccess";
 import "./inboxNotificationArchive.css";
 
 export interface ObservedNotification {
@@ -21,8 +24,6 @@ export interface ObservedNotification {
   readonly source: InboxObservedSource;
   readonly archive?: InboxNotificationArchiveEntry;
 }
-
-const categories: readonly InboxObservedKind[] = ["gmail", "environment", "bot", "rss"];
 
 function groupNotifications(
   notifications: readonly ObservedNotification[],
@@ -154,6 +155,7 @@ function NotificationDeck({
   onSaved,
   onOpen,
   sourceLabel,
+  privateSummary,
   kind,
   hostPlatform,
 }: {
@@ -162,6 +164,7 @@ function NotificationDeck({
   readonly onSaved: (archived: boolean) => void;
   readonly onOpen: (entryId: string) => Promise<boolean>;
   readonly sourceLabel: string;
+  readonly privateSummary: string | undefined;
   readonly kind: InboxObservedKind;
   readonly hostPlatform: InboxHostPlatform | null;
 }) {
@@ -265,13 +268,22 @@ function NotificationDeck({
           return (
             <InboxNotificationCard
               key={deliveryId}
-              message={notice.activity}
+              message={
+                privateSummary !== undefined
+                  ? { summary: privateSummary, timestampLabel: notice.activity.timestampLabel }
+                  : notice.activity
+              }
+              googleCalendar={notice.source.calendarAccess === "google"}
               kind={kind}
               archiveAction={notice.archive ? { entry: notice.archive, save, onSaved } : undefined}
               sourceLabel={sourceLabel}
               hostPlatform={hostPlatform}
               responsibleBot={notice.source.responsibleBot}
-              onOpenSource={() => onOpen(notice.activity.id)}
+              onOpenSource={
+                kind === "bot" || hasExactObservation(notice.activity)
+                  ? () => onOpen(notice.activity.id)
+                  : undefined
+              }
               onExpandGroup={canToggle && !expanded ? toggleExpanded : undefined}
               groupControl={
                 canToggle ? (
@@ -332,11 +344,33 @@ function OrdinaryNotifications({
   const gt = useGT();
   const types = {
     gmail: gt("Gmail"),
+    imap: gt("IMAP"),
+    calendar: gt("Calendar"),
+    issue: gt("Issues"),
+    "pull-request": gt("Pull requests"),
     environment: gt("Environment"),
     bot: gt("Bot"),
     rss: gt("RSS"),
   };
-  return categories.map((kind) => {
+  // Even a cold or older Host may forward a credential-bearing target as the title.
+  // Connector cards use local copy, including accessibility labels and swipe actions.
+  const privateSummary = {
+    gmail: gt("Mail update"),
+    imap: gt("Mail update"),
+    calendar: gt("Calendar update"),
+    issue: gt("Issue update"),
+    "pull-request": gt("Pull request update"),
+    rss: gt("Feed update"),
+    environment: undefined,
+    bot: undefined,
+  };
+  if (!notifications.length)
+    return (
+      <p data-inbox-archive-note="">
+        <InboxSubscriptionHint />
+      </p>
+    );
+  return inboxObservedKinds.map((kind) => {
     const groups = [...groupNotifications(notifications, kind)].sort(([a], [b]) =>
       a.localeCompare(b),
     );
@@ -346,6 +380,15 @@ function OrdinaryNotifications({
         <div data-inbox-category-heading="">{types[kind]}</div>
         {groups.map(([id, group], index) => {
           const source = group[0]?.source;
+          const calendar = source?.calendarAccess;
+          const provider =
+            calendar === "google"
+              ? gt("Google Calendar")
+              : calendar === "caldav"
+                ? "CalDAV"
+                : calendar === "ics"
+                  ? "ICS"
+                  : types[kind];
           const label =
             kind === "gmail"
               ? gt("Gmail account {number}", { number: index + 1 })
@@ -354,13 +397,14 @@ function OrdinaryNotifications({
                     .length > 1
                   ? gt("{source} · {number}", { source: source.label, number: index + 1 })
                   : source.label
-                : gt("{source} · {number}", { source: types[kind], number: index + 1 });
+                : gt("{source} · {number}", { source: provider, number: index + 1 });
           return (
             <NotificationDeck
               key={id}
               kind={kind}
               hostPlatform={hostPlatform}
               sourceLabel={label}
+              privateSummary={privateSummary[kind]}
               notices={group}
               save={save}
               onSaved={onSaved}

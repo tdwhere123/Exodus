@@ -19,6 +19,11 @@ type CredentialHttpRequest = {
   readonly url: string;
 };
 
+type CredentialGetRequest = CredentialHttpRequest & {
+  readonly headers: Readonly<Record<string, string>>;
+  readonly statusOnly?: boolean;
+};
+
 export class ExternalAccountHttp extends Context.Service<
   ExternalAccountHttp,
   {
@@ -29,7 +34,7 @@ export class ExternalAccountHttp extends Context.Service<
       ExternalAccountRejected
     >;
     readonly get: (
-      request: CredentialHttpRequest & { readonly headers: Readonly<Record<string, string>> },
+      request: CredentialGetRequest,
     ) => Effect.Effect<
       { readonly status: number; readonly bodyText: string },
       ExternalAccountRejected
@@ -61,9 +66,7 @@ const makeGuardedHttp = (
       }).pipe(Effect.mapError(asRejectedUrl));
       return { status: response.status, bodyText: new TextDecoder().decode(response.body) };
     }),
-    get: Effect.fn("ExternalAccountHttp.get")(function* (
-      request: CredentialHttpRequest & { readonly headers: Readonly<Record<string, string>> },
-    ) {
+    get: Effect.fn("ExternalAccountHttp.get")(function* (request: CredentialGetRequest) {
       const response = yield* credentialOutboundFetch({
         url: request.url,
         configuredUrl: request.configuredUrl,
@@ -72,7 +75,10 @@ const makeGuardedHttp = (
         lookup,
         fetchImpl: perform,
       }).pipe(Effect.mapError(asRejectedUrl));
-      return { status: response.status, bodyText: new TextDecoder().decode(response.body) };
+      return {
+        status: response.status,
+        bodyText: request.statusOnly ? "" : new TextDecoder().decode(response.body),
+      };
     }),
   });
 

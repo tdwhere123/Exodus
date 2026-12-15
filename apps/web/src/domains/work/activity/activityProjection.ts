@@ -21,7 +21,7 @@ import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import { collectWiredObservationFacts } from "./activityObservationFacts";
+import { collectWiredObservationFacts, connectorUpdateTitle } from "./activityObservationFacts";
 import {
   formatActivitySourceKindLabel,
   listActivityAlertSources,
@@ -273,7 +273,6 @@ function collectHistoryGapNotices(
     result.push({
       id: `obs-gap:${sub.subscriptionId}`,
       subscriptionId: sub.subscriptionId,
-      targetKey: sub.targetKey,
       sourceKind: sub.sourceKind,
       sourceLabel: formatActivitySourceKindLabel(sub.sourceKind, resolve),
       gapReason: gap.gapReason,
@@ -383,8 +382,12 @@ function mapFeedItemToStreamEntry(
     const sourceLabel =
       botName !== null
         ? resolve(msg("Automation · {bot}", { bot: botName }))
-        : sub?.targetKey
-          ? resolve(msg("Automation · {target}", { target: sub.targetKey }))
+        : sub
+          ? resolve(
+              msg("Automation · {target}", {
+                target: formatActivitySourceKindLabel(sourceKind, resolve),
+              }),
+            )
           : resolve(msg("Automation"));
     return {
       id: item.id,
@@ -425,6 +428,7 @@ function mapFeedItemToStreamEntry(
     const gap =
       item.subscriptionId !== null ? ctx.gapBySubscriptionId.get(item.subscriptionId) : undefined;
     const alertSourceId = normalizeActivityAlertSourceId(sourceKind);
+    const sourceLabel = gap?.sourceLabel ?? formatActivitySourceKindLabel(sourceKind, resolve);
     return {
       id: item.id,
       entryKind: "history_gap",
@@ -432,9 +436,9 @@ function mapFeedItemToStreamEntry(
       sourceKind,
       alertSourceId,
       alertIntensity: resolveActivityAlertIntensity(alertPreferences, alertSourceId),
-      title: resolve(msg("History gap in {target}", { target: item.title })),
+      title: resolve(msg("History gap in {target}", { target: sourceLabel })),
       detail: item.status,
-      sourceLabel: gap?.sourceLabel ?? formatActivitySourceKindLabel(sourceKind, resolve),
+      sourceLabel,
       status: "history_gap",
       statusLabel: resolve(msg("History gap")),
       tone: "warning",
@@ -465,9 +469,9 @@ function mapFeedItemToStreamEntry(
     sourceKind,
     alertSourceId,
     alertIntensity: resolveActivityAlertIntensity(alertPreferences, alertSourceId),
-    title: item.title,
+    title: connectorUpdateTitle(alertSourceId, resolve) ?? item.title,
     detail: notice?.hasHistoryGap ? (notice.gapReason ?? null) : null,
-    sourceLabel: sub?.targetKey ? `${kindLabel} · ${sub.targetKey}` : kindLabel,
+    sourceLabel: kindLabel,
     status: item.status,
     statusLabel: statusInfo.label,
     tone: notice?.hasHistoryGap && statusInfo.tone === "neutral" ? "warning" : statusInfo.tone,
@@ -646,9 +650,9 @@ function buildActiveScopeLabel(
   const parts: string[] = [];
   if (filter.botId !== undefined) parts.push(domainState.bots[filter.botId]?.name ?? filter.botId);
   if (filter.subscriptionId !== undefined) {
-    parts.push(
-      observationState.subscriptions[filter.subscriptionId]?.targetKey ?? filter.subscriptionId,
-    );
+    const kind = observationState.subscriptions[filter.subscriptionId]?.sourceKind;
+    if (!kind || filter.sourceKind === undefined || !matchesSourceKindFilter(filter, kind))
+      parts.push(formatActivitySourceKindLabel(kind, resolve));
   }
   if (filter.sourceKind !== undefined) {
     parts.push(formatActivitySourceKindLabel(filter.sourceKind, resolve));
@@ -736,13 +740,18 @@ export function projectActivityFeed(input: ProjectActivityFeedInput): ProjectedA
   });
 
   const coveredDeliveryIds = new Set<string>();
+  const deliveredFacts = new Set<string>();
   const entries: ActivityStreamEntry[] = [];
   for (const item of baseFeed) {
     if (item.kind === "observation_execution") {
       coveredDeliveryIds.add(item.id.slice("obs-execution:".length));
     }
     const mapped = mapFeedItemToStreamEntry(item, ctx);
-    if (mapped) entries.push(mapped);
+    if (!mapped) continue;
+    entries.push(mapped);
+    // Only suppress a raw fact when this filtered timeline actually contains
+    // its exact, delivered event and source revision, not just the subscription.
+    if (item.inboxNotification) deliveredFacts.add(item.inboxNotification.eventId);
   }
   entries.push(...collectStandaloneAutomationReports(coveredDeliveryIds, ctx));
   entries.push(
@@ -752,6 +761,7 @@ export function projectActivityFeed(input: ProjectActivityFeedInput): ProjectedA
       input.alertPreferences,
       formatter,
       resolve,
+      deliveredFacts,
     ),
   );
 

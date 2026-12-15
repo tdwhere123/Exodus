@@ -17,6 +17,7 @@ type ArchiveAction = {
 export interface InboxNotificationCardProps {
   readonly message: { readonly summary: string; readonly timestampLabel: string };
   readonly kind?: InboxObservedKind | undefined;
+  readonly googleCalendar?: boolean;
   readonly archiveAction?: ArchiveAction | undefined;
   readonly sourceLabel: string;
   readonly hostPlatform?: InboxHostPlatform | null | undefined;
@@ -82,9 +83,18 @@ function NotificationDetail({
           </button>
         )}
       </header>
-      {kind === "gmail" && (
+      {(kind === "gmail" || kind === "imap") && (
         <p>
           <T>Mail content is not shown in the inbox.</T>
+        </p>
+      )}
+      {kind && kind !== "bot" && kind !== "environment" && (
+        <p>
+          {archiveControl ? (
+            <T>Archiving only changes this inbox, not the source.</T>
+          ) : (
+            <T>Read-only here. Archiving is unavailable for this notification.</T>
+          )}
         </p>
       )}
       {sourceUnavailable && (
@@ -100,6 +110,7 @@ function NotificationDetail({
 export function InboxNotificationCard({
   message,
   kind,
+  googleCalendar = false,
   archiveAction,
   sourceLabel,
   hostPlatform,
@@ -224,6 +235,7 @@ export function InboxNotificationCard({
               </button>
               <InboxSourceMark
                 kind={kind ?? "archive"}
+                googleCalendar={googleCalendar}
                 hostPlatform={hostPlatform}
                 responsibleBot={responsibleBot}
               />

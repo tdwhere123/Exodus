@@ -147,7 +147,12 @@ export function normalizeActivityAlertSourceId(sourceKind: string | null | undef
   if (!sourceKind) return "environment";
   if (sourceKind === "host_perception" || sourceKind === "host_status") return "host_status";
   if (sourceKind === "schedule" || sourceKind === "builtin.schedule") return "schedule";
-  if (sourceKind === "pull_request" || sourceKind.endsWith(".pull_request")) return "pull_request";
+  if (
+    sourceKind === "pull_request" ||
+    sourceKind === "builtin.pull-request" ||
+    sourceKind.endsWith(".pull_request")
+  )
+    return "pull_request";
   if (sourceKind === "issue" || sourceKind.endsWith(".issue")) return "issue";
   if (sourceKind === "webhook" || sourceKind.endsWith(".webhook")) return "webhook";
   if (sourceKind === "workflow" || sourceKind.endsWith(".workflow")) return "workflow";
@@ -180,6 +185,10 @@ export function formatActivitySourceKindLabel(
       return resolve(msg("Workspace files"));
     case "external.news":
       return resolve(msg("News"));
+    case "external.mail":
+      return resolve(msg("Email"));
+    case "external.calendar":
+      return resolve(msg("Calendar"));
     case "environment":
       return resolve(msg("Environment"));
     default:

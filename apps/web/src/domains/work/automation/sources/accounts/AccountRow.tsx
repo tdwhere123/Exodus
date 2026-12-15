@@ -7,7 +7,7 @@ import {
 import { T } from "gt-react";
 
 import { Button } from "~/ui/primitives/button";
-import { canRetryGmail } from "../externalAccountModel";
+import { canRetryCalendar, canRetryGmail } from "../externalAccountModel";
 import { ExternalCollectionStatus } from "./ExternalCollectionStatus";
 
 export function AccountRow({
@@ -84,9 +84,10 @@ export function AccountRow({
           </p>
         )}
       <div className="flex flex-wrap gap-2">
-        {gmail &&
-          account.status !== "revoked" &&
-          (account.gmailGrantRevision !== undefined || canRetryGmail(account)) &&
+        {(canRetryCalendar(account) ||
+          (gmail &&
+            account.status !== "revoked" &&
+            (account.gmailGrantRevision !== undefined || canRetryGmail(account)))) &&
           onRenew && (
             <Button
               type="button"
@@ -95,10 +96,20 @@ export function AccountRow({
               disabled={busy || renewDisabled}
               onClick={onRenew}
             >
-              {canRetryGmail(account) ? <T>Retry Gmail</T> : <T>Reauthorize Gmail</T>}
+              {canRetryCalendar(account) ? (
+                <>
+                  <T>Retry</T>
+                  {" · "}
+                  <T>Google Calendar</T>
+                </>
+              ) : canRetryGmail(account) ? (
+                <T>Retry Gmail</T>
+              ) : (
+                <T>Reauthorize Gmail</T>
+              )}
             </Button>
           )}
-        {imap || (gmail && account.status !== "active") ? null : (
+        {imap || account.status !== "active" ? null : (
           <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={onTest}>
             <T>Test connection</T>
           </Button>

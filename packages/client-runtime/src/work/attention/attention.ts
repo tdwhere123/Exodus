@@ -481,11 +481,7 @@ function collectObservationExecutionActivityItems(
         botId,
         projectId,
         subscriptionId: delivery.subscriptionId,
-        title:
-          rule?.action.subject ??
-          rule?.workflowName ??
-          sub?.targetKey ??
-          resolve(msg("Automation execution")),
+        title: rule?.action.subject ?? rule?.workflowName ?? resolve(msg("Automation execution")),
         status: delivery.status,
         occurredAt: delivery.updatedAt,
         target: {
@@ -519,6 +515,7 @@ export function activityFeedItems(input: {
 
   if (input.botId === undefined) {
     const notificationFeed = buildObservationNotificationFeed(observationState, {
+      resolve,
       ...(input.subscriptionId === undefined ? {} : { subscriptionId: input.subscriptionId }),
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
       statuses: [
@@ -537,6 +534,7 @@ export function activityFeedItems(input: {
       const event = eventId === undefined ? undefined : observationState.events[eventId];
       const matchesEvent =
         event !== undefined &&
+        event.eventId === eventId &&
         sourceRef !== undefined &&
         event.subscriptionId === notice.subscriptionId &&
         event.sourceRef.sourceId === sourceRef.sourceId &&
@@ -599,7 +597,7 @@ export function activityFeedItems(input: {
       botId: gap.subscription.exclusiveBotId,
       projectId: gap.subscription.projectId,
       subscriptionId: gap.subscription.subscriptionId,
-      title: gap.subscription.targetKey,
+      title: resolve(msg("History gap")),
       status: gap.gapReason,
       occurredAt: gap.cursor?.lastSyncAt ?? gap.subscription.updatedAt,
       target: {

@@ -76,13 +76,13 @@ it.effect(
       const created: string[] = [];
       let complete = false;
       for (let i = 0; i < 230 && !complete; i++) {
-        const result: { batch: ObservationFactBatch; checkpoint: string | null } =
-          yield* makeCalendarCollectorDriver(exchange).collectCheckpoint(
-            scope,
-            cursor,
-            budget,
-            checkpoint,
-          );
+        const result: Published = yield* makeCalendarCollectorDriver(exchange).collectCheckpoint(
+          scope,
+          cursor,
+          budget,
+          checkpoint,
+        );
+        expect(result.calendarDelta).toBe(false);
         complete = result.batch.coverageInterval.coveredThroughAt !== null;
         for (const f of result.batch.facts) created.push((f.payload as { uid: string }).uid);
         expect(result.batch.facts.length).toBeLessThanOrEqual(1);
@@ -104,7 +104,11 @@ it.effect(
 );
 
 const wide = { ...budget, maxFacts: PositiveInt.make(64) };
-type Published = { readonly batch: ObservationFactBatch; readonly checkpoint: string | null };
+type Published = {
+  readonly batch: ObservationFactBatch;
+  readonly checkpoint: string | null;
+  readonly calendarDelta: boolean;
+};
 const fact = (value: ObservationFactBatch["facts"][number]) =>
   value.payload as { uid: string; factKind: string };
 
@@ -148,6 +152,7 @@ it.effect(
           state.checkpoint,
           7,
         );
+        expect(state.calendarDelta).toBe(true);
         all.push(...state.batch.facts.map((f) => fact(f).factKind + ":" + fact(f).uid));
         expect(state.batch.baselineSnapshot).toBeUndefined();
         if (i < 3) expect(state.batch.coverageInterval.coveredThroughAt).toBeNull();
@@ -219,6 +224,7 @@ it.effect(
         opened.checkpoint,
         7,
       );
+      expect(starting.calendarDelta).toBe(false);
       expect(starting.batch.historyGap?.reason).toBe("calendar_sync_token_gone");
       expect(starting.batch.historyGap?.gapFromAt).toBe(opened.batch.nextCursor.coveredThroughAt);
       expect(starting.batch.facts.map((f) => fact(f).uid)).toEqual(["new"]);
@@ -232,6 +238,7 @@ it.effect(
         starting.checkpoint,
         7,
       );
+      expect(firstSweep.calendarDelta).toBe(false);
       expect(firstSweep.batch.facts.map((f) => fact(f).uid)).toEqual(["missing-a"]);
       expect(firstSweep.batch.historyGap).toBeUndefined();
       expect(firstSweep.batch.baselineSnapshot).toBeUndefined();
@@ -244,6 +251,7 @@ it.effect(
         firstSweep.checkpoint,
         7,
       );
+      expect(complete.calendarDelta).toBe(false);
       expect(complete.batch.facts.map((f) => fact(f))).toMatchObject([
         { uid: "missing-b", factKind: "event_cancelled" },
       ]);

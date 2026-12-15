@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Synthetic CalDAV registry digest.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { makeCalendarCollectorDriver } from "@exodus/connector-calendar/collector";
 import {
@@ -7,6 +9,9 @@ import {
   normalizeCalendarFilterDigest,
   normalizeCalendarTarget,
 } from "@exodus/connector-calendar/definition";
+import { makeNewsCollectorDriver } from "@exodus/connector-news/collector";
+import { newsSourceDefinition, normalizeNewsFilterDigest } from "@exodus/connector-news/definition";
+import { NewsObservationTransport } from "../../../src/composition/connectors/newsObservationCollector.ts";
 import { CalendarObservationTransport } from "../../../src/composition/connectors/calendarObservationCollector.ts";
 import {
   ObservationInstant,
@@ -34,7 +39,7 @@ import { ImapObservationTransport } from "../../../src/composition/connectors/im
 import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
 
 import { assert, it } from "@effect/vitest";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import {
   GMAIL_CONNECTOR_KIND,
   GMAIL_READONLY_SCOPE,
@@ -342,6 +347,7 @@ function buildCollectorTestHarness(options?: {
   ) => Effect.Effect<ProviderChangeRequestDetail>;
   readonly onReadHost?: PhysicalResourceProjection["Service"]["readSnapshot"];
   readonly pollDueHint?: DueHint.DueHint;
+  readonly news?: typeof NewsObservationTransport.Service;
   readonly gmail?: GmailExchange;
   readonly calendar?: typeof CalendarObservationTransport.Service;
   readonly imap?: typeof ImapObservationTransport.Service;
@@ -393,6 +399,7 @@ function buildCollectorTestHarness(options?: {
     pullRequestSourceDefinition,
     hostPerceptionSourceDefinition,
     mailSourceDefinition,
+    newsSourceDefinition,
     calendarSourceDefinition,
   ]).pipe(Layer.orDie);
   const sinkLayer = Layer.merge(ObservationFactSinkLive.layer, ObservationFeedLive.layer).pipe(
@@ -450,6 +457,7 @@ function buildCollectorTestHarness(options?: {
       options?.gmail ?? (() => Effect.die("Unexpected Gmail read")),
     ),
     Layer.succeed(ObservationPollDueHint, options?.pollDueHint),
+    ...(options?.news ? [Layer.succeed(NewsObservationTransport, options.news)] : []),
     ...(options?.calendar === undefined
       ? []
       : [Layer.succeed(CalendarObservationTransport, options.calendar)]),
@@ -463,7 +471,7 @@ function buildCollectorTestHarness(options?: {
       label: () => Effect.succeed("Synthetic keychain"),
       invalidate: () => Effect.void,
     }),
-    NodeCrypto.layer,
+    PlatformCrypto.layer,
   );
   const infraLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
     Layer.provideMerge(dbLayer),
@@ -984,8 +992,14 @@ it.effect(
         }>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
         assert.equal((yield* cursor)[0]?.version, 1);
         const facts = sql`SELECT dedupe_key FROM exodus_observation_events WHERE subscription_id=${subId}`;
+        const notices = sql`SELECT * FROM exodus_observation_deliveries WHERE channel='notification_view'`;
+        assert.deepEqual(yield* notices, []);
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
         const baselineFacts = yield* facts;
-        assert.equal(baselineFacts.length, 1);
+        assert.equal(baselineFacts.length, 2);
+        assert.equal((yield* notices).length, 1);
+        assert.notInclude(JSON.stringify(yield* notices), "pure data");
         const readReturned = Promise.withResolvers<void>();
         const revoked = Promise.withResolvers<void>();
         revoke = () => {
@@ -1000,16 +1014,141 @@ it.effect(
         WHERE account_id=${accountId}
       `.pipe(Effect.ensuring(Effect.sync(() => revoked.resolve())));
         yield* Fiber.join(poll);
-        assert.equal(connections, 2);
+        assert.equal(connections, 3);
         assert.equal(
           (yield* cursor)[0]?.version,
-          1,
-          "the second batch cannot advance the cursor after revoke",
+          2,
+          "the late batch cannot advance the cursor after revoke",
         );
         assert.deepEqual(yield* facts, baselineFacts);
+        assert.equal((yield* notices).length, 1);
         yield* TestClock.adjust("16 minutes");
         yield* harness.runPollCycle();
-        assert.equal(connections, 2, "no new connection after revoke");
+        assert.equal(connections, 3, "no new connection after revoke");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect.each(["mixed snapshot", "cancel after pagination", "expired sync token"] as const)(
+  "delivers only confirmed, still-due calendar reminders: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const accountId = "fixture-reminders";
+      const scopeKey = externalAccountCredentialScopeKey(CALENDAR_GOOGLE_CONNECTOR_KIND, accountId);
+      const config = { access: "google", accountId, reminderLeadMinutes: 60 } as const;
+      const event = (id: string, start = "2026-11-27T00:50:00Z") => ({
+        id,
+        iCalUID: id,
+        status: "confirmed",
+        summary: "Private reminder fixture",
+        start: { dateTime: start },
+        end: { dateTime: "2026-11-27T04:00:00Z" },
+      });
+      const cancelled = { id: "soon", status: "cancelled" };
+      const ok = (page: unknown) => ({
+        status: 200,
+        headers: {},
+        body: new TextEncoder().encode(JSON.stringify(page)),
+      });
+      let rebuilding = false;
+      const calendar = makeCalendarCollectorDriver({
+        perform: (request) =>
+          Effect.sync(() => {
+            if (request.kind !== "google") throw new Error("expected Google request");
+            const { syncToken, pageToken } = request.query;
+            if (syncToken === "expired") {
+              rebuilding = true;
+              return { status: 410, headers: {}, body: new Uint8Array() };
+            }
+            if (syncToken !== undefined)
+              return ok({
+                items:
+                  syncToken === "confirm" && scenario === "cancel after pagination"
+                    ? [cancelled]
+                    : [],
+                nextSyncToken: "ready",
+              });
+            const later = event("later", "2026-11-27T03:00:00Z");
+            if (scenario === "expired sync token" && !rebuilding)
+              return ok({ items: [later], nextSyncToken: "expired" });
+            if (scenario === "cancel after pagination") {
+              // The driver has a four-request budget. The live delta can cancel a staged reminder.
+              const page = Number(pageToken ?? "0");
+              if (page < 4)
+                return ok({
+                  items: page === 0 ? [event("soon")] : [],
+                  nextPageToken: String(page + 1),
+                });
+            }
+            return ok({
+              items: [
+                later,
+                event("soon"),
+                ...(rebuilding ? [event("past-by-confirmation", "2026-11-27T00:20:00Z")] : []),
+              ],
+              nextSyncToken: "confirm",
+            });
+          }),
+      });
+      const harness = buildCollectorTestHarness({ calendar });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const scopes = JSON.stringify([CALENDAR_GOOGLE_READONLY_SCOPE]);
+        yield* sql`
+          INSERT INTO exodus_external_accounts (
+            account_id, connector_kind, subject, scopes_json, credential_scope_key, status,
+            secret_generation, published_generation, authorize_url, token_url, created_at, updated_at
+          ) VALUES (${accountId}, ${CALENDAR_GOOGLE_CONNECTOR_KIND}, 'synthetic', ${scopes},
+            ${scopeKey}, 'active', 1, 1, 'https://fixture.invalid/authorize', 'https://fixture.invalid/token', ${at}, ${at})
+        `;
+        yield* sql`
+          INSERT INTO exodus_observation_subscriptions (
+            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+            owner_kind, owner_id, status, version, created_at, updated_at
+          ) VALUES ('due', ${calendarSourceDefinition.kind}, ${normalizeCalendarTarget(config)}, ${scopeKey},
+            ${normalizeCalendarFilterDigest(config)}, 'user_private', 'user', 'active', 1, ${at}, ${at})
+        `;
+        const notices = sql`
+          SELECT json_extract(e.payload_json, '$.factKind') AS kind, json_extract(e.payload_json, '$.uid') AS uid
+          FROM exodus_observation_deliveries d JOIN exodus_observation_events e ON d.coalesce_key=e.event_id
+          WHERE d.channel='notification_view' AND d.status='delivered' AND d.subscription_id='due'
+        `;
+        for (let poll = 0; poll < 4; poll++) {
+          if (poll) yield* TestClock.adjust("16 minutes");
+          yield* harness.runPollCycle();
+          if (scenario !== "mixed snapshot" && poll < 2) {
+            assert.deepEqual(yield* notices, []);
+          } else {
+            assert.deepEqual(yield* notices, [
+              {
+                kind:
+                  scenario === "cancel after pagination" ? "event_cancelled" : "upcoming_reminder",
+                uid: "soon",
+              },
+            ]);
+          }
+        }
+        const snapshot = yield* sql.withTransaction(
+          readSnapshotInTx(
+            sql,
+            { subscriptionId: ObservationSubscriptionId.make("due") },
+            ProjectionCursor.make({ streamId: "reminder-test", sequence: NonNegativeInt.make(0) }),
+          ),
+        );
+        assert.equal(snapshot.deliveries.length, 1);
+        const [notice] = snapshot.deliveries;
+        assert(notice);
+        assert.isNull(notice.ruleId);
+        const linked = snapshot.events.find((item) => item.eventId === notice.eventIds[0]);
+        assert(linked);
+        assert.deepEqual(notice.sourceRefs, [linked.sourceRef]);
+        assert.notInclude(JSON.stringify(snapshot), "Private reminder fixture");
+        assert.equal(
+          snapshot.events.filter((item) => item.dedupeKey.startsWith("cal:v1:event_created:"))
+            .length,
+          rebuilding ? 3 : 2,
+        );
       }).pipe(Effect.provide(harness.layer));
     }),
 );
@@ -1022,7 +1161,7 @@ it.effect(
       const accountId = "synthetic-calendar-fixture";
       const subId = "calendar-revocation-subscription";
       const scopeKey = externalAccountCredentialScopeKey(CALENDAR_GOOGLE_CONNECTOR_KIND, accountId);
-      const config = { access: "google", accountId, reminderLeadMinutes: 0 } as const;
+      const config = { access: "google", accountId, reminderLeadMinutes: 15 } as const;
       let loads = 0;
       let revoke: Effect.Effect<unknown> = Effect.void;
       const calendar = makeCalendarCollectorDriver({
@@ -1036,8 +1175,20 @@ it.effect(
               headers: {},
               body: new TextEncoder().encode(
                 JSON.stringify({
-                  items: [],
-                  nextSyncToken: "synthetic-sync",
+                  items: [
+                    {
+                      id: "event-" + loads,
+                      iCalUID: "event-" + loads,
+                      summary: "Private fixture appointment",
+                      status: "confirmed",
+                      // The late page contains both a live change and an already due reminder.
+                      start: {
+                        dateTime: loads === 3 ? "2026-11-27T00:55:00Z" : "2026-11-28T09:00:00Z",
+                      },
+                      end: { dateTime: "2026-11-28T10:00:00Z" },
+                    },
+                  ],
+                  nextSyncToken: "synthetic-sync-" + loads,
                 }),
               ),
             };
@@ -1072,6 +1223,12 @@ it.effect(
         }>`SELECT version FROM exodus_observation_cursors WHERE subscription_id=${subId}`;
         assert.equal((yield* versions)[0]?.version, 1);
         const captured = sql`SELECT cursor_version FROM exodus_calendar_checkpoints WHERE subscription_id=${subId}`;
+        const notices = sql`SELECT * FROM exodus_observation_deliveries WHERE channel='notification_view'`;
+        assert.deepEqual(yield* notices, []);
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+        assert.equal((yield* notices).length, 1);
+        assert.notInclude(JSON.stringify(yield* notices), "Private fixture appointment");
         const firstCheckpoint = yield* captured;
         assert.equal(firstCheckpoint.length, 1);
         revoke = sql`
@@ -1080,11 +1237,210 @@ it.effect(
       `.pipe(Effect.orDie);
         yield* TestClock.adjust("16 minutes");
         yield* harness.runPollCycle();
-        assert.equal(loads, 2, "the second page was fetched");
-        assert.equal((yield* versions)[0]?.version, 1, "a revoked late page cannot commit");
+        assert.equal(loads, 3, "the late page was fetched");
+        assert.equal((yield* notices).length, 1);
+        assert.equal((yield* versions)[0]?.version, 2, "a revoked late page cannot commit");
         assert.deepEqual(yield* captured, firstCheckpoint, "checkpoint must not advance either");
       }).pipe(Effect.provide(harness.layer));
     }),
+);
+
+it.effect(
+  "notifies once per new matching RSS item, without backfill, orphan facts or bot wakes",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const feedUrl = "https://fixture.invalid/feed";
+      let extra = "";
+      const news = makeNewsCollectorDriver({
+        get: () =>
+          Effect.succeed({
+            status: 200,
+            headers: { "content-type": "application/rss+xml" },
+            body: new TextEncoder().encode(
+              '<rss version="2.0"><channel><item><title>Good baseline</title></item>' +
+                extra +
+                "</channel></rss>",
+            ),
+          }),
+      });
+      const harness = buildCollectorTestHarness({ news });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const filter = normalizeNewsFilterDigest({ feedUrl, titleIncludes: "good" });
+        yield* sql`
+        INSERT INTO exodus_observation_subscriptions (
+          subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+          owner_kind, owner_id, status, version, created_at, updated_at
+        ) VALUES ('private-feed', ${newsSourceDefinition.kind}, ${feedUrl}, 'user:news',
+          ${filter}, 'user_private', 'user', 'active', 1, ${at}, ${at})
+      `;
+        const poll = TestClock.adjust("16 minutes").pipe(Effect.andThen(harness.runPollCycle()));
+        const deliveries = sql`SELECT * FROM exodus_observation_deliveries`;
+        yield* harness.runPollCycle();
+        assert.deepEqual(yield* deliveries, []);
+        extra =
+          "<item><title>Good fresh</title><description>Private details</description></item>" +
+          "<item><title>Bad</title></item>" +
+          "<item><title>Good backfill</title><pubDate>2020-01-01T00:00:00Z</pubDate></item>";
+        yield* sql`CREATE TRIGGER refuse_notice BEFORE INSERT ON exodus_observation_deliveries
+        BEGIN SELECT RAISE(ABORT,'simulated failure'); END`;
+        yield* poll;
+        assert.deepEqual(yield* deliveries, []);
+        assert.equal((yield* sql`SELECT * FROM exodus_observation_events`).length, 1);
+        yield* sql`DROP TRIGGER refuse_notice`;
+        yield* poll;
+        yield* poll;
+        const rows = yield* deliveries;
+        assert.equal(rows.length, 1);
+        assert.notInclude(JSON.stringify(rows), "Private details");
+        const notices = yield* sql`SELECT d.channel, d.rule_id, d.execution_ref, e.summary_title
+        FROM exodus_observation_deliveries d JOIN exodus_observation_events e ON d.coalesce_key=e.event_id`;
+        assert.deepEqual(notices, [
+          {
+            channel: "notification_view",
+            rule_id: null,
+            execution_ref: null,
+            summary_title: "Good fresh",
+          },
+        ]);
+        yield* sql`UPDATE exodus_observation_subscriptions SET status='paused'`;
+        extra += "<item><title>Good ignored</title></item>";
+        yield* poll;
+        assert.equal((yield* deliveries).length, 1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect(
+  "notifies project Issue and PR transitions, not baselines, private Bot facts or repeated reads",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      let changed = false;
+      const harness = buildCollectorTestHarness({
+        onGetIssue: () =>
+          Effect.succeed(changed ? { ...issueDetail, title: "New title" } : issueDetail),
+        onGetPr: () =>
+          Effect.succeed(
+            changed
+              ? { ...prDetail, headSha: "2222222222222222222222222222222222222222" }
+              : prDetail,
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const bot = BotId.make("private-issue");
+        yield* seedBot(bot, "active");
+        for (const [id, kind] of [
+          ["issue", issueSourceDefinition.kind],
+          ["pr", pullRequestSourceDefinition.kind],
+        ] as const) {
+          yield* seedSubscription({
+            subscriptionId: id,
+            sourceKind: kind,
+            ownerKind: "project",
+            ownerId: projectId,
+            projectId,
+            exclusiveBotId: null,
+          });
+        }
+        yield* seedSubscription({
+          subscriptionId: "private",
+          sourceKind: issueSourceDefinition.kind,
+          ownerKind: "bot_private",
+          ownerId: bot,
+          projectId,
+          exclusiveBotId: bot,
+        });
+        const notices = sql`
+        SELECT d.subscription_id AS sub,
+          coalesce(json_extract(e.payload_json,'$.eventType'), json_extract(e.payload_json,'$.transition.kind')) AS change
+        FROM exodus_observation_deliveries d JOIN exodus_observation_events e ON d.coalesce_key=e.event_id
+        WHERE d.channel='notification_view' ORDER BY sub, change
+      `;
+        yield* harness.runPollCycle();
+        assert.deepEqual(yield* notices, []);
+        changed = true;
+        for (let i = 0; i < 2; i++) {
+          yield* TestClock.adjust("16 minutes");
+          yield* harness.runPollCycle();
+        }
+        assert.deepEqual(yield* notices, [
+          { sub: "issue", change: "issue_title_updated" },
+          { sub: "pr", change: "checks_passed" },
+          { sub: "pr", change: "head_updated" },
+        ]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect("keeps direct ICS and CalDAV changes separate even for the same event UID", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(at));
+    const url = "https://fixture.invalid/cal/";
+    let revision = 1;
+    const calendar = makeCalendarCollectorDriver({
+      perform: (request) => {
+        const body =
+          request.kind === "webdav" && request.method !== "GET"
+            ? '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/cal/event.ics</d:href></d:response><d:sync-token>urn:sync:' +
+              revision +
+              "</d:sync-token></d:multistatus>"
+            : [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "BEGIN:VEVENT",
+                "UID:same-uid",
+                "DTSTART:20261128T000000Z",
+                "DTEND:20261128T010000Z",
+                "SUMMARY:Private revision " + revision,
+                "END:VEVENT",
+                "END:VCALENDAR",
+                "",
+              ].join("\r\n");
+        return Effect.succeed({
+          status: body.startsWith("<") ? 207 : 200,
+          headers: {},
+          body: new TextEncoder().encode(body),
+        });
+      },
+    });
+    const harness = buildCollectorTestHarness({ calendar });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const body = JSON.stringify({
+        access: "caldav",
+        calendarUrl: url,
+        username: "fixture-user",
+        credential: JSON.stringify({ provider: "fixture", reference: "caldav/fixture" }),
+      });
+      const digest = NodeCrypto.createHash("sha256").update(body).digest("hex");
+      const ics = { access: "ics", feedUrl: url } as const;
+      for (const [id, cred, filter] of [
+        ["ics", "user:calendar", normalizeCalendarFilterDigest(ics)],
+        ["dav", "registry:" + digest, "registry:v1:" + digest + ":" + body],
+      ] as const) {
+        yield* sql`
+          INSERT INTO exodus_observation_subscriptions (
+            subscription_id, source_kind, target_key, credential_scope_key, filter_digest,
+            owner_kind, owner_id, status, version, created_at, updated_at
+          ) VALUES (${id}, ${calendarSourceDefinition.kind}, ${url}, ${cred}, ${filter},
+            'user_private', 'user', 'active', 1, ${at}, ${at})
+        `;
+      }
+      const notices = sql`SELECT subscription_id FROM exodus_observation_deliveries WHERE channel='notification_view' ORDER BY subscription_id`;
+      yield* harness.runPollCycle();
+      assert.deepEqual(yield* notices, []);
+      assert.equal((yield* sql`SELECT * FROM exodus_calendar_checkpoints`).length, 2);
+      revision++;
+      for (let i = 0; i < 2; i++) {
+        yield* TestClock.adjust("16 minutes");
+        yield* harness.runPollCycle();
+      }
+      assert.deepEqual(yield* notices, [{ subscription_id: "dav" }, { subscription_id: "ics" }]);
+    }).pipe(Effect.provide(harness.layer));
+  }),
 );
 
 const seedPush = (driver: PushObservationCollector, subscriptionId = "fixture-push") =>

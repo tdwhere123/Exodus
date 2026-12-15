@@ -565,7 +565,7 @@ describe("activityProjection", () => {
     expect(projected.historyGaps).toHaveLength(1);
     expect(projected.historyGaps[0]).toMatchObject({
       subscriptionId: subScheduleId,
-      targetKey: "morning-brief",
+      sourceLabel: "Schedules",
       sourceKind: "schedule",
       gapReason: "Exceeded 64 missed schedule ticks while offline",
       coveredFromAt: T1,
@@ -710,7 +710,7 @@ describe("activityProjection", () => {
         [subPrId]: decodeSub({
           subscriptionId: subPrId,
           sourceKind: "pull_request",
-          targetKey: "org/exodus#12",
+          targetKey: "org/exodus#12?token=fixture-private",
           credentialScopeKey: "gh",
           filterDigest: "all",
           ownerKind: "project",
@@ -827,7 +827,30 @@ describe("activityProjection", () => {
       locale: "en-US",
     });
 
-    expect(filtered.entries.map((entry) => entry.title)).toEqual(["PR #12 merged"]);
+    expect(filtered.entries).toMatchObject([
+      {
+        id: `obs-notification:${obsPrDeliveryId}`,
+        entryKind: "environment_event",
+        category: "environment",
+        title: "Pull request update",
+        sourceLabel: "Pull requests",
+        status: "delivered",
+        wakesModel: false,
+        target: { kind: "observation", subscriptionId: subPrId, eventId: evtPrId },
+      },
+    ]);
+    expect(JSON.stringify(filtered)).not.toMatch(
+      /PR #12 merged|org\/exodus|fixture-private|Bot webhook event/,
+    );
+    const scoped = projectActivityFeed({
+      domainState: emptyDomainProjectionState,
+      observationState,
+      filter: { subscriptionId: subPrId, sourceKind: "builtin.pull-request" },
+      locale: "en-US",
+    });
+    expect(scoped.activeScopeLabel).toBe("Pull requests");
+    expect(scoped.entries).toEqual(filtered.entries);
+    expect(JSON.stringify(scoped)).not.toContain("fixture-private");
     expect(filtered.activeScopeLabel).toContain("Pull requests");
     expect(filtered.activeScopeLabel).toContain("Environment only");
   });
@@ -1051,7 +1074,7 @@ describe("wired observation facts", () => {
         expect.objectContaining({
           id: `obs-fact:${newsEventId}`,
           sourceKind: "external.news",
-          title: "Launch window",
+          title: "Feed update",
           status: "auth_failed",
           statusLabel: "Sign-in failed",
           detail: "HTTP 401",
@@ -1060,5 +1083,68 @@ describe("wired observation facts", () => {
         }),
       ]),
     );
+
+    // A delivered RSS change replaces only its exact raw fact, not sibling events.
+    const deliveryId = ObservationDeliveryId.make("rss-receipt");
+    const otherId = ObservationEventId.make("rss-other");
+    const original = observationState.events[newsEventId]!;
+    const feed = projectActivityFeed({
+      domainState: emptyDomainProjectionState,
+      observationState: {
+        ...observationState,
+        events: {
+          [newsEventId]: { ...original, payload: {} },
+          [otherId]: decodeEvent({
+            ...original,
+            eventId: otherId,
+            dedupeKey: "other",
+            sourceRef: { sourceId: SourceId.make("src-other"), revision: Revision.make(1) },
+            payload: { _tag: "auth_failed", reason: "https://fixture.invalid/?secret=private" },
+          }),
+        },
+        deliveries: {
+          [deliveryId]: decodeObsDelivery({
+            deliveryId,
+            subscriptionId: newsId,
+            channel: "notification_view",
+            coalesceKey: newsEventId,
+            eventIds: [newsEventId],
+            sourceRefs: [original.sourceRef],
+            status: "delivered",
+            createdAt: T3,
+            updatedAt: T3,
+            ruleId: null,
+            ruleVersion: null,
+            grantId: null,
+            grantRevision: null,
+            sealedAction: null,
+            timingGeneration: null,
+            dueMonoMs: null,
+            claimGeneration: null,
+            claimedMonoMs: null,
+            executionRef: null,
+            reason: null,
+          }),
+        },
+        deliverySequences: { [deliveryId]: 1 },
+      },
+    });
+    expect(feed.entries).toHaveLength(2);
+    expect(feed.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `obs-notification:${deliveryId}`,
+          title: "Feed update",
+          status: "delivered",
+        }),
+        expect.objectContaining({
+          id: `obs-fact:${otherId}`,
+          title: "Feed update",
+          status: "auth_failed",
+          detail: null,
+        }),
+      ]),
+    );
+    expect(JSON.stringify(feed)).not.toMatch(/Launch window|secret=private|feed\.xml/);
   });
 });

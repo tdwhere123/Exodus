@@ -5,8 +5,6 @@ import * as NodeFS from "node:fs";
 import * as NodeHttps from "node:https";
 import * as NodeTls from "node:tls";
 
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   CALENDAR_DEFAULT_AUDIENCE,
@@ -25,25 +23,26 @@ import {
 } from "@exodus/observation-core/collector";
 import { EnvironmentSourceRegistry } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as TestClock from "effect/testing/TestClock";
+import { EXODUS_EXTERNAL_ACCOUNT_METHODS as methods } from "@exodus/contracts/protocol/rpc";
+import { makeExternalAccountHandlers } from "../../../src/transport/ws/handlers/externalAccountHandlers.ts";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
 
-import {
-  ExternalAccountRegistry,
-  layer as externalAccountLayer,
-} from "../../../src/access/secrets/externalAccountRegistry.ts";
+import { ExternalAccountRegistry } from "../../../src/access/secrets/externalAccountRegistry.ts";
 import {
   ExternalAccountHttp,
+  OAuthTokenManager,
   externalAccountCredentialScopeKey,
-  layer as tokenLayer,
 } from "../../../src/access/secrets/oauthTokenManager.ts";
-import * as ServerSecretStoreLayer from "../../../src/access/secrets/ServerSecretStore.ts";
 import { makeCalendarObservationDriver } from "../../../src/composition/connectors/calendarObservationCollector.ts";
 import { layerObservationSources } from "../../../src/composition/connectors/observationCollectors.ts";
-import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
-import { OutboundDnsLookup } from "../../../src/platform/http/outboundUrlGuard.ts";
-import * as SqlitePersistence from "../../../src/platform/sqlite/Sqlite.ts";
+
+import { oauthHttp, oauthRuntime } from "./calendarOAuthFixture.ts";
 
 const decodeConfig = Schema.decodeUnknownSync(CalendarSubscriptionConfig, {
   onExcessProperty: "error",
@@ -139,38 +138,6 @@ function listen(
   );
 }
 
-const oauthHttp = Layer.succeed(ExternalAccountHttp, {
-  postForm: () =>
-    Effect.succeed({
-      status: 200,
-      bodyText: JSON.stringify({
-        access_token: "access-1",
-        refresh_token: "refresh-1",
-        expires_in: 7200,
-        token_type: "Bearer",
-      }),
-    }),
-  get: () => Effect.succeed({ status: 204, bodyText: "" }),
-});
-const oauthDns = Layer.succeed(OutboundDnsLookup, {
-  resolve: () => Effect.succeed(["1.1.1.1"]),
-});
-const oauthConfig = ServerConfig.layerTest(process.cwd(), { prefix: "be17-calendar-" }).pipe(
-  Layer.provide(NodeServices.layer),
-);
-const oauthSecrets = ServerSecretStoreLayer.layer.pipe(
-  Layer.provide(oauthConfig),
-  Layer.provide(NodeServices.layer),
-);
-const oauthRuntime = externalAccountLayer.pipe(
-  Layer.provideMerge(tokenLayer.pipe(Layer.provide(oauthHttp), Layer.provide(oauthDns))),
-  Layer.provide(oauthDns),
-  Layer.provideMerge(oauthSecrets),
-  Layer.provideMerge(SqlitePersistence.layerMemory),
-  Layer.provide(NodeServices.layer),
-  Layer.provide(NodeCrypto.layer),
-);
-
 it.effect("registers an untrusted calendar source with catch-up and snapshot coverage", () =>
   Effect.gen(function* () {
     const registry = yield* EnvironmentSourceRegistry;
@@ -197,6 +164,211 @@ it.effect("registers an untrusted calendar source with catch-up and snapshot cov
       ).length,
     ).toBeLessThanOrEqual(1024);
   }).pipe(Effect.provide(layerObservationSources)),
+);
+
+it.live(
+  "requires offline, read-only Google Calendar consent and rejects a broadened refresh",
+  () => {
+    const responses = [
+      { scope: CALENDAR_GOOGLE_READONLY_SCOPE },
+      { scope: "https://www.googleapis.com/auth/calendar", refresh_token: "wrong" },
+      { scope: CALENDAR_GOOGLE_READONLY_SCOPE, refresh_token: "first" },
+      { scope: CALENDAR_GOOGLE_READONLY_SCOPE },
+      { scope: CALENDAR_GOOGLE_READONLY_SCOPE + " extra" },
+      { scope: CALENDAR_GOOGLE_READONLY_SCOPE, refresh_token: "retry" },
+    ];
+    const grants: string[] = [];
+    const http = ExternalAccountHttp.of({
+      postForm: ({ body }) =>
+        Effect.sync(() => {
+          const form = new URLSearchParams(body);
+          grants.push(form.get("grant_type") ?? "");
+          if (form.get("grant_type") === "refresh_token")
+            expect(form.get("refresh_token")).toBe("first");
+          return {
+            status: 200,
+            bodyText: JSON.stringify({
+              ...responses.shift(),
+              access_token: "access-" + grants.length,
+              expires_in: grants.length === 6 ? 7200 : 1,
+            }),
+          };
+        }),
+      get: () => Effect.die("no external calls"),
+    });
+    return Effect.gen(function* () {
+      const accounts = yield* ExternalAccountRegistry;
+      const tokens = yield* OAuthTokenManager;
+      const accountId = "gcal-offline";
+      const input = {
+        accountId,
+        authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenUrl: "https://oauth2.googleapis.com/token",
+        scopes: [CALENDAR_GOOGLE_READONLY_SCOPE],
+      };
+      const registration = {
+        ...input,
+        connectorKind: CALENDAR_GOOGLE_CONNECTOR_KIND,
+        subject: "Calendar",
+      };
+      const auth = { ...input, clientId: "byo-client", redirectUri: "http://127.0.0.1/callback" };
+      expect(
+        (yield* Effect.flip(
+          accounts.create({ ...registration, tokenUrl: "https://example.com/token" }),
+        )).reason,
+      ).toBe("url_rejected");
+      expect(
+        (yield* Effect.flip(accounts.create({ ...registration, scopes: ["calendar"] }))).reason,
+      ).toBe("invalid_request");
+      yield* accounts.create(registration);
+      expect(
+        (yield* Effect.flip(
+          accounts.beginAuthorization({ ...auth, scopes: [...input.scopes, "extra"] }),
+        )).reason,
+      ).toBe("invalid_request");
+      const authorize = Effect.gen(function* () {
+        const { authorizationUrl, state } = yield* accounts.beginAuthorization(auth);
+        const query = new URL(authorizationUrl).searchParams;
+        expect(query.getAll("scope")).toEqual([CALENDAR_GOOGLE_READONLY_SCOPE]);
+        expect(query.get("access_type")).toBe("offline");
+        expect(query.get("prompt")).toBe("consent");
+        expect(query.get("code_challenge_method")).toBe("S256");
+        return yield* accounts.completeAuthorization({ accountId, state, code: "fixture-code" });
+      });
+      for (let i = 0; i < 2; i++) {
+        expect((yield* Effect.flip(authorize)).reason).toBe("token_rejected");
+        expect((yield* accounts.get(accountId))?.status).toBe("pending");
+      }
+      yield* authorize;
+      expect(yield* tokens.accessToken(accountId)).toBe("access-4");
+      expect((yield* Effect.flip(tokens.accessToken(accountId))).reason).toBe("token_rejected");
+      expect((yield* accounts.get(accountId))?.status).toBe("pending");
+      yield* authorize;
+      expect(yield* tokens.accessToken(accountId)).toBe("access-6");
+      expect(grants).toEqual([
+        "authorization_code",
+        "authorization_code",
+        "authorization_code",
+        "refresh_token",
+        "refresh_token",
+        "authorization_code",
+      ]);
+    }).pipe(Effect.provide(oauthRuntime(http)));
+  },
+);
+
+it.effect(
+  "isolates the Calendar desktop callback from Gmail, retries decline and stops on revoke",
+  () => {
+    const statuses = [403, 200];
+    const http = ExternalAccountHttp.of({
+      ...oauthHttp,
+      get: (request) =>
+        Effect.sync(() => {
+          const url = "https://www.googleapis.com/calendar/v3/calendars/primary?fields=id";
+          expect(request).toEqual({
+            configuredUrl: url,
+            url,
+            statusOnly: true,
+            headers: { authorization: "Bearer access-1" },
+          });
+          const status = statuses.shift();
+          if (!status) throw new Error("unexpected extra request");
+          return {
+            status,
+            get bodyText(): string {
+              throw new Error("a connection probe must not inspect calendar data");
+            },
+          };
+        }),
+    });
+    return Effect.gen(function* () {
+      const rpc = yield* makeExternalAccountHandlers();
+      const accountId = "calendar-desktop";
+      const clientId = "calendar-test.apps.googleusercontent.com";
+      const input = { accountId, callback: "calendar_desktop" } as const;
+      const list = rpc[methods.list];
+      const begin = rpc[methods.beginAuthorization];
+      const registration = {
+        accountId,
+        connectorKind: CALENDAR_GOOGLE_CONNECTOR_KIND,
+        subject: "Personal Calendar",
+        scopes: [CALENDAR_GOOGLE_READONLY_SCOPE],
+        authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenUrl: "https://oauth2.googleapis.com/token",
+      };
+      expect(
+        yield* Effect.flip(
+          rpc[methods.create]({ ...registration, probeUrl: "https://example.com/probe" }),
+        ),
+      ).toMatchObject({ reason: "url_rejected" });
+      yield* rpc[methods.create](registration);
+      expect((yield* list()).calendarDesktop).toEqual({ configured: false, waitingFor: null });
+      expect(yield* Effect.flip(begin(input))).toMatchObject({ reason: "invalid_request" });
+      expect(yield* Effect.flip(begin({ accountId, callback: "gmail_desktop" }))).toMatchObject({
+        reason: "invalid_request",
+      });
+      const redirect = Effect.gen(function* () {
+        const start = yield* begin({ ...input, clientId });
+        const query = new URL(start.authorizationUrl).searchParams;
+        expect(query.get("client_id")).toBe(clientId);
+        expect(query.get("scope")).toBe(CALENDAR_GOOGLE_READONLY_SCOPE);
+        expect(query.get("access_type")).toBe("offline");
+        const pending = yield* list();
+        expect(pending.calendarDesktop?.waitingFor).toBe(accountId);
+        expect(pending.gmailDesktop?.waitingFor).toBeNull();
+        const url = new URL(query.get("redirect_uri")!);
+        expect(url.hostname).toBe("127.0.0.1");
+        url.searchParams.set("state", start.state);
+        return url;
+      });
+      const denied = yield* redirect;
+      denied.searchParams.set("error", "access_denied");
+      expect((yield* HttpClient.get(denied)).status).toBe(400);
+      yield* TestClock.adjust("1 second");
+      expect((yield* list()).accounts[0]?.status).toBe("pending");
+      const allowed = yield* redirect;
+      allowed.searchParams.set("code", "synthetic");
+      const ok = yield* HttpClient.get(allowed);
+      expect(ok.status).toBe(200);
+      expect(yield* ok.text).toContain("Google Calendar");
+      yield* TestClock.adjust("1 second");
+      const beforeProbe = yield* list();
+      expect(beforeProbe.accounts[0]?.status).toBe("active");
+      expect(statuses).toEqual([403, 200]);
+      const probe = rpc[methods.testConnection];
+      expect(yield* probe({ accountId })).toEqual({ ok: false, status: 403 });
+      expect(yield* probe({ accountId })).toEqual({ ok: true, status: 200 });
+      expect(statuses).toEqual([]);
+      expect(yield* list()).toEqual(beforeProbe);
+      yield* rpc[methods.revoke]({ accountId });
+      expect((yield* list()).accounts[0]?.status).toBe("revoked");
+      expect(yield* Effect.flip(rpc[methods.testConnection]({ accountId }))).toMatchObject({
+        reason: "revoked",
+      });
+      const other = "calendar-cancel";
+      yield* rpc[methods.create]({ ...registration, accountId: other });
+      yield* begin({ ...input, accountId: other, clientId });
+      yield* rpc[methods.revoke]({ accountId: other });
+      yield* TestClock.adjust("1 second");
+      expect((yield* list()).calendarDesktop?.waitingFor).toBeNull();
+      expect((yield* list()).accounts.every((a) => a.status === "revoked")).toBe(true);
+    }).pipe(
+      Effect.provide(
+        oauthRuntime(http).pipe(
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                EXODUS_GMAIL_OAUTH_CLIENT_ID: "gmail-test.apps.googleusercontent.com",
+                EXODUS_GOOGLE_OAUTH_CLIENT_ID: "profile-test.apps.googleusercontent.com",
+              }),
+            ),
+          ),
+          Layer.provideMerge(FetchHttpClient.layer),
+        ),
+      ),
+    );
+  },
 );
 
 it.live("syncs Google Calendar, records a 410 history gap, and stops after revoke", () =>
@@ -268,13 +440,13 @@ it.live("syncs Google Calendar, records a 410 history gap, and stops after revok
         connectorKind: CALENDAR_GOOGLE_CONNECTOR_KIND,
         subject: "ada@example.com",
         scopes: [CALENDAR_GOOGLE_READONLY_SCOPE],
-        authorizeUrl: "https://example.com/authorize",
-        tokenUrl: "https://example.com/token",
+        authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenUrl: "https://oauth2.googleapis.com/token",
       });
       const begun = yield* accounts.beginAuthorization({
         accountId: "gcalmain",
-        authorizeUrl: "https://example.com/authorize",
-        tokenUrl: "https://example.com/token",
+        authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenUrl: "https://oauth2.googleapis.com/token",
         clientId: "byo-client",
         redirectUri: "http://127.0.0.1/callback",
         scopes: [CALENDAR_GOOGLE_READONLY_SCOPE],
@@ -332,7 +504,7 @@ it.live("syncs Google Calendar, records a 410 history gap, and stops after revok
       const revoked = yield* driver.collect(scope, third.nextCursor, budget).pipe(Effect.flip);
       expect(revoked._tag).toBe("auth_failed");
       expect(opened.requests).toHaveLength(seen);
-    }).pipe(Effect.provide(oauthRuntime));
+    }).pipe(Effect.provide(oauthRuntime()));
   }),
 );
 
@@ -368,6 +540,7 @@ it.live("pulls CalDAV changes and rejects a doctype payload", () =>
       label: () => Effect.succeed("fixture"),
     });
     let ctag = "ctag-1";
+    const syncRequests: string[] = [];
     const startMs = (yield* Clock.currentTimeMillis) + 2 * 86_400_000;
     const start = stamp(startMs);
     const end = stamp(startMs + 3_600_000);
@@ -391,10 +564,29 @@ it.live("pulls CalDAV changes and rejects a doctype payload", () =>
           return;
         }
         if (request.method === "REPORT") {
-          response.writeHead(207, { "content-type": "application/xml" });
-          response.end(
-            `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/cal/event.ics</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:sync-token>sync-9</d:sync-token></d:multistatus>`,
-          );
+          let body = "";
+          request.setEncoding("utf8");
+          request.on("data", (chunk: string) => {
+            body += chunk;
+          });
+          request.on("end", () => {
+            const token =
+              syncRequests.length === 0 ? "<d:sync-token/>" : "<d:sync-token>sync-9</d:sync-token>";
+            if (
+              request.headers.depth !== "0" ||
+              !body.includes(token) ||
+              !body.includes("<d:sync-level>1</d:sync-level>")
+            ) {
+              response.writeHead(400);
+              response.end();
+              return;
+            }
+            syncRequests.push(token);
+            response.writeHead(207, { "content-type": "application/xml" });
+            response.end(
+              `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/cal/event.ics</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:sync-token>sync-9</d:sync-token></d:multistatus>`,
+            );
+          });
           return;
         }
         response.writeHead(200, { "content-type": "text/calendar" });
@@ -450,6 +642,7 @@ it.live("pulls CalDAV changes and rejects a doctype payload", () =>
       .pipe(withSyntheticResolver);
     expect(third.coverageInterval.coverageMode).toBe("full_catchup");
     expect(third.facts.some((fact) => fact.summary === "Second")).toBe(true);
+    expect(syncRequests).toHaveLength(2);
     expect(
       opened.requests.every(
         (request) =>

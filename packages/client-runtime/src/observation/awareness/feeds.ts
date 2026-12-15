@@ -1,3 +1,5 @@
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import type {
   ProjectId,
   ObservationCorrelationId,
@@ -177,42 +179,48 @@ function buildDeepLink(
   };
 }
 
-function findMatchingEventId(
+function matchingEvent(
   state: ObservationProjectionState,
   delivery: ObservationDelivery,
   sourceRef: SourceRevisionRef,
-  fallbackEvent: ObservationEvent | undefined,
-): ObservationEventId | undefined {
-  let sameSourceMatch: ObservationEventId | undefined;
+): ObservationEvent | undefined {
   for (const eventId of delivery.eventIds) {
-    const candidate = state.events[eventId];
-    if (candidate === undefined || candidate.sourceRef.sourceId !== sourceRef.sourceId) continue;
-    if (candidate.sourceRef.revision === sourceRef.revision) return candidate.eventId;
-    sameSourceMatch ??= candidate.eventId;
+    const event = state.events[eventId];
+    if (
+      event &&
+      event.eventId === eventId &&
+      event.subscriptionId === delivery.subscriptionId &&
+      event.sourceRef.sourceId === sourceRef.sourceId &&
+      event.sourceRef.revision === sourceRef.revision
+    )
+      return event;
   }
-  if (sameSourceMatch !== undefined) return sameSourceMatch;
-  return fallbackEvent?.sourceRef.sourceId === sourceRef.sourceId
-    ? fallbackEvent.eventId
-    : undefined;
+  return undefined;
 }
 
-function latestEventForDelivery(
-  state: ObservationProjectionState,
+function notificationTitle(
+  subscription: ObservationSubscription | undefined,
   delivery: ObservationDelivery,
-): ObservationEvent | undefined {
-  let latest: ObservationEvent | undefined;
-  for (const eventId of delivery.eventIds) {
-    const candidate = state.events[eventId];
-    if (candidate === undefined) continue;
-    if (
-      latest === undefined ||
-      candidate.occurredAt > latest.occurredAt ||
-      (candidate.occurredAt === latest.occurredAt && candidate.eventId > latest.eventId)
-    ) {
-      latest = candidate;
-    }
-  }
-  return latest;
+  event: ObservationEvent | undefined,
+  resolve: MFunctionType,
+) {
+  // A target can be a URL with a query secret. An external title can itself
+  // be a body preview. Neither is a fallback for private, cold or stale events.
+  if (
+    !event ||
+    !subscription ||
+    subscription.subscriptionId !== delivery.subscriptionId ||
+    subscription.ownerKind === "user_private" ||
+    subscription.status === "revoked" ||
+    subscription.status === "deleted" ||
+    delivery.status !== "delivered" ||
+    subscription.sourceKind.startsWith("external.") ||
+    ["issue", "pull_request", "builtin.issue", "builtin.pull-request"].includes(
+      subscription.sourceKind,
+    )
+  )
+    return resolve(msg("Environment monitoring"));
+  return event.summaryTitle;
 }
 
 export function buildObservationNotificationFeed(
@@ -222,6 +230,7 @@ export function buildObservationNotificationFeed(
     readonly projectId?: ProjectId;
     readonly botlessOnly?: boolean;
     readonly statuses?: ReadonlyArray<ObservationDelivery["status"]>;
+    readonly resolve?: MFunctionType;
     readonly limit?: number;
   },
 ): ReadonlyArray<ObservationNotificationFeedItem> {
@@ -249,19 +258,28 @@ export function buildObservationNotificationFeed(
       continue;
     }
 
-    const latestEvent = latestEventForDelivery(state, delivery);
+    let latestEvent: ObservationEvent | undefined;
     const cursorHealth = selectObservationCursorHealth(state, delivery.subscriptionId);
-    const links = delivery.sourceRefs.map((ref) =>
-      buildDeepLink(
-        ref,
-        delivery.subscriptionId,
-        subscription,
-        findMatchingEventId(state, delivery, ref, latestEvent),
-      ),
-    );
+    const links: ObservationNotificationDeepLink[] = [];
+    for (const ref of delivery.sourceRefs) {
+      const event = matchingEvent(state, delivery, ref);
+      if (
+        event &&
+        (!latestEvent ||
+          event.occurredAt > latestEvent.occurredAt ||
+          (event.occurredAt === latestEvent.occurredAt && event.eventId > latestEvent.eventId))
+      ) {
+        latestEvent = event;
+      }
+      links.push(buildDeepLink(ref, delivery.subscriptionId, subscription, event?.eventId));
+    }
     const [primaryLink = null, ...additionalSourceLinks] = links;
-    // Never forward raw webhook/event payload bodies into notification items.
-    const title = latestEvent?.summaryTitle ?? subscription?.targetKey ?? "Observation update";
+    const title = notificationTitle(
+      subscription,
+      delivery,
+      latestEvent,
+      options?.resolve ?? mFallback,
+    );
 
     items.push({
       deliveryId: delivery.deliveryId,

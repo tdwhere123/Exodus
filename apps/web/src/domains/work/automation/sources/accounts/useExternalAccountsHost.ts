@@ -1,4 +1,7 @@
-import type { ExternalAccountListResponse } from "@exodus/contracts/observation";
+import {
+  CALENDAR_GOOGLE_CONNECTOR_KIND,
+  type ExternalAccountListResponse,
+} from "@exodus/contracts/observation";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -9,7 +12,11 @@ import {
 } from "~/host/identity/googleAuthorizationPopup";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { withUiCleanup } from "~/ui/withUiCleanup";
-import { gmailAttemptOutcome, type GmailAttempt, type GmailOutcome } from "../externalAccountModel";
+import {
+  gmailAttemptOutcome,
+  type GoogleAttempt,
+  type GmailOutcome,
+} from "../externalAccountModel";
 
 type ExternalAccountList =
   | { readonly status: "loading" }
@@ -18,7 +25,7 @@ type ExternalAccountList =
 
 export function useExternalAccountsHost(
   environmentId: EnvironmentId | null,
-  onGmailResult: (outcome: GmailOutcome) => void,
+  onResult: (outcome: GmailOutcome, calendar: boolean) => void,
 ) {
   const listAccounts = useAtomCommand(listExternalAccounts, {
     label: "external-account-list",
@@ -28,7 +35,7 @@ export function useExternalAccountsHost(
   const [accountList, setAccountList] = useState<ExternalAccountList>({ status: "loading" });
   const listRequest = useRef<AbortController | null>(null);
   const listMounted = useRef(false);
-  const waiting = useRef<GmailAttempt | null>(null);
+  const waiting = useRef<GoogleAttempt | null>(null);
   const popup = useRef<GoogleSignInPopup | null>(null);
 
   function reservePopup() {
@@ -40,7 +47,7 @@ export function useExternalAccountsHost(
     popup.current = null;
   }
 
-  async function refreshAccounts(startedAccount?: GmailAttempt) {
+  async function refreshAccounts(startedAccount?: GoogleAttempt) {
     if (environmentId === null || !listMounted.current) return;
     if (startedAccount) waiting.current = startedAccount;
     listRequest.current?.abort();
@@ -48,7 +55,10 @@ export function useExternalAccountsHost(
     listRequest.current = controller;
     if (
       !waiting.current &&
-      !(accountList.status === "ready" && accountList.gmailDesktop?.waitingFor)
+      !(
+        accountList.status === "ready" &&
+        (accountList.gmailDesktop?.waitingFor || accountList.calendarDesktop?.waitingFor)
+      )
     )
       setAccountList({ status: "loading" });
     return withUiCleanup(
@@ -59,14 +69,25 @@ export function useExternalAccountsHost(
         );
         if (controller.signal.aborted) return;
         if (result._tag === "Failure") return setAccountList({ status: "error" });
-        const { accounts, gmailDesktop } = result.value;
+        const { accounts, gmailDesktop, calendarDesktop } = result.value;
         setAccountList({ status: "ready", ...result.value });
         const previous = waiting.current;
-        if (previous && gmailDesktop?.waitingFor !== previous.accountId) {
+        if (
+          previous &&
+          (previous.calendar ? calendarDesktop : gmailDesktop)?.waitingFor !== previous.accountId
+        ) {
           waiting.current = null;
           const account = accounts.find((candidate) => candidate.accountId === previous.accountId);
           if (account?.status !== "revoked")
-            onGmailResult(gmailAttemptOutcome(previous.previous, account));
+            onResult(
+              previous.calendar
+                ? account?.status === "active" &&
+                  account.connectorKind === CALENDAR_GOOGLE_CONNECTOR_KIND
+                  ? "connected"
+                  : "failed"
+                : gmailAttemptOutcome(previous.previous, account),
+              previous.calendar,
+            );
         }
       },
       () => {
@@ -89,9 +110,13 @@ export function useExternalAccountsHost(
     };
   }, []);
 
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- poll only while the host owns an outstanding Gmail callback
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- poll only while the host owns an outstanding Google callback
   useEffect(() => {
-    if (accountList.status !== "ready" || !accountList.gmailDesktop?.waitingFor) return;
+    if (
+      accountList.status !== "ready" ||
+      !(accountList.gmailDesktop?.waitingFor || accountList.calendarDesktop?.waitingFor)
+    )
+      return;
     const timer = window.setTimeout(() => void refreshOnMount(), 2_000);
     return () => window.clearTimeout(timer);
   }, [accountList]);

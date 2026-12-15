@@ -24,13 +24,41 @@ export function calDavPropfindBody(): string {
 }
 
 export function calDavSyncBody(syncToken: string | null): string {
-  const token = syncToken === null ? "" : `<d:sync-token>${escapeXml(syncToken)}</d:sync-token>`;
+  const token =
+    syncToken === null ? "<d:sync-token/>" : `<d:sync-token>${escapeXml(syncToken)}</d:sync-token>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <d:sync-collection xmlns:d="DAV:">
   ${token}
   <d:sync-level>1</d:sync-level>
   <d:prop><d:getetag /></d:prop>
 </d:sync-collection>`;
+}
+
+// RFC 6578 §3.2: only DAV:error/DAV:valid-sync-token identifies an expired
+// cursor. In particular, don't reinterpret a generic 403 as permission to resync.
+export function calDavSyncTokenExpired(status: number, body: Uint8Array): boolean {
+  if (status === 410) return true;
+  if (status !== 403 && status !== 409) return false;
+  const xml = new TextDecoder().decode(body);
+  if (xml.includes("<!DOCTYPE") || xml.includes("<!ENTITY")) return false;
+  const parser = new SaxesParser({ xmlns: true });
+  let depth = 0;
+  let invalid = false;
+  let expired = false;
+  parser.on("error", () => {
+    invalid = true;
+  });
+  parser.on("opentag", (tag) => {
+    depth++;
+    if (depth === 1 && (tag.uri !== "DAV:" || tag.local !== "error")) invalid = true;
+    if (depth === 2 && tag.uri === "DAV:" && tag.local === "valid-sync-token") expired = true;
+    if (depth > 12) invalid = true;
+  });
+  parser.on("closetag", () => {
+    depth--;
+  });
+  parser.write(xml).close();
+  return !invalid && expired;
 }
 
 function escapeXml(value: string): string {
@@ -113,7 +141,15 @@ export function parseCalDavReport(
       if (name === "href" && href.length === 0) href = text.slice(0, 1024);
       if (name === "getetag") etag = text.slice(0, 256);
       if (name === "status") status = statusCode(text);
-      if (name === "sync-token" && text.length > 0) syncToken = text.slice(0, 1024);
+      if (
+        name === "sync-token" &&
+        text.length > 0 &&
+        stack.length === 2 &&
+        stack[0] === "multistatus"
+      ) {
+        if (syncToken !== null || text.length > 1024) fail();
+        else syncToken = text;
+      }
       if (name === "getctag" && text.length > 0) ctag = text.slice(0, 256);
       capture = undefined;
     }

@@ -491,6 +491,12 @@ describe("DesktopBackendConfiguration", () => {
             const names = (config.env.WSLENV ?? "").split(":");
             assert.include(names, "EXODUS_GOOGLE_OAUTH_CLIENT_ID");
             assert.include(names, "EXODUS_GMAIL_OAUTH_CLIENT_ID");
+            assert.include(names, "EXODUS_CALENDAR_OAUTH_CLIENT_ID");
+            assert.notInclude(names, "EXODUS_CALENDAR_OAUTH_CLIENT_SECRET");
+            assert.equal(
+              config.env.EXODUS_CALENDAR_OAUTH_CLIENT_ID,
+              "calendar.apps.googleusercontent.com",
+            );
             assert.notInclude(names, "EXODUS_GOOGLE_OAUTH_CLIENT_SECRET");
             assert.notInclude(names, "EXODUS_GMAIL_OAUTH_ACCESS_TOKEN");
             assert.equal(
@@ -506,6 +512,8 @@ describe("DesktopBackendConfiguration", () => {
         Effect.provideService(HostProcess.Environment, {
           EXODUS_GOOGLE_OAUTH_CLIENT_ID: "profile.apps.googleusercontent.com",
           EXODUS_GMAIL_OAUTH_CLIENT_ID: "mail.apps.googleusercontent.com",
+          EXODUS_CALENDAR_OAUTH_CLIENT_ID: "calendar.apps.googleusercontent.com",
+          EXODUS_CALENDAR_OAUTH_CLIENT_SECRET: "not-a-real-secret",
           EXODUS_GOOGLE_OAUTH_CLIENT_SECRET: "not-a-real-secret",
           EXODUS_GMAIL_OAUTH_ACCESS_TOKEN: "not-a-real-token",
         }),

@@ -6,7 +6,7 @@ const profile = "profile-fixture.apps.googleusercontent.com";
 const gmail = "mail-fixture.apps.googleusercontent.com";
 
 describe("Desktop public Google clients", () => {
-  it("requires explicit packaging opt-in and keeps the two clients separate", () => {
+  it("requires explicit packaging opt-in and keeps the clients separate", () => {
     const env = {
       EXODUS_GOOGLE_OAUTH_CLIENT_ID: profile,
       EXODUS_GOOGLE_OAUTH_CLIENT_SECRET: "not-public",
@@ -20,6 +20,21 @@ describe("Desktop public Google clients", () => {
       EXODUS_GOOGLE_OAUTH_CLIENT_ID: profile,
       EXODUS_GMAIL_OAUTH_CLIENT_ID: gmail,
     });
+  });
+
+  it("ships only the explicit public Calendar ID, never Gmail or profile fallbacks", () => {
+    const calendar = "calendar-fixture.apps.googleusercontent.com";
+    const built = buildGoogleClients({
+      EXODUS_BUILD_CALENDAR_OAUTH_CLIENT_ID: calendar,
+      EXODUS_CALENDAR_OAUTH_CLIENT_SECRET: "not-public",
+      EXODUS_BUILD_CALENDAR_OAUTH_REFRESH_TOKEN: "not-public",
+    });
+    expect(built).toEqual({ EXODUS_CALENDAR_OAUTH_CLIENT_ID: calendar });
+    expect(desktopGoogleClients({ EXODUS_GMAIL_OAUTH_CLIENT_ID: gmail }, built)).toEqual({
+      ...built,
+      EXODUS_GMAIL_OAUTH_CLIENT_ID: gmail,
+    });
+    expect(desktopGoogleClients({ EXODUS_CALENDAR_OAUTH_CLIENT_ID: "invalid" }, built)).toEqual({});
   });
 
   it("rejects malformed build values without echoing them and never falls back on a bad override", () => {

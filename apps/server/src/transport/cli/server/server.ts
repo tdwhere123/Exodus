@@ -7,6 +7,7 @@ import { Command, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import { awaitServiceLauncherStop } from "../../../host/connection/service/launcher/serviceLauncherClient.ts";
+import { withDesktopGoogleCallbacks } from "../../../platform/http/desktopGoogleCallbacks.ts";
 import * as ServerConfig from "../../../platform/config/ServerConfig.ts";
 import { awaitLauncherLoss } from "../../../host/connection/service/launcherWatch.ts";
 import * as DatabaseMaintenance from "../../../host/diagnostics/maintenancePorts.ts";
@@ -47,7 +48,9 @@ const runServerCommand = Effect.fn("server.runServerCommand")(function* (
   );
   if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
   return yield* Effect.raceFirst(
-    run,
+    config.desktopGoogleCallbackKey
+      ? withDesktopGoogleCallbacks(run, config.desktopGoogleCallbackKey)
+      : run,
     awaitLauncherLoss().pipe(
       // End like SIGTERM does (interrupt-only exit, so the runtime forces process exit).
       Effect.andThen(Effect.interrupt),

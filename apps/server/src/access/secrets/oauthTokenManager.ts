@@ -2,6 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  CALENDAR_GOOGLE_CONNECTOR_KIND,
+  CALENDAR_GOOGLE_READONLY_SCOPE,
   GMAIL_CONNECTOR_KIND,
   GMAIL_READONLY_SCOPE,
   IMAP_CONNECTOR_KIND,
@@ -33,7 +35,15 @@ import { ExternalAccountHttp, guardedHttpLayer } from "./oauthHttp.ts";
 
 export { ExternalAccountHttp, guardedHttpLayer };
 
+export function googleConnectorScope(kind: string): string | undefined {
+  if (kind === GMAIL_CONNECTOR_KIND) return GMAIL_READONLY_SCOPE;
+  if (kind === CALENDAR_GOOGLE_CONNECTOR_KIND) return CALENDAR_GOOGLE_READONLY_SCOPE;
+  return undefined;
+}
+
 const REFRESH_SKEW_MS = 60_000;
+// Test only the API response, never the event feed or a caller-provided URL.
+const CALENDAR_PRIMARY_PROBE = "https://www.googleapis.com/calendar/v3/calendars/primary?fields=id";
 const GMAIL_PROFILE_PROBE =
   "https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=historyId";
 
@@ -145,7 +155,7 @@ const decodeTokenResponse = Schema.decodeEffect(Schema.fromJsonString(TokenRespo
 
 type AuthorizationRequest = Exclude<
   typeof ExternalAccountBeginAuthorizationRequest.Type,
-  { readonly callback: "gmail_desktop" }
+  { readonly callback: string }
 >;
 
 export class OAuthTokenManager extends Context.Service<
@@ -267,7 +277,7 @@ const make = Effect.gen(function* () {
           return Effect.fail(rejected("url_rejected"));
         }
         if (
-          row.connectorKind === GMAIL_CONNECTOR_KIND &&
+          googleConnectorScope(row.connectorKind) !== undefined &&
           (row.authorizeUrl !== GOOGLE_AUTHORIZE_URL || row.tokenUrl !== GOOGLE_TOKEN_URL)
         )
           return Effect.fail(rejected("url_rejected"));
@@ -279,7 +289,12 @@ const make = Effect.gen(function* () {
           publishedGeneration: row.publishedGeneration,
           authorizeUrl: row.authorizeUrl,
           tokenUrl: row.tokenUrl,
-          probeUrl: row.connectorKind === GMAIL_CONNECTOR_KIND ? GMAIL_PROFILE_PROBE : row.probeUrl,
+          probeUrl:
+            row.connectorKind === GMAIL_CONNECTOR_KIND
+              ? GMAIL_PROFILE_PROBE
+              : row.connectorKind === CALENDAR_GOOGLE_CONNECTOR_KIND
+                ? CALENDAR_PRIMARY_PROBE
+                : row.probeUrl,
         } satisfies AccountCredential);
       }),
     );
@@ -472,10 +487,17 @@ const make = Effect.gen(function* () {
     const parsed = yield* decodeTokenResponse(response.bodyText).pipe(
       Effect.mapError(() => rejected("token_rejected")),
     );
+    const scope = googleConnectorScope(account.connectorKind);
+    if (scope !== undefined && parsed.scope !== undefined && parsed.scope.trim() !== scope)
+      return yield* rejected("token_rejected");
+    // Verify the initial Calendar grant. A refresh may omit an unchanged scope
+    // (RFC 6749 §5.1), but may never silently change the grant or erase its token.
     if (
-      account.connectorKind === GMAIL_CONNECTOR_KIND &&
-      parsed.scope !== undefined &&
-      parsed.scope.trim() !== GMAIL_READONLY_SCOPE
+      account.connectorKind === CALENDAR_GOOGLE_CONNECTOR_KIND &&
+      (!parsed.access_token.trim() ||
+        parsed.expires_in <= 0 ||
+        (parsed.refresh_token !== undefined && !parsed.refresh_token.trim()) ||
+        (body.get("grant_type") === "authorization_code" && parsed.scope === undefined))
     )
       return yield* rejected("token_rejected");
     return parsed;
@@ -492,10 +514,8 @@ const make = Effect.gen(function* () {
     ) {
       return yield* rejected("url_rejected");
     }
-    if (
-      account.connectorKind === GMAIL_CONNECTOR_KIND &&
-      (request.scopes.length !== 1 || request.scopes[0] !== GMAIL_READONLY_SCOPE)
-    ) {
+    const scope = googleConnectorScope(account.connectorKind);
+    if (scope !== undefined && (request.scopes.length !== 1 || request.scopes[0] !== scope)) {
       return yield* rejected("invalid_request");
     }
     if (
@@ -537,7 +557,7 @@ const make = Effect.gen(function* () {
     url.searchParams.set("client_id", request.clientId);
     url.searchParams.set("redirect_uri", request.redirectUri);
     url.searchParams.set("scope", request.scopes.join(" "));
-    if (account.connectorKind === GMAIL_CONNECTOR_KIND) {
+    if (scope !== undefined) {
       // Reauthorizing must issue a refresh token too; polling outlives the browser session.
       url.searchParams.set("access_type", "offline");
       url.searchParams.set("prompt", "consent");
@@ -599,6 +619,11 @@ const make = Effect.gen(function* () {
     if (parsed.refresh_token === undefined) return yield* rejected("token_rejected");
     const before = yield* readAccount(request.accountId);
     const gmail = before.connectorKind === GMAIL_CONNECTOR_KIND;
+    if (
+      before.connectorKind === CALENDAR_GOOGLE_CONNECTOR_KIND &&
+      (pending.scopes.length !== 1 || pending.scopes[0] !== CALENDAR_GOOGLE_READONLY_SCOPE)
+    )
+      return yield* rejected("token_rejected");
     if (gmail && (before.status === "revoked" || before.secretGeneration !== generation))
       return yield* rejectStaleWrite(before.status);
     const identity = gmail
@@ -696,6 +721,11 @@ const make = Effect.gen(function* () {
         ),
       );
       if (token === undefined) return yield* rejected("token_rejected");
+      if (
+        account.connectorKind === CALENDAR_GOOGLE_CONNECTOR_KIND &&
+        (token.scopes.length !== 1 || token.scopes[0] !== CALENDAR_GOOGLE_READONLY_SCOPE)
+      )
+        return yield* rejected("token_rejected");
       const now = DateTime.toEpochMillis(yield* DateTime.now);
       if (token.expiresAtEpochMs - REFRESH_SKEW_MS > now) return token.accessToken;
       return yield* refresh(
@@ -734,6 +764,7 @@ const make = Effect.gen(function* () {
     const response = yield* http.get({
       configuredUrl: account.probeUrl,
       url: account.probeUrl,
+      statusOnly: true,
       headers: { authorization: `Bearer ${token}` },
     });
     return { ok: response.status >= 200 && response.status < 300, status: response.status };

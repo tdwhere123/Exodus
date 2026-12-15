@@ -215,6 +215,10 @@
       "types": "./src/network/auth/dpop.ts",
       "import": "./src/network/auth/dpop.ts"
     },
+    "./desktopGoogleCallback": {
+      "types": "./src/host/node/desktopGoogleCallback.ts",
+      "import": "./src/host/node/desktopGoogleCallback.ts"
+    },
     "./desktopBootstrapToken": {
       "types": "./src/host/desktop/desktopBootstrapToken.ts",
       "import": "./src/host/desktop/desktopBootstrapToken.ts"

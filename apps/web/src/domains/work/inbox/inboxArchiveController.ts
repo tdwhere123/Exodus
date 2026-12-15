@@ -24,6 +24,7 @@ import { useEnvironment } from "~/environments/environments";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 import type { InboxActivityEntry } from "./inboxTypes";
+import { hasExactObservation } from "./sources/inboxSourceAccess";
 
 const idleGeneration = Atom.make(0);
 const archiveRevision = Atom.family((_ownerScope: string) => Atom.make(0));
@@ -56,6 +57,7 @@ function reconcileReceipt(
 ): InboxNotificationArchiveEntry {
   const receipt = cached.get(entry.target.deliveryId);
   return receipt &&
+    receipt.subscriptionId === entry.subscriptionId &&
     sameTarget(receipt.target, entry.target) &&
     (receipt.version ?? 0) > (entry.version ?? 0)
     ? receipt
@@ -134,9 +136,16 @@ export function useInboxNotificationArchive(
   const scope = ownerScope(target, generation);
   const registry = useContext(RegistryContext);
   const refs = new Map<ObservationDeliveryId, InboxNotificationReference>();
+  const subscriptions = new Map<
+    ObservationDeliveryId,
+    InboxNotificationArchiveEntry["subscriptionId"]
+  >();
   for (const item of activity) {
     const ref = item.inboxNotification;
-    if (ref) refs.set(ref.deliveryId, ref);
+    if (ref && item.inboxObservationTarget && hasExactObservation(item)) {
+      refs.set(ref.deliveryId, ref);
+      subscriptions.set(ref.deliveryId, item.inboxObservationTarget.subscriptionId);
+    }
     if (refs.size >= 128) break;
   }
   const targets = [...refs.values()].sort((a, b) => a.deliveryId.localeCompare(b.deliveryId));
@@ -153,7 +162,11 @@ export function useInboxNotificationArchive(
   if (canArchive && query.data?.kind === "visible") {
     for (const entry of query.data.entries) {
       const ref = refs.get(entry.target.deliveryId);
-      if (ref && sameNotification(ref, entry.target)) {
+      if (
+        ref &&
+        subscriptions.get(ref.deliveryId) === entry.subscriptionId &&
+        sameNotification(ref, entry.target)
+      ) {
         verified.set(ref.deliveryId, reconcileReceipt(entry, receipts));
       }
     }
@@ -175,6 +188,7 @@ export function useInboxNotificationArchive(
     const response = result.value;
     const confirmed =
       response.kind === "ok" &&
+      entry.subscriptionId === response.entry.subscriptionId &&
       sameTarget(entry.target, response.entry.target) &&
       archived === (response.entry.archivedAt !== null);
     if (confirmed && response.kind === "ok") {

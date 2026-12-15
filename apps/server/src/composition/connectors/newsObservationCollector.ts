@@ -18,6 +18,7 @@ import {
   defineObservationCollectorDriver,
   type ObservationCollectorDriver,
 } from "@exodus/observation-core/collector";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -213,3 +214,8 @@ export function makeNewsObservationDriver(options?: {
 }
 
 export const newsCollectorDriver = makeNewsObservationDriver();
+
+export class NewsObservationTransport extends Context.Reference<typeof newsCollectorDriver>(
+  "@exodus/server/composition/NewsObservationTransport",
+  { defaultValue: () => newsCollectorDriver },
+) {}

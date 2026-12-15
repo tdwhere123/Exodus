@@ -210,6 +210,67 @@ it.effect(
     }),
 );
 
+it.effect(
+  "rebuilds a stale DAV sync token once, never on a plain denial or an incomplete replacement",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(at));
+      const scope = scopeFor({
+        access: "caldav",
+        calendarUrl: "https://fixture.invalid/calendar/",
+        username: "reader",
+        credential: { provider: SecretProviderId.make("fixture"), reference: "caldav/fixture" },
+      });
+      const failure = '<error xmlns="DAV:"><valid-sync-token/></error>';
+      const replies: [number, string][] = [
+        [207, xml("opaque&amp;one", "", [])],
+        [403, '<error xmlns="DAV:"><need-privileges/></error>'],
+        [403, '<error xmlns="DAV:"><valid-sync-token xmlns="urn:example"/></error>'],
+        [403, failure],
+        [207, xml("", "", [])],
+        [409, failure],
+        [207, xml("fresh", "", [])],
+      ];
+      const tokens: string[] = [];
+      const driver = makeCalendarCollectorDriver({
+        perform: (request) =>
+          Effect.sync(() => {
+            if (request.kind !== "webdav") throw new Error("Unexpected protocol");
+            if (request.method === "PROPFIND")
+              return { status: 207, headers: {}, body: encode(xml("", "", [])) };
+            expect(request.method).toBe("REPORT");
+            expect(request.headers.depth).toBe("0");
+            expect(request.body).toContain("<d:sync-level>1</d:sync-level>");
+            tokens.push(
+              request.body?.includes("<d:sync-token/>")
+                ? ""
+                : (request.body?.match(/<d:sync-token>(.*?)<\/d:sync-token>/)?.[1] ?? "missing"),
+            );
+            const reply = replies.shift();
+            if (!reply) throw new Error("Unexpected retry");
+            return { status: reply[0], headers: {}, body: encode(reply[1]) };
+          }),
+      });
+      const seed = yield* driver.collectCheckpoint(scope, null, budget, null);
+      const next = driver.collectCheckpoint(scope, seed.batch.nextCursor, budget, seed.checkpoint);
+      for (const reason of ["auth_failed", "auth_failed", "transient_unavailable"]) {
+        expect((yield* Effect.flip(next))._tag).toBe(reason);
+      }
+      const recovered = yield* next;
+      expect(recovered.checkpoint).toContain("fresh");
+      expect(recovered.batch.facts).toEqual([]);
+      expect(tokens).toEqual([
+        "",
+        "opaque&amp;one",
+        "opaque&amp;one",
+        "opaque&amp;one",
+        "",
+        "opaque&amp;one",
+        "",
+      ]);
+    }),
+);
+
 it("accepts exact-sized reports but rejects explicit provider-limited WebDAV results", () => {
   const entries = Array.from({ length: 64 }, (_, i) => response("/calendar/item-" + i + ".ics"));
   const full = parseCalDavReport(encode(xml("valid", "", entries)));

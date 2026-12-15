@@ -19,7 +19,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
-  DesktopBackendBootstrap,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   DesktopTelemetryControlMessage,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
@@ -28,6 +27,7 @@ import {
 import { isRunningDatabaseMigrations } from "@exodus/shared/databaseMigrationLog";
 import { waitForHttpReady as waitForHttpReadyShared } from "@exodus/shared/httpReadiness";
 
+import { makeDesktopBootstrap } from "./DesktopGoogleCallbacks.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
@@ -422,7 +422,6 @@ function drainBackendOutput(
   );
 }
 
-const encodeBootstrapJson = Schema.encodeEffect(Schema.fromJsonString(DesktopBackendBootstrap));
 const decodeDesktopTelemetryControlLine = Schema.decodeUnknownEffect(
   Schema.fromJsonString(DesktopTelemetryControlMessage),
 );
@@ -431,7 +430,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   options: RunBackendProcessOptions,
 ): Effect.fn.Return<BackendProcessExit, BackendProcessError, BackendProcessRunRequirements> {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const bootstrapJson = yield* encodeBootstrapJson(options.bootstrap).pipe(
+  const { bootstrapStream, filterOutput } = yield* makeDesktopBootstrap(options).pipe(
     Effect.mapError(
       (cause) =>
         new BackendProcessBootstrapEncodeError({
@@ -444,7 +443,6 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     ),
   );
   const onOutput = options.onOutput ?? (() => Effect.void);
-  const bootstrapStream = Stream.encodeText(Stream.make(`${bootstrapJson}\n`));
   const additionalFds: Record<`fd${number}`, ChildProcess.AdditionalFdConfig> = {};
   if (options.bootstrapDelivery === "fd3") {
     additionalFds.fd3 = {
@@ -575,7 +573,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
       yield* drainBackendOutput(
         outputContext,
         "stdout",
-        handle.stdout,
+        handle.stdout.pipe(Stream.map(filterOutput)),
         onOutput,
         onOutputFailure,
       ).pipe(Effect.forkScoped),

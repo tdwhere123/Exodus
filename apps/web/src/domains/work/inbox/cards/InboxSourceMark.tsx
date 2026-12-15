@@ -4,6 +4,10 @@ import { NeighborAvatar, resolveNeighborPortrait } from "~/domains/relations/ava
 import { ServiceMark } from "~/ui/brand/ServiceMark";
 import {
   AppleLogo,
+  CalendarBlank,
+  Envelope,
+  GitPullRequest,
+  WarningCircle,
   ChatCircleDots,
   LinuxLogo,
   Monitor,
@@ -47,9 +51,11 @@ function EnvironmentSign({
 
 export function InboxSourceMark({
   kind,
+  googleCalendar = false,
   hostPlatform,
   responsibleBot,
 }: {
+  readonly googleCalendar?: boolean;
   readonly kind: InboxObservedKind | "approval" | "question" | "archive";
   readonly hostPlatform?: InboxHostPlatform | null | undefined;
   readonly responsibleBot?: InboxBotSource | undefined;
@@ -57,16 +63,20 @@ export function InboxSourceMark({
   const gt = useGT();
   const visibleBot = kind === "bot" ? responsibleBot : undefined;
   const portrait = visibleBot ? resolveNeighborPortrait(visibleBot.avatar).src : null;
-  const label =
-    kind === "gmail"
-      ? gt("Gmail")
-      : kind === "rss"
-        ? gt("RSS")
-        : kind === "bot"
-          ? (visibleBot?.name ?? gt("Bot"))
-          : kind === "environment" && hostPlatform
-            ? platformLabel[hostPlatform]
-            : undefined;
+  const labels = {
+    gmail: gt("Gmail"),
+    imap: gt("IMAP"),
+    calendar: googleCalendar ? gt("Google Calendar") : gt("Calendar"),
+    issue: gt("Issue"),
+    "pull-request": gt("Pull request"),
+    rss: gt("RSS"),
+    bot: visibleBot?.name ?? gt("Bot"),
+    environment: hostPlatform ? platformLabel[hostPlatform] : undefined,
+    approval: undefined,
+    question: undefined,
+    archive: undefined,
+  };
+  const label = labels[kind];
   return (
     <span
       data-inbox-source-mark=""
@@ -79,6 +89,18 @@ export function InboxSourceMark({
     >
       {kind === "gmail" ? (
         <ServiceMark service="gmail" size={15} />
+      ) : kind === "imap" ? (
+        <Envelope size={15} aria-hidden />
+      ) : kind === "calendar" ? (
+        googleCalendar ? (
+          <ServiceMark service="calendar" size={15} />
+        ) : (
+          <CalendarBlank size={15} aria-hidden />
+        )
+      ) : kind === "issue" ? (
+        <WarningCircle size={15} aria-hidden />
+      ) : kind === "pull-request" ? (
+        <GitPullRequest size={15} aria-hidden />
       ) : kind === "rss" ? (
         <RssSimple size={14} aria-hidden />
       ) : kind === "environment" ? (

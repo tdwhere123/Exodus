@@ -6,6 +6,9 @@ import { SecretReference } from "../protocol/identity/secretReference.ts";
 import { IMAP_CONNECTOR_KIND } from "./imapSource.ts";
 import { ObservationInstant } from "./truth/sourceKind.ts";
 
+export const CALENDAR_GOOGLE_CONNECTOR_KIND = "google-calendar";
+export const CALENDAR_GOOGLE_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+
 const AccountId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(128),
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
@@ -56,14 +59,14 @@ export const ExternalAccountPublic = Schema.Struct({
 export type ExternalAccountPublic = typeof ExternalAccountPublic.Type;
 
 export const ExternalAccountListRequest = Schema.Struct({});
+const DesktopAuthorizationStatus = Schema.Struct({
+  configured: Schema.Boolean,
+  waitingFor: Schema.NullOr(AccountId),
+});
 export const ExternalAccountListResponse = Schema.Struct({
   accounts: Schema.Array(ExternalAccountPublic),
-  gmailDesktop: Schema.optionalKey(
-    Schema.Struct({
-      configured: Schema.Boolean,
-      waitingFor: Schema.NullOr(AccountId),
-    }),
-  ),
+  gmailDesktop: Schema.optionalKey(DesktopAuthorizationStatus),
+  calendarDesktop: Schema.optionalKey(DesktopAuthorizationStatus),
 });
 
 export const ExternalAccountGetRequest = Schema.Struct({ accountId: AccountId });
@@ -124,7 +127,7 @@ export const ExternalAccountBeginAuthorizationRequest = Schema.Union([
   ManualOAuthRequest,
   Schema.Struct({
     accountId: AccountId,
-    callback: Schema.Literal("gmail_desktop"),
+    callback: Schema.Literals(["gmail_desktop", "calendar_desktop"]),
     clientId: Schema.optionalKey(ManualOAuthRequest.fields.clientId),
   }).annotate({ parseOptions: { onExcessProperty: "error" } }),
 ]);
