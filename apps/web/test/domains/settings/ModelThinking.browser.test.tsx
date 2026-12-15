@@ -98,7 +98,10 @@ it("shows independent Host levels for the same slug across instances and hides u
   );
   await expect.element(primary).toHaveTextContent("High");
   await fallback.click();
-  await page.getByRole("option", { name: "Model default" }).click();
+  const fallbackMenu = page.getByRole("listbox").filter({
+    has: page.getByRole("option", { name: "Max", exact: true }),
+  });
+  await fallbackMenu.getByRole("option", { name: "Model default", exact: true }).click();
   expect(changed).toHaveBeenLastCalledWith(
     "fallbackModelSelection",
     expect.objectContaining({ instanceId: b, id: slug }),
