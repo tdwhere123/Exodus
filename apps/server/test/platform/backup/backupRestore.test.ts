@@ -949,6 +949,7 @@ it.effect(
         '{"token":"keep"}',
       );
       assert.equal(yield* fs.readFileString(path.join(homeDir, ".t3", "sentinel")), "untouched");
+      assert.equal(yield* fs.exists(path.join(destination, "documents")), false);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 

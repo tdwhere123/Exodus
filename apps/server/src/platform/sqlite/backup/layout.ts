@@ -2,7 +2,10 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import { BackupError } from "@exodus/contracts/host";
+
 import { PROTECTED_HOME_NAMES, makeProtectedPathPolicy } from "../../filesystem/protectedPath.ts";
+import { isEnoent } from "./restoreInstall.ts";
 
 const { isWithin, protectionReason } = makeProtectedPathPolicy(NodePath);
 
@@ -29,6 +32,7 @@ const ALWAYS_EXCLUSIONS: ReadonlyArray<BackupExclusionRecord> = [
 ];
 
 const includeDirectories = (includePiAgent: boolean) => [
+  "documents",
   "userdata/persona",
   "userdata/attachments",
   "userdata/avatars",
@@ -68,12 +72,7 @@ const walk = async (
   homeDir: string,
   baseDir: string,
 ) => {
-  let entries;
-  try {
-    entries = await NodeFSP.readdir(directory, { withFileTypes: true });
-  } catch {
-    return;
-  }
+  const entries = await NodeFSP.readdir(directory, { withFileTypes: true });
   for (const entry of entries) {
     const relativePath = `${relativeDirectory}/${entry.name}`;
     const sourcePath = NodePath.join(directory, entry.name);
@@ -130,8 +129,23 @@ export const planBackupFiles = async (input: {
     }
   }
   for (const relativeDirectory of includeDirectories(input.includePiAgent)) {
+    const directory = NodePath.join(input.baseDir, relativeDirectory);
+    // A root may not exist until the first save. Once present, never silently omit its files.
+    let info;
+    try {
+      info = await NodeFSP.lstat(directory);
+    } catch (cause) {
+      if (isEnoent(cause)) continue;
+      throw cause;
+    }
+    if (info.isSymbolicLink()) {
+      throw new BackupError({
+        code: "PROTECTED_PATH",
+        detail: `The backup directory ${relativeDirectory} is a symlink.`,
+      });
+    }
     await walk(
-      NodePath.join(input.baseDir, relativeDirectory),
+      directory,
       relativeDirectory,
       files,
       exclusions,
