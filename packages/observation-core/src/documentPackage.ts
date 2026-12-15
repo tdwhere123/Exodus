@@ -36,7 +36,7 @@ const envelope = Schema.Struct({
     input: Schema.Union([Schema.Literal("document"), service]),
   }),
   view: Schema.optionalKey(Schema.Literals(["text", "lines"])),
-  component: Schema.optionalKey(Schema.Literal("badge")),
+  component: Schema.optionalKey(Schema.Literals(["badge", "text"])),
   navigation: Schema.optionalKey(Schema.Literal(true)),
   author: Schema.optionalKey(
     text.check(

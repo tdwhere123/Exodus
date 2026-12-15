@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { RichBadgeNodeSchema } from "../content/rich/primitives.ts";
+import { RichBadgeNodeSchema, RichTextNodeSchema } from "../content/rich/primitives.ts";
 import { strictCommandStruct } from "../protocol/command/primitives.ts";
 import { BotId, ConversationId } from "../protocol/identity/ids.ts";
 import { RunId } from "../protocol/identity/baseSchemas.ts";
@@ -11,7 +11,7 @@ const json = Schema.String.check(Schema.isBetweenLength(1, 65536));
 const service = Schema.Struct({ name: id, major: Schema.Int.check(Schema.isGreaterThan(0)) });
 const presentation = {
   runtime: Schema.optionalKey(Schema.Literal("quickjs")),
-  component: Schema.optionalKey(Schema.Literal("badge")),
+  component: Schema.optionalKey(Schema.Literals(["badge", "text"])),
 };
 const capabilities = {
   ...presentation,
@@ -159,7 +159,7 @@ export const DocumentExtensionResponse = Schema.Union([
     kind: Schema.Literal("preview"),
     text: Schema.String,
     workUnits: Schema.Int,
-    component: Schema.optionalKey(RichBadgeNodeSchema),
+    component: Schema.optionalKey(Schema.Union([RichBadgeNodeSchema, RichTextNodeSchema])),
   }),
   Schema.Struct({
     kind: Schema.Literal("catalog"),

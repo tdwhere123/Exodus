@@ -4,7 +4,7 @@ import {
   type DocumentPackage,
 } from "@exodus/observation-core/documentPackage";
 
-// This reference builds against the public SDK alone. Both releases are shipped for rollback.
+// This reference builds against the public SDK alone. Preserve prior bytes for rollback.
 export const referenceId = "exodus.markdown";
 
 const original = {
@@ -39,7 +39,14 @@ const interactive = {
   permissions: ["selection", "manualInput", "observationSummary"],
 } as const satisfies DocumentPackage;
 
-export const referencePackages = [interactive, current, original].map((pkg) => ({
+const preview = {
+  ...interactive,
+  manifest: { ...interactive.manifest, version: "1.3.0" },
+  view: "lines",
+  component: "text",
+} as const satisfies DocumentPackage;
+
+export const referencePackages = [preview, interactive, current, original].map((pkg) => ({
   ...documentCapabilities(pkg),
   json: buildDocumentPackage(pkg),
   title: pkg.title,

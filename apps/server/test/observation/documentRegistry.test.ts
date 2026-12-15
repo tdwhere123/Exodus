@@ -140,7 +140,8 @@ it.live("trials and runs the bundled releases with ordinary installation and Bot
     const catalog = yield* manage({ action: "list" });
     if (catalog.kind !== "catalog") throw new Error("Expected document catalog");
     const reference = catalog.extensions.find((entry) => entry.id === "exodus.markdown");
-    const [, current, older] = reference?.releases ?? [];
+    const current = reference?.releases.find((release) => release.version === "1.1.0");
+    const older = reference?.releases.find((release) => release.version === "1.0.0");
     if (!reference || !current || !older) throw new Error("Missing bundled versions");
     expect(reference).toMatchObject({
       revision: 0,
@@ -199,6 +200,36 @@ it.live("trials and runs the bundled releases with ordinary installation and Bot
       extensions: [{ revision: 7, installedDigest: null, enabled: false, botIds: [] }],
     });
     expect(yield* authorized({ ...selected, digest: older.digest, revision: 6 })).toBeUndefined();
+    const latest = reference.releases[0]!;
+    expect(latest).toMatchObject({
+      version: "1.3.0",
+      view: "lines",
+      component: "text",
+      preview: true,
+      summary: true,
+    });
+    yield* manage({
+      ...install,
+      digest: latest.digest,
+      expectedRevision: 7,
+      acceptPreview: true,
+      acceptSummary: true,
+    });
+    yield* manage({ action: "enable", id, expectedRevision: 8 });
+    const text = "Hello\nWorld";
+    expect(
+      yield* manage({
+        action: "preview",
+        id,
+        expectedRevision: 9,
+        digest: latest.digest,
+        text: "# **Hello**\nWorld",
+      }),
+    ).toMatchObject({
+      kind: "preview",
+      text,
+      component: ["text", { text, copyable: true }],
+    });
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 

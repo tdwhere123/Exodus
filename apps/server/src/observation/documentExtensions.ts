@@ -54,6 +54,32 @@ export const makeDocumentExecutor = Effect.fn("DocumentExecutor.open")(function*
 
 export const layerDocumentExecutor = Layer.effect(DocumentExecutor, makeDocumentExecutor());
 
+function previewResult(
+  component: ReturnType<typeof parseDocumentPackage>["component"],
+  text: string,
+  workUnits: number,
+) {
+  const id = RichComponentId.make("extension-result");
+  if (component === "text")
+    return {
+      kind: "preview",
+      text,
+      workUnits,
+      component: ["text", { id, text, copyable: true }],
+    } as const;
+  if (component === "badge") {
+    if (!text.trim() || text.length > 128 || /[\p{Cc}\p{Cf}]/u.test(text))
+      return { kind: "rejected", reason: "invalid_output" } as const;
+    return {
+      kind: "preview",
+      text,
+      workUnits,
+      component: ["badge", { id, label: text.trim() }],
+    } as const;
+  }
+  return { kind: "preview", text, workUnits } as const;
+}
+
 export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(function* (
   principal: VerifiedHumanPrincipal | undefined,
   request: DocumentExtensionRequest,
@@ -106,17 +132,7 @@ export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(f
       text = reply.text;
       workUnits += reply.usage.workUnits;
     }
-    if (consumer.component === "badge") {
-      if (!text.trim() || text.length > 128 || /[\p{Cc}\p{Cf}]/u.test(text))
-        return { kind: "rejected", reason: "invalid_output" } as const;
-      return {
-        kind: "preview",
-        text,
-        workUnits,
-        component: ["badge", { id: RichComponentId.make("extension-result"), label: text.trim() }],
-      } as const;
-    }
-    return { kind: "preview", text, workUnits } as const;
+    return previewResult(consumer.component, text, workUnits);
   }
   const bundled =
     "digest" in request
