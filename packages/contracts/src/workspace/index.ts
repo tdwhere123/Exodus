@@ -64,6 +64,12 @@ export {
 export type { DeviceActionType, DeviceHostConfig } from "./device/device.ts";
 
 export {
+  WorkbenchDocument,
+  WorkbenchDocumentCommand,
+  WorkbenchDocumentResult,
+} from "./files/documents.ts";
+
+export {
   FILESYSTEM_METADATA_BATCH_LIMIT,
   FilesystemBrowseEntry,
   FilesystemBrowseError,

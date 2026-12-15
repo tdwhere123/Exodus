@@ -200,6 +200,14 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.workbenchDocuments) {
+    const action =
+      input && typeof input === "object" && "action" in input ? input.action : undefined;
+    const read = [AuthFilesystemReadScope, AuthOrchestrationReadScope] as const;
+    if (action === "list" || action === "read") return read;
+    if (action === "reveal") return [...read, AuthOrchestrationOperateScope];
+    return [...read, AuthOrchestrationOperateScope, AuthFilesystemWriteScope];
+  }
   if (
     method === EXODUS_WS_METHODS.dispatchCommand &&
     typeof input === "object" &&

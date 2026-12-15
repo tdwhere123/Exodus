@@ -46,7 +46,7 @@ const decodeProjectGrantPayload = Effect.fn("ExodusProjectGrants.decodePayload")
   );
 });
 
-const readGrant = Effect.fn("ExodusProjectGrants.read")(function* (
+export const readGrant = Effect.fn("ExodusProjectGrants.read")(function* (
   botId: BotId,
   projectId: ProjectId,
 ) {

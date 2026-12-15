@@ -1,6 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import type { BotId } from "@exodus/contracts/protocol/identity";
+import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
+import { documentDirectory, validDocumentName } from "./documentPath.ts";
 
 import * as Clock from "effect/Clock";
 import type {
@@ -121,9 +124,10 @@ export class WorkspaceFileSystem extends Context.Service<
       | WorkspacePaths.WorkspacePathOutsideRootError
       | KnownWorkspaces.UnknownWorkspaceError
     >;
-    /** Writes inside a known workspace only. */
+    /** The second argument is internal. It grants exactly one user document, never a workspace. */
     readonly writeFile: (
       input: ProjectWriteFileInput & { readonly origin?: SelfWriteOrigin },
+      documentOwner?: BotId,
     ) => Effect.Effect<
       ProjectWriteFileResult,
       | WorkspaceFileSystemError
@@ -269,6 +273,7 @@ export const make = Effect.gen(function* () {
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const isServerInternalPath = yield* makeIsServerInternalPath;
+  const { baseDir } = yield* ServerConfig;
   const { getMetadata, readFile } = yield* makeWorkspaceFileReader(isServerInternalPath);
 
   /** Both paths must already be real paths. */
@@ -463,8 +468,26 @@ export const make = Effect.gen(function* () {
 
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
-  )(function* (input) {
-    const { relativePath, realTargetPath, realWorkspaceRoot } = yield* containWriteTarget(input);
+  )(function* (input, documentOwner?: BotId) {
+    const { relativePath, realTargetPath, realWorkspaceRoot } = yield* documentOwner === undefined
+      ? containWriteTarget(input)
+      : resolveWriteTarget(input);
+    if (documentOwner !== undefined) {
+      const name = path.basename(input.relativePath);
+      if (
+        input.cwd !== baseDir ||
+        !validDocumentName(name) ||
+        input.relativePath !== documentDirectory(documentOwner) + "/" + name ||
+        realTargetPath !== path.join(realWorkspaceRoot, input.relativePath)
+      ) {
+        return yield* new WorkspaceFilePathEscapeError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+          resolvedWorkspaceRoot: realWorkspaceRoot,
+          resolvedPath: realTargetPath,
+        });
+      }
+    }
     const platform = yield* HostProcess.Platform;
     const committed = yield* Effect.tryPromise({
       try: (signal) =>
@@ -508,7 +531,7 @@ export const make = Effect.gen(function* () {
     // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
     // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
     // workspace, and the save would wait for it.
-    if (committed.created) {
+    if (committed.created && documentOwner === undefined) {
       yield* workspaceEntries.refresh(input.cwd);
     }
     noteSelfWrite({

@@ -137,6 +137,12 @@ export function createProjectEnvironmentAtoms<R, E>(
       staleTimeMs: 15_000,
     }),
     readFile,
+    workbenchDocuments: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:workspace:documents",
+      tag: WS_METHODS.workbenchDocuments,
+      scheduler: fileScheduler,
+      concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
     create: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:project:create",
       execute: createProject,

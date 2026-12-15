@@ -18,6 +18,10 @@ import {
 } from "../../content/attachment/chatAttachment.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "../../workspace/project/editor.ts";
 import {
+  WorkbenchDocumentCommand,
+  WorkbenchDocumentResult,
+} from "../../workspace/files/documents.ts";
+import {
   FilesystemBrowseError,
   FilesystemBrowseInput,
   FilesystemBrowseResult,
@@ -246,6 +250,12 @@ const WsProjectsReadFileRpc = Rpc.make(WS_METHODS.projectsReadFile, {
   payload: ProjectReadFileInput,
   success: ProjectReadFileResult,
   error: Schema.Union([ProjectReadFileError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkbenchDocumentsRpc = Rpc.make(WS_METHODS.workbenchDocuments, {
+  payload: WorkbenchDocumentCommand,
+  success: WorkbenchDocumentResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
@@ -513,6 +523,7 @@ export const projectWorkspaceRpcs = [
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsProjectsWriteFileRpc,
+  WsWorkbenchDocumentsRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,

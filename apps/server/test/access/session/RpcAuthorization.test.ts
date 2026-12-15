@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessReadScope,
@@ -84,6 +85,7 @@ describe("RPC authorization scopes", () => {
       EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved,
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS).filter(
         (method) =>
+          method !== EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions &&
           method !== EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview &&
           method !== EXODUS_OBSERVATION_QUERY_METHODS.currentFile,
       ),
@@ -96,6 +98,22 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("guards document reads, system reveal and writes separately", () => {
+    expect(requiredScopeForRpcMethod(EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions)).toBe(
+      AuthSettingsWriteScope,
+    );
+    const scopes = (action: string) =>
+      clientRpcRequiredScopes(WS_METHODS.workbenchDocuments, { action });
+    const read = [AuthFilesystemReadScope, AuthOrchestrationReadScope];
+    for (const action of ["list", "read"]) expect(scopes(action)).toEqual(read);
+    expect(scopes("reveal")).toEqual([...read, AuthOrchestrationOperateScope]);
+    for (const action of ["create", "edit", "share", "revoke"])
+      expect(scopes(action)).toEqual([
+        ...read,
+        AuthOrchestrationOperateScope,
+        AuthFilesystemWriteScope,
+      ]);
+  });
   it("requires filesystem read rather than orchestration operate for workspace preview", () => {
     for (const method of [
       EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview,

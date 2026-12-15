@@ -28,7 +28,7 @@ import {
   WorkspacePathNotFileError,
 } from "./WorkspaceFileErrors.ts";
 
-const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
+export const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
 
 /** Metadata and text reads have their own authority, independent of known-workspace writes. */
 export const makeWorkspaceFileReader = Effect.fnUntraced(function* (

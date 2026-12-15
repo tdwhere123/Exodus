@@ -56,6 +56,12 @@ import * as ServerRuntimeStartup from "../../../host/diagnostics/serverRuntimeSt
 import type * as KnownWorkspaces from "../../../workspace/files/fs/KnownWorkspaces.ts";
 import * as TaskFolders from "../../../workspace/files/fs/TaskFolders.ts";
 import * as WorkspaceEntries from "../../../workspace/files/fs/WorkspaceEntries.ts";
+import type * as EnvironmentAuth from "../../../access/session/EnvironmentAuth.ts";
+import {
+  verifyHumanReadPrincipal,
+  verifyHumanOperatePrincipal,
+} from "../../../access/session/HumanPrincipal.ts";
+import { workbenchDocuments } from "../../../workspace/files/workbenchDocuments.ts";
 import * as WorkspaceFileSystem from "../../../workspace/files/fs/WorkspaceFileSystem.ts";
 import { WorkspaceFileConflictError } from "../../../workspace/files/fs/fileContentRevision.ts";
 import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
@@ -270,7 +276,10 @@ function projectFileFailureContext(
 }
 
 export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorkspace")(
-  function* (deps: { readonly refreshGitStatus: (cwd: string) => Effect.Effect<void> }) {
+  function* (deps: {
+    readonly currentSession: EnvironmentAuth.AuthenticatedSession;
+    readonly refreshGitStatus: (cwd: string) => Effect.Effect<void>;
+  }) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const projectService = yield* ProjectService.ProjectService;
@@ -284,6 +293,8 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const taskFolders = yield* TaskFolders.TaskFolders;
     const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+    const documentContext =
+      yield* Effect.context<Effect.Services<ReturnType<typeof workbenchDocuments>>>();
 
     const mutateProject = Effect.fn("ws.projects.mutate")(function* (mutation: ProjectMutation) {
       return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
@@ -406,6 +417,14 @@ export const makeProjectWorkspaceHandlers = Effect.fn("ws.handlers.projectWorksp
               }),
           ),
         ),
+      [WS_METHODS.workbenchDocuments]: (input) => {
+        const verify =
+          input.action === "list" || input.action === "read"
+            ? verifyHumanReadPrincipal
+            : verifyHumanOperatePrincipal;
+        if (!verify(deps.currentSession)) return Effect.succeed({ kind: "denied" } as const);
+        return workbenchDocuments(input).pipe(Effect.provide(documentContext));
+      },
       [WS_METHODS.projectsWriteFile]: (input) =>
         workspaceFileSystem.writeFile(input).pipe(
           Effect.mapError(

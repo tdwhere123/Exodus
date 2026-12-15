@@ -1,0 +1,239 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { renameBotInTx } from "../../../src/bot/identity/botStore.ts";
+import {
+  finalizeDeletionBotInTx,
+  setDeletionBarrierInTx,
+} from "../../../src/bot/lifecycle/lifecycleStore.ts";
+import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
+import {
+  ExternalLauncher,
+  type LaunchEditorInput,
+} from "../../../src/platform/process/externalLauncher.ts";
+import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import * as KnownWorkspaces from "../../../src/workspace/files/fs/KnownWorkspaces.ts";
+import * as WorkspaceEntries from "../../../src/workspace/files/fs/WorkspaceEntries.ts";
+import * as WorkspaceFileSystem from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
+import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
+import { workbenchDocuments } from "../../../src/workspace/files/workbenchDocuments.ts";
+import { insertBot } from "../../access/session/Authorization.testkit.ts";
+
+const owner = BotId.make("77d22955-b13b-4e84-874c-c0213904254d");
+const peer = BotId.make("53889f1e-100a-4898-ac15-819eafe3ec13");
+const at = "2026-12-01T00:00:00.000Z";
+const draft = { action: "create", botId: owner, name: "draft.md", contents: "first" } as const;
+
+const runtime = (launches: LaunchEditorInput[] = [], projectRoot?: string) =>
+  WorkspaceFileSystem.layer.pipe(
+    Layer.provide(
+      Layer.succeed(KnownWorkspaces.KnownWorkspaces, {
+        contains: (path) => Effect.succeed(path === projectRoot),
+        assertContains: (cwd) =>
+          cwd === projectRoot
+            ? Effect.void
+            : Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd })),
+      }),
+    ),
+    Layer.provide(WorkspacePaths.layer),
+    Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "workbench-documents-" })),
+    Layer.provideMerge(Sqlite.layerMemory),
+    Layer.provideMerge(
+      Layer.mock(ExternalLauncher)({
+        launchEditor: (input) =>
+          Effect.sync(() => {
+            launches.push(input);
+          }),
+      }),
+    ),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+
+const setup = Effect.fn("WorkbenchDocumentsTest.setup")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { baseDir } = yield* ServerConfig;
+  const root = path.join(baseDir, "documents");
+  yield* insertBot(owner);
+  yield* insertBot(peer);
+  return { fs, path, root, file: path.join(root, owner, draft.name) };
+});
+
+it.effect(
+  "creates ordinary files on first save without adding a workspace or using Bot names",
+  () =>
+    Effect.gen(function* () {
+      const { fs, path, root, file } = yield* setup();
+      expect(yield* workbenchDocuments({ action: "list", botId: owner })).toEqual({
+        kind: "list",
+        documents: [],
+      });
+      expect(yield* fs.exists(root)).toBe(false);
+      const saved = yield* workbenchDocuments(draft);
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      expect(yield* fs.readFileString(file)).toBe(draft.contents);
+      expect((yield* workbenchDocuments({ ...draft, contents: "overwrite" })).kind).toBe(
+        "conflict",
+      );
+      expect((yield* workbenchDocuments({ ...draft, botId: peer, contents: "other" })).kind).toBe(
+        "saved",
+      );
+      expect(yield* fs.readFileString(path.join(root, peer, draft.name))).toBe("other");
+      yield* renameBotInTx({ botId: owner, name: "Renamed", expectedVersion: null });
+      const { documentId } = saved.document;
+      expect(yield* workbenchDocuments({ action: "read", documentId, botId: owner })).toMatchObject(
+        {
+          kind: "read",
+          contents: "first",
+          document: { documentId, title: draft.name, ownerBotId: owner },
+        },
+      );
+      const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const ordinaryWrite = yield* files
+        .writeFile({
+          cwd: path.join(root, owner),
+          relativePath: draft.name,
+          contents: "unrelated",
+        })
+        .pipe(Effect.result);
+      expect(ordinaryWrite._tag).toBe("Failure");
+      expect(yield* fs.readFileString(file)).toBe("first");
+    }).pipe(Effect.provide(runtime())),
+);
+
+it.effect("checks the saved revision against both concurrent and external edits", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* setup();
+    const saved = yield* workbenchDocuments(draft);
+    if (saved.kind !== "saved") return yield* Effect.die(saved);
+    const { documentId } = saved.document;
+    const edit = {
+      action: "edit",
+      documentId,
+      contents: "edited",
+      expectedDigest: saved.digest,
+      expectedMtimeNs: saved.mtimeNs,
+    } as const;
+    const edited = yield* workbenchDocuments(edit);
+    if (edited.kind !== "saved") return yield* Effect.die(edited);
+    expect(yield* fs.readFileString(file)).toBe("edited");
+    expect((yield* workbenchDocuments({ ...edit, contents: "stale" })).kind).toBe("conflict");
+    yield* fs.writeFileString(file, "external");
+    expect(
+      (yield* workbenchDocuments({
+        ...edit,
+        expectedDigest: edited.digest,
+        expectedMtimeNs: edited.mtimeNs,
+      })).kind,
+    ).toBe("conflict");
+    expect(yield* workbenchDocuments({ action: "read", documentId })).toMatchObject({
+      kind: "read",
+      contents: "external",
+    });
+  }).pipe(Effect.provide(runtime())),
+);
+
+it.effect(
+  "rechecks a shared reference before opening and keeps the user file after Bot deletion",
+  () => {
+    const launches: LaunchEditorInput[] = [];
+    return Effect.gen(function* () {
+      const { file } = yield* setup();
+      const saved = yield* workbenchDocuments(draft);
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      const { documentId } = saved.document;
+      const ref = { documentId, botId: peer };
+      const list = { action: "list", botId: peer } as const;
+      expect((yield* workbenchDocuments({ action: "read", ...ref })).kind).toBe("denied");
+      expect((yield* workbenchDocuments({ action: "share", ...ref })).kind).toBe("ok");
+      expect(yield* workbenchDocuments(list)).toMatchObject({
+        kind: "list",
+        documents: [{ documentId, title: draft.name }],
+      });
+      expect(yield* workbenchDocuments({ action: "read", ...ref })).toMatchObject({
+        kind: "read",
+        contents: "first",
+      });
+      expect((yield* workbenchDocuments({ action: "reveal", ...ref })).kind).toBe("ok");
+      expect(launches).toMatchObject([{ cwd: file, editor: "file-manager", reveal: true }]);
+      expect((yield* workbenchDocuments({ action: "revoke", ...ref })).kind).toBe("ok");
+      expect(yield* workbenchDocuments(list)).toEqual({ kind: "list", documents: [] });
+      expect((yield* workbenchDocuments({ action: "read", ...ref })).kind).toBe("denied");
+      expect((yield* workbenchDocuments({ action: "reveal", ...ref })).kind).toBe("denied");
+      expect(launches).toHaveLength(1);
+      yield* setDeletionBarrierInTx(owner, at);
+      yield* finalizeDeletionBotInTx(owner, at);
+      expect((yield* workbenchDocuments({ action: "read", documentId, botId: owner })).kind).toBe(
+        "denied",
+      );
+      expect(yield* workbenchDocuments({ action: "read", documentId })).toMatchObject({
+        kind: "read",
+        contents: "first",
+      });
+    }).pipe(Effect.provide(runtime(launches)));
+  },
+);
+
+it.effect.skipIf(!symlinksSupported)(
+  "refuses a linked documents root without writing outside",
+  () =>
+    Effect.gen(function* () {
+      const { fs, root } = yield* setup();
+      const outside = yield* fs.makeTempDirectoryScoped({ prefix: "outside-documents-" });
+      yield* fs.symlink(outside, root);
+      expect(["invalid", "denied", "failed"]).toContain((yield* workbenchDocuments(draft)).kind);
+      expect(yield* fs.readDirectory(outside)).toEqual([]);
+    }).pipe(Effect.provide(runtime())),
+);
+
+it.effect("requires current project access for a custom destination and its Bot projection", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const projectRoot = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "document-project-" }),
+    );
+    yield* Effect.gen(function* () {
+      const { root, path } = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const projectId = ProjectId.make("document-project");
+      yield* sql`
+        INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at)
+        VALUES (${projectId}, 'Documents', ${projectRoot}, '[]', ${at}, ${at})
+      `;
+      expect((yield* workbenchDocuments({ ...draft, projectId })).kind).toBe("denied");
+      expect(yield* fs.readDirectory(projectRoot)).toEqual([]);
+      yield* sql`
+        INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
+        VALUES (${owner}, ${projectId}, 'active', 1, ${at}, ${at})
+      `;
+      const saved = yield* workbenchDocuments({ ...draft, projectId });
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      expect(yield* fs.readFileString(path.join(projectRoot, draft.name))).toBe("first");
+      expect(yield* fs.exists(root)).toBe(false);
+      yield* sql`
+        UPDATE exodus_bot_project_grants SET status = 'revoked', revision = revision + 1
+        WHERE bot_id = ${owner} AND project_id = ${projectId}
+      `;
+      expect(yield* workbenchDocuments({ action: "list", botId: owner })).toEqual({
+        kind: "list",
+        documents: [],
+      });
+      expect(
+        (yield* workbenchDocuments({
+          action: "read",
+          botId: owner,
+          documentId: saved.document.documentId,
+        })).kind,
+      ).toBe("denied");
+    }).pipe(Effect.provide(runtime([], projectRoot)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

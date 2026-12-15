@@ -120,7 +120,10 @@ export const layerWsRpc = (
       const exodusCommandHandlers = yield* makeExodusCommandHandlers({ currentSession });
       const exodusQueryHandlers = yield* makeExodusQueryHandlers({ currentSession });
       const orchestrationHandlers = yield* makeLegacyOrchestrationHandlers();
-      const projectWorkspaceHandlers = yield* makeProjectWorkspaceHandlers({ refreshGitStatus });
+      const projectWorkspaceHandlers = yield* makeProjectWorkspaceHandlers({
+        currentSession,
+        refreshGitStatus,
+      });
       const gitTerminalHandlers = yield* makeGitTerminalHandlers({ refreshGitStatus });
       const collaborationHandlers = yield* makeCollaborationHandlers({
         currentSession,

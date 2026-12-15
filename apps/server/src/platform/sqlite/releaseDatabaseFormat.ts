@@ -14,6 +14,7 @@ export const releaseMigrationManifest = [
   [7, "DocumentExtensions"],
   [8, "DocumentGrantScope"],
   [9, "ExtensionOrigin"],
+  [10, "WorkbenchDocuments"],
 ] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";
