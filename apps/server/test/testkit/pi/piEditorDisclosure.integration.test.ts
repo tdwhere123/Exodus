@@ -68,7 +68,12 @@ const editorSender = Effect.fn("EditorDisclosureFixture.sender")(function* (
       scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope, AuthFilesystemReadScope],
     }),
   );
-  type Disclosure = boolean | "translate" | "draft" | NonNullable<EditorDisclosure["extractor"]>;
+  type Disclosure =
+    | boolean
+    | "translate"
+    | "draft"
+    | NonNullable<EditorDisclosure["extractor"]>
+    | Required<Pick<EditorDisclosure, "extractor" | "provider">>;
   const ask = (botId: BotId, text: string, disclose: Disclosure = true) =>
     send({
       command: MainSendCommand,
@@ -86,8 +91,12 @@ const editorSender = Effect.fn("EditorDisclosureFixture.sender")(function* (
                     ? target
                     : {
                         ...target,
-                        translateSelection: true as const,
-                        ...(typeof disclose === "object" ? { extractor: disclose } : {}),
+                        ...(typeof disclose === "object" && "provider" in disclose
+                          ? disclose
+                          : {
+                              translateSelection: true as const,
+                              ...(typeof disclose === "object" ? { extractor: disclose } : {}),
+                            }),
                       },
               }
             : {}),
@@ -129,8 +138,8 @@ it.live(
           apiVersion: 1,
           id: "personal.capitals",
           version: "1.0.0",
-          provides: { name: "document.extract", major: 1 },
-          input: "document",
+          provides: { name: "personal.capitals", major: 1 },
+          input: { name: "document.extract", major: 1 },
         },
         title: "Capital letters",
         permissions: ["selection"],
@@ -145,6 +154,7 @@ it.live(
           { chunks: [{ text: "Done." }] },
           { chunks: [{ text: "Checked." }] },
           { chunks: [{ text: draft }] },
+          { chunks: [{ text: "Verified." }] },
           { status: 429, message: "Rate limit exceeded. Please try again." },
           { status: 400, message: "This model's maximum context length is 65536 tokens." },
           { chunks: [{ text: "Unexpected continuation without editor data." }] },
@@ -317,6 +327,31 @@ it.live(
             expect.objectContaining({ id: checked.id, enabled: false, botIds: [] }),
           ]),
         });
+        for (const action of ["enable", "grant"] as const) {
+          expect(
+            (yield* manage(
+              action === "enable"
+                ? { action, id: checked.id, expectedRevision: 1 }
+                : { action, id: checked.id, botId: bot.botId, expectedRevision: 2 },
+            )).kind,
+          ).toBe("catalog");
+        }
+        const chain = {
+          extractor: { id: checked.id, digest: checked.digest, revision: 3 },
+          provider: { ...provider, revision: 6 },
+        };
+        expect((yield* wait("Missing upstream grant", chain)).status).toBe("failed");
+        expect(pi.endpoint.requestCount).toBe(5);
+        yield* manage({ action: "grant", id, botId: bot.botId, expectedRevision: 5 });
+        expect((yield* wait("Read through two services", chain)).status).toBe("completed");
+        const processed = pi.endpoint.requests[5]!;
+        expect(processed.rawBody).toContain("REQUIRED VALUE ONLY-SELECTED-42");
+        expect(processed.rawBody).not.toContain("outside-42");
+        expect(processed.rawBody).not.toContain(marker);
+        expect((processed.body as { tools?: unknown[] }).tools ?? []).toEqual([]);
+        yield* manage({ action: "uninstall", id, expectedRevision: 6 });
+        expect((yield* wait("Try after upstream removal", chain)).status).toBe("failed");
+        expect(pi.endpoint.requestCount).toBe(6);
         // Retrying through agent.continue would skip before_agent_start. Neither
         // a provider replay nor a continuation without the selection may run.
         for (const reason of ["rate limit", "context overflow"]) {
@@ -329,7 +364,7 @@ it.live(
         expect((yield* wait("Check previous revision")).status).toBe("failed");
         expect((yield* revokeProject("editor-revoke", grant)).outcome.kind).toBe("success");
         expect((yield* ask(bot.botId, "Try after revoke")).outcome.kind).toBe("error");
-        expect(pi.endpoint.requestCount).toBe(7);
+        expect(pi.endpoint.requestCount).toBe(8);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

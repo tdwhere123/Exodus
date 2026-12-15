@@ -123,3 +123,53 @@ it.live.each(["revocation", "cancellation"] as const)(
       );
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
+
+it.live("binds an explicit compatible event decoder to the selected counter for one call", () =>
+  Effect.gen(function* () {
+    const { translate } = yield* makeEditorTranslation(
+      yield* makeSourceExtensions(),
+      yield* makeDocumentExecutor(),
+    );
+    const input = { name: "studio.events", major: 2 };
+    const decoder = (id: string, field: string, major = 2) =>
+      buildDocumentPackage({
+        manifest: {
+          apiVersion: 1,
+          id,
+          version: "1.0.0",
+          input: "document",
+          provides: { ...input, major },
+        },
+        permissions: ["selection"],
+        title: "Events",
+        program: { apiVersion: 1, steps: [{ op: "jsonField", field }] },
+        tests: [{ input: JSON.stringify({ [field]: "ok" }), expected: "ok" }],
+      });
+    const counter = buildDocumentPackage({
+      manifest: {
+        apiVersion: 1,
+        id: "studio.counter",
+        version: "1.0.0",
+        input,
+        provides: { name: "studio.totals", major: 1 },
+      },
+      permissions: ["selection"],
+      title: "Event counts",
+      view: "lines",
+      program: { apiVersion: 1, steps: [{ op: "countLines" }] },
+      tests: [{ input: "ok\nok", expected: "2 × ok" }],
+    });
+    const data = JSON.stringify({ events: "bug\nok\nbug", alerts: "WARN\nWARN" });
+    const count = (upstream?: string, allowed = true, text = data) =>
+      translate(text, Effect.succeed(allowed), counter, upstream, false);
+    const first = decoder("first.events", "events");
+    expect(yield* count()).toBeNull();
+    expect(yield* count(decoder("old.events", "events", 1))).toBeNull();
+    expect(yield* count(first, false)).toBeNull();
+    expect(yield* count(first)).toBe("2 × bug\n1 × ok");
+    expect(yield* count(first, true, '{"events":"a","events":"b"}')).toBeNull();
+    expect(yield* count(decoder("next.events", "alerts"))).toBe("2 × WARN");
+    expect(yield* count()).toBeNull();
+    expect(yield* count(first)).toBe("2 × bug\n1 × ok");
+  }),
+);

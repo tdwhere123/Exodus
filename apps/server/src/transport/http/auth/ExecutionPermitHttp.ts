@@ -178,29 +178,31 @@ const editorMaterial = Effect.fn("ExodusExecutionPermit.editorMaterial")(functio
   const live = yield* authorization.value.readLiveCallerByThread(caller.threadId);
   if (!live) return null;
   const target = snapshot.editorDisclosure.target;
-  const pin = target.extractor;
+  const { botId } = snapshot.editorDisclosure;
   const grant = authorizeEditorDisclosure(snapshot, live, authorization.value);
   if (!(yield* grant)) return null;
-  const pkg = pin
-    ? getAuthorizedDocumentPackage({ ...pin, botId: snapshot.editorDisclosure.botId })
-    : undefined;
-  const json = pkg ? yield* pkg : undefined;
-  if (pkg && !json) return null;
-  const authorized = pkg
-    ? grant.pipe(
-        Effect.flatMap((ok) =>
-          ok ? pkg.pipe(Effect.map((current) => current === json)) : Effect.succeed(false),
-        ),
-      )
-    : grant;
+  const pins = [target.extractor, target.provider].filter((pin) => pin !== undefined);
+  const read = Effect.forEach(pins, (pin) => getAuthorizedDocumentPackage({ ...pin, botId }));
+  const programs = yield* read;
+  if (programs.some((json) => !json)) return null;
+  const authorized = Effect.gen(function* () {
+    if (!(yield* grant)) return false;
+    return (yield* read).every((json, i) => json === programs[i]);
+  });
   const material = yield* source.value.readDisclosure(target);
   if (!material || !(yield* authorized)) return null;
-  if (!target.translateSelection || mode === "validate") return material;
+  if ((!target.translateSelection && !target.extractor) || mode === "validate") return material;
   const service = yield* Effect.serviceOption(EditorTranslation);
   if (Option.isNone(service) || material.selection === undefined) return null;
   const { selection, ...rest } = material;
-  const translatedSelection = yield* service.value.translate(selection, authorized, json);
-  return translatedSelection === null ? null : { ...rest, translatedSelection };
+  const processedSelection = yield* service.value.translate(
+    selection,
+    authorized,
+    programs[0],
+    programs[1],
+    target.translateSelection === true,
+  );
+  return processedSelection === null ? null : { ...rest, processedSelection };
 });
 
 const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthorizePreparedSend")(

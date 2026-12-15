@@ -117,19 +117,19 @@ export const CurrentFileResponse = Schema.Union([
 ]);
 export type CurrentFileResponse = typeof CurrentFileResponse.Type;
 
+const servicePin = strictCommandStruct({
+  id: Schema.String.check(Schema.isBetweenLength(1, 128)),
+  digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  revision: Schema.Int.check(Schema.isGreaterThan(0)),
+});
 // Single user request. No path, selection or diagnostic supplied as message text.
 export const EditorDisclosure = strictCommandStruct({
   ...CurrentFileRequest.fields,
   revision: FileContentRevision,
   includeName: Schema.Boolean,
   translateSelection: Schema.optionalKey(Schema.Literal(true)),
-  extractor: Schema.optionalKey(
-    strictCommandStruct({
-      id: Schema.String.check(Schema.isBetweenLength(1, 128)),
-      digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
-      revision: Schema.Int.check(Schema.isGreaterThan(0)),
-    }),
-  ),
+  extractor: Schema.optionalKey(servicePin),
+  provider: Schema.optionalKey(servicePin),
   selection: Schema.optionalKey(
     strictCommandStruct({
       from: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -144,8 +144,11 @@ export const EditorDisclosure = strictCommandStruct({
 }).check(
   Schema.makeFilter(
     (input) =>
-      (input.selection !== undefined && (!input.extractor || input.translateSelection === true)) ||
-      (!input.extractor && !input.translateSelection && (input.includeName || input.diagnostics)),
+      (input.selection !== undefined && (!input.provider || !!input.extractor)) ||
+      (!input.extractor &&
+        !input.provider &&
+        !input.translateSelection &&
+        (input.includeName || input.diagnostics)),
     {
       expected: "at least one explicitly selected material",
     },
