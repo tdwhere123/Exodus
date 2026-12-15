@@ -1,0 +1,156 @@
+import { expect, it } from "@effect/vitest";
+import type { DocumentServiceManifest } from "@exodus/observation-core/extension";
+import * as Effect from "effect/Effect";
+import { extractDocument } from "../../../src/composition/runtime/documentProviders/extract.ts";
+import { translateDocument } from "../../../src/composition/runtime/documentProviders/translate.ts";
+import { makeDocumentServices } from "../../../src/composition/runtime/documentServices.ts";
+import { makeSourceExtensions } from "../../../src/composition/runtime/sourceExtensions.ts";
+
+// Compile either provider independently from the repository root with no Host imports.
+// node_modules/.bin/effect-tsgo tsrs --ignoreConfig --strict --target ESNext --module NodeNext --skipLibCheck --outDir "$(mktemp -d)" apps/server/src/composition/runtime/documentProviders/extract.ts
+const extract = extractDocument.provides;
+const translate = translateDocument.provides;
+const settings = { format: "markdown" };
+const dictionary = { glossary: { Hello: "你好" } };
+const access = { authorize: () => Effect.void, read: Effect.succeed("# Hello!") };
+
+it.live("keeps a declared dependency pinned until an explicit compatible replacement", () =>
+  Effect.gen(function* () {
+    const docs = makeDocumentServices(yield* makeSourceExtensions());
+    const translator = docs.install(translateDocument, dictionary);
+    yield* Effect.promise(() => expect(translator.ready()).rejects.toThrow("not active"));
+    const original = docs.install(extractDocument, settings);
+    yield* Effect.promise(() => docs.select(extract, extractDocument.id));
+    yield* Effect.promise(() => docs.select(translate, translateDocument.id));
+    const alternate = docs.install(
+      {
+        ...extractDocument,
+        id: "local.plain",
+        version: "2.0.1",
+        activate: () => (text) => text.trim(),
+      },
+      settings,
+      "plain-copy",
+    );
+    docs.install(
+      {
+        ...extractDocument,
+        id: "local.incompatible",
+        provides: { ...extract, major: 2 },
+      },
+      settings,
+    );
+    docs.install({ ...extractDocument, id: "local.circular", input: translate }, settings);
+    expect(docs.discover()).toContainEqual(
+      expect.objectContaining({
+        id: "local.plain",
+        instanceId: "plain-copy",
+        version: "2.0.1",
+        provides: extract,
+      }),
+    );
+    yield* Effect.promise(async () => {
+      await expect(docs.select(extract, "unknown")).rejects.toMatchObject({ reason: "missing" });
+      await expect(docs.select(extract, "local.incompatible")).rejects.toMatchObject({
+        reason: "incompatible",
+      });
+      await expect(docs.select(extract, "local.circular")).rejects.toMatchObject({
+        reason: "incompatible",
+      });
+    });
+    expect(yield* docs.call(translate, access)).toBe("你好!");
+    yield* Effect.promise(() => docs.select(extract, "local.plain", "plain-copy"));
+    yield* Effect.promise(original.stop);
+    expect(yield* docs.call(translate, access)).toBe("# 你好!");
+    yield* Effect.promise(alternate.stop);
+    expect(yield* Effect.flip(docs.call(translate, access))).toMatchObject({
+      reason: "unavailable",
+    });
+    expect(yield* Effect.flip(docs.call(extract, access))).toMatchObject({ reason: "missing" });
+    docs.install(extractDocument, settings);
+    yield* Effect.promise(() => docs.select(extract, extractDocument.id));
+    expect(yield* docs.call(translate, access)).toBe("你好!");
+  }),
+);
+
+it.live("checks the original caller on direct reads, delegated reads and return", () =>
+  Effect.gen(function* () {
+    const docs = makeDocumentServices(yield* makeSourceExtensions());
+    let permitted = true;
+    let reads = 0;
+    const grant = (caller: string) => ({
+      authorize: (manifest: DocumentServiceManifest) =>
+        Effect.suspend(() =>
+          manifest.id === extractDocument.id && (caller !== "A" || !permitted)
+            ? Effect.fail("denied")
+            : Effect.void,
+        ),
+      read: Effect.sync(() => {
+        reads++;
+        return "# Hello!";
+      }),
+    });
+    docs.install(extractDocument, settings);
+    yield* Effect.promise(() => docs.select(extract, extractDocument.id));
+    docs.install(
+      {
+        ...translateDocument,
+        activate(config, context) {
+          const translateText = translateDocument.activate(config, context);
+          return (text) => {
+            permitted = false;
+            return translateText(text);
+          };
+        },
+      },
+      dictionary,
+    );
+    yield* Effect.promise(() => docs.select(translate, translateDocument.id));
+    for (const service of [extract, translate]) {
+      expect(yield* Effect.flip(docs.call(service, grant("B")))).toBe("denied");
+    }
+    expect(reads).toBe(0);
+    expect(yield* docs.call(extract, grant("A"))).toBe("Hello!");
+    expect(yield* Effect.flip(docs.call(translate, grant("A")))).toBe("denied");
+    expect(yield* Effect.flip(docs.call(extract, grant("A")))).toBe("denied");
+    expect(reads).toBe(2);
+  }),
+);
+
+it.live("withdraws in-flight material on configuration change and releases each activation", () =>
+  Effect.gen(function* () {
+    const released: string[] = [];
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const docs = makeDocumentServices(yield* makeSourceExtensions());
+        const source = docs.install(
+          {
+            ...extractDocument,
+            activate(config, context) {
+              context.onDispose(() => {
+                released.push(config.format);
+              });
+              return extractDocument.activate(config, context);
+            },
+          },
+          settings,
+        );
+        yield* Effect.promise(() => docs.select(extract, extractDocument.id));
+        docs.install(translateDocument, dictionary);
+        yield* Effect.promise(() => docs.select(translate, translateDocument.id));
+        yield* Effect.promise(() => expect(source.update({ format: "unknown" })).rejects.toThrow());
+        expect(yield* docs.call(translate, access)).toBe("你好!");
+        const changed = docs.call(translate, {
+          ...access,
+          read: Effect.promise(() => source.update({ format: "text" })).pipe(
+            Effect.andThen(access.read),
+          ),
+        });
+        expect(yield* Effect.flip(changed)).toMatchObject({ reason: "changed" });
+        expect(released).toEqual(["markdown"]);
+        expect(yield* docs.call(translate, access)).toBe("# 你好!");
+      }),
+    );
+    expect(released).toEqual(["markdown", "text"]);
+  }),
+);
