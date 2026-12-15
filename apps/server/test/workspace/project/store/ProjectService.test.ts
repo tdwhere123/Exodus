@@ -33,6 +33,7 @@ import {
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
+import { workbenchFolder } from "../../../../src/workspace/project/store/workbenchFolder.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as RuntimeLayer from "../../../../src/composition/runtime/runtimeLayer.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
@@ -1257,4 +1258,48 @@ it.effect("rejects an update that waited on the lock while its project was delet
       "Update race",
     );
   }).pipe(Effect.provide(layerProjectServiceDependencies)),
+);
+
+it.effect(
+  "confirms one plain child folder on the inspected host and reuses its project without granting or switching",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const sql = yield* SqlClient.SqlClient;
+      const parent = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "plain-project-" }),
+      );
+      const choice = { path: parent, childName: "Book club" };
+      const preview = yield* workbenchFolder("local", { action: "inspect", ...choice });
+      if (preview.kind !== "preview") return yield* Effect.die(preview);
+      const confirm = { action: "confirm", ...choice, identity: preview.identity } as const;
+      assert.equal((yield* workbenchFolder("other", confirm)).kind, "conflict");
+      assert.equal(
+        (yield* workbenchFolder("local", { ...confirm, childName: "changed" })).kind,
+        "conflict",
+      );
+      assert.deepEqual(yield* fs.readDirectory(parent), []);
+      const registered = yield* workbenchFolder("local", confirm);
+      if (registered.kind !== "registered") return yield* Effect.die(registered);
+      assert.isTrue(registered.created);
+      assert.equal(registered.workspaceRoot, path.join(parent, choice.childName));
+      assert.deepEqual(yield* fs.readDirectory(registered.workspaceRoot), []);
+      assert.equal((yield* workbenchFolder("local", confirm)).kind, "conflict");
+      const existing = yield* workbenchFolder("local", {
+        action: "inspect",
+        path: registered.workspaceRoot,
+      });
+      if (existing.kind !== "preview") return yield* Effect.die(existing);
+      assert.deepEqual(
+        yield* workbenchFolder("local", {
+          action: "confirm",
+          path: registered.workspaceRoot,
+          identity: existing.identity,
+        }),
+        { ...registered, created: false },
+      );
+      assert.deepEqual(yield* sql`SELECT bot_id FROM exodus_bot_project_grants`, []);
+      assert.deepEqual(yield* sql`SELECT binding_id FROM exodus_execution_bindings`, []);
+    }).pipe(Effect.provide(ProjectStore.layer), Effect.provide(realPaths)),
 );

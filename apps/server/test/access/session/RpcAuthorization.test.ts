@@ -110,6 +110,17 @@ describe("RPC authorization scopes", () => {
     ]);
   });
 
+  it("requires explicit filesystem write capability only for creating a new working folder", () => {
+    const required = (input: unknown) => clientRpcRequiredScopes(WS_METHODS.workbenchFolder, input);
+    const read = [AuthFilesystemReadScope, AuthOrchestrationReadScope];
+    expect(required({ action: "inspect", childName: "drafts" })).toEqual(read);
+    expect(required({ action: "confirm" })).toEqual([...read, AuthOrchestrationOperateScope]);
+    expect(required({ action: "confirm", childName: "drafts" })).toEqual([
+      ...read,
+      AuthOrchestrationOperateScope,
+      AuthFilesystemWriteScope,
+    ]);
+  });
   it("guards document reads, system reveal and writes separately", () => {
     expect(requiredScopeForRpcMethod(EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions)).toBe(
       AuthSettingsWriteScope,

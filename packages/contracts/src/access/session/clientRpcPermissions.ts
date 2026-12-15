@@ -205,6 +205,15 @@ export function clientRpcRequiredScopes(
 ): readonly AuthEnvironmentScope[] {
   if (method === EXODUS_MATTER_METHODS.change)
     return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
+  if (method === WS_METHODS.workbenchFolder) {
+    const read = [AuthFilesystemReadScope, AuthOrchestrationReadScope] as const;
+    if (input && typeof input === "object" && "action" in input) {
+      if (input.action === "inspect") return read;
+      if (input.action === "confirm" && !("childName" in input))
+        return [...read, AuthOrchestrationOperateScope];
+    }
+    return [...read, AuthOrchestrationOperateScope, AuthFilesystemWriteScope];
+  }
   if (method === WS_METHODS.workbenchDocuments) {
     const action =
       input && typeof input === "object" && "action" in input ? input.action : undefined;

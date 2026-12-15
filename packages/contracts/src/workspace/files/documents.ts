@@ -58,3 +58,35 @@ export const WorkbenchDocumentResult = Schema.Union([
   }),
 ]);
 export type WorkbenchDocumentResult = typeof WorkbenchDocumentResult.Type;
+
+// The selected Host inspects an existing folder, or the parent of a proposed new folder.
+const folderChoice = {
+  path: Schema.NonEmptyString,
+  childName: Schema.optionalKey(Schema.NonEmptyString),
+};
+export const WorkbenchFolderCommand = Schema.Union([
+  strictCommandStruct({ action: Schema.Literal("inspect"), ...folderChoice }),
+  strictCommandStruct({
+    action: Schema.Literal("confirm"),
+    ...folderChoice,
+    identity: Schema.NonEmptyString,
+  }),
+]);
+export type WorkbenchFolderCommand = typeof WorkbenchFolderCommand.Type;
+export const WorkbenchFolderResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("preview"),
+    identity: Schema.NonEmptyString,
+    workspaceRoot: Schema.NonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("registered"),
+    projectId: ProjectId,
+    workspaceRoot: Schema.NonEmptyString,
+    created: Schema.Boolean,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["invalid", "denied", "conflict", "failed", "created_unregistered"]),
+  }),
+]);
+export type WorkbenchFolderResult = typeof WorkbenchFolderResult.Type;

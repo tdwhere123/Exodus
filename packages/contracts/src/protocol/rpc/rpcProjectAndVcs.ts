@@ -19,6 +19,8 @@ import {
 import { ExternalLauncherError, LaunchEditorInput } from "../../workspace/project/editor.ts";
 import {
   WorkbenchDocumentCommand,
+  WorkbenchFolderCommand,
+  WorkbenchFolderResult,
   WorkbenchDocumentResult,
 } from "../../workspace/files/documents.ts";
 import {
@@ -252,6 +254,11 @@ const WsProjectsReadFileRpc = Rpc.make(WS_METHODS.projectsReadFile, {
   error: Schema.Union([ProjectReadFileError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkbenchFolderRpc = Rpc.make(WS_METHODS.workbenchFolder, {
+  payload: WorkbenchFolderCommand,
+  success: WorkbenchFolderResult,
+  error: EnvironmentAuthorizationError,
+});
 const WsWorkbenchDocumentsRpc = Rpc.make(WS_METHODS.workbenchDocuments, {
   payload: WorkbenchDocumentCommand,
   success: WorkbenchDocumentResult,
@@ -524,6 +531,7 @@ export const projectWorkspaceRpcs = [
   WsProjectsCreateNewRpc,
   WsProjectsWriteFileRpc,
   WsWorkbenchDocumentsRpc,
+  WsWorkbenchFolderRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,

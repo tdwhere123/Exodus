@@ -20,7 +20,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
+import { identifyProjectRoot } from "../../platform/filesystem/projectDirectory.ts";
 import * as Schema from "effect/Schema";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -325,24 +325,6 @@ const advanceSegment = Effect.fn("SegmentCommands.advance")(function* (
     }),
     changes,
   );
-});
-
-const identifyProjectRoot = Effect.fn("SegmentCommands.identifyProjectRoot")(function* (
-  cwd: string,
-  fileSystem: FileSystem.FileSystem | undefined,
-) {
-  if (fileSystem === undefined) return yield* Effect.fail(unavailable);
-  const realPath = yield* fileSystem.realPath(cwd).pipe(Effect.mapError(() => unavailable));
-  const stat = yield* fileSystem.stat(realPath).pipe(Effect.mapError(() => unavailable));
-  if (stat.type !== "Directory" || Option.isNone(stat.ino) || stat.ino.value === 0n) {
-    return yield* Effect.fail(unavailable);
-  }
-  return {
-    realPath,
-    device: String(stat.dev),
-    inode: String(stat.ino.value),
-    birthtime: Option.isSome(stat.birthtime) ? stat.birthtime.value.getTime() : null,
-  };
 });
 
 export const writeSegmentCommandInTx = Effect.fn("SegmentCommands.write")(function* <

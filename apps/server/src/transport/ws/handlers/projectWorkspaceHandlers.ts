@@ -62,6 +62,7 @@ import {
   verifyHumanOperatePrincipal,
 } from "../../../access/session/HumanPrincipal.ts";
 import { workbenchDocuments } from "../../../workspace/files/workbenchDocuments.ts";
+import { workbenchFolder } from "../../../workspace/project/store/workbenchFolder.ts";
 import * as WorkspaceFileSystem from "../../../workspace/files/fs/WorkspaceFileSystem.ts";
 import { WorkspaceFileConflictError } from "../../../workspace/files/fs/fileContentRevision.ts";
 import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";
@@ -530,7 +531,9 @@ const fileHandlers = Effect.fn("ws.handlers.files")(function* (
   workspaceFileSystem: WorkspaceFileSystem.WorkspaceFileSystem["Service"],
 ) {
   const documentContext =
-    yield* Effect.context<Effect.Services<ReturnType<typeof workbenchDocuments>>>();
+    yield* Effect.context<
+      Effect.Services<ReturnType<typeof workbenchDocuments> | ReturnType<typeof workbenchFolder>>
+    >();
   return {
     [WS_METHODS.projectsReadFile]: (input) =>
       workspaceFileSystem.readFile(input).pipe(
@@ -543,6 +546,12 @@ const fileHandlers = Effect.fn("ws.handlers.files")(function* (
             }),
         ),
       ),
+    [WS_METHODS.workbenchFolder]: (input) => {
+      const verify =
+        input.action === "inspect" ? verifyHumanReadPrincipal : verifyHumanOperatePrincipal;
+      if (!verify(currentSession)) return Effect.succeed({ kind: "denied" } as const);
+      return workbenchFolder(currentSession.sessionId, input).pipe(Effect.provide(documentContext));
+    },
     [WS_METHODS.workbenchDocuments]: (input) => {
       const verify =
         input.action === "list" || input.action === "read"
@@ -568,5 +577,6 @@ const fileHandlers = Effect.fn("ws.handlers.files")(function* (
     | typeof WS_METHODS.projectsReadFile
     | typeof WS_METHODS.projectsWriteFile
     | typeof WS_METHODS.workbenchDocuments
+    | typeof WS_METHODS.workbenchFolder
   >;
 });

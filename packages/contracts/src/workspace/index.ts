@@ -66,6 +66,8 @@ export type { DeviceActionType, DeviceHostConfig } from "./device/device.ts";
 export {
   WorkbenchDocument,
   WorkbenchDocumentCommand,
+  WorkbenchFolderCommand,
+  WorkbenchFolderResult,
   WorkbenchDocumentResult,
 } from "./files/documents.ts";
 
