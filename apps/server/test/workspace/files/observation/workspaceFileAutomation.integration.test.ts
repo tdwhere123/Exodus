@@ -38,6 +38,7 @@ import {
   workspaceFileFilterDigest,
   workspaceFileTargetKey,
 } from "../../../../src/workspace/files/observation/workspaceFileSource.ts";
+import { CurrentFileSource } from "../../../../src/workspace/files/observation/workspaceFilePreview.ts";
 import { WorkspaceFileWatchReadout } from "../../../../src/workspace/files/observation/workspaceFileWatch.ts";
 import { operatorPrincipal } from "../../../access/session/Authorization.testkit.ts";
 import { grantObservationWorker } from "../../../automation/delivery/observationWorker.testkit.ts";
@@ -184,6 +185,18 @@ it.live("starts an independent worker for an external file change and does not w
         (rows) => rows.length > 0,
       );
       expect(quiet[0]?.sourceId).toBeTruthy();
+      const eventIds = sql<{
+        sourceId: string;
+      }>`SELECT source_id AS sourceId FROM exodus_observation_events
+        WHERE subscription_id = ${subscriptionId} ORDER BY source_id`;
+      const beforeRead = yield* eventIds;
+      const current = yield* CurrentFileSource;
+      const target = { projectId, directory: root, relativePath: "quiet.txt" };
+      expect(yield* current.read(target)).toMatchObject({ state: "available", byteSize: 7 });
+      expect(yield* current.read({ ...target, projectId: ProjectId.make("unmanaged") })).toEqual({
+        state: "not_authorized",
+      });
+      expect(yield* eventIds).toEqual(beforeRead);
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);

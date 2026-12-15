@@ -998,3 +998,38 @@ it("settles an explicit pending save exactly once after closing its last editor"
     .not.toBeInTheDocument();
   expect(editor.writeFile).toHaveBeenCalledTimes(1);
 });
+
+it("queries disk metadata only on demand and discards a late read after switching files", async () => {
+  await page.viewport(360, 640);
+  const editor = fixture();
+  const pending = Promise.withResolvers<{ state: "unavailable" }>();
+  const currentFile = vi
+    .fn<NonNullable<ProjectFileEditorIo["currentFile"]>>()
+    .mockResolvedValueOnce({
+      state: "available",
+      byteSize: 42,
+      modifiedAt: "2026-01-02T03:04:05.000Z",
+    })
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ state: "not_authorized" });
+  const io = { currentFile, readFile: editor.readFile, writeFile: editor.writeFile };
+  await using screen = await render(editor.view({ io }));
+  const trigger = screen.getByRole("button", { name: "File on disk" });
+  await expect.element(trigger).toBeVisible();
+  expect(currentFile).not.toHaveBeenCalled();
+  await trigger.click();
+  await expect.element(page.getByText("42 bytes")).toBeVisible();
+  expect(currentFile.mock.calls[0]?.[0]).toEqual({
+    projectId: editor.projectId,
+    directory: "/project",
+    relativePath: editor.relativePath,
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await screen.rerender(editor.view({ io, relativePath: "other.md" }));
+  expect(currentFile.mock.calls[1]?.[1].aborted).toBe(true);
+  pending.resolve({ state: "unavailable" });
+  await trigger.click();
+  await expect.element(page.getByText("Access denied")).toBeVisible();
+  expect(currentFile.mock.calls[2]?.[0].relativePath).toBe("other.md");
+  expect(editor.writeFile).not.toHaveBeenCalled();
+});

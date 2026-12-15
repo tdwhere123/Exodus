@@ -4,9 +4,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import type {
+  CurrentFileRequest,
+  CurrentFileResponse,
   WorkspaceFileWatchPreviewRequest,
   WorkspaceFileWatchPreviewResponse,
 } from "@exodus/contracts/observation";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HostProcess from "@exodus/shared/HostProcess";
 
@@ -106,7 +109,7 @@ async function decidePath(
   config: CanonicalWorkspaceFileConfig,
   segments: ReadonlyArray<string>,
   pinDirectories: boolean,
-): Promise<Verdict> {
+): Promise<Verdict | NodeFS.BigIntStats> {
   try {
     if (!(await lstat(root)).isDirectory()) return "directory_unavailable";
   } catch {
@@ -134,7 +137,8 @@ async function decidePath(
       if (index + 1 < segments.length && !stat.isDirectory()) return "path_unavailable";
       if (!stat.isDirectory() && !stat.isFile()) return "path_unavailable";
       const verdict = workspaceFileFilterDecision(config, rules, relative, stat.isDirectory());
-      if (verdict !== "matches" || index + 1 === segments.length) return verdict;
+      if (verdict !== "matches") return verdict;
+      if (index + 1 === segments.length) return stat;
     } catch {
       return "path_unavailable";
     }
@@ -144,7 +148,7 @@ async function decidePath(
 }
 
 /** Resolve one selected path without subscribing or enumerating the directory. */
-export const previewWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.preview")(function* (
+const inspectPath = Effect.fn("WorkspaceFileWatch.inspectPath")(function* (
   input: WorkspaceFileWatchPreviewRequest,
 ) {
   const segments = input.relativePath.split("/");
@@ -160,7 +164,7 @@ export const previewWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.preview")
         segment.includes("\0"),
     )
   ) {
-    return { verdict: "not_authorized" } satisfies WorkspaceFileWatchPreviewResponse;
+    return "not_authorized" as const;
   }
   const config = canonicalWorkspaceFileConfig(input.config);
   const pinDirectories = (yield* HostProcess.Platform) === "linux";
@@ -174,6 +178,45 @@ export const previewWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.preview")
           error.reason === "not_authorized" ? error.reason : ("directory_unavailable" as const),
         ),
     }),
-    Effect.map((verdict): WorkspaceFileWatchPreviewResponse => ({ verdict })),
   );
 });
+
+export const previewWorkspaceFileWatch = Effect.fn("WorkspaceFileWatch.preview")(function* (
+  input: WorkspaceFileWatchPreviewRequest,
+) {
+  const result = yield* inspectPath(input);
+  return {
+    verdict: typeof result === "string" ? result : "matches",
+  } satisfies WorkspaceFileWatchPreviewResponse;
+});
+
+export const readCurrentFile = Effect.fn("WorkspaceFiles.current")(function* ({
+  projectId,
+  directory,
+  relativePath,
+}: CurrentFileRequest) {
+  const result = yield* inspectPath({
+    config: { projectId, directory, respectGitignore: true },
+    relativePath,
+  });
+  if (typeof result === "string") {
+    return {
+      state: result === "not_authorized" ? "not_authorized" : "unavailable",
+    } satisfies CurrentFileResponse;
+  }
+  if (!result.isFile() || result.nlink !== 1n || result.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return { state: "unavailable" } as const;
+  }
+  return {
+    state: "available",
+    modifiedAt: result.mtime.toISOString(),
+    byteSize: Number(result.size),
+  } satisfies CurrentFileResponse;
+});
+
+export class CurrentFileSource extends Context.Service<
+  CurrentFileSource,
+  {
+    readonly read: typeof readCurrentFile;
+  }
+>()("@exodus/server/workspace/files/observation/workspaceFilePreview/CurrentFileSource") {}

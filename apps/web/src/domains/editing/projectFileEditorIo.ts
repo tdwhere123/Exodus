@@ -7,7 +7,7 @@ import {
 } from "@exodus/client-runtime/transport/rpc";
 import { AuthFilesystemReadScope } from "@exodus/contracts/access";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import { EXODUS_OBSERVATION_QUERY_METHODS, WS_METHODS } from "@exodus/contracts/protocol/rpc";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -22,6 +22,11 @@ import type { ProjectFileEditorIo } from "./editingTypes";
 const readCurrentFile = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "project-file-editor:read-current-file",
   tag: WS_METHODS.projectsReadFile,
+});
+
+const currentFile = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "project-file-editor:disk-state",
+  tag: EXODUS_OBSERVATION_QUERY_METHODS.currentFile,
 });
 
 const conversionCommands = createFormatConversionCommands(connectionAtomRuntime);
@@ -53,6 +58,10 @@ export function createProjectFileEditorIo(environmentId: EnvironmentId): Project
         subscribe: (check) => appAtomRegistry.subscribe(authority, check),
       };
     },
+    currentFile: (input, signal) =>
+      runAtomCommand(appAtomRegistry, currentFile, { environmentId, input }, { signal }).then(
+        unwrapResult,
+      ),
     readFile: (input, signal) =>
       runAtomCommand(appAtomRegistry, readCurrentFile, { environmentId, input }, { signal }).then(
         unwrapResult,

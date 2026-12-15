@@ -1,3 +1,4 @@
+import type { CurrentFileRequest, CurrentFileResponse } from "@exodus/contracts/observation";
 import type { FileDraftAccess } from "@exodus/client-runtime/workspace";
 import type {
   ConverterProbeResult,
@@ -177,6 +178,10 @@ export interface ProjectFileConversionIo {
 }
 
 export interface ProjectFileEditorIo {
+  readonly currentFile?: (
+    input: CurrentFileRequest,
+    signal: AbortSignal,
+  ) => Promise<CurrentFileResponse>;
   readonly draftAccess?: (projectId: ProjectId, cwd: string) => FileDraftAccess;
   readonly readFile: (
     input: ProjectReadFileInput,

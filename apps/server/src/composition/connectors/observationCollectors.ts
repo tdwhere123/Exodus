@@ -25,6 +25,7 @@ import {
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { layerFromDefinitions, type ObservationCursor } from "@exodus/observation-core/source";
 import * as NodeSqliteClient from "@exodus/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -92,6 +93,10 @@ import {
   CalendarObservationTransport,
   calendarPollIntervalMs,
 } from "./calendarObservationCollector.ts";
+import {
+  CurrentFileSource,
+  readCurrentFile,
+} from "../../workspace/files/observation/workspaceFilePreview.ts";
 import { workspaceFileSourceDefinition } from "../../workspace/files/observation/workspaceFileSource.ts";
 import {
   makeWorkspaceFileWatcher,
@@ -282,8 +287,7 @@ const registerAutomation = Effect.fn("ObservationCollectors.registerAutomation")
   );
 });
 
-export const layerObservationCollectors = Layer.effect(
-  WorkspaceFileWatchReadout,
+export const layerObservationCollectors = Layer.effectContext(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const sink = yield* ObservationFactSink;
@@ -307,6 +311,14 @@ export const layerObservationCollectors = Layer.effect(
       {},
     );
     const watch = yield* Effect.promise(files.ready);
+    const currentFile = extensions.register(
+      {
+        id: "workspace.current-file",
+        apiVersion: 1,
+        activate: () => ({ readCurrentFile }),
+      },
+      {},
+    );
     const pushSessions = new Map<
       ObservationSubscriptionId,
       { version: number; driver: PushObservationCollector }
@@ -665,6 +677,18 @@ export const layerObservationCollectors = Layer.effect(
     );
     yield* scheduler.register("workflow-pull-request-observation", collectWorkflowWaitsDue());
     yield* registerAutomation();
-    return { readReceipt: watch.readReceipt };
+    return Context.make(WorkspaceFileWatchReadout, { readReceipt: watch.readReceipt }).pipe(
+      Context.add(CurrentFileSource, {
+        read: Effect.fn("CurrentFileSource.read")(function* (input) {
+          const source = yield* Effect.tryPromise({
+            try: currentFile.ready,
+            catch: () =>
+              new ObservationCollectorFailed({ detail: "Current file source unavailable" }),
+          }).pipe(Effect.option);
+          if (Option.isNone(source)) return { state: "unavailable" } as const;
+          return yield* source.value.readCurrentFile(input);
+        }),
+      }),
+    );
   }),
 );

@@ -43,7 +43,11 @@ import {
 import * as OrchestrationEventStore from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
 import { makeObservationQueryHandlers } from "../../../../src/transport/ws/handlers/observationQueryHandlers.ts";
-import { previewWorkspaceFileWatch } from "../../../../src/workspace/files/observation/workspaceFilePreview.ts";
+import {
+  CurrentFileSource,
+  previewWorkspaceFileWatch,
+  readCurrentFile,
+} from "../../../../src/workspace/files/observation/workspaceFilePreview.ts";
 import {
   workspaceFileFilterDigest,
   workspaceFileSourceDefinition,
@@ -513,7 +517,11 @@ it.live("does not borrow a second project's root for a project-bound subscriptio
   }).pipe(Effect.provide(layer)),
 );
 
-const tested = [methods.workspaceFilePreview, methods.workspaceFileStatus] as const;
+const tested = [
+  methods.currentFile,
+  methods.workspaceFilePreview,
+  methods.workspaceFileStatus,
+] as const;
 const group = AuthorizedExodusQueryRpcGroup.omit(
   ...[...AuthorizedExodusQueryRpcGroup.requests.keys()].filter(
     (
@@ -534,12 +542,15 @@ it.live("binds the public read-only RPCs to this Host and requires the equivalen
     const handlers = yield* makeObservationQueryHandlers({ _tag: "internal_fault" }).pipe(
       Effect.provide(Layer.mock(ObservationQuery)({})),
       Effect.provideService(WorkspaceFileWatchReadout, watch),
+      Effect.provideService(CurrentFileSource, { read: readCurrentFile }),
     );
     const fixture = group.toLayer({
+      [methods.currentFile]: handlers[methods.currentFile],
       [methods.workspaceFilePreview]: handlers[methods.workspaceFilePreview],
       [methods.workspaceFileStatus]: handlers[methods.workspaceFileStatus],
     });
     const preview = { config: { projectId }, relativePath: "sample.txt" } as const;
+    const target = { projectId, directory: root, relativePath: "sample.txt" };
     const observationOnly = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(fixture, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
     );
@@ -547,6 +558,9 @@ it.live("binds the public read-only RPCs to this Host and requires the equivalen
       yield* observationOnly[methods.workspaceFilePreview](preview).pipe(Effect.flip),
     ).toMatchObject({
       _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthFilesystemReadScope,
+    });
+    expect(yield* observationOnly[methods.currentFile](target).pipe(Effect.flip)).toMatchObject({
       requiredPermission: AuthFilesystemReadScope,
     });
     expect(yield* observationOnly[methods.workspaceFileStatus]({ subscriptionId })).toMatchObject({
@@ -558,6 +572,19 @@ it.live("binds the public read-only RPCs to this Host and requires the equivalen
     const filesystemOnly = yield* RpcTest.makeClient(group).pipe(
       Effect.provide(Layer.merge(fixture, RpcAuthorization.layer([AuthFilesystemReadScope]))),
     );
+    const current = filesystemOnly[methods.currentFile];
+    expect(yield* current(target)).toEqual({
+      state: "available",
+      byteSize: 12,
+      modifiedAt: expect.any(String),
+    });
+    expect(yield* current({ ...target, relativePath: "../sample.txt" })).toEqual({
+      state: "not_authorized",
+    });
+    yield* fs.remove(path.join(root, "sample.txt"));
+    expect(yield* current(target)).toEqual({ state: "unavailable" });
+    yield* fs.writeFileString(path.join(root, "sample.txt"), "new");
+    expect(yield* current(target)).toMatchObject({ state: "available", byteSize: 3 });
     expect(yield* filesystemOnly[methods.workspaceFilePreview](preview)).toEqual({
       verdict: "matches",
     });

@@ -96,3 +96,21 @@ export const WorkspaceFileWatchStatusResponse = Schema.Struct({
   ),
 );
 export type WorkspaceFileWatchStatusResponse = typeof WorkspaceFileWatchStatusResponse.Type;
+
+/** A single editor target, never a subscription or a client-supplied content snapshot. */
+export const CurrentFileRequest = Schema.Struct({
+  projectId: ProjectId,
+  directory: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+  relativePath: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+}).annotate({ parseOptions: { onExcessProperty: "error" } });
+export type CurrentFileRequest = typeof CurrentFileRequest.Type;
+
+export const CurrentFileResponse = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("available"),
+    modifiedAt: Schema.String,
+    byteSize: Schema.Int,
+  }),
+  Schema.Struct({ state: Schema.Literals(["unavailable", "not_authorized"]) }),
+]);
+export type CurrentFileResponse = typeof CurrentFileResponse.Type;

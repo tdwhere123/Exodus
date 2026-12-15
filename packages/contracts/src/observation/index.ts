@@ -58,6 +58,8 @@ export {
 export {
   WorkspaceFileSubscriptionConfig,
   WorkspaceFileWatchFailure,
+  CurrentFileRequest,
+  CurrentFileResponse,
   WorkspaceFileWatchPreviewRequest,
   WorkspaceFileWatchPreviewResponse,
   WorkspaceFileWatchStatusRequest,

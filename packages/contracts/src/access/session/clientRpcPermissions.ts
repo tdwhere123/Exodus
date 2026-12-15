@@ -76,6 +76,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionGet]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview]: AuthFilesystemReadScope,
+  [EXODUS_OBSERVATION_QUERY_METHODS.currentFile]: AuthFilesystemReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFileStatus]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleGet]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: AuthOrchestrationReadScope,

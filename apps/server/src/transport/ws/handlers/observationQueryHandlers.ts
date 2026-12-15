@@ -23,7 +23,10 @@ import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
 import type { AuthenticatedSession } from "../../../protocol/auth/EnvironmentAuthTag.ts";
 import { ObservationQuery } from "../../../observation/awareness/observationQuery.ts";
 import { readWorkspaceFileWatchStatus } from "../../../observation/awareness/workspaceFileWatchStatus.ts";
-import { previewWorkspaceFileWatch } from "../../../workspace/files/observation/workspaceFilePreview.ts";
+import {
+  CurrentFileSource,
+  previewWorkspaceFileWatch,
+} from "../../../workspace/files/observation/workspaceFilePreview.ts";
 import { WorkspaceFileWatchReadout } from "../../../workspace/files/observation/workspaceFileWatch.ts";
 import type { ServerExodusQueryRpcGroup } from "../session/rpcSessionSetup.ts";
 
@@ -38,6 +41,7 @@ export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQu
   const observationQuery = yield* ObservationQuery;
   const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
   const watch = Option.getOrUndefined(yield* Effect.serviceOption(WorkspaceFileWatchReadout));
+  const current = Option.getOrUndefined(yield* Effect.serviceOption(CurrentFileSource));
   const readHost = <A, E>(request: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     sql === undefined
       ? Effect.fail(internalFault)
@@ -75,6 +79,8 @@ export const makeObservationQueryHandlers = Effect.fn("ws.handlers.observationQu
       observationQuery.getSubscription(input),
     [EXODUS_OBSERVATION_QUERY_METHODS.subscriptionList]: (input) =>
       observationQuery.listSubscriptions(input),
+    [EXODUS_OBSERVATION_QUERY_METHODS.currentFile]: (input) =>
+      current ? readHost(current.read(input)) : Effect.succeed({ state: "unavailable" } as const),
     [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview]: (input) =>
       readHost(previewWorkspaceFileWatch(input)),
     [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFileStatus]: (input) =>

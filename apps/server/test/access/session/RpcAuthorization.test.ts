@@ -83,7 +83,9 @@ describe("RPC authorization scopes", () => {
       EXODUS_RICH_CONTENT_QUERY_METHODS.replay,
       EXODUS_RICH_CONTENT_QUERY_METHODS.listSaved,
       ...Object.values(EXODUS_OBSERVATION_QUERY_METHODS).filter(
-        (method) => method !== EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview,
+        (method) =>
+          method !== EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview &&
+          method !== EXODUS_OBSERVATION_QUERY_METHODS.currentFile,
       ),
       ...Object.values(EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS),
       ...Object.values(EXODUS_USAGE_QUERY_METHODS),
@@ -95,9 +97,13 @@ describe("RPC authorization scopes", () => {
   });
 
   it("requires filesystem read rather than orchestration operate for workspace preview", () => {
-    const method = EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview;
-    expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
-    expect(clientRpcRequiredScopes(method, {})).toEqual([AuthFilesystemReadScope]);
+    for (const method of [
+      EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview,
+      EXODUS_OBSERVATION_QUERY_METHODS.currentFile,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
+      expect(clientRpcRequiredScopes(method, {})).toEqual([AuthFilesystemReadScope]);
+    }
   });
 
   it("requires diagnostics read access for explicit provider quotas on both sides", () => {

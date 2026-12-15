@@ -58,6 +58,7 @@ import {
   type ProjectFileEditorIo,
   type ProjectFileEditorProps,
 } from "./editingTypes";
+import { CurrentFileDetails } from "./CurrentFileDetails";
 import { createProjectFileEditorIo } from "./projectFileEditorIo";
 
 const editorSelections = new WeakMap<object, CodeEditorSelection | null>();
@@ -227,6 +228,7 @@ function useEditorSession({
   return {
     state,
     writerLocked,
+    currentFile: scope ? io.currentFile : undefined,
     save,
     retry() {
       readDocument();
@@ -374,6 +376,12 @@ function EditorSession(props: ProjectFileEditorProps & { readonly editable: bool
           />
         )}
         <div data-slot="project-file-editor-actions">
+          {projectId && editor.currentFile && hasDocument && (
+            <CurrentFileDetails
+              target={{ projectId, directory: props.cwd, relativePath }}
+              read={editor.currentFile}
+            />
+          )}
           {hasDocument && editor.conversion ? (
             <FormatConversionButton onClick={() => setConversionOpen(true)} />
           ) : null}
