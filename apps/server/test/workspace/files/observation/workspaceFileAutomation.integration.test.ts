@@ -1,11 +1,11 @@
 import { layerReaderDatabase } from "../../../testkit/sqlite/SqliteRouting.ts";
 import { ObservationProcessGeneration } from "../../../../src/observation/truth/observationStore.ts";
 import { DocumentExecutor } from "../../../../src/observation/documentExtensions.ts";
+import { changeDocumentExtension } from "../../../../src/observation/documentRegistry.ts";
 import {
-  changeDocumentExtension,
-  documentPackageDigest,
-} from "../../../../src/observation/documentRegistry.ts";
-import { buildDocumentPackage } from "@exodus/observation-core/documentPackage";
+  installTitleTransform,
+  titleSources,
+} from "../../../observation/extensionTitles.testkit.ts";
 import { expect, it } from "@effect/vitest";
 import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
 import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAuthorization.ts";
@@ -62,8 +62,12 @@ const model = "local-contract/baseline";
 const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ready: (value: A) => boolean) =>
   waitForExodusCommit(read, ready, "10 seconds");
 
-it.live("reconciles offline edits without wakes and reports only the authorized online edit", () =>
-  Effect.gen(function* () {
+it.live.each(titleSources)(
+  "reconciles offline edits without wakes and reports only the authorized online edit via %s",
+  runFileAutomation,
+);
+function runFileAutomation(source: (typeof titleSources)[number]) {
+  return Effect.gen(function* () {
     const received = Promise.withResolvers<void>();
     const pi = yield* makePiTestHarness({
       replies: [
@@ -99,21 +103,6 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       ),
     );
     const subscriptionId = ObservationSubscriptionId.make("workspace-files-auto");
-    const id = "test.title";
-    const json = buildDocumentPackage({
-      manifest: {
-        id,
-        version: "1.0.0",
-        apiVersion: 1,
-        provides: { name: "document.extract", major: 1 },
-        input: "document",
-      },
-      title: "Uppercase event title",
-      permissions: ["selection", "observationSummary"],
-      program: { apiVersion: 1, steps: [{ op: "uppercase" }] },
-      tests: [{ input: "name", expected: "NAME" }],
-    });
-    const digest = documentPackageDigest(json);
 
     // Retain only the test DB across independent production runtime scopes.
     const memo = yield* Layer.makeMemoMap;
@@ -129,7 +118,7 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
     const projectId = ProjectId.make("project:workspace-files");
     const threadId = ThreadId.make("thread:workspace-files");
 
-    const { bot, mainConversation, revision, grantId } = yield* Effect.gen(function* () {
+    const setup = yield* Effect.gen(function* () {
       const work = yield* WorkService;
       const execution = makeObservationExecution({ work, documents: yield* DocumentExecutor });
       const bots = yield* BotService;
@@ -212,7 +201,9 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       const watch = yield* WorkspaceFileWatchReadout;
       yield* Effect.promise(() =>
         expect
-          .poll(() => watch.readReceipt(subscriptionId, subscription.version), { timeout: 10_000 })
+          .poll(() => watch.readReceipt(subscriptionId, subscription.version), {
+            timeout: 10_000,
+          })
           .toMatchObject({ state: "watching" }),
       );
       yield* fs.writeFileString(path.join(root, "quiet.txt"), "no rule");
@@ -238,20 +229,13 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);
       const ruleId = ObservationRuleId.make("workspace-files-rule");
-      const install = { id, json, digest, action: "installLocal", expectedRevision: 0 } as const;
-      expect(yield* Effect.flip(changeDocumentExtension(install))).toMatchObject({
-        reason: "confirmation_required",
-      });
-      yield* changeDocumentExtension({ ...install, acceptSummary: true });
-      yield* changeDocumentExtension({ id, action: "enable", expectedRevision: 1 });
-      yield* changeDocumentExtension({
-        id,
-        action: "grant",
-        botId: bot.botId,
-        expectedRevision: 2,
-      });
+      const { summaryTransform } = yield* installTitleTransform(
+        source,
+        bot.botId,
+        yield* DocumentExecutor,
+      );
       const { grantId, audience } = yield* grantObservationWorker({
-        summaryTransform: { id, digest, revision: 3 },
+        summaryTransform,
         id: "grant:workspace-files",
         botId: bot.botId,
         projectId,
@@ -349,8 +333,9 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);
 
-      return { bot, mainConversation, revision, grantId };
+      return { bot, mainConversation, revision, grantId, summaryTransform };
     }).pipe(Effect.provide(boot("setup")));
+    const { bot, mainConversation, revision, grantId, summaryTransform } = setup;
     const checkRecovery = (file: string, expectedCalls: number) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -398,7 +383,9 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       yield* checkRecovery("before.txt", 0);
       pi.endpoint.enqueue({ chunks: [{ text: "Observed the file." }] });
       const body = "external-file-body-must-stay-on-disk";
-      yield* fs.writeFileString(path.join(root, "external.txt"), body);
+      const filename =
+        source === "bundled" && path.sep !== "\\" ? "**ExTerNal**.txt" : "ExTerNal.txt";
+      yield* fs.writeFileString(path.join(root, filename), body);
       const deliveries = () =>
         sql<{ status: string; channel: string }>`
           SELECT status, channel FROM exodus_observation_deliveries
@@ -432,10 +419,17 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       const [event] = yield* sql<{ sourceId: string; revision: number }>`
         SELECT source_id AS sourceId, source_revision AS revision FROM exodus_observation_events
         WHERE subscription_id = ${subscriptionId} AND is_baseline = 0
-          AND json_extract(payload_json, '$.relativePath') = 'external.txt'`;
+          AND json_extract(payload_json, '$.relativePath') = ${filename}`;
       if (!event) return yield* Effect.die("missing source");
       expect(pi.endpoint.requests[0]?.rawBody).toContain(event.sourceId);
-      expect(pi.endpoint.requests[0]?.rawBody).toContain("EXTERNAL.TXT");
+      const transformed = {
+        bundled: "ExTerNal.txt",
+        registry: "EXTERNAL.TXT",
+        personal: "external.txt",
+      }[source];
+      expect(pi.endpoint.requests[0]?.rawBody).toContain(transformed);
+      if (filename !== transformed)
+        expect(pi.endpoint.requests[0]?.rawBody).not.toContain(filename);
       expect(pi.endpoint.requests[0]?.rawBody).not.toContain(body);
       const authorization = yield* SourceAuthorization;
       const caller = yield* authorization.readLiveCallerByThread(threadId);
@@ -449,7 +443,7 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       };
       const page = yield* reader.read(pull);
       expect(page.kind).toBe("page");
-      expect(JSON.stringify(page)).toContain("external.txt");
+      expect(JSON.stringify(page)).toContain(filename);
       expect(JSON.stringify(page)).not.toContain(body);
 
       const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -475,10 +469,10 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       yield* execution.drain();
       expect(yield* deliveries()).toEqual(woken);
       yield* changeDocumentExtension({
-        id,
+        id: summaryTransform.id,
         action: "revoke",
         botId: bot.botId,
-        expectedRevision: 3,
+        expectedRevision: summaryTransform.revision,
       });
       yield* fs.writeFileString(path.join(root, "no-extension.txt"), body);
       yield* waitFor(
@@ -544,5 +538,5 @@ it.live("reconciles offline edits without wakes and reports only the authorized 
       expect(pi.endpoint.requestCount).toBe(1);
       expect((yield* projectionReads.getThreadProjection(threadId)).runs).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(boot("revoked-online")));
-  }).pipe(Effect.provide(piTestServices)),
-);
+  }).pipe(Effect.provide(piTestServices));
+}

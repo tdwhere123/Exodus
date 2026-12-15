@@ -1,15 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  AuthSettingsWriteScope,
-} from "@exodus/contracts/access";
-import {
-  type DocumentExtensionRequest,
-  ThinObservationWakeHeader,
-} from "@exodus/contracts/observation";
+import { ThinObservationWakeHeader } from "@exodus/contracts/observation";
 import {
   ObservationRuleId,
   ObservationSubscriptionId,
@@ -17,10 +9,8 @@ import {
   Revision,
   WorkAttemptId,
 } from "@exodus/contracts/protocol/identity";
-import { buildDocumentPackage } from "@exodus/observation-core/documentPackage";
 import { ObservationChangeFeed, type ObservationFeedCursor } from "@exodus/observation-core/feed";
 import { layerFromDefinitions } from "@exodus/observation-core/source";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -29,15 +19,11 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { verifyHumanOperatePrincipal } from "../../src/access/session/HumanPrincipal.ts";
 import { drainAutomationFeed } from "../../src/automation/delivery/automationFeedConsumer.ts";
 import { makeObservationExecution } from "../../src/automation/delivery/observationExecution.ts";
 import { layerAutomationGrants } from "../../src/automation/grant/automationGrants.ts";
 import * as ServerSettings from "../../src/host/settings/serverSettings.ts";
-import {
-  makeDocumentExecutor,
-  manageDocumentExtensions,
-} from "../../src/observation/documentExtensions.ts";
+import { makeDocumentExecutor } from "../../src/observation/documentExtensions.ts";
 import { getAuthorizedDocumentPackage } from "../../src/observation/documentRegistry.ts";
 import * as ObservationFactSinkLive from "../../src/observation/fact-sink/ObservationFactSinkLive.ts";
 import * as ObservationFeedLive from "../../src/observation/feed/ObservationFeedLive.ts";
@@ -70,7 +56,7 @@ import {
 } from "../access/session/Authorization.testkit.ts";
 import { grantObservationWorker } from "../automation/delivery/observationWorker.testkit.ts";
 import { waitForExodusCommit } from "../testkit/execution/waitForExodusCommit.testkit.ts";
-import { startExtensionPublisher } from "./extensionPublisher.testkit.ts";
+import { installTitleTransform, titleSources } from "./extensionTitles.testkit.ts";
 
 const runtime = Layer.mergeAll(
   layerAutomationGrants,
@@ -83,14 +69,9 @@ const runtime = Layer.mergeAll(
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
 );
-const owner = verifyHumanOperatePrincipal({
-  sessionId: "extension-owner",
-  subject: "owner",
-  scopes: [AuthSettingsWriteScope, AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-});
 const decodeWake = Schema.decodeUnknownSync(Schema.fromJsonString(ThinObservationWakeHeader));
 
-it.live.each(["bundled", "registry", "personal"] as const)(
+it.live.each(titleSources)(
   "applies a %s extension to granted file titles and respects deletion, revocation and reinstall",
   (source) =>
     Effect.gen(function* () {
@@ -108,92 +89,11 @@ it.live.each(["bundled", "registry", "personal"] as const)(
       expect((yield* grantProject("grant-files")).outcome.kind).toBe("success");
 
       const documents = yield* makeDocumentExecutor();
-      const id =
-        source === "bundled"
-          ? "exodus.markdown"
-          : source === "registry"
-            ? "studio.upper"
-            : "bot.lower";
-      let catalogConfig = yield* ConfigProvider.ConfigProvider;
-      const manage = (request: DocumentExtensionRequest) =>
-        manageDocumentExtensions(owner, request, documents).pipe(
-          Effect.provideService(ConfigProvider.ConfigProvider, catalogConfig),
-        );
-      let revision = 0;
-      const catalog = Effect.fn("ExtensionObservation.catalog")(function* (
-        request: DocumentExtensionRequest,
-      ) {
-        const result = yield* manage(request);
-        if (result.kind !== "catalog") throw new Error(JSON.stringify(result));
-        const state = result.extensions.find((entry) => entry.id === id);
-        if (!state) throw new Error("Missing extension");
-        revision = state.revision;
-        return state;
-      });
-      let digest: string;
-      const acceptance = {
-        acceptSummary: true,
-        ...(source === "bundled" ? { acceptPreview: true as const } : {}),
-      } as const;
-      if (source === "bundled") {
-        const state = yield* catalog({ action: "list" });
-        const release = state.releases.find((entry) => entry.version === "1.2.0");
-        if (!release) throw new Error("Missing bundled release");
-        digest = release.digest;
-      } else {
-        const pkg = {
-          manifest: {
-            apiVersion: 1,
-            id,
-            version: "1.0.0",
-            provides: { name: id, major: 1 },
-            input: "document",
-          },
-          title: "Change title case",
-          permissions: ["selection", "observationSummary"],
-          program: {
-            apiVersion: 1,
-            steps: [{ op: source === "registry" ? "uppercase" : "lowercase" }],
-          },
-          tests: [{ input: "Hello", expected: source === "registry" ? "HELLO" : "hello" }],
-        } as const;
-        if (source === "registry") {
-          const publisher = yield* startExtensionPublisher([pkg]);
-          catalogConfig = publisher.config;
-          const state = yield* catalog({ action: "discover" });
-          const release = state.releases.find((entry) => entry.version === pkg.manifest.version);
-          if (!release) throw new Error("Missing registry release");
-          expect(release.source).toBe("registry");
-          digest = release.digest;
-        } else {
-          const json = buildDocumentPackage(pkg);
-          const trial = yield* manage({ action: "inspect", json });
-          if (trial.kind !== "trial" || !trial.passed)
-            throw new Error("Expected a passing package");
-          digest = trial.digest;
-          yield* catalog({
-            action: "installLocal",
-            id,
-            json,
-            digest,
-            expectedRevision: revision,
-            ...acceptance,
-          });
-        }
-      }
-      const install = () =>
-        catalog({ action: "install", id, digest, expectedRevision: revision, ...acceptance });
-      if (source !== "personal") yield* install();
-      const enabled = yield* catalog({ action: "enable", id, expectedRevision: revision });
-      expect(enabled.releases.find((release) => release.digest === digest)).toMatchObject({
+      const { summaryTransform, install, change } = yield* installTitleTransform(
         source,
-        summary: true,
-      });
-      expect(
-        yield* getAuthorizedDocumentPackage({ id, digest, revision, botId, summary: true }),
-      ).toBeUndefined();
-      yield* catalog({ action: "grant", id, botId, expectedRevision: revision });
-      const summaryTransform = { id, digest, revision };
+        botId,
+        documents,
+      );
       expect(
         yield* getAuthorizedDocumentPackage({
           ...summaryTransform,
@@ -372,18 +272,18 @@ it.live.each(["bundled", "registry", "personal"] as const)(
       expect(calls).toHaveLength(1);
 
       const third = yield* write("revoked.md", second.cursor);
-      yield* catalog({ action: "revoke", id, botId, expectedRevision: revision });
+      yield* change("revoke");
       expect((yield* reader.read(third.request)).kind).toBe("page");
       yield* execution.drain();
       expect(calls).toHaveLength(1);
-      yield* catalog({ action: "uninstall", id, expectedRevision: revision });
+      yield* change("uninstall");
       expect(yield* install()).toMatchObject({
-        installedDigest: digest,
+        installedDigest: summaryTransform.digest,
         enabled: false,
         botIds: [],
       });
-      yield* catalog({ action: "enable", id, expectedRevision: revision });
-      yield* catalog({ action: "grant", id, botId, expectedRevision: revision });
+      yield* change("enable");
+      yield* change("grant");
       expect(
         yield* getAuthorizedDocumentPackage({ ...summaryTransform, botId, summary: true }),
       ).toBeUndefined();
