@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSettings from "../../host/settings/serverSettings.ts";
+import { hasRoomReservationInTx } from "./roomReservations.ts";
 
 const decodeTurnUsage = Schema.decodeUnknownOption(TurnTokenUsage);
 
@@ -304,9 +305,12 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
     readonly attemptId: string | null;
     readonly providerInstanceId: string;
     readonly requestedAt: string | null;
+    readonly cancelledBeforeStart: number | null;
   }>`
     SELECT binding.bot_id AS botId, run.run_id AS runId, work.attempt_id AS attemptId,
-           run.provider_instance_id AS providerInstanceId, run.requested_at AS requestedAt
+           run.provider_instance_id AS providerInstanceId, run.requested_at AS requestedAt,
+           (run.status = 'cancelled' AND json_type(run.payload_json, '$.startedAt') = 'null'
+             AND json_extract(run.payload_json, '$.queueRevision') > 0) AS cancelledBeforeStart
     FROM orchestration_v2_projection_runs AS run
     JOIN exodus_execution_bindings AS binding ON binding.thread_id = run.thread_id
     LEFT JOIN exodus_work_attempts AS work ON work.run_id = run.run_id
@@ -314,8 +318,8 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
   `;
   const turnsReady =
     (yield* tableExists("orchestration_v2_projection_provider_turns")) &&
-    ((yield* tableExists("orchestration_v2_projection_run_attempts")) ||
-      (yield* tableExists("orchestration_v2_projection_nodes")));
+    (yield* tableExists("orchestration_v2_projection_run_attempts")) &&
+    (yield* tableExists("orchestration_v2_projection_nodes"));
   const payloads = new Map<string, unknown[]>();
   if (turnsReady && runs.length > 0) {
     const runIds = [...new Set(runs.map((run) => run.runId))];
@@ -333,7 +337,7 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
       FROM orchestration_v2_projection_provider_turns AS turn
       JOIN orchestration_v2_projection_nodes AS node ON node.node_id = turn.node_id
       WHERE node.run_id IS NOT NULL AND node.run_id IN ${sql.in(runIds)}
-    `.pipe(Effect.orElseSucceed(() => []));
+    `;
     const seen = new Set<string>();
     for (const turn of turnRows) {
       const key = `${turn.runId}\0${turn.turnId}`;
@@ -354,10 +358,17 @@ export const syncUsageLedgerInTx = Effect.fn("UsageBudget.sync")(function* () {
       ? DateTime.formatIso(parsedAt.value)
       : DateTime.formatIso(yield* DateTime.now);
     const runPayloads = payloads.get(run.runId) ?? [];
-    const tokens = tokensFromPayloads(runPayloads);
-    const cost = stamped
-      ? costFromPayloads(runPayloads)
-      : { costUnits: null, costState: "unknown" as const };
+    // A cancelled queue entry with no start or provider turn consumed no budget.
+    // Failed, interrupted or unreported requests are never proof of zero usage.
+    const unstarted = turnsReady && run.cancelledBeforeStart === 1 && runPayloads.length === 0;
+    const tokens = unstarted
+      ? { inputTokens: 0, outputTokens: 0, tokenState: "known" as const }
+      : tokensFromPayloads(runPayloads);
+    const cost = unstarted
+      ? { costUnits: 0, costState: "known" as const }
+      : stamped
+        ? costFromPayloads(runPayloads)
+        : { costUnits: null, costState: "unknown" as const };
     yield* upsertLedger({
       runId: run.runId,
       attemptId: run.attemptId ?? "",
@@ -387,6 +398,7 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
   readonly maxCostUnitsPerWindow: number | null;
   readonly quotaWindowMs: number;
   readonly periods?: ReadonlyArray<UsagePeriodCheck>;
+  readonly roomDeliveryId?: string;
 }) {
   const resolution =
     input.periods === undefined
@@ -437,6 +449,19 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
       } satisfies UsageBudgetBlock;
     }
   }
+  if (
+    hard.length > 0 &&
+    (yield* hasRoomReservationInTx({
+      botId: input.botId,
+      global: hard.some((period) => period.scope === "global"),
+      exclude: input.roomDeliveryId,
+    }))
+  ) {
+    return {
+      kind: "unknown",
+      reason: "An outstanding Room delivery has not settled its usage",
+    } satisfies UsageBudgetBlock;
+  }
   const now = yield* Clock.currentTimeMillis;
   for (const period of hard) {
     const totals = yield* sumWindow(input.botId, periodStartIso(now, period.period), period.scope);
@@ -450,6 +475,19 @@ export const enforceUsageBudgetsInTx = Effect.fn("UsageBudget.enforce")(function
     }
   }
   return undefined;
+});
+
+/** Check immediately before inserting or retrying the delivery in the admission transaction. */
+export const enforceRoomUsageBudgetInTx = Effect.fn("UsageBudget.admitRoom")(function* (input: {
+  readonly botId: string;
+  readonly deliveryId: string;
+}) {
+  return yield* enforceUsageBudgetsInTx({
+    botId: input.botId,
+    roomDeliveryId: input.deliveryId,
+    maxCostUnitsPerWindow: null,
+    quotaWindowMs: 0,
+  });
 });
 
 export const readBudgetStatus = Effect.fn("UsageBudget.status")(function* (input: {

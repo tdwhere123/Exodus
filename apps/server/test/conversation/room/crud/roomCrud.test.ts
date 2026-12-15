@@ -1,3 +1,4 @@
+import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
 import {
@@ -537,6 +538,7 @@ it.effect(
         Layer.provide(
           Layer.mergeAll(
             ProjectStore.layer,
+            ServerSettings.layerTest(),
             Layer.mock(ThreadManagementService)({}),
             Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/tmp/projects" }),
             Layer.mock(RuntimePolicyV2)({}),

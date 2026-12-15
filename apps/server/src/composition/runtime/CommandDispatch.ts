@@ -60,6 +60,7 @@ import { RuntimePolicyV2 } from "../../execution/engine/projects/RuntimePolicy.t
 import { ThreadManagementService } from "../../execution/engine/threads/ThreadManagementService.ts";
 import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { ManagedProjectFolders } from "../../workspace/project/store/ManagedProjectFolders.ts";
+import { ServerSettingsService } from "../../host/settings/serverSettings.ts";
 import { ProviderInstanceRegistry } from "../../execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../execution/provider/registry/ProviderRegistry.ts";
 import {
@@ -307,6 +308,7 @@ export const layerRoomDeliveryDispatch = Layer.effect(
   RoomDeliveryDispatch,
   Effect.gen(function* () {
     const runtime = Layer.mergeAll(
+      Layer.succeed(ServerSettingsService, yield* ServerSettingsService),
       Layer.succeed(CommandAdmission, yield* CommandAdmission),
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(ThreadManagementService, yield* ThreadManagementService),

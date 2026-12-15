@@ -63,6 +63,7 @@ import {
   type ResourceSample,
 } from "../../src/host/perception/telemetry/HostResources.ts";
 import * as PullRequestSharedObservation from "../../src/workspace/source-control/pull-request/observation/PullRequestSharedObservation.ts";
+import * as ServerSettings from "../../src/host/settings/serverSettings.ts";
 import * as CommandAdmission from "../../src/execution/binding/CommandAdmission.ts";
 import {
   layerCommandDispatcher,
@@ -590,7 +591,12 @@ export function makeJourneyLayer(options: JourneyLayerOptions = {}) {
         ForkService.layer,
       ).pipe(
         Layer.provideMerge(
-          Layer.mergeAll(domain, layerBotLifecycleParticipants, layerWorkBotParticipant),
+          Layer.mergeAll(
+            domain,
+            layerBotLifecycleParticipants,
+            layerWorkBotParticipant,
+            ServerSettings.layerTest(),
+          ),
         ),
       );
       const dispatchLayer = layerCommandDispatcher.pipe(Layer.provide(services));

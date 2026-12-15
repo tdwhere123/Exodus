@@ -174,7 +174,7 @@ export function recoveryLayer(directory: string) {
     ),
   ).pipe(Layer.provide(native));
   return Layer.merge(RoomRecovery.layer, nativeRecovery).pipe(
-    Layer.provideMerge(Layer.mergeAll(store, native, room, threads)),
+    Layer.provideMerge(Layer.mergeAll(store, native, room, threads, ServerSettings.layerTest())),
   );
 }
 

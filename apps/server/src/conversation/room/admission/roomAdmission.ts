@@ -34,6 +34,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { RoomInvitationOrigin } from "../../../access/disclosure/roomInvitationAuthority.ts";
+import { enforceRoomUsageBudgetInTx } from "../../../execution/usage/usageBudget.ts";
 import { CommandAdmission } from "../../../execution/binding/CommandAdmission.ts";
 import { readBotSkillConfigs } from "../../../bot/identity/botSkills.ts";
 import { resolveFrozenToolIds } from "../../../execution/context/frozenToolAdmission.ts";
@@ -231,6 +232,7 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
     readonly room: Room;
     readonly prepared: PreparedRoomMember;
     readonly message: Pick<RoomMessage, "sourceId" | "revision" | "bodyText">;
+    readonly deliveryId: DeliveryId;
     readonly commandId: CommandId;
     readonly requestId: CommandEnvelope["requestId"];
     readonly inputs: typeof MessageInputs.Type;
@@ -239,6 +241,15 @@ export const prepareRoomDeliveryWrite = Effect.fn("RoomAdmission.prepareDelivery
     readonly queueControl: RoomQueueWrite;
   }) {
     const { room, prepared, message, commandId, now, invitationOrigin } = input;
+    const block = yield* enforceRoomUsageBudgetInTx({
+      botId: prepared.target.bot.botId,
+      deliveryId: input.deliveryId,
+    });
+    if (block)
+      return yield* Effect.fail({
+        _tag: "configuration_unavailable" as const,
+        message: block.reason,
+      });
     const startedBy =
       invitationOrigin === undefined
         ? ({ createdBy: "user", creationSource: "web" } as const)
@@ -418,6 +429,7 @@ export const admitRecipient = Effect.fn("RoomAdmission.admitRecipient")(function
   const deliveryId = roomDeliveryId(message.messageId, bot.botId);
   const commandId = roomDeliveryCommandId(deliveryId, 0);
   const { frozenInput, effect } = yield* prepareRoomDeliveryWrite({
+    deliveryId,
     room,
     prepared,
     message,

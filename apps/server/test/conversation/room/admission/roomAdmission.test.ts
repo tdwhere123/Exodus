@@ -22,6 +22,7 @@ import { RuntimePolicyV2 } from "../../../../src/execution/engine/projects/Runti
 import { ManagedProjectFolders } from "../../../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { ProviderInstanceRegistry } from "../../../../src/execution/provider/registry/ProviderInstanceRegistry.ts";
 import { ProviderRegistry } from "../../../../src/execution/provider/registry/ProviderRegistry.ts";
+import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { admissionLayer } from "../../../execution/binding/Admission.testkit.ts";
 import {
   layerRoomDeliveryDispatch,
@@ -65,6 +66,7 @@ const instance = {
 } as ProviderInstance;
 const layer = Layer.mergeAll(
   admissionLayer,
+  ServerSettings.layerTest(),
   ProjectStore.layer,
   Layer.mock(ThreadManagementService)({}),
   Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([provider]) }),
