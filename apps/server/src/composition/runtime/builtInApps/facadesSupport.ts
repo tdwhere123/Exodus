@@ -123,9 +123,8 @@ export const makeLazyAppLayer = <ServiceTag extends Context.Service<any, any>>(
 ) =>
   Layer.effect(
     tag,
-    Effect.scoped(
-      resolveOrStandaloneRegistry(fallbackDescriptors).pipe(Effect.flatMap(buildFacade)),
-    ),
+    // A standalone registry must live as long as the facade that acquires its services.
+    resolveOrStandaloneRegistry(fallbackDescriptors).pipe(Effect.flatMap(buildFacade)),
   ) as Layer.Layer<Context.Service.Identifier<ServiceTag>>;
 
 export const layerRegisterHostContext = Layer.effectDiscard(

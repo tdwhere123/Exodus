@@ -1,3 +1,7 @@
+import { layerLazyDocumentText } from "../../../src/composition/runtime/builtInApps/lazyFacades.ts";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpClient, HttpClientRequest, HttpRouter } from "effect/http";
+import { layerAttachmentUploadRoute } from "../../../src/transport/http/routes/http.ts";
 import * as AssetSigner from "../../../src/content/media/AssetSigner.ts";
 import * as DocumentText from "../../../src/content/attachment/DocumentText.ts";
 // @effect-diagnostics nodeBuiltinImport:off
@@ -32,9 +36,11 @@ import {
   validateAttachmentUploadToken,
 } from "../../../src/content/media/AttachmentUpload.ts";
 
-const layerTest = AssetSigner.layer.pipe(
+const layerSigning = AssetSigner.layer.pipe(
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-attachment-upload-" })),
+);
+const layerTest = layerSigning.pipe(
   Layer.provideMerge(
     DocumentText.layer.pipe(
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -62,6 +68,46 @@ const encodeLegacyAttachmentUploadClaims = Schema.encodeEffect(
 );
 
 describe("AttachmentUpload", () => {
+  it.effect("rejects invalid and incomplete POSTs, then stores a retried text upload once", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const client = yield* HttpClient.HttpClient;
+      const bytes = new TextEncoder().encode("Attachment draft");
+      const { relativeUrl, attachmentId } = yield* issueAttachmentUploadUrl({
+        type: "file",
+        name: "draft.txt",
+        mimeType: "text/plain",
+        sizeBytes: bytes.length,
+      });
+      const post = (url: string, body: Uint8Array) =>
+        client
+          .execute(
+            HttpClientRequest.post(url).pipe(HttpClientRequest.bodyUint8Array(body, "text/plain")),
+          )
+          .pipe(Effect.map((response) => response.status));
+      expect(yield* post(relativeUrl + "x", bytes)).toBe(404);
+      expect(yield* post(relativeUrl, bytes.slice(1))).toBe(400);
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([]);
+      expect(yield* post(relativeUrl, bytes)).toBe(204);
+      expect(yield* post(relativeUrl, bytes)).toBe(204);
+      expect(NodeFS.readdirSync(config.attachmentsDir)).toEqual([attachmentId + ".txt"]);
+      expect(
+        NodeFS.readFileSync(NodePath.join(config.attachmentsDir, attachmentId + ".txt")),
+      ).toEqual(Buffer.from(bytes));
+    }).pipe(
+      Effect.provide(
+        HttpRouter.serve(layerAttachmentUploadRoute, {
+          disableListenLog: true,
+          disableLogger: true,
+        }).pipe(
+          Layer.provide(layerLazyDocumentText),
+          Layer.provideMerge(layerSigning),
+          Layer.provideMerge(NodeCrypto.layer),
+          Layer.provideMerge(NodeHttpServer.layerTest),
+        ),
+      ),
+    ),
+  );
   it.effect.each([false, true])(
     "persists and replays immutable uploads (hard links unsupported: %s)",
     (unsupported) =>
