@@ -196,3 +196,33 @@ it.live("rejects overlapping replacements and stop until the old binding drains"
     expect(yield* docs.call(translate, access)).toBe("# 你好!");
   }).pipe(Effect.scoped),
 );
+
+it.live("reserves the instance identity until Cordis finishes stopping its provider", () =>
+  Effect.gen(function* () {
+    const docs = makeDocumentServices(yield* makeSourceExtensions());
+    const release = Promise.withResolvers<void>();
+    const original = docs.install(
+      {
+        ...extractDocument,
+        activate(config, context) {
+          context.onDispose(() => release.promise);
+          return extractDocument.activate(config, context);
+        },
+      },
+      settings,
+    );
+    yield* Effect.promise(async () => {
+      await docs.select(extract, extractDocument.id);
+      const stopping = original.stop();
+      try {
+        expect(() => docs.install(extractDocument, settings)).toThrow("already installed");
+      } finally {
+        release.resolve();
+        await stopping;
+      }
+      docs.install(extractDocument, settings);
+      await docs.select(extract, extractDocument.id);
+    });
+    expect(yield* docs.call(extract, access)).toBe("Hello!");
+  }).pipe(Effect.scoped),
+);

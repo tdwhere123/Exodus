@@ -99,13 +99,13 @@ export function makeDocumentServices(
       async stop() {
         await change(provides, async (key) => {
           if (installed.get(instanceId)?.manifest !== manifest) return;
-          installed.delete(instanceId);
           const binding = selected.get(key);
           if (binding?.manifest === manifest) {
             selected.delete(key);
             await binding.stop();
           }
           await provider.stop();
+          installed.delete(instanceId);
         });
       },
     };
