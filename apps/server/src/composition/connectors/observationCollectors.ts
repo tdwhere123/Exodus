@@ -48,8 +48,8 @@ import { sourceOwnerInput } from "../../observation/truth/observationLedgerCodec
 import {
   ObservationCollectorContributions,
   ObservationCollectorFailed,
+  mountObservationCollectors,
   selectObservationCollector,
-  type MountedObservationCollector,
   type PollObservationCollector,
   type PushObservationCollector,
 } from "../../observation/collectorDriverRegistry.ts";
@@ -500,20 +500,18 @@ export const layerObservationCollectors = Layer.effectContext(
           .stop(subscriptionId)
           .pipe(Effect.mapError(() => new ObservationCollectorFailed({ detail: "stop failed" }))),
     };
-    const mounted: ReadonlyArray<MountedObservationCollector> = [
-      ...builtinPolls,
-      ...contributions,
-      // Existing subscriptions and mount receipts belong to this provider.
+    const { mounted, ambiguous } = mountObservationCollectors({
       workspaceFiles,
-    ];
-    const selected = (collector: MountedObservationCollector) =>
-      selectObservationCollector(collector.definition.kind, mounted) === collector;
-    const pollDrivers = mounted.flatMap((collector) =>
-      collector.lifecycle === "poll" && selected(collector) ? [collector] : [],
-    );
-    const pushDrivers = mounted.flatMap((collector) =>
-      collector.lifecycle === "push" && selected(collector) ? [collector] : [],
-    );
+      builtinPolls,
+      contributions,
+    });
+    if (ambiguous.length > 0) {
+      yield* Effect.logWarning("Skipped ambiguous observation collectors", {
+        sourceKinds: ambiguous,
+      });
+    }
+    const pollDrivers = mounted.filter((driver) => driver.lifecycle === "poll");
+    const pushDrivers = mounted.filter((driver) => driver.lifecycle === "push");
     const polledKinds = pollDrivers.flatMap((collector) =>
       sourceKindAliases(collector.definition.kind),
     );
