@@ -1280,7 +1280,7 @@ it.effect(
         "conflict",
       );
       assert.deepEqual(yield* fs.readDirectory(parent), []);
-      if (process.platform !== "win32") {
+      if (!(yield* HostProcess.isWindows)) {
         const padded = path.join(parent, "notes ");
         yield* fs.makeDirectory(padded);
         yield* fs.makeDirectory(path.join(parent, "notes"));
