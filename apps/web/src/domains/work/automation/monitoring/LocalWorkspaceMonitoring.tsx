@@ -38,6 +38,7 @@ export function LocalWorkspaceMonitoring({
   ports,
   openSource,
   openActivity,
+  renderActions,
 }: {
   readonly host: MonitorHost;
   readonly readiness: "ready" | "loading" | "unavailable";
@@ -53,6 +54,7 @@ export function LocalWorkspaceMonitoring({
     event?: ObservationEvent,
   ) => boolean;
   readonly openActivity: (subscriptionId: ObservationSubscriptionId) => boolean;
+  readonly renderActions?: ((subscription: ObservationSubscription) => ReactNode) | undefined;
 }) {
   const t = useMessages();
   const filesHeadingId = useId();
@@ -272,6 +274,7 @@ export function LocalWorkspaceMonitoring({
                     {focused.status === "paused" ? <T>Resume listener</T> : <T>Pause listener</T>}
                   </Button>
                 </div>
+                {mayEditFocused && writable && renderActions?.(focused)}
                 <WorkspaceWatchReadback
                   key={`${focused.subscriptionId}:${focused.version}`}
                   subscription={focused}

@@ -13,12 +13,17 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { useObservationSourceCatalog } from "~/domains/environment/observation/observationQueries";
 import { useEnvironmentScope } from "~/environments/access";
 import { useProjects } from "~/environments/entities";
-import { readPrimaryEnvironmentId, useEnvironment } from "~/environments/environments";
+import {
+  readPrimaryEnvironmentId,
+  usePrimaryEnvironmentId,
+  useEnvironment,
+} from "~/environments/environments";
 import { useExodusDispatchCommand, useExodusObservationProjection } from "~/environments/exodus";
 import { useAtomCommand } from "~/rpc/atomHooks";
 import { defaultSpaceStore } from "~/space/spaceStore";
 import { InlineButton } from "~/ui/primitives/button";
 import { WORKSPACE_FILES_SOURCE_KIND } from "../sources/subscriptionSourceConfig";
+import { WorkspaceWatchActions } from "./WorkspaceWatchActions";
 import { LocalWorkspaceMonitoring } from "./LocalWorkspaceMonitoring";
 import { HostMonitoringTrend } from "./HostMonitoringTrend";
 import { hostWatchSample, type WorkspaceWatchPorts } from "./workspaceWatchModel";
@@ -49,6 +54,7 @@ export function WorkspaceMonitoringSettings({
   readonly hostSnapshot: HostResourcesSnapshot | null;
 }) {
   const t = useMessages();
+  const primary = usePrimaryEnvironmentId();
   const host = useEnvironment(environmentId);
   const connected = host?.connection.phase === "connected";
   const liveId = connected ? environmentId : null;
@@ -145,6 +151,16 @@ export function WorkspaceMonitoringSettings({
       subscriptions={ports ? Object.values(observation.state.subscriptions) : []}
       events={ports ? Object.values(observation.state.events) : []}
       ports={ports}
+      renderActions={
+        liveId !== null && liveId === primary
+          ? (subscription) => (
+              <WorkspaceWatchActions
+                key={JSON.stringify([liveId, subscription.subscriptionId, subscription.version])}
+                subscription={subscription}
+              />
+            )
+          : undefined
+      }
       openSource={(subscriptionId, event) =>
         liveId !== null &&
         liveId === readPrimaryEnvironmentId() &&

@@ -166,7 +166,10 @@ function getAction(
       const grants =
         rule.responsibleBotId === null
           ? []
-          : selectAutomationGrants(observation, { botId: rule.responsibleBotId }).filter(
+          : selectAutomationGrants(observation, {
+              botId: rule.responsibleBotId,
+              forRuleId: rule.ruleId,
+            }).filter(
               (grant) =>
                 grant.projectId === rule.targetProjectId &&
                 (proposal.expectedGrantRevision === null ||

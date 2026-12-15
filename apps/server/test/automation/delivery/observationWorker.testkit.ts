@@ -3,6 +3,7 @@ import {
   RequestId,
   type ProjectId,
   type BotId,
+  type ConversationId,
 } from "@exodus/contracts/protocol/identity";
 import type { AutomationGrant } from "@exodus/contracts/automation";
 import * as Effect from "effect/Effect";
@@ -16,6 +17,8 @@ export const grantObservationWorker = Effect.fn("ObservationFixture.grantWorker"
     readonly projectId: ProjectId;
     readonly triggers: AutomationGrant["ceiling"]["triggers"];
     readonly allowOfflineCatchup: boolean;
+    readonly sourceSelectors?: AutomationGrant["ceiling"]["sourceSelectors"];
+    readonly allowedReportConversationIds?: readonly ConversationId[];
   }) {
     const { id, botId, projectId, triggers, allowOfflineCatchup } = input;
     const grants = yield* AutomationGrants;
@@ -31,12 +34,15 @@ export const grantObservationWorker = Effect.fn("ObservationFixture.grantWorker"
         projectId,
         ceiling: {
           schemaVersion: 1,
-          sourceSelectors: [{ ownerKind: "project", projectId }],
+          sourceSelectors: input.sourceSelectors ?? [{ ownerKind: "project", projectId }],
           triggers,
           allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
           allowedToolIds: [],
           runtimeCeiling: { maxRuntimeMode: "approval-required" },
           allowedAudiences: [audience],
+          ...(input.allowedReportConversationIds
+            ? { allowedReportConversationIds: input.allowedReportConversationIds }
+            : {}),
           minIntervalMs: 0,
           quotaWindowMs: 60_000,
           maxRunsPerWindow: 10,

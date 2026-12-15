@@ -309,6 +309,7 @@ export async function submitConnectedAutomationEditor(input: {
       ? values.grantId
       : values.executorKind === "bot_worker" && values.responsibleBotId !== null
         ? (selectAutomationGrants(effectiveObservationState, {
+            forRuleId: null,
             botId: values.responsibleBotId,
           }).find((g) => g.projectId === inferredProjectId)?.grantId ?? null)
         : null;

@@ -326,6 +326,7 @@ export function ConnectedGlobalAutomations({
     const rule = runtime.observationState.rules[ruleId];
     if (!rule || rule.responsibleBotId === null) return;
     const activeGrant = selectAutomationGrants(runtime.observationState, {
+      forRuleId: rule.ruleId,
       botId: rule.responsibleBotId,
     }).find((candidate) => candidate.projectId === rule.targetProjectId);
     if (!activeGrant) {

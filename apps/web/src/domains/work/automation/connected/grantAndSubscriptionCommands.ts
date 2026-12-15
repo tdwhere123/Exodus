@@ -148,6 +148,7 @@ export function buildApproveContinuousGrantPlan(
 
   const projectId = input.projectId ?? null;
   const existing = selectAutomationGrants(observationState, {
+    ...(input.grantId ? {} : { forRuleId: null }),
     botId: input.botId,
     includeRevoked: true,
   }).find((grant) =>

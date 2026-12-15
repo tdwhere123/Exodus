@@ -37,6 +37,14 @@ export const AutomationSourceSelector = Schema.Union([
   }),
   Schema.Struct({
     ownerKind: Schema.Literal("project"),
+    subscription: Schema.optionalKey(
+      Schema.Struct({
+        subscriptionId: ObservationSubscriptionId,
+        ruleId: ObservationRuleId,
+        targetKey: TrimmedNonEmptyString,
+        filterDigest: TrimmedNonEmptyString,
+      }),
+    ),
     projectId: ProjectId,
     sourceKind: Schema.optionalKey(ObservationSourceKind),
   }),

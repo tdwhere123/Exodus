@@ -829,3 +829,60 @@ it("submits CalDAV as a personal HTTPS subscription with a reference, never a li
     "observation.subscription.create",
   ]);
 });
+
+it("keeps a listener proposal bound to the selected project and requires explicit approval", async () => {
+  const { domainState, observationState } = makeState();
+  const listener: ObservationSubscription = {
+    ...observationState.subscriptions[SUB_BOT]!,
+    subscriptionId: ObservationSubscriptionId.make("selected-files"),
+    projectId: PROJ_ONE,
+    ownerKind: "project",
+    ownerId: PROJ_ONE,
+    exclusiveBotId: null,
+    sourceKind: "builtin.workspace-files",
+    schedule: null,
+  };
+  const dispatchCommand = vi.fn(async (envelope: CommandEnvelope) =>
+    makeAcceptedReceipt(envelope.command),
+  );
+  await using _screen = await render(
+    <GTProvider locale="en" translations={{ en: {} }}>
+      <ConnectedAutomationEditorModal
+        open
+        onOpenChange={vi.fn()}
+        listener={listener}
+        domainState={{
+          ...domainState,
+          grants: {
+            selected: {
+              botId: BOT_ALPHA,
+              projectId: PROJ_ONE,
+              status: "active",
+              revision: Revision.make(1),
+              createdAt: FIXED_ISO,
+              updatedAt: FIXED_ISO,
+            },
+          },
+        }}
+        observationState={{
+          ...observationState,
+          subscriptions: { ...observationState.subscriptions, [listener.subscriptionId]: listener },
+        }}
+        projects={[{ id: PROJ_ONE, title: "Notes" }]}
+        dispatchCommand={dispatchCommand}
+      />
+    </GTProvider>,
+  );
+  await page.getByLabelText("Name").fill("Follow the itinerary");
+  await page.getByRole("button", { name: "Request approval" }).click();
+  await expect.poll(() => dispatchCommand.mock.calls.length).toBe(1);
+  expect(dispatchCommand.mock.calls[0]?.[0]).toMatchObject({
+    command: "automation.rule.create",
+    payload: {
+      subscriptionId: listener.subscriptionId,
+      responsibleBotId: BOT_ALPHA,
+      targetProjectId: PROJ_ONE,
+      grantId: null,
+    },
+  });
+});

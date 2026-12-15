@@ -136,7 +136,8 @@ export function evaluateAutomationGrant(input: {
     | "offlineCatchupEnabled"
     | "maxWakesPerWindow"
     | "quotaWindowMs"
-  >;
+  > &
+    Partial<Pick<ObservationRule, "ruleId">>;
   readonly grant: AutomationGrant;
   readonly liveSourceRead: boolean;
   readonly projectGranted: boolean;
@@ -177,7 +178,14 @@ export function evaluateAutomationGrant(input: {
         case "user_private":
           return true;
         case "project":
-          return selector.projectId === subscription.ownerId;
+          return (
+            selector.projectId === subscription.ownerId &&
+            (selector.subscription === undefined ||
+              (selector.subscription.ruleId === rule.ruleId &&
+                selector.subscription.subscriptionId === subscription.subscriptionId &&
+                selector.subscription.targetKey === subscription.targetKey &&
+                selector.subscription.filterDigest === subscription.filterDigest))
+          );
         case "room":
           return selector.roomId === subscription.ownerId;
         case "bot_private":

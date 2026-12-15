@@ -245,6 +245,7 @@ export function resolveContinuousGrantState(
     return { status: "not_applicable", grant: null, matchingActiveGrants: [] };
   }
   const activeGrants = selectAutomationGrants(observationState, {
+    forRuleId: rule.ruleId,
     botId: rule.responsibleBotId,
   }).filter((candidate) => candidate.projectId === rule.targetProjectId);
 

@@ -5,6 +5,7 @@ import {
   ConversationId,
   EntityVersion,
   ObservationSubscriptionId,
+  ObservationRuleId,
   PositiveInt,
   ProjectId,
   RequestId,
@@ -20,7 +21,17 @@ const botId = BotId.make("bot-grant");
 const projectId = ProjectId.make("project-grant");
 const conversationId = ConversationId.make("conversation-grant");
 
-const evaluated = (subscriptionKind: string, trigger: string, allowWebhook: boolean) =>
+const evaluated = (
+  subscriptionKind: string,
+  trigger: string,
+  allowWebhook: boolean,
+  subscription?: {
+    ruleId: ObservationRuleId;
+    subscriptionId: ObservationSubscriptionId;
+    targetKey: string;
+    filterDigest: string;
+  },
+) =>
   evaluateAutomationGrant({
     liveSourceRead: true,
     projectGranted: true,
@@ -44,6 +55,7 @@ const evaluated = (subscriptionKind: string, trigger: string, allowWebhook: bool
       updatedAt: at,
     },
     rule: {
+      ruleId: ObservationRuleId.make("rule"),
       responsibleBotId: botId,
       targetProjectId: projectId,
       executorKind: "bot_worker" as const,
@@ -68,7 +80,14 @@ const evaluated = (subscriptionKind: string, trigger: string, allowWebhook: bool
       projectId,
       ceiling: {
         schemaVersion: 1,
-        sourceSelectors: [{ ownerKind: "project", projectId, sourceKind: trigger }],
+        sourceSelectors: [
+          {
+            ownerKind: "project",
+            projectId,
+            sourceKind: trigger,
+            ...(subscription ? { subscription } : {}),
+          },
+        ],
         triggers: [trigger],
         allowedActions: [
           {
@@ -113,3 +132,19 @@ it.effect("matches webhook grants across the legacy and canonical source kind", 
     assert.equal(evaluated(builtins.webhook, "webhook", false).cadence, false);
   }),
 );
+
+it("limits a project grant to the selected subscription and its approved configuration", () => {
+  const selected = {
+    ruleId: ObservationRuleId.make("rule"),
+    subscriptionId: ObservationSubscriptionId.make("sub-grant"),
+    targetKey: "repo",
+    filterDigest: "all",
+  };
+  const permits = (scope: typeof selected) =>
+    evaluated(builtins.workspaceFiles, builtins.workspaceFiles, false, scope).source;
+  assert.isTrue(permits(selected));
+  assert.isFalse(permits({ ...selected, ruleId: ObservationRuleId.make("other-rule") }));
+  assert.isFalse(permits({ ...selected, subscriptionId: ObservationSubscriptionId.make("other") }));
+  assert.isFalse(permits({ ...selected, targetKey: "other" }));
+  assert.isFalse(permits({ ...selected, filterDigest: "other" }));
+});

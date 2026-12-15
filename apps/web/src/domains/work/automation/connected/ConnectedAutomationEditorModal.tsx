@@ -85,6 +85,7 @@ export interface ConnectedAutomationEditorModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly defaultKind?: AutomationKind | undefined;
+  readonly listener?: ObservationSubscription | undefined;
   readonly hideWorkspaceFiles?: boolean | undefined;
   readonly defaultResponsibleBotId?: BotId | null | undefined;
   readonly defaultProjectId?: ProjectId | null | undefined;
@@ -113,6 +114,7 @@ interface EditorFormBodyProps {
   readonly editingRule: ObservationRule | null;
   readonly editingSubscription: ObservationSubscription | null;
   readonly defaultKind: AutomationKind;
+  readonly listener: ObservationSubscription | undefined;
   readonly defaultResponsibleBotId: BotId | null;
   readonly defaultProjectId: ProjectId | null;
   readonly dispatchCommand: (envelope: CommandEnvelope) => Promise<unknown>;
@@ -150,6 +152,7 @@ function AutomationEditorFormBody({
   editingRule,
   editingSubscription,
   defaultKind,
+  listener,
   defaultResponsibleBotId,
   defaultProjectId,
   dispatchCommand,
@@ -178,7 +181,10 @@ function AutomationEditorFormBody({
     editingRule?.workflowName ?? "deterministic_workflow",
   );
   const [subscriptionSelection, setSubscriptionSelection] = useState<string>(
-    editingRule?.subscriptionId ?? subscriptions[0]?.subscriptionId ?? SENTINEL_NEW_TRIGGER,
+    listener?.subscriptionId ??
+      editingRule?.subscriptionId ??
+      subscriptions[0]?.subscriptionId ??
+      SENTINEL_NEW_TRIGGER,
   );
   const [reportTargetId, setReportTargetId] = useState<string>(
     editingRule?.action.reportTargetConversationId ??
@@ -249,6 +255,7 @@ function AutomationEditorFormBody({
           reportTargetConversationId:
             reportTargetId === SENTINEL_NONE ? null : (reportTargetId as ConversationId),
           subscriptionSelection,
+          ...(listener ? { grantId: null } : {}),
           sourceKind: effectiveSourceKind,
           targetKey,
           sourceCatalog,
@@ -281,7 +288,7 @@ function AutomationEditorFormBody({
             </Alert>
           ) : null}
 
-          {!isEditing ? (
+          {!isEditing && !listener ? (
             <FormRow
               label={<T>Kind</T>}
               control={
@@ -302,6 +309,14 @@ function AutomationEditorFormBody({
             />
           ) : null}
 
+          {listener && (
+            <p className="text-xs text-(--ex-text-muted)">
+              <T>
+                This listener stays in Activity. A Worker needs project access and a separate
+                automation grant. Choose a conversation only if you want a report there.
+              </T>
+            </p>
+          )}
           {mode === "rule" ? (
             <>
               <FormRow
@@ -319,7 +334,7 @@ function AutomationEditorFormBody({
                 }
               />
 
-              {!editingRule ? (
+              {!editingRule && !listener ? (
                 <FormRow
                   label={<T>Execution</T>}
                   control={
@@ -380,7 +395,7 @@ function AutomationEditorFormBody({
                 />
               )}
 
-              {!editingRule ? (
+              {!editingRule && !listener ? (
                 <EditorSelectRow
                   label={<T>Trigger source</T>}
                   ariaLabel={t(msg("Trigger source"))}
@@ -471,7 +486,7 @@ function AutomationEditorFormBody({
         {!showReadOnlyCalDav ? (
           <Button type="submit" variant="default" size="sm" disabled={submitting}>
             {submitting ? <Spinner size="xs" /> : null}
-            {isEditing ? <T>Save changes</T> : <T>Create</T>}
+            {isEditing ? <T>Save changes</T> : listener ? <T>Request approval</T> : <T>Create</T>}
           </Button>
         ) : null}
       </DialogFooter>
@@ -483,6 +498,7 @@ export function ConnectedAutomationEditorModal({
   open,
   onOpenChange,
   defaultKind = "rule",
+  listener,
   hideWorkspaceFiles = false,
   defaultResponsibleBotId = null,
   defaultProjectId = null,
@@ -539,7 +555,16 @@ export function ConnectedAutomationEditorModal({
             key={sessionKey}
             domainState={runtime.domainState}
             observationState={runtime.observationState}
-            activeBots={selectActiveAutomationBots(runtime.domainState)}
+            activeBots={selectActiveAutomationBots(runtime.domainState).filter(
+              (bot) =>
+                !listener ||
+                Object.values(runtime.domainState.grants).some(
+                  (grant) =>
+                    grant.botId === bot.id &&
+                    grant.projectId === listener.projectId &&
+                    grant.status === "active",
+                ),
+            )}
             reportTargets={selectAutomationReportTargets(runtime.domainState)}
             projects={runtime.projects}
             sourceCatalog={sourceCatalog}
@@ -549,8 +574,9 @@ export function ConnectedAutomationEditorModal({
             editingRule={editingRule}
             editingSubscription={editingSubscription}
             defaultKind={defaultKind}
+            listener={listener}
             defaultResponsibleBotId={defaultResponsibleBotId}
-            defaultProjectId={defaultProjectId}
+            defaultProjectId={listener?.projectId ?? defaultProjectId}
             dispatchCommand={runtime.dispatchCommand}
             onCancel={() => onOpenChange(false)}
             onSaved={(outcome) => {

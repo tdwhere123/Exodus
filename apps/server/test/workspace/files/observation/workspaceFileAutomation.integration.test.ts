@@ -1,5 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { GrantBotProjectCommand } from "@exodus/contracts/access";
+import { GrantBotProjectCommand, RevokeBotProjectCommand } from "@exodus/contracts/access";
+import { SourceAuthorization } from "../../../../src/access/disclosure/SourceAuthorization.ts";
+import { openObservationSourceReader } from "../../../../src/observation/truth/observationSourceReader.ts";
 import { ObservationSubscriptionCreateCommand } from "@exodus/contracts/observation";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import {
@@ -10,6 +12,7 @@ import {
   ProjectId,
   RequestId,
   Revision,
+  SourceId,
   ThreadId,
 } from "@exodus/contracts/protocol/identity";
 import * as DateTime from "effect/DateTime";
@@ -26,7 +29,6 @@ import { BotService } from "../../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../../src/composition/runtime/CommandDispatch.ts";
 import * as EffectWorker from "../../../../src/execution/engine/effects/EffectWorker.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
-import { createRuleInTx } from "../../../../src/observation/truth/observationStore.ts";
 import { readObservationLedgerCursor } from "../../../../src/observation/feed/ObservationFeedLive.ts";
 import * as ServerSettings from "../../../../src/host/settings/serverSettings.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
@@ -201,41 +203,69 @@ it.live("starts an independent worker for an external file change and does not w
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);
+      const ruleId = ObservationRuleId.make("workspace-files-rule");
       const { grantId, audience } = yield* grantObservationWorker({
         id: "grant:workspace-files",
         botId: bot.botId,
         projectId,
         triggers: [BUILTIN_OBSERVATION_SOURCE_KINDS.workspaceFiles],
         allowOfflineCatchup: false,
+        allowedReportConversationIds: [mainConversation.conversationId],
+        sourceSelectors: [
+          {
+            ownerKind: "project",
+            projectId,
+            sourceKind: subscription.sourceKind,
+            subscription: {
+              subscriptionId,
+              ruleId,
+              targetKey: subscription.targetKey,
+              filterDigest: subscription.filterDigest,
+            },
+          },
+        ],
       });
-      yield* createRuleInTx({
-        ruleId: ObservationRuleId.make("workspace-files-rule"),
-        subscriptionId,
-        executorKind: "bot_worker",
-        responsibleBotId: bot.botId,
-        targetProjectId: projectId,
-        workflowName: null,
-        creatorKind: "user",
-        grantId,
-        grantRevision: Revision.make(1),
-        action: {
-          schemaVersion: 1,
+      const activation = yield* dispatch<"automation.rule.create">({
+        command: "automation.rule.create",
+        requestId: RequestId.make("watch-and-report"),
+        payload: {
+          ruleId,
+          subscriptionId,
           executorKind: "bot_worker",
-          subject: "Inspect workspace files",
-          params: {},
-          toolIds: [],
-          audience,
+          responsibleBotId: bot.botId,
+          targetProjectId: projectId,
+          workflowName: null,
+          grantId: null,
+          reportTargetConversationId: mainConversation.conversationId,
+          action: {
+            schemaVersion: 1,
+            executorKind: "bot_worker",
+            subject: "Inspect workspace files",
+            reportTargetConversationId: mainConversation.conversationId,
+            params: {},
+            toolIds: [],
+            audience,
+          },
         },
-        pendingProposal: null,
-        resumeAfterSequence: null,
-        coalesceWindowMs: 0,
-        offlineCatchupEnabled: false,
-        maxWakesPerWindow: 10,
-        quotaWindowMs: 60_000,
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
       });
+      if (activation.outcome.kind !== "success") return yield* Effect.die(activation.outcome);
+      expect(activation.outcome.value.approvalRequired).toBe(true);
+      const rule = activation.outcome.value.rule;
+      if (!rule.pendingProposal) return yield* Effect.die("missing proposal");
+      const approved = yield* dispatch({
+        command: "automation.confirmProposal",
+        requestId: RequestId.make("approve-file-rule"),
+        expectedVersion: rule.version,
+        payload: {
+          subscriptionId,
+          ruleId: rule.ruleId,
+          grantId,
+          expectedGrantRevision: Revision.make(1),
+          proposalDigest: rule.pendingProposal.proposalDigest,
+          proposalRequestId: rule.pendingProposal.requestId,
+        },
+      });
+      expect(approved.outcome.kind).toBe("success");
       const paused = yield* dispatch<"observation.subscription.pause">({
         command: "observation.subscription.pause",
         requestId: RequestId.make("pause-files"),
@@ -272,7 +302,8 @@ it.live("starts an independent worker for an external file change and does not w
       yield* execution.drain();
       expect(pi.endpoint.requestCount).toBe(0);
       pi.endpoint.enqueue({ chunks: [{ text: "Observed the file." }] });
-      yield* fs.writeFileString(path.join(root, "external.txt"), "outside");
+      const body = "external-file-body-must-stay-on-disk";
+      yield* fs.writeFileString(path.join(root, "external.txt"), body);
       const deliveries = () =>
         sql<{ status: string; channel: string }>`
           SELECT status, channel FROM exodus_observation_deliveries
@@ -292,7 +323,35 @@ it.live("starts an independent worker for an external file change and does not w
       ).toEqual(["admitted"]);
       expect((yield* projectionReads.getThreadProjection(threadId)).runs).toEqual([]);
       yield* Effect.promise(() => received.promise).pipe(Effect.timeout("10 seconds"));
+      const reports = sql<{
+        status: string;
+      }>`SELECT delivery_status AS status FROM exodus_automation_reports`;
+      yield* waitFor(reports, (rows) => rows.length > 0);
+      yield* drainAutomationFeed();
+      yield* execution.drain();
+      expect(yield* reports).toEqual([{ status: "delivered" }]);
       expect(pi.endpoint.requestCount).toBe(1);
+      const [event] = yield* sql<{ sourceId: string; revision: number }>`
+        SELECT source_id AS sourceId, source_revision AS revision FROM exodus_observation_events
+        WHERE subscription_id = ${subscriptionId} AND is_baseline = 0
+          AND json_extract(payload_json, '$.relativePath') = 'external.txt'`;
+      if (!event) return yield* Effect.die("missing source");
+      expect(pi.endpoint.requests[0]?.rawBody).toContain(event.sourceId);
+      expect(pi.endpoint.requests[0]?.rawBody).not.toContain(body);
+      const authorization = yield* SourceAuthorization;
+      const caller = yield* authorization.readLiveCallerByThread(threadId);
+      if (!caller) return yield* Effect.die("missing caller");
+      const reader = yield* openObservationSourceReader(caller);
+      const pull = {
+        sourceRef: SourceId.make(event.sourceId),
+        revision: Revision.make(event.revision),
+        cursor: null,
+        limit: 1000,
+      };
+      const page = yield* reader.read(pull);
+      expect(page.kind).toBe("page");
+      expect(JSON.stringify(page)).toContain("external.txt");
+      expect(JSON.stringify(page)).not.toContain(body);
 
       const workspace = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const saved = "saved.txt";
@@ -316,6 +375,32 @@ it.live("starts an independent worker for an external file change and does not w
       yield* drainAutomationFeed();
       yield* execution.drain();
       expect(yield* deliveries()).toEqual(woken);
+      const revoked = yield* dispatch({
+        command: "automation.revokeGrant",
+        requestId: RequestId.make("revoke-file-automation"),
+        expectedVersion: Revision.make(1),
+        payload: { grantId, botId: bot.botId, projectId },
+      });
+      expect(revoked.outcome.kind).toBe("success");
+      yield* fs.writeFileString(path.join(root, "after.txt"), "still observed");
+      yield* waitFor(
+        sql`SELECT event_id FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}
+        AND json_extract(payload_json, '$.relativePath') = 'after.txt'`,
+        (rows) => rows.length > 0,
+      );
+      yield* drainAutomationFeed();
+      yield* execution.drain();
+      expect((yield* deliveries()).filter((row) => row.status === "admitted")).toHaveLength(1);
+      expect(yield* reports).toHaveLength(1);
+      expect((yield* reader.read(pull)).kind).toBe("page");
+      const denied = yield* dispatch({
+        command: RevokeBotProjectCommand,
+        requestId: RequestId.make("remove-project"),
+        expectedVersion: Revision.make(1),
+        payload: { botId: bot.botId, projectId, reason: "stop disclosure" },
+      });
+      expect(denied.outcome.kind).toBe("success");
+      expect(yield* reader.read(pull)).toEqual({ kind: "unauthorized" });
       expect(pi.endpoint.requestCount).toBe(1);
       expect((yield* projectionReads.getThreadProjection(threadId)).runs).toEqual([]);
     }).pipe(
