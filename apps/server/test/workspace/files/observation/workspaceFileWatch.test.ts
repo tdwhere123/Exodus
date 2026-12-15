@@ -267,6 +267,50 @@ const pauseStartup = Effect.fn("WorkspaceFileWatchTest.pauseStartup")(function* 
 });
 
 describe("workspace file observation", { concurrent: false }, () => {
+  it.live("keeps a native edit during the restart scan separate from offline differences", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* makeRoot();
+      const sub = yield* seed(root, { debounceMs: 50, respectGitignore: false }, "files-handoff");
+      const id = sub.subscriptionId;
+      yield* Effect.addFinalizer(() =>
+        stopWorkspaceFileWatch(id).pipe(Effect.orDie, Effect.andThen(removeRoot(root))),
+      );
+      yield* startWorkspaceFileWatch(sub, observationReads);
+      yield* stopWorkspaceFileWatch(id);
+      yield* fs.writeFileString(path.join(root, "offline.txt"), "before mount");
+      const nodeFs = NodeModule.createRequire(import.meta.url)(
+        "node:fs",
+      ) as typeof import("node:fs");
+      const original = nodeFs.watch;
+      const mounts = vi.spyOn(nodeFs, "watch").mockImplementationOnce((...args) => {
+        const listener = Reflect.apply(original, nodeFs, args);
+        // Deliver the native invalidation before the inventory reads this same path.
+        nodeFs.writeFileSync(path.join(root, "online.txt"), "after mount");
+        listener.emit("change", "change", "online.txt");
+        return listener;
+      });
+      NodeModule.syncBuiltinESMExports();
+      try {
+        yield* startWorkspaceFileWatch(sub, observationReads);
+      } finally {
+        mounts.mockRestore();
+        NodeModule.syncBuiltinESMExports();
+      }
+      yield* waitFor(readFacts(id), (rows) => rows.length >= 2);
+      const sql = yield* SqlClient.SqlClient;
+      expect(
+        yield* sql`SELECT json_extract(payload_json, '$.relativePath') AS path,
+        json_extract(fact_details_json, '$.automationTiming.offlineBatch') IS NOT NULL AS offline
+        FROM exodus_observation_events WHERE subscription_id=${id} AND is_baseline=0 ORDER BY rowid`,
+      ).toEqual([
+        { path: "offline.txt", offline: 1 },
+        { path: "online.txt", offline: 0 },
+      ]);
+    }).pipe(Effect.provide(fileLedger)),
+  );
+
   it.live(
     "records a history gap for a nameless Node watch event without inventing a file fact",
     () =>

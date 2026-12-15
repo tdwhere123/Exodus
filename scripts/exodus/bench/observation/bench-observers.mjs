@@ -240,7 +240,8 @@ if (!process.argv[2]) {
           yield* sql`INSERT INTO projection_projects (project_id,title,workspace_root,scripts_json,created_at,updated_at)
       VALUES (${projectId},'Synthetic',${root},'[]',${at},${at})`;
           const rssBefore = process.memoryUsage.rss();
-          const before = Watch.workspaceFileWatchHandleCount();
+          const watcher = Watch.makeWorkspaceFileWatcher();
+          const before = watcher.handleCount();
           for (let i = 0; i < worker; i++) {
             const id = "bench-watch-" + i;
             // Distinct persisted filters on one real project; the common workload matches every one.
@@ -266,11 +267,11 @@ if (!process.argv[2]) {
               createdAt: at,
               updatedAt: at,
             });
-            yield* Effect.addFinalizer(() => Watch.stopWorkspaceFileWatch(id).pipe(Effect.orDie));
-            yield* Watch.startWorkspaceFileWatch(sub, reads);
+            yield* Effect.addFinalizer(() => watcher.stop(id).pipe(Effect.orDie));
+            yield* watcher.start(sub, reads);
             ids.push(id);
           }
-          const mounted = Watch.workspaceFileWatchHandleCount() - before;
+          const mounted = watcher.handleCount() - before;
           NodeAssert.equal(mounted, worker);
           const rssMounted = process.memoryUsage.rss(),
             timings = [];
@@ -313,8 +314,8 @@ if (!process.argv[2]) {
           }
           checkDisk();
           const rssActive = process.memoryUsage.rss();
-          for (const id of ids) yield* Watch.stopWorkspaceFileWatch(id);
-          NodeAssert.equal(Watch.workspaceFileWatchHandleCount(), before);
+          for (const id of ids) yield* watcher.stop(id);
+          NodeAssert.equal(watcher.handleCount(), before);
           const [totals] =
             yield* sql`SELECT COUNT(*) AS count FROM exodus_observation_events WHERE is_baseline=0`;
           NodeAssert.equal(totals.count, (rounds + 1) * worker);

@@ -596,8 +596,17 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
     const now = ObservationInstant.make(DateTime.formatIso(DateTime.makeUnsafe(observedAtMs)));
     const comparable = new Map(stored);
     const retained = new Map<string, WorkspaceFileEntityState>();
+    // The mount is already live. Let the normal native flush compare signalled
+    // paths with their previous state instead of absorbing them into recovery.
+    let inventory = scanned.entries;
+    if (dirtyTicks.size > 0) {
+      const quiet = new Map(inventory);
+      for (const path of dirtyTicks.keys()) quiet.delete(path);
+      inventory = quiet;
+    }
     for (const [relativePath, state] of stored) {
-      if (!pathIsUnread(relativePath, scanned.unreadable)) continue;
+      if (!dirtyTicks.has(relativePath) && !pathIsUnread(relativePath, scanned.unreadable))
+        continue;
       comparable.delete(relativePath);
       retained.set(relativePath, state);
     }
@@ -619,7 +628,7 @@ const startWorkspaceFileSession = Effect.fn("WorkspaceFileWatch.startSession")(f
       scanned.truncated === null
         ? classifyWorkspaceFileChanges(
             comparable,
-            scanned.entries,
+            inventory,
             (relativePath) => inodes.get(relativePath),
             [],
             resolved.roots,
