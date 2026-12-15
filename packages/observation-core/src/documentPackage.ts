@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import { parseDocumentProgram, parseUniqueJson, runDocumentProgram } from "./documentProgram.ts";
 import type { DocumentServiceManifest } from "./extension.ts";
 
-const packageBytes = 64 * 1024;
+export const DOCUMENT_PACKAGE_BYTES = 64 * 1024;
 const text = Schema.String.check(Schema.makeFilter((value) => value.isWellFormed()));
 const sample = text.check(Schema.isBetweenLength(1, 4096));
 const envelope = Schema.Struct({
@@ -49,7 +49,10 @@ function validate(value: unknown): DocumentPackage {
 
 function checkSize(json: string) {
   if (typeof json !== "string") throw new TypeError("Invalid document package");
-  if (json.length > packageBytes || new TextEncoder().encode(json).byteLength > packageBytes) {
+  if (
+    json.length > DOCUMENT_PACKAGE_BYTES ||
+    new TextEncoder().encode(json).byteLength > DOCUMENT_PACKAGE_BYTES
+  ) {
     throw new RangeError("Document package exceeds 64 KiB");
   }
 }
