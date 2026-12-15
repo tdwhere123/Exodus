@@ -18,7 +18,10 @@ import { documentDirectory, validDocumentName } from "./fs/documentPath.ts";
 import { PROJECT_READ_FILE_MAX_BYTES } from "./fs/io/WorkspaceFileReader.ts";
 import { WorkspaceFileSystem } from "./fs/WorkspaceFileSystem.ts";
 
-type Receipt = Omit<WorkbenchDocument, "sharedWith"> & { projectRoot: string | null };
+type Receipt = Omit<WorkbenchDocument, "sharedWith"> & {
+  projectRoot: string | null;
+  pendingDigest: string | null;
+};
 const active = Effect.fn("Workbench.active")(function* (botId: BotId) {
   const sql = yield* SqlClient.SqlClient;
   return (
@@ -37,6 +40,7 @@ const rootFor = Effect.fn("Workbench.root")(function* (id: ProjectId) {
 });
 
 const audience = Effect.fn("Workbench.audience")(function* (row: Receipt, viewer?: BotId) {
+  if (viewer && row.pendingDigest) return null;
   const sql = yield* SqlClient.SqlClient;
   if (row.projectId && (yield* rootFor(row.projectId)) !== row.projectRoot) return null;
   if (viewer && !(yield* active(viewer))) return null;
@@ -57,6 +61,7 @@ const audience = Effect.fn("Workbench.audience")(function* (row: Receipt, viewer
     title,
     projectId,
     updatedAt,
+    ...(row.pendingDigest ? { recoveryRequired: true as const } : {}),
     sharedWith: viewer ? [] : shares.map((s) => s.botId),
   };
 });
@@ -114,22 +119,54 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
       updatedAt: now,
       sharedWith: [],
     };
-    const target = location(baseDir, { ...document, projectRoot });
-    // Reserve the name before the exclusive create. A conflict must roll the reservation back.
-    const reserved =
-      yield* sql`INSERT INTO exodus_workbench_documents(document_id,owner_bot_id,title,project_id,project_root,updated_at)
-      VALUES (${document.documentId},${input.botId},${input.name},${document.projectId},${projectRoot},${now})
-      ON CONFLICT DO NOTHING RETURNING document_id`;
-    if (!reserved.length) return { kind: "conflict" } as const;
-    const { digest, mtimeNs } = yield* files.writeFile(
-      { ...target, contents: input.contents, expectedAbsent: true },
-      projectRoot ? undefined : input.botId,
+    const pendingDigest = NodeCrypto.createHash("sha256").update(input.contents).digest("hex");
+    const target = location(baseDir, { ...document, projectRoot, pendingDigest });
+    // Persist intent before touching the file. A retry may adopt only the exact interrupted save.
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        if (yield* existing(target)) return;
+        yield* sql`INSERT INTO exodus_workbench_documents(document_id,owner_bot_id,title,project_id,project_root,updated_at,pending_digest)
+        VALUES (${document.documentId},${input.botId},${input.name},${document.projectId},${projectRoot},${now},${pendingDigest})
+        ON CONFLICT DO UPDATE SET pending_digest=excluded.pending_digest,updated_at=excluded.updated_at
+        WHERE pending_digest IS NOT NULL AND owner_bot_id=excluded.owner_bot_id AND project_id IS excluded.project_id`;
+      }),
     );
-    if (!digest || !mtimeNs) return yield* Effect.fail({ _tag: "UnknownRevision" as const });
-    return { kind: "saved", document, digest, mtimeNs } as const;
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const [pending] = yield* sql<{ id: string; digest: string }>`
+        SELECT document_id AS id,pending_digest AS digest FROM exodus_workbench_documents
+        WHERE owner_bot_id=${input.botId} AND title=${input.name} AND project_id IS ${document.projectId}
+          AND project_root IS ${projectRoot} AND pending_digest IS NOT NULL`;
+        if (!pending) return { kind: "conflict" } as const;
+        if (
+          !(yield* active(input.botId)) ||
+          (input.projectId &&
+            ((yield* rootFor(input.projectId)) !== projectRoot ||
+              (yield* readGrant(input.botId, input.projectId))?.status !== "active"))
+        )
+          return { kind: "denied" } as const;
+        const present = yield* existing(target);
+        if (pending.digest !== pendingDigest || (present && pending.id === document.documentId))
+          return { kind: "conflict" } as const;
+        const { digest, mtimeNs } = present
+          ? yield* files.readFile(target)
+          : yield* files.writeFile(
+              { ...target, contents: input.contents, expectedAbsent: true },
+              projectRoot ? undefined : input.botId,
+            );
+        if (digest !== pendingDigest || !mtimeNs) return { kind: "conflict" } as const;
+        yield* sql`UPDATE exodus_workbench_documents SET pending_digest=NULL,updated_at=${now} WHERE document_id=${pending.id}`;
+        return {
+          kind: "saved",
+          document: { ...document, documentId: pending.id },
+          digest,
+          mtimeNs,
+        } as const;
+      }),
+    );
   }
   const rows =
-    yield* sql<Receipt>`SELECT document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,project_root AS projectRoot,updated_at AS updatedAt
+    yield* sql<Receipt>`SELECT document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,project_root AS projectRoot,pending_digest AS pendingDigest,updated_at AS updatedAt
     FROM exodus_workbench_documents ${input.action === "list" ? sql`` : sql`WHERE document_id=${input.documentId}`} ORDER BY updated_at DESC,document_id`;
   if (input.action === "list") {
     const documents: WorkbenchDocument[] = [];
@@ -152,6 +189,7 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
   const target = location(baseDir, row);
   if (!(yield* existing(target))) return { kind: "missing" } as const;
   if (input.action === "share") {
+    if (row.pendingDigest) return { kind: "conflict" } as const;
     if (input.botId === row.ownerBotId || !(yield* active(input.botId)))
       return { kind: "denied" } as const;
     const grant = row.projectId ? yield* readGrant(input.botId, row.projectId) : null;
@@ -181,8 +219,9 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
       row.projectId ? undefined : row.ownerBotId,
     );
     if (!digest || !mtimeNs) return yield* Effect.fail({ _tag: "UnknownRevision" as const });
-    yield* sql`UPDATE exodus_workbench_documents SET updated_at=${now} WHERE document_id=${row.documentId}`;
-    return { kind: "saved", document: { ...document, updatedAt: now }, digest, mtimeNs } as const;
+    yield* sql`UPDATE exodus_workbench_documents SET pending_digest=NULL,updated_at=${now} WHERE document_id=${row.documentId}`;
+    const { recoveryRequired: _, ...ready } = document;
+    return { kind: "saved", document: { ...ready, updatedAt: now }, digest, mtimeNs } as const;
   }
   const { digest, mtimeNs, contents, truncated } = yield* files.readFile(target);
   if (truncated || !digest || !mtimeNs) return { kind: "failed" } as const;
@@ -193,7 +232,9 @@ export const workbenchDocuments = Effect.fn("Workbench.documents")(function* (
   input: WorkbenchDocumentCommand,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(execute(input)).pipe(
+  return yield* (
+    input.action === "create" ? execute(input) : sql.withTransaction(execute(input))
+  ).pipe(
     Effect.catch((error) =>
       Effect.succeed<WorkbenchDocumentResult>({
         kind: error._tag === "WorkspaceFileConflictError" ? "conflict" : "failed",

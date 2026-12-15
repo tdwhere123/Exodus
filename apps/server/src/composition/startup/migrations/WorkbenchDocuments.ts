@@ -10,6 +10,7 @@ export default Effect.gen(function* () {
     title TEXT NOT NULL,
     project_id TEXT,
     project_root TEXT,
+    pending_digest TEXT,
     updated_at TEXT NOT NULL,
     CHECK ((project_id IS NULL) = (project_root IS NULL))
   )`;

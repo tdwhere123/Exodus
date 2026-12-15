@@ -269,6 +269,8 @@ const seedHome = (baseDir: string, missingProject: string, presentProject: strin
         ('project-missing', 'Missing', ${missingProject}, '[]', ${at}, ${at}),
         ('project-present', 'Present', ${presentProject}, '[]', ${at}, ${at})
     `;
+    yield* sql`INSERT INTO exodus_workbench_documents (document_id,owner_bot_id,title,project_id,project_root,updated_at)
+      VALUES ('draft','ada','draft.md','project-missing',${missingProject},${at})`;
     const put = (relative: string, text: string) =>
       Effect.gen(function* () {
         const destination = path.join(baseDir, relative);
@@ -824,6 +826,14 @@ it.effect(
         presentProject,
       );
       const snapshot = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+      assert.equal(
+        snapshot
+          .prepare(
+            "SELECT project_root FROM exodus_workbench_documents WHERE document_id = 'draft'",
+          )
+          .get()?.project_root,
+        remappedProject,
+      );
       const marker = snapshot
         .prepare("SELECT note FROM be20_live WHERE note = 'committed-before-snapshot'")
         .get();

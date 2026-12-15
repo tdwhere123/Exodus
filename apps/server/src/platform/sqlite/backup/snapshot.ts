@@ -140,6 +140,7 @@ export const applyPathRemaps = (
     };
     db.exec("BEGIN");
     remapColumn("projection_projects", "workspace_root");
+    remapColumn("exodus_workbench_documents", "project_root");
     for (const column of ["root", "real_root", "project_root", "project_path"]) {
       remapColumn("task_folders", column);
     }

@@ -237,3 +237,38 @@ it.effect("requires current project access for a custom destination and its Bot 
     }).pipe(Effect.provide(runtime([], projectRoot)));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("recovers only exact interrupted saves and leaves partial files for human review", () =>
+  Effect.gen(function* () {
+    const { file, fs } = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TRIGGER interrupt_document_receipt BEFORE UPDATE ON exodus_workbench_documents
+      WHEN NEW.pending_digest IS NULL BEGIN SELECT RAISE(ABORT,'interrupted'); END`;
+    expect((yield* workbenchDocuments(draft)).kind).toBe("failed");
+    expect(yield* fs.readFileString(file)).toBe(draft.contents);
+    yield* sql`DROP TRIGGER interrupt_document_receipt`;
+    const listing = yield* workbenchDocuments({ action: "list" });
+    if (listing.kind !== "list") return yield* Effect.die(listing);
+    expect(listing.documents).toMatchObject([{ recoveryRequired: true }]);
+    const documentId = listing.documents[0]!.documentId;
+    expect(yield* workbenchDocuments({ action: "list", botId: owner })).toEqual({
+      kind: "list",
+      documents: [],
+    });
+    expect((yield* workbenchDocuments({ action: "share", documentId, botId: peer })).kind).toBe(
+      "conflict",
+    );
+    yield* fs.writeFileString(file, "partial");
+    expect((yield* workbenchDocuments(draft)).kind).toBe("conflict");
+    expect(yield* fs.readFileString(file)).toBe("partial");
+    yield* fs.writeFileString(file, draft.contents);
+    expect(yield* workbenchDocuments(draft)).toMatchObject({
+      kind: "saved",
+      document: { documentId },
+    });
+    expect(yield* workbenchDocuments({ action: "read", botId: owner, documentId })).toMatchObject({
+      kind: "read",
+      contents: draft.contents,
+    });
+  }).pipe(Effect.provide(runtime())),
+);

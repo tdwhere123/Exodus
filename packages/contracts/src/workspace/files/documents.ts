@@ -13,6 +13,7 @@ export const WorkbenchDocument = Schema.Struct({
   title: Schema.NonEmptyString,
   projectId: Schema.NullOr(ProjectId),
   updatedAt: Schema.String,
+  recoveryRequired: Schema.optionalKey(Schema.Literal(true)),
   sharedWith: Schema.Array(BotId),
 });
 export type WorkbenchDocument = typeof WorkbenchDocument.Type;
