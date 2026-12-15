@@ -95,6 +95,14 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "client_runtime",
     binding: "createExodusObservationSubscriptionListCommand",
   },
+  "exodus.observation.workspaceFiles.current": {
+    kind: "server_only",
+    reason: "The editor reads one managed file via the selected environment command.",
+  },
+  "exodus.observation.documentExtensions": {
+    kind: "server_only",
+    reason: "The extension catalog invokes the generic environment command on the selected Host.",
+  },
   "exodus.observation.workspaceFiles.preview": {
     kind: "server_only",
     reason: "Web observation settings invokes the generic environment command for one path.",
