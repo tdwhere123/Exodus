@@ -23,8 +23,7 @@ DESIGN.md §3; this file explains how to present them well.
   parallel within about 200 ms; conjunctions (red and round) are not
   [R: Treisman and Gelade 1980; Healey].
 - **Rule:** one feature, one meaning, and about one primary plus one secondary
-  pop-out per screen. Exodus reserves the warm accent signal for what waits on
-  the user.
+  pop-out per screen. Reserve the strongest signal for what waits on the user.
 - **Judge:** several elements popping at once; status encoded as a conjunction.
 
 ### Cognitive load
@@ -90,8 +89,7 @@ DESIGN.md §3; this file explains how to present them well.
   when), mediated, or scheduled [R: McFarlane 2002]. Deferring to task
   breakpoints reduces resumption cost [R: Iqbal and Bailey 2005, 2008].
 - **Exodus:** batch background results for natural breaks (after sending, on
-  returning to Main, on idle); only "waits on the user" may escalate; quiet
-  hours queue rather than drop.
+  returning to Main, on idle); only "waits on the user" may escalate.
 
 ### Mixed initiative
 
@@ -108,9 +106,9 @@ DESIGN.md §3; this file explains how to present them well.
 - Automation applies separately to acquiring information, analyzing it, choosing
   an action, and executing it, each at its own level [R: Parasuraman, Sheridan,
   and Wickens 2000].
-- **Exodus:** set proactivity per action class. Reading and summarizing can be
-  highly automatic; external effects, persona writes, and messaging others stay
-  approve-first or come with a veto window. Show the level where it matters.
+- **Exodus boundary.** Check the actual command policy. Browsing must not
+  wake a model. A veto window cannot replace required approval. Exercise
+  denial and confirm no protected action starts.
 
 ### Calibrated trust
 
@@ -125,8 +123,8 @@ DESIGN.md §3; this file explains how to present them well.
 ### Honest agent state
 
 - Keep states distinct: queued, running, waiting on the user, blocked, succeeded,
-  failed, cancelled, and unknown (contact lost; may or may not have run). Each
-  state gets one glyph and one word, plus tabular elapsed time while active.
+  failed, cancelled, and unknown (contact lost; may or may not have run). Use
+  concise accessible text and add a glyph only when it aids scanning.
   Unknown is never drawn as failed or as success. Streaming tool arguments are
   not effects.
 - **Progress:** determinate when steps are known; otherwise a live activity line
@@ -136,7 +134,7 @@ DESIGN.md §3; this file explains how to present them well.
 
 - Prefer undo to confirmation for reversible actions [P: Raskin]. Stop is always
   visible while something runs. Approvals show the exact effect (what, where,
-  how reversible) and allow edit-then-approve. Irreversible external effects are
+  how reversible) and bind approval to that exact request. Irreversible external effects are
   approved before execution, and the interface says they cannot be undone.
 - **Judge:** a cancel that hides the UI while work continues; an undo toast gone
   before it can be read.
@@ -145,7 +143,7 @@ DESIGN.md §3; this file explains how to present them well.
 
 | Situation                                   | Primitive stack                                                                                                         |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| A Worker finishes while the user reads Main | Calm periphery + breakpoint deferral + static glyph, no motion + one-time highlight when they return                    |
+| A Worker finishes while the user reads Main | Silent activity entry, no count or interruption. Verify discoverability on return.                                      |
 | A Bot asks for permission                   | Inline negotiated request + exact payload + Approve and Deny apart (Fitts) + accent reserved for "needs you" + keyboard |
 | A Bot cites memory                          | Named source chip + peek on hover + verified/unverified distinction                                                     |
 | Several Bots answering in a Room            | Stable faces and order + per-recipient state + no competing motion + one active speaker emphasized                      |

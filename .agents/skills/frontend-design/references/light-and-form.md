@@ -2,63 +2,35 @@
 
 Primitives for light, material, color, and shape. Format and tags as in
 [space-and-type](space-and-type.md). Exodus values live in
-`apps/web/src/ui/tokens.css`.
+[surface tokens](../../../../apps/web/src/ui/tokens.css) and
+[desktop appearance](../../../../apps/web/src/shell/workspaceAppearance.css).
 
-## One fiction of light
+## Matte surfaces
 
-Every surface answers to the same imagined light: a warm desk lamp above and
-slightly to the left of the desk. One direction, one shadow tint, one elevation
-scale. Inconsistency reads as cheap before anyone can say why [P].
+**Confirmed direction.** Aim for the soft, dry feel of velvet under diffuse
+light. Keep prose, code, terminals, tables and diffs solid. Preserve watercolor colors.
+Avoid fabric noise, moving glints, white rims and mirror reflections.
 
-### Ambient and key light
+**Current implementation.** [Palette choices](../../../../apps/web/src/appearance/deskPalette.ts)
+name 青瓷, 暖纸 and 夜航. Scheme and palette are separate. Dark choices resolve
+to the dark base. Inspect [preset derivation](../../../../apps/web/src/appearance/themeEngine.ts)
+and the desktop overrides above. The current composer still has a highlight
+and can blur content underneath. Trial swatches remain provisional.
 
-- **Problem:** depth is readable only when light is coherent. Model a soft
-  ambient light plus a directional key light.
-- **Exodus:** shadows on warm paper lean warm, not neutral gray, which muddies
-  cream surfaces. Dark mode is an evening study, not a void.
-- **Judge:** shadows pointing different ways; gray shadows on cream paper.
+**Candidate.** When chrome competes with content, first remove sheen in a
+matched comparison. Then vary only the separation between environment (rail),
+paper and raised material. Derive states from shared theme ink, accent and
+surface roles. Compare custom choices, focus, selection and disabled states.
+Preserve distinguishable palettes and non-color status cues.
 
 ### Contact and ambient shadows
 
-- **Problem:** one `box-shadow` reads as a fuzzy gray box. Real objects cast a
-  tight dark contact shadow plus a wide, faint penumbra.
-- **Build:** three to six stacked shadows whose offset and blur grow
-  geometrically while alpha falls, with a constant x:y ratio [P: Comeau,
-  [shadow palette](https://www.joshwcomeau.com/shadow-palette/)].
-  `filter: drop-shadow()` for non-rectangular cutouts such as avatars. To
-  animate elevation, cross-fade a pseudo-element's opacity; animating
-  `box-shadow` repaints every frame.
-- **Exodus:** shadows belong only to what really floats (menus, popovers, the
-  composer, floating cards). Flat content has none.
-- **Judge:** equal shadow on all four sides; heavy shadows at rest in dark mode.
-
-### Specular highlight
-
-- **Problem:** a one-pixel highlight on the lit edge makes a surface feel
-  curved and lit.
-- **Build:** `inset 0 1px 0` with a translucent light color, or a gradient
-  border through `background-clip`. Edges only.
-- **Judge:** highlights on everything (plastic); a highlight on the bottom edge
-  contradicts the light.
-
-### Glass and refraction
-
-- **Problem:** transient chrome that keeps the user aware of what lies beneath.
-  Apple's Liquid Glass keeps glass on the floating control layer above solid
-  content and adds a scroll-edge treatment where content passes under it. Usability
-  critiques of heavy transparency led to more opaque, tinted options.
-- **Exodus:** reading surfaces stay opaque (DESIGN.md §3). Floating layers may
-  carry glass-like light (sheen, specular rim, contact shadow) on a tint opaque
-  enough that text never depends on what scrolls underneath. Fade content out
-  before it passes under the composer instead of letting it show through.
-- **Build:** `backdrop-filter: blur() saturate()` on small areas with a solid
-  fallback; real refraction needs `backdrop-filter: url(#svg-filter)` with
-  `feDisplacementMap` (Chromium only, costly) or a shader. Honor
-  `prefers-reduced-transparency` and the in-app equivalent.
-- **Avoid:** glass over watercolor illustration, glass on glass, long text on
-  glass.
-- **Judge:** text contrast changes as content scrolls beneath (measure the worst
-  case); frame drops while the timeline scrolls under a blurred layer.
+If a floating control blends into paper, try a short contact shadow and a wide,
+faint theme-tinted falloff. Leave flat groups unraised. In dark scenes try a
+small surface lightness step first. Scroll dense text beneath the control,
+compare resting and pressed edges, and check contrast on each actual surface.
+Repeat in forced colors and with transparency reduced. Reject bleed-through,
+flashing edges or extra paints that compromise scrolling.
 
 ### Depth of field and occlusion
 
@@ -91,8 +63,9 @@ scale. Inconsistency reads as cheap before anyone can say why [P].
 - **Problem:** shadows vanish on dark backgrounds. Elevation becomes a lighter,
   slightly warmer surface; shadows remain only for floating and modal levels.
 - **Build:** small lightness steps per level in OKLCH; text slightly below pure
-  white; lower accent chroma than in light themes. Exodus's dark theme uses
-  pure black chrome, so check that raised surfaces still separate.
+  white; lower accent chroma than in light themes. Check the computed rail,
+  canvas and floating surfaces for each dark palette. The desktop mixes its
+  tint into the dark base, so black alone is a poor test background.
 - **Judge:** cards indistinguishable from the canvas; watercolor paper white
   glowing (the avatar backdrop token exists for this).
 
@@ -161,7 +134,7 @@ scale. Inconsistency reads as cheap before anyone can say why [P].
 
 | Situation                       | Primitive stack                                                                                        |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Floating composer over timeline | Opaque glass tint + scroll-edge fade + warm layered shadow + specular rim + concentric radii inside    |
+| Floating composer over timeline | Matte solid fill + scroll-edge fade + contact shadow + concentric radii                                |
 | Menus and popovers              | Floating elevation + origin-aware scale from trigger + same light as the composer                      |
 | Workbench joining the desk      | Contour continuity (connected tab) + surface tone instead of borders + no shadow inside the work plane |
 | Evening study (dark)            | Lightness steps for elevation + reduced accent chroma + avatar backdrop + shadows only on floating UI  |

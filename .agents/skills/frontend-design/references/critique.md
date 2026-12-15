@@ -7,10 +7,10 @@ findings do not anchor the judgment.
 
 ## Before judging
 
-- Render at shipping sizes with real content and real states, in both themes and
-  both languages where they matter. Use the running app, the specimen, or the
-  lab; a screenshot alone cannot show focus, IME, scrolling, or motion.
-- For variants: identical content, timing, viewport, and state. Compare at full
+- Render at shipping sizes with real content and real states, in relevant schemes
+  and languages. Start in the isolated running app. Optional fixtures help
+  reproduce a state. Exercise focus, IME, scrolling and motion directly.
+- For variants: identical content, timing, viewport, zoom, and state. Compare at full
   size by instant toggling (lab digits `1` to `9`), not as thumbnails. Side by
   side suits motion and small components; reading comfort needs full width.
 - Write the decision axis being judged (for example density, disclosure depth,

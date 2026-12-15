@@ -3,6 +3,64 @@
 Read only cases relevant to the change. Repository contracts take precedence over
 external examples; this file adds diagnostic questions, not another architecture.
 
+## Shared controls
+
+Production source map at `8cce9e9e3b`. Follow the consumer before changing
+the shared owner. The last column identifies checks, not reproduced defects.
+
+| Owner                                                                                                                                                     | Integration                                                                                                                                                                                                                                                                                 | Boundary to probe                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [ComposerSurface](../../../../apps/web/src/ui/surfaces/ComposerSurface.tsx)                                                                               | [Composer shell](../../../../apps/web/src/domains/interaction/composer/ExodusComposerView.tsx) and [timeline veil](../../../../apps/web/src/domains/conversation/timeline/ConversationTimelineContent.tsx)                                                                                  | Scroll under a multiline draft. Check last-line clearance and opaque text.                                                                               |
+| [ComposerBanner](../../../../apps/web/src/ui/surfaces/ComposerBanner.tsx)                                                                                 | [Fork](../../../../apps/web/src/domains/conversation/fork/ForkHeaderBar.tsx), [paused Room](../../../../apps/web/src/domains/interaction/composer/queued-send/RoomPausedSend.tsx), [queue](../../../../apps/web/src/domains/interaction/queue/QueuedItemsDrawer.tsx)                        | Share layout slots. Verify recipient actions and queue recovery remain distinct.                                                                         |
+| [Button](../../../../apps/web/src/ui/primitives/button.tsx)                                                                                               | [Context meter compact action](../../../../apps/web/src/domains/interaction/composer/ComposerFooter.tsx), [approval](../../../../apps/web/src/domains/interaction/approval/ApprovalPrompt.tsx), [send recovery](../../../../apps/web/src/domains/interaction/send/ComposerSendRecovery.tsx) | Send uses a native button and Stop a domain control. Check both Stop placements, denial and unknown sends.                                               |
+| [Popover](../../../../apps/web/src/ui/overlays/popover.tsx)                                                                                               | [Branch history](../../../../apps/web/src/domains/conversation/history/ConversationBranchHistory.tsx) and [model and mention controls](../../../../apps/web/src/domains/interaction/composer/ComposerControls.tsx)                                                                          | Inspect portal clipping, focus return and editor caret separately.                                                                                       |
+| [Select](../../../../apps/web/src/ui/primitives/select.tsx) and [effort slider](../../../../apps/web/src/ui/motion/ReasoningEffortSlider.tsx)             | [Voice engine](../../../../apps/web/src/domains/interaction/voice/voiceSettings.tsx) uses Select. Model search composes Popover, input and slider.                                                                                                                                          | Test arrow keys, search cancellation and committed selection separately.                                                                                 |
+| [Icon roles](../../../../apps/web/src/ui/icons.tsx) and [ProviderMark](../../../../apps/web/src/ui/brand/ProviderMark.tsx)                                | ComposerControls renders provider identity alongside action icons.                                                                                                                                                                                                                          | Verify accessible names with a mark and hidden label, then fallback text without a mark.                                                                 |
+| [RevealDisclosure](../../../../apps/web/src/ui/motion/RevealDisclosure.tsx) and [ActivityShimmer](../../../../apps/web/src/ui/motion/ActivityShimmer.tsx) | [Tool trace](../../../../apps/web/src/domains/conversation/trace/ConversationToolTrace.tsx) uses both. [Delivery strip](../../../../apps/web/src/domains/conversation/room/RoomDeliveryStrip.tsx) reuses disclosure.                                                                        | Check focus on close, idle paint and [virtual viewport](../../../../apps/web/src/domains/conversation/timeline/viewport/TimelineViewport.tsx) anchoring. |
+
+## Open Vetta source study
+
+Pinned to `3a8af188c20f1a925386b689ae741db319c6b97e`. These are source observations
+and transfer questions. No hands-on comparison or Exodus speedup is implied.
+
+- **Slow opening.** [Async guidance](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/apps/desktop/docs/ui-first-async-work.md#L7-L51)
+  separates a visible shell from usable capability. Let a valid target show
+  its draft while optional history loads. Identity, permission and recovery
+  preconditions still gate protected content and actions. Measure intent to
+  visible paint and to readiness separately. Fail preparation and switch
+  targets during it. Check draft survival, stale results and zero model wake.
+- **Toolbar oscillation.** [Row](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/packages/theme-ui/src/chat/ComposerActionRowView.tsx#L301-L338)
+  declares full width independently of visible count and observes allocated
+  width. Zero means unmeasured. [Fit](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/packages/theme-ui/src/chat/composer-action-fit.ts#L6-L20)
+  budgets gaps and reserves the tray only on overflow, moving a suffix.
+  [Exodus CSS](../../../../apps/web/src/domains/interaction/composer/composer.css) wraps and shortens labels. Variable-width model names,
+  effort and Stop modes invalidate a fixed slot count. If clipping is observed,
+  compare measured groups with stable ordering. Keep Stop reachable. Sweep
+  both ways across each boundary, including parked return and focus in overflow.
+- **Expensive tool rows.** [Content](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/packages/theme-ui/src/chat/ToolCallBlockView.tsx#L161-L173)
+  separates export mounting from user expansion. [CollapsePanel](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/packages/theme-ui/src/shared/CollapsePanel.tsx#L51-L125)
+  mounts on demand, transitions grid rows, hides then schedules bounded idle
+  disposal. Reopening cancels pending disposal. CSS still changes layout and
+  its reduced-motion rule does not cancel the timer. Exodus disclosure animates
+  height with Motion. Trace list measurements, anchor drift and unmount commits
+  before changing it. Reverse during close and idle delay. Hidden controls must
+  lose focusability immediately. Never defer permission or subscription cleanup.
+- **Idle animation cost.** [Design notes](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/apps/desktop/DESIGN.md#L166-L175)
+  describe a translucent macOS host. [Registry](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/apps/desktop/src/renderer/shared/lib/live-animations.ts#L85-L144)
+  aligns stepped animations to document time and removes them on class or DOM
+  changes. It checks reduction at installation. [Tool status](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/packages/theme-ui/src/chat/ToolCallBlockView.tsx#L114-L129)
+  also uses a spinner, so the policy alone cannot establish universal coverage.
+  Compare [Exodus loops](../../../../apps/web/src/ui/motion/motion.css) against static labels under
+  identical streams. Trace idle paint, CPU and dropped frames with multiple
+  indicators, parked views and live preference changes before considering
+  coordination. Avoid importing a global observer or upstream cost figures.
+- **Rigid cards.** [Composition guide](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/apps/desktop/docs/composable-ui-components.md#L165-L226)
+  separates behavior, layout, visual parts and domain wiring. The
+  [trigger](https://github.com/openvetta/open-vetta/blob/3a8af188c20f1a925386b689ae741db319c6b97e/packages/theme-ui/src/chat/ToolCallBlockView.tsx#L91-L111) respects cancelled clicks
+  and reads expansion from its root. Exercise two real banner consumers with
+  different actions. Check one focusable host, forwarded ref, accessible state
+  and single activation. Retain Base UI composition and client-runtime authority.
+
 ## Component and state ownership
 
 Before extracting a component, identify who owns its data, command, lifetime, and
@@ -58,7 +116,7 @@ upstream targets.
 
 ## Contract-driven fixtures
 
-Drive stress through component props, gallery fixtures, or the isolated API boundary.
+Prefer the isolated application and API. Use props or optional fixtures for focused stress.
 Use long Chinese and English names, paths, mixed content, and realistic collection
 sizes. Exercise null, missing, partial, or denied states only where the schema and
 product contract allow them. Do not use CSS-only DOM edits to claim real behavior.

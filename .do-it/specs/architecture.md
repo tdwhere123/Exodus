@@ -4,7 +4,7 @@
 
 ## 1. 运行结构、目标 Agent OS 分层与目录
 
-Exodus 的目标形态不是“套在传统 ADE 编排引擎上的功能集合”，而是**具有最小自主内核、统一运行机制、静态可组合内置应用能力的单用户个人 Agent OS**。
+Exodus 的目标是具有最小自主内核、统一宿主治理、内置应用和可安装扩展的单用户个人 Agent OS。
 
 ### 1.1 目标七层单向依赖 DAG（严禁反向依赖）
 
@@ -14,12 +14,12 @@ Layer 6 · 展示与薄传输入口（Presentation & Thin Transports）
   └── 服务端薄入口：WS（effect/rpc）· HTTP（effect/http-api）· MCP（零补丁 effect/ai）· CLI
         │  仅做解码、绑定鉴权、单方法调用与错误映射
         v
-Layer 5 · 静态内置应用层（Static Built-In Apps · 按需激活 · 空闲回收 · 零动态热插拔）
+Layer 5 · 内置应用与扩展（按需激活 · 空闲回收）
   ├── 研发类：Git / Multi-Forge PR / Issue · Terminal · Browser Preview · Device（Local / SSH）
   ├── 知识与媒体类：Files / Editor / 预览 · 按需格式转换 · Voice（STT / TTS）· Desktop SnapShot
   ├── 感知与流程类：外部观察连接器（Files / News / Calendar / Mail / PR / Issue / Webhook）· Workflows
   └── 跨主机与运维类：SSH / Peer 远端执行 · 一致性备份恢复 · RelayTransportPort（预留 Connect+Mobile 细腰）
-        │  编译期静态注册 BuiltInAppDescriptor + Effect LayerMap/RcMap 按需激活；不引入 Cordis / 插件市场
+        │  内置应用由 Effect 按需激活。可安装扩展由 Cordis 管理实例（一期目标，待实现）
         v
 Layer 4 · Exodus 最小自主内核（Agent Core · 唯一业务权威）
   ├── 身份与人格：Bot · Persona（4 不可变版本文档）· Skills · 生命周期
@@ -48,11 +48,12 @@ Layer 0 · Effect 4.1.5 原生底座 + 最小平台适配层
   └── 仅在 Effect 缺失处保留极薄适配：单写者/低空闲内存 NodeSqliteClient（node:sqlite）· 作用域可唤醒 Scheduler · 事务 EffectOutbox · OS SpawnWorker · 0.1.0 库格式守卫（EX01）
 ```
 
-### 1.2 目录落点与内置应用静态组合边界
+### 1.2 内置应用与可安装扩展
 
-- **静态内置应用契约（无 Cordis / 无动态插件）**：所有非核心能力均以编译期静态 `BuiltInAppDescriptor` 声明（`id`、按需激活 `LayerMap`/`RcMap`、空闲 TTL 回收、共享宿主准入与 HTTP/SSRF 边界、声明式前端 `ViewManifest`、按需 MCP 工具组与路由）。未打开、未订阅、未启用时**零常驻 Fiber、零监听句柄、零原生 addon 加载**；暂不引入 Cordis、动态热插拔、第三方插件 SDK 或插件市场。
+- **静态内置应用。** 随主机交付的内置应用以编译期静态 `BuiltInAppDescriptor` 声明（`id`、按需激活 `LayerMap`/`RcMap`、空闲 TTL 回收、共享宿主准入与 HTTP/SSRF 边界、声明式前端 `ViewManifest`、按需 MCP 工具组与路由）。未打开、未订阅、未启用时**零常驻 Fiber、零监听句柄、零原生 addon 加载**。
   - 设置页从当前主机回读内置目录、主机版本与各项能力声明的访问范围。目录只说明随主机交付的内容，不代表已激活或已授权。内置能力随主机升级，不支持单独装卸；空间增减视图只改变布局。[托管技能](conversations.md) 的安装与授权不改变内置应用注册表。
-- **不在 Effect 上再造通用框架**：生命周期、结构化并发、依赖装配、引用计数资源池、缓存、退避调度与事务队列直接使用 Effect 4.1.5 原生模块；彻底清退模块级可变全局锁/调度器、手写 JS 信号量与冗余多层封装。
+- **[可安装扩展](../plans/extension-platform.md)（一期目标，待实现）。** Cordis 负责插件实例的依赖、配置、加载与释放。Effect 负责宿主资源、准入、权限、事实、调度及事务。每个资源只由一方管理生命周期。插件通过版本化 SDK 声明来源、工具、视图、设置与自动化能力，复用现有宿主入口和客户端投影。Pi 仍是唯一 Agent Runtime。插件代码的隔离与版本切换须经真实边界验证。
+- **宿主复用 Effect。** 结构化并发、依赖装配、引用计数资源池、缓存、退避调度与事务队列直接使用 Effect 4.1.5 原生模块。清退模块级可变全局锁和调度器、手写 JS 信号量与冗余多层封装。
 - **现有物理目录落点**（向目标七层逐步收敛，受 `pnpm check:structure` 无环 DAG 与棘轮守卫）：
 
 | 落点                                                    | 内容                                                                                                                                                                                                                                                                                                                         |
@@ -112,7 +113,7 @@ Worker 结果 → 受限结果 + 受权静默目标；Bot 派发的回报派发 
 | Automation               | 持久策略、创建者、责任主体、版本、请求动作、激活/暂停/取消、单次触发处置与预算                             | 唯一持续自动工作入口；跨界增权须经宿主可信审批；后台事件不启动 Main 回合  |
 | Work 与 Workflow         | Work 拥有目标、Attempt、冻结快照、受限结果与未知对账；Workflow 拥有持久步骤、等待、信号、审批              | 背景模型步骤一律过 Work 接纳，无虚构父 Run 或伪造用户消息                 |
 | Exodus 执行核与协议层    | 执行核拥有唯一 binding FIFO、D22、Run 顺序、唯一命令回执、Outbox 与单一投影流；Pi 拥有会话树/工具循环/压缩 | 消除 T3 `execution/engine` 双引擎/双投影；Runtime Protocol 严禁回流编排   |
-| 静态内置应用层           | 各自外围资源状态（Git/PR/Terminal/Preview/Device/Editor/Voice/Connect 边界）的按需生命周期与空闲回收       | 通过薄 ACL 隔离第三方依赖，不反向污染内核，关闭/空闲自动回收内存与句柄    |
+| 内置应用与可安装扩展     | 内置应用的按需激活与空闲回收，扩展实例的装载与释放按 §1.2 分工                                             | 通过薄 ACL 隔离第三方依赖，关闭或空闲自动回收内存与句柄                   |
 | Client-runtime 与记忆    | 每环境/作用域共享唯一 follower、单一版本化投影与命令；一期保留关闭态 `DisabledExperiencePort`              | 客户端不建竞争业务状态机或 `web/src/state` 平行壳；视图受有界生命周期管控 |
 
 **七条基本架构边界与两条设计原则（严禁跨越或合并）**：
@@ -120,7 +121,7 @@ Worker 结果 → 受限结果 + 受权静默目标；Bot 派发的回报派发 
 1. **`Bot ≠ Runtime`**：Bot 身份、人格与模型就绪独立于底层执行引擎与 Pi session 生命周期（`bot/` vs `execution/`）。
 2. **`Bot ≠ Conversation`**：Bot 不拥有或锁死对话，同一 Bot 可跨越 `Main`、多个 `Room` 与同身份 `Fork`（`bot/` vs `conversation/`）。
 3. **`Observation ≠ Automation`**：环境采集、游标覆盖与去重事实层（`observation/`，零连接器依赖、不观察内部对话）严格独立于自动策略、提案、授权与触发执行（`automation/`）。
-4. **`Persona ≠ Alaya`**：人格四文档（`bot/persona/`：极简产品底线 `public_baseline`、用户资料 `about_me`、用户明确长期约定 `self_agreement`、Bot 自主维护且创建时写入随机开放认知种子的自我认同与习惯 `self_habits`，各自保有独立写权限与版本链）与二期只读 `Alaya` 经验记忆（`source/experience/`）及单轮 `ContextAssembler`（`execution/context/`）严格分离，绝不合并为笼统 `MemoryStore` 或建设第二套长期记忆系统。
+4. **`Persona ≠ Alaya`**：人格四文档（`bot/persona/`：极简产品底线 `public_baseline`、用户资料 `about_me`、用户明确长期约定 `self_agreement`、Bot 自主维护的自我认同与习惯 `self_habits`，各自保有独立写权限与版本链）与二期只读 `Alaya` 经验记忆（`source/experience/`）及单轮 `ContextAssembler`（`execution/context/`）严格分离。新 Bot 的约定与自我认知初始为空。版本链用于内部执行与恢复，界面按 D06 区分用户约定与内部认知。
 5. **`Work ≠ Orchestration`**：单次工作目标、Attempt 与受限结果（`work/`：`WorkItem` / `WorkAttempt`）独立于底层排队、binding FIFO 与原生执行编排（`execution/engine/`）。
 6. **`Orchestration ≠ Host`**：编排与会话执行不拥有宿主机进程、连接配对、本机传感、物理资源准入协调与远端执行节点拓扑（`execution/` vs `host/`：`HostResourceAdmission`、`PeerLinks`、`ExecutionHostRegistry`）。
 7. **`Resource ≠ Presentation`**：代码、PR、Issue、文件、终端与环境等真实资源及操作权威独立于前端 Space/容器/视图呈现（`workspace/`、`content/`、`source/` vs `protocol/resource-ref` 与 `apps/web/src/{ui,shell,space,gallery,domains}/`）。

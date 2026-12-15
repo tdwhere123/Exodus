@@ -63,7 +63,7 @@ how to tell it is failing. Tags: **[R]** research, **[S]** standard or spec,
 - **Problem:** what sits on what, and what is transient. Keep a small fixed set:
   base, raised, floating (menus, popovers, the composer), modal, transient
   (toasts).
-- **Combine:** shadows, scrims, glass, motion along the z axis.
+- **Combine:** shadows, scrims, surface tone, motion along the z axis.
 - **Avoid:** elevation as decoration, raised cards inside raised cards.
 - **Build:** each level is one token bundle (shadow, surface, z band); real
   stacking through Base UI portals, `<dialog>`, or popover.
@@ -102,13 +102,33 @@ how to tell it is failing. Tags: **[R]** research, **[S]** standard or spec,
 - **Exodus:** density is a property of the surface. Conversation is
   comfortable; the workbench is compact. The study-to-tool transition is
   partly a density change.
-- **Build:** one density factor scaling spacing and row heights; never shrink
-  text below roughly 13 px Latin or 12 px CJK, never hit targets below 24 px
-  [S: WCAG 2.5.8].
+- **Confirmed desktop preference:** 12 CSS px body text by default. Respect
+  font and size settings. Trace [defaults](../../../../apps/web/src/appearance/deskTypography.ts),
+  [runtime](../../../../apps/web/src/appearance/appearanceFonts.ts) and
+  [desktop overrides](../../../../apps/web/src/ui/typography.css). Check computed
+  paragraph, code and portal styles. Generic tokens alone can mislead.
 - **Judge:** density achieved by removing labels or shrinking targets; chrome
   denser than content.
 
 ## Typography
+
+### Hierarchy at the desktop baseline
+
+Use the [Swiss typographic grid](https://www.nb.admin.ch/en/the-international-style-1950-1970)
+to align related content. [IBM's examples](https://www.ibm.com/design/language/typography/type-basics/)
+show how weight and contrast distinguish a heading from its subtitle.
+[Carbon](https://www.carbondesignsystem.com/elements/typography/overview/)
+separates productive and expressive type. Keep Exodus fonts and scale.
+
+- If lists scan poorly, align label starts and numeric ends. Try one weight
+  step for the current item. Mute secondary ink within the [contrast budget](../../../../docs/internals/web-ui.md#performance-budgets).
+  Compare finding the same item in both schemes.
+- If Chinese paragraphs merge, open leading for dense glyphs, then separate
+  paragraphs more than lines. Keep captions close. Vary one axis at a time
+  with punctuation, Latin identifiers, numbers and inline code. Check line
+  return, punctuation at wraps and jumps as streamed text settles.
+- Reserve expressive scale for identity moments. Repeat at actual size, narrow
+  width and larger user settings. Treat ranges below as comparison points.
 
 ### Editorial typography
 
@@ -156,10 +176,9 @@ Primary sources: W3C [clreq](https://www.w3.org/TR/clreq/),
 [CSS Text 4](https://www.w3.org/TR/css-text-4/).
 
 - **Language tags first.** Han unification means the same code point renders
-  differently in zh-Hans, zh-Hant, and ja. Set `lang="zh-CN"` on content or
+  differently in zh-Hans, zh-Hant, and ja. Set the correct language on each run (for example `lang="zh-Hans"`) or
   Chinese renders with Japanese glyph forms and punctuation positions [S].
-- **Spacing between CJK and Latin.** clreq asks for no more than a quarter em
-  and none at line edges [S]. `text-autospace` inserts it automatically
+- **Spacing between CJK and Latin.** Inspect mixed-script spacing and line edges. `text-autospace` inserts it automatically
   (Chrome 140+, verify other engines). Do not also hand-insert spaces in UI
   strings, and never mutate user-authored text.
 - **Punctuation compression.** `text-spacing-trim` collapses adjacent

@@ -17,17 +17,27 @@ matrix. Use repository gates and do-it's reporting conventions.
 
 ## Select high-value scenarios
 
-For composer changes, use Chinese IME composition followed by Enter, ordinary send,
-rapid target switching, preserved drafts, and an actual pending result as applicable.
-Distinguish a keyboard activation from the editor's own editing shortcuts.
+Start with the affected [consumer and its shared owner](../../frontend-engineering/references/engineering-cases.md#shared-controls).
+Prioritize loss of control or input, then reading continuity and sustained cost.
 
-For overlay changes, check visible focus, dismissal, return focus, nested overlays,
-scroll containment, and clipping in the real container. Verify existing Base UI
-behavior before recommending custom keyboard handlers.
-
-For timeline changes, combine variable-height text, code or rich content, streaming,
-history pagination, and jump-to-latest where supported. Verify anchors and read
-cursor behavior instead of judging only the newest short message.
+1. **Send and stop.** Compose Chinese, confirm the IME selection, then send.
+   Switch targets during a delayed receipt. Verify one intended command, the
+   correct draft and distinct pending, failed and unknown states. Never retry
+   solely because a receipt is missing.
+2. **Narrow controls.** Use a long model name, attachments and active Stop.
+   Resize both ways with the picker open. Check pointer targets, keyboard
+   traversal, nested Escape, focus return, clipping and access to each action.
+   Dismiss by clicking outside, then reopen and scroll to the popup boundary.
+   Check that scrolling stays inside and focus remains visible. Exercise
+   keyboard and pointer resizing where supported. Inspect existing Base UI
+   behavior before proposing custom event handlers.
+3. **Long timeline.** Scroll back while streaming mixed prose and code.
+   Reverse a heavy tool disclosure, paginate, then return to latest. Record
+   the same visible line, cursor changes, focus, list measurements and paint.
+   Repeat with reduced motion and after parking.
+4. **Shared style.** Compare the same scene in 青瓷, 暖纸 and 夜航 at default
+   and changed type settings. Inspect actual ink contrast on reading, raised
+   and portal surfaces, plus forced colors. Keep zoom fixed within each pair.
 
 For Space or pane changes, move a retained resource, cross the narrow layout
 boundary, reverse an active transition, and reopen a parked view as relevant.

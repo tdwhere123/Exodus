@@ -27,11 +27,11 @@ Load a reference only when the question at hand needs it:
 | Reference                                                      | Read it when you need to reason about                                                     |
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [space-and-type](references/space-and-type.md)                 | Composition, visual weight, hierarchy, density, semantic zoom, typography, CJK/Latin text |
-| [light-and-form](references/light-and-form.md)                 | Light, shadow, elevation, material and glass, perceptual color, radius and curvature      |
+| [light-and-form](references/light-and-form.md)                 | Light, shadow, elevation, matte surfaces, perceptual color, radius and curvature          |
 | [motion-and-interaction](references/motion-and-interaction.md) | Springs, timing, choreography, continuity, interruption, direct manipulation, keyboard    |
 | [perception-and-agency](references/perception-and-agency.md)   | Attention, cognitive load, latency, change blindness, agent state, trust, proactivity     |
 | [techniques](references/techniques.md)                         | Which mechanism realizes an intent, its maturity in Electron and browsers, its cost       |
-| [craft-cases](references/craft-cases.md)                       | How strong products and designers solved a similar problem, and how to borrow well        |
+| [craft-cases](references/craft-cases.md)                       | Component cases, external precedents and transfer limits                                  |
 | [critique](references/critique.md)                             | Judging a design, comparing variants, or preparing evidence                               |
 | [lab](references/lab.md)                                       | Running, adding, or retiring Gallery lab experiments                                      |
 
@@ -43,12 +43,12 @@ implementation, and only the product specs relevant to the behavior involved.
 Match the work to the request. Do not run the whole loop on a label change, and
 do not answer a core-experience question with a local polish.
 
-| Request                                         | Expected depth                                                                                       |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Fix or polish one control, string, or spacing   | Observe it in its real context, critique, fix. No variants.                                          |
-| Refine a surface                                | Observe the full window and its transitions, name the problems, one or two candidates if unresolved. |
-| Explore a direction or redesign core experience | The full loop: research, several substantially different hypotheses, lab experiment, user choice.    |
-| Diagnose or review only                         | Observe and report. No production edits.                                                             |
+| Request                                         | Expected depth                                                                                        |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Fix or polish one control, string, or spacing   | Observe it in its real context, critique, fix. No variants.                                           |
+| Refine a surface                                | Observe the full window and its transitions, name the problems, one or two candidates if unresolved.  |
+| Explore a direction or redesign core experience | The full loop: research, several substantially different hypotheses, matched comparison, user choice. |
+| Diagnose or review only                         | Observe and report. No production edits.                                                              |
 
 Classify the surface before choosing ambition:
 
@@ -63,8 +63,10 @@ Classify the surface before choosing ambition:
 Frequency sets the motion budget: the more often something happens, the less it
 animates. Something used a hundred times a day animates barely or not at all.
 
-An exploration request authorizes lab prototypes, not production rewrites.
-Implementation of a chosen direction authorizes production changes in scope.
+Use the real app with disposable state first. Exploration may compare temporary
+browser styles. Change tracked files only within the assignment. For current
+user decisions that supersede older examples, see [type](references/space-and-type.md#density)
+and [material](references/light-and-form.md#matte-surfaces). Preserve §3 throughout.
 
 ## The design loop
 
@@ -74,8 +76,7 @@ does.
 ### Observe
 
 - Look at the real thing: the running app through
-  [test-exodus-app](../test-exodus-app/SKILL.md), or the specimen and lab
-  routes. Check the whole window at shipping sizes and in light and dark themes,
+  [test-exodus-app](../test-exodus-app/SKILL.md). Check the whole window at shipping sizes and in light and dark themes,
   with real content: long mixed Chinese and English, real Bot and Room
   identities, running, failed, and unknown states.
 - Use it, don't only look at it: type, send, stream, scroll back, resize, open
@@ -122,17 +123,11 @@ does.
 
 ### Experiment
 
-- Build high-fidelity, interactive prototypes in `/_gallery/lab`, or whole-page
-  fixtures in the specimen. Give every variant the same content, timing, and
-  viewport. Use real primitives where they exist; sketch new ones freely inside
-  the lab.
-- A prototype may depart from §4 and §5 to test a hypothesis; say so. It may
-  re-present a §3 contract but never violate it.
-- Exercise sequences, not stills: streaming, scrolling back, resizing, opening
-  and reversing mid-flight, rapid repeats, reduced motion. Use the lab clock to
-  reproduce exact moments.
-- Lab code adds no production dependency and is deleted or retired once the
-  question is answered ([lab](references/lab.md)).
+- Compare one axis at a time in the isolated app. Hold content, state, timing,
+  viewport and zoom fixed. Keep real components, commands and layout in place.
+- Exercise streaming, scroll-back, resize, quick reversal and reduced motion
+  where applicable. Use an optional [lab](references/lab.md) replay for a hard
+  frame or a specimen for a rare state. Recheck the decision in context.
 
 ### Critique
 
@@ -167,10 +162,7 @@ does.
   `ui/tokens.css`, `ui/motion/motionTokens.ts`, and `apps/web/src/ui/`
   primitives; extend them for real consumers instead of restyling with ad-hoc
   classes (lint enforces much of this).
-- A technique enters production only with lab evidence of a clear experience
-  benefit, a plain fallback for unsupported browsers and for reduced motion or
-  transparency, a measured cost on the real flow, and no second engine for
-  something the stack already does. New dependencies need explicit approval.
+- Apply the [adoption gate](references/techniques.md#adoption-gate) for new techniques.
 - Follow the repository gates in [AGENTS.md](../../../AGENTS.md) and use
   frontend-engineering for ownership, lifecycle, and performance. Keyboard,
   focus, IME, contrast, translation, and reduced motion are part of the design,
@@ -190,8 +182,7 @@ does.
 
 ## Report
 
-State the problem as observed moments, the axes explored, the evidence (lab URL
-with `?t=` for a reproducible frame, screenshots, traces, frame reports), the
+State the problem as observed moments, the axes explored, the evidence (isolated scene, matched captures, traces), the
 decision and its benefit, what was removed, what remains `NOT_VERIFIED`, and
-which choices are left to the user. Do not present an unrendered design or a lab
+which choices are left to the user. Do not present an unrendered design or an exploratory
 candidate as an approved, finished one.

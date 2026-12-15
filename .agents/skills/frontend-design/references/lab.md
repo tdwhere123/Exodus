@@ -1,12 +1,14 @@
 # Lab
 
+Use only when isolation or replay adds evidence beyond the running app.
+
 The Gallery has three routes, all dev-only (`EXODUS_ENABLE_GALLERY=true`, never
 in production builds):
 
 | Route                | Purpose                                                                                 |
 | -------------------- | --------------------------------------------------------------------------------------- |
 | `/_gallery`          | Components and primitives across themes, locales, widths, and states                    |
-| `/_gallery/specimen` | Approved full-page scenes with realistic fixtures: the current design, rendered         |
+| `/_gallery/specimen` | Full-page fixtures that may lag the integrated application                              |
 | `/_gallery/lab`      | Design experiments: variants of one question on identical content, timing, and viewport |
 
 Code lives in `apps/web/src/gallery/lab/`. Start the app with

@@ -52,7 +52,7 @@ not establish frame rate in the application.
 
 ## Inspect the rendered composition
 
-Render the affected view in its real surrounding page. Use representative content
+Start in the isolated application with the real surrounding page and client state. Use representative content
 and valid fixtures, including long Chinese/English strings where relevant. Compare
 baseline and changed views at matching data, viewport, theme, scale, and state.
 
@@ -74,7 +74,9 @@ Weigh each concern by the DESIGN.md layer it touches:
 | §5 current design   | Acceptable when the task approved the new direction; otherwise flag it as an unapproved redesign |
 | §6 open hypothesis  | Not binding; at most a design suggestion                                                         |
 
-A lab candidate is evidence for a decision, not an approved production design.
+Apply explicit newer user decisions to the affected preference or workflow.
+Keep §3 intact. Label temporary styles, optional fixtures and external examples
+as exploration. Verify the integrated result separately.
 
 Choose coverage by reach and risk. Review shared token or shell changes across
 affected themes and layouts. For a local label, inspect the dimensions it can
@@ -88,9 +90,7 @@ work and [test-exodus-mobile](../test-exodus-mobile/SKILL.md) for relevant nativ
 behavior. Keep repository isolation and zero paid model calls. If tooling is
 unavailable, report the specific blocked claim and finish useful static checks.
 
-Select applicable flows: keyboard navigation and focus return, Escape and outside
-click, IME composition versus send shortcuts, text selection, scrolling and anchor
-restoration, pointer/keyboard resize, rapid reversal, and reduced motion.
+Choose [scenarios](references/review-evidence.md#select-high-value-scenarios) by affected contract.
 
 For view movement or switching, check stable KeepAlive identity, draft ownership,
 inert hidden content, and subscription cleanup. Closing a view must not cancel

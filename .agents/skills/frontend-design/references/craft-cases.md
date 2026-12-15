@@ -11,10 +11,25 @@ did. Links marked (≈) are best-known locations to recheck before citing.
 2. Find a product or person who solved the same need, even in another field.
 3. Write down the mechanism, why it works there, and what differs here
    (persistent Bots, Workers, permissions, deliveries, a study-room identity).
-4. Build it as a lab variant against the current design with the same content.
+4. Compare on identical content in the isolated app. Use a fixture if replay helps.
    Keep it only if the comparison shows a benefit.
 
+## Component decisions
+
+External documentation only. Check the [Exodus consumer map](../../frontend-engineering/references/engineering-cases.md#shared-controls)
+before proposing abstractions. These examples require no new dependencies.
+
+| Trigger                                      | Mechanism and limit                                                                                                                                                                                         | Exercise                                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Filtering changes the model prematurely      | [Base UI Combobox](https://base-ui.com/react/components/combobox) separates input text and selected value. Keep highlights local and submit only an explicit choice.                                        | Compose Chinese, filter to zero, Escape, reopen and commit once.                    |
+| Scrolling fires an action                    | [React Aria usePress](https://react-spectrum.adobe.com/react-aria/usePress.html) normalizes input and cancels on scroll. Compare native and Base UI behavior before adding handlers.                        | Press, drag away, scroll, then activate with Space and Enter. Count commands.       |
+| Overflow strands keyboard users              | [Radix Dropdown Menu](https://www.radix-ui.com/primitives/docs/components/dropdown-menu) supports typeahead and keyboard navigation. Use existing Base UI menus for actions. Keep editable search separate. | Traverse disabled items, dismiss the top layer and verify focus after resize.       |
+| Replies interrupt reading                    | [assistant-ui Thread](https://www.assistant-ui.com/docs/primitives/thread) pauses follow on user scroll and offers explicit return. Keep Exodus viewport ownership and avoid importing run-start jumps.     | Read older lines through selection, streaming and a new run, then return to latest. |
+| Collapsed tools look successful during input | [AI Elements Tool](https://elements.ai-sdk.dev/components/tool) separates header, input and output. Adapt disclosure only. Exodus receipts govern finality.                                                 | Compare partial arguments, denial, error and result with details closed and open.   |
+
 ## Products
+
+Treat transfers below as hypotheses unless verified in the current app.
 
 ### Apple: fluid interfaces and concentric materials
 
@@ -29,8 +44,7 @@ did. Links marked (≈) are best-known locations to recheck before citing.
   [HIG](https://developer.apple.com/design/human-interface-guidelines/)).
 - **Exodus transfer:** the floating composer is the control layer; the timeline
   is paper beneath it; resizable splits snap by projection; nested radii share a
-  center. Glass lensing is an Apple GPU effect: in Chromium, approximate it on
-  small floating chrome only.
+  center. Test scroll-edge occlusion with long text. Leave lensing and gloss out.
 
 ### Linear: calm density and perceptual color
 
@@ -51,9 +65,9 @@ did. Links marked (≈) are best-known locations to recheck before citing.
   (creation and placement in one gesture); a global quick-entry window that
   autofills the current context; items open in place while the list parts
   around them ([Things support](https://culturedcode.com/things/support/) (≈)).
-- **Exodus transfer:** the global quick composer with context autofill; drag a
-  file or message onto a Bot or Room to address it; tool and Worker cards expand
-  in place before promoting to the workbench.
+- **Exodus transfer:** test expanding tool details in place. For capture,
+  preview the destination and keep references in the current draft. Verify
+  that browsing neither changes target nor sends anything.
 - **Boundary:** a task list's completion model does not describe Bots,
   Workers, permissions, or deliveries.
 
@@ -160,7 +174,7 @@ did. Links marked (≈) are best-known locations to recheck before citing.
 | Frequency-appropriate | Palette, menus, switching, hover are instant; motion is saved for rare moments      |
 | Origin-aware          | Popovers grow from their trigger; detail arrives from its card                      |
 | Concentric            | Nested corners share a center                                                       |
-| Chrome recedes        | Navigation dimmer than content; few separators; glass only on floating chrome       |
+| Chrome recedes        | Navigation dimmer than content; few separators; matte floating controls             |
 | Scroll respect        | The reader is never yanked; a way back to the latest; position restored by identity |
 | Honest states         | Provisional, confirmed, and unknown look different; unknown is not zero or done     |
 | Named sources         | Claims show where they come from                                                    |

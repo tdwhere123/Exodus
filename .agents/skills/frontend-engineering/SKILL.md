@@ -17,7 +17,7 @@ for general research, task execution, code quality, and review coordination.
   tokens, layout, or interaction; its §3 contracts bind implementation. Read only
   relevant product specs from the [document map](../../../.do-it/README.md).
 - Follow the current [verification gates](../../../docs/handbook/README.md).
-  Read [engineering cases](references/engineering-cases.md) when changing
+  Read [engineering cases](references/engineering-cases.md) for the component map and for changes to
   composition, subscriptions, retained views, or a measured slow path.
 
 Confirm these references against the current checkout. Report material document
@@ -96,9 +96,8 @@ restyling locally. Choose the motion mechanism by the order in
 [web-ui.md](../../../docs/internals/web-ui.md#styles-overlays-and-motion), with one
 transition owner per element. A Chromium-only or experimental technique must pass
 the [adoption gate](../frontend-design/references/techniques.md#adoption-gate):
-lab evidence of benefit, a plain fallback, measured cost on the real flow, and no
-second engine. Production code never imports `gallery/lab`; delete the experiment
-once its decision ships.
+compare in the isolated application and measure the affected flow. Keep optional
+Gallery experiments out of production imports.
 
 ## Optimize a demonstrated cost
 

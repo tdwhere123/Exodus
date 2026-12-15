@@ -22,9 +22,9 @@ quality, not a system primitive.
 
 ## Adoption gate
 
-A technique moves from the lab into production only when all hold:
+A technique enters production only when all hold:
 
-1. The lab shows a user benefit you can name, compared with the plain approach
+1. A matched comparison in the isolated app shows a user benefit you can name, compared with the plain approach
    on the same content.
 2. There is a fallback: the web build without the feature, reduced motion, and
    reduced transparency each produce a usable result.
@@ -48,8 +48,7 @@ A technique moves from the lab into production only when all hold:
 | Merge and split blobs                                | SVG blur + alpha threshold filter (few blobs)                                                              | SDF metaball shader                           | BL / E44                               | Filter cost grows with area; destroys text inside                       |
 | Continuous corners                                   | `corner-shape: squircle` / `superellipse(k)`                                                               | `border-radius`                               | CR (Chrome 139+)                       | Falls back to round automatically                                       |
 | Inverted joins (tab into panel)                      | `corner-shape: scoop`, SVG path                                                                            | Radial-gradient masks                         | CR / BL                                | Check seams at every zoom level                                         |
-| Glass and depth on floating chrome                   | Opaque tint + sheen + specular + `backdrop-filter` on small areas                                          | Solid surface                                 | BL                                     | Re-blurs every frame while content scrolls beneath                      |
-| Refraction ("liquid glass")                          | `backdrop-filter: url(#svg)` with `feDisplacementMap`                                                      | Shader over a captured texture                | CR; shader libraries DEMO              | High cost; at most one hero surface, never over the streaming timeline  |
+| Matte floating surface                               | Theme-relative opaque tone and soft contact shadow                                                         | Solid fill                                    | BL                                     | Check ink against scrolling content and forced colors                   |
 | Ambient procedural backgrounds                       | One shared WebGL2 canvas, half resolution, paused when hidden                                              | Static image or CSS gradient                  | E44; WebGPU on Linux depends on driver | About 16 contexts per page; handle context loss; cap device pixel ratio |
 | Perceptual theming and state colors                  | OKLCH tokens, `color-mix(in oklch, …)`, relative color syntax                                              | Precomputed tokens                            | BL                                     | Free                                                                    |
 | Animate custom properties (angles, gradients)        | `@property` typed custom properties                                                                        | —                                             | BL                                     | `inherits: false` limits recalculation fan-out                          |
@@ -122,10 +121,6 @@ and the lab or flow URL that reproduces it.
   [2D SDFs](https://iquilezles.org/articles/distfunctions2d/),
   [fast rounded shadows](https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/),
   [gooey effect](https://css-tricks.com/gooey-effect/)
-- Materials: [liquid glass with CSS and SVG](https://kube.io/blog/liquid-glass-css-svg/),
-  [Paper shaders](https://github.com/paper-design/shaders),
-  [WebGPU status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status),
-  [Houdini status](https://ishoudinireadyyet.com/)
 - Color: [Oklab](https://bottosson.github.io/posts/oklab/),
   [OKLCH in CSS](https://evilmartians.com/chronicles/oklch-in-css-why-quit-rgb-hsl)
 - Layout: [anchor positioning](https://developer.chrome.com/docs/css-ui/anchor-positioning-api),

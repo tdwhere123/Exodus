@@ -56,7 +56,7 @@ Answer in order; stop at the first "no".
 
 ### Interruptibility
 
-- **Problem:** users act faster than animations. Every animation must reverse or
+- **Problem:** users act faster than animations. A reversible transition should reverse or
   retarget from its current presented value and velocity [S: WWDC18].
 - **Build:** CSS transitions retarget; keyframe animations restart; JS springs
   retarget naturally. Prefer persistent elements with animated layout over
@@ -113,20 +113,26 @@ Answer in order; stop at the first "no".
   or instant end states; keep state feedback; stop looping ambient motion
   [S: WCAG 2.3.3, 2.2.2]. Reduced motion is gentler, not absent feedback.
 
+[Motion's reduced motion policy](https://motion.dev/docs/react-accessibility)
+can leave opacity active. Test OS and in-app reduction independently, including
+CSS loops and delayed cleanup. Reverse mid-open, then reopen with the keyboard.
+Check the latest intent wins, focus returns appropriately and no command waits
+for animation completion.
+
 ## Interaction primitives
 
 ### Direct manipulation
 
 - Continuous representation, physical actions instead of syntax, rapid,
   incremental, reversible operations with visible results [R: Shneiderman 1983].
-- **Exodus:** drag a file into the composer, drag to reorder or resize, drag a
-  message or file onto a Bot or Room. Every drag has a live preview and a
+- **Exodus:** drag a file into the composer, drag to reorder or resize, move a
+  resource between panes. Every drag has a live preview and a
   keyboard equivalent [S: WCAG 2.5.7].
 
 ### Respond on the first pixel
 
 - Track input one-to-one immediately and decide intent from projected velocity.
-  Never wait for a threshold before something moves [S/P: WWDC18; Freiberg].
+  Preserve selection and click thresholds before committing to a drag [S/P: WWDC18; Freiberg].
 
 ### Magnetism and snapping
 
@@ -136,12 +142,24 @@ Answer in order; stop at the first "no".
 - **Judge:** an item cannot be placed near a snap point; snapping fights fine
   adjustment.
 
+### Icon optics
+
+When equal boxes look uneven, compare silhouette, stroke, cap, negative space
+and baseline next to Chinese text. [IBM's grid](https://www.ibm.com/design/language/iconography/ui-icons/design/)
+illustrates angled strokes and padding. Start with the existing
+[12/14/16 roles](../../../../apps/web/src/ui/icons.tsx), preserve provider marks
+and adjust the glyph inside a stable target only if needed. Check actual size
+and zoom, adjacent clicks, focus ring and accessible name.
+
 ### Fitts's law
 
 - `MT = a + b·log₂(D/W + 1)` [R: Fitts 1954; MacKenzie 1992]. Screen edges and
   corners act as infinitely deep targets; menus at the cursor have near-zero
-  distance. Minimum target 24 × 24 CSS px [S: WCAG 2.5.8]; extend hit areas with
-  padding or pseudo-elements rather than visual size.
+  distance. Aim for 24 × 24 CSS px or larger pointer targets.
+  [WCAG 2.5.8](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html) includes exceptions.
+  For spacing, center a 24 CSS px diameter circle on each undersized bounding
+  box and check against other targets and such circles. Prefer padding and
+  avoid overlapping invisible hit areas.
 - **Judge:** tiny icon buttons clustered; a destructive action next to a
   frequent one.
 

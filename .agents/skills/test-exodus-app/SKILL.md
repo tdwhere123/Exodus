@@ -16,11 +16,13 @@ every small change.
    If the host provides Exodus `preview_status` / `preview_open`, follow their
    current returned documentation. Otherwise use the available supported
    browser tooling or the repository's existing Vitest Browser tests.
-2. For isolated component states, use the existing development `/_gallery`;
-   for full-page fixtures `/_gallery/specimen`; for design experiments
-   `/_gallery/lab` (a paused frame is reproducible from its `?t=` URL).
-   For integration, use the actual application connected to the task's backend.
-   A fixture rendering does not establish RPC, persistence, or authorization.
+2. Default to the actual app with disposable local backend, real client state
+   and normal routing. Use the local programmable endpoint for model responses.
+   For visual comparisons hold data, state, viewport, zoom and timing fixed.
+   Temporary browser styles establish appearance only.
+   Optional development aids include `/_gallery` for isolated atoms,
+   `/_gallery/specimen` for fixtures and `/_gallery/lab` for timed replay.
+   Return to the real flow for integration, RPC, persistence and authorization.
 3. If an essential browser or desktop surface is unavailable, complete the
    meaningful static/unit checks and mark the remaining seam `NOT_VERIFIED`.
    Do not invent tool names, emulate a pass, or add a new automation framework.
