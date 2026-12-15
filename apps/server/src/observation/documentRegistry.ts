@@ -150,7 +150,7 @@ export const getAuthorizedDocumentPackage = Effect.fn("DocumentRegistry.getAutho
     if (!acceptsDocumentIdentity(id, pkg.document)) return undefined;
     if (summary) {
       const capabilities = documentCapabilities(parseDocumentPackage(pkg.document));
-      if (!capabilities.summary || capabilities.requires) return undefined;
+      if (!capabilities.summary) return undefined;
     }
     return pkg.document;
   },

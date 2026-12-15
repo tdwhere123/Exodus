@@ -105,7 +105,10 @@ export function AskAboutFile({
   const provider = providers.find((item) => item.key === providerKey);
   const service = tool?.release.provides;
   const canTranslate =
-    toolKey === null || (service?.name === "document.extract" && service.major === 1);
+    toolKey === null ||
+    (service?.name === "document.extract" &&
+      service.major === 1 &&
+      !(requires?.name === "document.translate" && requires.major === 1));
   const canAsk =
     bot &&
     (excerpt

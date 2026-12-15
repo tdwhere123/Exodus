@@ -66,6 +66,10 @@ it("rejects a reserved identity, a different service contract or an undeclared c
   }
   for (const patch of [
     { permissions: [] },
+    {
+      manifest: { ...sample.manifest, input: { name: "other.data", major: 2 } },
+      permissions: ["selection", "observationSummary"],
+    },
     { permissions: ["selection", "filename"] },
     { entrypoint: "./run.js" },
     { title: " " },

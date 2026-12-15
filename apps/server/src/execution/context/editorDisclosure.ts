@@ -9,13 +9,16 @@ import type { SourceAuthorization } from "../../access/disclosure/SourceAuthoriz
 export class EditorTranslation extends Context.Service<
   EditorTranslation,
   {
-    readonly translate: <E, R>(
-      text: string,
-      authorized: Effect.Effect<boolean, E, R>,
+    readonly prepare: (
       json?: string,
       provider?: string,
       translateTerms?: boolean,
-    ) => Effect.Effect<string | null, E, R>;
+    ) =>
+      | null
+      | (<E, R>(
+          text: string,
+          authorized: Effect.Effect<boolean, E, R>,
+        ) => Effect.Effect<string | null, E, R>);
   }
 >()("@exodus/server/execution/context/editorDisclosure/EditorTranslation") {}
 

@@ -71,15 +71,15 @@ it.live.each(["revocation", "cancellation"] as const)(
           return reply;
         }),
       });
-      const { translate } = yield* makeEditorTranslation(yield* makeSourceExtensions(), executor);
-      const pending = yield* translate("# Hello old", initialGrant, original.json).pipe(
+      const { prepare } = yield* makeEditorTranslation(yield* makeSourceExtensions(), executor);
+      const pending = yield* prepare(original.json)!("# Hello old", initialGrant).pipe(
         Effect.forkScoped,
       );
       expect(yield* Deferred.await(extracted).pipe(Effect.timeout("8 seconds"))).toBe(
         "# hello old",
       );
-      expect(yield* translate("# Hello competing", Effect.succeed(true))).toBeNull();
-      expect(yield* translate("# Hello duplicate", initialGrant, original.json)).toBeNull();
+      expect(yield* prepare()!("# Hello competing", Effect.succeed(true))).toBeNull();
+      expect(yield* prepare(original.json)!("# Hello duplicate", initialGrant)).toBeNull();
       if (reason === "revocation") {
         yield* change({ action: "revoke", id, botId, expectedRevision: 3 });
         yield* Deferred.succeed(deliver, undefined);
@@ -88,11 +88,9 @@ it.live.each(["revocation", "cancellation"] as const)(
         yield* Fiber.interrupt(pending);
         const exit = yield* Fiber.await(pending);
         expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
-        expect(yield* translate("# Hello retry", initialGrant, original.json)).toBe(
-          "# hello retry",
-        );
+        expect(yield* prepare(original.json)!("# Hello retry", initialGrant)).toBe("# hello retry");
       }
-      expect(yield* translate("# Hello default", Effect.succeed(true))).toBe("你好 default");
+      expect(yield* prepare()!("# Hello default", Effect.succeed(true))).toBe("你好 default");
 
       // Reusing the package id must not resurrect the old grant or its Cordis instance.
       const installed = yield* change({
@@ -108,13 +106,9 @@ it.live.each(["revocation", "cancellation"] as const)(
         expectedRevision: installed.revision,
       });
       const enabled = yield* change({ action: "enable", id, expectedRevision: granted.revision });
-      expect(yield* translate("# Hello stale", initialGrant, original.json)).toBeNull();
+      expect(yield* prepare(original.json)!("# Hello stale", initialGrant)).toBeNull();
       expect(
-        yield* translate(
-          "# Hello new",
-          authorized(replacement, enabled.revision),
-          replacement.json,
-        ),
+        yield* prepare(replacement.json)!("# Hello new", authorized(replacement, enabled.revision)),
       ).toBe("# HELLO NEW");
       expect(inputs).toEqual(
         reason === "revocation"
@@ -126,7 +120,7 @@ it.live.each(["revocation", "cancellation"] as const)(
 
 it.live("binds an explicit compatible event decoder to the selected counter for one call", () =>
   Effect.gen(function* () {
-    const { translate } = yield* makeEditorTranslation(
+    const { prepare } = yield* makeEditorTranslation(
       yield* makeSourceExtensions(),
       yield* makeDocumentExecutor(),
     );
@@ -161,10 +155,10 @@ it.live("binds an explicit compatible event decoder to the selected counter for 
     });
     const data = JSON.stringify({ events: "bug\nok\nbug", alerts: "WARN\nWARN" });
     const count = (upstream?: string, allowed = true, text = data) =>
-      translate(text, Effect.succeed(allowed), counter, upstream, false);
+      prepare(counter, upstream, false)?.(text, Effect.succeed(allowed)) ?? Effect.succeed(null);
     const first = decoder("first.events", "events");
     expect(yield* count()).toBeNull();
-    expect(yield* count(decoder("old.events", "events", 1))).toBeNull();
+    expect(prepare(counter, decoder("old.events", "events", 1), false)).toBeNull();
     expect(yield* count(first, false)).toBeNull();
     expect(yield* count(first)).toBe("2 × bug\n1 × ok");
     expect(yield* count(first, true, '{"events":"a","events":"b"}')).toBeNull();

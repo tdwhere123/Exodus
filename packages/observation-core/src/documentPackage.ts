@@ -87,6 +87,8 @@ function validate(value: unknown): DocumentPackage {
   const { input, provides } = decoded.value.manifest;
   if (input !== "document" && input.name === provides.name && input.major === provides.major)
     throw new TypeError("A service cannot consume itself");
+  if (input !== "document" && decoded.value.permissions.at(-1) === "observationSummary")
+    throw new TypeError("Monitor titles require direct input");
   const program = parseDocumentProgram(JSON.stringify(decoded.value.program));
   return { ...decoded.value, program };
 }

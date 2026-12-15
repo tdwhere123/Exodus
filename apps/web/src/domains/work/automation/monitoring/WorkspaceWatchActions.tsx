@@ -102,10 +102,7 @@ function ListenerApproval({
           if (!entry.enabled || !entry.botIds.includes(botId)) return [];
           const release = entry.releases.find(
             (item) =>
-              item.digest === entry.installedDigest &&
-              !item.withdrawn &&
-              item.summary === true &&
-              !item.requires,
+              item.digest === entry.installedDigest && !item.withdrawn && item.summary === true,
           );
           return release
             ? [

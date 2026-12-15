@@ -189,19 +189,19 @@ const editorMaterial = Effect.fn("ExodusExecutionPermit.editorMaterial")(functio
     if (!(yield* grant)) return false;
     return (yield* read).every((json, i) => json === programs[i]);
   });
+  const transform = target.translateSelection || target.extractor;
+  const service = yield* Effect.serviceOption(EditorTranslation);
+  const runTool =
+    transform && Option.isSome(service)
+      ? service.value.prepare(programs[0], programs[1], target.translateSelection === true)
+      : null;
+  if (transform && !runTool) return null;
   const material = yield* source.value.readDisclosure(target);
   if (!material || !(yield* authorized)) return null;
-  if ((!target.translateSelection && !target.extractor) || mode === "validate") return material;
-  const service = yield* Effect.serviceOption(EditorTranslation);
-  if (Option.isNone(service) || material.selection === undefined) return null;
+  if (!runTool || mode === "validate") return material;
+  if (material.selection === undefined) return null;
   const { selection, ...rest } = material;
-  const processedSelection = yield* service.value.translate(
-    selection,
-    authorized,
-    programs[0],
-    programs[1],
-    target.translateSelection === true,
-  );
+  const processedSelection = yield* runTool(selection, authorized);
   return processedSelection === null ? null : { ...rest, processedSelection };
 });
 
