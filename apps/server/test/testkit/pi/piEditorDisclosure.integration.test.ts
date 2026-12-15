@@ -3,11 +3,17 @@ import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
 import {
   AuthFilesystemReadScope,
+  AuthSettingsWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
 import { MainSendCommand, MainSendResult } from "@exodus/contracts/conversation";
 import { EditorDisclosure } from "@exodus/contracts/observation";
+import { buildDocumentPackage } from "@exodus/observation-core/documentPackage";
+import {
+  DocumentExecutor,
+  manageDocumentExtensions,
+} from "../../../src/observation/documentExtensions.ts";
 import { type BotId, CommandId, ProjectId, RequestId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -40,6 +46,7 @@ it.live(
           { chunks: [{ text: "Please check the separator." }] },
           { chunks: [{ text: "OK." }] },
           { chunks: [{ text: "Done." }] },
+          { chunks: [{ text: "Checked." }] },
           { status: 429, message: "Rate limit exceeded. Please try again." },
           { status: 400, message: "This model's maximum context length is 65536 tokens." },
           { chunks: [{ text: "Unexpected continuation without editor data." }] },
@@ -98,7 +105,8 @@ it.live(
             ],
           }),
         );
-        const ask = (botId: BotId, text: string, disclose: boolean | "translate" = true) =>
+        type Disclosure = boolean | "translate" | NonNullable<EditorDisclosure["extractor"]>;
+        const ask = (botId: BotId, text: string, disclose: Disclosure = true) =>
           send({
             command: MainSendCommand,
             requestId: RequestId.make(text),
@@ -109,14 +117,20 @@ it.live(
               ...(disclose
                 ? {
                     editorDisclosure:
-                      disclose === "translate" ? { ...target, translateSelection: true } : target,
+                      disclose === true
+                        ? target
+                        : {
+                            ...target,
+                            translateSelection: true as const,
+                            ...(typeof disclose === "object" ? { extractor: disclose } : {}),
+                          },
                   }
                 : {}),
             },
           });
         const wait = Effect.fn("EditorDisclosureFixture.wait")(function* (
           text: string,
-          disclose: boolean | "translate" = true,
+          disclose: Disclosure = true,
         ) {
           const { outcome } = yield* ask(bot.botId, text, disclose);
           if (outcome.kind === "error") return yield* Effect.fail(outcome.error);
@@ -182,6 +196,61 @@ it.live(
         expect(translated).not.toContain("# 缺失");
         expect(translated).not.toContain(marker);
         expect(translated).not.toContain("outside-42");
+        const executor = yield* DocumentExecutor;
+        const owner = verifyHumanOperatePrincipal({
+          sessionId: "document-owner",
+          subject: "owner",
+          scopes: [
+            AuthSettingsWriteScope,
+            AuthOrchestrationReadScope,
+            AuthOrchestrationOperateScope,
+          ],
+        });
+        const id = "local.markdown";
+        const json = buildDocumentPackage({
+          manifest: {
+            apiVersion: 1,
+            id,
+            version: "1.0.0",
+            provides: { name: "document.extract", major: 1 },
+            input: "document",
+          },
+          title: "Document terms",
+          permissions: ["selection"],
+          program: {
+            apiVersion: 1,
+            steps: [{ op: "replace", find: "# missing", with: "required" }],
+          },
+          tests: [{ input: "# missing value", expected: "required value" }],
+        });
+        const manage = (request: Parameters<typeof manageDocumentExtensions>[1]) =>
+          manageDocumentExtensions(owner, request, executor);
+        expect(
+          yield* manageDocumentExtensions(undefined, { action: "inspect", json }, executor),
+        ).toMatchObject({ kind: "rejected" });
+        const trial = yield* manage({ action: "inspect", json });
+        if (trial.kind !== "trial" || !trial.passed) throw new Error("Expected successful trial");
+        const digest = trial.digest;
+        for (const request of [
+          { action: "publish", id, digest, json, expectedRevision: 0 },
+          { action: "install", id, digest, expectedRevision: 1 },
+          { action: "enable", id, expectedRevision: 2 },
+          { action: "grant", id, botId: bot.botId, expectedRevision: 3 },
+        ] as const)
+          expect((yield* manage(request)).kind).toBe("catalog");
+        const provider = { id, digest, revision: 4 };
+        expect((yield* wait("Use the approved document extension", provider)).status).toBe(
+          "completed",
+        );
+        const custom = pi.endpoint.requests[3]!.rawBody;
+        expect(custom).toContain("必填 值 only-selected-42");
+        expect(custom).not.toContain(marker);
+        expect(custom).not.toContain("outside-42");
+        expect(
+          (yield* manage({ action: "revoke", id, botId: bot.botId, expectedRevision: 4 })).kind,
+        ).toBe("catalog");
+        expect((yield* wait("Use the revoked extension", provider)).status).toBe("failed");
+        expect(pi.endpoint.requestCount).toBe(4);
         // Retrying through agent.continue would skip before_agent_start. Neither
         // a provider replay nor a continuation without the selection may run.
         for (const reason of ["rate limit", "context overflow"]) {
@@ -194,7 +263,7 @@ it.live(
         expect((yield* wait("Check previous revision")).status).toBe("failed");
         expect((yield* revokeProject("editor-revoke", grant)).outcome.kind).toBe("success");
         expect((yield* ask(bot.botId, "Try after revoke")).outcome.kind).toBe("error");
-        expect(pi.endpoint.requestCount).toBe(5);
+        expect(pi.endpoint.requestCount).toBe(6);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

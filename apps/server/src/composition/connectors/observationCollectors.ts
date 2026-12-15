@@ -1,7 +1,6 @@
 import { makeSourceExtensions } from "../runtime/sourceExtensions.ts";
-import { makeDocumentServices } from "../runtime/documentServices.ts";
-import { extractDocument } from "../runtime/documentProviders/extract.ts";
-import { translateDocument } from "../runtime/documentProviders/translate.ts";
+import { makeEditorTranslation } from "../runtime/editorTranslation.ts";
+import { DocumentExecutor, makeDocumentExecutor } from "../../observation/documentExtensions.ts";
 import { EditorTranslation } from "../../execution/context/editorDisclosure.ts";
 import { calendarSourceDefinition } from "@exodus/connector-calendar/definition";
 import {
@@ -307,29 +306,8 @@ export const layerObservationCollectors = Layer.effectContext(
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
     const attempted = new Map<ObservationSubscriptionId, number>();
     const extensions = yield* makeSourceExtensions();
-    const documents = makeDocumentServices(extensions);
-    const activateDocuments = yield* Effect.cached(
-      Effect.tryPromise({
-        try: async () => {
-          documents.install(translateDocument, {
-            glossary: {
-              Hello: "你好",
-              error: "错误",
-              missing: "缺失",
-              invalid: "无效",
-              file: "文件",
-              expected: "预期",
-              value: "值",
-              required: "必填",
-            },
-          });
-          documents.install(extractDocument, { format: "markdown" });
-          await documents.select(extractDocument.provides, extractDocument.id);
-          await documents.select(translateDocument.provides, translateDocument.id);
-        },
-        catch: () => new ObservationCollectorFailed({ detail: "Document services unavailable" }),
-      }),
-    );
+    const executor = yield* makeDocumentExecutor();
+    const translation = yield* makeEditorTranslation(extensions, executor);
     const files = extensions.register(
       {
         id: workspaceFileSourceDefinition.kind,
@@ -710,23 +688,8 @@ export const layerObservationCollectors = Layer.effectContext(
       catch: () => new ObservationCollectorFailed({ detail: "Current file source unavailable" }),
     }).pipe(Effect.option);
     return Context.make(WorkspaceFileWatchReadout, { readReceipt: watch.readReceipt }).pipe(
-      Context.add(EditorTranslation, {
-        translate: Effect.fn("EditorTranslation.translate")(function* <E, R>(
-          text: string,
-          authorized: Effect.Effect<boolean, E, R>,
-        ) {
-          if (!(yield* Effect.isSuccess(activateDocuments))) return null;
-          return yield* documents
-            .call(translateDocument.provides, {
-              read: Effect.succeed(text),
-              authorize: () =>
-                authorized.pipe(
-                  Effect.flatMap((ok) => (ok ? Effect.void : Effect.fail("denied" as const))),
-                ),
-            })
-            .pipe(Effect.orElseSucceed(() => null));
-        }),
-      }),
+      Context.add(EditorTranslation, translation),
+      Context.add(DocumentExecutor, executor),
       Context.add(CurrentFileSource, {
         read: Effect.fn("CurrentFileSource.read")(function* (input) {
           const source = yield* activeFileSource;

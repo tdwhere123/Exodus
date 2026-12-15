@@ -350,6 +350,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: unavailable,
       [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFilePreview]: unavailable,
       [EXODUS_OBSERVATION_QUERY_METHODS.currentFile]: unavailable,
+      [EXODUS_OBSERVATION_QUERY_METHODS.documentExtensions]: unavailable,
       [EXODUS_OBSERVATION_QUERY_METHODS.workspaceFileStatus]: unavailable,
       [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]: unavailable,
       [EXODUS_INBOX_NOTIFICATION_METHODS.list]: () =>

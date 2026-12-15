@@ -12,6 +12,7 @@ export class EditorTranslation extends Context.Service<
     readonly translate: <E, R>(
       text: string,
       authorized: Effect.Effect<boolean, E, R>,
+      json?: string,
     ) => Effect.Effect<string | null, E, R>;
   }
 >()("@exodus/server/execution/context/editorDisclosure/EditorTranslation") {}

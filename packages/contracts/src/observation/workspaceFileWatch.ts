@@ -123,6 +123,13 @@ export const EditorDisclosure = strictCommandStruct({
   revision: FileContentRevision,
   includeName: Schema.Boolean,
   translateSelection: Schema.optionalKey(Schema.Literal(true)),
+  extractor: Schema.optionalKey(
+    strictCommandStruct({
+      id: Schema.String.check(Schema.isBetweenLength(1, 128)),
+      digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+      revision: Schema.Int.check(Schema.isGreaterThan(0)),
+    }),
+  ),
   selection: Schema.optionalKey(
     strictCommandStruct({
       from: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -137,8 +144,8 @@ export const EditorDisclosure = strictCommandStruct({
 }).check(
   Schema.makeFilter(
     (input) =>
-      input.selection !== undefined ||
-      (!input.translateSelection && (input.includeName || input.diagnostics)),
+      (input.selection !== undefined && (!input.extractor || input.translateSelection === true)) ||
+      (!input.extractor && !input.translateSelection && (input.includeName || input.diagnostics)),
     {
       expected: "at least one explicitly selected material",
     },

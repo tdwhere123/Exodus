@@ -1,0 +1,94 @@
+import { AuthSettingsWriteScope } from "@exodus/contracts/access";
+import type {
+  DocumentExtensionRequest,
+  DocumentExtensionResponse,
+} from "@exodus/contracts/observation";
+import { parseDocumentPackage } from "@exodus/observation-core/documentPackage";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
+import { isVerifiedHumanOperatePrincipal } from "../access/session/HumanPrincipal.ts";
+import type { VerifiedHumanPrincipal } from "../protocol/command/CommandDispatcher.ts";
+import {
+  changeDocumentExtension,
+  documentPackageDigest,
+  getDocumentPackage,
+  listDocumentExtensions,
+} from "./documentRegistry.ts";
+
+type Worker = typeof import("../platform/process/documentWorker.ts").runDocumentWorker;
+
+export class DocumentExecutor extends Context.Service<
+  DocumentExecutor,
+  {
+    readonly execute: (
+      input: Parameters<Worker>[0],
+    ) => Effect.Effect<Effect.Success<ReturnType<Worker>>, { readonly reason: string }>;
+  }
+>()("@exodus/server/observation/documentExtensions/DocumentExecutor") {}
+
+// Workers share the host process. Bound concurrent heaps without creating a waiting queue.
+export const makeDocumentExecutor = Effect.fn("DocumentExecutor.open")(function* () {
+  const slot = yield* Semaphore.make(1);
+  return DocumentExecutor.of({
+    execute: Effect.fn("DocumentExecutor.execute")(function* (input) {
+      const result = yield* Effect.tryPromise({
+        try: () => import("../platform/process/documentWorker.ts"),
+        catch: () => ({ reason: "unavailable" }),
+      }).pipe(
+        Effect.flatMap((worker) => worker.runDocumentWorker(input)),
+        slot.withPermitsIfAvailable(1),
+      );
+      if (Option.isNone(result)) return yield* Effect.fail({ reason: "busy" });
+      return result.value;
+    }),
+  });
+});
+
+export const manageDocumentExtensions = Effect.fn("DocumentExtensions.manage")(function* (
+  principal: VerifiedHumanPrincipal | undefined,
+  input: DocumentExtensionRequest,
+  executor: DocumentExecutor["Service"],
+) {
+  if (
+    !isVerifiedHumanOperatePrincipal(principal) ||
+    !principal.scopes.includes(AuthSettingsWriteScope)
+  ) {
+    return { kind: "rejected", reason: "permission_denied" } as const;
+  }
+  if (input.action === "export")
+    return { kind: "package", json: yield* getDocumentPackage(input.digest) } as const;
+  if (
+    input.action === "inspect" ||
+    input.action === "publish" ||
+    input.action === "installLocal" ||
+    input.action === "install"
+  ) {
+    const json = "json" in input ? input.json : yield* getDocumentPackage(input.digest, input.id);
+    const trial = yield* executor.execute({ operation: "trial", json });
+    if (trial._tag !== "trial") return { kind: "rejected", reason: "unavailable" } as const;
+    if (input.action === "inspect") {
+      const pkg = yield* Effect.try({
+        try: () => parseDocumentPackage(json),
+        catch: () => ({ reason: "invalid_package" }),
+      });
+      return {
+        kind: "trial",
+        id: pkg.manifest.id,
+        digest: documentPackageDigest(json),
+        title: pkg.title,
+        version: pkg.manifest.version,
+        passed: trial.passed,
+        tests: trial.tests.length,
+        workUnits: trial.usage.workUnits,
+      } as const;
+    }
+    if (!trial.passed) return { kind: "rejected", reason: "tests_failed" } as const;
+  }
+  if (input.action !== "list") yield* changeDocumentExtension(input);
+  return {
+    kind: "catalog",
+    extensions: yield* listDocumentExtensions(),
+  } as const satisfies DocumentExtensionResponse;
+});

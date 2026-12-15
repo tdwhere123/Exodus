@@ -33,5 +33,7 @@ export interface DocumentExtension<Config> extends DocumentServiceManifest {
   readonly activate: (
     config: Config,
     context: { readonly onDispose: (release: () => void | Promise<void>) => void },
-  ) => (text: string) => string;
+  ) => (
+    text: string,
+  ) => string | import("effect/Effect").Effect<string, { readonly reason: string }>;
 }

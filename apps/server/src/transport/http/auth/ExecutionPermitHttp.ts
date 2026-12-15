@@ -1,3 +1,4 @@
+import { getAuthorizedDocumentPackage } from "../../../observation/documentRegistry.ts";
 import {
   EXECUTION_BARRIER_PATH,
   EXECUTION_BOOTSTRAP_PATH,
@@ -176,16 +177,29 @@ const editorMaterial = Effect.fn("ExodusExecutionPermit.editorMaterial")(functio
     return null;
   const live = yield* authorization.value.readLiveCallerByThread(caller.threadId);
   if (!live) return null;
-  const authorized = authorizeEditorDisclosure(snapshot, live, authorization.value);
-  if (!(yield* authorized)) return null;
   const target = snapshot.editorDisclosure.target;
+  const pin = target.extractor;
+  const grant = authorizeEditorDisclosure(snapshot, live, authorization.value);
+  if (!(yield* grant)) return null;
+  const pkg = pin
+    ? getAuthorizedDocumentPackage({ ...pin, botId: snapshot.editorDisclosure.botId })
+    : undefined;
+  const json = pkg ? yield* pkg : undefined;
+  if (pkg && !json) return null;
+  const authorized = pkg
+    ? grant.pipe(
+        Effect.flatMap((ok) =>
+          ok ? pkg.pipe(Effect.map((current) => current === json)) : Effect.succeed(false),
+        ),
+      )
+    : grant;
   const material = yield* source.value.readDisclosure(target);
   if (!material || !(yield* authorized)) return null;
   if (!target.translateSelection || mode === "validate") return material;
   const service = yield* Effect.serviceOption(EditorTranslation);
   if (Option.isNone(service) || material.selection === undefined) return null;
   const { selection, ...rest } = material;
-  const translatedSelection = yield* service.value.translate(selection, authorized);
+  const translatedSelection = yield* service.value.translate(selection, authorized, json);
   return translatedSelection === null ? null : { ...rest, translatedSelection };
 });
 

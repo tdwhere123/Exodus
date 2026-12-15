@@ -20,7 +20,7 @@ type Instance = DocumentServiceManifest & { readonly instanceId: string };
 interface Stage {
   readonly manifest: Instance;
   readonly upstream: Stage | undefined;
-  readonly transform: (text: string) => string;
+  readonly transform: ReturnType<DocumentExtension<unknown>["activate"]>;
   readonly current: () => boolean;
 }
 
@@ -199,7 +199,7 @@ export function makeDocumentServices(
       yield* access.authorize(stage.manifest);
       if (changed())
         return yield* new DocumentServiceError({ service: service.name, reason: "changed" });
-      text = yield* Effect.try({
+      const result = yield* Effect.try({
         try: () => stage.transform(text),
         catch: (cause) =>
           new DocumentServiceError({
@@ -208,6 +208,19 @@ export function makeDocumentServices(
             cause,
           }),
       });
+      text =
+        typeof result === "string"
+          ? result
+          : yield* result.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new DocumentServiceError({
+                    service: stage.manifest.provides.name,
+                    reason: "failed",
+                    cause,
+                  }),
+              ),
+            );
     }
     for (const stage of chain) yield* access.authorize(stage.manifest);
     if (changed())
