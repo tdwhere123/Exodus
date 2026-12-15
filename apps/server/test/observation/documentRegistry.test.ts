@@ -330,15 +330,19 @@ it.effect(
       expect(yield* authorized({ ...target, revision: 3 })).toBe(first.json);
       expect(yield* authorized({ ...target, botId: other, revision: 3 })).toBeUndefined();
       yield* change({ id, action: "grant", botId: other, expectedRevision: 3 });
-      expect(yield* authorized({ ...target, revision: 3 })).toBeUndefined();
+      expect(yield* authorized({ ...target, revision: 3 })).toBe(first.json);
+      expect(yield* authorized({ ...target, botId: other, revision: 3 })).toBeUndefined();
       expect(yield* authorized({ ...target, revision: 4, digest: second.digest })).toBeUndefined();
       yield* change({ id, action: "revoke", botId, expectedRevision: 4 });
+      expect(yield* authorized({ ...target, botId: other, revision: 4 })).toBe(first.json);
       expect(yield* authorized({ ...target, revision: 5 })).toBeUndefined();
       expect(yield* authorized({ ...target, botId: other, revision: 5 })).toBe(first.json);
       const disabled = yield* change({ id, action: "disable", expectedRevision: 5 });
       expect(disabled.botIds).toEqual([other]);
       expect(yield* authorized({ ...target, botId: other, revision: 6 })).toBeUndefined();
       yield* change({ id, action: "enable", expectedRevision: 6 });
+      expect(yield* authorized({ ...target, botId: other, revision: 5 })).toBeUndefined();
+      expect(yield* authorized({ ...target, botId: other, revision: 7 })).toBe(first.json);
       yield* change({ id, action: "publish", ...second, expectedRevision: 7 });
       const upgraded = yield* change({
         id,

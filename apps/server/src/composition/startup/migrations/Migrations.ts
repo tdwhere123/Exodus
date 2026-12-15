@@ -42,6 +42,13 @@ const loader = Migrator.fromRecord({
   "5_GmailExternalAccountIdentity": GmailExternalAccountIdentity,
   "6_InboxNotificationArchive": InboxNotificationArchive,
   "7_DocumentExtensions": DocumentExtensions,
+  "8_DocumentGrantScope": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`ALTER TABLE exodus_document_grants ADD COLUMN valid_from INTEGER NOT NULL DEFAULT 1 CHECK(valid_from > 0)`;
+    // Only the latest catalog revision could authorize a call before this migration.
+    yield* sql`UPDATE exodus_document_grants AS g SET valid_from =
+      (SELECT revision FROM exodus_document_extensions e WHERE e.extension_id = g.extension_id)`;
+  }),
 });
 const migrate = Migrator.make({});
 

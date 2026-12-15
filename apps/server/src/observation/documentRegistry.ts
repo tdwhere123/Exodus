@@ -135,7 +135,7 @@ export const getAuthorizedDocumentPackage = Effect.fn("DocumentRegistry.getAutho
       JOIN exodus_document_packages p ON p.extension_id = e.extension_id AND p.digest = e.installed_digest
       JOIN exodus_document_grants g ON g.extension_id = e.extension_id
       JOIN exodus_bots b ON b.bot_id = g.bot_id
-      WHERE e.extension_id = ${id} AND e.revision = ${revision} AND e.enabled = 1
+      WHERE e.extension_id = ${id} AND ${revision} BETWEEN g.valid_from AND e.revision AND e.enabled = 1
         AND p.digest = ${digest} AND p.withdrawn = 0
         AND b.bot_id = ${botId} AND b.lifecycle = 'active' AND b.deletion_barrier_at IS NULL
     `;
@@ -234,11 +234,16 @@ const applyChange = Effect.fn("DocumentRegistry.applyChange")(function* (
         const [bot] = yield* sql`SELECT 1 FROM exodus_bots WHERE bot_id = ${change.botId}
           AND lifecycle = 'active' AND deletion_barrier_at IS NULL`;
         if (!bot) return yield* new DocumentRegistryError({ reason: "bot_unavailable" });
-        yield* sql`INSERT INTO exodus_document_grants(extension_id, bot_id)
-          VALUES (${id}, ${change.botId}) ON CONFLICT DO NOTHING`;
+        yield* sql`INSERT INTO exodus_document_grants(extension_id, bot_id,valid_from)
+          VALUES (${id}, ${change.botId},${expectedRevision + 1}) ON CONFLICT DO NOTHING`;
       } else if (change.action === "revoke") {
         yield* sql`DELETE FROM exodus_document_grants WHERE extension_id = ${id} AND bot_id = ${change.botId}`;
       } else {
+        // Re-enabling an installation must never revive a pre-disable request.
+        if (change.action === "enable")
+          yield* sql`UPDATE exodus_document_grants
+          SET valid_from=${expectedRevision + 1} WHERE extension_id=${id} AND EXISTS (
+            SELECT 1 FROM exodus_document_extensions WHERE extension_id=${id} AND enabled=0)`;
         yield* sql`UPDATE exodus_document_extensions SET enabled = ${change.action === "enable" ? 1 : 0}
           WHERE extension_id = ${id}`;
       }
