@@ -86,7 +86,7 @@ export const WorkbenchFolderResult = Schema.Union([
     created: Schema.Boolean,
   }),
   Schema.Struct({
-    kind: Schema.Literals(["invalid", "denied", "conflict", "failed", "created_unregistered"]),
+    kind: Schema.Literals(["invalid", "denied", "conflict", "failed", "registration_unknown"]),
   }),
 ]);
 export type WorkbenchFolderResult = typeof WorkbenchFolderResult.Type;

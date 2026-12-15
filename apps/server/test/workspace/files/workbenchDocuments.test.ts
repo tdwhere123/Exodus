@@ -339,5 +339,5 @@ it.effect(
         expect(visible.card.outputs).toEqual([{ documentId, title: draft.name }]);
       yield* workbenchDocuments({ action: "revoke", documentId, botId: peer });
       expect(yield* view()).toMatchObject({ kind: "open", card: { outputs: [] } });
-    }).pipe(Effect.provide(admissionLayer), Effect.provide(runtime())),
+    }).pipe(Effect.provide(admissionLayer.pipe(Layer.provideMerge(runtime())))),
 );

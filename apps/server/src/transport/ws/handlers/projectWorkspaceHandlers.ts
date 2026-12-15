@@ -62,7 +62,7 @@ import {
   verifyHumanOperatePrincipal,
 } from "../../../access/session/HumanPrincipal.ts";
 import { workbenchDocuments } from "../../../workspace/files/workbenchDocuments.ts";
-import { workbenchFolder } from "../../../workspace/project/store/workbenchFolder.ts";
+import { workbenchFolder } from "../../../workspace/project/workbenchFolder.ts";
 import * as WorkspaceFileSystem from "../../../workspace/files/fs/WorkspaceFileSystem.ts";
 import { WorkspaceFileConflictError } from "../../../workspace/files/fs/fileContentRevision.ts";
 import * as WorkspaceFolders from "../../../workspace/files/fs/WorkspaceFolders.ts";

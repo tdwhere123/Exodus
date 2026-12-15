@@ -33,7 +33,7 @@ import {
 import * as EventSink from "../../../../src/execution/engine/commit/EventSink.ts";
 import * as IdAllocator from "@exodus/provider-core/server/IdAllocator";
 import * as ProjectionStore from "../../../../src/execution/engine/projection/ProjectionStore.ts";
-import { workbenchFolder } from "../../../../src/workspace/project/store/workbenchFolder.ts";
+import { workbenchFolder } from "../../../../src/workspace/project/workbenchFolder.ts";
 import * as ProjectStore from "../../../../src/workspace/project/store/ProjectStore.ts";
 import * as RuntimeLayer from "../../../../src/composition/runtime/runtimeLayer.ts";
 import * as ThreadCommandExecutor from "../../../../src/execution/engine/commit/ThreadCommandExecutor.ts";
@@ -1280,7 +1280,28 @@ it.effect(
         "conflict",
       );
       assert.deepEqual(yield* fs.readDirectory(parent), []);
-      const registered = yield* workbenchFolder("local", confirm);
+      if (process.platform !== "win32") {
+        const padded = path.join(parent, "notes ");
+        yield* fs.makeDirectory(padded);
+        yield* fs.makeDirectory(path.join(parent, "notes"));
+        assert.equal(
+          (yield* workbenchFolder("local", { action: "inspect", path: padded })).kind,
+          "invalid",
+        );
+      }
+      const service = yield* ProjectService.ProjectService;
+      const readFailure = Effect.fail(
+        new ProjectService.ProjectOperationError({
+          operation: "read-project",
+          cause: new Error("lost readback"),
+        }),
+      );
+      const registered = yield* workbenchFolder("local", confirm).pipe(
+        Effect.provideService(ProjectService.ProjectService, {
+          ...service,
+          bootstrap: (request) => service.bootstrap(request).pipe(Effect.andThen(readFailure)),
+        }),
+      );
       if (registered.kind !== "registered") return yield* Effect.die(registered);
       assert.isTrue(registered.created);
       assert.equal(registered.workspaceRoot, path.join(parent, choice.childName));
@@ -1301,5 +1322,18 @@ it.effect(
       );
       assert.deepEqual(yield* sql`SELECT bot_id FROM exodus_bot_project_grants`, []);
       assert.deepEqual(yield* sql`SELECT binding_id FROM exodus_execution_bindings`, []);
-    }).pipe(Effect.provide(ProjectStore.layer), Effect.provide(realPaths)),
+      const parentPreview = yield* workbenchFolder("local", { action: "inspect", path: parent });
+      if (parentPreview.kind !== "preview") return yield* Effect.die(parentPreview);
+      const uncertain = yield* workbenchFolder("local", {
+        action: "confirm",
+        path: parent,
+        identity: parentPreview.identity,
+      }).pipe(
+        Effect.provideService(ProjectService.ProjectService, {
+          ...service,
+          bootstrap: () => readFailure,
+        }),
+      );
+      assert.equal(uncertain.kind, "registration_unknown");
+    }).pipe(Effect.provide(ProjectStore.layer.pipe(Layer.provideMerge(realPaths)))),
 );

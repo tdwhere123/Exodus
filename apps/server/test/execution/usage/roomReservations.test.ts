@@ -10,6 +10,7 @@ import {
   type RoomId,
 } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { admitRoomMessage } from "../../../src/conversation/room/admission/roomAdmission.ts";
 import { dispatchRoomDeliveryCommand } from "../../../src/conversation/room/delivery/roomDeliveryCommands.ts";
@@ -76,7 +77,7 @@ it.live(
         assert.deepEqual(yield* sql`SELECT COUNT(*) AS n FROM orchestration_v2_projection_runs`, [
           { n: 0 },
         ]);
-      }).pipe(Effect.provide(globalBudget), Effect.provide(recoveryLayer(directory)));
+      }).pipe(Effect.provide(globalBudget.pipe(Layer.provideMerge(recoveryLayer(directory)))));
     }),
 );
 
@@ -119,9 +120,8 @@ it.live(
         Effect.provide(
           ServerSettings.layerTest({
             usagePeriodBudgets: { byBot: { [cedar]: hard, [birch]: hard } },
-          }),
+          }).pipe(Layer.provideMerge(recoveryLayer(directory))),
         ),
-        Effect.provide(recoveryLayer(directory)),
       );
     }),
 );
@@ -147,6 +147,6 @@ it.live("transfers only the reconciled delivery reservation to a manual retry", 
       assert.deepEqual(yield* sql`SELECT status,retry_count FROM exodus_recipient_deliveries`, [
         { status: "accepted", retry_count: 1 },
       ]);
-    }).pipe(Effect.provide(globalBudget), Effect.provide(recoveryLayer(directory)));
+    }).pipe(Effect.provide(globalBudget.pipe(Layer.provideMerge(recoveryLayer(directory)))));
   }),
 );

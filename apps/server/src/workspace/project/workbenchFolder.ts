@@ -2,14 +2,15 @@ import type { WorkbenchFolderCommand, WorkbenchFolderResult } from "@exodus/cont
 import { CommandId, ProjectId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
-import { identifyProjectRoot } from "../../../platform/filesystem/projectDirectory.ts";
-import { canonicalJsonDigest } from "../../../protocol/command/CommandReceipts.ts";
-import { validDocumentName } from "../../files/fs/documentPath.ts";
-import { projectWorkspaceRejection } from "./projectWorkspaceAdmission.ts";
-import { ProjectService } from "./ProjectService.ts";
-import { ProjectStoreV2 } from "./ProjectStore.ts";
+import { identifyProjectRoot } from "../../platform/filesystem/projectDirectory.ts";
+import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
+import { validDocumentName } from "../files/fs/documentPath.ts";
+import { projectWorkspaceRejection } from "./store/projectWorkspaceAdmission.ts";
+import { ProjectService } from "./store/ProjectService.ts";
+import { ProjectStoreV2 } from "./store/ProjectStore.ts";
 
 const choose = Effect.fn("Workbench.chooseFolder")(function* (
   sessionId: string,
@@ -28,6 +29,8 @@ const choose = Effect.fn("Workbench.chooseFolder")(function* (
   const parent = yield* identifyProjectRoot(input.path, fs);
   const workspaceRoot =
     input.childName === undefined ? parent.realPath : path.join(parent.realPath, input.childName);
+  // WorkspacePaths trims project roots. Never confirm a spelling it would retarget.
+  if (workspaceRoot.trim() !== workspaceRoot) return { kind: "invalid" } as const;
   if (yield* projectWorkspaceRejection(workspaceRoot)) return { kind: "denied" } as const;
   const identity = canonicalJsonDigest({ sessionId, parent, child: input.childName ?? null });
   if (input.action === "inspect") return { kind: "preview", identity, workspaceRoot } as const;
@@ -53,18 +56,29 @@ const choose = Effect.fn("Workbench.chooseFolder")(function* (
     if (owners.length > 1) return { kind: "conflict" } as const;
     if (owners[0])
       return { kind: "registered", projectId: owners[0], workspaceRoot, created: false } as const;
-    const { project, created } = yield* projects.bootstrap({
-      commandId: CommandId.make(uuidV4Unsafe()),
-      projectId: ProjectId.make(uuidV4Unsafe()),
-      title: path.basename(workspaceRoot) || workspaceRoot,
-      workspaceRoot,
-    });
+    const projectId = ProjectId.make(uuidV4Unsafe());
+    const registration = yield* Effect.result(
+      projects.bootstrap({
+        commandId: CommandId.make(uuidV4Unsafe()),
+        projectId,
+        title: path.basename(workspaceRoot) || workspaceRoot,
+        workspaceRoot,
+      }),
+    );
+    if (registration._tag === "Failure") {
+      // A concurrent registration or our own commit may precede a failed readback.
+      const owner = yield* store.findActiveByWorkspaceRoot(workspaceRoot);
+      if (Option.isNone(owner)) return { kind: "registration_unknown" } as const;
+      return {
+        kind: "registered",
+        projectId: owner.value.projectId,
+        workspaceRoot,
+        created: owner.value.projectId === projectId,
+      } as const;
+    }
+    const { project, created } = registration.success;
     return { kind: "registered", projectId: project.id, workspaceRoot, created } as const;
-  }).pipe(
-    Effect.orElseSucceed(
-      () => ({ kind: input.childName === undefined ? "failed" : "created_unregistered" }) as const,
-    ),
-  );
+  }).pipe(Effect.orElseSucceed(() => ({ kind: "registration_unknown" }) as const));
 });
 export const workbenchFolder = Effect.fn("Workbench.folder")(function* (
   sessionId: string,
