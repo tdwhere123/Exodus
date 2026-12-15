@@ -40,6 +40,19 @@ it.live(
   "discloses a pinned selection once and denies retries, overflow, another Bot, stale file and revoked grant",
   () =>
     Effect.gen(function* () {
+      const draft = buildDocumentPackage({
+        manifest: {
+          apiVersion: 1,
+          id: "personal.capitals",
+          version: "1.0.0",
+          provides: { name: "document.extract", major: 1 },
+          input: "document",
+        },
+        title: "Capital letters",
+        permissions: ["selection"],
+        program: { apiVersion: 1, steps: [{ op: "uppercase" }] },
+        tests: [{ input: "abc", expected: "ABC" }],
+      });
       const pi = yield* makePiTestHarness({
         modelOptions: { promptCache: { short: 11 } },
         replies: [
@@ -47,6 +60,7 @@ it.live(
           { chunks: [{ text: "OK." }] },
           { chunks: [{ text: "Done." }] },
           { chunks: [{ text: "Checked." }] },
+          { chunks: [{ text: draft }] },
           { status: 429, message: "Rate limit exceeded. Please try again." },
           { status: 400, message: "This model's maximum context length is 65536 tokens." },
           { chunks: [{ text: "Unexpected continuation without editor data." }] },
@@ -105,7 +119,11 @@ it.live(
             ],
           }),
         );
-        type Disclosure = boolean | "translate" | NonNullable<EditorDisclosure["extractor"]>;
+        type Disclosure =
+          | boolean
+          | "translate"
+          | "draft"
+          | NonNullable<EditorDisclosure["extractor"]>;
         const ask = (botId: BotId, text: string, disclose: Disclosure = true) =>
           send({
             command: MainSendCommand,
@@ -114,18 +132,20 @@ it.live(
             payload: {
               botId,
               text,
-              ...(disclose
-                ? {
-                    editorDisclosure:
-                      disclose === true
-                        ? target
-                        : {
-                            ...target,
-                            translateSelection: true as const,
-                            ...(typeof disclose === "object" ? { extractor: disclose } : {}),
-                          },
-                  }
-                : {}),
+              ...(disclose === "draft"
+                ? { documentDraft: true as const }
+                : disclose
+                  ? {
+                      editorDisclosure:
+                        disclose === true
+                          ? target
+                          : {
+                              ...target,
+                              translateSelection: true as const,
+                              ...(typeof disclose === "object" ? { extractor: disclose } : {}),
+                            },
+                    }
+                  : {}),
             },
           });
         const wait = Effect.fn("EditorDisclosureFixture.wait")(function* (
@@ -251,6 +271,33 @@ it.live(
         ).toBe("catalog");
         expect((yield* wait("Use the revoked extension", provider)).status).toBe("failed");
         expect(pi.endpoint.requestCount).toBe(4);
+        const written = yield* wait("Draft a document package that capitalizes text", "draft");
+        expect(written.status).toBe("completed");
+        const creation = pi.endpoint.requests[4]!;
+        expect((creation.body as { tools?: unknown[] }).tools ?? []).toEqual([]);
+        expect(creation.rawBody).not.toContain(marker);
+        const reply = (yield* store.getThreadProjection(written.threadId)).messages.find(
+          (item) => item.role === "assistant" && item.runId === written.id,
+        );
+        if (!reply) throw new Error("Missing document draft");
+        expect(reply.text).toBe(draft);
+        const checked = yield* manage({ action: "inspect", json: reply.text });
+        if (checked.kind !== "trial" || !checked.passed) throw new Error("Unusable draft");
+        expect(yield* manage({ action: "list" })).toMatchObject({ extensions: [{ id }] });
+        expect(
+          yield* manage({
+            action: "installLocal",
+            json: reply.text,
+            id: checked.id,
+            digest: checked.digest,
+            expectedRevision: 0,
+          }),
+        ).toMatchObject({
+          kind: "catalog",
+          extensions: expect.arrayContaining([
+            expect.objectContaining({ id: checked.id, enabled: false, botIds: [] }),
+          ]),
+        });
         // Retrying through agent.continue would skip before_agent_start. Neither
         // a provider replay nor a continuation without the selection may run.
         for (const reason of ["rate limit", "context overflow"]) {
@@ -263,7 +310,7 @@ it.live(
         expect((yield* wait("Check previous revision")).status).toBe("failed");
         expect((yield* revokeProject("editor-revoke", grant)).outcome.kind).toBe("success");
         expect((yield* ask(bot.botId, "Try after revoke")).outcome.kind).toBe("error");
-        expect(pi.endpoint.requestCount).toBe(6);
+        expect(pi.endpoint.requestCount).toBe(7);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );
