@@ -68,6 +68,8 @@ type CurrentBindingRow = BindingRow & {
   readonly scopeProjectId: string | null;
 };
 type SkillConfigRow = {
+  readonly delegatedWorkers: number;
+  readonly automation: number;
   readonly botId: string;
   readonly skillId: string;
   readonly enabled: number;
@@ -216,7 +218,7 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
     );
     yield* readPages<SkillConfigRow>(
       (after) => sql<SkillConfigRow>`
-        SELECT bot_id AS botId, skill_id AS skillId, enabled, version, updated_at AS updatedAt
+        SELECT bot_id AS botId, skill_id AS skillId, enabled, delegated_workers AS delegatedWorkers, automation, version, updated_at AS updatedAt
         FROM exodus_bot_skill_configs
         ${
           after === undefined
@@ -228,7 +230,9 @@ const readBindingAndSkillSnapshotPages = Effect.fn("ExodusProjection.readBinding
       pageSize,
       (rows) =>
         stage({
-          skillConfigs: rows.map(({ enabled, ...row }) => ({
+          skillConfigs: rows.map(({ enabled, delegatedWorkers, automation, ...row }) => ({
+            delegatedWorkers: delegatedWorkers === 1,
+            automation: automation === 1,
             ...row,
             enabled: enabled === 1,
           })),

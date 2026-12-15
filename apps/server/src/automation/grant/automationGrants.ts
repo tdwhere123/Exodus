@@ -243,7 +243,11 @@ const putOrRevokeGrantInTx = Effect.fn("AutomationGrants.putOrRevokeGrant")(func
       ceiling.allowOfflineCatchup ||
       ceiling.allowedToolIds.length ||
       ceiling.allowedActions.some(
-        (action) => action.executorKind !== "bot_worker" || action.toolIds.length,
+        (action) =>
+          action.executorKind !== "bot_worker" ||
+          action.toolIds.length ||
+          action.allowedSkillIds?.length ||
+          action.externalMcp !== undefined,
       ) ||
       !(yield* getAuthorizedDocumentPackage({
         ...ceiling.summaryTransform,

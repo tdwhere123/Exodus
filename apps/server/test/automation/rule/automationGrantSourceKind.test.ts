@@ -1,4 +1,6 @@
 import { assert, it } from "@effect/vitest";
+import { ToolId } from "@exodus/contracts/execution";
+import type { ExternalMcpTask } from "@exodus/contracts/protocol/mcp";
 import {
   AutomationGrantId,
   BotId,
@@ -20,6 +22,12 @@ const at = "2026-11-26T00:00:00.000Z";
 const botId = BotId.make("bot-grant");
 const projectId = ProjectId.make("project-grant");
 const conversationId = ConversationId.make("conversation-grant");
+const mcpTools = [
+  ToolId.make("tool_search"),
+  ...["tool_search", "exodus_mcp_tools", "exodus_mcp_call"].map((name) =>
+    ToolId.make("mcp__exodus__" + name),
+  ),
+];
 
 const evaluated = (
   subscriptionKind: string,
@@ -31,11 +39,13 @@ const evaluated = (
     targetKey: string;
     filterDigest: string;
   },
+  task?: ExternalMcpTask,
+  approved?: ExternalMcpTask,
 ) =>
   evaluateAutomationGrant({
     liveSourceRead: true,
     projectGranted: true,
-    effectiveToolIds: [],
+    effectiveToolIds: task ? mcpTools : [],
     intervalMs: 60_000,
     subscription: {
       subscriptionId: ObservationSubscriptionId.make("sub-grant"),
@@ -65,7 +75,8 @@ const evaluated = (
         executorKind: "bot_worker" as const,
         subject: "Watch",
         params: {},
-        toolIds: [],
+        toolIds: task ? mcpTools : [],
+        ...(task ? { externalMcp: task } : {}),
         audience: { kind: "bot_private" as const, botId },
         reportTargetConversationId: conversationId,
       },
@@ -93,11 +104,12 @@ const evaluated = (
           {
             schemaVersion: 1,
             executorKind: "bot_worker",
-            toolIds: [],
+            toolIds: task ? mcpTools : [],
+            ...(approved ? { externalMcp: approved } : {}),
             audience: { kind: "bot_private", botId },
           },
         ],
-        allowedToolIds: [],
+        allowedToolIds: task ? mcpTools : [],
         allowedAudiences: [{ kind: "bot_private", botId }],
         allowedReportConversationIds: [conversationId],
         runtimeCeiling: { maxRuntimeMode: "approval-required" },
@@ -118,6 +130,17 @@ const evaluated = (
       updatedAt: at,
     },
   });
+
+it("requires exact MCP task approval in addition to both automation tool ceilings", () => {
+  const task = { serverId: "books", version: 3, tool: "find", argumentsDigest: "a".repeat(64) };
+  const permits = (approved?: ExternalMcpTask) =>
+    evaluated("webhook", builtins.webhook, true, undefined, task, approved).execution;
+  assert.isTrue(permits(task));
+  assert.isFalse(permits());
+  assert.isFalse(permits({ ...task, tool: "list" }));
+  assert.isFalse(permits({ ...task, version: 4 }));
+  assert.isFalse(permits({ ...task, argumentsDigest: "b".repeat(64) }));
+});
 
 it.effect("matches webhook grants across the legacy and canonical source kind", () =>
   Effect.sync(() => {

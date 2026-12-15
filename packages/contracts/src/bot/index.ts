@@ -13,6 +13,7 @@ export {
   BotModelListResult,
   ListBotModelsToolName,
   ManagedSkillPackage,
+  ManagedSkillFiles,
   ManageSkillPackageCommand,
   ManageSkillPackagePayload,
   TimelineBotBatchResultCard,

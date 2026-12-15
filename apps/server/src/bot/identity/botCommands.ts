@@ -160,9 +160,7 @@ const applySetBotSkillEnabled = Effect.fn("BotCommands.setSkillEnabled")(functio
 ) {
   const payload = yield* decodeBotPayload(decodeSetSkillEnabled, envelope.payload);
   const { config, changes } = yield* setBotSkillEnabledInTx({
-    botId: payload.botId,
-    skillId: payload.skillId,
-    enabled: payload.enabled,
+    ...payload,
     expectedVersion: envelope.expectedVersion,
   });
   return { value: config, changes, effects: [] as const };

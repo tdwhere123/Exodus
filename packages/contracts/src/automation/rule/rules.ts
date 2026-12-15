@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { ExternalMcpTask } from "../../protocol/mcp/externalMcp.ts";
 
 import {
   NonNegativeInt,
@@ -6,7 +7,7 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
-import { ToolId } from "../../execution/binding/execution.ts";
+import { SkillId, ToolId } from "../../execution/binding/execution.ts";
 import {
   AutomationGrantId,
   BotId,
@@ -29,6 +30,8 @@ export const AutomationRuleAction = Schema.Struct({
   subject: TrimmedNonEmptyString,
   params: Schema.Record(Schema.String, Schema.Json),
   toolIds: Schema.Array(ToolId),
+  allowedSkillIds: Schema.optionalKey(Schema.Array(SkillId)),
+  externalMcp: Schema.optionalKey(ExternalMcpTask),
   audience: AutomationAudience,
   workflowVersion: Schema.optionalKey(PositiveInt),
   reportTargetConversationId: Schema.optionalKey(Schema.NullOr(ConversationId)),

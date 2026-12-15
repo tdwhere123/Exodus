@@ -1,5 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import { MessageId } from "@exodus/contracts/conversation";
+import { ToolId } from "@exodus/contracts/execution";
+import { pinExternalMcpTask } from "../../../src/access/external-mcp/dispatch.ts";
+import { makeBookMcpFixture } from "../../testkit/access/externalMcp.testkit.ts";
+import { acceptMcpCalls, target, invoke } from "../../testkit/execution/workerMcp.testkit.ts";
 import {
   AutomationGrantId,
   CommandId,
@@ -92,6 +96,7 @@ const setup = Effect.fn("RoomAutomationTest.setup")(function* (
   pi: Pi,
   member: boolean,
   maxCostUnitsPerWindow: number | null = null,
+  books?: ReturnType<typeof makeBookMcpFixture>,
 ) {
   const bots = yield* BotService;
   const rooms = yield* RoomCrudService;
@@ -131,12 +136,23 @@ const setup = Effect.fn("RoomAutomationTest.setup")(function* (
   const grantId = AutomationGrantId.make("observe-room");
   const audience = { kind: "bot_private", botId: bot.botId } as const;
   const scope = { grantId, botId: bot.botId, projectId: null };
+  if (books) yield* books.configure(bot.botId, true);
+  const service = books ? { externalMcp: yield* pinExternalMcpTask(target) } : {};
+  const toolIds = books
+    ? [
+        ToolId.make("tool_search"),
+        ...["tool_search", "exodus_mcp_tools", "exodus_mcp_call"].map((name) =>
+          ToolId.make("mcp__exodus__" + name),
+        ),
+      ]
+    : [];
   const action = {
     schemaVersion: 1,
     executorKind: "bot_worker",
     subject: "Inspect Room observation",
     params: {},
-    toolIds: [],
+    toolIds,
+    ...service,
     audience,
   } as const;
   success(
@@ -150,8 +166,10 @@ const setup = Effect.fn("RoomAutomationTest.setup")(function* (
           schemaVersion: 1,
           sourceSelectors: [{ ownerKind: "room", roomId: room.roomId }],
           triggers: ["webhook"],
-          allowedActions: [{ schemaVersion: 1, executorKind: "bot_worker", toolIds: [], audience }],
-          allowedToolIds: [],
+          allowedActions: [
+            { schemaVersion: 1, executorKind: "bot_worker", toolIds, audience, ...service },
+          ],
+          allowedToolIds: toolIds,
           runtimeCeiling: { maxRuntimeMode: "approval-required" },
           allowedAudiences: [audience],
           minIntervalMs: 0,
@@ -236,6 +254,63 @@ const sourceRequest = ({ sourceRef }: ObservationEvent) => ({
   limit: 1024,
   cursor: null,
 });
+
+it.live(
+  "dispatches an independently authorized MCP task from an approved automation without a parent Run",
+  () =>
+    Effect.gen(function* () {
+      const books = makeBookMcpFixture();
+      const pi = yield* makePiTestHarness({
+        replies: [
+          {
+            chunks: [
+              {
+                toolCalls: [
+                  { id: "search", name: "tool_search", arguments: { query: "exodus_mcp_call" } },
+                ],
+              },
+            ],
+          },
+          invoke("books", target.argumentsJson),
+          { chunks: [{ text: "Observation checked." }] },
+        ],
+      });
+      yield* pi.instance.snapshot.refresh;
+      yield* Effect.gen(function* () {
+        yield* EffectWorker.runDaemonWithOptions({ concurrency: 2 }).pipe(Effect.forkScoped);
+        const { execution, record, createRule } = yield* setup(pi, true, null, books);
+        const { rule } = success(yield* createRule(0));
+        expect(rule.status).toBe("active");
+        yield* record("authorized-observation");
+        yield* drainAutomationFeed();
+        const [delivery] = yield* executionDeliveries();
+        const child = yield* execution.dispatch(delivery!.id);
+        if (!child) return yield* Effect.die(JSON.stringify(yield* executionDeliveries()));
+        yield* Effect.promise(() =>
+          expect.poll(() => pi.endpoint.requestCount, { timeout: 10000 }).toBeGreaterThanOrEqual(2),
+        );
+        const toolNames = (index: number) =>
+          (
+            pi.endpoint.requests[index]!.body as { tools?: { function: { name: string } }[] }
+          ).tools?.map((tool) => tool.function.name) ?? [];
+        expect(toolNames(0)).toContain("tool_search");
+        expect(toolNames(0)).not.toContain("mcp__exodus__exodus_mcp_call");
+        expect(toolNames(1)).toContain("mcp__exodus__exodus_mcp_call");
+        yield* acceptMcpCalls(child, books, ["books"]);
+        yield* Effect.promise(() =>
+          expect.poll(() => pi.endpoint.requestCount, { timeout: 10000 }).toBe(3),
+        );
+        expect(pi.endpoint.requests[2]!.rawBody).toContain("catalog-result");
+        expect(books.calls).toBe(1);
+      }).pipe(
+        Effect.provide(
+          productionPiLayer(pi, { externalMcp: books.io }).pipe(
+            Layer.provideMerge(ServerSettings.layerTest({})),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(piTestServices)),
+);
 
 it.live.each(["member removal", "grant revocation", "Bot archive"] as const)(
   "claims Room facts after approval and revokes the Worker's scoped read on %s",

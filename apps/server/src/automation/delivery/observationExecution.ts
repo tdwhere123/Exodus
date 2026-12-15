@@ -416,6 +416,8 @@ const dispatchWorker = Effect.fn("ObservationExecution.dispatchWorker")(function
               : prompt,
           explicitSources: prepared.refs.map((member) => member.sourceRef),
           allowedToolIds: rule.action.toolIds,
+          allowedSkillIds: rule.action.allowedSkillIds ?? [],
+          ...(rule.action.externalMcp ? { externalMcp: rule.action.externalMcp } : {}),
         },
       },
       {

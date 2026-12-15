@@ -24,7 +24,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { listActiveSourceDisclosuresInTx } from "../../access/disclosure/sourceDisclosureStore.ts";
 import { hasLiveRoomSourceMembershipInTx } from "../../access/disclosure/roomSourceAuthorization.ts";
 import { canonicalJsonDigest } from "../../protocol/command/CommandReceipts.ts";
-import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
+import {
+  permitsExternalMcp,
+  resolveFrozenToolIds,
+} from "../../execution/context/frozenToolAdmission.ts";
 import { readSubscriptionInTx } from "../../observation/truth/observationStore.ts";
 import {
   canonicalObservationSourceKind,
@@ -195,9 +198,12 @@ export function evaluateAutomationGrant(input: {
   const project =
     rule.targetProjectId === grant.projectId &&
     (rule.targetProjectId === null || input.projectGranted);
-  const tools = action.toolIds.every(
-    (id) => input.effectiveToolIds.includes(id) && ceiling.allowedToolIds.includes(id),
-  );
+  const tools =
+    (!action.externalMcp ||
+      (action.executorKind === "bot_worker" && permitsExternalMcp(action.toolIds))) &&
+    action.toolIds.every(
+      (id) => input.effectiveToolIds.includes(id) && ceiling.allowedToolIds.includes(id),
+    );
   const execution =
     grant.revokedAt === null &&
     grant.botId === rule.responsibleBotId &&
@@ -210,7 +216,10 @@ export function evaluateAutomationGrant(input: {
       if (!sameAudience(allowed.audience) || allowed.executorKind !== action.executorKind)
         return false;
       return allowed.executorKind === "bot_worker"
-        ? action.toolIds.every((id) => allowed.toolIds.includes(id))
+        ? action.toolIds.every((id) => allowed.toolIds.includes(id)) &&
+            (action.allowedSkillIds ?? []).every((id) => allowed.allowedSkillIds?.includes(id)) &&
+            canonicalJsonDigest(allowed.externalMcp ?? null) ===
+              canonicalJsonDigest(action.externalMcp ?? null)
         : allowed.workflowName === rule.workflowName &&
             allowed.workflowVersion !== undefined &&
             action.workflowVersion === allowed.workflowVersion;
@@ -264,6 +273,7 @@ export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(funct
   projectId: ProjectId | null,
   ruleId?: ObservationRuleId,
   disclosureScope: "subscription" | "source_or_subscription" = "source_or_subscription",
+  externalMcp?: ObservationRule["action"]["externalMcp"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [bot] = yield* sql`
@@ -299,6 +309,8 @@ export const automationScopeInTx = Effect.fn("AutomationGrants.readScope")(funct
     liveSourceRead,
     effectiveToolIds: yield* resolveFrozenToolIds({
       kind: "ephemeral_worker",
+      botId,
+      ...(externalMcp ? { workerMcp: { mode: "automation" as const, task: externalMcp } } : {}),
       grantedProjectId: projectGranted ? projectId : null,
     }),
     intervalMs:
@@ -349,6 +361,7 @@ export const checkRuleActivationInTx = Effect.fn("AutomationRuleActivation.check
     rule.targetProjectId,
     rule.ruleId,
     "subscription",
+    rule.action.externalMcp,
   );
   if (
     !Object.values(evaluateAutomationGrant({ ...scope, subscription, rule, grant })).every(Boolean)

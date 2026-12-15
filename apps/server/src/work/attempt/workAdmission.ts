@@ -25,7 +25,7 @@ import type {
   WorkOrigin,
 } from "@exodus/contracts/work";
 import { derive } from "@exodus/provider-core/server/IdAllocator";
-import type { DiscoveredBotSkill } from "@exodus/shared/exodusSkills";
+import { isManagedSkill, type DiscoveredBotSkill } from "@exodus/shared/exodusSkills";
 import * as Context from "effect/Context";
 import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -58,7 +58,10 @@ import {
   prepareIsolatedWorkerWorkspace,
   prepareProjectWorkerWorkspace,
 } from "./workerWorkspacePreparation.ts";
-import { resolveFrozenToolIds } from "../../execution/context/frozenToolAdmission.ts";
+import {
+  managedSkillFileTool,
+  resolveWorkerCeiling,
+} from "../../execution/context/frozenToolAdmission.ts";
 import {
   workerGoalSuffix,
   workerPromptMessageId,
@@ -80,6 +83,8 @@ export interface WorkBotParticipantShape {
     defaultEffort?: "medium" | "off",
   ) => BotModelReadiness;
   readonly resolveAllowedSkillIds: (input: {
+    readonly mode: "delegated" | "automation";
+    readonly senderSkillVersions?: Readonly<Record<string, number>>;
     readonly sql: SqlClient.SqlClient;
     readonly discovered: ReadonlyArray<DiscoveredBotSkill>;
     readonly botId: BotId;
@@ -111,7 +116,7 @@ const unavailable = { _tag: "configuration_unavailable" } as const;
 const decodeBinding = Schema.decodeUnknownEffect(ExecutionBindingProjection);
 
 export type WorkerActor =
-  | { readonly kind: "retry" }
+  | { readonly kind: "retry"; readonly versions: Readonly<Record<string, number>> }
   | { readonly kind: "bot"; readonly caller: ExecutionCallerContext; readonly runId: RunId }
   | {
       readonly kind: "automation";
@@ -314,6 +319,12 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
     const now = yield* DateTime.now;
     const title = payload.title ?? payload.goal;
     const skillBotId = actor.kind === "bot" ? actor.caller.botId : bot.botId;
+    const task = payload.externalMcp;
+    if (task && actor.kind === "workflow_step") return yield* Effect.fail(denied);
+    const { senderSkills, senderSkillVersions, allowedToolIds } = yield* resolveWorkerCeiling(
+      payload,
+      actor.kind === "bot" ? actor : undefined,
+    );
 
     const preparedEnv =
       payload.projectId === null
@@ -349,6 +360,8 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
       projectRoot: preparedEnv.projectRoot,
       botVersion: bot.version,
       skillBotId,
+      senderSkills,
+      senderSkillVersions: actor.kind === "retry" ? actor.versions : senderSkillVersions,
       discovered: preparedEnv.discovered,
       snapshot: {
         snapshotId,
@@ -359,12 +372,8 @@ const prepareAttemptWithResolvedContext = Effect.fn("WorkerAdmission.prepareWith
         t3ThreadId: childThreadId,
         modelSelection: preparedEnv.modelSelection,
         workspaceIdentity: preparedEnv.workspaceIdentity,
-        allowedToolIds: yield* resolveFrozenToolIds({
-          kind: "ephemeral_worker",
-          grantedProjectId: payload.projectId,
-          hasConversation: origin !== null,
-          requestedToolIds: payload.allowedToolIds,
-        }),
+        ...(task ? { externalMcp: task } : {}),
+        allowedToolIds,
         toolPolicyRevision: Revision.make(1),
         createdAt: DateTime.formatIso(now),
         ...(payload.explicitSources === undefined
@@ -567,6 +576,36 @@ interface PreparedWorkerAdmissionInput {
   readonly resumeWorkItem?: WorkItem;
 }
 
+const resolveWorkerSkillsInTx = Effect.fn("WorkerAdmission.resolveSkills")(function* ({
+  payload,
+  actor,
+  prepared,
+}: PreparedWorkerAdmissionInput) {
+  const botParticipant = yield* WorkBotParticipant;
+  const sql = yield* SqlClient.SqlClient;
+  const allowedSkillIds = (yield* botParticipant.resolveAllowedSkillIds({
+    mode: payload.origin.initiator.kind === "bot" ? "delegated" : "automation",
+    ...(actor.kind === "bot" || actor.kind === "retry"
+      ? { senderSkillVersions: prepared.senderSkillVersions }
+      : {}),
+    sql,
+    discovered: prepared.discovered,
+    botId: prepared.skillBotId,
+    targetProjectId: payload.projectId,
+  })).filter((id) => {
+    if (payload.allowedSkillIds && !payload.allowedSkillIds.includes(id)) return false;
+    if (!isManagedSkill(id)) return true;
+    if (actor.kind === "bot") return prepared.senderSkills.includes(id);
+    return (
+      (actor.kind === "automation" || actor.kind === "retry") &&
+      payload.allowedSkillIds !== undefined
+    );
+  });
+  if (payload.allowedSkillIds?.some((id) => isManagedSkill(id) && !allowedSkillIds.includes(id)))
+    return yield* Effect.fail(denied);
+  return allowedSkillIds;
+});
+
 const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(function* (
   input: PreparedWorkerAdmissionInput,
 ) {
@@ -580,17 +619,7 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
     retry === undefined ? payload.origin.messageId : null,
   );
   const now = DateTime.formatIso(yield* DateTime.now);
-  const botParticipant = yield* WorkBotParticipant;
-  const sql = yield* SqlClient.SqlClient;
-  const allowedSkillIds =
-    payload.projectId === null
-      ? []
-      : (yield* botParticipant.resolveAllowedSkillIds({
-          sql,
-          discovered: prepared.discovered,
-          botId: prepared.skillBotId,
-          targetProjectId: payload.projectId,
-        })).filter((id) => payload.allowedSkillIds?.includes(id) ?? true);
+  const allowedSkillIds = yield* resolveWorkerSkillsInTx(input);
   const resolvedAudience = resolveWorkerAudience(origin, payload);
   const binding = yield* insertWorkerBinding(prepared, payload.origin.conversationId, payload, now);
   const pinnedDisclosures = yield* validateAndPinWorkerSources({
@@ -614,6 +643,9 @@ const admitPreparedWorkerInTx = Effect.fn("WorkerAdmission.admitPrepared")(funct
   });
   const snapshot: ExecutionSnapshotAdmission = {
     ...prepared.snapshot,
+    allowedToolIds: allowedSkillIds.some(isManagedSkill)
+      ? prepared.snapshot.allowedToolIds
+      : prepared.snapshot.allowedToolIds.filter((id) => id !== managedSkillFileTool),
     ...automation,
     disclosures: pinnedDisclosures,
     sourceDependencies: payload.explicitSources ?? [],

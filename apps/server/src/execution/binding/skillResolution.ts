@@ -21,9 +21,11 @@ import {
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import type * as SqlClient from "effect/sql/SqlClient";
+import { ManagedSkillFileToolName } from "../../access/tool-policy/toolExposurePolicy.ts";
 import {
   managedSkillsSupported,
   parseSkillDocument,
+  skillFilesJson,
 } from "../../host/settings/managedSkillPackages.ts";
 import type { ProviderInstanceRegistry } from "../provider/registry/ProviderInstanceRegistry.ts";
 
@@ -250,7 +252,60 @@ interface GrantedSkill {
   readonly name: string;
   readonly document: string;
   readonly digest: string;
+  readonly filesJson: string | null;
+  readonly grantVersion: number;
 }
+
+const invalid = { _tag: "target_invalidated" } as const;
+const decodeFiles = Schema.decodeUnknownEffect(skillFilesJson);
+const grantedPackages = Effect.fn("ManagedSkills.grantedPackages")(function* (
+  sql: SqlClient.SqlClient | undefined,
+  snapshot: ExecutionSnapshot,
+  digest?: string,
+) {
+  const ids = [...new Set(snapshot.allowedSkillIds.filter(isManagedSkill))];
+  if (!ids.length) return [];
+  if (!sql || !(yield* managedSkillsSupported)) return yield* Effect.fail(invalid);
+  // Re-enabling a grant or changing the allowed audience cannot revive a frozen Run.
+  const rows = yield* sql<GrantedSkill>`
+    SELECT p.skill_id AS skillId, p.name, p.document, p.digest, p.files_json AS filesJson, c.version AS grantVersion
+    FROM exodus_execution_bindings b
+    JOIN exodus_bot_skill_configs c ON c.bot_id = b.bot_id AND c.enabled = 1
+    JOIN exodus_managed_skills p ON p.skill_id = c.skill_id AND p.enabled = 1
+    WHERE b.binding_id = ${snapshot.bindingId} AND b.generation = ${snapshot.bindingGeneration}
+      AND b.conversation_id IS ${snapshot.conversationId} AND b.project_id IS ${snapshot.projectId}
+      AND b.thread_id = ${snapshot.t3ThreadId} AND b.status = 'valid'
+      AND (b.kind <> 'ephemeral_worker' OR ${snapshot.origin?.kind === "bot" ? sql`c.delegated_workers=1` : sql`c.automation=1`})
+      ${digest === undefined ? sql`` : sql`AND p.digest=${digest}`}
+      AND p.skill_id IN ${sql.in(ids)} ORDER BY p.skill_id
+  `;
+  if (rows.length !== (digest === undefined ? ids.length : 1)) return yield* Effect.fail(invalid);
+  return yield* Effect.forEach(rows, (row) =>
+    Effect.gen(function* () {
+      if (snapshot.managedSkillVersions?.[row.skillId] !== row.grantVersion)
+        return yield* Effect.fail(invalid);
+      const resources =
+        row.filesJson === null
+          ? undefined
+          : yield* decodeFiles(row.filesJson).pipe(Effect.mapError(() => invalid));
+      const doc = yield* parseSkillDocument(row.document, resources);
+      if (doc.digest !== row.digest || doc.name !== row.name) return yield* Effect.fail(invalid);
+      return { skillId: row.skillId, doc, resources };
+    }),
+  );
+});
+
+export const readManagedSkillFile = Effect.fn("ManagedSkills.readFile")(function* (
+  sql: SqlClient.SqlClient,
+  snapshot: ExecutionSnapshot,
+  digest: string,
+  path: string,
+) {
+  const [pkg] = yield* grantedPackages(sql, snapshot, digest);
+  const resource = pkg?.resources?.find((file) => file.path === path);
+  if (!resource) return yield* Effect.fail(invalid);
+  return resource.contents;
+});
 
 // Pi accepts individual files only. A private directory exists only for the lifetime of this
 // Host, and only if a granted skill is actually used. No caller can supply a filesystem path.
@@ -268,37 +323,31 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
         .pipe(Scope.provide(scope), Effect.flatMap(fs.realPath)),
     ),
   );
-  const invalid = { _tag: "target_invalidated" } as const;
   return Effect.fn("ManagedSkills.resolveGranted")(function* (snapshot: ExecutionSnapshot) {
-    const ids = [...new Set(snapshot.allowedSkillIds.filter(isManagedSkill))];
-    if (ids.length === 0) return [];
-    if (!sql || !(yield* managedSkillsSupported)) return yield* Effect.fail(invalid);
-
-    // A queued snapshot must not revive a package after a revoke, upgrade or uninstall.
-    const rows = yield* sql<GrantedSkill>`
-      SELECT p.skill_id AS skillId, p.name, p.document, p.digest
-      FROM exodus_execution_bindings b
-      JOIN exodus_bot_skill_configs c ON c.bot_id = b.bot_id AND c.enabled = 1
-      JOIN exodus_managed_skills p ON p.skill_id = c.skill_id AND p.enabled = 1
-      WHERE b.binding_id = ${snapshot.bindingId} AND b.generation = ${snapshot.bindingGeneration}
-        AND b.conversation_id IS ${snapshot.conversationId} AND b.project_id IS ${snapshot.projectId}
-        AND b.thread_id = ${snapshot.t3ThreadId} AND b.status = 'valid'
-        AND p.skill_id IN ${sql.in(ids)} ORDER BY p.skill_id
-    `;
-    if (rows.length !== ids.length) return yield* Effect.fail(invalid);
+    const rows = yield* grantedPackages(sql, snapshot);
+    if (!rows.length) return [];
     const root = yield* directory;
     return yield* Effect.forEach(rows, (row) =>
       Effect.gen(function* () {
-        const doc = yield* parseSkillDocument(row.document);
-        if (doc.digest !== row.digest || doc.name !== row.name) return yield* Effect.fail(invalid);
+        const { doc, resources } = row;
+        const markdown = resources
+          ? doc.markdown +
+            `\n\nRead-only text via ${ManagedSkillFileToolName}. Never execute package scripts.\nDigest: ` +
+            doc.digest +
+            "\nPaths:\n" +
+            resources
+              .map((resource) => resource.path)
+              .sort()
+              .join("\n")
+          : doc.markdown;
         const file = path.join(root, `${doc.digest}.md`);
         yield* lock.withPermits(1)(
           Effect.gen(function* () {
             if (!(yield* fs.exists(file))) {
-              yield* fs.writeFileString(file, doc.markdown, { flag: "wx", mode: 0o600 });
+              yield* fs.writeFileString(file, markdown, { flag: "wx", mode: 0o600 });
             } else if (
               (yield* fs.realPath(file)) !== file ||
-              (yield* fs.readFileString(file)) !== doc.markdown
+              (yield* fs.readFileString(file)) !== markdown
             ) {
               return yield* Effect.fail(invalid);
             }

@@ -8,3 +8,4 @@ export * from "./presence/presence.ts";
 import * as PersonaEnvelopes from "./persona/envelopes.ts";
 import * as PersonaState from "./persona/state.ts";
 export const Persona = { ...PersonaEnvelopes, ...PersonaState };
+export { prepareSkillDirectory } from "./identity/skillDirectory.ts";

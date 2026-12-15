@@ -7,16 +7,19 @@ import {
 import { BotHistoryToolNames } from "@exodus/contracts/conversation";
 import { DEFAULT_NO_PROJECT_TOOL_IDS, ToolId } from "@exodus/contracts/execution";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
-import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { StartWorkerPayload } from "@exodus/contracts/work";
+import { readExecutionSnapshot } from "../binding/executionSnapshots.ts";
+import type { BotId, ProjectId, RunId } from "@exodus/contracts/protocol/identity";
 import { canonicalizeToolId } from "@exodus/provider-core/server/toolCeiling";
 import { HTML_RENDER_TOOL_NAME } from "@exodus/shared/htmlRender";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { hasExternalMcpGrant } from "../../access/external-mcp/grants.ts";
+import { hasExternalMcpGrant, type WorkerMcpAdmission } from "../../access/external-mcp/grants.ts";
 import {
   ExtensionAssistantToolName,
+  ManagedSkillFileToolName,
   ExternalMcpToolsName,
   ExternalMcpCallName,
   FileDraftToolName,
@@ -29,8 +32,13 @@ import {
   TOOL_SEARCH_NAME,
 } from "../../access/tool-policy/toolExposurePolicy.ts";
 import { ServerSettingsService } from "../../host/settings/serverSettings.ts";
+import { hasManagedSkillFiles } from "../../host/settings/managedSkillPackages.ts";
 
 const mcp = (name: string) => ToolId.make(`mcp__exodus__${name}`);
+export const managedSkillFileTool = mcp(ManagedSkillFileToolName);
+const externalMcpTools = [mcp(ExternalMcpToolsName), mcp(ExternalMcpCallName)];
+export const permitsExternalMcp = (ids: ReadonlyArray<ToolId>) =>
+  [...discoveryTools, ...externalMcpTools].every((id) => ids.includes(id));
 const discoveryTools = [...DEFAULT_NO_PROJECT_TOOL_IDS, mcp(TOOL_SEARCH_NAME)];
 const nativeProjectTools = ["read", "write", "edit", "grep", "find", "ls", "bash"].map((id) =>
   ToolId.make(id),
@@ -127,6 +135,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   readonly isHumanRoomCoordinator?: boolean;
   readonly canReplyToRoomInviter?: boolean;
   readonly hasConversation?: boolean;
+  readonly workerMcp?: WorkerMcpAdmission;
   readonly requestedToolIds?: ReadonlyArray<ToolId> | undefined;
 }) {
   // task_status stays out of this set. systemWakeSnapshot is the only writer that adds it.
@@ -135,10 +144,19 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   if (!worker || input.hasConversation === true) tools.push(mcp("exodus_ui"));
   if (!worker) tools.push(...conversationTools);
   if (input.kind === "bot_main") tools.push(mcp(ExtensionAssistantToolName));
-  if (!worker && input.botId) {
+  if (input.botId) {
     const sql = Option.getOrUndefined(yield* Effect.serviceOption(SqlClient.SqlClient));
-    if (sql && (yield* hasExternalMcpGrant(sql, input.botId))) {
-      tools.push(mcp(ExternalMcpToolsName), mcp(ExternalMcpCallName));
+    if (
+      sql &&
+      (yield* hasManagedSkillFiles(sql, input.botId).pipe(Effect.orElseSucceed(() => false)))
+    )
+      tools.push(managedSkillFileTool);
+    if (
+      sql &&
+      (!worker || input.workerMcp !== undefined) &&
+      (yield* hasExternalMcpGrant(sql, input.botId, input.workerMcp))
+    ) {
+      tools.push(...externalMcpTools);
     }
   }
   if (input.kind === "room_member" && input.isHumanRoomCoordinator === true)
@@ -166,4 +184,43 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
   }
   const requested = input.requestedToolIds?.map(canonicalizeToolId);
   return requested === undefined ? tools : tools.filter((tool) => requested.includes(tool));
+});
+
+// A parent can narrow its own ceiling, never grant a Worker access to newly installed tools.
+export const resolveWorkerCeiling = Effect.fn("FrozenToolAdmission.worker")(function* (
+  payload: StartWorkerPayload,
+  sender?: { readonly caller: ExecutionCallerContext; readonly runId: RunId },
+) {
+  const task = payload.externalMcp;
+  const denied = { _tag: "permission_denied" } as const;
+  const parent = sender
+    ? yield* readExecutionSnapshot({ runId: sender.runId }).pipe(
+        Effect.catchTags({ SchemaError: () => Effect.fail(denied) }),
+      )
+    : undefined;
+  const bound =
+    parent &&
+    sender &&
+    parent.bindingId === sender.caller.bindingId &&
+    parent.bindingGeneration === sender.caller.generation
+      ? parent
+      : undefined;
+  if (task && sender && (!bound || !permitsExternalMcp(bound.allowedToolIds)))
+    return yield* Effect.fail(denied);
+  const mode =
+    payload.origin.initiator.kind === "bot" ? ("delegated" as const) : ("automation" as const);
+  const allowedToolIds = yield* resolveFrozenToolIds({
+    kind: "ephemeral_worker",
+    botId: payload.responsibleBotId,
+    grantedProjectId: payload.projectId,
+    hasConversation: payload.origin.conversationId !== null,
+    requestedToolIds: payload.allowedToolIds,
+    ...(task ? { workerMcp: { mode, task } } : {}),
+  });
+  if (task && !permitsExternalMcp(allowedToolIds)) return yield* Effect.fail(denied);
+  return {
+    senderSkills: bound?.allowedSkillIds ?? [],
+    senderSkillVersions: bound?.managedSkillVersions ?? {},
+    allowedToolIds,
+  };
 });

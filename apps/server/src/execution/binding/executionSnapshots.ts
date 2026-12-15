@@ -12,6 +12,7 @@ import {
 } from "@exodus/contracts/execution";
 import { SourceRevisionRef } from "@exodus/contracts/source";
 import { WorkerRequiredArtifacts } from "@exodus/contracts/work";
+import { isManagedSkill } from "@exodus/shared/exodusSkills";
 import type { SqlError } from "effect/sql/SqlError";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 
@@ -56,7 +57,7 @@ export class DispatchExecutionSnapshot extends Context.Reference<ExecutionSnapsh
 
 export type ExecutionSnapshotAdmission = Omit<
   typeof StoredExecutionSnapshot.Type,
-  "personaVersionRefs"
+  "personaVersionRefs" | "managedSkillVersions"
 >;
 
 const loadSnapshotBinding = Effect.fn("ExodusExecutionSnapshots.readBinding")(function* (
@@ -91,7 +92,21 @@ export const freezeExecutionSnapshot = Effect.fn("ExodusExecutionSnapshots.freez
         if (Option.isNone(documents)) return false;
         personaVersionRefs = yield* documents.value.resolveVersionRefs(binding.botId);
       }
-      const json = yield* encodeSnapshot({ ...snapshot, personaVersionRefs });
+      const managedIds = [...new Set(snapshot.allowedSkillIds.filter(isManagedSkill))];
+      const grants =
+        managedIds.length === 0
+          ? []
+          : yield* sql<{ skillId: string; version: number }>`
+        SELECT skill_id AS skillId, version FROM exodus_bot_skill_configs
+        WHERE bot_id=${binding.botId} AND enabled=1 AND skill_id IN ${sql.in(managedIds)}`;
+      if (grants.length !== managedIds.length) return false;
+      const json = yield* encodeSnapshot({
+        ...snapshot,
+        personaVersionRefs,
+        ...(grants.length
+          ? { managedSkillVersions: Object.fromEntries(grants.map((g) => [g.skillId, g.version])) }
+          : {}),
+      });
       yield* sql`
       INSERT INTO exodus_execution_snapshots (snapshot_id, snapshot_json)
       VALUES (${snapshot.snapshotId}, ${json})

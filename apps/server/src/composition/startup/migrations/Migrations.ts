@@ -18,6 +18,8 @@ import {
   type SqliteMigratorContract,
 } from "../../../platform/sqlite/SqliteMigrationSupport.ts";
 import ExtensionCatalog from "./ExtensionCatalog.ts";
+import ExternalMcpDelegation from "./ExternalMcpDelegation.ts";
+import ManagedSkillFiles from "./ManagedSkillFiles.ts";
 import ExtensionRequests from "./ExtensionRequests.ts";
 import Matters from "./Matters.ts";
 import WorkbenchDocuments from "./WorkbenchDocuments.ts";
@@ -37,6 +39,8 @@ const loader = Migrator.fromRecord({
   "11_Matters": Matters,
   "12_ExtensionRequests": ExtensionRequests,
   "13_ExtensionCatalog": ExtensionCatalog,
+  "14_ExternalMcpDelegation": ExternalMcpDelegation,
+  "15_ManagedSkillFiles": ManagedSkillFiles,
   "1_ExodusV010": ExodusV010,
   "2_ExternalCollectionHealth": Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

@@ -1,4 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
+import { makeBookMcpFixture } from "../testkit/access/externalMcp.testkit.ts";
 import {
   RoomSendMessageCommand,
   RoomSendMessageResult,
@@ -23,10 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { SourceAuthorization } from "../../src/access/disclosure/SourceAuthorization.ts";
-import {
-  ExternalMcpRegistry,
-  makeExternalMcpRegistry,
-} from "../../src/access/external-mcp/registry.ts";
+import { ExternalMcpRegistry } from "../../src/access/external-mcp/registry.ts";
 import { BotService } from "../../src/bot/identity/BotService.ts";
 import { HtmlPreviewBrowser } from "../../src/content/artifact/HtmlRender.ts";
 import { HtmlProjectFiles } from "../../src/content/artifact/projectFiles.ts";
@@ -52,6 +50,7 @@ import { ServerEnvironment } from "../../src/platform/identity/ServerEnvironment
 import { ProjectService } from "../../src/workspace/project/store/ProjectService.ts";
 import { ManagedProjectFolders } from "../../src/workspace/project/store/ManagedProjectFolders.ts";
 import { WorkService } from "../../src/work/item/workService.ts";
+import { pinExternalMcpTask } from "../../src/access/external-mcp/dispatch.ts";
 import {
   initializeMcp,
   makeExecutionHttp,
@@ -488,7 +487,7 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
 );
 
 it.live(
-  "discovers an external tool on an admitted Main Run, calls once and honors live revocation",
+  "binds a delegated external call to one Worker task, limits arguments and honors live revocation on both Runs",
   () =>
     Effect.gen(function* () {
       const harness = yield* JourneyHarness;
@@ -501,66 +500,9 @@ it.live(
         identityColor: "sage",
         defaultModel: DEFAULT_MODEL_A,
       });
-      let calls = 0;
-      const registry = yield* makeExternalMcpRegistry({
-        resolve: () => Effect.succeed(["93.184.216.34"]),
-        send: ({ body }) =>
-          Effect.sync(() => {
-            assert(body);
-            const req = JSON.parse(body);
-            if (req.method === "tools/call") {
-              calls++;
-              assert.deepEqual(req.params, { name: "find", arguments: { query: "Penguin" } });
-            }
-            const result =
-              req.method === "initialize"
-                ? { protocolVersion: "2025-11-25", capabilities: { tools: {} } }
-                : req.method === "tools/list"
-                  ? {
-                      tools: [
-                        {
-                          name: "find",
-                          inputSchema: {
-                            type: "object",
-                            properties: { query: { type: "string" } },
-                          },
-                        },
-                      ],
-                    }
-                  : { content: [{ type: "text", text: "catalog-result" }] };
-            return {
-              status: req.method === "notifications/initialized" ? 202 : 200,
-              headers: { "content-type": "application/json" },
-              body: new TextEncoder().encode(
-                JSON.stringify({ jsonrpc: "2.0", id: req.id, result }),
-              ),
-            };
-          }),
-      });
+      const fixture = makeBookMcpFixture();
+      const registry = yield* fixture.configure(bot.botId);
       const serverId = "books";
-      yield* registry.change({
-        serverId,
-        requestId: RequestId.make("config"),
-        expectedVersion: 0,
-        change: {
-          kind: "configure",
-          name: "Books",
-          endpoint: "https://books.example/mcp",
-          credential: null,
-        },
-      });
-      yield* registry.change({
-        serverId,
-        requestId: RequestId.make("check"),
-        expectedVersion: 1,
-        change: { kind: "check" },
-      });
-      yield* registry.change({
-        serverId,
-        requestId: RequestId.make("grant"),
-        expectedVersion: 2,
-        change: { kind: "grant", botId: bot.botId, tools: ["find"] },
-      });
       const sent = yield* (yield* MainService).send({ botId: bot.botId, text: "Look up a book" });
       const snapshot = yield* readExecutionSnapshot({ snapshotId: sent.result.snapshotId });
       assert(snapshot);
@@ -603,7 +545,7 @@ it.live(
       expect(list).not.toContain("https://books.example");
       const target = { serverId, version: 3, tool: "find" };
       expect(yield* call("exodus_mcp_tools", { target })).toContain("query");
-      expect(calls).toBe(0);
+      expect(fixture.calls).toBe(0);
       const input = {
         ...target,
         requestId: "first",
@@ -613,6 +555,69 @@ it.live(
       expect(result).toContain("untrustedData");
       expect(result).toContain("catalog-result");
       expect(yield* call("exodus_mcp_call", input)).toContain("already has a dispatch claim");
+      const task = yield* pinExternalMcpTask({ ...target, argumentsJson: input.argumentsJson });
+      const receipt = yield* (yield* WorkService).startWorker(
+        {
+          requestId: RequestId.make("books:delegate"),
+          payload: {
+            origin: {
+              conversationId: caller.conversationId,
+              bindingId: caller.bindingId,
+              messageId: null,
+              initiator: { kind: "bot", botId: bot.botId },
+              audience: { kind: "bot_private", botId: bot.botId },
+            },
+            responsibleBotId: bot.botId,
+            projectId: null,
+            parentRunId: runId,
+            goal: "Look up a book",
+            completionCondition: "Report the match",
+            prompt: "Find Penguin",
+            externalMcp: task,
+          },
+        },
+        { kind: "bot", caller, runId },
+      );
+      assert(receipt.outcome.kind === "success");
+      const worker = yield* decodeStartWorkerResult(receipt.outcome.value);
+      assert(worker.attempt.executionSnapshotId !== null);
+      const workerSnapshot = yield* readExecutionSnapshot({
+        snapshotId: worker.attempt.executionSnapshotId,
+      });
+      assert(workerSnapshot);
+      expect(workerSnapshot.externalMcp).toEqual(task);
+      const workerRun = yield* activateSnapshot(workerSnapshot);
+      const { config: workerConfig } = yield* http.issue(
+        workerRun.runId,
+        DEFAULT_PI_INSTANCE,
+        workerRun.caller,
+      );
+      const workerSession = yield* initializeMcp(workerConfig);
+      const workerCall = Effect.fn("ExternalMcpTest.workerCall")(function* (
+        name: string,
+        args: object,
+      ) {
+        const response = yield* mcpRequest(
+          workerConfig,
+          "tools/call",
+          { name, arguments: args },
+          workerSession,
+          "deferred",
+        );
+        expect(response.status).toBe(200);
+        return yield* Effect.promise(() => response.text());
+      });
+      for (const query of ["exodus_mcp_tools", "exodus_mcp_call"])
+        expect(yield* workerCall("tool_search", { query })).toContain(query);
+      expect(yield* workerCall("exodus_mcp_tools", {})).toContain("Books");
+      expect(
+        yield* workerCall("exodus_mcp_call", { ...input, argumentsJson: '{"query":"other"}' }),
+      ).toContain("capability_denied");
+      expect(fixture.calls).toBe(1);
+      expect(yield* workerCall("exodus_mcp_call", input)).toContain("catalog-result");
+      expect(yield* workerCall("exodus_mcp_call", { ...input, requestId: "again" })).toContain(
+        "already has a dispatch claim",
+      );
       yield* registry.change({
         serverId,
         requestId: RequestId.make("revoke"),
@@ -622,6 +627,7 @@ it.live(
       expect(yield* call("exodus_mcp_call", { ...input, requestId: "second" })).toContain(
         "capability_denied",
       );
-      expect(calls).toBe(1);
+      expect(yield* workerCall("exodus_mcp_call", input)).toContain("capability_denied");
+      expect(fixture.calls).toBe(2);
     }).pipe(Effect.provide(makeJourneyLayer())),
 );

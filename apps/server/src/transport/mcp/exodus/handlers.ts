@@ -80,6 +80,7 @@ import type {
   BotHistoryPrincipal,
 } from "../../../conversation/history/historyScope.ts";
 import { WorkService } from "../../../work/item/workService.ts";
+import { pinExternalMcpTask } from "../../../access/external-mcp/dispatch.ts";
 
 const isMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isCreateViewError = Schema.is(RichViewCreateError);
@@ -404,7 +405,7 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
       service.context(principal, input),
     ),
   ),
-  [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, ...input }) =>
+  [StartWorkerToolName]: McpToolAccess.actsAsCaller(({ requestId, externalMcp, ...input }) =>
     Effect.gen(function* () {
       const unauthorized = new OrchestratorMcpFailure({
         code: "capability_denied",
@@ -417,6 +418,17 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
         Effect.mapError(() => unauthorized),
       );
       if (caller === undefined || caller.kind === "ephemeral_worker") return yield* unauthorized;
+      const task = externalMcp
+        ? yield* pinExternalMcpTask(externalMcp).pipe(
+            Effect.mapError(
+              () =>
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: "Expected externalMcp.argumentsJson to be a JSON object.",
+                }),
+            ),
+          )
+        : undefined;
       const workers = yield* Effect.serviceOption(WorkService);
       if (Option.isNone(workers)) return yield* failWrite("Worker admission is unavailable.");
       const receipt = yield* workers.value
@@ -425,6 +437,7 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
             requestId: WorkRequestId.make(`worker:${caller.bindingId}:${requestId}`),
             payload: {
               ...input,
+              ...(task ? { externalMcp: task } : {}),
               responsibleBotId: caller.botId,
               parentRunId: execution.runId,
               origin: {

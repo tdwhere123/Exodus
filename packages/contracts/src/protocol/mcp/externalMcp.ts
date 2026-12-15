@@ -1,6 +1,11 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../identity/baseSchemas.ts";
+import {
+  NonNegativeInt,
+  PositiveInt,
+  RunId,
+  TrimmedNonEmptyString,
+} from "../identity/baseSchemas.ts";
 import { BotId, RequestId } from "../identity/ids.ts";
 import { SecretProviderId, SecretReference } from "../identity/secretReference.ts";
 
@@ -9,7 +14,30 @@ const DisplayName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
 const Endpoint = TrimmedNonEmptyString.check(Schema.isMaxLength(2048));
 export const ExternalMcpToolName = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,128}$/));
 const ToolNames = Schema.Array(ExternalMcpToolName).check(Schema.isMaxLength(256));
-const Grant = Schema.Struct({ botId: BotId, tools: ToolNames });
+export const ExternalMcpTask = Schema.Struct({
+  serverId: ServerId,
+  version: PositiveInt,
+  tool: ExternalMcpToolName,
+  argumentsDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+});
+export type ExternalMcpTask = typeof ExternalMcpTask.Type;
+const Grant = Schema.Struct({
+  botId: BotId,
+  tools: ToolNames,
+  delegatedWorkers: Schema.optionalKey(Schema.Boolean),
+  automation: Schema.optionalKey(Schema.Boolean),
+  askEveryTime: Schema.optionalKey(Schema.Boolean),
+});
+const PendingCall = Schema.Struct({
+  // Use this host-issued ID as the decision requestId. It is valid only for the suspended call.
+  requestId: RequestId,
+  botId: BotId,
+  runId: RunId,
+  caller: Schema.Literals(["bot", "delegated", "automation"]),
+  tool: ExternalMcpToolName,
+  argumentsJson: Schema.String,
+  expiresAt: Schema.String,
+});
 const ExternalMcpServer = Schema.Struct({
   serverId: ServerId,
   version: PositiveInt,
@@ -28,6 +56,7 @@ const ExternalMcpServer = Schema.Struct({
   validUntil: Schema.NullOr(Schema.String),
   tools: ToolNames,
   grants: Schema.Array(Grant),
+  pendingCalls: Schema.optionalKey(Schema.Array(PendingCall)),
 });
 export type ExternalMcpServer = typeof ExternalMcpServer.Type;
 
@@ -48,6 +77,7 @@ export const ExternalMcpChange = Schema.Struct({
     }),
     Schema.Struct({ kind: Schema.Literal("check") }),
     Schema.Struct({ kind: Schema.Literal("grant"), ...Grant.fields }),
+    Schema.Struct({ kind: Schema.Literal("decideCall"), approve: Schema.Boolean }),
     Schema.Struct({ kind: Schema.Literal("disconnect") }),
   ]),
 });

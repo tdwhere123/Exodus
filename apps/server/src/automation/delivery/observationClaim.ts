@@ -94,7 +94,14 @@ export const authorizeObservationRuleTarget = Effect.fn("ObservationExecution.au
       (item) => item.grantId === rule.grantId && item.revision === rule.grantRevision,
     );
     if (grant === undefined) return;
-    const scope = yield* automationScopeInTx(subscription, botId, projectId, rule.ruleId);
+    const scope = yield* automationScopeInTx(
+      subscription,
+      botId,
+      projectId,
+      rule.ruleId,
+      "source_or_subscription",
+      rule.action.externalMcp,
+    );
     if (
       !Object.values(evaluateAutomationGrant({ ...scope, subscription, rule, grant })).every(
         Boolean,

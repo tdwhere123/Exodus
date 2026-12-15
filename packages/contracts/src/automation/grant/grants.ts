@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { ExternalMcpTask } from "../../protocol/mcp/externalMcp.ts";
 
 import {
   NonNegativeInt,
@@ -6,7 +7,7 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
-import { ExecutionRuntimeCeiling, ToolId } from "../../execution/binding/execution.ts";
+import { ExecutionRuntimeCeiling, SkillId, ToolId } from "../../execution/binding/execution.ts";
 import {
   AutomationGrantId,
   BotId,
@@ -66,6 +67,8 @@ export const AutomationAllowedAction = Schema.Union([
     schemaVersion: Schema.Literal(1),
     executorKind: Schema.Literal("bot_worker"),
     toolIds: Schema.Array(ToolId),
+    allowedSkillIds: Schema.optionalKey(Schema.Array(SkillId)),
+    externalMcp: Schema.optionalKey(ExternalMcpTask),
     audience: AutomationAudience,
   }),
   Schema.Struct({

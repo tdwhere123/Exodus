@@ -9,6 +9,11 @@ import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as ServerSecretStore from "../../../src/access/secrets/ServerSecretStore.ts";
+import type { DiscoveryIo } from "../../../src/access/external-mcp/discovery.ts";
+import {
+  ExternalMcpRegistry,
+  makeExternalMcpRegistry,
+} from "../../../src/access/external-mcp/registry.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as McpHttpServer from "../../../src/transport/mcp/server/McpHttpServer.ts";
 import * as CheckpointStore from "../../../src/execution/engine/checkpoint-diff/CheckpointStore.ts";
@@ -101,6 +106,7 @@ const dependencies = Layer.mergeAll(
 const makeLayerRuntime = (
   pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>,
   withTaskStatus = false,
+  externalMcp?: DiscoveryIo,
 ) => {
   const runtime =
     pullRequestWatchLayer === undefined
@@ -112,7 +118,17 @@ const makeLayerRuntime = (
         Layer.mergeAll(
           McpHttpServer.layerExodusToolkit,
           McpHttpServer.layerExtensionToolkit,
+          McpHttpServer.layerManagedSkillToolkit,
           McpHttpServer.layerToolSearch,
+          ...(externalMcp
+            ? [
+                McpHttpServer.layerExternalMcpToolkit.pipe(
+                  Layer.provide(
+                    Layer.effect(ExternalMcpRegistry, makeExternalMcpRegistry(externalMcp)),
+                  ),
+                ),
+              ]
+            : []),
           ...(withTaskStatus ? [McpHttpServer.layerOrchestratorToolkit] : []),
         ),
       ),
@@ -138,13 +154,20 @@ export const productionPiLayer = (
     readonly clientAuth?: McpHttpServer.McpClientAuthenticator["Service"];
     readonly provider?: ServerProvider;
     readonly withTaskStatus?: boolean;
+    readonly externalMcp?: DiscoveryIo;
     readonly pullRequestWatchLayer?: Layer.Layer<never, never, SqlClient.SqlClient>;
   } = {},
 ) => {
   const runtime =
-    options.pullRequestWatchLayer === undefined && options.withTaskStatus !== true
+    options.pullRequestWatchLayer === undefined &&
+    options.withTaskStatus !== true &&
+    !options.externalMcp
       ? layerRuntime
-      : makeLayerRuntime(options.pullRequestWatchLayer, options.withTaskStatus);
+      : makeLayerRuntime(
+          options.pullRequestWatchLayer,
+          options.withTaskStatus,
+          options.externalMcp,
+        );
   const getProviders =
     options.provider === undefined
       ? pi.instance.snapshot.getSnapshot.pipe(Effect.map((provider) => [provider]))

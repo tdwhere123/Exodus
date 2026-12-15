@@ -16,6 +16,10 @@ import {
   EXODUS_TOOL_CATEGORIES,
   ExodusToolCategoryTag,
   ExodusToolExposureHintsTag,
+  ExtensionAssistantToolName,
+  ExternalMcpToolsName,
+  ExternalMcpCallName,
+  ManagedSkillFileToolName,
   getCatalogToolCategory,
   isToolCallableByPolicy,
   isToolListedByPolicy,
@@ -107,6 +111,35 @@ const makeSession = (
 });
 
 describe("toolExposurePolicy", () => {
+  it("keeps extension installation requests in Main and requires a frozen ceiling for Worker resources", () => {
+    const delegated = [ExternalMcpToolsName, ExternalMcpCallName, ManagedSkillFileToolName];
+    const names = [ExtensionAssistantToolName, ...delegated];
+    const catalog = buildToolCatalog(
+      names.map((name) => ({
+        name,
+        description: name,
+        annotations: Context.make(ExodusToolCategoryTag, "appearance_and_environment"),
+      })),
+    );
+    const allowedToolIds = resolveToolCeiling({
+      allowedToolIds: names.map((name) => "mcp__exodus__" + name),
+    });
+    const worker = makeSession({ kind: "ephemeral_worker", allowedToolIds });
+    expect(
+      resolveToolExposureTier(catalog, makeSession({ allowedToolIds }), ExtensionAssistantToolName),
+    ).toBe("deferred");
+    expect(resolveToolExposureTier(catalog, worker, ExtensionAssistantToolName)).toBe("forbidden");
+    for (const name of delegated) {
+      expect(resolveToolExposureTier(catalog, worker, name)).toBe("deferred");
+      expect(resolveToolExposureTier(catalog, { ...worker, allowedToolIds: undefined }, name)).toBe(
+        "forbidden",
+      );
+      expect(resolveToolExposureTier(catalog, { ...worker, allowedToolIds: new Set() }, name)).toBe(
+        "forbidden",
+      );
+    }
+  });
+
   it("builds and validates the full production tool catalog from declared categories without duplicates", () => {
     expect(PRODUCTION_CATALOG.entries.length).toBe(PRODUCTION_DESCRIPTORS.length);
     expect(PRODUCTION_CATALOG.byName.has("html_preview")).toBe(true);

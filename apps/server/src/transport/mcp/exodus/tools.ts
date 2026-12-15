@@ -1,4 +1,5 @@
 import {
+  ExternalMcpTask,
   OrchestratorMcpFailure,
   OrchestratorMcpRequestSecretInput,
   OrchestratorMcpRequestSecretResult,
@@ -254,6 +255,7 @@ const ListBotModelsTool = Tool.make(ListBotModelsToolName, {
 
 const StartWorkerTool = Tool.make(StartWorkerToolName, {
   description:
+    "To delegate one external MCP call, include externalMcp with the granted serverId, version, tool and exact JSON object argumentsJson. Tell the Worker those same arguments in the task. " +
     "Start a background Worker in a local project or managed scratch. An accepted receipt means queued for dispatch, not that the Worker is running. Do not tell the user it is running without confirmed runtime status. An unconfirmed dispatch must not be retried until reconciliation. If the project needs a grant, the result is a blocking project-grant request and the Worker waits for human approval before starting. A Bot-dispatched Worker routes task questions to the dispatching Bot, which can answer or escalate them to the user. Only the human user can decide approvals. Unobserved results queue a completion wake for the dispatching Bot's conversation.",
   parameters: Schema.Struct({
     requestId: RequestId,
@@ -266,6 +268,14 @@ const StartWorkerTool = Tool.make(StartWorkerToolName, {
     modelSelection: StartWorkerPayload.fields.modelSelection,
     explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
     allowedSkillIds: StartWorkerPayload.fields.allowedSkillIds,
+    externalMcp: Schema.optionalKey(
+      Schema.Struct({
+        serverId: ExternalMcpTask.fields.serverId,
+        version: ExternalMcpTask.fields.version,
+        tool: ExternalMcpTask.fields.tool,
+        argumentsJson: Schema.String.check(Schema.isMaxLength(16_384)),
+      }),
+    ),
     targetEnvironmentId: Schema.optionalKey(WorkTargetEnvironmentId),
     remoteProjectId: Schema.optionalKey(StartWorkerPayload.fields.remoteProjectId),
     workspaceStrategy: Schema.optionalKey(WorkWorkspaceStrategy),

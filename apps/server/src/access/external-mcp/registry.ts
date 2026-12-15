@@ -25,6 +25,7 @@ import {
   readInternalReceipt,
 } from "../../protocol/command/CommandReceipts.ts";
 import { makeBotAccess } from "./dispatch.ts";
+import { makeCallApprovals, type CallApprovals } from "./callApproval.ts";
 import { discoverTools, DiscoveredTools, liveDiscoveryIo, type DiscoveryIo } from "./discovery.ts";
 
 const reject = (reason: ExternalMcpRejected["reason"]) => new ExternalMcpRejected({ reason });
@@ -40,7 +41,17 @@ const toolsJson = Schema.fromJsonString(DiscoveredTools);
 const readTools = Schema.decodeUnknownEffect(toolsJson);
 const saveTools = Schema.encodeEffect(toolsJson);
 const readGrants = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Array(Schema.Struct({ botId: BotId, tool: ExternalMcpToolName }))),
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        botId: BotId,
+        tool: ExternalMcpToolName,
+        delegatedWorkers: Schema.Int,
+        automation: Schema.Int,
+        askEveryTime: Schema.Int,
+      }),
+    ),
+  ),
 );
 
 type Row = {
@@ -66,7 +77,10 @@ export class ExternalMcpRegistry extends Context.Service<
   }
 >()("@exodus/server/access/external-mcp/registry/ExternalMcpRegistry") {}
 
-const listServices = Effect.fn("ExternalMcp.list")(function* (sql: SqlClient.SqlClient) {
+const listServices = Effect.fn("ExternalMcp.list")(function* (
+  sql: SqlClient.SqlClient,
+  approvals: CallApprovals,
+) {
   const now = DateTime.formatIso(yield* DateTime.now);
   // Keep the service catalog and credential reference out of each individual grant row.
   const rows = yield* sql<Row & { grants: string }>`
@@ -74,7 +88,8 @@ const listServices = Effect.fn("ExternalMcp.list")(function* (sql: SqlClient.Sql
         s.credential_ref_json AS credential, s.checked_at AS checkedAt, s.valid_until AS validUntil,
         CASE WHEN s.valid_until <= ${now} THEN 'expired' ELSE s.state END AS state,
         s.tools_json AS tools,
-        (SELECT json_group_array(json_object('botId', g.bot_id, 'tool', g.tool_name) ORDER BY g.bot_id,g.tool_name)
+        (SELECT json_group_array(json_object('botId', g.bot_id, 'tool', g.tool_name,
+          'delegatedWorkers', g.delegated_workers, 'automation', g.automation, 'askEveryTime', g.ask_every_time) ORDER BY g.bot_id,g.tool_name)
            FROM exodus_external_mcp_grants g
            JOIN exodus_bots b ON b.bot_id = g.bot_id AND b.lifecycle = 'active'
           WHERE g.server_id = s.server_id AND s.state = 'available' AND s.valid_until > ${now}
@@ -83,11 +98,28 @@ const listServices = Effect.fn("ExternalMcp.list")(function* (sql: SqlClient.Sql
     `;
   const servers: ExternalMcpServer[] = [];
   for (const row of rows) {
-    const grants = new Map<BotId, string[]>();
-    for (const { botId, tool } of yield* readGrants(row.grants)) {
-      const names = grants.get(botId) ?? [];
-      names.push(tool);
-      grants.set(botId, names);
+    const grants = new Map<
+      BotId,
+      {
+        botId: BotId;
+        tools: string[];
+        delegatedWorkers: boolean;
+        automation: boolean;
+        askEveryTime: boolean;
+      }
+    >();
+    for (const { botId, tool, delegatedWorkers, automation, askEveryTime } of yield* readGrants(
+      row.grants,
+    )) {
+      const grant = grants.get(botId) ?? {
+        botId,
+        tools: [],
+        delegatedWorkers: delegatedWorkers === 1,
+        automation: automation === 1,
+        askEveryTime: askEveryTime === 1,
+      };
+      grant.tools.push(tool);
+      grants.set(botId, grant);
     }
     const credential = row.credential ? yield* readCredential(row.credential) : null;
     const tools = row.state === "available" ? yield* readTools(row.tools) : [];
@@ -101,7 +133,8 @@ const listServices = Effect.fn("ExternalMcp.list")(function* (sql: SqlClient.Sql
       checkedAt: row.checkedAt,
       validUntil: row.validUntil,
       tools: tools.map((t) => t.name),
-      grants: [...grants].map(([botId, names]) => ({ botId, tools: names })),
+      grants: [...grants.values()],
+      pendingCalls: yield* approvals.pending(row.serverId, row.version),
     });
   }
   return yield* decodeList({ servers });
@@ -158,7 +191,7 @@ const replaceBotGrant = Effect.fn("ExternalMcp.replaceBotGrant")(function* (
   const { serverId } = row;
   const allowed = new Map((yield* readTools(row.tools)).map((t) => [t.name, t.signature]));
   const [bot] =
-    yield* sql`SELECT 1 FROM exodus_bots WHERE bot_id=${change.botId} AND lifecycle='active'`;
+    yield* sql`SELECT 1 FROM exodus_bots WHERE bot_id=${change.botId} AND lifecycle='active' AND deletion_barrier_at IS NULL`;
   if (
     change.tools.length &&
     (!bot ||
@@ -169,12 +202,19 @@ const replaceBotGrant = Effect.fn("ExternalMcp.replaceBotGrant")(function* (
       new Set(change.tools).size !== change.tools.length)
   )
     return yield* reject("invalid_grant");
-  yield* sql`DELETE FROM exodus_external_mcp_grants WHERE server_id=${serverId} AND bot_id=${change.botId}`;
+  const [previous] = yield* sql<{
+    delegated: number;
+    ask: number;
+  }>`DELETE FROM exodus_external_mcp_grants
+    WHERE server_id=${serverId} AND bot_id=${change.botId} RETURNING delegated_workers AS delegated,ask_every_time AS ask`;
   const rows = change.tools.map((name) => ({
     server_id: serverId,
     bot_id: change.botId,
     tool_name: name,
     signature: allowed.get(name)!,
+    delegated_workers: Number(change.delegatedWorkers ?? previous?.delegated !== 0),
+    automation: Number(change.automation === true),
+    ask_every_time: Number(change.askEveryTime ?? previous?.ask === 1),
   }));
   if (Arr.isArrayNonEmpty(rows))
     yield* sql`INSERT INTO exodus_external_mcp_grants ${sql.insert(rows)}`;
@@ -186,6 +226,7 @@ const mutate = Effect.fn("ExternalMcp.mutate")(function* (
   resolver: SecretResolver["Service"] | undefined,
   io: DiscoveryIo,
   request: ExternalMcpChange,
+  approvals: CallApprovals,
 ) {
   const { serverId, expectedVersion, requestId, change } = request;
   const fingerprint = fingerprintRequest({
@@ -206,7 +247,7 @@ const mutate = Effect.fn("ExternalMcp.mutate")(function* (
   });
   const previous = yield* replay;
   if (previous) return previous;
-  const version = expectedVersion + 1;
+  const version = change.kind === "decideCall" ? expectedVersion : expectedVersion + 1;
   const probe =
     change.kind === "check" ? yield* probeCatalog(sql, request, resolver, io) : undefined;
   return yield* sql.withTransaction(
@@ -235,7 +276,9 @@ const mutate = Effect.fn("ExternalMcp.mutate")(function* (
           state='unchecked',checked_at=NULL,valid_until=NULL,tools_json='[]'`;
         yield* sql`DELETE FROM exodus_external_mcp_grants WHERE server_id=${serverId}`;
       } else if (!row || row.state === "disconnected") return yield* reject("not_ready");
-      else if (change.kind === "disconnect") {
+      else if (change.kind === "decideCall") {
+        if (!(yield* approvals.canDecide(request))) return yield* reject("conflict");
+      } else if (change.kind === "disconnect") {
         yield* sql`UPDATE exodus_external_mcp_servers SET state='disconnected', credential_ref_json=NULL,
           version=${version}, checked_at=NULL,valid_until=NULL,tools_json='[]' WHERE server_id=${serverId}`;
         yield* sql`DELETE FROM exodus_external_mcp_grants WHERE server_id=${serverId}`;
@@ -279,15 +322,18 @@ export const makeExternalMcpRegistry = Effect.fn("ExternalMcp.make")(function* (
   const sql = yield* SqlClient.SqlClient;
   const resolver = Option.getOrUndefined(yield* Effect.serviceOption(SecretResolver));
   const probes = yield* Semaphore.make(1);
+  const approvals = makeCallApprovals();
 
   return ExternalMcpRegistry.of({
-    list: Effect.fn("ExternalMcpRegistry.list")(() => listServices(sql)),
-    bot: makeBotAccess(sql, resolver, io),
-    change: Effect.fn("ExternalMcpRegistry.change")((request: ExternalMcpChange) =>
-      request.change.kind === "check"
-        ? probes.withPermits(1)(mutate(sql, resolver, io, request))
-        : mutate(sql, resolver, io, request),
-    ),
+    list: Effect.fn("ExternalMcpRegistry.list")(() => listServices(sql, approvals)),
+    bot: makeBotAccess(sql, resolver, io, approvals),
+    change: Effect.fn("ExternalMcpRegistry.change")(function* (request: ExternalMcpChange) {
+      const write = mutate(sql, resolver, io, request, approvals);
+      const result = yield* request.change.kind === "check" ? probes.withPermits(1)(write) : write;
+      if (request.change.kind === "decideCall") yield* approvals.complete(request);
+      else yield* approvals.pending(request.serverId, result.version);
+      return result;
+    }),
   });
 });
 

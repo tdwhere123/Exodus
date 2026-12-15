@@ -1,4 +1,5 @@
 import type { BotId, IsoDateTime } from "@exodus/contracts/protocol/identity";
+import { isManagedSkill } from "@exodus/shared/exodusSkills";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -44,10 +45,21 @@ export const layerWorkBotParticipant = Layer.succeed(WorkBotParticipant, {
     discovered,
     botId,
     targetProjectId,
+    mode,
+    senderSkillVersions,
   }) {
     const skillInputs = yield* readBotSkillInputs(botId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
-    return resolveBotSkills({ discovered, ...skillInputs, targetProjectId }).allowedSkillIds;
+    const { allowedSkillIds } = resolveBotSkills({ discovered, ...skillInputs, targetProjectId });
+    const configured = new Map(skillInputs.configs.map((config) => [config.skillId, config]));
+    return allowedSkillIds.filter((id) => {
+      const config = configured.get(id);
+      if (senderSkillVersions && isManagedSkill(id) && config?.version !== senderSkillVersions[id])
+        return false;
+      return mode === "automation"
+        ? config?.automation === true
+        : config?.delegatedWorkers !== false;
+    });
   }),
 });

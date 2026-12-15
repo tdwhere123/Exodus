@@ -87,8 +87,7 @@ const failed = (error: string) =>
 const authorized = Effect.fn("ExternalMcp.authorized")(function* (name: string) {
   const scope = yield* McpInvocationContext;
   const thread = scope.thread;
-  if (!thread?.execution || scope.client || scope.executionKind === "ephemeral_worker")
-    return yield* denied;
+  if (!thread?.execution || scope.client) return yield* denied;
   const auth = yield* SourceAuthorization;
   const callerForRun = readToolExecutionCaller(
     auth,
@@ -100,13 +99,21 @@ const authorized = Effect.fn("ExternalMcp.authorized")(function* (name: string) 
     name,
   ).pipe(Effect.mapError(() => denied));
   const caller = yield* callerForRun;
-  if (!caller || caller.kind === "ephemeral_worker") return yield* denied;
+  if (!caller || scope.executionKind !== caller.kind) return yield* denied;
   const live = callerForRun.pipe(
     Effect.map((now) => now?.kind === caller.kind && now.botId === caller.botId),
     Effect.orElseSucceed(() => false),
   );
   const { bot } = yield* ExternalMcpRegistry;
-  return { bot, actor: { botId: caller.botId, live } };
+  return {
+    bot,
+    actor: {
+      botId: caller.botId,
+      live,
+      runId: thread.execution.runId,
+      ...(caller.kind === "ephemeral_worker" ? { workerRunId: thread.execution.runId } : {}),
+    },
+  };
 });
 
 export const ExternalMcpToolkit = Toolkit.make(list, invoke);

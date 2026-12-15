@@ -11,6 +11,7 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import {
   parseSkillDocument,
+  skillFilesJson,
   readManagedSkillPackages,
   managedSkillsSupported,
 } from "../../host/settings/managedSkillPackages.ts";
@@ -67,7 +68,14 @@ export const manageSkillPackageInTx = Effect.fn("ManagedSkills.manage")(function
     return yield* Effect.fail(invalid);
   let id: SkillId;
   if (payload.operation === "install" || payload.operation === "upgrade") {
-    const doc = yield* parseSkillDocument(payload.document);
+    const doc = yield* parseSkillDocument(payload.document, payload.directory?.files);
+    if (payload.directory && doc.digest !== payload.directory.digest)
+      return yield* Effect.fail(invalid);
+    const files = payload.directory
+      ? yield* Schema.encodeEffect(skillFilesJson)(payload.directory.files).pipe(
+          Effect.mapError(() => invalid),
+        )
+      : null;
     if (previous) {
       // A replacement never silently adopts per-Bot grants made to different source bytes.
       if (
@@ -86,8 +94,8 @@ export const manageSkillPackageInTx = Effect.fn("ManagedSkills.manage")(function
     }
     id = SkillId.make(`managed:${uuidV4Unsafe()}`);
     yield* sql`
-      INSERT INTO exodus_managed_skills(skill_id, name, description, release, digest, document, enabled, version, updated_at)
-      VALUES(${id}, ${doc.name}, ${doc.description}, ${doc.release}, ${doc.digest}, ${payload.document}, 0, 1, ${now})
+      INSERT INTO exodus_managed_skills(skill_id, name, description, release, digest, document, files_json, enabled, version, updated_at)
+      VALUES(${id}, ${doc.name}, ${doc.description}, ${doc.release}, ${doc.digest}, ${payload.document}, ${files}, 0, 1, ${now})
     `;
   } else {
     if (!previous) return yield* Effect.fail(missing);
@@ -97,9 +105,13 @@ export const manageSkillPackageInTx = Effect.fn("ManagedSkills.manage")(function
     yield* sql`UPDATE exodus_managed_skills SET enabled = ${enabled ? 1 : 0}, version = version + 1, updated_at = ${now}
       WHERE skill_id = ${id}`;
     if (!enabled) {
-      const revoked = yield* sql<{ readonly botId: string; readonly version: number }>`
-        UPDATE exodus_bot_skill_configs SET enabled = 0, version = version + 1, updated_at = ${now}
-        WHERE skill_id = ${id} AND enabled = 1 RETURNING bot_id AS botId, version
+      const revoked = yield* sql<{
+        readonly botId: string;
+        readonly version: number;
+        readonly delegatedWorkers: number;
+      }>`
+        UPDATE exodus_bot_skill_configs SET enabled = 0, automation = 0, version = version + 1, updated_at = ${now}
+        WHERE skill_id = ${id} AND enabled = 1 RETURNING bot_id AS botId, version, delegated_workers AS delegatedWorkers
       `;
       for (const row of revoked)
         changes.push({
@@ -110,6 +122,8 @@ export const manageSkillPackageInTx = Effect.fn("ManagedSkills.manage")(function
               botId: BotId.make(row.botId),
               skillId: id,
               enabled: false,
+              delegatedWorkers: row.delegatedWorkers === 1,
+              automation: false,
               version: EntityVersion.make(row.version),
               updatedAt: now,
             },

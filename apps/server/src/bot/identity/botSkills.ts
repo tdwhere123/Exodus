@@ -29,17 +29,22 @@ const skillConfigChange = (value: BotSkillConfig): DomainProjectionChange => ({
   entity: { entity: "skill_config", value },
 });
 
-const toBotSkillConfig = (row: {
+type SkillConfigRow = {
   readonly botId: string;
   readonly skillId: string;
   readonly enabled: number;
+  readonly delegatedWorkers: number;
+  readonly automation: number;
   readonly version: number;
   readonly updatedAt: string;
-}) =>
+};
+const toBotSkillConfig = (row: SkillConfigRow) =>
   decodeSkillConfig({
     botId: row.botId,
     skillId: row.skillId,
     enabled: row.enabled === 1,
+    delegatedWorkers: row.delegatedWorkers === 1,
+    automation: row.automation === 1,
     version: row.version,
     updatedAt: row.updatedAt,
   }).pipe(Effect.orDie);
@@ -60,14 +65,8 @@ export const readBotSkillConfigs = Effect.fn("ExodusBotSkills.readConfigs")(func
   botId: BotId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    readonly botId: string;
-    readonly skillId: string;
-    readonly enabled: number;
-    readonly version: number;
-    readonly updatedAt: string;
-  }>`
-    SELECT bot_id AS botId, skill_id AS skillId, enabled, version, updated_at AS updatedAt
+  const rows = yield* sql<SkillConfigRow>`
+    SELECT bot_id AS botId, skill_id AS skillId, enabled, delegated_workers AS delegatedWorkers, automation, version, updated_at AS updatedAt
     FROM exodus_bot_skill_configs
     WHERE bot_id = ${botId}
     ORDER BY skill_id
@@ -102,14 +101,8 @@ const readSingleBotSkillConfig = Effect.fn("ExodusBotSkills.readSingle")(functio
   skillId: SkillId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{
-    readonly botId: string;
-    readonly skillId: string;
-    readonly enabled: number;
-    readonly version: number;
-    readonly updatedAt: string;
-  }>`
-    SELECT bot_id AS botId, skill_id AS skillId, enabled, version, updated_at AS updatedAt
+  const [row] = yield* sql<SkillConfigRow>`
+    SELECT bot_id AS botId, skill_id AS skillId, enabled, delegated_workers AS delegatedWorkers, automation, version, updated_at AS updatedAt
     FROM exodus_bot_skill_configs
     WHERE bot_id = ${botId} AND skill_id = ${skillId}
   `;
@@ -121,23 +114,21 @@ const upsertSkillConfigRow = Effect.fn("ExodusBotSkills.upsert")(function* (
   skillId: SkillId,
   enabled: boolean,
   now: string,
+  delegatedWorkers: boolean,
+  automation: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const enabledInt = enabled ? 1 : 0;
-  const [row] = yield* sql<{
-    readonly botId: string;
-    readonly skillId: string;
-    readonly enabled: number;
-    readonly version: number;
-    readonly updatedAt: string;
-  }>`
-    INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, version, updated_at)
-    VALUES (${botId}, ${skillId}, ${enabledInt}, 1, ${now})
+  const [row] = yield* sql<SkillConfigRow>`
+    INSERT INTO exodus_bot_skill_configs (bot_id, skill_id, enabled, delegated_workers, automation, version, updated_at)
+    VALUES (${botId}, ${skillId}, ${enabledInt}, ${delegatedWorkers ? 1 : 0}, ${enabled && automation ? 1 : 0}, 1, ${now})
     ON CONFLICT (bot_id, skill_id) DO UPDATE
       SET enabled = excluded.enabled,
+          delegated_workers = excluded.delegated_workers,
+          automation = excluded.automation,
           version = exodus_bot_skill_configs.version + 1,
           updated_at = excluded.updated_at
-    RETURNING bot_id AS botId, skill_id AS skillId, enabled, version, updated_at AS updatedAt
+    RETURNING bot_id AS botId, skill_id AS skillId, enabled, delegated_workers AS delegatedWorkers, automation, version, updated_at AS updatedAt
   `;
   return yield* toBotSkillConfig(row!);
 });
@@ -147,6 +138,8 @@ export const setBotSkillEnabledInTx = Effect.fn("ExodusBotSkills.setSkillEnabled
     readonly botId: BotId;
     readonly skillId: SkillId;
     readonly enabled: boolean;
+    readonly delegatedWorkers?: boolean;
+    readonly automation?: boolean;
     readonly expectedVersion: EntityVersion | null;
   }) {
     yield* requireActiveBot(input.botId, null);
@@ -158,11 +151,31 @@ export const setBotSkillEnabledInTx = Effect.fn("ExodusBotSkills.setSkillEnabled
       }
       yield* requireExpectedVersion(input.expectedVersion, existing.version);
     }
-    if (existing !== undefined && existing.enabled === input.enabled) {
+    if (
+      existing &&
+      input.expectedVersion === null &&
+      (input.automation !== undefined || input.delegatedWorkers !== undefined)
+    )
+      return yield* Effect.fail({ _tag: "target_invalidated" as const });
+    const delegatedWorkers = input.delegatedWorkers ?? existing?.delegatedWorkers ?? true;
+    const automation = input.enabled && (input.automation ?? existing?.automation ?? false);
+    if (
+      existing &&
+      existing.enabled === input.enabled &&
+      existing.delegatedWorkers === delegatedWorkers &&
+      existing.automation === automation
+    ) {
       return { config: existing, changes: [] as ReadonlyArray<DomainProjectionChange> };
     }
     const now = DateTime.formatIso(yield* DateTime.now);
-    const config = yield* upsertSkillConfigRow(input.botId, input.skillId, input.enabled, now);
+    const config = yield* upsertSkillConfigRow(
+      input.botId,
+      input.skillId,
+      input.enabled,
+      now,
+      delegatedWorkers,
+      automation,
+    );
     return { config, changes: [skillConfigChange(config)] };
   },
 );
@@ -194,7 +207,14 @@ export const setBotSkillsConfigInTx = Effect.fn("ExodusBotSkills.setSkillsConfig
         configs.push(prior);
         continue;
       }
-      const updated = yield* upsertSkillConfigRow(input.botId, toggle.skillId, toggle.enabled, now);
+      const updated = yield* upsertSkillConfigRow(
+        input.botId,
+        toggle.skillId,
+        toggle.enabled,
+        now,
+        prior?.delegatedWorkers ?? true,
+        false,
+      );
       configs.push(updated);
       changes.push(skillConfigChange(updated));
     }

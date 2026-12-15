@@ -48,10 +48,12 @@ import {
   type ExecutionCallerContext,
 } from "@exodus/contracts/access";
 import * as HostProcess from "@exodus/shared/HostProcess";
+import { managedSkillDigest } from "@exodus/shared/exodusSkills";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import {
   resolveFrozenExecutionSkills,
   makeManagedSkillFiles,
+  readManagedSkillFile,
 } from "../../../src/execution/binding/skillResolution.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1060,7 +1062,22 @@ it.effect(
       const dispatch = yield* makeCommandDispatch(settingsPrincipal);
       const document =
         "---\nname: local-notes\ndescription: Notes from this host\nversion: 1.0\n---\nPrivate document body";
-      const install = env("install", ManageSkillPackageCommand, { operation: "install", document });
+      const files = [
+        { path: "references/notes.md", contents: "Private reference" },
+        { path: "scripts/archive.py", contents: "Private script" },
+      ];
+      const digest = managedSkillDigest(document, files);
+      const install = env("install", ManageSkillPackageCommand, {
+        operation: "install",
+        document,
+        directory: { files, digest },
+      });
+      const mismatch = env("mismatch", ManageSkillPackageCommand, {
+        operation: "install",
+        document,
+        directory: { files: [files[0]!], digest },
+      });
+      expect((yield* dispatch(mismatch)).outcome.kind).toBe("error");
       assert.deepEqual(yield* Effect.flip(operator(install)), { _tag: "permission_denied" });
       const received = yield* dispatch(install);
       assert.deepEqual(yield* dispatch(install), received);
@@ -1071,6 +1088,7 @@ it.effect(
       )
         return yield* Effect.die("Expected installation");
       const item = received.outcome.value;
+      expect(item).toMatchObject({ source: "local_directory", digest, fileCount: 3 });
       const { skillId } = item;
       assert.equal(item.enabled, false);
       const list = (id = botId) =>
@@ -1100,7 +1118,21 @@ it.effect(
       expect(page.snapshot.managedSkills).toEqual([
         { ...item, enabled: true, version: 2, updatedAt: expect.any(String) },
       ]);
-      expect(JSON.stringify(page.snapshot)).not.toContain("Private document body");
+      const wire = JSON.stringify(pages);
+      expect(wire).not.toContain("Private document body");
+      expect(wire).not.toContain("Private reference");
+      expect(wire).not.toContain("Private script");
+      const configs = pages.flatMap((entry) =>
+        entry.kind === "snapshot" ? entry.snapshot.skillConfigs : [],
+      );
+      expect(configs).toContainEqual(
+        expect.objectContaining({
+          skillId,
+          enabled: true,
+          delegatedWorkers: true,
+          automation: false,
+        }),
+      );
       const binding = caller({
         bindingId: BindingId.make("managed-grant"),
         conversationId: helper.mainConversation.conversationId,
@@ -1148,6 +1180,34 @@ it.effect(
       if (!file) return yield* Effect.die("Expected a staged file");
       expect(directoryRequests).toBe(1);
       expect(yield* fs.readFileString(file.path)).toContain("Private document body");
+      const staged = yield* fs.readFileString(file.path);
+      expect(staged).toContain("references/notes.md");
+      expect(staged).not.toContain("Private reference");
+      expect(staged).not.toContain("Private script");
+      expect(yield* fs.readDirectory((yield* Path.Path).dirname(file.path))).toHaveLength(1);
+      const resource = readManagedSkillFile(sql, snapshot, digest, "references/notes.md");
+      expect(yield* resource).toBe("Private reference");
+      expect(yield* readManagedSkillFile(sql, snapshot, digest, "scripts/archive.py")).toBe(
+        "Private script",
+      );
+      expect(
+        yield* Effect.flip(
+          readManagedSkillFile(
+            sql,
+            { ...snapshot, allowedSkillIds: [] },
+            digest,
+            "scripts/archive.py",
+          ),
+        ),
+      ).toMatchObject({ _tag: "target_invalidated" });
+      expect(
+        yield* Effect.flip(
+          readManagedSkillFile(sql, snapshot, digest, "references/../scripts/archive.py"),
+        ),
+      ).toMatchObject({ _tag: "target_invalidated" });
+      yield* sql`UPDATE exodus_managed_skills SET files_json=json_set(files_json,'$[0].contents','changed') WHERE skill_id=${skillId}`;
+      expect(yield* Effect.flip(resource)).toMatchObject({ _tag: "target_invalidated" });
+      yield* sql`UPDATE exodus_managed_skills SET files_json=json_set(files_json,'$[0].contents','Private reference') WHERE skill_id=${skillId}`;
       expect(
         yield* Effect.flip(frozen.pipe(Effect.provideService(HostProcess.Platform, "darwin"))),
       ).toMatchObject({ _tag: "ExecutionSkillDiscoveryError" });
@@ -1188,6 +1248,27 @@ it.effect(
       assert.deepEqual((yield* list()).allowedSkillIds, []);
       assert.equal((yield* Effect.flip(frozen))._tag, "ExecutionSkillDiscoveryError");
       assert.equal((yield* grant("re-grant")).outcome.kind, "success");
+      expect(yield* Effect.flip(resource)).toMatchObject({ _tag: "target_invalidated" });
+      const toggle = (requestId: string, version: number) =>
+        operator(
+          env(
+            requestId,
+            SetBotSkillEnabledCommand,
+            {
+              botId,
+              skillId,
+              enabled: true,
+              delegatedWorkers: false,
+              automation: true,
+            },
+            version,
+          ),
+        );
+      expect((yield* toggle("stale-mode", 1)).outcome.kind).toBe("error");
+      expect((yield* toggle("mode", 3)).outcome).toMatchObject({
+        kind: "success",
+        value: { delegatedWorkers: false, automation: true, version: 4 },
+      });
       const updated = yield* update("upgrade", 4, updatedDocument);
       if (
         updated.command !== ManageSkillPackageCommand ||

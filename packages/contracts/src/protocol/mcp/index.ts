@@ -58,6 +58,7 @@ export {
   ExternalMcpChange,
   ExternalMcpChanged,
   ExternalMcpListResponse,
+  ExternalMcpTask,
   ExternalMcpRejected,
   type ExternalMcpServer,
   ExternalMcpToolName,

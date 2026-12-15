@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { SecretProviderId } from "@exodus/contracts/access";
-import { BotId, RequestId } from "@exodus/contracts/protocol/identity";
+import { BotId, RequestId, RunId } from "@exodus/contracts/protocol/identity";
 import type { ExternalMcpChange } from "@exodus/contracts/protocol/mcp";
 import { EXODUS_EXTERNAL_MCP_METHODS } from "@exodus/contracts/protocol/rpc";
 import { SecretResolver } from "@exodus/secret-provider-core/server/SecretResolver";
@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import type { DiscoveryIo } from "../../../src/access/external-mcp/discovery.ts";
+import { pinExternalMcpTask } from "../../../src/access/external-mcp/dispatch.ts";
 import {
   ExternalMcpRegistry,
   makeExternalMcpRegistry,
@@ -176,9 +177,13 @@ it.effect(
       assert.deepEqual((yield* list)?.tools, ["find", "lookup"]);
       assert.deepEqual((yield* list)?.grants, []);
       yield* change(req(2, grant));
-      assert.deepEqual((yield* list)?.grants, [{ botId, tools: ["find"] }]);
+      assert.deepEqual((yield* list)?.grants, [
+        { botId, delegatedWorkers: true, automation: false, askEveryTime: false, tools: ["find"] },
+      ]);
       yield* change(req(3, check));
-      assert.deepEqual((yield* list)?.grants, [{ botId, tools: ["find"] }]);
+      assert.deepEqual((yield* list)?.grants, [
+        { botId, delegatedWorkers: true, automation: false, askEveryTime: false, tools: ["find"] },
+      ]);
       yield* sql`UPDATE exodus_bots SET lifecycle='archived' WHERE bot_id='one'`;
       assert.deepEqual((yield* list)?.grants, []);
       yield* sql`UPDATE exodus_bots SET lifecycle='active' WHERE bot_id='one'`;
@@ -186,7 +191,15 @@ it.effect(
       yield* change(req(4, check));
       assert.deepEqual((yield* list)?.grants, []);
       yield* change(req(5, { ...grant, tools: ["lookup", "find"] }));
-      assert.deepEqual((yield* list)?.grants, [{ botId, tools: ["find", "lookup"] }]);
+      assert.deepEqual((yield* list)?.grants, [
+        {
+          botId,
+          delegatedWorkers: true,
+          automation: false,
+          askEveryTime: false,
+          tools: ["find", "lookup"],
+        },
+      ]);
       yield* change(req(6, { ...grant, tools: [] }));
       assert.deepEqual((yield* list)?.grants, []);
       const persisted = JSON.stringify([
@@ -227,7 +240,15 @@ it.effect(
       yield* change(req(4, check));
       assert.deepEqual((yield* list)?.grants, []);
       yield* change(req(5, { ...grant, tools: ["lookup", "find"] }));
-      assert.deepEqual((yield* list)?.grants, [{ botId, tools: ["find", "lookup"] }]);
+      assert.deepEqual((yield* list)?.grants, [
+        {
+          botId,
+          delegatedWorkers: true,
+          automation: false,
+          askEveryTime: false,
+          tools: ["find", "lookup"],
+        },
+      ]);
       state.status = 503;
       yield* change(req(6, check));
       assert.equal((yield* list)?.state, "unavailable");
@@ -270,7 +291,7 @@ it.effect(
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
-const scope = { botId, live: Effect.succeed(true) };
+const scope = { botId, runId: RunId.make("books-run"), live: Effect.succeed(true) };
 const target = { serverId: "books", version: 3, tool: "find" };
 const call = { requestId: "call-1", argumentsJson: '{"q":"test books"}' };
 const authorized = Effect.fn("Test.grantMcp")(function* (beforeList?: Effect.Effect<void>) {
@@ -281,38 +302,128 @@ const authorized = Effect.fn("Test.grantMcp")(function* (beforeList?: Effect.Eff
   return fixture;
 });
 
+it.effect("admits active Bot grants but never delegates without a pinned task", () =>
+  Effect.gen(function* () {
+    const { sql, change } = yield* authorized();
+    const admitted = (
+      kind: "bot_main" | "room_member" | "bot_fork" | "ephemeral_worker",
+      id = botId,
+    ) =>
+      resolveFrozenToolIds({ kind, botId: id, grantedProjectId: null }).pipe(
+        Effect.map((ids) => ids.filter((id) => id.startsWith("mcp__exodus__exodus_mcp_"))),
+      );
+    const tools = ["mcp__exodus__exodus_mcp_tools", "mcp__exodus__exodus_mcp_call"];
+    assert.deepEqual(yield* admitted("bot_main"), tools);
+    assert.deepEqual(yield* admitted("room_member"), tools);
+    assert.deepEqual(yield* admitted("bot_fork"), tools);
+    assert.deepEqual(yield* admitted("ephemeral_worker"), []);
+    assert.deepEqual(yield* admitted("bot_main", BotId.make("two")), []);
+    assert.deepEqual(
+      yield* resolveFrozenToolIds({
+        kind: "bot_main",
+        botId,
+        grantedProjectId: null,
+        requestedToolIds: [],
+      }),
+      [],
+    );
+    yield* sql`UPDATE exodus_bots SET lifecycle='archived' WHERE bot_id='one'`;
+    assert.deepEqual(yield* admitted("bot_main"), []);
+    yield* sql`UPDATE exodus_bots SET lifecycle='active' WHERE bot_id='one'`;
+    yield* change(req(3, disconnect));
+    assert.deepEqual(yield* admitted("bot_main"), []);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("keeps delegated Worker and independent automation grants separate and pinned", () =>
+  Effect.gen(function* () {
+    const { change, list } = yield* authorized();
+    const task = yield* pinExternalMcpTask({ ...target, argumentsJson: call.argumentsJson });
+    const admitted = (mode: "delegated" | "automation", version: number, tool = task.tool) =>
+      resolveFrozenToolIds({
+        kind: "ephemeral_worker",
+        botId,
+        grantedProjectId: null,
+        workerMcp: { mode, task: { ...task, version, tool } },
+      }).pipe(Effect.map((ids) => ids.some((id) => id === "mcp__exodus__exodus_mcp_call")));
+    assert.isTrue(yield* admitted("delegated", 3));
+    assert.isFalse(yield* admitted("delegated", 3, "lookup"));
+    assert.isFalse(yield* admitted("automation", 3));
+    yield* change(req(3, { ...grant, delegatedWorkers: false, automation: true }));
+    assert.isFalse(yield* admitted("delegated", 4));
+    assert.isFalse(yield* admitted("automation", 3));
+    assert.isTrue(yield* admitted("automation", 4));
+    yield* change(req(4, { ...grant, tools: ["find", "lookup"] }));
+    assert.deepEqual((yield* list)?.grants, [
+      {
+        botId,
+        tools: ["find", "lookup"],
+        delegatedWorkers: false,
+        automation: false,
+        askEveryTime: false,
+      },
+    ]);
+    assert.isFalse(yield* admitted("delegated", 5));
+    assert.isFalse(yield* admitted("automation", 5));
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it.effect(
-  "admits only active grants in Bot runs, not Workers, and respects a narrower ceiling",
+  "requires a live human decision for each suspended call and never replays a decision into a new dispatch",
   () =>
     Effect.gen(function* () {
-      const { sql, change } = yield* authorized();
-      const admitted = (
-        kind: "bot_main" | "room_member" | "bot_fork" | "ephemeral_worker",
-        id = botId,
-      ) =>
-        resolveFrozenToolIds({ kind, botId: id, grantedProjectId: null }).pipe(
-          Effect.map((ids) => ids.filter((id) => id.startsWith("mcp__exodus__exodus_mcp_"))),
+      const { bot, change, list, calls, sql, reopen } = yield* authorized();
+      yield* change(req(3, { ...grant, askEveryTime: true }));
+      const request = (requestId: string) =>
+        bot
+          .use(scope, { ...target, version: 4 }, { ...call, requestId })
+          .pipe(Effect.result, Effect.forkChild);
+      const wait = Effect.gen(function* () {
+        const service = yield* list.pipe(
+          Effect.repeat({ times: 50, until: (item) => !!item?.pendingCalls?.length }),
         );
-      const tools = ["mcp__exodus__exodus_mcp_tools", "mcp__exodus__exodus_mcp_call"];
-      assert.deepEqual(yield* admitted("bot_main"), tools);
-      assert.deepEqual(yield* admitted("room_member"), tools);
-      assert.deepEqual(yield* admitted("bot_fork"), tools);
-      assert.deepEqual(yield* admitted("ephemeral_worker"), []);
-      assert.deepEqual(yield* admitted("bot_main", BotId.make("two")), []);
-      assert.deepEqual(
-        yield* resolveFrozenToolIds({
-          kind: "bot_main",
-          botId,
-          grantedProjectId: null,
-          requestedToolIds: [],
-        }),
-        [],
+        const entry = service?.pendingCalls?.[0];
+        if (!entry) return yield* Effect.die("Expected a suspended call");
+        assert.equal(entry.botId, botId);
+        assert.equal(entry.runId, scope.runId);
+        assert.equal(entry.caller, "bot");
+        assert.equal(entry.argumentsJson, call.argumentsJson);
+        return entry.requestId;
+      });
+      const denied = yield* request("denied");
+      const firstId = yield* wait;
+      const refuse = req(4, { kind: "decideCall", approve: false }, firstId);
+      yield* change(refuse);
+      assert.equal((yield* Fiber.join(denied))._tag, "Failure");
+      assert.isFalse(calls.includes("tools/call"));
+      const conflict = yield* change(req(4, { kind: "decideCall", approve: true }, firstId)).pipe(
+        Effect.flip,
       );
-      yield* sql`UPDATE exodus_bots SET lifecycle='archived' WHERE bot_id='one'`;
-      assert.deepEqual(yield* admitted("bot_main"), []);
-      yield* sql`UPDATE exodus_bots SET lifecycle='active' WHERE bot_id='one'`;
-      yield* change(req(3, disconnect));
-      assert.deepEqual(yield* admitted("bot_main"), []);
+      assert.equal("reason" in conflict && conflict.reason, "conflict");
+      const allowed = yield* request("allowed");
+      const nextId = yield* wait;
+      assert.notEqual(nextId, firstId);
+      const approve = req(4, { kind: "decideCall", approve: true }, nextId);
+      assert.deepEqual(yield* change(approve), { serverId: target.serverId, version: 4 });
+      assert.equal((yield* Fiber.join(allowed))._tag, "Success");
+      assert.deepEqual(yield* (yield* reopen).change(approve), {
+        serverId: target.serverId,
+        version: 4,
+      });
+      const revoked = yield* request("revoked");
+      const revokedId = yield* wait;
+      yield* change(req(4, { ...grant, tools: [] }));
+      assert.equal((yield* Fiber.join(revoked))._tag, "Failure");
+      const late = yield* change(req(4, { kind: "decideCall", approve: true }, revokedId)).pipe(
+        Effect.flip,
+      );
+      assert.equal("reason" in late && late.reason, "conflict");
+      assert.deepEqual((yield* list)?.pendingCalls, []);
+      assert.equal(calls.filter((c) => c === "tools/call").length, 1);
+      assert.notInclude(
+        JSON.stringify(yield* sql`SELECT * FROM exodus_command_receipts`),
+        "test books",
+      );
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 

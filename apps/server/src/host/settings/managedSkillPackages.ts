@@ -1,6 +1,6 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Fingerprint the selected UTF-8 source, not its filename.
-import * as NodeCrypto from "node:crypto";
-import { ManagedSkillPackage } from "@exodus/contracts/bot";
+import { ManagedSkillPackage, ManagedSkillFiles } from "@exodus/contracts/bot";
+import type { BotId } from "@exodus/contracts/protocol/identity";
+import { managedSkillDigest } from "@exodus/shared/exodusSkills";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -20,7 +20,19 @@ type MetadataRow = Pick<
 > & {
   readonly skillId: string;
   readonly enabled: number;
+  readonly resourceCount: number | null;
 };
+
+export const hasManagedSkillFiles = Effect.fn("ManagedSkills.hasFiles")(function* (
+  sql: SqlClient.SqlClient,
+  botId: BotId,
+) {
+  if (!(yield* managedSkillsSupported)) return false;
+  const [row] = yield* sql`SELECT 1 FROM exodus_bot_skill_configs c
+    JOIN exodus_managed_skills p ON p.skill_id = c.skill_id
+    WHERE c.bot_id = ${botId} AND c.enabled = 1 AND p.enabled = 1 AND p.files_json IS NOT NULL LIMIT 1`;
+  return row !== undefined;
+});
 
 // Do not project the source document. The Host consumes it only after checking the exact grant.
 export const readManagedSkillPackages = Effect.fn("ManagedSkills.list")(function* (
@@ -32,17 +44,23 @@ export const readManagedSkillPackages = Effect.fn("ManagedSkills.list")(function
   } = {},
 ) {
   const rows = yield* sql<MetadataRow>`
-    SELECT skill_id AS skillId, name, description, release, digest, enabled, version, updated_at AS updatedAt
+    SELECT skill_id AS skillId, name, description, release, digest, enabled, version, updated_at AS updatedAt,
+           json_array_length(files_json) AS resourceCount
     FROM exodus_managed_skills
     WHERE skill_id > ${options.after ?? ""}
     ${options.skillId === undefined ? sql`` : sql`AND skill_id = ${options.skillId}`}
     ORDER BY skill_id LIMIT ${options.limit ?? 64}
   `;
   const supported = yield* managedSkillsSupported;
-  return yield* Effect.forEach(rows, (row) =>
-    decodePackage({ ...row, supported, enabled: row.enabled === 1, source: "local_markdown" }).pipe(
-      Effect.orDie,
-    ),
+  return yield* Effect.forEach(rows, ({ resourceCount, ...row }) =>
+    decodePackage({
+      ...row,
+      supported,
+      enabled: row.enabled === 1,
+      ...(resourceCount === null
+        ? { source: "local_markdown" }
+        : { source: "local_directory", fileCount: resourceCount + 1 }),
+    }).pipe(Effect.orDie),
   );
 });
 
@@ -57,12 +75,13 @@ const quote = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 const decodeHeader = Schema.decodeUnknownSync(headerSchema, { onExcessProperty: "error" });
 const invalid = { _tag: "configuration_unavailable" } as const;
 
-// A bounded Agent Skills subset: one local Markdown document, no package hooks or extra files.
-export const parseSkillDocument = (source: string) =>
+export const skillFilesJson = Schema.fromJsonString(ManagedSkillFiles);
+
+// A bounded Agent Skills subset. Resources are inert UTF-8 data, never install hooks.
+export const parseSkillDocument = (source: string, files?: ManagedSkillFiles) =>
   Effect.try({
     try: () => {
-      if (new TextEncoder().encode(source).length > 32768 || source.includes("\0"))
-        throw new Error();
+      const digest = managedSkillDigest(source, files);
       const text = source.replace(/^\uFEFF/u, "").replaceAll("\r\n", "\n");
       const end = text.indexOf("\n---\n", 4);
       if (!text.startsWith("---\n") || end < 4 || end > 4096) throw new Error();
@@ -72,7 +91,6 @@ export const parseSkillDocument = (source: string) =>
       const body = text.slice(end + 5);
       if (!body.trim() || !description.trim() || description.trim() !== description)
         throw new Error();
-      const digest = NodeCrypto.createHash("sha256").update(source).digest("hex");
       return {
         name,
         description,

@@ -1,4 +1,6 @@
 import { PI_DRIVER_KIND, type SkillId } from "@exodus/contracts/execution";
+import { sha256 } from "@noble/hashes/sha2";
+import * as Hex from "effect/encoding/Hex";
 import {
   isProviderWorkspaceSnapshotCurrent,
   type ServerProvider,
@@ -10,6 +12,7 @@ import {
   type AvailableSkillEntry,
   type BotSkillConfig,
   type ManagedSkillPackage,
+  type ManagedSkillFiles,
   type BotSkillScope,
 } from "@exodus/contracts/bot";
 
@@ -27,6 +30,41 @@ export interface DiscoveredBotSkill {
 }
 
 export const isManagedSkill = (id: SkillId) => id.startsWith("managed:");
+
+// A directory selection may arrive in any order. Bind the exact UTF-8 text and
+// each root-relative name, independently of JS object key order and locale.
+export function managedSkillDigest(document: string, files?: ManagedSkillFiles) {
+  const encoder = new TextEncoder();
+  const valid = (text: string) =>
+    text.isWellFormed() && !text.includes("\0") && encoder.encode(text).length <= 32_768;
+  if (!document || !valid(document)) throw new Error("Invalid SKILL.md");
+  if (!files) return Hex.encode(sha256(encoder.encode(document)));
+  const entries = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  let size = encoder.encode(document).length;
+  const seen = new Set<string>();
+  for (const { path, contents } of entries) {
+    const [root, ...parts] = path.split("/");
+    const key = path.normalize("NFC").toLowerCase();
+    if (
+      (root !== "references" && root !== "scripts") ||
+      parts.length === 0 ||
+      parts.some(
+        (part) =>
+          !/^[\p{L}\p{N}_][\p{L}\p{N}\p{M}_. -]*$/u.test(part) ||
+          part.endsWith(".") ||
+          part.endsWith(" "),
+      ) ||
+      seen.has(key) ||
+      !valid(contents)
+    )
+      throw new Error("Invalid skill resource");
+    seen.add(key);
+    size += encoder.encode(contents).length;
+    if (size > 131_072) throw new Error("Skill directory exceeds 128 KiB");
+  }
+  const source = JSON.stringify([document, entries.map(({ path, contents }) => [path, contents])]);
+  return Hex.encode(sha256(encoder.encode(source)));
+}
 
 export interface ResolvedBotSkills {
   readonly entries: ReadonlyArray<AvailableSkillEntry>;

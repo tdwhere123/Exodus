@@ -134,6 +134,8 @@ export const makeSetBotSkillEnabledEnvelope = (input: {
   readonly botId: BotId;
   readonly skillId: SkillId;
   readonly enabled: boolean;
+  readonly delegatedWorkers?: boolean;
+  readonly automation?: boolean;
 }): CommandEnvelope<typeof SetBotSkillEnabledCommand> =>
   makeCommandEnvelope({
     requestId: input.requestId,
@@ -143,6 +145,8 @@ export const makeSetBotSkillEnabledEnvelope = (input: {
       botId: input.botId,
       skillId: input.skillId,
       enabled: input.enabled,
+      ...(input.delegatedWorkers === undefined ? {} : { delegatedWorkers: input.delegatedWorkers }),
+      ...(input.automation === undefined ? {} : { automation: input.automation }),
     },
   });
 

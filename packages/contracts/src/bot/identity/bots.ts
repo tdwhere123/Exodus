@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   IsoDateTime,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   TrimmedNonEmptyString,
 } from "../../protocol/identity/baseSchemas.ts";
@@ -236,7 +237,12 @@ export const TimelineBotBatchResultCard = BotBatchCreateResultCard.mapFields((fi
 }));
 export type TimelineBotBatchResultCard = typeof TimelineBotBatchResultCard.Type;
 
+const skillDelegation = {
+  delegatedWorkers: Schema.optionalKey(Schema.Boolean),
+  automation: Schema.optionalKey(Schema.Boolean),
+};
 export const BotSkillConfig = Schema.Struct({
+  ...skillDelegation,
   botId: BotId,
   skillId: SkillId,
   enabled: Schema.Boolean,
@@ -245,15 +251,25 @@ export const BotSkillConfig = Schema.Struct({
 });
 export type BotSkillConfig = typeof BotSkillConfig.Type;
 
-// A package is one user-selected document, never a URL, executable, or path on the Host.
+// Upload selected UTF-8 contents only. Relative names are package keys, never Host paths.
+export const ManagedSkillFiles = Schema.Array(
+  strictCommandStruct({
+    path: Schema.String.check(Schema.isBetweenLength(1, 192)),
+    contents: Schema.String.check(Schema.isMaxLength(32_768)),
+  }),
+).check(Schema.isBetweenLength(1, 32));
+export type ManagedSkillFiles = typeof ManagedSkillFiles.Type;
+const skillDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+
 // A fresh id names each installed revision. An old grant cannot follow a replacement.
 export const ManagedSkillPackage = Schema.Struct({
   skillId: SkillId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
   description: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
   release: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
-  digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
-  source: Schema.Literal("local_markdown"),
+  digest: skillDigest,
+  source: Schema.Literals(["local_markdown", "local_directory"]),
+  fileCount: Schema.optionalKey(PositiveInt),
   enabled: Schema.Boolean,
   supported: Schema.Boolean,
   version: EntityVersion,
@@ -261,13 +277,21 @@ export const ManagedSkillPackage = Schema.Struct({
 });
 export type ManagedSkillPackage = typeof ManagedSkillPackage.Type;
 
-const SkillDocument = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32_768));
+const skillSource = {
+  document: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32_768)),
+  directory: Schema.optionalKey(
+    strictCommandStruct({
+      files: ManagedSkillFiles,
+      digest: skillDigest,
+    }),
+  ),
+};
 export const ManageSkillPackagePayload = Schema.Union([
-  strictCommandStruct({ operation: Schema.Literal("install"), document: SkillDocument }),
+  strictCommandStruct({ operation: Schema.Literal("install"), ...skillSource }),
   strictCommandStruct({
     operation: Schema.Literal("upgrade"),
     skillId: SkillId,
-    document: SkillDocument,
+    ...skillSource,
   }),
   strictCommandStruct({
     operation: Schema.Literals(["enable", "disable", "remove"]),
@@ -277,6 +301,7 @@ export const ManageSkillPackagePayload = Schema.Union([
 export type ManageSkillPackagePayload = typeof ManageSkillPackagePayload.Type;
 
 export const SetBotSkillEnabledPayload = strictCommandStruct({
+  ...skillDelegation,
   botId: BotId,
   skillId: SkillId,
   enabled: Schema.Boolean,

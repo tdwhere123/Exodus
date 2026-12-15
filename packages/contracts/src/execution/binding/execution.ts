@@ -1,4 +1,5 @@
 import { EditorDisclosure } from "../../observation/workspaceFileWatch.ts";
+import { ExternalMcpTask } from "../../protocol/mcp/externalMcp.ts";
 import * as Schema from "effect/Schema";
 
 import {
@@ -144,8 +145,10 @@ export const ExecutionSnapshot = Schema.Struct({
   workspaceIdentity: WorkspaceIdentity,
   modelSelection: ExplicitPiModelSelection,
   allowedToolIds: Schema.Array(ToolId),
+  externalMcp: Schema.optionalKey(ExternalMcpTask),
   toolPolicyRevision: Revision,
   allowedSkillIds: Schema.Array(SkillId),
+  managedSkillVersions: Schema.optionalKey(Schema.Record(Schema.String, PositiveInt)),
   personaVersionRefs: PersonaVersionRefs,
   origin: Schema.optionalKey(Schema.NullOr(ExecutionOriginRef)),
   disclosures: Schema.optionalKey(Schema.Array(ExecutionDisclosureRef)),

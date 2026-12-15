@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { ExternalMcpTask } from "../../protocol/mcp/externalMcp.ts";
 
 import {
   IsoDateTime,
@@ -332,6 +333,7 @@ export const StartWorkerPayload = strictCommandStruct({
   modelSelection: Schema.optionalKey(PiModelSelection),
   explicitSources: Schema.optionalKey(Schema.Array(SourceRevisionRef)),
   allowedToolIds: Schema.optionalKey(Schema.Array(ToolId)),
+  externalMcp: Schema.optionalKey(ExternalMcpTask),
   allowedSkillIds: Schema.optionalKey(Schema.Array(SkillId)),
   parentRunId: Schema.optionalKey(Schema.NullOr(RunId)),
   causalRootId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),

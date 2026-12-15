@@ -258,6 +258,11 @@ function widensRule(current: ObservationRule, next: ObservationRule): boolean {
   const nextTarget = resolvedRuleReportTarget(next);
   return (
     next.action.toolIds.some((tool) => !current.action.toolIds.includes(tool)) ||
+    (next.action.allowedSkillIds ?? []).some(
+      (id) => !current.action.allowedSkillIds?.includes(id),
+    ) ||
+    canonicalJsonDigest(next.action.externalMcp ?? null) !==
+      canonicalJsonDigest(current.action.externalMcp ?? null) ||
     canonicalJsonDigest(next.action.audience) !== canonicalJsonDigest(current.action.audience) ||
     (nextTarget !== null && nextTarget !== currentTarget) ||
     next.action.executorKind !== current.action.executorKind ||

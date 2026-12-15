@@ -56,6 +56,8 @@ import {
 } from "../../execution/binding/CommandAdmission.ts";
 import { requireExpectedVersion } from "../../protocol/command/CommandPreconditions.ts";
 import { SourceAuthorization } from "../../access/disclosure/SourceAuthorization.ts";
+import { workerDispatchId } from "../../access/external-mcp/dispatch.ts";
+import { hasExternalMcpGrant } from "../../access/external-mcp/grants.ts";
 import {
   fingerprintRequest,
   isCommandReceiptFor,
@@ -240,7 +242,6 @@ const make = Effect.gen(function* () {
   const workBotParticipant = yield* WorkBotParticipant;
   const provideBotParticipant = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provideService(effect, WorkBotParticipant, workBotParticipant);
-  const retryActor: WorkerActor = { kind: "retry" };
 
   type PreparedWorkerState =
     | { readonly kind: "ready"; readonly attempt: PreparedWorkerAttempt }
@@ -377,6 +378,7 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => internalFault),
     );
     if (isRemotePlacement(placement)) {
+      if (payload.externalMcp) return yield* Effect.fail({ _tag: "permission_denied" } as const);
       return yield* admission.admitInternal(
         {
           requestId,
@@ -516,6 +518,9 @@ const make = Effect.gen(function* () {
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.mapError(() => internalFault),
           );
+    if (previous.executionSnapshotId && !frozen) return yield* Effect.fail(invalidated);
+    const retryActor: WorkerActor = { kind: "retry", versions: frozen?.managedSkillVersions ?? {} };
+    const task = frozen?.externalMcp;
     const modelSelection = payload.modelSelection ?? frozen?.modelSelection;
     const prompt =
       payload.prompt ??
@@ -538,6 +543,7 @@ const make = Effect.gen(function* () {
         : {
             allowedToolIds: frozen.allowedToolIds,
             allowedSkillIds: frozen.allowedSkillIds,
+            ...(task ? { externalMcp: task } : {}),
             ...(frozen.explicitSources === undefined
               ? {}
               : { explicitSources: frozen.explicitSources }),
@@ -565,6 +571,21 @@ const make = Effect.gen(function* () {
           return yield* Effect.fail(invalidated);
         }
         yield* requireExpectedVersion(payload.expectedVersion, currentItem.version);
+        // A claimed action may have succeeded even if its response was lost.
+        if (
+          task &&
+          (currentItem.origin.initiator.kind !== "bot" ||
+            currentItem.origin.initiator.botId !== currentItem.responsibleBotId ||
+            (yield* readInternalReceipt(
+              sql,
+              workerDispatchId(currentItem.responsibleBotId, currentItem.workItemId),
+            )) ||
+            !(yield* hasExternalMcpGrant(sql, currentItem.responsibleBotId, {
+              mode: "delegated",
+              task,
+            })))
+        )
+          return yield* Effect.fail({ _tag: "permission_denied" } as const);
         return yield* admitWorkerAttempt(
           retryStartPayload,
           retryActor,

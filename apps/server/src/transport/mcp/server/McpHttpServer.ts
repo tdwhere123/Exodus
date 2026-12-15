@@ -12,6 +12,7 @@ import * as ExecutionPermitHttp from "../../http/auth/ExecutionPermitHttp.ts";
 import { layer as layerExodusHandlers } from "../exodus/handlers.ts";
 import { ExodusToolkit } from "../exodus/tools.ts";
 import { ExtensionToolkit, layerExtensionHandlers } from "../exodus/extensions.ts";
+import { ManagedSkillToolkit, layerManagedSkillHandlers } from "../exodus/skillFiles.ts";
 import { layerDocumentExecutor } from "../../../observation/documentExtensions.ts";
 import { ExternalMcpToolkit, layerExternalMcpHandlers } from "../exodus/externalMcp.ts";
 import { layer as layerExternalMcpRegistry } from "../../../access/external-mcp/registry.ts";
@@ -264,6 +265,10 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 export const layerExodusToolkit = toolkitRegistration(ExodusToolkit, layerExodusHandlers);
+export const layerManagedSkillToolkit = toolkitRegistration(
+  ManagedSkillToolkit,
+  layerManagedSkillHandlers,
+);
 export const layerExtensionToolkit = toolkitRegistration(
   ExtensionToolkit,
   layerExtensionHandlers,
@@ -388,6 +393,7 @@ export const layerTools = Layer.mergeAll(
   layerHtmlToolkit,
   layerExodusToolkit,
   layerExtensionToolkit,
+  layerManagedSkillToolkit,
   layerMessageToolkit,
   layerFileDraftToolkit,
   layerExternalMcpToolkit.pipe(Layer.provide(layerExternalMcpRegistry)),
