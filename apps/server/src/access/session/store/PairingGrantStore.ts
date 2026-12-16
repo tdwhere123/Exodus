@@ -1,6 +1,6 @@
 import {
   AuthAdministrativeClientScopes,
-  AuthStandardClientScopes,
+  AuthDefaultPairingScopes,
   mcpApprovalCode,
   PAIRING_CODE_ALPHABET,
   PAIRING_CODE_LENGTH,
@@ -490,7 +490,7 @@ const make = Effect.gen(function* () {
         id,
         credential,
         method: "one-time-token",
-        scopes: input?.scopes ?? AuthStandardClientScopes,
+        scopes: input?.scopes ?? AuthDefaultPairingScopes,
         subject,
         label: input?.label ?? null,
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
@@ -513,7 +513,7 @@ const make = Effect.gen(function* () {
     if (!subject.startsWith(AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX)) {
       yield* emitUpsert({
         id,
-        scopes: input?.scopes ?? AuthStandardClientScopes,
+        scopes: input?.scopes ?? AuthDefaultPairingScopes,
         subject,
         ...(input?.label ? { label: input.label } : {}),
         createdAt: now,

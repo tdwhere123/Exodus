@@ -26,6 +26,7 @@ import {
 } from "../../../src/composition/startup/migrations/Migrations.ts";
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
+import { decryptCredentialPackage } from "../../../src/platform/sqlite/backup/credentials.ts";
 import { readArchive, writeArchive } from "../../../src/platform/sqlite/backup/archive.ts";
 import {
   holdServerOwnershipLock,
@@ -1558,6 +1559,16 @@ it.effect(
           readArchive(archivePath, async (member) => {
             const bytes: Buffer[] = [];
             for await (const chunk of member.read()) bytes.push(Buffer.from(chunk));
+            if (member.path === "credentials.enc") {
+              const inner = NodePath.join(homeDir, "secrets.tar.gz");
+              await NodeFSP.writeFile(
+                inner,
+                decryptCredentialPackage(Buffer.concat(bytes), "synthetic test passphrase"),
+              );
+              const paths = await archivePaths(inner);
+              assert.include(paths, "userdata/secrets/token.bin");
+              assert.notInclude(paths, "userdata/secrets/server-signing-key.bin");
+            }
             if (member.path === "database/statev2.sqlite") {
               const body = Buffer.concat(bytes);
               assert.isFalse(body.includes("pending-private-code"));

@@ -1,4 +1,4 @@
-import { AuthStandardClientScopes, type AuthEnvironmentScope } from "@exodus/contracts/access";
+import { AuthDefaultPairingScopes, type AuthEnvironmentScope } from "@exodus/contracts/access";
 import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -525,7 +525,7 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
 
 export const pairCommand = Command.make("pair", {
   baseDir: baseDirFlag,
-  scopes: authScopesFlag(AuthStandardClientScopes),
+  scopes: authScopesFlag(AuthDefaultPairingScopes),
   ttl: ttlFlag,
   label: labelFlag,
   tailscale: tailscaleFlag,

@@ -143,18 +143,29 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
             requestContext,
           );
           expect(environmentBSession.status).toBe(200);
-          expect(await environmentBSession.json()).toMatchObject({ authenticated: true });
+          expect(await environmentBSession.json()).toMatchObject({
+            authenticated: true,
+            localSubjectId: expect.any(String),
+          });
+          for (const scopes of [[], ["orchestration:read", "orchestration:read"]]) {
+            const invalid = await environmentA.handler(
+              postJson("/api/auth/pairing-token", { scopes }, { cookie: devCookieHeader }),
+              requestContext,
+            );
+            expect(invalid.status).toBe(400);
+          }
 
           const pairingResponse = await environmentA.handler(
             postJson(
               "/api/auth/pairing-token",
-              { scopes: ["orchestration:read"] },
+              { label: "secondary" },
               { cookie: devCookieHeader },
             ),
             requestContext,
           );
           expect(pairingResponse.status).toBe(200);
           const pairing = (await pairingResponse.json()) as { credential: string };
+          expect(pairing).toMatchObject({ permissions: ["orchestration:read"] });
           const restrictedResponse = await environmentA.handler(
             postJson("/api/auth/browser-session", { credential: pairing.credential }),
             requestContext,
@@ -164,6 +175,21 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
           expect(restrictedCookies).toHaveLength(1);
           expect(restrictedCookies[0]).toMatch(/^exodus_session_/);
           expect(restrictedCookies[0]).not.toContain("t3_dev_session_");
+          const cookie = restrictedCookies[0]!.split(";", 1)[0]!;
+          const session = await environmentA.handler(
+            new Request("http://127.0.0.1/api/auth/session", { headers: { cookie } }),
+            requestContext,
+          );
+          expect(await session.json()).toMatchObject({
+            authenticated: true,
+            localSubjectId: expect.any(String),
+            permissions: ["orchestration:read"],
+          });
+          const denied = await environmentA.handler(
+            postJson("/api/auth/pairing-token", { scopes: ["orchestration:operate"] }, { cookie }),
+            requestContext,
+          );
+          expect(denied.status).toBe(403);
         }),
       ([environmentA, environmentB]) =>
         Effect.promise(() => Promise.all([environmentA.dispose(), environmentB.dispose()])),

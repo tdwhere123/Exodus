@@ -2,6 +2,7 @@ import {
   AuthAccessWriteScope,
   AuthRevokePairingLinkInput,
   AuthStandardClientScopes,
+  AuthDefaultPairingScopes,
 } from "@exodus/contracts/access";
 import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import * as Console from "effect/Console";
@@ -92,7 +93,7 @@ const tokenOnlyFlag = Flag.Boolean("token-only").pipe(
 
 const pairingCreateCommand = Command.make("create", {
   ...authLocationFlags,
-  scopes: authScopesFlag(AuthStandardClientScopes),
+  scopes: authScopesFlag(AuthDefaultPairingScopes),
   ttl: ttlFlag,
   label: labelFlag,
   baseUrl: baseUrlFlag,

@@ -338,6 +338,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           const [request] = (yield* serverAuth.listPairingLinks()).filter(
             (link) => link.connectDeviceRequest !== undefined,
           );
+          expect(request?.permissions).toEqual(["orchestration:read"]);
           expect(request?.connectDeviceRequest).toEqual({
             verificationCode: connectDeviceVerificationCode(deviceKey),
             client: requestMetadata,

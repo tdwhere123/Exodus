@@ -151,6 +151,8 @@ export function sessionHasLegacyPermissions(session: SessionGrantInput): boolean
   );
 }
 
+export const AuthDefaultPairingScopes = [AuthOrchestrationReadScope] as const;
+
 // Shell and full-access agent scopes already confer access and relay authority.
 export const AuthStandardClientScopes = [
   AuthOrchestrationReadScope,
@@ -323,6 +325,7 @@ export function parseMcpApprovalCode(
 }
 
 export const AuthPairingCredentialResult = Schema.Struct({
+  permissions: Schema.optionalKey(AuthEnvironmentScopes),
   id: TrimmedNonEmptyString,
   credential: TrimmedNonEmptyString,
   label: Schema.optionalKey(TrimmedNonEmptyString),
@@ -529,7 +532,14 @@ export const AuthCreatePairingCredentialInput = Schema.Union([
 ]);
 export type AuthCreatePairingCredentialInput = typeof AuthCreatePairingCredentialInput.Type;
 
+/** Shared preview for the issuer and settings before creating a one-time grant. */
+export const pairingPermissions = (
+  input: AuthCreatePairingCredentialInput = {},
+): AuthGrantScopes =>
+  input.access ? mcpClientScopes(input.access) : (input.scopes ?? AuthDefaultPairingScopes);
+
 export const AuthSessionState = Schema.Struct({
+  localSubjectId: Schema.optionalKey(TrimmedNonEmptyString),
   authenticated: Schema.Boolean,
   auth: ServerAuthDescriptor,
   scopes: Schema.optionalKey(AuthEnvironmentScopes),

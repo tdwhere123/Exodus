@@ -30,7 +30,7 @@ import * as Schema from "effect/Schema";
 import { acquireRestoreOwnership } from "./RestoreOwnership.ts";
 import { makeProtectedPathPolicy } from "../../filesystem/protectedPath.ts";
 import { recordedMigrations } from "../databaseMigrationHead.ts";
-import { hashFile, readArchive, writeArchive, type ArchiveMember } from "./archive.ts";
+import { hashFile, readArchive, writeArchive, readMember } from "./archive.ts";
 import {
   assertManifest,
   summaryOf,
@@ -98,28 +98,6 @@ const stageCopy = async (sourcePath: string, archivePath: string, stageRoot: str
   await NodeFSP.copyFile(sourcePath, destination);
   const hashed = await hashFile(destination);
   return { path: archivePath, ...hashed, stagedPath: destination };
-};
-
-const readMember = async (member: ArchiveMember, destination: string | undefined) => {
-  const hash = NodeCrypto.createHash("sha256");
-  const handle =
-    destination === undefined ? undefined : await NodeFSP.open(destination, "w", 0o600);
-  let bytes = 0;
-  try {
-    for await (const chunk of member.read()) {
-      hash.update(chunk);
-      bytes += chunk.length;
-      await handle?.write(chunk);
-    }
-  } finally {
-    await handle?.close();
-  }
-  if (bytes !== member.size)
-    throw new BackupError({
-      code: "ARCHIVE_INVALID",
-      detail: "An archive entry length does not match its header.",
-    });
-  return { path: member.path, sha256: hash.digest("hex"), bytes };
 };
 
 const collectArchive = async (

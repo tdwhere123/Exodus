@@ -1,3 +1,4 @@
+import { mcpClientScopes } from "@exodus/contracts/access";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - The HTTPS test server needs certificate bytes.
 import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - A peer with a certificate this machine does not trust.
@@ -239,7 +240,7 @@ it.effect(
       Effect.gen(function* () {
         const b = yield* serveB(box);
         const a = yield* makeA(laptop);
-        const pairing = yield* b.auth.issuePairingCredential();
+        const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
         const link = a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
 
         yield* a.settings.updateSettings({ linkedEnvironmentsEnabled: false });
@@ -299,7 +300,7 @@ it.effect("a link whose row cannot be stored keeps none of its token", () =>
         CREATE TRIGGER refuse_link BEFORE INSERT ON peer_environment_links
         BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END
       `;
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       const failed = yield* a.links
         .link({ url: b.url, pairingCode: pairing.credential, access: "auto" })
         .pipe(Effect.flip);
@@ -315,7 +316,10 @@ it.effect("two links racing to one peer leave the stored access matching the tok
       const b = yield* serveB(box);
       const a = yield* makeA(laptop);
       const [first, second] = yield* Effect.all(
-        [b.auth.issuePairingCredential(), b.auth.issuePairingCredential()],
+        [
+          b.auth.issuePairingCredential(),
+          b.auth.issuePairingCredential({ scopes: mcpClientScopes("full-access") }),
+        ],
         { concurrency: 2 },
       );
       yield* Effect.all(
@@ -383,7 +387,7 @@ it.effect("never follows a peer's redirect with the pairing code", () =>
             ),
       );
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links
         .link({ url: front, pairingCode: pairing.credential, access: "auto" })
         .pipe(Effect.flip);
@@ -398,7 +402,7 @@ it.effect("never sends a link's token to an address that stops answering as that
     Effect.gen(function* () {
       const b = yield* serveB(box);
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       yield* probe(a);
       expect((yield* Ref.get(b.bearers)).length).toBeGreaterThan(0);
@@ -425,7 +429,7 @@ it.effect("lists a peer asleep at every address as unreachable within one probe 
       );
       yield* Effect.addFinalizer(() => Deferred.succeed(wake, undefined));
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({
         url: b.url,
         alternateUrls: [elsewhere],
@@ -456,7 +460,7 @@ it.effect("lists a peer as reachable at another address while its first one slee
         Effect.succeed(HttpServerResponse.text(described, { contentType: "application/json" })),
       );
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({
         url: b.url,
         alternateUrls: [elsewhere],
@@ -485,7 +489,7 @@ it.effect("resolves a link at its answering address without waiting out a sleepi
         ),
       );
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({
         url: b.url,
         alternateUrls: [elsewhere],
@@ -539,7 +543,7 @@ it.effect("cancelling a descriptor probe aborts its request and leaves later res
         Layer.merge(McpHttpServer.toolkitRegistration(ProbeToolkit, probeHandlers), holdDescriptor),
       );
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       yield* Ref.set(b.bearers, []);
       yield* Ref.set(requests, 0);
@@ -581,7 +585,7 @@ it.live("one dropped descriptor request does not list a live peer as unreachable
         Layer.merge(McpHttpServer.toolkitRegistration(ProbeToolkit, probeHandlers), dropOnce),
       );
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
 
       yield* Ref.set(dropNext, true);
@@ -595,7 +599,7 @@ it.effect("reads one stored link without asking the peer", () =>
     Effect.gen(function* () {
       const b = yield* serveB(box);
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       yield* Ref.set(b.probes, 0);
 
@@ -624,7 +628,7 @@ it.effect("a linked peer that is renamed shows its new name", () =>
     Effect.gen(function* () {
       const b = yield* serveB(box);
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
 
       yield* Ref.set(b.descriptor, descriptorOf(box.environmentId, "Box Mini"));
@@ -661,7 +665,7 @@ it.effect(
           ),
         );
         const a = yield* makeA(laptop, racing);
-        const pairing = yield* b.auth.issuePairingCredential();
+        const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
         yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
 
         yield* Ref.set(beforeGet, Effect.orDie(Effect.asVoid(a.links.unlink(box.environmentId))));
@@ -676,7 +680,7 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
     Effect.gen(function* () {
       const b = yield* serveB(box);
       const a = yield* makeA(laptop);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       yield* probe(a);
 
@@ -688,7 +692,8 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
 
       yield* a.links.link({
         url: b.url,
-        pairingCode: (yield* b.auth.issuePairingCredential()).credential,
+        pairingCode: (yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") }))
+          .credential,
         access: "auto",
       });
       // A link made with a peer that later answers without the fence, as
@@ -712,7 +717,8 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       yield* a.links.link({
         url: b.url,
-        pairingCode: (yield* b.auth.issuePairingCredential()).credential,
+        pairingCode: (yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") }))
+          .credential,
         access: "auto",
       });
       yield* probe(a);
@@ -738,7 +744,7 @@ it.effect(
           descriptorOf("environment-box", "Box", { mcpModeLimitHeader: false }),
         );
         const a = yield* makeA(laptop);
-        const pairing = yield* b.auth.issuePairingCredential();
+        const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
         const older = yield* a.links
           .link({ url: b.url, pairingCode: pairing.credential, access: "auto" })
           .pipe(Effect.flip);
@@ -788,7 +794,7 @@ it.effect(
         const impostor = yield* serveApart(descriptorOf("environment-impostor", "Impostor"));
         const b = yield* serveB(box);
         const a = yield* makeA(laptop);
-        const pairing = yield* b.auth.issuePairingCredential();
+        const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
         const linked = yield* a.links.link({
           url: impostor.url,
           alternateUrls: [b.url],
@@ -814,7 +820,9 @@ it.effect(
 
         // An address alone that answers as the linked box never takes over its link.
         yield* Ref.set(impostor.descriptor, box);
-        const second = yield* impostor.auth.issuePairingCredential();
+        const second = yield* impostor.auth.issuePairingCredential({
+          scopes: mcpClientScopes("auto"),
+        });
         const taken = yield* a.links
           .link({ url: impostor.url, pairingCode: second.credential, access: "auto" })
           .pipe(Effect.flip);
@@ -822,7 +830,7 @@ it.effect(
         expect(yield* linkedSessions(impostor)).toEqual([]);
         expect(Option.getOrUndefined(yield* a.links.get(box.environmentId))?.urls).toEqual([b.url]);
         // The address the link already has still renews it.
-        const renewal = yield* b.auth.issuePairingCredential();
+        const renewal = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
         expect(
           yield* a.links.link({ url: b.url, pairingCode: renewal.credential, access: "auto" }),
         ).toMatchObject({ urls: [b.url] });
@@ -927,7 +935,7 @@ it.effect("names an untrusted certificate instead of calling the peer something 
 
       // A stored link tries its next address past an untrusted one.
       const b = yield* serveB(box);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       yield* a.sql`
         UPDATE peer_environment_links

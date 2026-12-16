@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentHttpApi, type ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
-import type { AuthMcpClientAccess } from "@exodus/contracts/access";
+import { mcpClientScopes, type AuthMcpClientAccess } from "@exodus/contracts/access";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -227,7 +227,7 @@ export const linkTo = (
   access: AuthMcpClientAccess = "auto",
 ) =>
   peer.auth
-    .issuePairingCredential()
+    .issuePairingCredential({ scopes: mcpClientScopes(access) })
     .pipe(
       Effect.flatMap((pairing) =>
         links.link({ url: peer.url, pairingCode: pairing.credential, access }),

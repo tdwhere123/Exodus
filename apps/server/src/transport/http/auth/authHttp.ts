@@ -2,9 +2,8 @@ import {
   authScopeRequiredResponse,
   AuthAccessTokenType,
   AuthAccessWriteScope,
-  AuthStandardClientScopes,
+  pairingPermissions,
   AuthGrantScope,
-  mcpClientScopes,
   type AuthEnvironmentScope,
 } from "@exodus/contracts/access";
 import {
@@ -506,11 +505,10 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
-            const delegatedScopes = args.payload.access
-              ? mcpClientScopes(args.payload.access)
-              : (args.payload.scopes ?? AuthStandardClientScopes);
+            const delegatedScopes = pairingPermissions(args.payload);
             if (
               delegatedScopes.length === 0 ||
+              (args.payload.access !== undefined && args.payload.scopes !== undefined) ||
               new Set<AuthEnvironmentScope>(delegatedScopes).size !== delegatedScopes.length
             ) {
               return yield* failEnvironmentInvalidRequest("invalid_scope");

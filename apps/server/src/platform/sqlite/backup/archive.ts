@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeZlib from "node:zlib";
 
+import { BackupError } from "@exodus/contracts/host";
 import * as Schema from "effect/Schema";
 
 const BLOCK = 512;
@@ -295,4 +296,25 @@ export const readArchive = async (
         throw new ArchiveError({ message: "The archive ended inside padding." });
     }
   }
+};
+export const readMember = async (member: ArchiveMember, destination: string | undefined) => {
+  const hash = NodeCrypto.createHash("sha256");
+  const handle =
+    destination === undefined ? undefined : await NodeFSP.open(destination, "w", 0o600);
+  let bytes = 0;
+  try {
+    for await (const chunk of member.read()) {
+      hash.update(chunk);
+      bytes += chunk.length;
+      await handle?.write(chunk);
+    }
+  } finally {
+    await handle?.close();
+  }
+  if (bytes !== member.size)
+    throw new BackupError({
+      code: "ARCHIVE_INVALID",
+      detail: "An archive entry length does not match its header.",
+    });
+  return { path: member.path, sha256: hash.digest("hex"), bytes };
 };

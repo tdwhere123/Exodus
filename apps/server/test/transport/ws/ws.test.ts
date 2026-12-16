@@ -1,3 +1,12 @@
+import { insertBot, insertConversation } from "../../access/session/Authorization.testkit.ts";
+import { ConversationId } from "@exodus/contracts/protocol/identity";
+import { EXODUS_WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import {
+  BUILD_MIGRATION_HEAD,
+  layerSqliteMigrator,
+} from "../../../src/composition/startup/migrations/Migrations.ts";
+import { createBackup, restoreBackup } from "../../../src/platform/sqlite/backup/BackupRestore.ts";
+import { layerDatabaseOwnershipLock } from "../../../src/host/connection/service/serverOwnership.ts";
 import { ThreadTitleWrites } from "../../../src/execution/engine/commands/title/threadTitle.ts";
 import {
   ProjectCommandPersistence,
@@ -992,6 +1001,36 @@ const layerConfigSources = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
+const socketTestServices = Layer.mergeAll(
+  layerUnusedConfigRpcServices,
+  Layer.mock(ServerBrowser.ServerBrowser)({
+    profileReporter: Effect.succeed(() => Effect.void),
+  }),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+    namedProjectsRoot: process.cwd(),
+  }),
+  Layer.mock(ProviderRegistry.ProviderRegistry)({
+    getProviders: Effect.succeed([]),
+    streamChanges: Stream.empty,
+  }),
+  Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+  Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+  Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+  Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+  Layer.mock(VcsProcess.VcsProcess)({
+    run: (input) =>
+      Effect.fail(
+        new VcsProcessSpawnError({
+          operation: input.operation,
+          command: input.command,
+          cwd: input.cwd,
+          cause: "No VCS commands in the compression fixture",
+        }),
+      ),
+  }),
+  ProviderInstallationGate.layer,
+  FetchHttpClient.layer,
+);
 it.live.each([
   { subject: "desktop-bootstrap", extensions: "", framed: false },
   { subject: "desktop-bootstrap", extensions: "", framed: true },
@@ -1002,10 +1041,7 @@ it.live.each([
   ({ subject, extensions, framed }) =>
     Effect.gen(function* () {
       const services = Layer.mergeAll(
-        layerUnusedConfigRpcServices,
-        Layer.mock(ServerBrowser.ServerBrowser)({
-          profileReporter: Effect.succeed(() => Effect.void),
-        }),
+        socketTestServices,
         Layer.mock(EnvironmentAuth.EnvironmentAuth)({
           authenticateWebSocketUpgrade: () =>
             Effect.succeed({
@@ -1022,27 +1058,6 @@ it.live.each([
           markDisconnected: () => Effect.void,
           awaitInvalidation: () => Effect.never,
         }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: process.cwd(),
-        }),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-        Layer.mock(VcsProcess.VcsProcess)({
-          run: (input) =>
-            Effect.fail(
-              new VcsProcessSpawnError({
-                operation: input.operation,
-                command: input.command,
-                cwd: input.cwd,
-                cause: "No VCS commands in the compression fixture",
-              }),
-            ),
-        }),
-        ProviderInstallationGate.layer,
-        FetchHttpClient.layer,
       );
       const context = yield* Layer.build(
         HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
@@ -2768,4 +2783,184 @@ it.live("Ws.layer routes PR and Git history RPCs after cancellation", () =>
       ["sync", key],
     ]);
   }).pipe(Effect.scoped),
+);
+
+const pairedSocket = Effect.fn("PairedSocket.open")(function* (origin: string, token: string) {
+  const socket = yield* Effect.acquireRelease(
+    Effect.sync(
+      () =>
+        new NodeWS.WebSocket(
+          `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+          { origin: "exodus://app", headers: { authorization: `Bearer ${token}` } },
+        ),
+    ),
+    (s) => Effect.sync(() => s.terminate()),
+  );
+  const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
+  const opened = yield* Effect.promise(
+    () =>
+      new Promise<boolean>((resolve, reject) => {
+        socket.once("open", () => resolve(true));
+        socket.once("error", (error) => {
+          if (/Unexpected server response: (401|403)/.test(error.message)) resolve(false);
+          else reject(error);
+        });
+      }),
+  );
+  const request = (tag: string, payload: unknown) =>
+    Effect.promise(
+      () =>
+        new Promise<string>((resolve, reject) => {
+          let frames = "";
+          const receive = (message: { toString(): string }) => {
+            const frame = message.toString();
+            frames += frame;
+            if (frame.includes('"_tag":"Exit"')) {
+              reject(new Error(frame));
+              return;
+            }
+            socket.send('{"_tag":"Ack","requestId":"1"}');
+            if (frame.includes('"last":true')) {
+              socket.off("message", receive);
+              resolve(frames);
+            }
+          };
+          socket.on("message", receive);
+          socket.once("error", reject);
+          socket.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] }));
+        }),
+    );
+  return { opened, closed, request };
+});
+
+const startPairedHost = Effect.fn("PairedSocket.host")(function* (baseDir: string) {
+  const storage = Layer.mergeAll(
+    SqlitePersistence.layerConfig.pipe(Layer.provide(layerSqliteMigrator)),
+    ServerSecretStore.layer,
+    ServerEnvironment.layerIdentity,
+  ).pipe(
+    Layer.provideMerge(ServerConfigModule.layerTest(process.cwd(), baseDir)),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+  const live = Layer.mergeAll(
+    EnvironmentAuth.layer,
+    OrchestrationEventStore.layer,
+    Keybindings.layer,
+    AssetSigner.layer,
+    WorkspacePreviewRevisions.layer,
+    ServerSettings.layer,
+  ).pipe(Layer.provideMerge(storage));
+  const services = Layer.merge(socketTestServices, live);
+  const context = yield* Layer.build(
+    HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+      Layer.provideMerge(
+        NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
+      ),
+      Layer.provideMerge(services),
+    ),
+  );
+  const origin = HttpServer.formatAddress(
+    Context.get(context, HttpServer.HttpServer).address,
+  ).replace(/^http/, "ws");
+  return {
+    origin,
+    auth: Context.get(context, EnvironmentAuth.EnvironmentAuth),
+    sql: Context.get(context, SqlClient.SqlClient),
+  };
+});
+
+it.live(
+  "two paired clients share Main and revocation closes a live projection and survives restart",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "paired-host-" });
+      const path = yield* Path.Path;
+      const baseDir = path.join(homeDir, "host");
+      const archivePath = path.join(homeDir, "snapshot.exodus-backup.tar.gz");
+      const backup = {
+        homeDir,
+        buildMigrationHead: BUILD_MIGRATION_HEAD,
+        passphrase: "synthetic credential package",
+      };
+      const botId = BotId.make("paired-author");
+      const main = ConversationId.make("paired-main");
+      const first = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { origin, auth, sql } = yield* startPairedHost(baseDir);
+          yield* insertBot(botId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          yield* insertConversation(main, "main", botId, null).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+          const owner = yield* auth.issueSession({ label: "host" });
+          const grant = yield* auth.issuePairingCredential({
+            label: "reader",
+            scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+          });
+          const exchange = auth.exchangeBootstrapCredentialForAccessToken(
+            grant.credential,
+            undefined,
+            { deviceType: "desktop" },
+          );
+          const reader = yield* exchange;
+          yield* Effect.flip(exchange);
+          const a = yield* pairedSocket(origin, owner.token);
+          const b = yield* pairedSocket(origin, reader.access_token);
+          assert.isTrue(a.opened && b.opened);
+          for (const client of [a, b]) {
+            const frame = yield* client.request(EXODUS_WS_METHODS.subscribeProjection, {
+              after: null,
+            });
+            assert.include(frame, botId);
+            assert.include(frame, main);
+          }
+          const sessions = yield* auth.listClientSessions(owner.sessionId);
+          const other = sessions.find((s) => !s.current);
+          assert.isTrue(other?.connected);
+          assert.deepEqual(other?.permissions, [
+            AuthOrchestrationReadScope,
+            AuthOrchestrationOperateScope,
+          ]);
+          const pending = yield* auth.issuePairingCredential({ label: "pending" });
+          yield* createBackup({
+            ...backup,
+            baseDir,
+            outputPath: archivePath,
+            includeSecrets: true,
+            purpose: "export",
+          });
+          yield* auth.revokeSession(other!.sessionId);
+          yield* Effect.promise(() => b.closed).pipe(Effect.timeout("5 seconds"));
+          assert.isFalse((yield* pairedSocket(origin, reader.access_token)).opened);
+          return { host: owner.token, reader: reader.access_token, pending: pending.credential };
+        }),
+      );
+      const restarted = yield* startPairedHost(baseDir);
+      assert.isFalse((yield* pairedSocket(restarted.origin, first.reader)).opened);
+      const active = yield* pairedSocket(restarted.origin, first.host);
+      assert.isTrue(active.opened);
+      assert.include(
+        yield* active.request(EXODUS_WS_METHODS.subscribeProjection, { after: null }),
+        main,
+      );
+      const destination = path.join(homeDir, "restored");
+      yield* restoreBackup({ ...backup, archivePath, baseDir: destination }).pipe(
+        Effect.provide(layerDatabaseOwnershipLock),
+      );
+      const restored = yield* startPairedHost(destination);
+      for (const token of [first.reader, first.host])
+        assert.isFalse((yield* pairedSocket(restored.origin, token)).opened);
+      yield* Effect.flip(
+        restored.auth.exchangeBootstrapCredentialForAccessToken(first.pending, undefined, {
+          deviceType: "desktop",
+        }),
+      );
+      const fresh = yield* restored.auth.issueSession({ label: "restored" });
+      const reconnected = yield* pairedSocket(restored.origin, fresh.token);
+      assert.isTrue(reconnected.opened);
+      assert.include(
+        yield* reconnected.request(EXODUS_WS_METHODS.subscribeProjection, { after: null }),
+        main,
+      );
+    }).pipe(Effect.timeout("20 seconds"), Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthStandardClientScopes } from "@exodus/contracts/access";
+import { AuthDefaultPairingScopes } from "@exodus/contracts/access";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@exodus/contracts/host";
 import * as NetService from "@exodus/shared/Net";
 import * as HostProcess from "@exodus/shared/HostProcess";
@@ -318,7 +318,7 @@ describe("t3 pair", () => {
         }>;
         assert.equal(credentials.length, 1);
         assert.equal(credentials[0]?.label, "exodus pair");
-        assert.deepEqual(credentials[0]?.scopes, AuthStandardClientScopes);
+        assert.deepEqual(credentials[0]?.scopes, AuthDefaultPairingScopes);
       }),
     ).pipe(
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

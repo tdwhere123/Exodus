@@ -1,4 +1,4 @@
-import * as SqlClient from "effect/sql/SqlClient";
+import { readLocalSubjectId } from "../../../platform/identity/LocalSubject.ts";
 import {
   GoogleProfileAuthError,
   type GoogleProfile,
@@ -147,12 +147,7 @@ interface OAuthConfig {
 
 const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig) {
   const scope = yield* Effect.scope;
-  const sql = yield* SqlClient.SqlClient;
-  const [owner] = yield* sql<{
-    id: string;
-  }>`SELECT subject_id AS id FROM exodus_local_subject WHERE owner='user'`;
-  if (!owner) return yield* storageError();
-  const localSubjectId = owner.id;
+  const localSubjectId = yield* readLocalSubjectId();
   const secrets = yield* ServerSecretStore;
   const httpClient = yield* HttpClient.HttpClient;
   const random = yield* SecureRandom.SecureRandom;

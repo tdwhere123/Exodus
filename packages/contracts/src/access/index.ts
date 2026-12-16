@@ -109,6 +109,8 @@ export {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   AuthStandardClientScopes,
+  AuthDefaultPairingScopes,
+  pairingPermissions,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   AuthTokenExchangeGrantType,

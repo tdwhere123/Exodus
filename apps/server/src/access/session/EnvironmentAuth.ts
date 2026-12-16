@@ -1,3 +1,4 @@
+import { readLocalSubjectId } from "../../platform/identity/LocalSubject.ts";
 import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
@@ -5,6 +6,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
+  AuthDefaultPairingScopes,
+  pairingPermissions,
   authScopeResponse,
   mcpClientScopes,
   type AuthAccessTokenResult,
@@ -297,6 +300,7 @@ function isBrowserOriginAllowed(
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const localSubjectId = yield* readLocalSubjectId();
   const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
@@ -415,6 +419,7 @@ export const make = Effect.gen(function* () {
         (session) =>
           ({
             authenticated: true,
+            localSubjectId,
             auth: descriptor,
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
@@ -657,6 +662,7 @@ export const make = Effect.gen(function* () {
     };
 
   const toPairingCredential = (issued: IssuedPairingLink): AuthPairingCredentialResult => ({
+    permissions: issued.scopes,
     id: issued.id,
     credential: issued.credential,
     ...(issued.label ? { label: issued.label } : {}),
@@ -666,20 +672,11 @@ export const make = Effect.gen(function* () {
   const createPairingLink = Effect.fn("EnvironmentAuth.createPairingLink")(
     function* (input: Parameters<EnvironmentAuth["Service"]["createPairingLink"]>[0]) {
       const createdAt = yield* DateTime.now;
-      const issued = yield* bootstrapCredentials.issueOneTimeToken({
-        scopes: input?.scopes ?? AuthStandardClientScopes,
-        subject: input?.subject ?? "one-time-token",
-        ...(input?.ttl ? { ttl: input.ttl } : {}),
-        ...(input?.label ? { label: input.label } : {}),
-        ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
-        ...(input?.purpose ? { purpose: input.purpose } : {}),
-        ...(input?.mcpApproval ? { mcpApproval: input.mcpApproval } : {}),
-        ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
-      });
+      const issued = yield* bootstrapCredentials.issueOneTimeToken(input);
       return {
         id: issued.id,
         credential: issued.credential,
-        scopes: input?.scopes ?? AuthStandardClientScopes,
+        scopes: input?.scopes ?? AuthDefaultPairingScopes,
         subject: input?.subject ?? "one-time-token",
         ...(issued.label ? { label: issued.label } : {}),
         createdAt: DateTime.toUtc(createdAt),
@@ -749,7 +746,8 @@ export const make = Effect.gen(function* () {
       }
     }
     const issued = yield* createPairingLink({
-      scopes: AuthStandardClientScopes,
+      // A device proof confirms possession only. Connect has no privileged scope selector.
+      scopes: AuthDefaultPairingScopes,
       subject: CLOUD_CONNECT_SUBJECT,
       // Long enough for someone to notice the request and approve it.
       ttl: mustWait ? Duration.minutes(10) : Duration.minutes(2),
@@ -860,9 +858,7 @@ export const make = Effect.gen(function* () {
 
   const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = (input) =>
     createPairingLink({
-      scopes: input?.access
-        ? mcpClientScopes(input.access)
-        : (input?.scopes ?? AuthStandardClientScopes),
+      scopes: pairingPermissions(input),
       subject:
         input?.purpose === "peer-link" && input.access
           ? `${PEER_LINK_PAIRING_SUBJECT_PREFIX}${input.access}`

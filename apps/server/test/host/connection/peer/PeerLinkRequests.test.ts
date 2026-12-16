@@ -1,3 +1,4 @@
+import { mcpClientScopes } from "@exodus/contracts/access";
 import { ThreadRetentionWrites } from "../../../../src/execution/engine/commands/thread/retention/ThreadRetention.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -586,7 +587,7 @@ it.live("the agent asks without waiting, and the user links the box after its tu
       expect((yield* a.projections.getThread(threadId)).snoozedUntil).not.toBeNull();
 
       // The user's client mints a code on the box and picks more than the agent suggested.
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.requests.answer({
         threadId,
         turnItemId: card.id,
@@ -793,7 +794,7 @@ it.live("a steer that restarts the turn leaves its open card answerable", () =>
       yield* a.call({ url: b.url });
       const card = yield* pendingCard(a);
       yield* restartRun(a);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.requests.answer({
         threadId,
         turnItemId: card.id,
@@ -960,7 +961,7 @@ it.live("a card an older server left naming a machine beside its address links n
       });
       const card = yield* pendingCard(a);
       // An older client takes the machine from the card and mints a code on it.
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.requests.answer({
         threadId,
         turnItemId: card.id,
@@ -1017,7 +1018,7 @@ it.live(
         expect(card.environmentId).toBeUndefined();
 
         // The user picks the box; their client knows a stale address for it first.
-        const pairing = yield* b.auth.issuePairingCredential();
+        const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
         yield* a.requests.answer({
           threadId,
           turnItemId: card.id,
@@ -1047,7 +1048,7 @@ it.live("naming a machine that is already linked returns the link at once, with 
   withBoth((a, b) =>
     Effect.gen(function* () {
       yield* seedThread(a);
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
       const asked = yield* a.call({ environmentId: box.environmentId });
       expect(asked.structuredContent).toEqual({
@@ -1072,7 +1073,7 @@ it.live("a retry naming a machine linked meanwhile closes the card it left as li
       yield* a.call({ url: b.url, clientRequestId: "link-box" });
       yield* pendingCard(a);
       // Linked from Settings meanwhile, not through the card.
-      const pairing = yield* b.auth.issuePairingCredential();
+      const pairing = yield* b.auth.issuePairingCredential({ scopes: mcpClientScopes("auto") });
       yield* a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
 
       const retried = yield* a.call({
@@ -1174,7 +1175,9 @@ const ask = (a: Laptop, args: Record<string, unknown>) =>
 
 const linkBox = (a: Laptop, b: ServedPeer, cardId: TurnItemId) =>
   Effect.gen(function* () {
-    const pairing = yield* b.auth.issuePairingCredential();
+    const pairing = yield* b.auth.issuePairingCredential({
+      scopes: mcpClientScopes("full-access"),
+    });
     yield* a.requests.answer({
       threadId,
       turnItemId: cardId,
@@ -1390,7 +1393,9 @@ it.live("an older card answered while a newer one links the same machine keeps i
             requestedAccess: "full-access",
             clientRequestId: "newer",
           });
-          const olderCode = yield* b.auth.issuePairingCredential();
+          const olderCode = yield* b.auth.issuePairingCredential({
+            scopes: mcpClientScopes("full-access"),
+          });
           const newerCode = yield* b.auth.issuePairingCredential();
 
           // The user grants full access on the older card, which stalls while linking.
