@@ -7,6 +7,24 @@ import { FileContentRevision } from "./collaboration.ts";
 
 const documentId = Schema.NonEmptyString;
 const { digest, mtimeNs } = FileContentRevision.fields;
+const line = Schema.Int.check(Schema.isGreaterThan(0));
+const change = strictCommandStruct({
+  line,
+  text: Schema.String.check(Schema.isPattern(/^[^\r\n]*$/u)),
+});
+const revisionChange = {
+  documentId,
+  expectedDigest: digest,
+  expectedMtimeNs: mtimeNs,
+  protectedLines: Schema.Array(line),
+  mode: Schema.Union([
+    strictCommandStruct({ kind: Schema.Literal("preview"), draft: Schema.String }),
+    strictCommandStruct({
+      kind: Schema.Literal("commit"),
+      editor: Schema.Literals(["clean", "dirty", "taken_over"]),
+    }),
+  ]),
+};
 
 export const WorkbenchDocument = Schema.Struct({
   documentId,
@@ -21,6 +39,19 @@ export type WorkbenchDocument = typeof WorkbenchDocument.Type;
 
 // A Bot filter narrows the human's view. It never establishes the caller's identity.
 export const WorkbenchDocumentCommand = Schema.Union([
+  strictCommandStruct({
+    action: Schema.Literal("revise"),
+    ...revisionChange,
+    baseDigest: digest,
+    changes: Schema.NonEmptyArray(change),
+  }),
+  strictCommandStruct({
+    action: Schema.Literal("undo"),
+    ...revisionChange,
+    beforeDigest: digest,
+    afterDigest: digest,
+    line: Schema.optionalKey(line),
+  }),
   strictCommandStruct({ action: Schema.Literal("delivery"), source: SourceRevisionRef }),
   strictCommandStruct({ action: Schema.Literal("link"), documentId, source: SourceRevisionRef }),
   strictCommandStruct({ action: Schema.Literal("history"), documentId }),
@@ -51,6 +82,19 @@ export const WorkbenchDocumentCommand = Schema.Union([
 export type WorkbenchDocumentCommand = typeof WorkbenchDocumentCommand.Type;
 
 export const WorkbenchDocumentResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("preview"),
+    contents: Schema.String,
+    conflicts: Schema.Array(line),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("revised"),
+    beforeDigest: digest,
+    digest,
+    mtimeNs,
+    conflicts: Schema.Array(line),
+  }),
+  Schema.Struct({ kind: Schema.Literal("paused") }),
   Schema.Struct({
     kind: Schema.Literal("delivery"),
     source: SourceRevisionRef,

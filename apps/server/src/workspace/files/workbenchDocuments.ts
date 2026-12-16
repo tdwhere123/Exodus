@@ -22,6 +22,7 @@ import { ExternalLauncher } from "../../platform/process/externalLauncher.ts";
 import { documentDirectory, validDocumentName } from "./fs/documentPath.ts";
 import { PROJECT_READ_FILE_MAX_BYTES } from "./fs/io/WorkspaceFileReader.ts";
 import { WorkspaceFileSystem } from "./fs/WorkspaceFileSystem.ts";
+import { planDocumentRevision } from "./documentRevision.ts";
 
 type Receipt = Omit<WorkbenchDocument, "sharedWith"> & {
   projectRoot: string | null;
@@ -312,18 +313,35 @@ const execute = Effect.fn("Workbench.execute")(function* (
     });
     return { kind: "ok" } as const;
   }
-  if (input.action === "edit") {
+  if (input.action === "edit" || input.action === "revise" || input.action === "undo") {
+    if (input.action !== "edit" && input.mode.kind === "commit" && input.mode.editor !== "clean")
+      return { kind: "paused" } as const;
     const before = yield* files.readFile(target);
     if (
       before.truncated ||
+      before.contents === undefined ||
       before.digest !== input.expectedDigest ||
       before.mtimeNs !== input.expectedMtimeNs
     )
       return { kind: "conflict" } as const;
+    let contents: string;
+    let conflicts: readonly number[] | undefined;
+    if (input.action === "edit") contents = input.contents;
+    else {
+      if (row.pendingDigest) return { kind: "conflict" } as const;
+      const plan = yield* planDocumentRevision(input, before.contents);
+      if (plan.kind !== "preview") return plan;
+      contents = plan.contents;
+      if (Buffer.byteLength(contents) > PROJECT_READ_FILE_MAX_BYTES || contents.includes("\0"))
+        return { kind: "invalid" } as const;
+      if (input.mode.kind === "preview") return plan;
+      if (contents === before.contents) return { kind: "conflict" } as const;
+      conflicts = plan.conflicts;
+    }
     const { digest, mtimeNs } = yield* files.writeFile(
       {
         ...target,
-        contents: input.contents,
+        contents,
         expectedDigest: input.expectedDigest,
         expectedMtimeNs: input.expectedMtimeNs,
       },
@@ -331,9 +349,11 @@ const execute = Effect.fn("Workbench.execute")(function* (
     );
     if (!digest || !mtimeNs) return yield* Effect.fail({ _tag: "UnknownRevision" as const });
     yield* capture(row.documentId, before.digest, before.contents, now);
-    yield* capture(row.documentId, digest, input.contents, now);
+    yield* capture(row.documentId, digest, contents, now);
     yield* sql`UPDATE exodus_workbench_documents SET pending_digest=NULL,updated_at=${now} WHERE document_id=${row.documentId}`;
     const { recoveryRequired: _, ...ready } = document;
+    if (conflicts)
+      return { kind: "revised", beforeDigest: before.digest, digest, mtimeNs, conflicts } as const;
     return { kind: "saved", document: { ...ready, updatedAt: now }, digest, mtimeNs } as const;
   }
   const { digest, mtimeNs, contents, truncated } = yield* files.readFile(target);

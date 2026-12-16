@@ -419,3 +419,75 @@ it.effect(
       });
     }).pipe(Effect.provide(runtime())),
 );
+
+it.effect(
+  "previews against a dirty editor, pauses on takeover and undoes only unchanged lines",
+  () =>
+    Effect.gen(function* () {
+      const { fs, file } = yield* setup();
+      const saved = yield* workbenchDocuments({ ...draft, contents: "one\r\ntwo\r\nthree" });
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      const { documentId } = saved.document;
+      const mode = { kind: "commit", editor: "clean" } as const;
+      const command = {
+        action: "revise",
+        documentId,
+        baseDigest: saved.digest,
+        expectedDigest: saved.digest,
+        expectedMtimeNs: saved.mtimeNs,
+        changes: [
+          { line: 1, text: "A" },
+          { line: 2, text: "B" },
+          { line: 3, text: "C" },
+        ],
+        protectedLines: [],
+        mode,
+      } as const;
+      expect(
+        yield* workbenchDocuments({
+          ...command,
+          mode: { kind: "preview", draft: "mine\r\ntwo\r\nthree" },
+          protectedLines: [3],
+        }),
+      ).toEqual({ kind: "preview", contents: "mine\r\nB\r\nthree", conflicts: [1, 3] });
+      for (const editor of ["dirty", "taken_over"] as const)
+        expect(yield* workbenchDocuments({ ...command, mode: { kind: "commit", editor } })).toEqual(
+          { kind: "paused" },
+        );
+      expect(yield* fs.readFileString(file)).toBe("one\r\ntwo\r\nthree");
+      const result = yield* workbenchDocuments(command);
+      if (result.kind !== "revised") return yield* Effect.die(result);
+      expect(yield* workbenchDocuments(command)).toEqual({ kind: "conflict" });
+      const undo = {
+        action: "undo",
+        documentId,
+        mode,
+        beforeDigest: result.beforeDigest,
+        afterDigest: result.digest,
+        expectedDigest: result.digest,
+        expectedMtimeNs: result.mtimeNs,
+        protectedLines: [],
+      } as const;
+      const single = yield* workbenchDocuments({ ...undo, line: 1 });
+      if (single.kind !== "revised") return yield* Effect.die(single);
+      expect(yield* fs.readFileString(file)).toBe("one\r\nB\r\nC");
+      yield* fs.writeFileString(file, "one\r\nmine\r\nC");
+      expect(
+        yield* workbenchDocuments({
+          ...undo,
+          expectedDigest: single.digest,
+          expectedMtimeNs: single.mtimeNs,
+        }),
+      ).toEqual({ kind: "conflict" });
+      const current = yield* workbenchDocuments({ action: "read", documentId });
+      if (current.kind !== "read") return yield* Effect.die(current);
+      expect(
+        yield* workbenchDocuments({
+          ...undo,
+          expectedDigest: current.digest,
+          expectedMtimeNs: current.mtimeNs,
+        }),
+      ).toMatchObject({ kind: "revised", conflicts: [1, 2] });
+      expect(yield* fs.readFileString(file)).toBe("one\r\nmine\r\nthree");
+    }).pipe(Effect.provide(runtime())),
+);
