@@ -553,7 +553,9 @@ const fileHandlers = Effect.fn("ws.handlers.files")(function* (
       return workbenchFolder(currentSession.sessionId, input).pipe(Effect.provide(documentContext));
     },
     [WS_METHODS.workbenchDocuments]: (input) => {
-      const verify = ["list", "read", "delivery", "history", "version"].includes(input.action)
+      const verify = ["list", "read", "delivery", "history", "version", "locate"].includes(
+        input.action,
+      )
         ? verifyHumanReadPrincipal
         : verifyHumanOperatePrincipal;
       const principal = verify(currentSession);

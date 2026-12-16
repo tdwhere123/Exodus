@@ -183,6 +183,10 @@ const editorMaterial = Effect.fn("ExodusExecutionPermit.editorMaterial")(functio
   const { botId } = snapshot.editorDisclosure;
   const grant = authorizeEditorDisclosure(snapshot, live, authorization.value);
   if (!(yield* grant)) return null;
+  if ("documentId" in target) {
+    const material = yield* source.value.readDisclosure(target);
+    return material && (yield* grant) ? material : null;
+  }
   const pins = [target.extractor, target.provider].filter((pin) => pin !== undefined);
   const read = Effect.forEach(pins, (pin) => getAuthorizedDocumentPackage({ ...pin, botId }));
   const programs = yield* read;

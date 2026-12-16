@@ -428,6 +428,18 @@ it.effect(
       const saved = yield* workbenchDocuments({ ...draft, contents: "one\r\ntwo\r\nthree" });
       if (saved.kind !== "saved") return yield* Effect.die(saved);
       const { documentId } = saved.document;
+      const locate = {
+        action: "locate",
+        documentId,
+        revision: { digest: saved.digest, mtimeNs: saved.mtimeNs, byteSize: 15 },
+        from: 4,
+        to: 7,
+      } as const;
+      expect(yield* workbenchDocuments(locate)).toMatchObject({
+        kind: "location",
+        startLine: 2,
+        endLine: 2,
+      });
       const mode = { kind: "commit", editor: "clean" } as const;
       const command = {
         action: "revise",
@@ -457,6 +469,7 @@ it.effect(
       expect(yield* fs.readFileString(file)).toBe("one\r\ntwo\r\nthree");
       const result = yield* workbenchDocuments(command);
       if (result.kind !== "revised") return yield* Effect.die(result);
+      expect(yield* workbenchDocuments(locate)).toEqual({ kind: "conflict" });
       expect(yield* workbenchDocuments(command)).toEqual({ kind: "conflict" });
       const undo = {
         action: "undo",

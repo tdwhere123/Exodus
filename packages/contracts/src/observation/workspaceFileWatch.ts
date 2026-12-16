@@ -1,7 +1,7 @@
 import { strictCommandStruct } from "../protocol/command/primitives.ts";
 import { FileContentRevision } from "../workspace/files/collaboration.ts";
 import { ProjectId, TrimmedNonEmptyString } from "../protocol/identity/baseSchemas.ts";
-import { EntityVersion, ObservationSubscriptionId } from "../protocol/identity/ids.ts";
+import { BotId, EntityVersion, ObservationSubscriptionId } from "../protocol/identity/ids.ts";
 import * as Schema from "effect/Schema";
 
 import { ObservationInstant } from "./truth/sourceKind.ts";
@@ -123,23 +123,22 @@ const servicePin = strictCommandStruct({
   revision: Schema.Int.check(Schema.isGreaterThan(0)),
 });
 // Single user request. No path, selection or diagnostic supplied as message text.
-export const EditorDisclosure = strictCommandStruct({
+const editorSelection = strictCommandStruct({
+  from: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  to: Schema.Int.check(Schema.isGreaterThan(0)),
+}).check(
+  Schema.makeFilter(({ from, to }) => to > from && to - from <= 4096, {
+    expected: "an editor selection of 1 to 4096 UTF-16 code units",
+  }),
+);
+const projectDisclosure = strictCommandStruct({
   ...CurrentFileRequest.fields,
   revision: FileContentRevision,
   includeName: Schema.Boolean,
   translateSelection: Schema.optionalKey(Schema.Literal(true)),
   extractor: Schema.optionalKey(servicePin),
   provider: Schema.optionalKey(servicePin),
-  selection: Schema.optionalKey(
-    strictCommandStruct({
-      from: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-      to: Schema.Int.check(Schema.isGreaterThan(0)),
-    }).check(
-      Schema.makeFilter(({ from, to }) => to > from && to - from <= 4096, {
-        expected: "an editor selection of 1 to 4096 UTF-16 code units",
-      }),
-    ),
-  ),
+  selection: Schema.optionalKey(editorSelection),
   diagnostics: Schema.Boolean,
 }).check(
   Schema.makeFilter(
@@ -154,4 +153,15 @@ export const EditorDisclosure = strictCommandStruct({
     },
   ),
 );
+export const EditorDisclosure = Schema.Union([
+  projectDisclosure,
+  strictCommandStruct({
+    documentId: Schema.NonEmptyString,
+    ownerBotId: BotId,
+    revision: FileContentRevision,
+    selection: editorSelection,
+    includeName: Schema.Boolean,
+    diagnostics: Schema.Literal(false),
+  }),
+]);
 export type EditorDisclosure = typeof EditorDisclosure.Type;

@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- identity checks and bounded reads use one pinned handle.
+import { personalDocumentTitle } from "../../../access/disclosure/personalDocument.ts";
+import { documentDirectory, validDocumentName } from "../fs/documentPath.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -244,8 +246,17 @@ function jsonDiagnostic(contents: string) {
 /** The caller has separately authorized this Bot, project and single request. */
 export const readEditorMaterial = Effect.fn("WorkspaceFiles.readEditorMaterial")(function* (
   input: EditorDisclosure,
+  baseDir?: string,
 ) {
-  const result = yield* inspectCurrent(input);
+  let result;
+  if ("documentId" in input) {
+    const title = yield* personalDocumentTitle(input.documentId, input.ownerBotId);
+    if (!baseDir || !title || !validDocumentName(title)) return null;
+    const path = NodePath.join(baseDir, documentDirectory(input.ownerBotId), title);
+    const stat = yield* Effect.promise(() => lstat(path).catch(() => null));
+    if (!stat) return null;
+    result = { path, stat };
+  } else result = yield* inspectCurrent(input);
   if (typeof result === "string") return null;
   const { path, stat } = result;
   const { revision, selection } = input;

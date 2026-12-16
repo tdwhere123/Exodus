@@ -133,7 +133,7 @@ export const ExecutionSnapshot = Schema.Struct({
       target: EditorDisclosure,
       botId: BotId,
       messageId: MessageId,
-      grantRevision: Revision,
+      grantRevision: Schema.NullOr(Revision),
     }),
   ),
   snapshotId: ExecutionSnapshotId,

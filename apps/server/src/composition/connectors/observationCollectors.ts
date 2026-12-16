@@ -1,3 +1,4 @@
+import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { makeSourceExtensions } from "../runtime/sourceExtensions.ts";
 import { makeEditorTranslation } from "../runtime/editorTranslation.ts";
 import { DocumentExecutor, layerDocumentExecutor } from "../../observation/documentExtensions.ts";
@@ -294,6 +295,7 @@ const registerAutomation = Effect.fn("ObservationCollectors.registerAutomation")
 export const layerObservationCollectors = Layer.effectContext(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const { baseDir } = yield* ServerConfig;
     const sink = yield* ObservationFactSink;
     const host = yield* PhysicalResourceProjection;
     const scheduler = yield* Scheduler;
@@ -696,7 +698,7 @@ export const layerObservationCollectors = Layer.effectContext(
         readDisclosure: Effect.fn("CurrentFileSource.readDisclosure")(function* (input) {
           const source = yield* activeFileSource;
           if (Option.isNone(source)) return null;
-          return yield* source.value.readEditorMaterial(input);
+          return yield* source.value.readEditorMaterial(input, baseDir);
         }),
       }),
     );

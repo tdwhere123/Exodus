@@ -40,6 +40,13 @@ export type WorkbenchDocument = typeof WorkbenchDocument.Type;
 // A Bot filter narrows the human's view. It never establishes the caller's identity.
 export const WorkbenchDocumentCommand = Schema.Union([
   strictCommandStruct({
+    action: Schema.Literal("locate"),
+    documentId,
+    revision: FileContentRevision,
+    from: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    to: line,
+  }),
+  strictCommandStruct({
     action: Schema.Literal("revise"),
     ...revisionChange,
     baseDigest: digest,
@@ -83,6 +90,13 @@ export type WorkbenchDocumentCommand = typeof WorkbenchDocumentCommand.Type;
 
 export const WorkbenchDocumentResult = Schema.Union([
   Schema.Struct({
+    kind: Schema.Literal("location"),
+    documentId,
+    revision: FileContentRevision,
+    startLine: line,
+    endLine: line,
+  }),
+  Schema.Struct({
     kind: Schema.Literal("preview"),
     contents: Schema.String,
     conflicts: Schema.Array(line),
@@ -116,6 +130,7 @@ export const WorkbenchDocumentResult = Schema.Union([
     digest,
     mtimeNs,
     contents: Schema.optionalKey(Schema.String),
+    byteSize: Schema.optionalKey(FileContentRevision.fields.byteSize),
   }),
   Schema.Struct({
     kind: Schema.Literals(["ok", "denied", "missing", "conflict", "failed", "invalid"]),

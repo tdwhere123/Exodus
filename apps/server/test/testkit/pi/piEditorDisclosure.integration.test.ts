@@ -68,12 +68,13 @@ const editorSender = Effect.fn("EditorDisclosureFixture.sender")(function* (
       scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope, AuthFilesystemReadScope],
     }),
   );
+  type ProjectSelection = Extract<EditorDisclosure, { projectId: ProjectId }>;
   type Disclosure =
     | boolean
     | "translate"
     | "draft"
-    | NonNullable<EditorDisclosure["extractor"]>
-    | Required<Pick<EditorDisclosure, "extractor" | "provider">>;
+    | NonNullable<ProjectSelection["extractor"]>
+    | Required<Pick<ProjectSelection, "extractor" | "provider">>;
   const ask = (botId: BotId, text: string, disclose: Disclosure = true) =>
     send({
       command: MainSendCommand,
@@ -500,4 +501,55 @@ it.live(
         }
       }).pipe(Effect.scoped, Effect.provide(boot()));
     }).pipe(Effect.provide(piTestServices)),
+);
+
+it.live("limits a personal workbench selection to its owner's single Main question", () =>
+  Effect.gen(function* () {
+    const pi = yield* makePiTestHarness({
+      replies: [{ chunks: [{ text: "Read." }] }, { chunks: [{ text: "Next." }] }],
+    });
+    yield* pi.instance.snapshot.refresh;
+    yield* Effect.gen(function* () {
+      yield* EffectWorker.runDaemonWithOptions({ concurrency: 1 }).pipe(Effect.forkScoped);
+      const bots = yield* BotService;
+      const create = (name: string) =>
+        bots.createBot({
+          name,
+          identityColor: "sage",
+          defaultModel: { instanceId: pi.instanceId, model: pi.model, effort: "off" },
+        });
+      const { bot } = yield* create("Author");
+      const { bot: other } = yield* create("Reader");
+      const { baseDir } = yield* ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = path.join(baseDir, "documents", bot.botId);
+      yield* fs.makeDirectory(dir, { recursive: true });
+      const file = path.join(dir, "private-title.md");
+      const marker = "selected-workbench-73";
+      yield* fs.writeFileString(file, marker + "\nnever-disclose-73");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO exodus_workbench_documents(document_id,owner_bot_id,title,updated_at) VALUES ('personal',${bot.botId},'private-title.md','2026-12-01T00:00:00.000Z')`;
+      const target = yield* decodeDisclosure({
+        documentId: "personal",
+        ownerBotId: bot.botId,
+        revision: yield* Effect.promise(() => readContentRevision(file)),
+        selection: { from: 0, to: marker.length },
+        includeName: false,
+        diagnostics: false,
+      });
+      const { ask, wait } = yield* editorSender(bot.botId, target);
+      expect((yield* ask(other.botId, "Read another Bot's document")).outcome.kind).toBe("error");
+      expect(pi.endpoint.requestCount).toBe(0);
+      expect((yield* wait("Check this paragraph")).status).toBe("completed");
+      expect(pi.endpoint.requests[0]!.rawBody).toContain(marker);
+      expect(pi.endpoint.requests[0]!.rawBody).not.toContain("never-disclose-73");
+      expect(pi.endpoint.requests[0]!.rawBody).not.toContain("private-title.md");
+      expect((yield* wait("Other topic", false)).status).toBe("completed");
+      expect(pi.endpoint.requests[1]!.rawBody).not.toContain(marker);
+      yield* fs.writeFileString(file, "different");
+      expect((yield* wait("Stale selection")).status).toBe("failed");
+      expect(pi.endpoint.requestCount).toBe(2);
+    }).pipe(Effect.provide(productionPiLayer(pi)));
+  }).pipe(Effect.provide(piTestServices)),
 );

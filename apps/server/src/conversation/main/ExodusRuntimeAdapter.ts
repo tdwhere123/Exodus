@@ -1,3 +1,4 @@
+import { personalDocumentTitle } from "../../access/disclosure/personalDocument.ts";
 import {
   MessageId as NativeMessageId,
   type BotId,
@@ -364,13 +365,22 @@ const executeMainSendWriteInTx = Effect.fn("ExodusRuntimeAdapter.writeTx")(funct
   const textOnly = payload.editorDisclosure !== undefined || payload.documentDraft;
   if (payload.editorDisclosure !== undefined) {
     const target = payload.editorDisclosure;
-    if (prep.targetProjectId !== null && prep.targetProjectId !== target.projectId) {
-      return yield* Effect.fail({ _tag: "permission_denied" } as const);
+    if ("documentId" in target) {
+      if (
+        target.ownerBotId !== bot.botId ||
+        !(yield* personalDocumentTitle(target.documentId, bot.botId))
+      )
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      editorDisclosure = { target, botId: bot.botId, messageId, grantRevision: null };
+    } else {
+      if (prep.targetProjectId !== null && prep.targetProjectId !== target.projectId) {
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      }
+      const grantRevision = yield* readEditorGrantRevision(bot.botId, target.projectId);
+      if (grantRevision === undefined)
+        return yield* Effect.fail({ _tag: "permission_denied" } as const);
+      editorDisclosure = { target, botId: bot.botId, messageId, grantRevision };
     }
-    const grantRevision = yield* readEditorGrantRevision(bot.botId, target.projectId);
-    if (grantRevision === undefined)
-      return yield* Effect.fail({ _tag: "permission_denied" } as const);
-    editorDisclosure = { target, botId: bot.botId, messageId, grantRevision };
   }
   const { changes, bindingCreated, createNativeThread } = yield* commitMainSendBinding(
     prep,

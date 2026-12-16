@@ -1,3 +1,4 @@
+import { personalDocumentTitle } from "../../access/disclosure/personalDocument.ts";
 import type { ExecutionCallerContext } from "@exodus/contracts/access";
 import type { ExecutionSnapshot } from "@exodus/contracts/execution";
 import type { BotId, ProjectId, Revision } from "@exodus/contracts/protocol/identity";
@@ -52,6 +53,12 @@ export const authorizeEditorDisclosure = Effect.fn("EditorDisclosure.authorize")
     snapshot.allowedSkillIds.length !== 0
   )
     return false;
+  if ("documentId" in pin.target)
+    return (
+      pin.grantRevision === null &&
+      pin.target.ownerBotId === caller.botId &&
+      (yield* personalDocumentTitle(pin.target.documentId, caller.botId)) !== undefined
+    );
   const decision = yield* authorization.authorizeProjectAccess(caller, pin.target.projectId);
   return (
     decision.decision === "allow" &&

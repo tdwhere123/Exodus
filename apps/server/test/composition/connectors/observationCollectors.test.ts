@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Synthetic CalDAV registry digest.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { makeCalendarCollectorDriver } from "@exodus/connector-calendar/collector";
 import {
   calendarSourceDefinition,
@@ -112,6 +113,7 @@ import {
 } from "../../../src/observation/collectorDriverRegistry.ts";
 import { workspaceFileSourceDefinition } from "../../../src/workspace/files/observation/workspaceFileSource.ts";
 import { WorkspaceFileWatchReadout } from "../../../src/workspace/files/observation/workspaceFileWatch.ts";
+import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
 import { layerObservationCollectors } from "../../../src/composition/connectors/observationCollectors.ts";
 import {
   fromEntries,
@@ -475,9 +477,14 @@ function buildCollectorTestHarness(options?: {
     }),
     PlatformCrypto.layer,
   );
-  const infraLayer = Layer.mergeAll(baseDeps, IssueTrackerBindings.layer, sinkLayer).pipe(
-    Layer.provideMerge(dbLayer),
-  );
+  const infraLayer = Layer.mergeAll(
+    baseDeps,
+    IssueTrackerBindings.layer,
+    sinkLayer,
+    ServerConfig.layerTest(process.cwd(), { prefix: "collector-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+  ).pipe(Layer.provideMerge(dbLayer));
   const fullLayer = Layer.provideMerge(layerObservationCollectors, infraLayer);
   return {
     calls,

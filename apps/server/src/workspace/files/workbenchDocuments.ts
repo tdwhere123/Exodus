@@ -320,6 +320,7 @@ const execute = Effect.fn("Workbench.execute")(function* (
     if (
       before.truncated ||
       before.contents === undefined ||
+      NodeCrypto.createHash("sha256").update(before.contents).digest("hex") !== before.digest ||
       before.digest !== input.expectedDigest ||
       before.mtimeNs !== input.expectedMtimeNs
     )
@@ -356,9 +357,33 @@ const execute = Effect.fn("Workbench.execute")(function* (
       return { kind: "revised", beforeDigest: before.digest, digest, mtimeNs, conflicts } as const;
     return { kind: "saved", document: { ...ready, updatedAt: now }, digest, mtimeNs } as const;
   }
-  const { digest, mtimeNs, contents, truncated } = yield* files.readFile(target);
+  const { digest, mtimeNs, contents, truncated, byteSize } = yield* files.readFile(target);
   if (truncated || !digest || !mtimeNs) return { kind: "failed" } as const;
-  return { kind: "read", document, digest, mtimeNs, contents } as const;
+  if (
+    byteSize === undefined ||
+    NodeCrypto.createHash("sha256").update(contents).digest("hex") !== digest
+  )
+    return { kind: "conflict" } as const;
+  if (input.action === "locate") {
+    const { revision, from, to } = input;
+    if (
+      revision.digest !== digest ||
+      revision.mtimeNs !== mtimeNs ||
+      revision.byteSize !== byteSize
+    )
+      return { kind: "conflict" } as const;
+    const text = contents.replace(/\r\n?/gu, "\n");
+    if (from >= to || to > text.length || to - from > 4096) return { kind: "invalid" } as const;
+    const lineAt = (offset: number) => text.slice(0, offset).split("\n").length;
+    return {
+      kind: "location",
+      documentId: row.documentId,
+      revision,
+      startLine: lineAt(from),
+      endLine: lineAt(to - 1),
+    } as const;
+  }
+  return { kind: "read", document, digest, mtimeNs, contents, byteSize } as const;
 });
 
 export const workbenchDocuments = Effect.fn("Workbench.documents")(function* (
