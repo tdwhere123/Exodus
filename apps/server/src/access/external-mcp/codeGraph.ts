@@ -86,7 +86,7 @@ export const discoverGraph = Effect.fn("CodeGraph.discover")(
       {
         name,
         signature,
-        description: tool.description?.slice(0, 512) ?? "Explore code in this project",
+        description: tool.description?.slice(0, 512) ?? "",
       },
     ];
   },

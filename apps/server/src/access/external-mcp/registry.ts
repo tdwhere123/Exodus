@@ -156,9 +156,6 @@ const listServices = Effect.fn("ExternalMcp.list")(function* (
       toolDetails: tools.map((t) => ({
         name: t.name,
         description: t.description ?? "",
-        ...(row.localProjectId
-          ? { example: "Where is this function defined and who calls it?" }
-          : {}),
       })),
       serverId: row.serverId,
       name: row.name,

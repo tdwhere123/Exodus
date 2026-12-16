@@ -175,6 +175,10 @@ it.effect(
         "DELETE",
       ]);
       assert.deepEqual((yield* list)?.tools, ["find", "lookup"]);
+      assert.deepEqual((yield* list)?.toolDetails, [
+        { name: "find", description: "" },
+        { name: "lookup", description: "" },
+      ]);
       assert.deepEqual((yield* list)?.grants, []);
       yield* change(req(2, grant));
       assert.deepEqual((yield* list)?.grants, [
