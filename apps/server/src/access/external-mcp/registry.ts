@@ -1,4 +1,13 @@
 import { SecretReference } from "@exodus/contracts/access";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import { ProjectId } from "@exodus/contracts/protocol/identity";
+import {
+  ExternalMcpOAuthConnection,
+  type ExternalMcpOAuthRequest,
+  type ExternalMcpOAuthResponse,
+} from "@exodus/contracts/protocol/mcp";
+import { makeMcpOAuth, type McpOAuth } from "./oauth.ts";
+import { discoverGraph } from "./codeGraph.ts";
 import { ReceiptId, BotId } from "@exodus/contracts/protocol/identity";
 import {
   ExternalMcpChange,
@@ -37,6 +46,9 @@ const decodeList = Schema.decodeUnknownEffect(ExternalMcpListResponse);
 const credentialJson = Schema.fromJsonString(SecretReference);
 const readCredential = Schema.decodeUnknownEffect(credentialJson);
 const saveCredential = Schema.encodeEffect(credentialJson);
+const connectionJson = Schema.fromJsonString(ExternalMcpOAuthConnection);
+const readConnection = Schema.decodeUnknownEffect(connectionJson);
+const saveConnection = Schema.encodeEffect(connectionJson);
 const toolsJson = Schema.fromJsonString(DiscoveredTools);
 const readTools = Schema.decodeUnknownEffect(toolsJson);
 const saveTools = Schema.encodeEffect(toolsJson);
@@ -55,6 +67,9 @@ const readGrants = Schema.decodeUnknownEffect(
 );
 
 type Row = {
+  readonly oauth: string | null;
+  readonly localProjectId: string | null;
+  readonly root: string | null;
   readonly serverId: string;
   readonly name: string;
   readonly endpoint: string;
@@ -70,6 +85,9 @@ export class ExternalMcpRegistry extends Context.Service<
   ExternalMcpRegistry,
   {
     readonly bot: ReturnType<typeof makeBotAccess>;
+    readonly oauth: (
+      input: ExternalMcpOAuthRequest,
+    ) => Effect.Effect<ExternalMcpOAuthResponse, ExternalMcpRejected>;
     readonly list: () => Effect.Effect<typeof ExternalMcpListResponse.Type, ExternalMcpRejected>;
     readonly change: (
       request: ExternalMcpChange,
@@ -84,7 +102,7 @@ const listServices = Effect.fn("ExternalMcp.list")(function* (
   const now = DateTime.formatIso(yield* DateTime.now);
   // Keep the service catalog and credential reference out of each individual grant row.
   const rows = yield* sql<Row & { grants: string }>`
-      SELECT s.server_id AS serverId, s.name, s.endpoint, s.version,
+      SELECT s.server_id AS serverId, s.name, s.endpoint, s.version,s.oauth_json AS oauth,s.local_project_id AS localProjectId,
         s.credential_ref_json AS credential, s.checked_at AS checkedAt, s.valid_until AS validUntil,
         CASE WHEN s.valid_until <= ${now} THEN 'expired' ELSE s.state END AS state,
         s.tools_json AS tools,
@@ -123,7 +141,25 @@ const listServices = Effect.fn("ExternalMcp.list")(function* (
     }
     const credential = row.credential ? yield* readCredential(row.credential) : null;
     const tools = row.state === "available" ? yield* readTools(row.tools) : [];
+    const config = row.oauth ? yield* readConnection(row.oauth) : undefined;
     servers.push({
+      ...(config
+        ? {
+            oauth: {
+              issuer: config.issuer,
+              clientId: config.clientId,
+              ...(config.scope ? { scope: config.scope } : {}),
+            },
+          }
+        : {}),
+      ...(row.localProjectId ? { localProjectId: ProjectId.make(row.localProjectId) } : {}),
+      toolDetails: tools.map((t) => ({
+        name: t.name,
+        description: t.description ?? "",
+        ...(row.localProjectId
+          ? { example: "Where is this function defined and who calls it?" }
+          : {}),
+      })),
       serverId: row.serverId,
       name: row.name,
       endpoint: row.endpoint,
@@ -142,10 +178,10 @@ const listServices = Effect.fn("ExternalMcp.list")(function* (
 
 const load = Effect.fn("ExternalMcp.load")(function* (
   sql: SqlClient.SqlClient,
-  { serverId, expectedVersion }: ExternalMcpChange,
+  { serverId, expectedVersion }: Pick<ExternalMcpChange, "serverId" | "expectedVersion">,
 ) {
   const [row] = yield* sql<Row>`
-      SELECT server_id AS serverId, name, endpoint, version, state, credential_ref_json AS credential,
+      SELECT server_id AS serverId, name, endpoint, version, state, credential_ref_json AS credential,oauth_json AS oauth,local_project_id AS localProjectId,local_root AS root,
         checked_at AS checkedAt, valid_until AS validUntil, tools_json AS tools
       FROM exodus_external_mcp_servers WHERE server_id = ${serverId}
     `;
@@ -157,6 +193,7 @@ const probeCatalog = Effect.fn("ExternalMcp.probeCatalog")(function* (
   request: ExternalMcpChange,
   resolver: SecretResolver["Service"] | undefined,
   io: DiscoveryIo,
+  oauth: McpOAuth,
 ) {
   const { serverId } = request;
   const row = yield* sql.withTransaction(
@@ -174,9 +211,20 @@ const probeCatalog = Effect.fn("ExternalMcp.probeCatalog")(function* (
     Effect.map((current) => current?.state === "unchecked"),
     Effect.orElseSucceed(() => false),
   );
-  const probe = yield* discoverTools(row.endpoint, credential, resolver, alive, io).pipe(
-    Effect.result,
-  );
+  const token = row.oauth
+    ? oauth.token(row.endpoint, yield* readConnection(row.oauth), alive)
+    : undefined;
+  if (
+    row.localProjectId &&
+    !(yield* sql`SELECT 1 FROM projection_projects WHERE project_id=${row.localProjectId} AND workspace_root=${row.root} AND deleted_at IS NULL`)
+      .length
+  )
+    return { outcome: "unavailable" as const, discovered: [] };
+  const probe = yield* (
+    row.root
+      ? discoverGraph(row.root, alive)
+      : discoverTools(row.endpoint, credential, resolver, alive, io, token)
+  ).pipe(Effect.result);
   return probe._tag === "Success"
     ? { outcome: "available" as const, discovered: probe.success }
     : { outcome: probe.failure, discovered: [] };
@@ -221,12 +269,53 @@ const replaceBotGrant = Effect.fn("ExternalMcp.replaceBotGrant")(function* (
   yield* sql`UPDATE exodus_external_mcp_servers SET version=version+1 WHERE server_id=${serverId}`;
 });
 
+const configure = Effect.fn("ExternalMcp.configure")(function* (
+  sql: SqlClient.SqlClient,
+  serverId: string,
+  version: number,
+  change: Extract<ExternalMcpChange["change"], { kind: "configure" | "configureCodeGraph" }>,
+) {
+  let endpoint = "stdio:codegraph@1.6.4",
+    root: string | null = null,
+    project: string | null = null,
+    ref: string | null = null,
+    oauth: string | null = null;
+  if (change.kind === "configureCodeGraph") {
+    const [row] = yield* sql<{
+      root: string;
+    }>`SELECT workspace_root AS root FROM projection_projects WHERE project_id=${change.projectId} AND deleted_at IS NULL`;
+    if (!row?.root) return yield* reject("invalid_configuration");
+    root = row.root;
+    project = change.projectId;
+  } else {
+    const url = URL.parse(change.endpoint);
+    if (
+      !url ||
+      url.protocol !== "https:" ||
+      url.search ||
+      url.hash ||
+      url.username ||
+      url.password ||
+      (change.credential && change.oauth)
+    )
+      return yield* reject("invalid_configuration");
+    endpoint = url.href;
+    if (change.credential) ref = yield* saveCredential(change.credential);
+    if (change.oauth)
+      oauth = yield* saveConnection({ ...change.oauth, connectionId: uuidV4Unsafe() });
+  }
+  yield* sql`INSERT INTO exodus_external_mcp_servers(server_id,name,endpoint,credential_ref_json,oauth_json,local_project_id,local_root,version,state,tools_json)
+ VALUES (${serverId},${change.name},${endpoint},${ref},${oauth},${project},${root},${version},'unchecked','[]')
+ ON CONFLICT(server_id) DO UPDATE SET name=excluded.name,endpoint=excluded.endpoint,credential_ref_json=excluded.credential_ref_json,oauth_json=excluded.oauth_json,local_project_id=excluded.local_project_id,local_root=excluded.local_root,version=excluded.version,state='unchecked',checked_at=NULL,valid_until=NULL,tools_json='[]'`;
+  yield* sql`DELETE FROM exodus_external_mcp_grants WHERE server_id=${serverId}`;
+});
 const mutate = Effect.fn("ExternalMcp.mutate")(function* (
   sql: SqlClient.SqlClient,
   resolver: SecretResolver["Service"] | undefined,
   io: DiscoveryIo,
   request: ExternalMcpChange,
   approvals: CallApprovals,
+  oauth: McpOAuth,
 ) {
   const { serverId, expectedVersion, requestId, change } = request;
   const fingerprint = fingerprintRequest({
@@ -249,7 +338,7 @@ const mutate = Effect.fn("ExternalMcp.mutate")(function* (
   if (previous) return previous;
   const version = change.kind === "decideCall" ? expectedVersion : expectedVersion + 1;
   const probe =
-    change.kind === "check" ? yield* probeCatalog(sql, request, resolver, io) : undefined;
+    change.kind === "check" ? yield* probeCatalog(sql, request, resolver, io, oauth) : undefined;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const concurrent = yield* replay;
@@ -257,29 +346,13 @@ const mutate = Effect.fn("ExternalMcp.mutate")(function* (
       const row = yield* load(sql, request);
       const now = yield* DateTime.now;
       const time = DateTime.formatIso(now);
-      if (change.kind === "configure") {
-        const url = URL.parse(change.endpoint);
-        if (
-          !url ||
-          url.protocol !== "https:" ||
-          url.search ||
-          url.hash ||
-          url.username ||
-          url.password
-        )
-          return yield* reject("invalid_configuration");
-        const ref = change.credential ? yield* saveCredential(change.credential) : null;
-        yield* sql`INSERT INTO exodus_external_mcp_servers (server_id,name,endpoint,credential_ref_json,version,state,tools_json)
-          VALUES (${serverId},${change.name},${url.href},${ref},${version},'unchecked','[]')
-          ON CONFLICT(server_id) DO UPDATE SET name=excluded.name,endpoint=excluded.endpoint,
-          credential_ref_json=excluded.credential_ref_json,version=excluded.version,
-          state='unchecked',checked_at=NULL,valid_until=NULL,tools_json='[]'`;
-        yield* sql`DELETE FROM exodus_external_mcp_grants WHERE server_id=${serverId}`;
+      if (change.kind === "configure" || change.kind === "configureCodeGraph") {
+        yield* configure(sql, serverId, version, change);
       } else if (!row || row.state === "disconnected") return yield* reject("not_ready");
       else if (change.kind === "decideCall") {
         if (!(yield* approvals.canDecide(request))) return yield* reject("conflict");
       } else if (change.kind === "disconnect") {
-        yield* sql`UPDATE exodus_external_mcp_servers SET state='disconnected', credential_ref_json=NULL,
+        yield* sql`UPDATE exodus_external_mcp_servers SET state='disconnected', oauth_json=NULL, credential_ref_json=NULL,
           version=${version}, checked_at=NULL,valid_until=NULL,tools_json='[]' WHERE server_id=${serverId}`;
         yield* sql`DELETE FROM exodus_external_mcp_grants WHERE server_id=${serverId}`;
       } else if (change.kind === "check") {
@@ -323,15 +396,49 @@ export const makeExternalMcpRegistry = Effect.fn("ExternalMcp.make")(function* (
   const resolver = Option.getOrUndefined(yield* Effect.serviceOption(SecretResolver));
   const probes = yield* Semaphore.make(1);
   const approvals = makeCallApprovals();
+  const oauth = yield* makeMcpOAuth(io);
+  const authorize = Effect.fn("ExternalMcp.oauth")(function* (input: ExternalMcpOAuthRequest) {
+    const current = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const row = yield* load(sql, input);
+        if (!row?.oauth || row.state === "disconnected") return yield* reject("not_ready");
+        if (input.action !== "finish") {
+          yield* sql`UPDATE exodus_external_mcp_servers SET state='unchecked',valid_until=NULL,tools_json='[]',checked_at=NULL WHERE server_id=${input.serverId}`;
+          yield* sql`DELETE FROM exodus_external_mcp_grants WHERE server_id=${input.serverId}`;
+        }
+        return {
+          endpoint: row.endpoint,
+          config: yield* readConnection(row.oauth),
+          identity: row.oauth,
+        };
+      }),
+    );
+    const live = load(sql, input).pipe(
+      Effect.map((row) => row?.oauth === current.identity),
+      Effect.orElseSucceed(() => false),
+    );
+    return yield* oauth.manage(input, current.endpoint, current.config, live);
+  }, Effect.mapError(fault));
 
   return ExternalMcpRegistry.of({
     list: Effect.fn("ExternalMcpRegistry.list")(() => listServices(sql, approvals)),
-    bot: makeBotAccess(sql, resolver, io, approvals),
+    oauth: Effect.fn("ExternalMcpRegistry.oauth")((input: ExternalMcpOAuthRequest) =>
+      probes.withPermits(1)(authorize(input)),
+    ),
+    bot: makeBotAccess(sql, resolver, io, approvals, oauth),
     change: Effect.fn("ExternalMcpRegistry.change")(function* (request: ExternalMcpChange) {
-      const write = mutate(sql, resolver, io, request, approvals);
+      const old =
+        request.change.kind === "disconnect" ||
+        request.change.kind === "configure" ||
+        request.change.kind === "configureCodeGraph"
+          ? yield* load(sql, request).pipe(Effect.orElseSucceed(() => undefined))
+          : undefined;
+      const write = mutate(sql, resolver, io, request, approvals, oauth);
       const result = yield* request.change.kind === "check" ? probes.withPermits(1)(write) : write;
       if (request.change.kind === "decideCall") yield* approvals.complete(request);
       else yield* approvals.pending(request.serverId, result.version);
+      if (old?.oauth)
+        yield* oauth.forget(yield* readConnection(old.oauth).pipe(Effect.mapError(fault)));
       return result;
     }),
   });

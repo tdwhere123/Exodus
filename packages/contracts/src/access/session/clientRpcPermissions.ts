@@ -84,6 +84,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [EXODUS_OBSERVATION_QUERY_METHODS.ruleList]: AuthOrchestrationReadScope,
   [EXODUS_OBSERVATION_SOURCE_QUERY_METHODS.catalog]: AuthOrchestrationReadScope,
   [EXODUS_EXTERNAL_MCP_METHODS.list]: AuthSettingsWriteScope,
+  [EXODUS_EXTERNAL_MCP_METHODS.oauth]: AuthSettingsWriteScope,
   [EXODUS_EXTERNAL_MCP_METHODS.change]: AuthSettingsWriteScope,
   [EXODUS_EXTERNAL_ACCOUNT_METHODS.list]: AuthOrchestrationReadScope,
   [EXODUS_EXTERNAL_ACCOUNT_METHODS.get]: AuthOrchestrationReadScope,

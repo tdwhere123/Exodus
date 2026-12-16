@@ -154,7 +154,7 @@ export const resolveFrozenToolIds = Effect.fn("FrozenToolAdmission.resolve")(fun
     if (
       sql &&
       (!worker || input.workerMcp !== undefined) &&
-      (yield* hasExternalMcpGrant(sql, input.botId, input.workerMcp))
+      (yield* hasExternalMcpGrant(sql, input.botId, input.workerMcp, input.grantedProjectId))
     ) {
       tools.push(...externalMcpTools);
     }

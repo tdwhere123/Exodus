@@ -117,6 +117,7 @@ const clients = Effect.fn("PersonaRpc.clients")(function* () {
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.completeAuthorization]: unavailable,
     [EXODUS_EXTERNAL_ACCOUNT_METHODS.testConnection]: unavailable,
     [EXODUS_EXTERNAL_MCP_METHODS.list]: unavailable,
+    [EXODUS_EXTERNAL_MCP_METHODS.oauth]: unavailable,
     [EXODUS_EXTERNAL_MCP_METHODS.change]: unavailable,
     [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: unavailable,
     [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () =>

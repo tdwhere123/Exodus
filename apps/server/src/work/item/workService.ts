@@ -571,19 +571,19 @@ const make = Effect.gen(function* () {
           return yield* Effect.fail(invalidated);
         }
         yield* requireExpectedVersion(payload.expectedVersion, currentItem.version);
+        const { responsibleBotId, workItemId, projectId } = currentItem;
         // A claimed action may have succeeded even if its response was lost.
         if (
           task &&
           (currentItem.origin.initiator.kind !== "bot" ||
-            currentItem.origin.initiator.botId !== currentItem.responsibleBotId ||
-            (yield* readInternalReceipt(
+            currentItem.origin.initiator.botId !== responsibleBotId ||
+            (yield* readInternalReceipt(sql, workerDispatchId(responsibleBotId, workItemId))) ||
+            !(yield* hasExternalMcpGrant(
               sql,
-              workerDispatchId(currentItem.responsibleBotId, currentItem.workItemId),
-            )) ||
-            !(yield* hasExternalMcpGrant(sql, currentItem.responsibleBotId, {
-              mode: "delegated",
-              task,
-            })))
+              responsibleBotId,
+              { mode: "delegated", task },
+              projectId,
+            )))
         )
           return yield* Effect.fail({ _tag: "permission_denied" } as const);
         return yield* admitWorkerAttempt(

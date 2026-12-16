@@ -288,6 +288,7 @@ export const EXODUS_OBSERVATION_SOURCE_QUERY_METHODS = {
 export const EXODUS_EXTERNAL_MCP_METHODS = {
   list: "exodus.externalMcp.list",
   change: "exodus.externalMcp.change",
+  oauth: "exodus.externalMcp.oauth",
 } as const;
 
 export const EXODUS_EXTERNAL_ACCOUNT_METHODS = {

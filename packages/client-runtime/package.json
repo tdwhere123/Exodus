@@ -110,6 +110,7 @@
   },
   "dependencies": {
     "@exodus/contracts": "workspace:*",
+    "@exodus/observation-core": "workspace:*",
     "@exodus/provider-core": "workspace:*",
     "@exodus/provider-pi": "workspace:*",
     "@exodus/secret-provider-definitions": "workspace:*",

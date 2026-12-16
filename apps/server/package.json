@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-mcp": "1.10.0",
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@exodus/connector-calendar": "workspace:*",

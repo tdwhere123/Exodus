@@ -366,6 +366,7 @@ it.effect("authorizes registered admission, projection, and evidence at the RPC 
       [EXODUS_EXTERNAL_ACCOUNT_METHODS.completeAuthorization]: unavailable,
       [EXODUS_EXTERNAL_ACCOUNT_METHODS.testConnection]: unavailable,
       [EXODUS_EXTERNAL_MCP_METHODS.list]: unavailable,
+      [EXODUS_EXTERNAL_MCP_METHODS.oauth]: unavailable,
       [EXODUS_EXTERNAL_MCP_METHODS.change]: unavailable,
       [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.snapshot]: unavailable,
       [EXODUS_PHYSICAL_RESOURCE_QUERY_METHODS.subscribe]: () =>
@@ -812,6 +813,8 @@ it.effect("hydrates every entity table across bounded pages at one snapshot curs
         botId: "bot:001",
         skillId: "pi_global:/skills/review/SKILL.md",
         enabled: false,
+        delegatedWorkers: false,
+        automation: false,
         version: 1,
         updatedAt: now,
       },

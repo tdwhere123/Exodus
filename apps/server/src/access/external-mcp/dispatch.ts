@@ -14,6 +14,10 @@ import {
 } from "../../protocol/command/CommandReceipts.ts";
 import { useGrantedTool, type DiscoveryIo } from "./discovery.ts";
 import { activeGrants } from "./grants.ts";
+import { useGraph } from "./codeGraph.ts";
+import type { McpOAuth } from "./oauth.ts";
+import { ExternalMcpOAuthConnection } from "@exodus/contracts/protocol/mcp";
+const readOAuth = Schema.decodeUnknownEffect(Schema.fromJsonString(ExternalMcpOAuthConnection));
 import type { CallApprovals } from "./callApproval.ts";
 
 type Sql = SqlClient.SqlClient;
@@ -45,6 +49,8 @@ export const pinExternalMcpTask = Effect.fn("ExternalMcp.pinTask")(function* ({
 });
 
 type Grant = {
+  root: string | null;
+  oauth: string | null;
   endpoint: string;
   credential: string | null;
   signature: string;
@@ -130,12 +136,13 @@ export const makeBotAccess = (
   resolver: SecretResolver["Service"] | undefined,
   io: DiscoveryIo,
   approvals: CallApprovals,
+  oauth: McpOAuth,
 ) => {
   const tools = Effect.fn("ExternalMcp.grantedTools")(function* (scope: BotScope) {
     if (!(yield* scope.live)) return yield* Effect.fail(denied);
     const entries =
       yield* sql<VisibleTool>`SELECT s.server_id AS serverId,s.version,s.name AS service,g.tool_name AS tool
-     ${activeGrants(sql, scope.botId, DateTime.formatIso(yield* DateTime.now), scope.workerRunId)} ORDER BY s.server_id,g.tool_name LIMIT 257`.pipe(
+     ${activeGrants(sql, scope.botId, DateTime.formatIso(yield* DateTime.now), scope.workerRunId, scope.runId)} ORDER BY s.server_id,g.tool_name LIMIT 257`.pipe(
         Effect.mapError(() => unavailable),
       );
     if (!(yield* scope.live)) return yield* Effect.fail(denied);
@@ -152,13 +159,13 @@ export const makeBotAccess = (
     const selected = Effect.gen(function* () {
       if (!(yield* scope.live)) return;
       const [grant] = yield* sql<Grant>`
-       SELECT s.endpoint,s.credential_ref_json AS credential,g.signature,g.ask_every_time AS ask,
+       SELECT s.endpoint,s.local_root AS root,s.oauth_json AS oauth,s.credential_ref_json AS credential,g.signature,g.ask_every_time AS ask,
         ${
           scope.workerRunId === undefined
             ? sql`NULL AS workId,NULL AS argumentsDigest,NULL AS origin`
             : sql`work.work_item_id AS workId,json_extract(frozen.snapshot_json,'$.externalMcp.argumentsDigest') AS argumentsDigest,work.origin_initiator_kind AS origin`
         }
-       ${activeGrants(sql, botId, DateTime.formatIso(yield* DateTime.now), scope.workerRunId)}
+       ${activeGrants(sql, botId, DateTime.formatIso(yield* DateTime.now), scope.workerRunId, scope.runId)}
        AND s.server_id=${serverId} AND s.version=${version} AND g.tool_name=${tool}`;
       return grant;
     }).pipe(Effect.mapError(() => unavailable));
@@ -175,17 +182,29 @@ export const makeBotAccess = (
     const prepared = call
       ? yield* prepare(sql, scope, target, grant, approvals, live, call)
       : undefined;
-    const result = yield* useGrantedTool(
-      {
-        name: tool,
-        signature: grant.signature,
-        ...(prepared ? { call: prepared } : {}),
-      },
-      grant.endpoint,
-      credential,
-      resolver,
-      live,
-      io,
+    const token = grant.oauth
+      ? oauth.token(
+          grant.endpoint,
+          yield* readOAuth(grant.oauth).pipe(Effect.mapError(() => unavailable)),
+          live,
+        )
+      : undefined;
+    const result = yield* (
+      grant.root
+        ? useGraph(grant.root, live, grant.signature, prepared)
+        : useGrantedTool(
+            {
+              name: tool,
+              signature: grant.signature,
+              ...(prepared ? { call: prepared } : {}),
+            },
+            grant.endpoint,
+            credential,
+            resolver,
+            live,
+            io,
+            token,
+          )
     ).pipe(Effect.result);
     if (result._tag === "Failure") {
       const failure = result.failure;

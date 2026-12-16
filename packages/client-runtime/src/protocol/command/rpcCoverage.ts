@@ -136,6 +136,10 @@ export const EXODUS_RPC_BINDING_MATRIX = {
     kind: "server_only",
     reason: "Host settings catalog read directly by the web environment command.",
   },
+  "exodus.externalMcp.oauth": {
+    kind: "server_only",
+    reason: "Host settings authorization uses the environment RPC directly.",
+  },
   "exodus.externalMcp.change": {
     kind: "server_only",
     reason: "Host settings mutation used directly by the web environment command.",

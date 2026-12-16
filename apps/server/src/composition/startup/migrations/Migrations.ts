@@ -20,6 +20,7 @@ import {
 import ExtensionCatalog from "./ExtensionCatalog.ts";
 import ExternalMcpDelegation from "./ExternalMcpDelegation.ts";
 import ManagedSkillFiles from "./ManagedSkillFiles.ts";
+import NativeIntegrations from "./settings/NativeIntegrations.ts";
 import ExtensionRequests from "./ExtensionRequests.ts";
 import Matters from "./Matters.ts";
 import WorkbenchDocuments from "./WorkbenchDocuments.ts";
@@ -41,6 +42,7 @@ const loader = Migrator.fromRecord({
   "13_ExtensionCatalog": ExtensionCatalog,
   "14_ExternalMcpDelegation": ExternalMcpDelegation,
   "15_ManagedSkillFiles": ManagedSkillFiles,
+  "16_NativeIntegrations": NativeIntegrations,
   "1_ExodusV010": ExodusV010,
   "2_ExternalCollectionHealth": Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

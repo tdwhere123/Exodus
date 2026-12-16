@@ -1,6 +1,8 @@
 import type { InternalFault } from "@exodus/contracts/protocol/command";
 import type {
   ExternalMcpChange,
+  ExternalMcpOAuthRequest,
+  ExternalMcpOAuthResponse,
   ExternalMcpChanged,
   ExternalMcpListResponse,
   ExternalMcpRejected,
@@ -19,6 +21,10 @@ export const makeExternalMcpHandlers = Effect.fn("ws.handlers.externalMcp")(func
       typeof ExternalMcpListResponse.Type,
       InternalFault | ExternalMcpRejected
     > => registry?.list() ?? missing,
+    [EXODUS_EXTERNAL_MCP_METHODS.oauth]: (
+      input: ExternalMcpOAuthRequest,
+    ): Effect.Effect<ExternalMcpOAuthResponse, InternalFault | ExternalMcpRejected> =>
+      registry?.oauth(input) ?? missing,
     [EXODUS_EXTERNAL_MCP_METHODS.change]: (
       input: ExternalMcpChange,
     ): Effect.Effect<ExternalMcpChanged, InternalFault | ExternalMcpRejected> =>

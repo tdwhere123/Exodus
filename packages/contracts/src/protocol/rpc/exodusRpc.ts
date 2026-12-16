@@ -132,6 +132,7 @@ import {
   ExternalMcpListResponse,
   ExternalMcpRejected,
 } from "../mcp/externalMcp.ts";
+import { ExternalMcpOAuthRequest, ExternalMcpOAuthResponse } from "../mcp/oauth.ts";
 import {
   ObservationSourceCatalogRequest,
   ObservationSourceCatalogResponse,
@@ -432,6 +433,11 @@ export const ExodusQueryRpcGroup = RpcGroup.make(
   Rpc.make(EXODUS_EXTERNAL_MCP_METHODS.list, {
     payload: Schema.Struct({}),
     success: ExternalMcpListResponse,
+    error: Schema.Union([InternalFault, EnvironmentAuthorizationError, ExternalMcpRejected]),
+  }),
+  Rpc.make(EXODUS_EXTERNAL_MCP_METHODS.oauth, {
+    payload: ExternalMcpOAuthRequest,
+    success: ExternalMcpOAuthResponse,
     error: Schema.Union([InternalFault, EnvironmentAuthorizationError, ExternalMcpRejected]),
   }),
   Rpc.make(EXODUS_EXTERNAL_MCP_METHODS.change, {

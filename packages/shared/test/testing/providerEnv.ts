@@ -13,6 +13,8 @@ const KEPT_ENV = new Set([
   "EXODUS_TEST_HEADLESS_SHELL",
   // CI pins a Pi binary for isolated provider tests without inheriting the host install.
   "EXODUS_TEST_PI_EXECUTABLE",
+  "EXODUS_TEST_CODEGRAPH_BINARY",
+  "EXODUS_TEST_DO_IT_PI",
 ]);
 
 if (process.env.EXODUS_TEST_KEEP_PROVIDER_ENV !== "1") {

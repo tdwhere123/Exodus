@@ -259,6 +259,8 @@ const readCappedBody = async (
 };
 
 export interface PinnedOutboundRequest {
+  /** A finite response may arrive on a persistent SSE stream. The caller stops at its protocol boundary. */
+  readonly consumeEvents?: (body: ReadableStream<Uint8Array>) => Promise<void>;
   readonly url: string;
   readonly method: "GET" | "POST" | "DELETE";
   readonly headers: Readonly<Record<string, string>>;
@@ -274,7 +276,7 @@ export interface PinnedOutboundRequest {
  */
 export const pinnedOutboundFetch = (request: PinnedOutboundRequest) =>
   Effect.tryPromise({
-    try: async () => {
+    try: async (cancel) => {
       const undici = requireUndici("undici") as {
         Agent: new (options: { connect: { lookup: ReturnType<typeof pinnedLookup> } }) => {
           close: () => Promise<void>;
@@ -301,7 +303,7 @@ export const pinnedOutboundFetch = (request: PinnedOutboundRequest) =>
       });
       const deadline = AbortSignal.timeout(request.deadlineMs ?? DEFAULT_OUTBOUND_DEADLINE_MS);
       const stop = new AbortController();
-      const signal = AbortSignal.any([deadline, stop.signal]);
+      const signal = AbortSignal.any([deadline, stop.signal, cancel]);
       try {
         const response = await undici.fetch(request.url, {
           method: request.method,
@@ -311,6 +313,30 @@ export const pinnedOutboundFetch = (request: PinnedOutboundRequest) =>
           dispatcher,
           signal,
         });
+        if (
+          request.consumeEvents &&
+          response.status === 200 &&
+          response.body &&
+          response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ===
+            "text/event-stream"
+        ) {
+          let remaining = request.maxBytes ?? DEFAULT_MAX_OUTBOUND_BYTES;
+          const limited = response.body.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+              transform(chunk, controller) {
+                remaining -= chunk.byteLength;
+                if (remaining < 0) throw new OutboundUrlRejected({ reason: "body" });
+                controller.enqueue(chunk);
+              },
+            }),
+          );
+          await request.consumeEvents(limited);
+          return {
+            status: response.status,
+            headers: headerMap(response.headers),
+            body: new Uint8Array(),
+          };
+        }
         const body = await readCappedBody(
           response.body,
           request.maxBytes ?? DEFAULT_MAX_OUTBOUND_BYTES,

@@ -1,9 +1,11 @@
+import { ExternalMcpOAuthConfig } from "./oauth.ts";
 import * as Schema from "effect/Schema";
 
 import {
   NonNegativeInt,
   PositiveInt,
   RunId,
+  ProjectId,
   TrimmedNonEmptyString,
 } from "../identity/baseSchemas.ts";
 import { BotId, RequestId } from "../identity/ids.ts";
@@ -43,6 +45,17 @@ const ExternalMcpServer = Schema.Struct({
   version: PositiveInt,
   name: DisplayName,
   endpoint: Endpoint,
+  localProjectId: Schema.optionalKey(ProjectId),
+  oauth: Schema.optionalKey(ExternalMcpOAuthConfig),
+  toolDetails: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: ExternalMcpToolName,
+        description: Schema.String,
+        example: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
   credentialProvider: Schema.NullOr(SecretProviderId),
   state: Schema.Literals([
     "unchecked",
@@ -71,9 +84,15 @@ export const ExternalMcpChange = Schema.Struct({
   change: Schema.Union([
     Schema.Struct({
       kind: Schema.Literal("configure"),
+      oauth: Schema.optionalKey(ExternalMcpOAuthConfig),
       name: DisplayName,
       endpoint: Endpoint,
       credential: Schema.NullOr(SecretReference),
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("configureCodeGraph"),
+      name: DisplayName,
+      projectId: ProjectId,
     }),
     Schema.Struct({ kind: Schema.Literal("check") }),
     Schema.Struct({ kind: Schema.Literal("grant"), ...Grant.fields }),

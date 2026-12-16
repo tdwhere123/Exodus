@@ -1,6 +1,7 @@
 import type { BotSkillConfig, ManagedSkillPackage } from "@exodus/contracts/bot";
 import type { ServerConfig } from "@exodus/contracts/host";
 import type { DocumentExtensionState } from "@exodus/contracts/observation";
+import type { BotId } from "@exodus/contracts/protocol/identity";
 import type { ExternalMcpServer } from "@exodus/contracts/protocol/mcp";
 
 type Release = DocumentExtensionState["releases"][number];
@@ -48,6 +49,10 @@ export function extensionDirectory(input: ExtensionDirectoryInput) {
   const missing = (["bundled", "packages", "skills", "skillGrants", "servers"] as const).filter(
     (key) => (key === "bundled" ? bundled === undefined : input[key] === undefined),
   );
+  const managed = new Set(input.skills?.map((skill) => skill.skillId));
+  const skillGrants = input.skillGrants?.filter(
+    (grant) => grant.enabled && managed.has(grant.skillId),
+  );
   const entries = [
     ...(input.packages ?? []).map((state) => {
       const releases = state.releases.map((release) => releaseDetails(state, release));
@@ -75,18 +80,26 @@ export function extensionDirectory(input: ExtensionDirectoryInput) {
       enabled: skill.enabled,
       skill,
       capabilities: ["skill"] as const,
-      botIds: input.skillGrants
-        ?.filter((grant) => grant.enabled && grant.skillId === skill.skillId)
+      botIds: skillGrants
+        ?.filter((grant) => grant.skillId === skill.skillId)
         .map((grant) => grant.botId),
     })),
-    ...(input.servers ?? []).map((server) => ({
-      kind: "mcp" as const,
-      key: "mcp:" + server.serverId,
-      title: server.name,
-      connected: server.state === "available",
-      server,
-      capabilities: server.tools.map((name) => ({ kind: "tool" as const, name })),
-    })),
+    ...(input.servers ?? []).map((server) => {
+      const details = new Map(server.toolDetails?.map((detail) => [detail.name, detail]));
+      return {
+        kind: "mcp" as const,
+        key: "mcp:" + server.serverId,
+        title: server.name,
+        version: server.version,
+        connected: server.state === "available",
+        server,
+        capabilities: server.tools.map((name) => ({
+          ...details.get(name),
+          kind: "tool" as const,
+          name,
+        })),
+      };
+    }),
     ...(bundled ?? []).map((app) => ({
       kind: "bundled" as const,
       key: "bundled:" + app.id,
@@ -96,5 +109,36 @@ export function extensionDirectory(input: ExtensionDirectoryInput) {
       app,
     })),
   ];
-  return { entries, missing };
+  // Configuration survives disable/disconnect. Neither direction of this query is a
+  // runtime permission check. Missing inputs remain visible alongside partial results.
+  const grants = [
+    ...(input.packages ?? []).flatMap((state) =>
+      state.botIds.map((botId) => ({
+        kind: "package" as const,
+        key: "package:" + state.id,
+        botId,
+        revision: state.revision,
+        digest: state.installedDigest,
+      })),
+    ),
+    ...(skillGrants ?? []).map((grant) => ({
+      kind: "skill" as const,
+      key: "skill:" + grant.skillId,
+      ...grant,
+    })),
+    ...(input.servers ?? []).flatMap((server) =>
+      server.grants.map((grant) => ({
+        kind: "mcp" as const,
+        key: "mcp:" + server.serverId,
+        version: server.version,
+        ...grant,
+      })),
+    ),
+  ];
+  return {
+    entries,
+    missing,
+    grantsForBot: (botId: BotId) => grants.filter((grant) => grant.botId === botId),
+    grantsForExtension: (key: string) => grants.filter((grant) => grant.key === key),
+  };
 }

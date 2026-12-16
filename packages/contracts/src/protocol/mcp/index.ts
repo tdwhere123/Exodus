@@ -63,3 +63,9 @@ export {
   type ExternalMcpServer,
   ExternalMcpToolName,
 } from "./externalMcp.ts";
+export {
+  ExternalMcpOAuthConfig,
+  ExternalMcpOAuthConnection,
+  ExternalMcpOAuthRequest,
+  ExternalMcpOAuthResponse,
+} from "./oauth.ts";
