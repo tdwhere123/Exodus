@@ -66,6 +66,12 @@ it("requires an exact project match and rejects unmanaged execution and credenti
   expect(JSON.stringify(result)).not.toContain("private-fixture");
 });
 
+it("uses the host server identity constraint for import candidates", () => {
+  expect(previewMcpImport(pasted({ "a.b": remote, "-invalid": remote }))).toMatchObject({
+    entries: [{ kind: "ready" }, { kind: "blocked" }],
+  });
+});
+
 it("distinguishes empty, ambiguous, malformed and oversized imports", () => {
   expect(previewMcpImport(pasted({}))).toEqual({ kind: "preview", entries: [] });
   for (const input of [

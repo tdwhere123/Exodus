@@ -1,12 +1,14 @@
 import type { ProjectId } from "@exodus/contracts/protocol/identity";
-import type { ExternalMcpChange } from "@exodus/contracts/protocol/mcp";
+import { ExternalMcpChange } from "@exodus/contracts/protocol/mcp";
 import { parseUniqueJson } from "@exodus/observation-core/documentProgram";
+import * as Schema from "effect/Schema";
 
 type ProjectTarget = { readonly id: ProjectId; readonly workspaceRoot: string };
 type Configuration = Extract<
   ExternalMcpChange["change"],
   { kind: "configure" | "configureCodeGraph" }
 >;
+const serverId = Schema.is(ExternalMcpChange.fields.serverId);
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -18,7 +20,7 @@ function candidate(name: string, value: unknown, project?: ProjectTarget) {
     kind: "ready" as const,
     draft: { serverId: name, expectedVersion: 0, change },
   });
-  if (!/^[A-Za-z0-9_-]{1,96}$/.test(name) || !record(value)) return blocked("invalid_entry");
+  if (!serverId(name) || !record(value)) return blocked("invalid_entry");
   if (value.enabled === false) return blocked("disabled");
   if ("env" in value || "headers" in value || "oauth" in value) {
     return blocked("manual_configuration_required");
