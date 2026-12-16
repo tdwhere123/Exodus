@@ -94,7 +94,11 @@ export interface ProtectedProviderExecution {
   readonly identity: ExecutionRunIdentity;
   readonly projectId: ProjectId | null;
   readonly allowedToolIds: readonly string[];
-  readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
+  readonly skills: ReadonlyArray<{
+    readonly name: string;
+    readonly path: string;
+    readonly piPackage?: { readonly release: () => Effect.Effect<void> };
+  }>;
 }
 
 export type LiveCommandOutputSink = (

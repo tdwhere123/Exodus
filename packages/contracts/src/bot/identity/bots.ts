@@ -252,14 +252,24 @@ export const BotSkillConfig = Schema.Struct({
 export type BotSkillConfig = typeof BotSkillConfig.Type;
 
 // Upload selected UTF-8 contents only. Relative names are package keys, never Host paths.
-export const ManagedSkillFiles = Schema.Array(
-  strictCommandStruct({
-    path: Schema.String.check(Schema.isBetweenLength(1, 192)),
-    contents: Schema.String.check(Schema.isMaxLength(32_768)),
-  }),
-).check(Schema.isBetweenLength(1, 32));
+const skillFile = strictCommandStruct({
+  path: Schema.String.check(Schema.isBetweenLength(1, 192)),
+  contents: Schema.String.check(Schema.isMaxLength(32_768)),
+});
+export const ManagedSkillFiles = Schema.Array(skillFile).check(Schema.isBetweenLength(1, 32));
 export type ManagedSkillFiles = typeof ManagedSkillFiles.Type;
 const skillDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+export const PiPackageFiles = Schema.Array(skillFile).check(Schema.isBetweenLength(1, 96));
+export type PiPackageFiles = typeof PiPackageFiles.Type;
+const piComponents = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  skills: Schema.Array(TrimmedNonEmptyString),
+  references: Schema.Array(TrimmedNonEmptyString),
+  prompts: Schema.Array(TrimmedNonEmptyString),
+  extensions: Schema.Array(TrimmedNonEmptyString),
+  hooks: Schema.Array(TrimmedNonEmptyString),
+  disabledFeatures: Schema.Array(TrimmedNonEmptyString),
+});
 
 // A fresh id names each installed revision. An old grant cannot follow a replacement.
 export const ManagedSkillPackage = Schema.Struct({
@@ -268,7 +278,8 @@ export const ManagedSkillPackage = Schema.Struct({
   description: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
   release: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
   digest: skillDigest,
-  source: Schema.Literals(["local_markdown", "local_directory"]),
+  source: Schema.Literals(["local_markdown", "local_directory", "pi_package"]),
+  components: Schema.optionalKey(piComponents),
   fileCount: Schema.optionalKey(PositiveInt),
   enabled: Schema.Boolean,
   supported: Schema.Boolean,
@@ -278,6 +289,13 @@ export const ManagedSkillPackage = Schema.Struct({
 export type ManagedSkillPackage = typeof ManagedSkillPackage.Type;
 
 const skillSource = {
+  piPackage: Schema.optionalKey(
+    strictCommandStruct({
+      files: PiPackageFiles,
+      digest: skillDigest,
+      acceptNativeHooks: Schema.Literal(true),
+    }),
+  ),
   document: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32_768)),
   directory: Schema.optionalKey(
     strictCommandStruct({

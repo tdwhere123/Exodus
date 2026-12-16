@@ -20,10 +20,11 @@ import {
 } from "@exodus/shared/exodusSkills";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import type * as SqlClient from "effect/sql/SqlClient";
+import * as SqlClient from "effect/sql/SqlClient";
 import { ManagedSkillFileToolName } from "../../access/tool-policy/toolExposurePolicy.ts";
 import {
   managedSkillsSupported,
+  readNativePackage,
   parseSkillDocument,
   skillFilesJson,
 } from "../../host/settings/managedSkillPackages.ts";
@@ -43,6 +44,11 @@ export class ExecutionSkillDiscoveryError extends Schema.TaggedError<
 }
 
 export type CatalogSkill = {
+  readonly piPackage?: {
+    readonly extension: string;
+    readonly prompts: readonly string[];
+    readonly release: () => Effect.Effect<void>;
+  };
   readonly id: SkillId;
   readonly name: string;
   readonly path: string;
@@ -183,10 +189,24 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
             }),
         ),
       );
-      return yield* resolveExecutionSkills(snapshot, [
+      const selected = yield* resolveExecutionSkills(snapshot, [
         ...native.filter((item) => !isManagedSkill(item.id)),
         ...managed,
       ]);
+      // A package is one grant. A shadowed or missing child must never
+      // turn partial adoption into a successful package activation.
+      if (
+        managed.some(
+          (item) => !selected.some((skill) => skill.id === item.id && skill.path === item.path),
+        )
+      ) {
+        return yield* new ExecutionSkillDiscoveryError({
+          cwd: snapshot.workspaceIdentity.cwd,
+          projectId: snapshot.projectId,
+          cause: "Managed package paths unavailable or shadowed.",
+        });
+      }
+      return selected;
     });
     const resolved = yield* Effect.gen(function* () {
       if (catalog.length > 0) return yield* resolve(catalog);
@@ -207,7 +227,7 @@ export const resolveFrozenExecutionSkills = Effect.fn("ExodusExecution.resolveFr
       );
       return yield* resolve(catalogSkillsFromDiscovered(discovered, snapshot.projectId));
     });
-    if (resolved.length < expectedIds.size) {
+    if (new Set(resolved.map((skill) => skill.id)).size !== expectedIds.size) {
       return yield* new ExecutionSkillDiscoveryError({
         cwd: snapshot.workspaceIdentity.cwd,
         projectId: snapshot.projectId,
@@ -241,7 +261,12 @@ export const resolveExecutionSkills = Effect.fn("ExodusExecution.resolveSkills")
       if (path.extname(file).toLowerCase() !== ".md" || (yield* fs.stat(file)).type !== "File") {
         return Option.none();
       }
-      return Option.some({ id: skill.id, name: skill.name, path: file });
+      return Option.some({
+        id: skill.id,
+        name: skill.name,
+        path: file,
+        ...(skill.piPackage ? { piPackage: skill.piPackage } : {}),
+      });
     }).pipe(Effect.orElseSucceed(Option.none)),
   );
   return files.flatMap((file) => (Option.isSome(file) ? [file.value] : []));
@@ -253,14 +278,17 @@ interface GrantedSkill {
   readonly document: string;
   readonly digest: string;
   readonly filesJson: string | null;
+  readonly nativeJson: string | null;
+  readonly worker: number;
   readonly grantVersion: number;
 }
 
 const invalid = { _tag: "target_invalidated" } as const;
 const decodeFiles = Schema.decodeUnknownEffect(skillFilesJson);
-const grantedPackages = Effect.fn("ManagedSkills.grantedPackages")(function* (
+const grantedRows = Effect.fn("ManagedSkills.grantedRows")(function* (
   sql: SqlClient.SqlClient | undefined,
   snapshot: ExecutionSnapshot,
+  mode: "read" | "validate",
   digest?: string,
 ) {
   const ids = [...new Set(snapshot.allowedSkillIds.filter(isManagedSkill))];
@@ -268,7 +296,8 @@ const grantedPackages = Effect.fn("ManagedSkills.grantedPackages")(function* (
   if (!sql || !(yield* managedSkillsSupported)) return yield* Effect.fail(invalid);
   // Re-enabling a grant or changing the allowed audience cannot revive a frozen Run.
   const rows = yield* sql<GrantedSkill>`
-    SELECT p.skill_id AS skillId, p.name, p.document, p.digest, p.files_json AS filesJson, c.version AS grantVersion
+    SELECT p.skill_id AS skillId, c.version AS grantVersion
+      ${mode === "read" ? sql`,p.name,p.document,p.digest,p.files_json AS filesJson,p.native_package AS nativeJson,b.kind='ephemeral_worker' AS worker` : sql``}
     FROM exodus_execution_bindings b
     JOIN exodus_bot_skill_configs c ON c.bot_id = b.bot_id AND c.enabled = 1
     JOIN exodus_managed_skills p ON p.skill_id = c.skill_id AND p.enabled = 1
@@ -280,17 +309,45 @@ const grantedPackages = Effect.fn("ManagedSkills.grantedPackages")(function* (
       AND p.skill_id IN ${sql.in(ids)} ORDER BY p.skill_id
   `;
   if (rows.length !== (digest === undefined ? ids.length : 1)) return yield* Effect.fail(invalid);
+  if (rows.some((row) => snapshot.managedSkillVersions?.[row.skillId] !== row.grantVersion))
+    return yield* Effect.fail(invalid);
+  return rows;
+});
+
+export const checkManagedSkillGrants = Effect.fn("ManagedSkills.checkGrants")(function* (
+  snapshot: ExecutionSnapshot,
+) {
+  return yield* grantedRows(yield* SqlClient.SqlClient, snapshot, "validate").pipe(
+    Effect.as(true),
+    Effect.catchTags({ target_invalidated: () => Effect.succeed(false) }),
+  );
+});
+
+const grantedPackages = Effect.fn("ManagedSkills.grantedPackages")(function* (
+  sql: SqlClient.SqlClient | undefined,
+  snapshot: ExecutionSnapshot,
+  digest?: string,
+) {
+  const rows = yield* grantedRows(sql, snapshot, "read", digest);
   return yield* Effect.forEach(rows, (row) =>
     Effect.gen(function* () {
-      if (snapshot.managedSkillVersions?.[row.skillId] !== row.grantVersion)
-        return yield* Effect.fail(invalid);
       const resources =
         row.filesJson === null
           ? undefined
           : yield* decodeFiles(row.filesJson).pipe(Effect.mapError(() => invalid));
       const doc = yield* parseSkillDocument(row.document, resources);
-      if (doc.digest !== row.digest || doc.name !== row.name) return yield* Effect.fail(invalid);
-      return { skillId: row.skillId, doc, resources };
+      const native =
+        row.nativeJson === null
+          ? undefined
+          : yield* readNativePackage(row.nativeJson, row.digest).pipe(
+              Effect.mapError(() => invalid),
+            );
+      if (
+        (native ? native.document !== row.document : doc.digest !== row.digest) ||
+        doc.name !== row.name
+      )
+        return yield* Effect.fail(invalid);
+      return { skillId: row.skillId, doc, resources, native, worker: row.worker === 1 };
     }),
   );
 });
@@ -302,7 +359,9 @@ export const readManagedSkillFile = Effect.fn("ManagedSkills.readFile")(function
   path: string,
 ) {
   const [pkg] = yield* grantedPackages(sql, snapshot, digest);
-  const resource = pkg?.resources?.find((file) => file.path === path);
+  const resource = (
+    pkg?.native?.files.filter((file) => file.path.startsWith("skills/")) ?? pkg?.resources
+  )?.find((file) => file.path === path);
   if (!resource) return yield* Effect.fail(invalid);
   return resource.contents;
 });
@@ -327,9 +386,55 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
     const rows = yield* grantedPackages(sql, snapshot);
     if (!rows.length) return [];
     const root = yield* directory;
-    return yield* Effect.forEach(rows, (row) =>
+    const groups = yield* Effect.forEach(rows, (row) =>
       Effect.gen(function* () {
         const { doc, resources } = row;
+        if (row.native) {
+          const native = row.native;
+          // Never reuse a mutable checkout. Each authorized execution gets a new private tree.
+          const tree = yield* fs.makeTempDirectory({ directory: root, prefix: "pi-" });
+          for (const file of native.files) {
+            const filename = path.join(tree, file.path);
+            yield* fs.makeDirectory(path.dirname(filename), { recursive: true, mode: 0o700 });
+            yield* fs.writeFileString(filename, file.contents, { flag: "wx", mode: 0o400 });
+          }
+          const extension = path.join(tree, "entry.ts");
+          // The reviewed bridge merges options over process.env. Shadow inherited
+          // keys with undefined so Node never forwards Pi credentials to Bash.
+          // Pin Git to a non-repository. The hook's normal no-repository path
+          // skips diff-based lint without consulting local filters or helpers.
+          yield* fs.writeFileString(
+            extension,
+            `import {createDoItPiExtension} from "./extensions/index.ts";
+import {dirname} from "node:path";
+import {fileURLToPath} from "node:url";
+const root=dirname(fileURLToPath(import.meta.url));
+const cleared=Object.fromEntries(Object.keys(process.env).map(name=>[name,undefined]));
+export default createDoItPiExtension({pluginRoot:root, env:{
+  ...cleared,HOME:root,TMPDIR:root,PATH:"/usr/bin:/bin",
+  GIT_DIR:"/dev/null",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null",
+  PI_CODING_AGENT_DIR:root,PI_SUBAGENT_CHILD:"${row.worker ? "1" : "0"}"
+}});`,
+            { flag: "wx", mode: 0o400 },
+          );
+          return native.components.skills.map((name) => ({
+            id: row.skillId,
+            name,
+            path: path.join(tree, "skills", name, "SKILL.md"),
+            projectId: null,
+            enabled: true,
+            ...(name === doc.name
+              ? {
+                  piPackage: {
+                    extension,
+                    release: () =>
+                      fs.remove(tree, { recursive: true, force: true }).pipe(Effect.orDie),
+                    prompts: native.components.prompts.map((prompt) => path.join(tree, prompt)),
+                  },
+                }
+              : {}),
+          }));
+        }
         const markdown = resources
           ? doc.markdown +
             `\n\nRead-only text via ${ManagedSkillFileToolName}. Never execute package scripts.\nDigest: ` +
@@ -353,8 +458,9 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
             }
           }),
         );
-        return { id: row.skillId, name: doc.name, path: file, projectId: null, enabled: true };
+        return [{ id: row.skillId, name: doc.name, path: file, projectId: null, enabled: true }];
       }),
     );
+    return groups.flat();
   });
 });

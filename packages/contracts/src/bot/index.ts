@@ -14,6 +14,7 @@ export {
   ListBotModelsToolName,
   ManagedSkillPackage,
   ManagedSkillFiles,
+  PiPackageFiles,
   ManageSkillPackageCommand,
   ManageSkillPackagePayload,
   TimelineBotBatchResultCard,

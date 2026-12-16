@@ -13,6 +13,7 @@ import {
   type BotSkillConfig,
   type ManagedSkillPackage,
   type ManagedSkillFiles,
+  type PiPackageFiles,
   type BotSkillScope,
 } from "@exodus/contracts/bot";
 
@@ -30,6 +31,34 @@ export interface DiscoveredBotSkill {
 }
 
 export const isManagedSkill = (id: SkillId) => id.startsWith("managed:");
+
+// Native hooks have Node and shell access. Only the exact reviewed runtime files
+// can be used, irrespective of what a package calls itself or declares in pi.
+export function reviewedPiPackage(files: PiPackageFiles) {
+  const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const bytes = new TextEncoder().encode(
+    JSON.stringify(sorted.map(({ path, contents }) => [path, contents])),
+  );
+  const digest = Hex.encode(sha256(bytes));
+  if (digest !== "a21c45824287b7c3ee58a3358e3c63b358cb7b40c55ca1ce25f214b1d0129693")
+    throw new Error("Unreviewed Pi package");
+  const paths = sorted.map((item) => item.path);
+  const components = {
+    name: "@tdwhere/do-it-pi",
+    skills: paths.filter((path) => path.endsWith("/SKILL.md")).map((path) => path.split("/")[1]!),
+    references: paths.filter((path) => path.includes("/references/")),
+    prompts: paths.filter((path) => path.startsWith("agents/")),
+    extensions: ["extensions/index.ts"],
+    hooks: ["session_start", "before_agent_start", "context", "tool_result", "session_shutdown"],
+    disabledFeatures: ["git_diff_lint", "evidence_observer", "pi_subagents"],
+  };
+  return {
+    digest,
+    release: "0.20.0",
+    components,
+    document: sorted.find((file) => file.path === "skills/do-it-core/SKILL.md")!.contents,
+  };
+}
 
 // A directory selection may arrive in any order. Bind the exact UTF-8 text and
 // each root-relative name, independently of JS object key order and locale.

@@ -25,15 +25,18 @@ export const SYSTEM_PROMPT_EXTENSION_SOURCE = `\
   let editorMaterial: string | undefined;
   pi.on("agent_end", () => { editorMaterial = undefined; });
   pi.on("context", (event) => {
-    if (editorMaterial === undefined) return;
+    const messages = allowedSkills?.some((skill:{piPackage?:unknown})=>skill.piPackage)
+      ? event.messages
+      : event.messages.filter(message=>message.role!=="custom" || message.customType!=="do-it");
+    if (editorMaterial === undefined) return messages.length===event.messages.length?undefined:{messages};
     const text = editorMaterial;
     editorMaterial = undefined;
-    const last = event.messages.at(-1);
+    const last = messages.at(-1);
     if (last?.role !== "user") return;
     const content = typeof last.content === "string"
       ? [{ type: "text" as const, text: last.content }] : last.content;
     editorGuard.editorMaterialAttached();
-    return { messages: [...event.messages.slice(0, -1), {
+    return { messages: [...messages.slice(0, -1), {
       ...last, content: [...content, { type: "text" as const, text }],
     }] };
   });

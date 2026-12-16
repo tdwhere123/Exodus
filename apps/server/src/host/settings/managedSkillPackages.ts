@@ -1,6 +1,6 @@
-import { ManagedSkillPackage, ManagedSkillFiles } from "@exodus/contracts/bot";
+import { ManagedSkillPackage, ManagedSkillFiles, PiPackageFiles } from "@exodus/contracts/bot";
 import type { BotId } from "@exodus/contracts/protocol/identity";
-import { managedSkillDigest } from "@exodus/shared/exodusSkills";
+import { managedSkillDigest, reviewedPiPackage } from "@exodus/shared/exodusSkills";
 import * as HostProcess from "@exodus/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -8,6 +8,18 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { parseDocument } from "yaml";
 
 const decodePackage = Schema.decodeUnknownEffect(ManagedSkillPackage);
+const nativeSchema = Schema.fromJsonString(PiPackageFiles);
+export const encodeNativeFiles = Schema.encodeEffect(nativeSchema);
+const decodeNative = Schema.decodeUnknownEffect(nativeSchema);
+export const readNativePackage = Effect.fn("ManagedSkills.readNativePackage")(function* (
+  json: string,
+  digest: string,
+) {
+  const files = yield* decodeNative(json).pipe(Effect.mapError(() => invalid));
+  const pkg = yield* Effect.try({ try: () => reviewedPiPackage(files), catch: () => invalid });
+  if (pkg.digest !== digest) return yield* Effect.fail(invalid);
+  return { ...pkg, files };
+});
 
 export const managedSkillsSupported = Effect.gen(function* () {
   // The protected Pi bridge on native Windows and macOS deliberately has no file skills.
@@ -21,6 +33,7 @@ type MetadataRow = Pick<
   readonly skillId: string;
   readonly enabled: number;
   readonly resourceCount: number | null;
+  readonly nativeJson: string | null;
 };
 
 export const hasManagedSkillFiles = Effect.fn("ManagedSkills.hasFiles")(function* (
@@ -30,7 +43,7 @@ export const hasManagedSkillFiles = Effect.fn("ManagedSkills.hasFiles")(function
   if (!(yield* managedSkillsSupported)) return false;
   const [row] = yield* sql`SELECT 1 FROM exodus_bot_skill_configs c
     JOIN exodus_managed_skills p ON p.skill_id = c.skill_id
-    WHERE c.bot_id = ${botId} AND c.enabled = 1 AND p.enabled = 1 AND p.files_json IS NOT NULL LIMIT 1`;
+    WHERE c.bot_id = ${botId} AND c.enabled = 1 AND p.enabled = 1 AND (p.files_json IS NOT NULL OR p.native_package IS NOT NULL) LIMIT 1`;
   return row !== undefined;
 });
 
@@ -45,21 +58,27 @@ export const readManagedSkillPackages = Effect.fn("ManagedSkills.list")(function
 ) {
   const rows = yield* sql<MetadataRow>`
     SELECT skill_id AS skillId, name, description, release, digest, enabled, version, updated_at AS updatedAt,
-           json_array_length(files_json) AS resourceCount
+           json_array_length(files_json) AS resourceCount,native_package AS nativeJson
     FROM exodus_managed_skills
     WHERE skill_id > ${options.after ?? ""}
     ${options.skillId === undefined ? sql`` : sql`AND skill_id = ${options.skillId}`}
     ORDER BY skill_id LIMIT ${options.limit ?? 64}
   `;
   const supported = yield* managedSkillsSupported;
-  return yield* Effect.forEach(rows, ({ resourceCount, ...row }) =>
-    decodePackage({
-      ...row,
-      supported,
-      enabled: row.enabled === 1,
-      ...(resourceCount === null
-        ? { source: "local_markdown" }
-        : { source: "local_directory", fileCount: resourceCount + 1 }),
+  return yield* Effect.forEach(rows, ({ resourceCount, nativeJson, ...row }) =>
+    Effect.gen(function* () {
+      const native =
+        nativeJson === null ? undefined : yield* readNativePackage(nativeJson, row.digest);
+      return yield* decodePackage({
+        ...row,
+        supported,
+        enabled: row.enabled === 1,
+        ...(native
+          ? { source: "pi_package", components: native.components, fileCount: native.files.length }
+          : resourceCount === null
+            ? { source: "local_markdown" }
+            : { source: "local_directory", fileCount: resourceCount + 1 }),
+      });
     }).pipe(Effect.orDie),
   );
 });

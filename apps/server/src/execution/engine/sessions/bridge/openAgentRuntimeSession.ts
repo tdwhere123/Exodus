@@ -354,6 +354,10 @@ export const openAgentRuntimeSession = Effect.fn("AgentRuntimeBridge.openSession
       input.capabilities ?? PI_PROVIDER_CAPABILITIES;
     const { openInput } = input;
     const outerScope = yield* Effect.scope;
+    // Native fork and resume replace the Pi process while reusing this session’s package paths.
+    for (const skill of openInput.execution?.skills ?? []) {
+      if (skill.piPackage) yield* Scope.addFinalizer(outerScope, skill.piPackage.release());
+    }
     const events = yield* Queue.unbounded<
       ProviderAdapterV2Event,
       ProviderAdapterV2Error | Cause.Done

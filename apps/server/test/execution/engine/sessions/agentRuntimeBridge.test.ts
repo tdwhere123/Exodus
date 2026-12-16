@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { type OrchestrationV2AppThread } from "@exodus/contracts/execution";
 import {
+  BindingId,
   CheckpointId,
   MessageId,
   NodeId,
@@ -73,6 +74,7 @@ const openBridge = Effect.fn("test.openBridge")(function* (
   firstFailure?: "reject" | "wrong-session" | "wrong-turn",
   firstAck: Effect.Effect<void> = Effect.void,
   onCommandOutput?: LiveCommandOutputSink,
+  release?: () => Effect.Effect<void>,
 ) {
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const eventQueue = yield* Queue.unbounded<AgentRuntimeEvent>();
@@ -161,6 +163,20 @@ const openBridge = Effect.fn("test.openBridge")(function* (
       providerSessionId,
       threadId,
       ...(onCommandOutput ? { onCommandOutput } : {}),
+      ...(release
+        ? {
+            execution: {
+              identity: {
+                runId,
+                bindingId: BindingId.make("bridge-binding"),
+                bindingGeneration: 1,
+              },
+              projectId,
+              allowedToolIds: [],
+              skills: [{ name: "skill", path: "/tmp/skill", piPackage: { release } }],
+            },
+          }
+        : {}),
       modelSelection: { instanceId, model: "anthropic/claude-sonnet-4-5" },
       runtimePolicy: {
         cwd: process.cwd(),
@@ -783,6 +799,29 @@ describe("AgentRuntimeBridge", () => {
             yield* runtime.respondToRuntimeRequest({ requestId: current.id, decision: "decline" });
             assert.strictEqual(responded.length, 1);
           }),
+      );
+      it.effect("keeps the native package until the forked runtime also closes", () =>
+        Effect.gen(function* () {
+          let released = 0;
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { runtime } = yield* openBridge(undefined, Effect.void, undefined, () =>
+                Effect.sync(() => {
+                  released++;
+                }),
+              );
+              const sourceProviderThread = yield* runtime.ensureThread(threadInput);
+              yield* runtime.forkThread({
+                sourceProviderThread,
+                targetThreadId: ThreadId.make("child"),
+                targetProviderThreadId: ProviderThreadId.make("native-child"),
+                strictNativeFork: true,
+              });
+              assert.strictEqual(released, 0);
+            }),
+          );
+          assert.strictEqual(released, 1);
+        }),
       );
       it.effect(
         "starts strict and side-chat forks on their reserved child row, not a file-derived ID",

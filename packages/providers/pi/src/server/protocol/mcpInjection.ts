@@ -296,7 +296,11 @@ interface PiRpcLaunchInput {
   readonly toolCeiling?: ToolCeiling;
   readonly requireAuthorizedContext?: boolean;
   readonly requireTransportGuard?: boolean;
-  readonly allowedSkills?: Parameters<typeof buildPiSkillArgs>[0];
+  readonly allowedSkills?: ReadonlyArray<
+    Parameters<typeof buildPiSkillArgs>[0][number] & {
+      readonly piPackage?: { readonly extension: string; readonly prompts: readonly string[] };
+    }
+  >;
 }
 
 function resolvePiExecutionBoundary(input: PiRpcLaunchInput) {
@@ -396,6 +400,13 @@ export function buildPiRpcLaunch(
   ];
   if (extensionPath !== undefined && !hasExplicitExtension(args, extensionPath)) {
     args.push("--extension", extensionPath);
+  }
+  if (input.requireTransportGuard && !bridgeOnly && extensionPath) {
+    for (const { piPackage } of input.allowedSkills ?? []) {
+      if (!piPackage) continue;
+      args.push("--extension", piPackage.extension, "--no-prompt-templates");
+      for (const prompt of piPackage.prompts) args.push("--prompt-template", prompt);
+    }
   }
   const env = scrubSubprocessEnvironment(input.environment);
   // RPC owns no terminal resume registration.

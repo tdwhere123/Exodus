@@ -11,6 +11,8 @@ import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
 
 import {
   parseSkillDocument,
+  encodeNativeFiles,
+  readNativePackage,
   skillFilesJson,
   readManagedSkillPackages,
   managedSkillsSupported,
@@ -68,7 +70,27 @@ export const manageSkillPackageInTx = Effect.fn("ManagedSkills.manage")(function
     return yield* Effect.fail(invalid);
   let id: SkillId;
   if (payload.operation === "install" || payload.operation === "upgrade") {
-    const doc = yield* parseSkillDocument(payload.document, payload.directory?.files);
+    const nativeJson = payload.piPackage
+      ? yield* encodeNativeFiles(payload.piPackage.files).pipe(Effect.mapError(() => invalid))
+      : null;
+    const native =
+      payload.piPackage && nativeJson
+        ? yield* readNativePackage(nativeJson, payload.piPackage.digest)
+        : undefined;
+    if (native && (payload.directory || payload.document !== native.document))
+      return yield* Effect.fail(invalid);
+    const parsed = yield* parseSkillDocument(payload.document, payload.directory?.files);
+    const doc = native ? { ...parsed, digest: native.digest, release: native.release } : parsed;
+    const installed = yield* readManagedSkillPackages(sql);
+    const names = native?.components.skills ?? [doc.name];
+    if (
+      installed.some(
+        (item) =>
+          item.skillId !== previous?.skillId &&
+          (item.components?.skills ?? [item.name]).some((name) => names.includes(name)),
+      )
+    )
+      return yield* Effect.fail(invalid);
     if (payload.directory && doc.digest !== payload.directory.digest)
       return yield* Effect.fail(invalid);
     const files = payload.directory
@@ -85,17 +107,11 @@ export const manageSkillPackageInTx = Effect.fn("ManagedSkills.manage")(function
       )
         return yield* Effect.fail(invalid);
       changes.push(...(yield* retireSkill(sql, previous.skillId, previous.version)));
-    } else {
-      const [capacity] = yield* sql<{ readonly count: number; readonly existsAlready: number }>`
-        SELECT count(*) AS count, count(*) FILTER (WHERE name = ${doc.name}) AS existsAlready FROM exodus_managed_skills
-      `;
-      if (!capacity || capacity.count >= 64 || capacity.existsAlready > 0)
-        return yield* Effect.fail(invalid);
-    }
+    } else if (installed.length >= 64) return yield* Effect.fail(invalid);
     id = SkillId.make(`managed:${uuidV4Unsafe()}`);
     yield* sql`
-      INSERT INTO exodus_managed_skills(skill_id, name, description, release, digest, document, files_json, enabled, version, updated_at)
-      VALUES(${id}, ${doc.name}, ${doc.description}, ${doc.release}, ${doc.digest}, ${payload.document}, ${files}, 0, 1, ${now})
+      INSERT INTO exodus_managed_skills(skill_id, name, description, release, digest, document, files_json,native_package, enabled, version, updated_at)
+      VALUES(${id}, ${doc.name}, ${doc.description}, ${doc.release}, ${doc.digest}, ${payload.document}, ${files},${nativeJson}, 0, 1, ${now})
     `;
   } else {
     if (!previous) return yield* Effect.fail(missing);

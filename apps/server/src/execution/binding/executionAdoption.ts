@@ -144,15 +144,20 @@ export const recordProviderExecutionAdoption = Effect.fn("ExodusExecutionAdoptio
               effort: observed.effort,
             }),
           );
-    const adoptedSkills: SkillId[] = [];
+    const remaining = new Set(skills);
     const unmappedSkills: NonNullable<AdoptionObservation["unmappedSkills"]>[number][] = [];
     for (const actual of observed?.skills ?? []) {
-      const expected = skills.find(
+      const expected = [...remaining].find(
         (skill) => skill.path === actual.path && skill.name === actual.name,
       );
       if (expected === undefined) unmappedSkills.push(actual);
-      else adoptedSkills.push(expected.id);
+      else remaining.delete(expected);
     }
+    // One grant may own multiple native skills. Adopt it only if every path was observed.
+    const missing = new Set([...remaining].map((skill) => skill.id));
+    const adoptedSkills = [...new Set(skills.map((skill) => skill.id))].filter(
+      (id) => !missing.has(id),
+    );
     const adoption = yield* recordExecutionAdoption(
       {
         runId: input.runId,

@@ -76,7 +76,14 @@ export interface PiSessionConnectionInput {
     | {
         readonly identity: ExecutionRunIdentity;
         readonly allowedToolIds: readonly string[];
-        readonly skills: ReadonlyArray<{ readonly name: string; readonly path: string }>;
+        readonly skills: ReadonlyArray<{
+          readonly name: string;
+          readonly path: string;
+          readonly piPackage?: {
+            readonly extension: string;
+            readonly prompts: readonly string[];
+          };
+        }>;
       }
     | undefined;
 }

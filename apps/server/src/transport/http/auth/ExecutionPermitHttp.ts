@@ -15,6 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { PhysicalResourceAdmission } from "../../../host/admission/resourceAdmission.ts";
 import { readExecutionSnapshot } from "../../../execution/binding/executionSnapshots.ts";
+import { checkManagedSkillGrants } from "../../../execution/binding/skillResolution.ts";
 import {
   authorizeEditorDisclosure,
   EditorTranslation,
@@ -164,8 +165,9 @@ const editorMaterial = Effect.fn("ExodusExecutionPermit.editorMaterial")(functio
   caller: McpThreadCaller,
   run: NonNullable<McpThreadCaller["execution"]>,
   mode: "validate" | "assemble",
+  frozen?: NonNullable<Effect.Success<ReturnType<typeof readExecutionSnapshot>>>,
 ) {
-  const snapshot = yield* readExecutionSnapshot({ runId: run.runId });
+  const snapshot = frozen ?? (yield* readExecutionSnapshot({ runId: run.runId }));
   if (!snapshot?.editorDisclosure) return undefined;
   const source = yield* Effect.serviceOption(CurrentFileSource);
   if (
@@ -214,10 +216,12 @@ const reauthorizePreparedSendSources = Effect.fn("ExodusExecutionPermit.reauthor
   ) {
     const prepared = yield* readPreparedSelectedSources(run.runId, assemblyIds);
     if (!prepared.ok) return false;
+    const snapshot = yield* readExecutionSnapshot({ runId: run.runId });
+    if (!snapshot || !(yield* checkManagedSkillGrants(snapshot))) return false;
     // A retry may have already submitted its evidence. Revalidate the pinned file
     // and grant on every provider send, including when no prepared rows remain.
     if (assemblyIds.length > 0) {
-      const material = yield* editorMaterial(authorization, caller, run, "validate");
+      const material = yield* editorMaterial(authorization, caller, run, "validate", snapshot);
       if (material === null || (material !== undefined && assemblyIds.length !== 1)) return false;
     }
     if (prepared.sources.length === 0) return true;

@@ -9,6 +9,7 @@ import {
   SourceId,
 } from "@exodus/contracts/protocol/identity";
 import { ExecutionSnapshotId } from "@exodus/contracts/execution";
+import { managedSkillDigest } from "@exodus/shared/exodusSkills";
 import { EXECUTION_BOOTSTRAP_PATH } from "@exodus/provider-core/server/mcpSession";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,6 +36,52 @@ import {
   readContextEvidence,
 } from "../../../../src/execution/context/contextEvidence.ts";
 import { createFormalSource } from "../../../../src/source/reader/sourceStore.ts";
+
+it.live("denies a tool continuation when its Skill was revoked even after re-grant", () =>
+  Effect.gen(function* () {
+    yield* seedMainBot();
+    yield* grantProject("permit-skill");
+    const runId = RunId.make("run:permit-skill");
+    const instanceId = ProviderInstanceId.make("pi");
+    const sql = yield* SqlClient.SqlClient;
+    const document = "---\nname: sample\ndescription: Example\n---\nSample.";
+    const at = "2026-12-01T00:00:00.000Z";
+    yield* sql`INSERT INTO exodus_managed_skills(skill_id,name,description,release,digest,document,enabled,version,updated_at)
+    VALUES('managed:sample','sample','Example','1',${managedSkillDigest(document)},${document},1,1,${at})`;
+    yield* sql`INSERT INTO exodus_bot_skill_configs(bot_id,skill_id,enabled,version,updated_at) VALUES(${botId},'managed:sample',1,1,${at})`;
+    yield* seedExecutionRun({
+      runId,
+      ordinal: 1,
+      cwd: "/workspace",
+      modelSelection: { instanceId, model: "local/fixture", effort: "off" },
+      allowedSkillIds: ["managed:sample"],
+    });
+    const http = yield* makeExecutionHttp(Layer.empty);
+    const { config } = yield* http.issue(runId, instanceId);
+    const credential = config.execution!;
+    const delivery = yield* credential.armContext!(
+      "prefix",
+      "12345678-1234-4234-8234-123456789abc",
+    );
+    const caller = (yield* http.registry.resolveBarrier!(credential.barrierToken))!.thread;
+    yield* http.registry.acknowledgeExecutionContext!(caller, delivery!);
+    const send = Effect.promise(() =>
+      fetch(credential.barrierEndpoint, {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + credential.barrierToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ phase: "send", assemblyIds: [] }),
+      }),
+    );
+    expect((yield* send).status).toBe(204);
+    yield* sql`UPDATE exodus_bot_skill_configs SET enabled=0,version=2 WHERE bot_id=${botId}`;
+    expect((yield* send).status).toBe(403);
+    yield* sql`UPDATE exodus_bot_skill_configs SET enabled=1,version=3 WHERE bot_id=${botId}`;
+    expect((yield* send).status).toBe(403);
+  }).pipe(Effect.provide(layer)),
+);
 
 it.live("distinguishes live authorization faults and evidence write faults from refusal", () =>
   Effect.gen(function* () {
