@@ -28,6 +28,7 @@ import {
   parseSkillDocument,
   skillFilesJson,
 } from "../../host/settings/managedSkillPackages.ts";
+import { doItEntry } from "../provider/host/doItEntry.ts";
 import type { ProviderInstanceRegistry } from "../provider/registry/ProviderInstanceRegistry.ts";
 
 export class ExecutionSkillDiscoveryError extends Schema.TaggedError<
@@ -399,24 +400,7 @@ export const makeManagedSkillFiles = Effect.fn("ManagedSkills.files")(function* 
             yield* fs.writeFileString(filename, file.contents, { flag: "wx", mode: 0o400 });
           }
           const extension = path.join(tree, "entry.ts");
-          // The reviewed bridge merges options over process.env. Shadow inherited
-          // keys with undefined so Node never forwards Pi credentials to Bash.
-          // Pin Git to a non-repository. The hook's normal no-repository path
-          // skips diff-based lint without consulting local filters or helpers.
-          yield* fs.writeFileString(
-            extension,
-            `import {createDoItPiExtension} from "./extensions/index.ts";
-import {dirname} from "node:path";
-import {fileURLToPath} from "node:url";
-const root=dirname(fileURLToPath(import.meta.url));
-const cleared=Object.fromEntries(Object.keys(process.env).map(name=>[name,undefined]));
-export default createDoItPiExtension({pluginRoot:root, env:{
-  ...cleared,HOME:root,TMPDIR:root,PATH:"/usr/bin:/bin",
-  GIT_DIR:"/dev/null",GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:"/dev/null",
-  PI_CODING_AGENT_DIR:root,PI_SUBAGENT_CHILD:"${row.worker ? "1" : "0"}"
-}});`,
-            { flag: "wx", mode: 0o400 },
-          );
+          yield* fs.writeFileString(extension, doItEntry(row.worker), { flag: "wx", mode: 0o400 });
           return native.components.skills.map((name) => ({
             id: row.skillId,
             name,

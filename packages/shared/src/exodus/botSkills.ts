@@ -50,7 +50,7 @@ export function reviewedPiPackage(files: PiPackageFiles) {
     prompts: paths.filter((path) => path.startsWith("agents/")),
     extensions: ["extensions/index.ts"],
     hooks: ["session_start", "before_agent_start", "context", "tool_result", "session_shutdown"],
-    disabledFeatures: ["git_diff_lint", "evidence_observer", "pi_subagents"],
+    disabledFeatures: ["project_git_diff", "evidence_observer", "pi_subagents"],
   };
   return {
     digest,

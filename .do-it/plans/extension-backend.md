@@ -59,3 +59,19 @@ export HOME="$(mktemp -d)" TMPDIR=/tmp CODEGRAPH_TELEMETRY=0 GOMAXPROCS=2 GOMEML
 ```
 
 分段通过受影响包 effect-tsgo tsrs --noEmit、改动文件 vp lint、node scripts/ci/check-repository-structure.mjs（889 个警告）、Knip 两类检查和 apps/server 的 vp pack。直接使用本地工具并停用自动提交钩子，新增依赖从已有锁定版本本地链接。未验干净安装、全仓构建、桌面和非 Linux 平台。
+
+### do-it 生命周期与替换（追加于 d134cffca）
+
+- 真实 Pi 1.10.0 加载审定的 0.20.0。测试只在临时进程记录已完成的回调名。项目内授权后依次为 session_start、before_agent_start、context、tool_result、context、session_shutdown。未授权及停用后均为零。无项目场景未编辑文件，其余四项同样通过。真实 strict Fork 两次导入同一子会话目录，子请求时文件仍在，关闭后目录消失。
+- 成功的 edit 只比较工具提交的旧、新片段，write 按整份写入检查。合计至多 1 MiB，在一次性私有 Git 仓库运行原包检查，用固定环境、空模板和合成文件名，回包只给片段可判定的规则名。真实测试将项目 Git 配置设为无效，实际编辑落盘，下一请求收到 narrative-comment，保留行没有触发 orphan-todo。未读项目 Git 差异，不判定消费者、文件大小、调试路径等。不可用诊断仅静态复核。没有开启证据采集、遥测或子代理。
+- 已装 do-it-core 时直接 install 会冲突。用户确认整包和原生钩子后，通过 makeManageSkillPackageEnvelope 传当前 expectedVersion、全新 requestId 和 payload={operation:"upgrade",skillId,document,piPackage:{files,digest,acceptNativeHooks:true}}。缺少确认在契约层拒绝，旧版本请求不改变安装。返回新 skillId，默认停用，另行启用和授予。回退用整包当前版本和 ID 再 upgrade，提供原单技能 document（如为目录还需原 directory），省略 piPackage。须保留原始输入，宿主没有自动版本归档。MCP 仅返回工具自己的 description，缺失为空，不生成示例。
+- 复用上节隔离环境，执行下列命令。首组 7 文件 34 项全部通过。将原生入口归入 provider/host 后复跑两份 Pi 测试 8 项通过。服务端类型、构建、改动 lint 和结构通过（886 项结构警告）。检查使用已有依赖，串行手动执行，关闭自动提交钩子。
+
+```bash
+(cd apps/server && vp test run --maxWorkers 1 test/testkit/pi/{piCodeGraph,piSkillFiles,piStrictFork}.integration.test.ts test/access/external-mcp/registry.test.ts test/transport/http/auth/ExecutionPermitHttp.test.ts test/host/settings/managedSkillPackages.test.ts test/execution/engine/sessions/agentRuntimeBridge.test.ts)
+node scripts/ci/check-repository-structure.mjs
+(cd apps/server && effect-tsgo tsrs --noEmit)
+(cd apps/server && vp test run --maxWorkers 1 test/testkit/pi/{piSkillFiles,piStrictFork}.integration.test.ts)
+(cd apps/server && vp pack)
+vp lint $(git diff --name-only d134cffca | grep "[.]ts$")
+```

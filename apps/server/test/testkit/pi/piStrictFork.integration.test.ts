@@ -1,8 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off - require the pinned artifact at suite registration.
 import * as NodeFS from "node:fs";
+import { vi } from "vite-plus/test";
+import * as native from "../../../src/execution/provider/host/doItEntry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+} from "@exodus/contracts/access";
+import { ManageSkillPackageCommand, SetBotSkillEnabledCommand } from "@exodus/contracts/bot";
+import {
   CommandId,
+  EntityVersion,
   EventId,
   MessageId,
   ThreadId,
@@ -29,6 +38,9 @@ import { ProjectionStoreV2 } from "../../../src/execution/engine/projection/Proj
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { insertConversation } from "../../access/session/Authorization.testkit.ts";
+import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
+import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
+import { packageRoot, readDoItPackage } from "./doItPackage.testkit.ts";
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { MainService } from "../../../src/conversation/main/MainService.ts";
 import {
@@ -168,7 +180,7 @@ const fixture = Effect.fn("StrictForkFixture.start")(function* (pi: PiFixture) {
     expect(run.status).toBe("completed");
     return run;
   });
-  return { orchestrator, sendParent, completeParent, fork, sendChild };
+  return { orchestrator, sendParent, completeParent, fork, sendChild, botId: bot.botId };
 });
 
 function gatedReply(reply: ModelReply) {
@@ -186,6 +198,120 @@ function gatedReply(reply: ModelReply) {
     release: Effect.sync(() => release.resolve()),
   };
 }
+
+it.live.skipIf(!packageRoot)(
+  "retains the granted package through native fork replacement and releases the child tree",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let trace = "";
+      const trees = () =>
+        NodeFS.existsSync(trace) ? NodeFS.readFileSync(trace, "utf8").trim().split("\n") : [];
+      let live: string[] = [];
+      const pi = yield* makePiTestHarness({
+        replies: [
+          firstReply,
+          secondReply,
+          {
+            ...childReply,
+            beforeReply: () => {
+              live = trees().filter((dir) => NodeFS.existsSync(dir + "/entry.ts"));
+              return Promise.resolve();
+            },
+          },
+        ],
+      });
+      trace = pi.home + "/tree.log";
+      // Observe actual entry imports in the two Pi processes, not just Host materialization.
+      const original = native.doItEntry;
+      const spy = yield* Effect.acquireRelease(
+        Effect.sync(() => vi.spyOn(native, "doItEntry")),
+        (mock) =>
+          Effect.sync(() => {
+            mock.mockRestore();
+          }),
+      );
+      spy.mockImplementation(
+        (worker) =>
+          original(worker) +
+          `\nimport { appendFileSync } from "node:fs"; appendFileSync(${JSON.stringify(trace)}, root + "\\n");`,
+      );
+      const tree = yield* Effect.gen(function* () {
+        const { botId, completeParent, fork, sendChild } = yield* fixture(pi);
+        const dispatch = yield* makeCommandDispatch(
+          verifyHumanOperatePrincipal({
+            sessionId: "owner",
+            subject: "owner",
+            scopes: [
+              AuthOrchestrationOperateScope,
+              AuthOrchestrationReadScope,
+              AuthSettingsWriteScope,
+            ],
+          }),
+        );
+        const { digest, document, files } = readDoItPackage();
+        const result = yield* dispatch({
+          command: ManageSkillPackageCommand,
+          requestId: RequestId.make("fork-package"),
+          expectedVersion: null,
+          payload: {
+            operation: "install",
+            document,
+            piPackage: { digest, files, acceptNativeHooks: true },
+          },
+        });
+        if (
+          result.command !== ManageSkillPackageCommand ||
+          result.outcome.kind !== "success" ||
+          !result.outcome.value
+        )
+          return yield* Effect.die(JSON.stringify(result.outcome));
+        const { skillId } = result.outcome.value;
+        expect(
+          (yield* dispatch({
+            command: ManageSkillPackageCommand,
+            requestId: RequestId.make("enable-package"),
+            expectedVersion: EntityVersion.make(1),
+            payload: { operation: "enable", skillId },
+          })).outcome.kind,
+        ).toBe("success");
+        expect(
+          (yield* dispatch({
+            command: SetBotSkillEnabledCommand,
+            requestId: RequestId.make("grant-package"),
+            expectedVersion: null,
+            payload: { botId, skillId, enabled: true },
+          })).outcome.kind,
+        ).toBe("success");
+        const first = yield* completeParent(parentFirst);
+        yield* completeParent(parentSecond);
+        const childId = ThreadId.make("package-child");
+        yield* fork(first.threadId, first.id, childId);
+        const before = trees().length;
+        expect(before).toBeGreaterThan(0);
+        expect((yield* readExecutionSnapshot({ runId: first.id }))?.allowedSkillIds).toContain(
+          skillId,
+        );
+        const run = yield* sendChild(childId, first.id);
+        expect(run.status).toBe("completed");
+        const child = yield* (yield* ProjectionStoreV2).getThreadProjection(childId);
+        expect(child.contextTransfers).toMatchObject([
+          { status: "consumed", resolution: { strategy: "native_fork" } },
+        ]);
+        expect(pi.endpoint.requests[2]?.rawBody).toContain(childPrompt);
+        expect((yield* readExecutionSnapshot({ runId: run.id }))?.allowedSkillIds).toContain(
+          skillId,
+        );
+        const opened = trees().slice(before);
+        expect(opened.length).toBeGreaterThanOrEqual(2);
+        expect(new Set(opened).size).toBe(1);
+        const dir = opened[0]!;
+        expect(live).toContain(dir);
+        return dir;
+      }).pipe(Effect.scoped, Effect.provide(productionPiLayer(pi, { provider: provider(pi) })));
+      expect(yield* fs.exists(tree)).toBe(false);
+    }).pipe(Effect.provide(piTestServices)),
+);
 
 it.live("forks only the closed native prefix and leaves the parent's held queue in place", () =>
   Effect.gen(function* () {
