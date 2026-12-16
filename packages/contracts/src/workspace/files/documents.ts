@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { SourceLocator, SourceRevisionRef } from "../../source/catalog/sources.ts";
 import { strictCommandStruct } from "../../protocol/command/primitives.ts";
-import { ProjectId } from "../../protocol/identity/baseSchemas.ts";
+import { ProjectId, RunId } from "../../protocol/identity/baseSchemas.ts";
 import { BotId } from "../../protocol/identity/ids.ts";
 import { FileContentRevision } from "./collaboration.ts";
 
@@ -39,6 +39,7 @@ export type WorkbenchDocument = typeof WorkbenchDocument.Type;
 
 // A Bot filter narrows the human's view. It never establishes the caller's identity.
 export const WorkbenchDocumentCommand = Schema.Union([
+  strictCommandStruct({ action: Schema.Literal("applyReply"), ...revisionChange, runId: RunId }),
   strictCommandStruct({
     action: Schema.Literal("locate"),
     documentId,
@@ -119,6 +120,7 @@ export const WorkbenchDocumentResult = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literal("history"),
+    edits: Schema.Array(Schema.Struct({ runId: RunId, beforeDigest: digest, afterDigest: digest })),
     origins: Schema.Array(Schema.Struct({ ...SourceRevisionRef.fields, digest })),
     versions: Schema.Array(Schema.Struct({ digest, capturedAt: Schema.String })),
   }),

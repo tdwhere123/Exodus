@@ -158,6 +158,7 @@ export const EditorDisclosure = Schema.Union([
   strictCommandStruct({
     documentId: Schema.NonEmptyString,
     ownerBotId: BotId,
+    replaceSelection: Schema.optionalKey(Schema.Literal(true)),
     revision: FileContentRevision,
     selection: editorSelection,
     includeName: Schema.Boolean,

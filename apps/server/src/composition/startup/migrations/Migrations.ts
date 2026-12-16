@@ -24,7 +24,8 @@ import NativeIntegrations from "./settings/NativeIntegrations.ts";
 import ExtensionRequests from "./ExtensionRequests.ts";
 import Matters from "./Matters.ts";
 import WorkbenchDocuments from "./WorkbenchDocuments.ts";
-import WorkbenchHistory from "./WorkbenchHistory.ts";
+import WorkbenchHistory from "./workbench/WorkbenchHistory.ts";
+import DocumentReplyEdits from "./workbench/DocumentReplyEdits.ts";
 import ExodusV010 from "./ExodusV010.ts";
 import GmailExternalAccountIdentity from "./GmailExternalAccountIdentity.ts";
 import InboxNotificationArchive from "./InboxNotificationArchive.ts";
@@ -45,6 +46,7 @@ const loader = Migrator.fromRecord({
   "15_ManagedSkillFiles": ManagedSkillFiles,
   "16_NativeIntegrations": NativeIntegrations,
   "17_WorkbenchHistory": WorkbenchHistory,
+  "18_DocumentReplyEdits": DocumentReplyEdits,
   "1_ExodusV010": ExodusV010,
   "2_ExternalCollectionHealth": Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

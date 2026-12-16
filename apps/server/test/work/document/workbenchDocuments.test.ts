@@ -28,16 +28,11 @@ import {
   setDeletionBarrierInTx,
 } from "../../../src/bot/lifecycle/lifecycleStore.ts";
 import { ServerConfig } from "../../../src/platform/config/ServerConfig.ts";
-import {
-  ExternalLauncher,
-  type LaunchEditorInput,
-} from "../../../src/platform/process/externalLauncher.ts";
+import { type LaunchEditorInput } from "../../../src/platform/process/externalLauncher.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
-import * as KnownWorkspaces from "../../../src/workspace/files/fs/KnownWorkspaces.ts";
-import * as WorkspaceEntries from "../../../src/workspace/files/fs/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../../../src/workspace/files/fs/WorkspaceFileSystem.ts";
-import * as WorkspacePaths from "../../../src/workspace/files/fs/WorkspacePaths.ts";
-import { workbenchDocuments } from "../../../src/workspace/files/workbenchDocuments.ts";
+import { documentFiles } from "./documentFiles.testkit.ts";
+import { workbenchDocuments } from "../../../src/work/document/workbenchDocuments.ts";
 import { insertBot } from "../../access/session/Authorization.testkit.ts";
 
 const owner = BotId.make("77d22955-b13b-4e84-874c-c0213904254d");
@@ -46,28 +41,9 @@ const at = "2026-12-01T00:00:00.000Z";
 const draft = { action: "create", botId: owner, name: "draft.md", contents: "first" } as const;
 
 const runtime = (launches: LaunchEditorInput[] = [], projectRoot?: string) =>
-  WorkspaceFileSystem.layer.pipe(
-    Layer.provide(
-      Layer.succeed(KnownWorkspaces.KnownWorkspaces, {
-        contains: (path) => Effect.succeed(path === projectRoot),
-        assertContains: (cwd) =>
-          cwd === projectRoot
-            ? Effect.void
-            : Effect.fail(new KnownWorkspaces.UnknownWorkspaceError({ cwd })),
-      }),
-    ),
-    Layer.provide(WorkspacePaths.layer),
-    Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+  documentFiles(launches, projectRoot).pipe(
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "workbench-documents-" })),
     Layer.provideMerge(Sqlite.layerMemory),
-    Layer.provideMerge(
-      Layer.mock(ExternalLauncher)({
-        launchEditor: (input) =>
-          Effect.sync(() => {
-            launches.push(input);
-          }),
-      }),
-    ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 

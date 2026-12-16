@@ -35,6 +35,7 @@ import { CommandDispatcher } from "../../protocol/command/CommandDispatcher.ts";
 import {
   AuthSettingsWriteScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   GrantBotProjectCommand,
   RevokeBotProjectCommand,
 } from "@exodus/contracts/access";
@@ -538,7 +539,11 @@ export const makeCommandDispatch = Effect.fn("ExodusCommandDispatch.make")(funct
       envelope.command === MainSendCommand &&
       "editorDisclosure" in envelope.payload &&
       (!isVerifiedHumanOperatePrincipal(effectivePrincipal) ||
-        !effectivePrincipal.scopes.includes(AuthFilesystemReadScope))
+        !effectivePrincipal.scopes.includes(AuthFilesystemReadScope) ||
+        (envelope.payload.editorDisclosure &&
+          typeof envelope.payload.editorDisclosure === "object" &&
+          "replaceSelection" in envelope.payload.editorDisclosure &&
+          !effectivePrincipal.scopes.includes(AuthFilesystemWriteScope)))
     ) {
       return yield* Effect.fail({ _tag: "permission_denied" } as const);
     }

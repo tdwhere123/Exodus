@@ -27,7 +27,15 @@ export const planDocumentRevision = Effect.fn("Workbench.planRevision")(function
     }>`SELECT contents FROM exodus_workbench_versions WHERE document_id=${input.documentId} AND digest=${input.beforeDigest}`;
     if (!before) return { kind: "missing" } as const;
     const original = split(before.contents);
-    if (original.length !== previous.length) return { kind: "conflict" } as const;
+    if (original.length !== previous.length) {
+      if (
+        input.line !== undefined ||
+        input.protectedLines.length ||
+        next.join("") !== base.contents
+      )
+        return { kind: "conflict" } as const;
+      return { kind: "preview", contents: before.contents, conflicts: [] } as const;
+    }
     for (let i = 0; i < original.length; i += 2) {
       const line = i / 2 + 1;
       if ((input.line === undefined || input.line === line) && original[i] !== previous[i])

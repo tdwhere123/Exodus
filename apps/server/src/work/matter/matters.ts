@@ -24,7 +24,7 @@ import {
 import { CommandAdmission } from "../../execution/binding/CommandAdmission.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
-import { workbenchReferences } from "../../workspace/files/workbenchDocuments.ts";
+import { workbenchReferences } from "../document/workbenchDocuments.ts";
 
 const invalid = { _tag: "target_invalidated" } as const;
 const fault = { _tag: "internal_fault" } as const;

@@ -1,8 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - require the pinned artifact at suite registration.
+import { documentFiles } from "../../work/document/documentFiles.testkit.ts";
+import { workbenchDocuments } from "../../../src/work/document/workbenchDocuments.ts";
 import * as NodeFS from "node:fs";
 import { expect, it } from "@effect/vitest";
 import {
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthSettingsWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -65,7 +68,12 @@ const editorSender = Effect.fn("EditorDisclosureFixture.sender")(function* (
     verifyHumanOperatePrincipal({
       sessionId: "editor-human",
       subject: "owner",
-      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope, AuthFilesystemReadScope],
+      scopes: [
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+        AuthFilesystemReadScope,
+        AuthFilesystemWriteScope,
+      ],
     }),
   );
   type ProjectSelection = Extract<EditorDisclosure, { projectId: ProjectId }>;
@@ -506,7 +514,11 @@ it.live(
 it.live("limits a personal workbench selection to its owner's single Main question", () =>
   Effect.gen(function* () {
     const pi = yield* makePiTestHarness({
-      replies: [{ chunks: [{ text: "Read." }] }, { chunks: [{ text: "Next." }] }],
+      replies: [
+        { chunks: [{ text: "Read." }] },
+        { chunks: [{ text: "Next." }] },
+        { chunks: [{ text: "Rewritten.\nAnother line." }] },
+      ],
     });
     yield* pi.instance.snapshot.refresh;
     yield* Effect.gen(function* () {
@@ -527,11 +539,16 @@ it.live("limits a personal workbench selection to its owner's single Main questi
       yield* fs.makeDirectory(dir, { recursive: true });
       const file = path.join(dir, "private-title.md");
       const marker = "selected-workbench-73";
-      yield* fs.writeFileString(file, marker + "\nnever-disclose-73");
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO exodus_workbench_documents(document_id,owner_bot_id,title,updated_at) VALUES ('personal',${bot.botId},'private-title.md','2026-12-01T00:00:00.000Z')`;
+      const saved = yield* workbenchDocuments({
+        action: "create",
+        name: "private-title.md",
+        botId: bot.botId,
+        contents: marker + "\nnever-disclose-73",
+      });
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      const { documentId } = saved.document;
       const target = yield* decodeDisclosure({
-        documentId: "personal",
+        documentId,
         ownerBotId: bot.botId,
         revision: yield* Effect.promise(() => readContentRevision(file)),
         selection: { from: 0, to: marker.length },
@@ -541,15 +558,74 @@ it.live("limits a personal workbench selection to its owner's single Main questi
       const { ask, wait } = yield* editorSender(bot.botId, target);
       expect((yield* ask(other.botId, "Read another Bot's document")).outcome.kind).toBe("error");
       expect(pi.endpoint.requestCount).toBe(0);
-      expect((yield* wait("Check this paragraph")).status).toBe("completed");
+      const question = yield* wait("Check this paragraph");
+      expect(question.status).toBe("completed");
       expect(pi.endpoint.requests[0]!.rawBody).toContain(marker);
       expect(pi.endpoint.requests[0]!.rawBody).not.toContain("never-disclose-73");
       expect(pi.endpoint.requests[0]!.rawBody).not.toContain("private-title.md");
       expect((yield* wait("Other topic", false)).status).toBe("completed");
       expect(pi.endpoint.requests[1]!.rawBody).not.toContain(marker);
+      const principal = verifyHumanOperatePrincipal({
+        sessionId: "editor-human",
+        subject: "owner",
+        scopes: [
+          AuthOrchestrationReadScope,
+          AuthOrchestrationOperateScope,
+          AuthFilesystemReadScope,
+          AuthFilesystemWriteScope,
+        ],
+      })!;
+      const apply = {
+        action: "applyReply",
+        documentId,
+        expectedDigest: saved.digest,
+        expectedMtimeNs: saved.mtimeNs,
+        mode: { kind: "commit", editor: "clean" },
+        protectedLines: [],
+        runId: question.id,
+      } as const;
+      expect(yield* workbenchDocuments(apply, principal)).toEqual({ kind: "denied" });
+      const editor = yield* editorSender(
+        bot.botId,
+        yield* decodeDisclosure({
+          ...target,
+          replaceSelection: true,
+        }),
+      );
+      const edit = yield* editor.wait("Rewrite the selection and return only replacement text");
+      const request = { ...apply, runId: edit.id };
+      expect(
+        yield* workbenchDocuments(
+          { ...request, mode: { kind: "commit", editor: "taken_over" } },
+          principal,
+        ),
+      ).toEqual({ kind: "paused" });
+      const applied = yield* workbenchDocuments(request, principal);
+      expect(applied.kind).toBe("revised");
+      expect(yield* workbenchDocuments({ action: "history", documentId })).toMatchObject({
+        edits: [{ runId: edit.id, beforeDigest: saved.digest }],
+      });
+      expect(yield* fs.readFileString(file)).toBe("Rewritten.\nAnother line.\nnever-disclose-73");
+      expect(yield* workbenchDocuments(request, principal)).toEqual({ kind: "conflict" });
+      if (applied.kind !== "revised") return yield* Effect.die(applied);
+      const undo = yield* workbenchDocuments({
+        action: "undo",
+        documentId,
+        beforeDigest: saved.digest,
+        afterDigest: applied.digest,
+        expectedDigest: applied.digest,
+        expectedMtimeNs: applied.mtimeNs,
+        protectedLines: [],
+        mode: apply.mode,
+      });
+      if (undo.kind !== "revised") return yield* Effect.die(undo);
+      expect(undo.digest).toBe(saved.digest);
+      expect(
+        yield* workbenchDocuments({ ...request, expectedMtimeNs: undo.mtimeNs }, principal),
+      ).toEqual({ kind: "conflict" });
       yield* fs.writeFileString(file, "different");
       expect((yield* wait("Stale selection")).status).toBe("failed");
-      expect(pi.endpoint.requestCount).toBe(2);
-    }).pipe(Effect.provide(productionPiLayer(pi)));
+      expect(pi.endpoint.requestCount).toBe(3);
+    }).pipe(Effect.provide(documentFiles().pipe(Layer.provideMerge(productionPiLayer(pi)))));
   }).pipe(Effect.provide(piTestServices)),
 );
