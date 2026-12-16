@@ -1,3 +1,4 @@
+import { transferDocument } from "../../../src/content/conversion/documentTransfer.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- conversion tests stage files outside the Effect filesystem.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -288,6 +289,17 @@ it.effect("returns UNSUPPORTED_IN_ENV when pandoc and libreoffice are absent", (
     const homeDir = yield* Effect.promise(home);
     const workspaceRoot = NodePath.join(homeDir, "project");
     yield* Effect.promise(() => workspaceFile(workspaceRoot, "note.rst", "Hello\n"));
+    for (const [format, tool] of [
+      ["pdf", "chrome"],
+      ["docx", "pandoc"],
+    ] as const) {
+      const plan = yield* transferDocument({
+        action: "export",
+        format,
+        document: { version: 1, markdown: "Hello", resources: [], views: [] },
+      });
+      assert.deepEqual(plan, { kind: "preflight", missing: [], degraded: [], required: [tool] });
+    }
     const missing = yield* Effect.flip(
       convertIn({
         workspaceRoot,

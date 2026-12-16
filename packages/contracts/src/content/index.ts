@@ -315,3 +315,5 @@ export {
   FormatConversionRequest,
   FormatConversionResult,
 } from "./conversion.ts";
+
+export { PortableDocument, DocumentTransfer, DocumentTransferResult } from "./portableDocument.ts";

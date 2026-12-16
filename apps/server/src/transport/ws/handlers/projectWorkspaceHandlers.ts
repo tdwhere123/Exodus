@@ -1,3 +1,4 @@
+import { transferDocument } from "../../../content/conversion/documentTransfer.ts";
 import {
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
@@ -532,7 +533,11 @@ const fileHandlers = Effect.fn("ws.handlers.files")(function* (
 ) {
   const documentContext =
     yield* Effect.context<
-      Effect.Services<ReturnType<typeof workbenchDocuments> | ReturnType<typeof workbenchFolder>>
+      Effect.Services<
+        | ReturnType<typeof workbenchDocuments>
+        | ReturnType<typeof workbenchFolder>
+        | ReturnType<typeof transferDocument>
+      >
     >();
   return {
     [WS_METHODS.projectsReadFile]: (input) =>
@@ -560,6 +565,8 @@ const fileHandlers = Effect.fn("ws.handlers.files")(function* (
         : verifyHumanOperatePrincipal;
       const principal = verify(currentSession);
       if (!principal) return Effect.succeed({ kind: "denied" } as const);
+      if ("document" in input || input.action === "unpack")
+        return transferDocument(input).pipe(Effect.provide(documentContext));
       return workbenchDocuments(input, principal).pipe(Effect.provide(documentContext));
     },
     [WS_METHODS.projectsWriteFile]: (input) =>

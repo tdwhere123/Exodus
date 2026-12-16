@@ -177,7 +177,7 @@ const convertPdfText = Effect.fn("FormatConversion.convertPdfText")(function* (b
   return { engine: "libreoffice" as const, body: Buffer.from(extracted) };
 });
 
-const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input: {
+export const convertBytes = Effect.fn("FormatConversion.convertBytes")(function* (input: {
   readonly from: ConversionFormat;
   readonly to: ConversionFormat;
   readonly bytes: Buffer;

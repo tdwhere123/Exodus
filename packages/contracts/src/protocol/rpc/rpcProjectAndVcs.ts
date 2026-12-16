@@ -1,3 +1,4 @@
+import { DocumentTransfer, DocumentTransferResult } from "../../content/portableDocument.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
@@ -260,8 +261,8 @@ const WsWorkbenchFolderRpc = Rpc.make(WS_METHODS.workbenchFolder, {
   error: EnvironmentAuthorizationError,
 });
 const WsWorkbenchDocumentsRpc = Rpc.make(WS_METHODS.workbenchDocuments, {
-  payload: WorkbenchDocumentCommand,
-  success: WorkbenchDocumentResult,
+  payload: Schema.Union([WorkbenchDocumentCommand, DocumentTransfer]),
+  success: Schema.Union([WorkbenchDocumentResult, DocumentTransferResult]),
   error: EnvironmentAuthorizationError,
 });
 

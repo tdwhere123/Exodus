@@ -128,7 +128,8 @@ describe("RPC authorization scopes", () => {
     const scopes = (action: string) =>
       clientRpcRequiredScopes(WS_METHODS.workbenchDocuments, { action });
     const read = [AuthFilesystemReadScope, AuthOrchestrationReadScope];
-    for (const action of ["list", "read"]) expect(scopes(action)).toEqual(read);
+    for (const action of ["list", "read", "delivery", "history", "version", "locate"])
+      expect(scopes(action)).toEqual(read);
     expect(scopes("reveal")).toEqual([...read, AuthOrchestrationOperateScope]);
     for (const action of ["create", "edit", "share", "revoke"])
       expect(scopes(action)).toEqual([

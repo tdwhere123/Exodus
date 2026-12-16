@@ -219,7 +219,11 @@ export function clientRpcRequiredScopes(
     const action =
       input && typeof input === "object" && "action" in input ? input.action : undefined;
     const read = [AuthFilesystemReadScope, AuthOrchestrationReadScope] as const;
-    if (action === "list" || action === "read") return read;
+    if (
+      typeof action === "string" &&
+      ["list", "read", "delivery", "history", "version", "locate"].includes(action)
+    )
+      return read;
     if (action === "reveal") return [...read, AuthOrchestrationOperateScope];
     return [...read, AuthOrchestrationOperateScope, AuthFilesystemWriteScope];
   }
