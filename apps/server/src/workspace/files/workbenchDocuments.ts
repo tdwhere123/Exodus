@@ -3,6 +3,11 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { BotId, ProjectId } from "@exodus/contracts/protocol/identity";
+import type { SourceRevisionRef } from "@exodus/contracts/source";
+import { authorizeHumanSourceRead } from "../../access/disclosure/SourceAuthorization.ts";
+import type { VerifiedHumanPrincipal } from "../../access/session/HumanPrincipal.ts";
+import { lookupFormalSource } from "../../source/reader/SourceReader.ts";
+import { readUnifiedBodyPage } from "../../source/reader/UnifiedSourceReader.ts";
 import type {
   WorkbenchDocument,
   WorkbenchDocumentCommand,
@@ -93,11 +98,67 @@ const existing = Effect.fn("Workbench.existing")(function* (target: ReturnType<t
   );
 });
 
-const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocumentCommand) {
+const delivery = Effect.fn("Workbench.delivery")(function* (
+  ref: SourceRevisionRef,
+  principal?: VerifiedHumanPrincipal,
+) {
+  if (!principal) return { kind: "denied" } as const;
+  const source = yield* lookupFormalSource(ref.sourceId);
+  if (!source || source.deletedAt || source.publicationStatus !== "committed")
+    return { kind: "missing" } as const;
+  if ((yield* authorizeHumanSourceRead(principal, source)).decision !== "allow")
+    return { kind: "denied" } as const;
+  if (source.revision !== ref.revision) return { kind: "conflict" } as const;
+  if (!["thread_message", "room_message", "work_artifact"].includes(source.locator.kind))
+    return { kind: "invalid" } as const;
+  const page = yield* readUnifiedBodyPage(source, {
+    offset: 0,
+    limit: PROJECT_READ_FILE_MAX_BYTES,
+  });
+  if (page.kind !== "page")
+    return { kind: page.kind === "not_found" ? "missing" : "conflict" } as const;
+  if (
+    page.hasMore ||
+    Buffer.byteLength(page.text) > PROJECT_READ_FILE_MAX_BYTES ||
+    page.text.includes("\0")
+  )
+    return { kind: "invalid" } as const;
+  const sql = yield* SqlClient.SqlClient;
+  const [link] = yield* sql<{
+    id: string;
+  }>`SELECT document_id AS id FROM exodus_workbench_origins WHERE source_id=${ref.sourceId} AND revision=${ref.revision} AND digest=${source.digest}`;
+  return {
+    kind: "delivery",
+    source: ref,
+    locator: source.locator,
+    digest: source.digest,
+    contents: page.text,
+    documentId: link?.id ?? null,
+  } as const;
+});
+
+const capture = Effect.fn("Workbench.capture")(function* (
+  id: string,
+  digest: string,
+  contents: string,
+  now: string,
+  source?: SourceRevisionRef,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO exodus_workbench_versions(document_id,digest,contents,captured_at) VALUES(${id},${digest},${contents},${now}) ON CONFLICT DO NOTHING`;
+  if (source)
+    yield* sql`INSERT INTO exodus_workbench_origins(document_id,source_id,revision,digest) VALUES(${id},${source.sourceId},${source.revision},${digest}) ON CONFLICT DO NOTHING`;
+});
+
+const execute = Effect.fn("Workbench.execute")(function* (
+  input: WorkbenchDocumentCommand,
+  principal?: VerifiedHumanPrincipal,
+) {
   const sql = yield* SqlClient.SqlClient;
   const files = yield* WorkspaceFileSystem;
   const { baseDir } = yield* ServerConfig;
   const now = DateTime.formatIso(yield* DateTime.now);
+  if (input.action === "delivery") return yield* delivery(input.source, principal);
   if (
     "contents" in input &&
     (Buffer.byteLength(input.contents) > PROJECT_READ_FILE_MAX_BYTES ||
@@ -105,6 +166,12 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
   )
     return { kind: "invalid" } as const;
   if (input.action === "create") {
+    if (input.source) {
+      const original = yield* delivery(input.source, principal);
+      if (original.kind !== "delivery") return original;
+      if (original.documentId || original.contents !== input.contents)
+        return { kind: "conflict" } as const;
+    }
     if (!validDocumentName(input.name)) return { kind: "invalid" } as const;
     if (!(yield* active(input.botId))) return { kind: "denied" } as const;
     if (input.projectId && (yield* readGrant(input.botId, input.projectId))?.status !== "active")
@@ -138,6 +205,12 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
         WHERE owner_bot_id=${input.botId} AND title=${input.name} AND project_id IS ${document.projectId}
           AND project_root IS ${projectRoot} AND pending_digest IS NOT NULL`;
         if (!pending) return { kind: "conflict" } as const;
+        if (input.source) {
+          const original = yield* delivery(input.source, principal);
+          if (original.kind !== "delivery") return original;
+          if (original.documentId || original.contents !== input.contents)
+            return { kind: "conflict" } as const;
+        }
         if (
           !(yield* active(input.botId)) ||
           (input.projectId &&
@@ -155,6 +228,7 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
               projectRoot ? undefined : input.botId,
             );
         if (digest !== pendingDigest || !mtimeNs) return { kind: "conflict" } as const;
+        yield* capture(pending.id, digest, input.contents, now, input.source);
         yield* sql`UPDATE exodus_workbench_documents SET pending_digest=NULL,updated_at=${now} WHERE document_id=${pending.id}`;
         return {
           kind: "saved",
@@ -188,6 +262,36 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
   if (!document) return { kind: "denied" } as const;
   const target = location(baseDir, row);
   if (!(yield* existing(target))) return { kind: "missing" } as const;
+  if (input.action === "history" || input.action === "version" || input.action === "link") {
+    if (row.pendingDigest) return { kind: "conflict" } as const;
+    const id = row.documentId;
+    if (input.action === "history") {
+      const versions = yield* sql<{
+        digest: string;
+        capturedAt: string;
+      }>`SELECT digest,captured_at AS capturedAt FROM exodus_workbench_versions WHERE document_id=${id} ORDER BY rowid DESC`;
+      const origins = yield* sql<
+        SourceRevisionRef & { digest: string }
+      >`SELECT source_id AS sourceId,revision,digest FROM exodus_workbench_origins WHERE document_id=${id}`;
+      return { kind: "history", versions, origins } as const;
+    }
+    if (input.action === "version") {
+      const [version] = yield* sql<{
+        contents: string;
+      }>`SELECT contents FROM exodus_workbench_versions WHERE document_id=${id} AND digest=${input.digest}`;
+      return version
+        ? ({ kind: "version", digest: input.digest, contents: version.contents } as const)
+        : ({ kind: "missing" } as const);
+    }
+    const original = yield* delivery(input.source, principal);
+    if (original.kind !== "delivery") return original;
+    if (original.documentId && original.documentId !== id) return { kind: "conflict" } as const;
+    const current = yield* files.readFile(target);
+    if (current.digest !== original.digest || current.truncated)
+      return { kind: "conflict" } as const;
+    yield* capture(id, original.digest, original.contents, now, input.source);
+    return { kind: "ok" } as const;
+  }
   if (input.action === "share") {
     if (row.pendingDigest) return { kind: "conflict" } as const;
     if (input.botId === row.ownerBotId || !(yield* active(input.botId)))
@@ -209,6 +313,13 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
     return { kind: "ok" } as const;
   }
   if (input.action === "edit") {
+    const before = yield* files.readFile(target);
+    if (
+      before.truncated ||
+      before.digest !== input.expectedDigest ||
+      before.mtimeNs !== input.expectedMtimeNs
+    )
+      return { kind: "conflict" } as const;
     const { digest, mtimeNs } = yield* files.writeFile(
       {
         ...target,
@@ -219,6 +330,8 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
       row.projectId ? undefined : row.ownerBotId,
     );
     if (!digest || !mtimeNs) return yield* Effect.fail({ _tag: "UnknownRevision" as const });
+    yield* capture(row.documentId, before.digest, before.contents, now);
+    yield* capture(row.documentId, digest, input.contents, now);
     yield* sql`UPDATE exodus_workbench_documents SET pending_digest=NULL,updated_at=${now} WHERE document_id=${row.documentId}`;
     const { recoveryRequired: _, ...ready } = document;
     return { kind: "saved", document: { ...ready, updatedAt: now }, digest, mtimeNs } as const;
@@ -230,10 +343,13 @@ const execute = Effect.fn("Workbench.execute")(function* (input: WorkbenchDocume
 
 export const workbenchDocuments = Effect.fn("Workbench.documents")(function* (
   input: WorkbenchDocumentCommand,
+  principal?: VerifiedHumanPrincipal,
 ) {
   const sql = yield* SqlClient.SqlClient;
   return yield* (
-    input.action === "create" ? execute(input) : sql.withTransaction(execute(input))
+    input.action === "create"
+      ? execute(input, principal)
+      : sql.withTransaction(execute(input, principal))
   ).pipe(
     Effect.catch((error) =>
       Effect.succeed<WorkbenchDocumentResult>({

@@ -6,7 +6,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthFilesystemReadScope,
 } from "@exodus/contracts/access";
-import { RequestId } from "@exodus/contracts/protocol/identity";
+import { MessageId, ThreadId, Revision, RequestId } from "@exodus/contracts/protocol/identity";
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { admissionLayer } from "../../execution/binding/Admission.testkit.ts";
@@ -18,6 +18,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  mainMessageSourceId,
+  publishMainUserMessage,
+} from "../../../src/source/reader/mainMessageSources.ts";
 import { renameBotInTx } from "../../../src/bot/identity/botStore.ts";
 import {
   finalizeDeletionBotInTx,
@@ -340,4 +344,78 @@ it.effect(
       yield* workbenchDocuments({ action: "revoke", documentId, botId: peer });
       expect(yield* view()).toMatchObject({ kind: "open", card: { outputs: [] } });
     }).pipe(Effect.provide(admissionLayer.pipe(Layer.provideMerge(runtime())))),
+);
+
+it.effect(
+  "opens a committed message without saving and pins its version across edits and source loss",
+  () =>
+    Effect.gen(function* () {
+      const { fs, root } = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const principal = verifyHumanOperatePrincipal({
+        sessionId: "human",
+        subject: "local",
+        scopes: [
+          AuthOrchestrationReadScope,
+          AuthOrchestrationOperateScope,
+          AuthFilesystemReadScope,
+        ],
+      })!;
+      const threadId = ThreadId.make("draft-thread");
+      const messageId = MessageId.make("draft-message");
+      const source = { sourceId: mainMessageSourceId(messageId), revision: Revision.make(1) };
+      yield* publishMainUserMessage({
+        botId: owner,
+        projectId: null,
+        threadId,
+        messageId,
+        text: draft.contents,
+        createdAt: at,
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_messages(message_id,thread_id,role,streaming,created_at,updated_at,payload_json)
+      VALUES(${messageId},${threadId},'user',0,${at},${at},${JSON.stringify({ text: draft.contents })})`;
+      const open = { action: "delivery", source } as const;
+      expect(yield* workbenchDocuments(open)).toEqual({ kind: "denied" });
+      expect(yield* workbenchDocuments(open, principal)).toMatchObject({
+        kind: "delivery",
+        contents: "first",
+        documentId: null,
+      });
+      expect(
+        yield* workbenchDocuments({ ...draft, source, contents: "forged" }, principal),
+      ).toEqual({ kind: "conflict" });
+      expect(yield* fs.exists(root)).toBe(false);
+      const saved = yield* workbenchDocuments({ ...draft, source }, principal);
+      if (saved.kind !== "saved") return yield* Effect.die(saved);
+      const { documentId } = saved.document;
+      expect(
+        yield* workbenchDocuments({ ...draft, name: "duplicate.md", source }, principal),
+      ).toEqual({ kind: "conflict" });
+      expect(
+        (yield* workbenchDocuments({
+          action: "edit",
+          documentId,
+          expectedDigest: saved.digest,
+          expectedMtimeNs: saved.mtimeNs,
+          contents: "second",
+        })).kind,
+      ).toBe("saved");
+      expect(yield* workbenchDocuments(open, principal)).toMatchObject({
+        documentId,
+        digest: saved.digest,
+        contents: "first",
+      });
+      expect(yield* workbenchDocuments({ action: "history", documentId })).toMatchObject({
+        origins: [{ ...source, digest: saved.digest }],
+        versions: [{}, { digest: saved.digest }],
+      });
+      yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE message_id=${messageId}`;
+      expect(yield* workbenchDocuments(open, principal)).toEqual({ kind: "missing" });
+      expect(
+        yield* workbenchDocuments({ action: "version", documentId, digest: saved.digest }),
+      ).toMatchObject({ kind: "version", contents: "first" });
+      expect(yield* workbenchDocuments({ action: "read", documentId })).toMatchObject({
+        contents: "second",
+      });
+    }).pipe(Effect.provide(runtime())),
 );

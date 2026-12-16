@@ -553,12 +553,12 @@ const fileHandlers = Effect.fn("ws.handlers.files")(function* (
       return workbenchFolder(currentSession.sessionId, input).pipe(Effect.provide(documentContext));
     },
     [WS_METHODS.workbenchDocuments]: (input) => {
-      const verify =
-        input.action === "list" || input.action === "read"
-          ? verifyHumanReadPrincipal
-          : verifyHumanOperatePrincipal;
-      if (!verify(currentSession)) return Effect.succeed({ kind: "denied" } as const);
-      return workbenchDocuments(input).pipe(Effect.provide(documentContext));
+      const verify = ["list", "read", "delivery", "history", "version"].includes(input.action)
+        ? verifyHumanReadPrincipal
+        : verifyHumanOperatePrincipal;
+      const principal = verify(currentSession);
+      if (!principal) return Effect.succeed({ kind: "denied" } as const);
+      return workbenchDocuments(input, principal).pipe(Effect.provide(documentContext));
     },
     [WS_METHODS.projectsWriteFile]: (input) =>
       workspaceFileSystem.writeFile(input).pipe(

@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { SourceLocator, SourceRevisionRef } from "../../source/catalog/sources.ts";
 import { strictCommandStruct } from "../../protocol/command/primitives.ts";
 import { ProjectId } from "../../protocol/identity/baseSchemas.ts";
 import { BotId } from "../../protocol/identity/ids.ts";
@@ -20,6 +21,10 @@ export type WorkbenchDocument = typeof WorkbenchDocument.Type;
 
 // A Bot filter narrows the human's view. It never establishes the caller's identity.
 export const WorkbenchDocumentCommand = Schema.Union([
+  strictCommandStruct({ action: Schema.Literal("delivery"), source: SourceRevisionRef }),
+  strictCommandStruct({ action: Schema.Literal("link"), documentId, source: SourceRevisionRef }),
+  strictCommandStruct({ action: Schema.Literal("history"), documentId }),
+  strictCommandStruct({ action: Schema.Literal("version"), documentId, digest }),
   strictCommandStruct({ action: Schema.Literal("list"), botId: Schema.optionalKey(BotId) }),
   strictCommandStruct({
     action: Schema.Literals(["read", "reveal"]),
@@ -30,6 +35,7 @@ export const WorkbenchDocumentCommand = Schema.Union([
     action: Schema.Literal("create"),
     botId: BotId,
     name: Schema.NonEmptyString,
+    source: Schema.optionalKey(SourceRevisionRef),
     contents: Schema.String,
     projectId: Schema.optionalKey(ProjectId),
   }),
@@ -45,6 +51,20 @@ export const WorkbenchDocumentCommand = Schema.Union([
 export type WorkbenchDocumentCommand = typeof WorkbenchDocumentCommand.Type;
 
 export const WorkbenchDocumentResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("delivery"),
+    source: SourceRevisionRef,
+    locator: SourceLocator,
+    digest,
+    contents: Schema.String,
+    documentId: Schema.NullOr(documentId),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("history"),
+    origins: Schema.Array(Schema.Struct({ ...SourceRevisionRef.fields, digest })),
+    versions: Schema.Array(Schema.Struct({ digest, capturedAt: Schema.String })),
+  }),
+  Schema.Struct({ kind: Schema.Literal("version"), digest, contents: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("list"), documents: Schema.Array(WorkbenchDocument) }),
   Schema.Struct({
     kind: Schema.Literals(["saved", "read"]),
