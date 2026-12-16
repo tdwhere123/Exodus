@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "../../protocol/identity/baseSchemas.ts";
 
 export const GoogleProfile = Schema.Struct({
+  localSubjectId: Schema.optionalKey(Schema.NonEmptyString),
+  linkState: Schema.optionalKey(Schema.Literals(["unlinked", "profile_only", "linked"])),
   configured: Schema.Boolean,
   signedIn: Schema.Boolean,
   email: Schema.optionalKey(Schema.String),

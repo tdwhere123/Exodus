@@ -1,3 +1,4 @@
+import * as SqlClient from "effect/sql/SqlClient";
 import {
   GoogleProfileAuthError,
   type GoogleProfile,
@@ -43,6 +44,9 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 const StoredProfile = Schema.Struct({
+  binding: Schema.optionalKey(
+    Schema.Struct({ localSubjectId: Schema.NonEmptyString, sub: Schema.NonEmptyString }),
+  ),
   email: Schema.String.check(Schema.isNonEmpty()),
   displayName: Schema.optionalKey(Schema.String),
   photoUrl: Schema.optionalKey(Schema.String),
@@ -53,6 +57,7 @@ const decodeStoredProfile = Schema.decodeUnknownEffect(storedProfileJson);
 const encodeStoredProfile = Schema.encodeEffect(storedProfileJson);
 
 const GoogleUserInfo = Schema.Struct({
+  sub: Schema.NonEmptyString,
   email: StoredProfile.fields.email,
   name: Schema.optionalKey(Schema.String),
   picture: Schema.optionalKey(Schema.String),
@@ -120,6 +125,7 @@ const exchangeProfile = Effect.fn("GoogleProfileAuth.exchangeProfile")(
     });
     const user = yield* requestJson(client, userInfoRequest).pipe(
       Effect.flatMap(decodeGoogleUserInfo),
+      Effect.mapError(() => new GoogleExchangeError()),
     );
     return {
       email: user.email,
@@ -127,7 +133,8 @@ const exchangeProfile = Effect.fn("GoogleProfileAuth.exchangeProfile")(
       ...(user.picture && URL.canParse(user.picture) && new URL(user.picture).protocol === "https:"
         ? { photoUrl: user.picture }
         : {}),
-    } satisfies StoredProfile;
+      sub: user.sub,
+    };
   },
   Effect.mapError(() => new GoogleExchangeError()),
 );
@@ -140,6 +147,12 @@ interface OAuthConfig {
 
 const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig) {
   const scope = yield* Effect.scope;
+  const sql = yield* SqlClient.SqlClient;
+  const [owner] = yield* sql<{
+    id: string;
+  }>`SELECT subject_id AS id FROM exodus_local_subject WHERE owner='user'`;
+  if (!owner) return yield* storageError();
+  const localSubjectId = owner.id;
   const secrets = yield* ServerSecretStore;
   const httpClient = yield* HttpClient.HttpClient;
   const random = yield* SecureRandom.SecureRandom;
@@ -178,9 +191,21 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
     return {
       configured: Boolean(clientId),
       clientIdConfigured: Boolean(clientId),
-      signedIn: Boolean(profile),
+      localSubjectId,
+      signedIn: profile?.binding?.localSubjectId === localSubjectId,
+      linkState: !profile
+        ? ("unlinked" as const)
+        : profile.binding?.localSubjectId === localSubjectId
+          ? ("linked" as const)
+          : ("profile_only" as const),
       ...(signInFailure ? { signInFailure } : {}),
-      ...profile,
+      ...(profile && (!profile.binding || profile.binding.localSubjectId === localSubjectId)
+        ? {
+            email: profile.email,
+            ...(profile.displayName ? { displayName: profile.displayName } : {}),
+            ...(profile.photoUrl ? { photoUrl: profile.photoUrl } : {}),
+          }
+        : {}),
     };
   }, lock.withPermits(1));
 
@@ -256,7 +281,11 @@ const make = Effect.fn("GoogleProfileAuth.make")(function* (config: OAuthConfig)
             Effect.gen(function* () {
               if (pending?.id !== sessionId) return false;
               // The access token is used once for userinfo. Only the profile is durable.
-              yield* write(PROFILE_KEY, yield* encodeStoredProfile(profile));
+              const { sub, ...display } = profile;
+              yield* write(
+                PROFILE_KEY,
+                yield* encodeStoredProfile({ ...display, binding: { localSubjectId, sub } }),
+              );
               return true;
             }),
           ),

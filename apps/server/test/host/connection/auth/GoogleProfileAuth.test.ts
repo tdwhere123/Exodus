@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - The mock provider uses a real loopback HTTP listener.
+import * as Sqlite from "../../../../src/platform/sqlite/Sqlite.ts";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -42,6 +44,7 @@ const mockGoogle = Effect.fn("GoogleProfileAuthTest.mockGoogle")(function* () {
           authorizations.push(request.headers.authorization);
           response.end(
             JSON.stringify({
+              sub: "google-stable-id",
               email: "profile@example.test",
               name: "Example Profile",
               picture: "https://example.test/profile.png",
@@ -86,6 +89,7 @@ const request = (url: URL) =>
   });
 
 const testStorage = ServerSecretStore.layer.pipe(
+  Layer.provideMerge(Sqlite.layerMemory),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "exodus-google-profile-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
 );
@@ -96,7 +100,12 @@ it.effect(
     Effect.gen(function* () {
       const google = yield* mockGoogle();
       const oauthLayer = () => GoogleProfileAuth.layer({ endpoints: google.endpoints });
+      const sql = yield* SqlClient.SqlClient;
+      const [owner] = yield* sql<{ id: string }>`SELECT subject_id AS id FROM exodus_local_subject`;
+      const localSubjectId = owner!.id;
       const profile = {
+        localSubjectId,
+        linkState: "linked" as const,
         configured: true,
         clientIdConfigured: true,
         signedIn: true,
@@ -110,6 +119,8 @@ it.effect(
         assert.deepEqual(yield* account.getProfile(), {
           configured: false,
           clientIdConfigured: false,
+          localSubjectId,
+          linkState: "unlinked",
           signedIn: false,
         });
         const missing = yield* account.startSignIn({}).pipe(Effect.flip);
@@ -171,6 +182,8 @@ it.effect(
         assert.deepEqual(yield* account.getProfile(), {
           configured: true,
           clientIdConfigured: true,
+          localSubjectId,
+          linkState: "unlinked",
           signedIn: false,
         });
       }).pipe(Effect.provide(oauthLayer()));
@@ -213,4 +226,26 @@ it.effect(
         ),
       );
     }).pipe(Effect.provide(testStorage)),
+);
+
+it.effect("keeps old display-only profiles unlinked without inferring identity from an email", () =>
+  Effect.gen(function* () {
+    const store = yield* ServerSecretStore.ServerSecretStore;
+    yield* store.set(
+      "google-profile",
+      new TextEncoder().encode('{"email":"profile@example.test"}'),
+    );
+    const auth = yield* GoogleProfileAuth.GoogleProfileAuth;
+    const profile = yield* auth.getProfile();
+    assert.equal(profile.signedIn, false);
+    assert.equal(profile.linkState, "profile_only");
+    assert.equal(profile.email, "profile@example.test");
+    assert.match(profile.localSubjectId!, /^[a-f0-9]{32}$/);
+  }).pipe(
+    Effect.provide(
+      GoogleProfileAuth.layer({
+        endpoints: { tokenUrl: "http://localhost/token", userInfoUrl: "http://localhost/userinfo" },
+      }).pipe(Layer.provideMerge(testStorage)),
+    ),
+  ),
 );
