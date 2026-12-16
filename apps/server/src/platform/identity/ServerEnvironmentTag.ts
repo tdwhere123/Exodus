@@ -1,3 +1,4 @@
+export const sessionSigningKeyName = "server-signing-key";
 import { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { ExecutionEnvironmentDescriptor } from "@exodus/contracts/host";
 import * as Context from "effect/Context";

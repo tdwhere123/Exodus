@@ -164,3 +164,18 @@ export const applyPathRemaps = (
     db.close();
   }
 };
+
+// Only staged copies are portable. Never mutate the running Host or the restore journal.
+export function clearClientTrust(databasePath: string) {
+  const db = new NodeSqlite.DatabaseSync(databasePath);
+  try {
+    db.exec("PRAGMA secure_delete=ON; BEGIN IMMEDIATE");
+    for (const table of ["auth_pairing_links", "auth_sessions", "auth_connect_devices"]) {
+      if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))
+        db.exec(`DELETE FROM ${table}`);
+    }
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}

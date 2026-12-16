@@ -1498,3 +1498,90 @@ it.effect(
       assert.deepEqual(yield* fs.readFile(archivePath), archiveBefore);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "exports the local subject and history without transferable client trust even with credentials",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "subject-backup-" });
+      const baseDir = NodePath.join(homeDir, "source");
+      yield* seedHome(baseDir, "/missing", "/present");
+      const dbPath = (dir: string) => NodePath.join(dir, "userdata", "statev2.sqlite");
+      const signing = (dir: string) =>
+        NodePath.join(dir, "userdata", "secrets", "server-signing-key.bin");
+      yield* fs.writeFileString(signing(baseDir), "nonportable-signing-key");
+      const owner = (db: NodeSqlite.DatabaseSync) =>
+        db.prepare("SELECT subject_id FROM exodus_local_subject WHERE owner='user'").get()
+          ?.subject_id;
+      const source = new NodeSqlite.DatabaseSync(dbPath(baseDir));
+      const subject = owner(source);
+      assert.isString(subject);
+      source.exec(`INSERT INTO auth_pairing_links(id,credential,method,scopes,subject,created_at,expires_at) VALUES('pending','pending-private-code','one-time-token','[]','one-time-token','2026','2099');
+ INSERT INTO auth_sessions(session_id,subject,scopes,method,issued_at,expires_at) VALUES('old-device-session','one-time-token','[]','bearer-access-token','2026','2099');
+ INSERT INTO auth_connect_devices(proof_key_thumbprint,approved_at) VALUES('trusted-device-proof','2026');`);
+      source.close();
+      const inspect = (path: string) => {
+        const db = new NodeSqlite.DatabaseSync(path, { readOnly: true });
+        try {
+          assert.equal(owner(db), subject);
+          for (const table of ["auth_sessions", "auth_connect_devices", "auth_pairing_links"])
+            assert.equal(db.prepare(`SELECT 1 FROM ${table}`).get(), undefined);
+          assert.equal(
+            db
+              .prepare("SELECT bot_id FROM exodus_conversations WHERE conversation_id='conv-be20'")
+              .get()?.bot_id,
+            "bot-be20",
+          );
+        } finally {
+          db.close();
+        }
+      };
+      for (const includeSecrets of [false, true]) {
+        const archivePath = NodePath.join(homeDir, `copy-${includeSecrets}.exodus-backup.tar.gz`);
+        const destination = NodePath.join(homeDir, `restored-${includeSecrets}`);
+        const options = {
+          homeDir,
+          archivePath,
+          buildMigrationHead: BUILD_MIGRATION_HEAD,
+          ...(includeSecrets ? { passphrase: "synthetic test passphrase" } : {}),
+        };
+        yield* createBackup({
+          ...options,
+          baseDir,
+          outputPath: archivePath,
+          purpose: "export",
+          includeSecrets,
+        });
+        const archived = NodePath.join(homeDir, `archived-${includeSecrets}.sqlite`);
+        yield* Effect.promise(() =>
+          readArchive(archivePath, async (member) => {
+            const bytes: Buffer[] = [];
+            for await (const chunk of member.read()) bytes.push(Buffer.from(chunk));
+            if (member.path === "database/statev2.sqlite") {
+              const body = Buffer.concat(bytes);
+              assert.isFalse(body.includes("pending-private-code"));
+              await NodeFSP.writeFile(archived, body);
+            }
+          }),
+        );
+        inspect(archived);
+        yield* restoreBackup({ ...options, baseDir: destination });
+        inspect(dbPath(destination));
+        assert.isFalse(yield* fs.exists(signing(destination)));
+        assert.equal(
+          yield* fs.exists(NodePath.join(destination, "userdata", "secrets", "token.bin")),
+          includeSecrets,
+        );
+      }
+      const live = new NodeSqlite.DatabaseSync(dbPath(baseDir), { readOnly: true });
+      try {
+        assert.equal(
+          live.prepare("SELECT credential FROM auth_pairing_links").get()?.credential,
+          "pending-private-code",
+        );
+      } finally {
+        live.close();
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

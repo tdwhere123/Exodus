@@ -1,3 +1,4 @@
+import { sessionSigningKeyName } from "../../../platform/identity/ServerEnvironmentTag.ts";
 import { AuthSessionId } from "@exodus/contracts/protocol/identity";
 import {
   AuthAdministrativeClientScopes,
@@ -484,7 +485,6 @@ export class SessionStore extends Context.Service<
   }
 >()("@exodus/server/access/session/store/SessionStore") {}
 
-const SIGNING_SECRET_NAME = "server-signing-key";
 const DEFAULT_SESSION_TTL = Duration.days(30);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
 
@@ -534,7 +534,7 @@ const make = Effect.gen(function* () {
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
   const signer = yield* PayloadSigner.fromSecret(
-    yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
+    yield* secretStore.getOrCreateRandom(sessionSigningKeyName, 32),
   );
   const connectedSessionsRef = yield* Ref.make(new Map<AuthSessionId, number>());
   const changesPubSub = yield* PubSub.unbounded<SessionCredentialChange>();

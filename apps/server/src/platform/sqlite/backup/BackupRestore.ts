@@ -1,3 +1,4 @@
+import { sessionSigningKeyName } from "../../identity/ServerEnvironmentTag.ts";
 import {
   differentProfileMessage,
   inspectDatabaseFormat,
@@ -46,6 +47,7 @@ import { readBackupScope, snapshotHasScope, type SpaceRestoreNotice } from "./po
 import { DATABASE_NAME, InstallJournal, installTree, isEnoent } from "./restoreInstall.ts";
 import {
   applyPathRemaps,
+  clearClientTrust,
   integrityOk,
   isAbsoluteArchivedPath,
   readProjectPaths,
@@ -254,6 +256,7 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
       await NodeFSP.mkdir(NodePath.dirname(snapshotPath), { recursive: true });
       const before = await readBackupScope(databasePath);
       vacuumInto(databasePath, snapshotPath);
+      clearClientTrust(snapshotPath);
       if (!integrityOk(snapshotPath)) {
         throw new BackupError({
           code: "ARCHIVE_INVALID",
@@ -692,8 +695,13 @@ const restoreArchive = async (
       );
     }
     const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
+    await NodeFSP.rm(
+      NodePath.join(stageRoot, "files", "userdata", "secrets", `${sessionSigningKeyName}.bin`),
+      { force: true },
+    );
     try {
       await NodeFSP.stat(database);
+      clearClientTrust(database);
       applyPathRemaps(database, input.remap ?? [], (value) =>
         rejectProtected(value, input.homeDir),
       );

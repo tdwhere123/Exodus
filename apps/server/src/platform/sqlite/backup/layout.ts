@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- backup selection walks the Exodus home directly.
+import { sessionSigningKeyName } from "../../identity/ServerEnvironmentTag.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -20,6 +21,7 @@ export interface PlannedFile {
 }
 
 const ALWAYS_EXCLUSIONS: ReadonlyArray<BackupExclusionRecord> = [
+  { pattern: `userdata/secrets/${sessionSigningKeyName}.bin`, reason: "host-session-signing-key" },
   { pattern: "userdata/secrets/*.bin", reason: "default-excluded-secret" },
   { pattern: "pi/agent/auth.json", reason: "default-excluded-credential" },
   { pattern: "userdata/logs/**", reason: "runtime-log" },
@@ -158,6 +160,7 @@ export const planBackupFiles = async (input: {
     const entries = await NodeFSP.readdir(secretDirectory, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isFile() || entry.isSymbolicLink() || !entry.name.endsWith(".bin")) continue;
+      if (entry.name === `${sessionSigningKeyName}.bin`) continue;
       secrets.push({
         relativePath: `userdata/secrets/${entry.name}`,
         sourcePath: NodePath.join(secretDirectory, entry.name),
