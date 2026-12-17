@@ -986,7 +986,11 @@ it.effect(
         limit: 50,
       });
       const entities = log.map(({ event }) =>
-        event.change.kind === "upsert" ? event.change.entity.entity : event.change.key.entity,
+        event.change.kind === "upsert"
+          ? event.change.entity.entity
+          : event.change.kind === "remove"
+            ? event.change.key.entity
+            : event.change.scope,
       );
       expect(entities).toContain("skill_config");
     }).pipe(Effect.provide(makeTestLayer())),

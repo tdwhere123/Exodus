@@ -371,7 +371,11 @@ it.effect(
       });
       expect(
         afterPage.map(({ event }) =>
-          event.change.kind === "upsert" ? event.change.entity.entity : event.change.key.entity,
+          event.change.kind === "upsert"
+            ? event.change.entity.entity
+            : event.change.kind === "remove"
+              ? event.change.key.entity
+              : event.change.scope,
         ),
       ).toEqual(["grant", "project_grant_request", "binding", "work_item", "work_attempt"]);
 

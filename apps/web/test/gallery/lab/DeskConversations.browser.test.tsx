@@ -209,7 +209,9 @@ it("changes monospace size and the default code wrap without resizing the reply"
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("设置").click();
   await button("外观").click();
-  await screen.getByText("代码、差异与终端", { exact: true }).click();
+  await screen.container
+    .querySelector<HTMLElement>('[data-slot="desk-code-options"] summary')!
+    .click();
   await screen.getByRole("combobox", { name: "等宽字号" }).click();
   await page.getByRole("option", { name: "15 px", exact: true }).click();
   await screen.getByRole("switch", { name: "代码自动换行" }).click();

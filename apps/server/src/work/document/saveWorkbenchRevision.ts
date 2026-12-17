@@ -9,6 +9,7 @@ import type {
 import { AuthFilesystemWriteScope } from "@exodus/contracts/access";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   isVerifiedHumanOperatePrincipal,
@@ -38,6 +39,7 @@ type RevisionIntent = {
   completedMtimeNs: string | null;
 };
 const conflict = { kind: "conflict" } as const;
+const encodeConflictLines = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Int)));
 const hashText = (contents: string) =>
   NodeCrypto.createHash("sha256").update(contents).digest("hex");
 
@@ -145,15 +147,15 @@ const revisionId = (input: RevisionRequest) =>
   );
 
 const targetForRevision = Effect.fn("Workbench.revisionTarget")(function* (documentId: string) {
-    const { baseDir } = yield* ServerConfig;
-    const [row] = yield* documentRows(documentId);
-    if (!row || row.trashToken) return { kind: "missing" } as const;
-    const document = yield* audience(row);
-    if (!document) return { kind: "denied" } as const;
-    const target = location(baseDir, row);
-    if (!(yield* existing(target))) return { kind: "missing" } as const;
-    const current = yield* readRevision(target);
-    return current ? ({ kind: "target", row, document, target, current } as const) : conflict;
+  const { baseDir } = yield* ServerConfig;
+  const [row] = yield* documentRows(documentId);
+  if (!row || row.trashToken) return { kind: "missing" } as const;
+  const document = yield* audience(row);
+  if (!document) return { kind: "denied" } as const;
+  const target = location(baseDir, row);
+  if (!(yield* existing(target))) return { kind: "missing" } as const;
+  const current = yield* readRevision(target);
+  return current ? ({ kind: "target", row, document, target, current } as const) : conflict;
 });
 
 const stageRevision = Effect.fn("Workbench.stageRevision")(function* (
@@ -208,7 +210,7 @@ const stageRevision = Effect.fn("Workbench.stageRevision")(function* (
       const now = DateTime.formatIso(yield* DateTime.now);
       yield* capture(row.documentId, current.digest, current.contents, now);
       const replyRunId = input.action === "applyReply" ? input.runId : null;
-      const conflicts = plan.conflicts === null ? null : JSON.stringify(plan.conflicts);
+      const conflicts = plan.conflicts === null ? null : yield* encodeConflictLines(plan.conflicts);
       yield* sql`INSERT INTO exodus_workbench_revision_intents
         (document_id,intent_id,before_digest,after_digest,reply_run_id,conflicts_json)
         VALUES(${row.documentId},${id},${current.digest},${after},${replyRunId},${conflicts})
@@ -247,7 +249,7 @@ export const saveRevision = Effect.fn("Workbench.saveRevision")(function* (
   )
     return { kind: "denied" } as const;
 
-  const prepared = yield* stageRevision(input,id,preview,principal);
+  const prepared = yield* stageRevision(input, id, preview, principal);
   if (prepared.kind !== "prepared") return prepared;
 
   // The intent survives host termination or a failed receipt transaction. Do not

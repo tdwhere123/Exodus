@@ -142,17 +142,6 @@ export function PreviewPicker({
     }, "image/png");
   }
 
-  const probe = createProbe({
-    pending,
-    queued,
-    timeout,
-    response,
-    inspect,
-    capture,
-    show,
-    fail: pick.fail,
-  });
-
   function clearHover() {
     queued.current = pending.current = null;
     window.clearTimeout(timeout.current);
@@ -162,6 +151,16 @@ export function PreviewPicker({
   function pointer(event: PointerEvent<HTMLDivElement>) {
     const canvas = canvasRef.current;
     if (!canvas || !event.isPrimary || finishing.current) return;
+    const probe = createProbe({
+      pending,
+      queued,
+      timeout,
+      response,
+      inspect,
+      capture,
+      show,
+      fail: pick.fail,
+    });
     const frame = frameBounds(canvas);
     const box = canvas.getBoundingClientRect();
     const x = (event.clientX - box.left - frame.x) / frame.width;

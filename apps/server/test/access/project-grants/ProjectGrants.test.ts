@@ -102,7 +102,11 @@ it.effect(
         limit: 20,
       });
       const entities = page.map(({ event }) =>
-        event.change.kind === "upsert" ? event.change.entity.entity : event.change.key.entity,
+        event.change.kind === "upsert"
+          ? event.change.entity.entity
+          : event.change.kind === "remove"
+            ? event.change.key.entity
+            : event.change.scope,
       );
       assert.deepEqual(entities, ["grant", "grant", "binding", "grant"]);
     }).pipe(Effect.provide(layer)),

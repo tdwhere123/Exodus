@@ -518,11 +518,17 @@ describe("design lab", () => {
     await userEvent.keyboard("3");
     await expect.element(screen.getByTestId("lab-frame-original")).toBeVisible();
     expect(rail()).toBe(getComputedStyle(document.body).getPropertyValue("--ex-rail"));
+    // The split frames must actually be narrower than the sheet breakpoint.
+    await page.viewport(1260, 900);
     await userEvent.keyboard("s");
     const original = screen.getByTestId("lab-frame-original");
+    // A narrow workspace deliberately starts with the sheet hidden.
+    const workbench = original.getByRole("button", { name: "工作台", exact: true });
+    await expect.element(workbench).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(workbench);
     const sheet = original.getByRole("dialog", { name: "资源面板" });
-    const closeSheet = sheet.getByRole("button", { name: "收起面板" });
-    await expect.element(closeSheet).toHaveFocus();
+    await expect.element(sheet).toBeVisible();
+    await expect.poll(() => sheet.element().contains(document.activeElement)).toBe(true);
     // The narrower comparison frame turns its dock into a sheet. Global Lab
     // shortcuts must not run while that workspace owns keyboard focus.
     await userEvent.keyboard("2");

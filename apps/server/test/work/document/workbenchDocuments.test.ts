@@ -621,7 +621,7 @@ it.effect("keeps a durable revision intent and reconciles the exact on-disk revi
     expect(recovered.kind).toBe("saved");
     if (disk.kind !== "read" || recovered.kind !== "saved") return yield* Effect.die(recovered);
     expect(recovered.mtimeNs).toEqual(disk.mtimeNs);
-    expect(recovered.document.recoveryRequired).toBeUndefined();
+    expect(recovered.document).not.toHaveProperty("recoveryRequired");
     expect(yield* workbenchDocuments(edit)).toEqual(recovered);
     expect(yield* workbenchDocuments({ action: "history", documentId })).toMatchObject({
       kind: "history",

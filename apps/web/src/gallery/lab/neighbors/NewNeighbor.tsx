@@ -79,7 +79,9 @@ export function NewNeighbor({
   const [modelId, setModelId] = useState<string | null>(null);
   const nameId = useId();
   const avatar = getNeighborAvatarById(portrait)!;
-  const { available, defaultModel } = fixtures.modelDefaults(models);
+  const { available } = fixtures.modelDefaults(models);
+  // Title/Git generation settings never change a neighbor's conversation model.
+  const defaultModel = available[0];
   const options = available
     .filter((m) => m !== defaultModel)
     .map((m) => ({ id: m.slug, name: m.name }));

@@ -20,6 +20,7 @@ import type {
 } from "@exodus/contracts/workspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { readGrant } from "../../access/project-grants/ProjectGrants.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
@@ -360,13 +361,12 @@ export const workbenchDocuments = Effect.fn("Workbench.documents")(function* (
   principal?: VerifiedHumanPrincipal,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* (
-    "expectedDigest" in input
-      ? saveRevision(input, principal)
-      : input.action === "create"
-        ? execute(input, principal)
-        : sql.withTransaction(execute(input, principal))
-  ).pipe(
+  const operation = Effect.gen(function* () {
+    if ("expectedDigest" in input) return yield* saveRevision(input, principal);
+    if (input.action === "create") return yield* execute(input, principal);
+    return yield* sql.withTransaction(execute(input, principal));
+  });
+  return yield* operation.pipe(
     Effect.catch((error) =>
       Effect.succeed<WorkbenchDocumentResult>({
         kind: error._tag === "WorkspaceFileConflictError" ? "conflict" : "failed",
@@ -374,6 +374,8 @@ export const workbenchDocuments = Effect.fn("Workbench.documents")(function* (
     ),
   );
 });
+
+const encodeDocumentIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 // Link projections reuse the exact audience and target checks without reading file bodies.
 export const workbenchReferences = Effect.fn("Workbench.references")(function* (
@@ -385,7 +387,7 @@ export const workbenchReferences = Effect.fn("Workbench.references")(function* (
   const sql = yield* SqlClient.SqlClient;
   const rows =
     yield* sql<Receipt>`SELECT folder,trash_token AS trashToken,trash_identity AS trashIdentity,document_id AS documentId,owner_bot_id AS ownerBotId,title,project_id AS projectId,project_root AS projectRoot,pending_digest AS pendingDigest,updated_at AS updatedAt
-    FROM exodus_workbench_documents WHERE pending_digest IS NULL AND trash_token IS NULL AND document_id IN (SELECT value FROM json_each(${JSON.stringify(ids)})) ORDER BY updated_at DESC,document_id`;
+    FROM exodus_workbench_documents WHERE pending_digest IS NULL AND trash_token IS NULL AND document_id IN (SELECT value FROM json_each(${yield* encodeDocumentIds(ids)})) ORDER BY updated_at DESC,document_id`;
   const refs = [];
   for (const row of rows) {
     if ((yield* audience(row, viewer)) && (yield* existing(location(baseDir, row))))
