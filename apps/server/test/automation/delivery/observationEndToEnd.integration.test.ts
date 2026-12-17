@@ -40,6 +40,8 @@ import { OrchestratorV2 } from "../../../src/execution/engine/commands/router/Or
 import * as EffectWorker from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { PeerLinks } from "../../../src/host/connection/peer/PeerLinks.ts";
 import { PeerMcpClient } from "../../../src/host/connection/peer/PeerMcpClient.ts";
+import * as ObservationFactSinkLive from "../../../src/observation/fact-sink/ObservationFactSinkLive.ts";
+import * as EventStore from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { layerReaderDatabase } from "../../testkit/sqlite/SqliteRouting.ts";
 import { ProjectService } from "../../../src/workspace/project/store/ProjectService.ts";
@@ -875,10 +877,20 @@ it.live(
             issues: { ...unavailable.issues, list: () => Effect.succeed([issue]) },
             pullRequests: {
               ...unavailable.pullRequests,
-              list: ({ limit }) => Effect.succeed(page.slice(0, limit)),
+              openedPage: (_project, after, limit) => {
+                // Four bounded provider pages still leave one item unseen.
+                const offset = after === null ? 0 : Number(after);
+                const entries = page.slice(offset, offset + Math.min(limit, 25));
+                const next = offset + entries.length;
+                return Effect.succeed({
+                  entries,
+                  after: next < page.length ? String(next) : null,
+                });
+              },
             },
           }),
         ),
+        Layer.provide(ObservationFactSinkLive.layer.pipe(Layer.provide(EventStore.layer))),
         Layer.provide(NodeCrypto.layer),
         Layer.provideMerge(layerReaderDatabase),
       );
