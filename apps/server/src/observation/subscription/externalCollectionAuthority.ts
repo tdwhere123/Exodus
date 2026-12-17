@@ -135,7 +135,9 @@ export const recordExternalCollectionOutcome = Effect.fn("ObservationAuthority.r
         account_generation = excluded.account_generation,
         last_success_at = CASE WHEN excluded.failure IS NULL OR h.collection_generation <> excluded.collection_generation OR h.account_generation <> excluded.account_generation
           THEN excluded.last_success_at ELSE COALESCE(h.last_success_at, excluded.last_success_at) END,
-        last_failure_at = CASE WHEN excluded.failure IS NOT NULL OR h.collection_generation <> excluded.collection_generation OR h.account_generation <> excluded.account_generation
+        -- Historical failure is evidence of recovery after reauthorizing the same collection.
+        -- A changed collection cannot inherit it; success and completeness still use the new account generation.
+        last_failure_at = CASE WHEN excluded.failure IS NOT NULL OR h.collection_generation <> excluded.collection_generation
           THEN excluded.last_failure_at ELSE h.last_failure_at END,
         failure = excluded.failure,
         last_complete_at = CASE

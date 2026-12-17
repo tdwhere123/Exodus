@@ -154,21 +154,20 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   if (execution === undefined) return yield* new PiTransportGuardUnavailable();
-  if (!supportsProtectedPiHost(platform, architecture)) {
-    return yield* new PiTransportGuardUnavailable({ platform, architecture });
-  }
+  const supported = supportsProtectedPiHost(platform, architecture);
+  const windows = platform === "win32";
+  const nativeDesktop = windows || platform === "darwin";
   // The package JS bytes are shared. The native desktop tier must use the bundled
   // entry, the restricted Host-bridge catalog, and the same signed-off hash set.
-  const windows =
-    platform === "win32" && architecture === "x64" && usesPinnedPiRuntime(input.binary);
-  const darwin =
-    platform === "darwin" &&
-    (architecture === "arm64" || architecture === "x64") &&
-    usesPinnedPiRuntime(input.binary);
-  if (!windows && !darwin && (platform !== piPin.platform || architecture !== piPin.arch)) {
-    return yield* new PiTransportGuardUnavailable(
-      platform === "win32" ? { reason: "native_windows" } : {},
-    );
+  const supportedLaunch =
+    supported &&
+    ((platform === piPin.platform && architecture === piPin.arch) ||
+      (nativeDesktop && usesPinnedPiRuntime(input.binary)));
+  if (!supportedLaunch) {
+    return yield* new PiTransportGuardUnavailable({
+      ...(windows ? { reason: "native_windows" as const } : {}),
+      ...(!supported ? { platform, architecture } : {}),
+    });
   }
   const entry = yield* fs.realPath(
     usesPinnedPiRuntime(input.binary) ? yield* resolvePinnedPiExecutable : input.binary,
@@ -186,7 +185,7 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     mcpToken: input.session.authorizationHeader.replace(/^Bearer\s+/, ""),
     model: input.model,
     effort: input.effort,
-    skillPaths: windows || darwin ? [] : input.skillPaths,
+    skillPaths: nativeDesktop ? [] : input.skillPaths,
     bridge: input.bridge,
     entry,
     entryHash: piPin.sha256,
