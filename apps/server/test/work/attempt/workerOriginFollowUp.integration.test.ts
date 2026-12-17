@@ -557,6 +557,7 @@ it.effect(
         END
       `;
       const notices: OriginNotice[] = [];
+      let restarted = false;
       const threads = Layer.mock(ThreadManagementService)({
         dispatch: asOriginDispatch((command) => {
           if (command.type !== "message.dispatch") return Effect.void;
@@ -564,6 +565,9 @@ it.effect(
           if (!messageId.startsWith("worker-unconfirmed:")) {
             return Effect.fail(originDispatchUnavailable);
           }
+          // Suspend a second acceptance until the failed acknowledgement is followed
+          // by the simulated process restart, regardless of TestClock wake ordering.
+          if (!restarted && notices.length > 0) return Effect.never;
           notices.push({
             messageId,
             text: command.text,
@@ -616,14 +620,17 @@ it.effect(
         assert.equal(yield* obligationKind(worker.attemptId), "unconfirmed");
       }).pipe(Effect.provide(reconcilerLayer));
       yield* sql`DROP TRIGGER block_origin_advance`;
+      restarted = true;
       yield* Effect.gen(function* () {
-        const delivered = () =>
-          notices.filter((notice) => notice.messageId.endsWith(worker.attemptId));
-        for (let attempt = 0; attempt < 5 && delivered().length < 2; attempt++) {
+        for (let checkpoint = 0; checkpoint < 5; checkpoint++) {
+          if ((yield* obligationKind(worker.attemptId)) === "confirmed") break;
           yield* TestClock.adjust("1 second");
         }
-        assert.equal(delivered().length, 2);
         assert.equal(yield* obligationKind(worker.attemptId), "confirmed");
+        assert.equal(notices.length, 2);
+        assert.isTrue(notices[0]!.messageId.endsWith(worker.attemptId));
+        // Reconciliation resubmits the exact same logical notice, not a new message.
+        assert.deepEqual(notices[1], notices[0]);
       }).pipe(Effect.provide(reconcilerLayer));
     }).pipe(Effect.provide(databaseLayer)),
 );

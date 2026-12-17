@@ -734,9 +734,9 @@ it.live(
       const discovered = JSON.stringify(scenario.harness.endpoint.requests[1]?.body);
       expect(discovered).toContain("mcp__exodus__exodus_ui");
       expect(discovered).toContain("mcp__exodus__html_render");
-      expect(discovered).toContain("Use exodus_ui whenever");
-      expect(discovered).toContain("Use html_render for read-only freeform");
-      expect(discovered).toContain("Use plain Markdown");
+      expect(discovered).toMatch(/Use exodus_ui [^.]*choices[^.]*forms[^.]*backend actions/u);
+      expect(discovered).toMatch(/Use html_render for freeform read-only diagrams/u);
+      expect(discovered).toContain("Use plain Markdown for ordinary lists and small tables");
       expect(discovered).toContain("@Set");
       expect(discovered).toContain("@Submit");
 

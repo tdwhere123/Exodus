@@ -328,7 +328,11 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
     yield* seedProject({ projectId: SCRATCH_PROJECT_ID, workspaceRoot: harness.paths.scratchDir });
     yield* seedProject({ projectId: PROJECT_ALPHA, workspaceRoot: projectRoot });
     yield* main.send({ botId: created.bot.botId, text: "Initialize the first segment" });
-    yield* grantBotProjectInTx({ botId: created.bot.botId, projectId: PROJECT_ALPHA });
+    yield* grantBotProjectInTx({
+      botId: created.bot.botId,
+      projectId: PROJECT_ALPHA,
+      access: "work",
+    });
     const switched = yield* dispatchAsHuman({
       requestId: RequestId.make("proposal:scope"),
       expectedVersion: EntityVersion.make(1),
@@ -339,6 +343,7 @@ it.live("uses an authorized Bot MCP session to propose but not apply a real text
     const sent = yield* main.send({ botId: created.bot.botId, text: "Propose a text change" });
     const snapshot = yield* readExecutionSnapshot({ snapshotId: sent.result.snapshotId });
     assert(snapshot !== undefined);
+    expect(snapshot.allowedToolIds).toContain("mcp__exodus__exodus_file_draft");
     const { runId, caller } = yield* activateSnapshot(snapshot);
     const file = path.join(projectRoot, "fixture.txt");
     const originalText = "原稿 📝\n";
