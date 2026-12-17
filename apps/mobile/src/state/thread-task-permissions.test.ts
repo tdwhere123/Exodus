@@ -33,6 +33,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
   grantedEnvironments: new Set<string>(),
+  canStartTurn: true,
   connectionState: "connected",
   draft: {
     text: "Keep my draft",
@@ -173,6 +174,8 @@ vi.mock("./use-thread-detail", () => ({
 vi.mock("./use-atom-command", () => ({ useAtomCommand: <A>(command: A) => command }));
 vi.mock("./threads", async () => {
   const { Atom } = await import("effect/reactivity");
+  const admitted = Atom.make(true);
+  const retired = Atom.make(false);
   return {
     environmentThreadDetails: {
       queueWorkflowAtom: () => Atom.make(null),
@@ -181,6 +184,7 @@ vi.mock("./threads", async () => {
       pendingRequestsAtom: () => Atom.make(state.pendingRequests),
     },
     threadEnvironment: {
+      startTurn: { permissionAtom: () => (state.canStartTurn ? admitted : retired) },
       respondToApproval: state.approve,
       respondToUserInput: state.answer,
     },
@@ -253,6 +257,7 @@ const NO_SIDE_CHATS = { startSideChat: async () => false };
 
 beforeEach(() => {
   state.grantedEnvironments = new Set(["primary"]);
+  state.canStartTurn = true;
   state.connectionState = "connected";
   state.draft = {
     text: "Keep my draft",
@@ -558,6 +563,35 @@ describe("mobile task permissions", () => {
         text: "Keep my draft",
       }),
     );
+  });
+
+  it("keeps the old draft and rejects both messages and /goal when turn delivery is retired", async () => {
+    state.grantedEnvironments.add("secondary");
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const beforeDispatch = vi.fn(async () => true);
+
+    // The command can retire or be replaced after this callback was retained.
+    state.canStartTurn = false;
+    expect(await composer.onSendMessage(undefined, beforeDispatch)).toBeNull();
+    expect(await composer.onSendCommand("/goal clear")).toBeNull();
+    expect(beforeDispatch).not.toHaveBeenCalled();
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(state.clearDraft).not.toHaveBeenCalled();
+    expect(state.draft.text).toBe("Keep my draft");
+  });
+
+  it("does not queue a redirect after its asynchronous permission check becomes stale", async () => {
+    state.grantedEnvironments.add("secondary");
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+
+    expect(
+      await composer.onSendMessage(undefined, async () => {
+        state.grantedEnvironments.delete("secondary");
+        return true;
+      }),
+    ).toBeNull();
+    expect(state.enqueue).not.toHaveBeenCalled();
+    expect(state.clearDraft).not.toHaveBeenCalled();
   });
 
   it("queues a goal command with the thread's settings and leaves the draft alone", async () => {

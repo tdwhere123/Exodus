@@ -166,11 +166,11 @@ function MainChat({
     if ((!target.eligible && current.mainSend === undefined) || !current.text.trim()) return;
     sending.current = true;
     setBusy(true);
-    const attempt = claimMainSend(draftKey, {
-      requestId: uuidv4(),
-      expectedVersion: binding?.status === "valid" ? binding.version : null,
-    });
-    try {
+    const submit = async () => {
+      const attempt = claimMainSend(draftKey, {
+        requestId: uuidv4(),
+        expectedVersion: binding?.status === "valid" ? binding.version : null,
+      });
       // Do not send until the same request can be reconstructed even if the app dies.
       await flushComposerDrafts();
       if (!maySend(connection)) return;
@@ -185,12 +185,12 @@ function MainChat({
       } else {
         setFeedback(gt("Could not confirm delivery. Retry this message to use the same request."));
       }
-    } catch {
+    };
+    await submit().catch(() => {
       setFeedback(gt("Could not confirm delivery. Retry this message to use the same request."));
-    } finally {
-      sending.current = false;
-      setBusy(false);
-    }
+    });
+    sending.current = false;
+    setBusy(false);
   }
 
   if (!canRead)

@@ -549,6 +549,11 @@ export function useThreadComposerState(input: {
     scheduleUnusedComposerAttachmentCleanup(draft.attachments);
   };
 
+  const canStartThreadTurn = (environmentId: EnvironmentId) =>
+    appAtomRegistry.get(threadEnvironment.startTurn.permissionAtom(environmentId)) &&
+    (selectedEnvironmentRuntime?.connectionState !== "connected" ||
+      readEnvironmentScope(environmentId, AuthOrchestrationOperateScope));
+
   const onSendMessage = async (
     followUpOverride?: ActiveTurnComposerAction,
     beforeDispatch?: (
@@ -557,15 +562,7 @@ export function useThreadComposerState(input: {
     ) => Promise<boolean | "responded">,
     onWillEnqueue?: () => void,
   ) => {
-    if (
-      !selectedThreadShell ||
-      !appAtomRegistry.get(
-        threadEnvironment.startTurn.permissionAtom(selectedThreadShell.environmentId),
-      ) ||
-      (selectedEnvironmentRuntime?.connectionState === "connected" &&
-        !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope))
-    )
-      return null;
+    if (!selectedThreadShell || !canStartThreadTurn(selectedThreadShell.environmentId)) return null;
     // Before thread creation succeeds, follow-ups could become orphaned and be dropped by the drain.
     if (selectedThreadCreation !== null) {
       return null;
@@ -753,6 +750,9 @@ export function useThreadComposerState(input: {
       }
     }
 
+    // A redirect can await approval handling. Never enqueue on a capability that was lost meanwhile.
+    if (!canStartThreadTurn(thread.environmentId)) return null;
+
     // Resolve at send time because outbox delivery may be delayed.
     // An approval redirect must steer the waiting turn instead of queueing behind it.
     const activeTurnDefault = beforeDispatch !== undefined ? "steer" : followUpBehavior;
@@ -865,8 +865,7 @@ export function useThreadComposerState(input: {
     if (
       !selectedThreadShell ||
       selectedThreadCreation !== null ||
-      (selectedEnvironmentRuntime?.connectionState === "connected" &&
-        !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope))
+      !canStartThreadTurn(selectedThreadShell.environmentId)
     ) {
       return null;
     }
