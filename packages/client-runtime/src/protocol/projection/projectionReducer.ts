@@ -44,6 +44,7 @@ type PendingSnapshot = {
 };
 
 export interface DomainProjectionState {
+  readonly mattersRevision: number;
   readonly cursor: ProjectionCursor | null;
   readonly pendingSnapshot: PendingSnapshot | null;
   readonly resync: null | {
@@ -74,6 +75,7 @@ export interface DomainProjectionState {
 }
 
 export const emptyDomainProjectionState: DomainProjectionState = {
+  mattersRevision: 0,
   cursor: null,
   pendingSnapshot: null,
   resync: null,
@@ -375,6 +377,7 @@ function replaceWithSnapshot(
   );
   if (protocolError) return null;
   return {
+    mattersRevision: cursor.sequence,
     cursor,
     pendingSnapshot: null,
     resync: null,
@@ -423,6 +426,11 @@ function applyDelta(
   if (state.resync !== null) return state;
   if (state.cursor === null) return requireSnapshot(state, "gap");
   if (state.cursor.streamId !== cursor.streamId) return requireSnapshot(state, "stream_changed");
+  if (change.kind === "invalidate") {
+    return cursor.sequence > state.cursor.sequence
+      ? { ...state, cursor, mattersRevision: cursor.sequence }
+      : state;
+  }
   const isBotReadinessChange =
     change.kind === "upsert"
       ? change.entity.entity === "bot_readiness"
@@ -443,7 +451,7 @@ function applyDelta(
 function updateReadinessOnBotChange(
   botReadiness: Readonly<Record<string, BotModelReadiness>>,
   id: string,
-  change: DomainProjectionChange,
+  change: Exclude<DomainProjectionChange, { kind: "invalidate" }>,
 ): Readonly<Record<string, BotModelReadiness>> {
   if (change.kind === "remove") {
     if (!(id in botReadiness)) return botReadiness;
@@ -616,7 +624,7 @@ function applyRecipientDeliveryUpsert(
 
 function applyChange(
   state: DomainProjectionState,
-  change: DomainProjectionChange,
+  change: Exclude<DomainProjectionChange, { kind: "invalidate" }>,
 ): DomainProjectionState | null {
   const entity = change.kind === "upsert" ? change.entity : change.key;
   const id = entityKey(entity);

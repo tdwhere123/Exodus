@@ -222,9 +222,8 @@ export function BackupSettingsSection({
       if (request.action === "restore") setQueued(true);
     } catch {
       if (version === requestVersion.current) setFailed(true);
-    } finally {
-      if (version === requestVersion.current) setManaging(false);
     }
+    if (version === requestVersion.current) setManaging(false);
   };
   const inspect = useEffectEvent(async () =>
     actions?.manage?.({ confirmed: true, action: "inspect" }),

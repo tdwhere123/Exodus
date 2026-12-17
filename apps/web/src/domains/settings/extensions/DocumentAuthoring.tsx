@@ -371,9 +371,8 @@ export function PackageEditor({
       else setFileError(gt("The package is empty."));
     } catch {
       setFileError(gt("Could not read this file as UTF-8."));
-    } finally {
-      setReading(false);
     }
+    setReading(false);
   }
   async function check() {
     setChecked(null);

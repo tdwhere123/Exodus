@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { createTestRoom, fillRoomMention, room, roomSurface } from "./room-journey.mjs";
+import { registerProjectInSettings } from "./project-fixture-journey.mjs";
 
 const deniedWrite = {
   toolCallId: "journey-deny-first-party-write",
@@ -142,26 +143,16 @@ export function approvalEvidenceCounts(databasePath, workspace, write = deniedWr
 }
 
 async function registerProjectThroughSettings(page, workspace, markStage) {
-  markStage("approval-project-settings");
-  await page.getByTestId("shell-cluster-settings").click();
-  await page.locator('[data-slot="settings-nav-item"][data-section="projects"]').click();
-  await page.getByRole("button", { name: "Add folder", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add project folder" });
-  await dialog.getByRole("textbox", { name: "Project folder path" }).fill(workspace);
-  await dialog.getByRole("button", { name: "Add folder", exact: true }).click();
-  await dialog.waitFor({ state: "hidden" });
-
+  const project = await registerProjectInSettings(page, workspace, markStage);
   markStage("approval-project-grant");
-  const project = page.locator('[data-slot="project-folder-item"]').filter({
-    has: page.getByText(workspace, { exact: true }),
-  });
   await project.locator('[data-slot="project-folder-expand"]').click();
-  const grant = project.getByRole("switch", {
+  const grant = project.getByRole("combobox", {
     name: `Grant ${room.invitee.name} access to ${projectName}`,
     exact: true,
   });
   await grant.click();
-  await project.locator('[role="switch"][aria-checked="true"]').waitFor();
+  await page.getByRole("option", { name: "Can work", exact: true }).click();
+  await grant.getByText("Can work", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Back to workspace", exact: true }).click();
 }
 
@@ -186,7 +177,7 @@ export async function beginRoomFileApproval({
   await registerProjectThroughSettings(page, workspace, markStage);
   markStage("approval-room-with-project");
   await createTestRoom(page, coordinator, projectName);
-  const { surface, user, answer, delivery } = roomSurface(page, prompt, reply);
+  const { surface, user, answer, delivery, showDelivery } = roomSurface(page, prompt, reply);
   await fillRoomMention(page, surface, prompt);
 
   markStage("approval-send");
@@ -196,11 +187,16 @@ export async function beginRoomFileApproval({
   const requestCard = page.locator(
     `[data-slot="room-pending-approvals"][aria-label="${room.invitee.name}"] [data-slot="room-approval"]`,
   );
-  await requestCard.getByText("Allow write?", { exact: true }).waitFor();
+  await requestCard.waitFor();
+  markStage("approval-pending-file");
   await requestCard.filter({ hasText: fileName }).waitFor();
+  markStage("approval-pending-status");
+  await showDelivery();
   await delivery
     .locator('[data-slot="room-delivery-status"][data-target-status="awaiting_approval"]')
     .waitFor();
+  await page.keyboard.press("Escape");
+  await delivery.waitFor({ state: "hidden" });
   markStage("approval-pending-model");
   NodeAssert.equal(endpoint.requestCount, 1);
   const request = endpoint.requests[0];
@@ -222,20 +218,20 @@ export async function beginRoomFileApproval({
   NodeAssert.equal(NodeFS.existsSync(marker), false);
   NodeAssert.equal(await answer.count(), 0);
 
-  return { context, workspace, marker, requestCard, answer, delivery, pending };
+  return { context, workspace, marker, requestCard, answer, delivery, showDelivery, pending };
 }
 
 export async function exerciseDeniedApproval(input) {
   const { markStage, databasePath, endpoint } = input;
-  const { workspace, marker, requestCard, answer, delivery, pending } = await beginRoomFileApproval(
-    { ...input, write: deniedWrite },
-  );
+  const { workspace, marker, requestCard, answer, delivery, showDelivery, pending } =
+    await beginRoomFileApproval({ ...input, write: deniedWrite });
 
   markStage("approval-deny");
   await requestCard.getByRole("button", { name: "Deny", exact: true }).click();
   await answer.waitFor();
   await requestCard.waitFor({ state: "hidden" });
   markStage("approval-denial-room-status");
+  await showDelivery();
   await delivery
     .locator('[data-slot="room-delivery-status"][data-target-status="completed"]')
     .waitFor();

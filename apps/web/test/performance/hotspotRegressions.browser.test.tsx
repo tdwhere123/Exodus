@@ -252,13 +252,12 @@ describe("Frontend hotspot behavioral regressions", () => {
     expect(draft()?.roomRecipientSelectionInvalid).not.toBe(true);
     expect(draft()?.roomRecipientBotIds).toEqual([lin.botId]);
     await screen.getByRole("button", { name: "Remove Lin from recipients" }).click();
-    const defaultHint = screen.getByText(
-      "Without a mention, the coordinator receives your message.",
-    );
+    const editor = screen.getByRole("textbox", { name: "Message composer" });
+    const defaultHint = screen.getByText(`${lin.name} replies by default`, { exact: true });
+    await expect.element(defaultHint).not.toBeInTheDocument();
+    await editor.fill("Review this");
     await expect.element(defaultHint).toBeVisible();
     expect(screen.getByRole("button", { name: "@Mira" }).elements()).toHaveLength(0);
-
-    const editor = screen.getByRole("textbox", { name: "Message composer" });
     for (const member of [mira, sage]) {
       await editor.click();
       await userEvent.keyboard(`{End} @${member.name}`);

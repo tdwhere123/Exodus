@@ -1,4 +1,7 @@
-import type { BotId } from "@exodus/contracts/protocol/identity";
+import { EventId, type BotId } from "@exodus/contracts/protocol/identity";
+import { uuidV4Unsafe } from "effect/crypto/SecureRandom";
+import * as Option from "effect/Option";
+import { OrchestrationEventStore } from "../../platform/sqlite/OrchestrationEventStore.ts";
 import { MatterSuggestion, MatterText } from "@exodus/contracts/work";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -32,8 +35,20 @@ export const sharedMatters = Effect.fn("Matters.shared")(function* (
       if (row.pending !== null && row.pending !== json) return null;
       if (row.pending === null) {
         yield* sql`UPDATE exodus_matter_shares SET suggestion_json=${json} WHERE snapshot_id=${snapshotId}`;
-        yield* sql`UPDATE exodus_matters SET version=version+1,updated_at=${DateTime.formatIso(yield* DateTime.now)}
+        const occurredAt = DateTime.formatIso(yield* DateTime.now);
+        yield* sql`UPDATE exodus_matters SET version=version+1,updated_at=${occurredAt}
           WHERE matter_id=(SELECT matter_id FROM exodus_matter_shares WHERE snapshot_id=${snapshotId})`;
+        const events = yield* Effect.serviceOption(OrchestrationEventStore);
+        if (Option.isSome(events)) {
+          yield* events.value.appendExodusEvents([
+            {
+              eventId: EventId.make(uuidV4Unsafe()),
+              requestId: null,
+              occurredAt,
+              change: { kind: "invalidate", scope: "matters" },
+            },
+          ]);
+        }
       }
     }
     items.push({

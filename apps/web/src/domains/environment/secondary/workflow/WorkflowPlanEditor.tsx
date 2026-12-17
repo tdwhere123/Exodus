@@ -217,8 +217,9 @@ export function WorkflowPlanEditor({
             onChange={(event) => {
               const kind = kinds.find((k) => k === event.target.value);
               if (!kind) return;
+              const existing = new Set(nodes.map((node) => node.id));
               let count = 1;
-              while (nodes.some((n) => n.id === kind + count)) count++;
+              while (existing.has(kind + count)) count++;
               const id = kind + count;
               const inputs =
                 node && node.kind !== "output"

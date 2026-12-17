@@ -45,9 +45,8 @@ function NotificationPermissionRow() {
       setPermission(await Notification.requestPermission());
     } catch {
       setPermission(null);
-    } finally {
-      setRequesting(false);
     }
+    setRequesting(false);
   };
   return (
     <FormRow

@@ -364,11 +364,11 @@ export function ComposerModelPicker({
   const selectModel = async (selection: PiModelSelection | null) => {
     if (updateDisabled) return;
     if (target.kind === "fork") setUpdatingFork(true);
-    try {
-      await onSelectModel(selection);
-    } finally {
-      if (target.kind === "fork") setUpdatingFork(false);
-    }
+    await Promise.resolve()
+      .then(() => onSelectModel(selection))
+      .finally(() => {
+        if (target.kind === "fork") setUpdatingFork(false);
+      });
   };
   const [optimisticEffort, setOptimisticEffort] = useState<{
     readonly modelKey: string;

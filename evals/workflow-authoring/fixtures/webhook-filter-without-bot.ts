@@ -1,7 +1,7 @@
 // A webhook agent with no definition-level Bot assignment: triggered model
 // execution still needs an explicit responsible Bot.
 // @effect-diagnostics globalDateInEffect:off globalJsonInEffect:off
-const { workflow, agent, stop, webhook, WebhookRequest } = T3;
+const { workflow, agent, stop, webhook, WebhookRequest } = Exodus;
 
 export default [
   workflow(

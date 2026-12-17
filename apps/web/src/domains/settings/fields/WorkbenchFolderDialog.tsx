@@ -80,10 +80,9 @@ export function AddProjectFolderDialog(p: {
       setFeedback(
         gt("Could not check folder registration. Inspect the folder again before retrying."),
       );
-    } finally {
-      pending.current = false;
-      setBusy(false);
     }
+    pending.current = false;
+    setBusy(false);
   };
   const edit = () => {
     setPreview(null);

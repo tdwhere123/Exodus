@@ -68,7 +68,7 @@ export function useStreamInk(frame: StreamFrame | null) {
     const suffix = added.slice(-node.length);
     if (marks.at(-1)?.range.endContainer !== node) marks.length = 0;
     if (suffix && node.data.endsWith(suffix)) {
-      segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+      segmenter = segmenter ?? new Intl.Segmenter(undefined, { granularity: "grapheme" });
       const glyphs = [...segmenter.segment(suffix)].slice(-trailLength);
       if (marks.length + glyphs.length > trailLength) {
         marks.splice(0, marks.length + glyphs.length - trailLength);
@@ -135,7 +135,7 @@ export function useRoomReplyInk(
       });
       return () => fade.cancel();
     }
-    segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    segmenter = segmenter ?? new Intl.Segmenter(undefined, { granularity: "grapheme" });
     const marks: InkMark[] = [];
     let elapsed = 0;
     for (const p of paragraphs) {

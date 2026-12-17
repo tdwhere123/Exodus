@@ -96,7 +96,7 @@ export async function exerciseAllowedApproval(input) {
     prompt,
     reply,
   } = input;
-  const { context, workspace, marker, requestCard, answer, delivery, pending } =
+  const { context, workspace, marker, requestCard, answer, delivery, showDelivery, pending } =
     await beginRoomFileApproval({ ...input, write: approvedWrite });
   NodeAssert.deepEqual(NodeFS.readdirSync(workspace), []);
   NodeAssert.deepEqual(responseEffects(databasePath, pending[0]), []);
@@ -105,6 +105,7 @@ export async function exerciseAllowedApproval(input) {
   await requestCard.getByRole("button", { name: "Approve", exact: true }).click();
   await answer.waitFor();
   await requestCard.waitFor({ state: "hidden" });
+  await showDelivery();
   await delivery
     .locator('[data-slot="room-delivery-status"][data-target-status="completed"]')
     .waitFor();
@@ -126,6 +127,7 @@ export async function exerciseAllowedApproval(input) {
   const reopened = roomSurface(page, prompt, reply);
   await reopened.user.waitFor();
   await reopened.answer.waitFor();
+  await reopened.showDelivery();
   await reopened.delivery
     .locator('[data-slot="room-delivery-status"][data-target-status="completed"]')
     .waitFor();

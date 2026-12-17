@@ -157,7 +157,10 @@ function DeviceScreen(props: DeviceScreenProps) {
       copy.width = sideways ? height : width;
       copy.height = sideways ? width : height;
       const ctx = copy.getContext("2d");
-      if (!ctx || !width || !height) throw new Error();
+      if (!ctx || !width || !height) {
+        setCaptureError(true);
+        return;
+      }
       ctx.translate(copy.width / 2, copy.height / 2);
       ctx.rotate((rotation * Math.PI) / 180);
       ctx.drawImage(media, -width / 2, -height / 2);

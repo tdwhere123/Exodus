@@ -159,10 +159,16 @@ export function SkillSourceDetail({
           signal: AbortSignal.timeout(15000),
         },
       );
-      if (!response.ok) throw Error();
+      if (!response.ok) {
+        setPhase("failed");
+        return;
+      }
       const bytes = await response.arrayBuffer();
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      if (managedSkillDigest(text) !== source.digest) throw Error();
+      if (managedSkillDigest(text) !== source.digest) {
+        setPhase("failed");
+        return;
+      }
       setDoc(text);
       setPhase("idle");
     } catch {

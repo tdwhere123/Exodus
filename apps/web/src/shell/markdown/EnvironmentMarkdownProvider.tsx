@@ -43,6 +43,7 @@ import { exodusStreams } from "~/environments/exodus";
 import { environmentProjects } from "~/environments/workspace/projects";
 import { primaryServerKeybindingsAtom } from "~/environments/server";
 import { useClientSettings } from "~/environments/settings/clientSettings";
+import { useConversationClock } from "~/domains/conversation/history/useConversationClock";
 import { environmentSnapshotAtom } from "~/environments/shell";
 import { sourceControlIcon } from "~/ui/brand/sourceControlPresentation";
 import { resolveDiffThemeName } from "~/ui/code/diffRendering";
@@ -213,7 +214,9 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
   }
   const shortcuts: ReadonlyArray<HtmlRenderShortcut> = [...shortcutsByKey.values()];
 
+  const { hourCycle: historyHourCycle } = useConversationClock();
   const markdownHost: MarkdownHostValue = {
+    historyHourCycle,
     theme: resolvedTheme,
     diffThemeName: resolveDiffThemeName(resolvedTheme),
     mathEnabled,

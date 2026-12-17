@@ -135,12 +135,19 @@ export function roomSurface(page, prompt, reply, recipient = room.invitee) {
       `[data-slot="conversation-timeline-message"][data-author-id="${recipient.id}"]:visible`,
     )
     .filter({ hasText: reply });
-  const delivery = page.locator('[data-slot="room-delivery"]:visible').filter({
+  const details = page.getByRole("dialog", { name: "Delivery details", exact: true });
+  const delivery = details.locator('[data-slot="room-delivery"]').filter({
     has: page
       .locator('[data-slot="room-delivery-name"]')
       .filter({ hasText: new RegExp(`^${recipient.name}$`) }),
   });
-  return { surface, user, answer, delivery };
+  const showDelivery = async () => {
+    if (!(await details.isVisible())) {
+      await user.getByRole("button", { name: "Delivery details", exact: true }).click();
+    }
+    await details.waitFor();
+  };
+  return { surface, user, answer, delivery, showDelivery };
 }
 
 function roomContact(page) {
@@ -164,14 +171,28 @@ export async function createTestRoom(page, coordinator, projectName) {
     await dialog.getByRole("checkbox", { name: `Include ${member.name} in Room` }).click();
   }
   const coordinatorPicker = dialog.getByRole("combobox", { name: "Room Coordinator" });
-  await coordinatorPicker.getByText(coordinator.name, { exact: true }).waitFor();
-  if (projectName !== undefined) {
-    await dialog.getByRole("combobox", { name: "Optional project to mount" }).click();
-    await page.getByRole("option", { name: projectName, exact: true }).click();
-  }
+  await coordinatorPicker
+    .getByText(`${coordinator.name} replies by default`, { exact: true })
+    .waitFor();
   await dialog.getByRole("button", { name: "Create Room", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
-  await roomContact(page).click();
+  const contact = roomContact(page);
+  await contact.click();
+  if (projectName !== undefined) {
+    await contact.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Room settings", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Manage Room", exact: true });
+    await settings.getByRole("combobox", { name: "Room project", exact: true }).click();
+    await page.getByRole("option", { name: projectName, exact: true }).click();
+    const grant = settings.getByRole("button", { name: "Grant read-only access", exact: true });
+    const apply = settings.getByRole("button", { name: "Apply project", exact: true });
+    await grant.or(apply).waitFor();
+    if (await grant.isVisible()) await grant.click();
+    await apply.click();
+    await settings.getByRole("button", { name: "Unmount", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "hidden" });
+  }
 }
 
 export async function fillRoomMention(page, surface, prompt) {
@@ -212,7 +233,12 @@ export async function exerciseRoom({
   const { context, page } = await openPairedWindow(initialLink);
   markStage("room-create");
   await createTestRoom(page, coordinator);
-  const { surface, user, answer, delivery } = roomSurface(page, prompt, reply, recipient);
+  const { surface, user, answer, delivery, showDelivery } = roomSurface(
+    page,
+    prompt,
+    reply,
+    recipient,
+  );
   markStage(viaCoordinator ? "room-unmentioned-composer" : "room-mention");
   if (viaCoordinator) {
     await surface.getByRole("textbox", { name: "Message composer" }).click();
@@ -227,6 +253,7 @@ export async function exerciseRoom({
   markStage("room-recipient-working");
   await modelReached();
   verifyRequest(recipientModel);
+  await showDelivery();
   const deliveryStatus = delivery.locator('[data-slot="room-delivery-status"]');
   await deliveryStatus.waitFor();
   NodeAssert.ok(
@@ -263,6 +290,7 @@ export async function exerciseRoom({
   const after = roomSurface(fresh.page, prompt, reply, recipient);
   await after.user.waitFor();
   await after.answer.waitFor();
+  await after.showDelivery();
   await after.delivery
     .locator('[data-slot="room-delivery-status"][data-target-status="completed"]')
     .waitFor();

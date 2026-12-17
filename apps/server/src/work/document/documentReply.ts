@@ -21,6 +21,7 @@ export const planReplyEdit = Effect.fn("Workbench.planReplyEdit")(function* (
   owner: BotId,
   current: string,
   principal?: VerifiedHumanPrincipal,
+  expectedPendingDigest: string | null = null,
 ) {
   if (
     !isVerifiedHumanOperatePrincipal(principal) ||
@@ -38,7 +39,7 @@ export const planReplyEdit = Effect.fn("Workbench.planReplyEdit")(function* (
     !pin.target.replaceSelection ||
     pin.target.ownerBotId !== owner ||
     pin.target.documentId !== documentId ||
-    !(yield* personalDocumentTitle(documentId, owner))
+    !(yield* personalDocumentTitle(documentId, owner, expectedPendingDigest))
   )
     return denied;
   const sql = yield* SqlClient.SqlClient;

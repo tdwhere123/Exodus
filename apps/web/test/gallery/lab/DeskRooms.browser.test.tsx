@@ -14,7 +14,7 @@ async function openDesk(variant: (typeof palettes)[number]) {
 }
 
 async function inviteNeighbors(screen: Screen) {
-  await screen.getByRole("button", { name: "创建 Room" }).click();
+  await screen.getByRole("button", { name: "创建聊天室", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "新建聊天室" });
   const submit = dialog.getByRole("button", { name: "创建聊天室" });
   await dialog.getByRole("textbox", { name: "聊天室名称" }).fill("周末读书会");

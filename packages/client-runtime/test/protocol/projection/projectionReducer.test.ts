@@ -198,6 +198,15 @@ const delta = (sequence: number, change: unknown, streamId = "stream-1") =>
   });
 
 describe("domain projection reducer", () => {
+  it("replays matter invalidations without materializing private matter data", () => {
+    const initial = applyDomainProjectionStreamItem(emptyDomainProjectionState, snapshot(4, {}));
+    const event = delta(5, { kind: "invalidate", scope: "matters" });
+    const updated = applyDomainProjectionStreamItem(initial, event);
+    expect(updated.mattersRevision).toBe(5);
+    expect(updated.bots).toBe(initial.bots);
+    expect(applyDomainProjectionStreamItem(updated, event)).toBe(updated);
+  });
+
   it("indexes an initial snapshot and asks the next subscribe for that cursor", () => {
     const state = applyDomainProjectionStreamItem(
       emptyDomainProjectionState,

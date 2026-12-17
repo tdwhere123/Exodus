@@ -447,13 +447,10 @@ function observeMainRpc(page, origin) {
 }
 
 async function openPairedWindow(link, observePage) {
-  const context = await browser.newContext(
-    filesMode
-      ? { locale: "en-US", viewport: { width: 1440, height: 900 } }
-      : freshSchema || mainStopMode
-        ? { locale: "en-US" }
-        : {},
-  );
+  const context = await browser.newContext({
+    locale: "en-US",
+    ...(filesMode ? { viewport: { width: 1440, height: 900 } } : {}),
+  });
   const page = await context.newPage();
   observedPage = page;
   observePage?.(page, link.origin);

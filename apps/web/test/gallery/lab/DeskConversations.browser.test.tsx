@@ -50,11 +50,11 @@ it("uses the interface size for messages, notes, drafts, settings and the contex
     ["user", "assistant"].map((role) => size(`[data-author="${role}"] .chat-markdown`));
   await expect.poll(sizes).toEqual(["12px", "12px"]);
   await button("设置").click();
-  await button("外观与编辑器").click();
-  expect(size('[data-slot="settings-page-title"]')).toBe("13px");
+  await button("外观").click();
+  expect(size('[data-slot="settings-page-title"]')).toBe("16px");
   await screen.getByRole("combobox", { name: "界面字号" }).click();
   await page.getByRole("option", { name: "14 px", exact: true }).click();
-  await expect.poll(() => size('[data-slot="settings-page-title"]')).toBe("15px");
+  await expect.poll(() => size('[data-slot="settings-page-title"]')).toBe("18px");
   expect(size('[data-desk-font="ui"] [data-font-preview]')).toBe("14px");
   expect(size("[data-font-preview] code")).toBe("12px");
   await button("返回工作区").click();
@@ -66,8 +66,8 @@ it("uses the interface size for messages, notes, drafts, settings and the contex
   expect(getComputedStyle(count).fontSize).toBe("14px");
   await userEvent.keyboard("{Escape}");
   await button("设置").click();
-  await button("外观与编辑器").click();
-  await button("重置界面字体").click();
+  await button("外观").click();
+  await button("恢复默认排版").click();
   await button("返回工作区").click();
   await expect.poll(writingSizes).toEqual(["12px", "12px"]);
   expect(sizes()).toEqual(["12px", "12px"]);
@@ -87,7 +87,7 @@ it("keeps the pane layout, drafts and independent light and dark colors when cha
   const before = paneIds();
   expect(before.length).toBeGreaterThan(0);
   await button("设置").click();
-  await button("外观与编辑器").click();
+  await button("外观").click();
   const shell = screen.getByTestId("exodus-shell");
   await button("浅色 · 暖纸").click();
   await expect.element(shell).toHaveAttribute("data-exodus-theme", "ember");
@@ -119,7 +119,7 @@ it("creates a theme from both current colors, cancels edits and restores only th
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   const name = screen.getByRole("textbox", { name: "主题名称" });
   await button("设置").click();
-  await button("外观与编辑器").click();
+  await button("外观").click();
   expect(screen.container.querySelector('[data-font-preview="message"] strong')?.textContent).toBe(
     "exodus",
   );
@@ -160,7 +160,7 @@ it("imports a new pair without carrying an identity or applying colors before co
   await using screen = await desk();
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("设置").click();
-  await button("外观与编辑器").click();
+  await button("外观").click();
   const pair = {
     id: "custom-local",
     name: "藤雾",
@@ -208,7 +208,8 @@ it("changes monospace size and the default code wrap without resizing the reply"
   expect(codeBlock.getAttribute("data-wrap")).toBe("true");
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("设置").click();
-  await button("外观与编辑器").click();
+  await button("外观").click();
+  await screen.getByText("代码、差异与终端", { exact: true }).click();
   await screen.getByRole("combobox", { name: "等宽字号" }).click();
   await page.getByRole("option", { name: "15 px", exact: true }).click();
   await screen.getByRole("switch", { name: "代码自动换行" }).click();
@@ -216,7 +217,7 @@ it("changes monospace size and the default code wrap without resizing the reply"
     screen.container.querySelector("[data-font-preview=diff]")?.getAttribute("data-wrap"),
   ).toBe("false");
   await button("返回工作区").click();
-  await page.viewport(990, 892);
+  await page.viewport(850, 892);
   await expect.poll(() => reply.clientWidth).toBeLessThan(400);
   expect(codeBlock.getAttribute("data-wrap")).toBe("false");
   for (const selector of ["pre code", ":not(pre) > code"]) {
@@ -231,7 +232,7 @@ it("scales long replies, weight and leading without overflowing a narrow pane", 
   const table = screen.getByRole("table");
   await expect.element(table).toBeInTheDocument();
   const reply = table.element().closest(".chat-markdown")!;
-  await page.viewport(990, 892);
+  await page.viewport(850, 892);
   await expect.poll(() => reply.clientWidth).toBeLessThan(400);
   const textSize = (selector: string) =>
     parseFloat(getComputedStyle(reply.querySelector(selector)!).fontSize);
@@ -250,7 +251,7 @@ it("scales long replies, weight and leading without overflowing a narrow pane", 
   expect(reply.scrollWidth).toBeLessThanOrEqual(reply.clientWidth);
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("设置").click();
-  await button("外观与编辑器").click();
+  await button("外观").click();
   await screen.getByRole("combobox", { name: "界面字号" }).click();
   await page.getByRole("option", { name: "13 px", exact: true }).click();
   await screen.getByText("字重与行距").click();
@@ -471,7 +472,7 @@ it("saves a visible fork and its neighboring panes as a new space and keeps the 
   await expect.element(tab).toHaveAttribute("aria-selected", "true");
   await expect.element(screen.getByTestId("shell-temporary-layer-bar")).not.toBeInTheDocument();
   await menu.click();
-  await page.getByRole("menuitem", { name: "将当前布局存为新空间" }).click();
+  await page.getByRole("menuitem", { name: "存为新空间" }).click();
   await expect.element(menu).toHaveTextContent("空间 2");
   await expect.element(tab).toHaveAttribute("aria-selected", "true");
   await expect.element(screen.getByRole("tab", { name: "本周计划" })).toBeVisible();

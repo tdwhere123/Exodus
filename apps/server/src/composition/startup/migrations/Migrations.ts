@@ -30,6 +30,7 @@ import ExtensionRequests from "./ExtensionRequests.ts";
 import Matters from "./Matters.ts";
 import WorkbenchDocuments from "./WorkbenchDocuments.ts";
 import WorkbenchHistory from "./workbench/WorkbenchHistory.ts";
+import WorkbenchRevisionIntents from "./workbench/WorkbenchRevisionIntents.ts";
 import DocumentReplyEdits from "./workbench/DocumentReplyEdits.ts";
 import ExodusV010 from "./ExodusV010.ts";
 import GmailExternalAccountIdentity from "./GmailExternalAccountIdentity.ts";
@@ -57,6 +58,7 @@ const loader = Migrator.fromRecord({
   "21_DocumentOrganization": DocumentOrganization,
   "22_MatterReceipts": MatterReceipts,
   "23_MatterSuggestions": MatterSuggestions,
+  "24_WorkbenchRevisionIntents": WorkbenchRevisionIntents,
   "1_ExodusV010": ExodusV010,
   "2_ExternalCollectionHealth": Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

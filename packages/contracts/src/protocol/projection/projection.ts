@@ -147,6 +147,8 @@ export const DomainProjectionEntity = Schema.Union([
 export type DomainProjectionEntity = typeof DomainProjectionEntity.Type;
 
 export const DomainProjectionChange = Schema.Union([
+  // This event invalidates queries; it never discloses the matter itself.
+  Schema.Struct({ kind: Schema.Literal("invalidate"), scope: Schema.Literal("matters") }),
   // Upserts carry the entity's version (revision for a grant). A removal carries its tombstone version.
   Schema.Struct({ kind: Schema.Literal("upsert"), entity: DomainProjectionEntity }),
   Schema.Struct({

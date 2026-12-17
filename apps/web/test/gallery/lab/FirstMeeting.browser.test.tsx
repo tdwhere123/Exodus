@@ -15,7 +15,7 @@ it("applies the available default to new neighbors without changing open convers
   const dialog = page.getByRole("dialog", { name: "新建邻伴" });
   const preset = dialog.getByRole("combobox", { name: "默认模型" });
   await button("设置").click();
-  await button("模型与 Pi 运行时").click();
+  await button("模型与用量").click();
   await setting.click();
   await page.getByRole("option", { name: /Claude Sonnet 5\.5/ }).click();
   await button("返回工作区").click();
@@ -31,7 +31,7 @@ it("applies the available default to new neighbors without changing open convers
   await expect.element(current.getByText("Claude Sonnet 5.5", { exact: true })).toBeInTheDocument();
 
   await button("设置").click();
-  await button("模型与 Pi 运行时").click();
+  await button("模型与用量").click();
   await expect.element(setting).toHaveTextContent("Claude Sonnet 5.5");
   await screen.getByTestId("provider-row-anthropic").getByRole("button").first().click();
   await screen.getByRole("switch", { name: "在模型选择器中显示 Claude Sonnet 5.5" }).click();

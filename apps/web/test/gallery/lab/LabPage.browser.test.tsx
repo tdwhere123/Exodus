@@ -226,7 +226,9 @@ describe("design lab", () => {
     await userEvent.click(island);
     await expect.element(screen.getByRole("dialog", { name: "伴侣小卡" })).toBeVisible();
     expect(Math.abs(center(card) - center("[data-ex-activity-column]"))).toBeLessThan(1);
-    expect(screen.container.querySelector('[data-slot="companion-model-row"]')).toBeNull();
+    expect(
+      screen.container.querySelector('[data-slot="companion-card"][data-status="ready"]'),
+    ).toBeNull();
     expect(rect(list).width).toBe(width);
     expect(rect(composer).left).toBe(editor.left);
     expect(rect(composer).top).toBe(editor.top);
@@ -554,7 +556,7 @@ describe("design lab", () => {
     await userEvent.click(draft);
     await userEvent.keyboard("{Control>},{/Control}");
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
-    await userEvent.click(button("外观与编辑器"));
+    await userEvent.click(button("外观"));
     await userEvent.click(screen.getByRole("radio", { name: "青瓷" }));
     await userEvent.click(screen.getByRole("tab", { name: "适中" }));
     await userEvent.click(button("返回工作区"));
@@ -614,7 +616,7 @@ describe("design lab", () => {
     const left = screen.getByTestId("lab-frame-corner");
     const right = screen.getByTestId("lab-frame-page");
     const button = { name: "伴侣小卡" };
-    const card = '[data-slot="companion-model-row"]';
+    const card = '[data-slot="companion-card"][data-status="ready"]';
     await userEvent.click(left.getByRole("button", button));
     await expect.poll(() => left.element().querySelector(card)).not.toBeNull();
     expect(right.element().querySelector(card)).toBeNull();
@@ -691,7 +693,8 @@ describe("design lab", () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "伴侣小卡" }));
     const notes = screen.getByRole("button", { name: "同步设计笔记" });
-    const card = () => screen.container.querySelector('[data-slot="companion-model-row"]');
+    const card = () =>
+      screen.container.querySelector('[data-slot="companion-card"][data-status="ready"]');
     await expect
       .poll(
         () =>
