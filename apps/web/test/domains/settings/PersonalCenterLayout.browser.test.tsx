@@ -235,6 +235,9 @@ it("exports the preview as PNG, omits unknown totals and resets disclosure on cl
   await dialog.getByRole("textbox").fill("An afternoon");
   await expect.element(preview).toHaveAccessibleName("An afternoon · Riley · Conversations 0");
   const canvas = preview.element() as HTMLCanvasElement;
+  // Use a fully loaded local preview so a late asset cannot change the expected pixels.
+  await dialog.element().querySelector("img")!.decode();
+  await document.fonts.ready;
   const shortHeight = canvas.height;
   await dialog
     .getByRole("textbox")
@@ -243,24 +246,32 @@ it("exports the preview as PNG, omits unknown totals and resets disclosure on cl
   await dialog.getByRole("textbox").fill("An afternoon");
   expect(canvas.height).toBe(shortHeight);
   const expected = canvas.toDataURL();
-  let download: HTMLAnchorElement | undefined;
+  const downloaded = Promise.withResolvers<HTMLAnchorElement>();
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
     this: HTMLAnchorElement,
   ) {
-    download = this;
+    downloaded.resolve(this);
   });
   try {
     await dialog.getByRole("button", { name: "Save image" }).click();
-    await expect.poll(() => download?.download).toBe("exodus.png");
-    const png = await (await fetch(download!.href)).blob();
+    // Chromium can encode toBlob at idle. Wait for the real download handoff
+    // within the browser test deadline rather than a short expect.poll window.
+    const download = await downloaded.promise;
+    expect(download.download).toBe("exodus.png");
+    const png = await (await fetch(download.href)).blob();
     expect(png.type).toBe("image/png");
-    const reader = new FileReader();
-    reader.readAsDataURL(png);
-    await expect.poll(() => reader.result === expected).toBe(true);
+    const encoded = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(png);
+    });
+    expect(encoded).toBe(expected);
   } finally {
     click.mockRestore();
   }
   await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
   await share.click();
   await expect.element(preview).toHaveAccessibleName("My days with Exodus · Conversations 0");
 });

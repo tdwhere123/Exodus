@@ -177,6 +177,13 @@ async function loadExtension(
   return { handlers, commands, bash, nativeTools, active };
 }
 
+// An affirmative Host response for this test's disposable project. Keep the
+// local path checks active; this does not authorize any production operation.
+const allowFixtureFilesystem = ({ action }: { action: string }) => {
+  assert.equal(action, "filesystem");
+  return Promise.resolve();
+};
+
 describe("protected Pi filesystem paths", () => {
   it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "blocks approval and native file operations after an alias is retargeted into protected home",
@@ -202,7 +209,13 @@ describe("protected Pi filesystem paths", () => {
             [EXODUS_PI_REQUIRE_GUARD_ENV]: "1",
             [EXODUS_PI_RUNTIME_MODE_ENV]: "approval-required",
           },
-          { home, cwd, mcp: true, context: () => new Response(null, { status: 204 }) },
+          {
+            home,
+            cwd,
+            mcp: true,
+            context: () => new Response(null, { status: 204 }),
+            resource: allowFixtureFilesystem,
+          },
         );
         const hook = handlers.get("tool_call") as ToolCallHook;
         const write = nativeTools.get("write")!;
@@ -296,6 +309,7 @@ describe("protected Pi filesystem paths", () => {
           cwd,
           mcp: true,
           context: () => new Response(null, { status: 204 }),
+          resource: allowFixtureFilesystem,
         });
         const hook = handlers.get("tool_call") as ToolCallHook;
         const ctx = {
