@@ -67,6 +67,12 @@ export const BackupVerifyRequest = Schema.Struct({
 });
 export type BackupVerifyRequest = typeof BackupVerifyRequest.Type;
 
+const BackupWorkspaceReference = Schema.Struct({
+  kind: Schema.Literals(["tracked-folder", "task-anchor", "repository", "worktree"]),
+  originalPath: Schema.String,
+  targetPath: Schema.String,
+});
+
 export const BackupVerifyResult = Schema.Struct({
   digest: Schema.optionalKey(Schema.String),
   valid: Schema.Literal(true),
@@ -75,6 +81,7 @@ export const BackupVerifyResult = Schema.Struct({
     Schema.Struct({
       databasePresent: Schema.Boolean,
       truncated: Schema.Boolean,
+      missingReferences: Schema.optionalKey(Schema.Array(BackupWorkspaceReference)),
       projects: Schema.Array(
         Schema.Struct({
           projectId: Schema.String,
@@ -106,6 +113,7 @@ export const BackupRestoreResult = Schema.Struct({
   restored: Schema.Literal(true),
   rollbackArchivePath: Schema.String,
   missingProjectPaths: Schema.Array(MissingProjectPath),
+  missingReferences: Schema.optionalKey(Schema.Array(BackupWorkspaceReference)),
   appliedRemaps: Schema.Array(BackupPathRemap),
 });
 export type BackupRestoreResult = typeof BackupRestoreResult.Type;

@@ -168,7 +168,7 @@ directly to each environment. It does not proxy traffic or hold server-side
 pairing state. Hosting the UI over HTTPS therefore cannot make a plain HTTP LAN
 backend accessible from that browser context.
 
-A [hosted pairing URL](../../apps/web/src/hostedPairing.ts) identifies the backend
+A [hosted pairing URL](../../apps/web/src/host/hostedPairing.ts) identifies the backend
 in its query and carries the pairing secret in its fragment. Fragments stay out
 of requests to the hosted origin. The browser exchanges the secret with the
 environment and strips it from its history. Moving the token into a query

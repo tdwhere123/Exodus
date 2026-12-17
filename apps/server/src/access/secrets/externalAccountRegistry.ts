@@ -2,6 +2,7 @@ import {
   ExternalAccountPublic,
   ExternalAccountRejected,
   IMAP_CONNECTOR_KIND,
+  GMAIL_CONNECTOR_KIND,
   type ExternalAccountListResponse,
   type ExternalAccountBeginAuthorizationRequest,
   type ExternalAccountBeginAuthorizationResponse,
@@ -89,6 +90,7 @@ const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.read")(fu
       subscriptionId: CollectionHealth["subscriptionId"] | null;
       state: CollectionHealth["state"];
       lastSuccessAt: CollectionHealth["lastSuccessAt"];
+      lastCompleteAt: NonNullable<CollectionHealth["lastCompleteAt"]> | null;
       lastFailureAt: CollectionHealth["lastFailureAt"];
       hasHistoryGap: number;
     }
@@ -105,10 +107,13 @@ const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.read")(fu
            WHEN h.account_generation < a.published_generation THEN 'awaiting_sync'
            WHEN h.failure IS NOT NULL THEN h.failure
            WHEN h.last_success_at IS NULL AND (c.version IS NULL OR json_extract(c.coverage_details_json, '$.version') IS NOT c.version) THEN 'awaiting_sync'
+           WHEN a.connector_kind = ${GMAIL_CONNECTOR_KIND} AND c.version IS NOT NULL AND c.covered_through_at IS NULL
+             THEN 'syncing'
            WHEN h.last_failure_at IS NOT NULL THEN 'recovered'
            ELSE 'current' END AS state,
       COALESCE(h.last_success_at, CASE WHEN json_extract(c.coverage_details_json, '$.version') = c.version THEN c.last_sync_at END)
         AS lastSuccessAt, h.last_failure_at AS lastFailureAt,
+      CASE WHEN h.account_generation = a.secret_generation THEN h.last_complete_at END AS lastCompleteAt,
       EXISTS(SELECT 1 FROM exodus_observation_coverage_intervals i
              WHERE i.subscription_id = s.subscription_id AND i.coverage_mode = 'history_gap') AS hasHistoryGap
     FROM exodus_external_accounts a
@@ -132,6 +137,7 @@ const listExternalAccountSettings = Effect.fn("ExternalAccountRegistry.read")(fu
         subscriptionId: row.subscriptionId,
         state: row.state,
         lastSuccessAt: row.lastSuccessAt,
+        ...(row.lastCompleteAt === null ? {} : { lastCompleteAt: row.lastCompleteAt }),
         lastFailureAt: row.lastFailureAt,
         hasHistoryGap: row.hasHistoryGap === 1,
       });

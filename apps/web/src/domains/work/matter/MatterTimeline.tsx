@@ -14,13 +14,7 @@ import { BookOpen, Check, SidebarSimple } from "~/ui/icons";
 import { Button } from "~/ui/primitives/button";
 import { Input } from "~/ui/primitives/input";
 import { Textarea } from "~/ui/primitives/textarea";
-import {
-  type Receipt,
-  type OpenMatter,
-  useMatterChange,
-  useMatterRead,
-  useMatterToolRefresh,
-} from "./matterQueries";
+import { type Receipt, type OpenMatter, useMatterChange, useMatterRead } from "./matterQueries";
 import { MatterWash } from "./MatterWash";
 import "./matter.css";
 
@@ -33,7 +27,6 @@ const Matters = createContext<Timeline | null>(null);
 
 export function MatterTimeline({
   environmentId,
-  lastMatterCall,
   sources,
   children,
   active,
@@ -42,10 +35,8 @@ export function MatterTimeline({
   sources: readonly SourceRevisionRef[];
   children: ReactNode;
   active: boolean;
-  lastMatterCall?: string | undefined;
 }) {
   const read = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
-  useMatterToolRefresh(environmentId, active && read ? lastMatterCall : undefined);
   const operate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const query = useMatterRead(
     environmentId,

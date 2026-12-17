@@ -57,7 +57,7 @@ it("keeps the editable mail example separate from authorization, subscriptions a
   await using screen = await desk();
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await button("设置").click();
-  await button("环境监听").click();
+  await button("监听与自动化").click();
   const hostRequired = screen.getByText("连接到工作区主机后才能管理外部账号。", {
     exact: true,
   });
@@ -84,7 +84,7 @@ it("keeps the editable mail example separate from authorization, subscriptions a
   await expect.element(signIn).not.toBeInTheDocument();
   await expect.element(subscribe).toBeVisible();
 
-  await button("自动化").click();
+  await screen.getByRole("tab", { name: "自动化", exact: true }).click();
   await expect.element(button("新建规则")).toBeVisible();
   await expect.element(hostRequired).not.toBeInTheDocument();
   await expect.element(label).not.toBeInTheDocument();
@@ -100,14 +100,16 @@ it("keeps the follow-up preference and usage window across section changes", asy
   await button("通用").click();
   await tab("排队发送").click();
   await tab("完整回复").click();
-  await button("用量").click();
+  await button("模型与用量").click();
+  await tab("用量").click();
   await tab("30 天").click();
   await tab("Tokens").click();
   await expect.element(screen.getByText("Tokens（30 天）", { exact: true })).toBeVisible();
   await button("通用").click();
   await expect.element(tab("排队发送")).toHaveAttribute("aria-selected", "true");
   await expect.element(tab("完整回复")).toHaveAttribute("aria-selected", "true");
-  await button("用量").click();
+  await button("模型与用量").click();
+  await tab("用量").click();
   await expect.element(tab("30 天")).toHaveAttribute("aria-selected", "true");
 });
 
@@ -116,10 +118,11 @@ it("keeps limits independent of the billing window and shows unknown as unreport
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   const tab = (name: string) => screen.getByRole("tab", { name, exact: true });
   await button("设置").click();
-  await button("用量").click();
+  await button("模型与用量").click();
+  await tab("用量").click();
   await expect.element(screen.getByRole("table")).toBeVisible();
   await expect.element(screen.getByText("Bot 周期预算")).not.toBeVisible();
-  await tab("限制").click();
+  await tab("账户额度").click();
   await expect.element(tab("7 天")).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("meter", { name: "Codex · 7 d" }))

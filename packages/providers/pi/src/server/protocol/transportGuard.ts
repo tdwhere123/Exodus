@@ -19,14 +19,24 @@ export class PiTransportGuardUnavailable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PiTransportGuardUnavailable", {
   reason: Schema.optional(Schema.Literal("native_windows")),
+  platform: Schema.optional(Schema.String),
+  architecture: Schema.optional(Schema.String),
 }) {
   override get message() {
-    return "Pi execution has no supported pinned guard or Run credential.";
+    return this.platform && this.architecture
+      ? protectedPiHostUnavailable(this.platform, this.architecture)
+      : "Pi execution has no supported pinned guard or Run credential.";
   }
 }
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const piPin = pins.pi.artifacts["linux-x64"];
+
+export const supportsProtectedPiHost = (platform: NodeJS.Platform, architecture: string) =>
+  pins.pi.protectedHostTargets.includes(platform + "-" + architecture);
+
+export const protectedPiHostUnavailable = (platform: string, architecture: string) =>
+  `Protected local Pi sessions are not available on ${platform}/${architecture}. Connect to a supported Host.`;
 
 class PiExecutableResolutionError extends Schema.TaggedError<
   PiExecutableResolutionError,
@@ -144,18 +154,20 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   if (execution === undefined) return yield* new PiTransportGuardUnavailable();
+  const supported = supportsProtectedPiHost(platform, architecture);
+  const windows = platform === "win32";
+  const nativeDesktop = windows || platform === "darwin";
   // The package JS bytes are shared. The native desktop tier must use the bundled
   // entry, the restricted Host-bridge catalog, and the same signed-off hash set.
-  const windows =
-    platform === "win32" && architecture === "x64" && usesPinnedPiRuntime(input.binary);
-  const darwin =
-    platform === "darwin" &&
-    (architecture === "arm64" || architecture === "x64") &&
-    usesPinnedPiRuntime(input.binary);
-  if (!windows && !darwin && (platform !== piPin.platform || architecture !== piPin.arch)) {
-    return yield* new PiTransportGuardUnavailable(
-      platform === "win32" ? { reason: "native_windows" } : {},
-    );
+  const supportedLaunch =
+    supported &&
+    ((platform === piPin.platform && architecture === piPin.arch) ||
+      (nativeDesktop && usesPinnedPiRuntime(input.binary)));
+  if (!supportedLaunch) {
+    return yield* new PiTransportGuardUnavailable({
+      ...(windows ? { reason: "native_windows" as const } : {}),
+      ...(!supported ? { platform, architecture } : {}),
+    });
   }
   const entry = yield* fs.realPath(
     usesPinnedPiRuntime(input.binary) ? yield* resolvePinnedPiExecutable : input.binary,
@@ -173,7 +185,7 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
     mcpToken: input.session.authorizationHeader.replace(/^Bearer\s+/, ""),
     model: input.model,
     effort: input.effort,
-    skillPaths: windows || darwin ? [] : input.skillPaths,
+    skillPaths: nativeDesktop ? [] : input.skillPaths,
     bridge: input.bridge,
     entry,
     entryHash: piPin.sha256,

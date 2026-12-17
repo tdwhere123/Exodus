@@ -231,10 +231,9 @@ export function WorkspaceWatchActions({
       if (receipt.kind === "error") setError(receipt.message);
     } catch {
       setError(gt("Check the Host before retrying. The result is unknown."));
-    } finally {
-      sending.current = false;
-      setPending(false);
     }
+    sending.current = false;
+    setPending(false);
   }
 
   return (

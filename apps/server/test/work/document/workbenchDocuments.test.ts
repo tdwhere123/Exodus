@@ -112,6 +112,29 @@ it.effect(
     }).pipe(Effect.provide(runtime())),
 );
 
+it.effect("recovers an exact managed document revision without recreating a missing file", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* setup();
+    const saved = yield* workbenchDocuments(draft);
+    if (saved.kind !== "saved") return yield* Effect.die(saved);
+    const { documentId } = saved.document;
+    yield* fs.remove(file);
+    expect(yield* workbenchDocuments({ action: "read", documentId }, fileManager)).toEqual({
+      kind: "missing",
+    });
+    const history = yield* workbenchDocuments({ action: "history", documentId }, fileManager);
+    expect(history).toMatchObject({ kind: "history", versions: [{ digest: saved.digest }] });
+    const version = { action: "version", documentId, digest: saved.digest } as const;
+    expect(yield* workbenchDocuments(version, fileManager)).toEqual({
+      kind: "version",
+      digest: saved.digest,
+      contents: draft.contents,
+    });
+    expect(yield* workbenchDocuments(version)).toEqual({ kind: "missing" });
+    expect(yield* fs.exists(file)).toBe(false);
+  }).pipe(Effect.provide(runtime())),
+);
+
 it.effect("checks the saved revision against both concurrent and external edits", () =>
   Effect.gen(function* () {
     const { fs, file } = yield* setup();
@@ -468,7 +491,7 @@ it.effect(
       const result = yield* workbenchDocuments(command);
       if (result.kind !== "revised") return yield* Effect.die(result);
       expect(yield* workbenchDocuments(locate)).toEqual({ kind: "conflict" });
-      expect(yield* workbenchDocuments(command)).toEqual({ kind: "conflict" });
+      expect(yield* workbenchDocuments(command)).toEqual(result);
       const undo = {
         action: "undo",
         documentId,
@@ -577,4 +600,55 @@ it.effect(
         kind: "denied",
       });
     }).pipe(Effect.provide(runtime())),
+);
+
+it.effect("keeps a durable revision intent and reconciles the exact on-disk revision", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const saved = yield* workbenchDocuments(draft);
+    if (saved.kind !== "saved") return yield* Effect.die(saved);
+    const { documentId } = saved.document;
+    const edit = {
+      action: "edit",
+      documentId,
+      contents: "second",
+      expectedDigest: saved.digest,
+      expectedMtimeNs: saved.mtimeNs,
+    } as const;
+    yield* sql`CREATE TRIGGER interrupt_intent BEFORE INSERT ON exodus_workbench_revision_intents
+      BEGIN SELECT RAISE(ABORT,'cannot stage'); END`;
+    expect(yield* workbenchDocuments(edit)).toEqual({ kind: "failed" });
+    expect(yield* fs.readFileString(file)).toBe(draft.contents);
+    yield* sql`DROP TRIGGER interrupt_intent`;
+    yield* sql`CREATE TRIGGER interrupt_revision_receipt BEFORE UPDATE ON exodus_workbench_documents
+      WHEN NEW.pending_digest IS NULL BEGIN SELECT RAISE(ABORT,'cannot settle'); END`;
+    expect(yield* workbenchDocuments(edit)).toEqual({ kind: "failed" });
+    expect(yield* fs.readFileString(file)).toBe(edit.contents);
+    expect(yield* workbenchDocuments({ action: "read", documentId, botId: owner })).toEqual({
+      kind: "denied",
+    });
+    expect(yield* workbenchDocuments({ action: "list" })).toMatchObject({
+      kind: "list",
+      documents: [{ documentId, recoveryRequired: true }],
+    });
+    yield* sql`DROP TRIGGER interrupt_revision_receipt`;
+    yield* fs.writeFileString(file, "a separate external edit");
+    expect(yield* workbenchDocuments(edit)).toEqual({ kind: "conflict" });
+    expect(yield* fs.readFileString(file)).toBe("a separate external edit");
+    // Repair to the recorded write result. Replaying must not write the file again.
+    yield* fs.writeFileString(file, edit.contents);
+    const disk = yield* workbenchDocuments({ action: "read", documentId });
+    const recovered = yield* workbenchDocuments(edit);
+    expect(disk.kind).toBe("read");
+    expect(recovered.kind).toBe("saved");
+    if (disk.kind !== "read" || recovered.kind !== "saved") return yield* Effect.die(recovered);
+    expect(recovered.mtimeNs).toEqual(disk.mtimeNs);
+    expect(recovered.document).not.toHaveProperty("recoveryRequired");
+    expect(yield* workbenchDocuments(edit)).toEqual(recovered);
+    expect(yield* workbenchDocuments({ action: "history", documentId })).toMatchObject({
+      kind: "history",
+      versions: [{ digest: recovered.digest }, { digest: saved.digest }],
+    });
+  }).pipe(Effect.provide(runtime())),
 );

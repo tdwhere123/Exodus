@@ -415,57 +415,34 @@ export const make = Effect.gen(function* () {
         .pipe(Effect.mapError(fail("getViewer"))),
 
     listChangeRequests: (input) =>
-      cli
-        .listPullRequests({
-          cwd: input.cwd,
-          repository: input.repository,
-          host: input.host,
-          state: input.state,
-          involvement: input.involvement,
-          viewer: input.viewer,
-          limit: input.limit,
-          query: input.query,
-          cursor: input.cursor,
-          filters: input.filters,
-        })
-        .pipe(
-          Effect.mapError(fail("listChangeRequests")),
-          Effect.map((page) => ({
-            ...page,
-            items: page.items.map((item) => ({
+      cli.listPullRequests(input).pipe(
+        Effect.mapError(fail("listChangeRequests")),
+        Effect.map((page) => ({
+          ...page,
+          items: page.items.map((item) => ({
+            ...item,
+            author: withAvatar(item.author, new Map<string, string>(), input.host),
+          })),
+        })),
+      ),
+
+    listOpenedChangeRequests: (input) =>
+      cli.listOpenedPullRequests(input).pipe(Effect.mapError(fail("listOpenedChangeRequests"))),
+
+    listChangeRequestsAcross: (input) =>
+      cli.searchPullRequests(input).pipe(
+        Effect.mapError(fail("listChangeRequestsAcross")),
+        Effect.flatMap((batch) =>
+          Effect.map(unresolvedBySearch(input, batch), (unresolved) => ({
+            truncated: batch.truncated,
+            items: batch.items.map((item) => ({
               ...item,
               author: withAvatar(item.author, new Map<string, string>(), input.host),
             })),
+            unresolved,
           })),
         ),
-
-    listChangeRequestsAcross: (input) =>
-      cli
-        .searchPullRequests({
-          cwd: input.cwd,
-          host: input.host,
-          repositories: input.repositories,
-          state: input.state,
-          involvement: input.involvement,
-          viewer: input.viewer,
-          limit: input.limit,
-          query: input.query,
-          cursor: input.cursor,
-          filters: input.filters,
-        })
-        .pipe(
-          Effect.mapError(fail("listChangeRequestsAcross")),
-          Effect.flatMap((batch) =>
-            Effect.map(unresolvedBySearch(input, batch), (unresolved) => ({
-              truncated: batch.truncated,
-              items: batch.items.map((item) => ({
-                ...item,
-                author: withAvatar(item.author, new Map<string, string>(), input.host),
-              })),
-              unresolved,
-            })),
-          ),
-        ),
+      ),
 
     listChangeRequestStats: (input) =>
       cli

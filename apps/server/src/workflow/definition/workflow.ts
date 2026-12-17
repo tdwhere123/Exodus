@@ -1,3 +1,4 @@
+import { claimBufferedSignal } from "../signal/workflowMailbox.ts";
 // The author-facing primitives. A workflow body is replayed after a restart, so anything that
 // touches the world goes through `step`; these are all a body may use.
 import * as Cause from "effect/Cause";
@@ -386,11 +387,6 @@ interface WaitOptions<A, I> {
   readonly watch?: Schema.Json | undefined;
 }
 
-const sameAddress = (left: WorkflowStore.SignalAddress, right: WorkflowStore.SignalAddress) =>
-  "runId" in left
-    ? "runId" in right && left.runId === right.runId && left.wait === right.wait
-    : "channel" in right && left.workflow === right.workflow && left.channel === right.channel;
-
 const waitClaimed = Effect.fnUntraced(function* <A, I>(
   run: RunContext["Service"],
   kind: "wait" | "ask",
@@ -412,26 +408,8 @@ const waitClaimed = Effect.fnUntraced(function* <A, I>(
     wake: ReturnType<typeof wakeOf>,
     token: DurableDeferred.Token,
   ) {
-    const passed = new Set<string>();
-    while (true) {
-      const early = yield* run.store.mailNext(addresses, passed);
-      if (early === undefined) return;
-      const value = WorkflowStore.jsonValue(early.valueJson);
-      if (Result.isFailure(yield* fits(value))) {
-        // Kept when it went to a channel: another run, or another version, may read it.
-        if (sameAddress(early.address, here)) yield* run.store.mailDelete(early.signalId);
-        passed.add(early.signalId);
-        continue;
-      }
-      const woke = { expired: false, value };
-      const outcome = yield* run.store.mailDeliver(early.signalId, run.runId, name, woke);
-      // Another wait on the same key took that one; there may be a next.
-      if (outcome === "gone") continue;
-      // Another signal claimed this wait first: its wake, or the sweep, carries what it claimed.
-      if (outcome === "claimed") return;
-      yield* DurableDeferred.succeed(wake, { token, value: woke });
-      return;
-    }
+    const woke = yield* claimBufferedSignal(run.store, addresses, run.runId, name, fits);
+    if (woke !== undefined) yield* DurableDeferred.succeed(wake, { token, value: woke });
   });
   const first = wakeOf(name);
   const firstToken = yield* DurableDeferred.token(first);

@@ -1,3 +1,7 @@
+import {
+  readOpenedPullRequestPage,
+  type OpenedPullRequestInput,
+} from "./gitHubOpenedPullRequests.ts";
 import { isCommitSha, normalizeHost } from "@exodus/source-control-core/server/pullRequestUtils";
 import {
   diffFileSection,
@@ -558,6 +562,13 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly cursor?: ProviderListCursor | undefined;
       readonly filters?: PullRequestListFilters | undefined;
     }) => Effect.Effect<GitHubPullRequestListBatch, GitHubPullRequestApiError>;
+
+    readonly listOpenedPullRequests: (
+      input: OpenedPullRequestInput,
+    ) => Effect.Effect<
+      NonNullable<Effect.Success<ReturnType<typeof readOpenedPullRequestPage>>>,
+      GitHubPullRequestApiError
+    >;
 
     readonly searchPullRequests: (input: {
       readonly cwd: string;
@@ -1893,6 +1904,22 @@ export const make = Effect.gen(function* () {
     getViewerLogin: Effect.fn("GitHubPullRequestApi.getViewerLogin")(function (input) {
       return getRoutingIdentity(input).pipe(Effect.map((identity) => identity.viewer));
     }),
+
+    listOpenedPullRequests: Effect.fn("GitHubPullRequestApi.listOpenedPullRequests")(
+      function* (input) {
+        const operation = "listOpenedPullRequests";
+        const { owner, name } = parseRepositorySelector(input.repository);
+        if (!owner || !name)
+          return yield* new GitHubRepositorySelectorError({ cwd: input.cwd, operation });
+        const page = yield* readOpenedPullRequestPage(client, { ...input, owner, name }).pipe(
+          graphql({ ...input, operation }),
+        );
+        return (
+          page ??
+          (yield* readError(input.cwd, operation, "Incomplete creation-ordered pull request page."))
+        );
+      },
+    ),
 
     listPullRequests: Effect.fn("GitHubPullRequestApi.listPullRequests")(function (input) {
       const fallbackMaxRows = Math.max(input.limit + 1, PULL_REQUEST_FALLBACK_MAX_ROWS);

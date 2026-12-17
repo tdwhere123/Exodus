@@ -21,9 +21,7 @@ import {
   sameOriginHref,
 } from "./caldav.ts";
 import {
-  CALENDAR_DEFAULT_FUTURE_DAYS,
-  CALENDAR_DEFAULT_PAST_DAYS,
-  CALENDAR_DEFAULT_REMINDER_LEAD_MINUTES,
+  resolveCalendarPollIntervalMs,
   CALENDAR_MAX_RESPONSE_BYTES,
   calendarSourceDefinition,
   normalizeCalendarTarget,
@@ -42,6 +40,7 @@ import {
 } from "./exchange.ts";
 import {
   calendarBatch,
+  calendarWindow,
   calendarSnapshotWitness,
   decodeCalendarCheckpoint,
   type CalendarCursorState,
@@ -71,7 +70,6 @@ export {
   type CalendarReadRequest,
 } from "./exchange.ts";
 
-const DAY_MS = 86_400_000;
 const decodeSubscriptionConfig = makeSubscriptionConfigDecoder(calendarSourceDefinition);
 const decodeInstant = Schema.decodeUnknownOption(ObservationInstant);
 
@@ -79,18 +77,6 @@ function observedAt(now: DateTime.Utc): ObservationInstant {
   return Option.getOrElse(decodeInstant(DateTime.formatIso(now)), () =>
     ObservationInstant.make("1970-01-01T00:00:00.000Z"),
   );
-}
-
-function windowFor(config: CalendarSubscriptionConfig, nowMs: number): CalendarWindow {
-  const past = config.pastDays ?? CALENDAR_DEFAULT_PAST_DAYS;
-  const future = config.futureDays ?? CALENDAR_DEFAULT_FUTURE_DAYS;
-  const lead = config.reminderLeadMinutes ?? CALENDAR_DEFAULT_REMINDER_LEAD_MINUTES;
-  return {
-    startMs: nowMs - past * DAY_MS,
-    endMs: nowMs + future * DAY_MS,
-    nowMs,
-    reminderLeadMs: lead * 60_000,
-  };
 }
 
 function iso(ms: number): string {
@@ -668,6 +654,7 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
       batch,
       // Even a partial incremental page contains live changes. A replacement sweep never does.
       calendarDelta: scan.kind === "incremental",
+      continueCollection: complete === null || next.owedReminders.length > 0,
       checkpoint: encodeCalendarCheckpoint(
         next,
         complete === null ? scan : undefined,
@@ -676,6 +663,8 @@ const collectGoogleCheckpoint = Effect.fn("CalendarCollector.collectGoogleCheckp
     };
   },
 );
+
+export { calendarCheckpointHasWork } from "./facts.ts";
 
 export const CALENDAR_CHECKPOINT_TOKEN = "calendar-checkpoint:v1";
 
@@ -691,7 +680,7 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
     const now = DateTime.toUtc(yield* DateTime.now);
     const nowMs = DateTime.toEpochMillis(now);
     const observed = observedAt(now);
-    const window = windowFor(config, nowMs);
+    const window = calendarWindow(config, nowMs);
     const durable = checkpoint !== undefined;
     if (cursor?.cursorToken === CALENDAR_CHECKPOINT_TOKEN && checkpoint == null) {
       return yield* Effect.fail(transient());
@@ -718,6 +707,12 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
         maxFacts: budget.maxFacts,
         authorityGeneration,
       });
+    const refreshWindow =
+      config.access === "ics" &&
+      (previous.icsExpandedUntil === undefined ||
+        nowMs + window.reminderLeadMs + resolveCalendarPollIntervalMs(config) >=
+          previous.icsExpandedUntil ||
+        window.endMs - previous.icsExpandedUntil >= 12 * 60 * 60_000);
     const read = yield* config.access === "google"
       ? readGoogle(
           exchange,
@@ -732,8 +727,8 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
         : readIcs(
             exchange,
             normalizeCalendarTarget(config),
-            previous.etag,
-            previous.modified,
+            refreshWindow ? null : previous.etag,
+            refreshWindow ? null : previous.modified,
             window,
             nowMs,
           );
@@ -747,6 +742,10 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
       // As on Google, do not mark a reminder emitted during a DAV recovery gap.
       deferReminders: durable && (read.gap !== null || previous.trimmed),
     });
+    const next =
+      config.access === "ics" && !read.unchanged
+        ? { ...diff.cursor, icsExpandedUntil: window.endMs }
+        : diff.cursor;
     const gap = diff.gapReason === null ? null : historyGap(diff.gapReason, cursor, observed);
     const mode =
       read.mode === "incremental" && gap === null && !diff.pending
@@ -756,7 +755,7 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
       subscriptionId: subscription.subscriptionId,
       facts: diff.facts,
       cursor,
-      next: diff.cursor,
+      next,
       observedAt: observed,
       mode,
       gap,
@@ -767,7 +766,8 @@ export function makeCalendarCollectorDriver(exchange: CalendarReadExchange) {
       batch,
       // ICS is snapshot-only: diff against the last complete baseline, not a sync token.
       calendarDelta: config.access === "ics" || read.mode === "incremental",
-      checkpoint: durable ? encodeCalendarCheckpoint(diff.cursor) : null,
+      continueCollection: diff.pending,
+      checkpoint: durable ? encodeCalendarCheckpoint(next) : null,
     };
   });
   const driver = defineObservationCollectorDriver<CalendarSubscriptionConfig>({

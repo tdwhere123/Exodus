@@ -99,7 +99,11 @@ function Manifest({ manifest }: { readonly manifest: BackupManifestSummary }) {
 }
 
 function Preview({ preview }: { readonly preview: BackupVerifyResult["restorePreview"] }) {
-  if (!preview || !preview.databasePresent || preview.projects.length === 0)
+  if (
+    !preview ||
+    !preview.databasePresent ||
+    (preview.projects.length === 0 && !preview.missingReferences?.length)
+  )
     return (
       <p>
         {!preview ? (
@@ -131,10 +135,7 @@ function Preview({ preview }: { readonly preview: BackupVerifyResult["restorePre
       </h3>
       {preview.truncated ? (
         <p>
-          <T>
-            Only the first 500 project folders were checked. Check the remaining folders before
-            restoring.
-          </T>
+          <T>All project folders were checked; only the first 500 are shown.</T>
         </p>
       ) : null}
       <ul className="max-h-48 space-y-2 overflow-auto text-(length:--ex-text-ui)">
@@ -152,6 +153,16 @@ function Preview({ preview }: { readonly preview: BackupVerifyResult["restorePre
             <p>{statusLabel(p.status)}</p>
           </li>
         ))}
+        {preview.missingReferences?.length ? (
+          <li className="space-y-1">
+            <T>Other folders to map or reconnect</T>
+            {preview.missingReferences.map((reference) => (
+              <p key={reference.kind + ":" + reference.targetPath} className="break-all">
+                <code>{reference.targetPath}</code>
+              </p>
+            ))}
+          </li>
+        ) : null}
       </ul>
     </div>
   );
@@ -222,9 +233,8 @@ export function BackupSettingsSection({
       if (request.action === "restore") setQueued(true);
     } catch {
       if (version === requestVersion.current) setFailed(true);
-    } finally {
-      if (version === requestVersion.current) setManaging(false);
     }
+    if (version === requestVersion.current) setManaging(false);
   };
   const inspect = useEffectEvent(async () =>
     actions?.manage?.({ confirmed: true, action: "inspect" }),

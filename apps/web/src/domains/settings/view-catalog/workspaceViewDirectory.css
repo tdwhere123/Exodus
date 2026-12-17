@@ -101,7 +101,7 @@
   }
 }
 [data-view-mark] {
-  font-size: 22px;
+  font-size: var(--ex-text-display);
   inline-size: 1.78em;
   aspect-ratio: 1;
   flex: none;
@@ -171,7 +171,7 @@
       color: var(--ex-text-muted);
     }
     [data-view-mark] {
-      font-size: 32px;
+      font-size: calc(var(--ex-text-display) * 1.45);
     }
   }
   > p {

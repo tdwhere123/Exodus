@@ -4,7 +4,6 @@ import type { ComponentProps, ReactNode, Ref } from "react";
 
 import { Spinner } from "~/ui/layout/spinner";
 import { MatterTimeline } from "~/domains/work/matter/MatterTimeline";
-import { resolveExodusMcpToolId } from "@exodus/shared/exodusMcpToolPresentation";
 
 import { TimelinePageButton } from "../pagination/TimelinePageButton";
 import { TimelineRow, TimelineUnreadDivider } from "../TimelineRow";
@@ -15,22 +14,6 @@ export type TimelineSourceStatus = "unbound" | "loading" | "error" | "valid-empt
 
 const viewabilityConfig = { itemVisiblePercentThreshold: 0 };
 const feedRowKey = (row: FeedRow) => row.key;
-
-function latestMatterCall(rows: readonly FeedRow[]) {
-  for (let index = rows.length - 1; index >= 0; index--) {
-    const row = rows[index]!;
-    if (row.kind !== "trace" && row.kind !== "item") continue;
-    const items = row.kind === "trace" ? row.items : [row.item];
-    const call = items.findLast(
-      ({ item }) =>
-        item.type === "dynamic_tool" &&
-        item.status === "completed" &&
-        resolveExodusMcpToolId(item.toolName) === "exodus_matters",
-    );
-    if (call) return call.item.id;
-  }
-  return undefined;
-}
 
 type TimelineRowContext = Omit<
   ComponentProps<typeof TimelineRow>,
@@ -231,7 +214,6 @@ export function TimelineViewport({
     <MatterTimeline
       environmentId={rowProps.environmentId}
       active={visible && enableMatters}
-      lastMatterCall={enableMatters && visible ? latestMatterCall(rows) : undefined}
       sources={sources}
     >
       {contents}

@@ -72,14 +72,13 @@ export function SkillAudience({
         result.value.outcome.kind === "error"
       ) {
         setError(true);
-        return;
+      } else {
+        setReceipt({ botId, version: result.value.outcome.value.version });
       }
-      setReceipt({ botId, version: result.value.outcome.value.version });
     } catch {
       setError(true);
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
   const publisher = publisherForSkill(skill);
   if (row)

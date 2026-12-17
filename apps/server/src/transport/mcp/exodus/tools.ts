@@ -69,6 +69,7 @@ import * as ThreadManagementService from "../../../execution/engine/threads/Thre
 import * as SourceAuthorization from "../../../access/disclosure/SourceAuthorization.ts";
 import * as McpInvocationContext from "../../../protocol/command/McpInvocationContext.ts";
 import * as McpToolAccess from "../access/McpToolAccess.ts";
+import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { RICH_CONTENT_CHANNEL_SELECTION } from "../toolkits/content/html/tools.ts";
 import { BotService } from "../../../bot/identity/BotService.ts";
 import * as PersonaDocuments from "../../../bot/persona/storage/PersonaDocuments.ts";
@@ -259,8 +260,8 @@ const ListBotModelsTool = Tool.make(ListBotModelsToolName, {
 
 const StartWorkerTool = Tool.make(StartWorkerToolName, {
   description:
-    "To delegate one external MCP call, include externalMcp with the granted serverId, version, tool and exact JSON object argumentsJson. Tell the Worker those same arguments in the task. " +
-    "Start a background Worker in a local project or managed scratch. An accepted receipt means queued for dispatch, not that the Worker is running. Do not tell the user it is running without confirmed runtime status. An unconfirmed dispatch must not be retried until reconciliation. If the project needs a grant, the result is a blocking project-grant request and the Worker waits for human approval before starting. A Bot-dispatched Worker routes task questions to the dispatching Bot, which can answer or escalate them to the user. Only the human user can decide approvals. Unobserved results queue a completion wake for the dispatching Bot's conversation.",
+    "For one external MCP call, pass the granted serverId, version, tool and exact argumentsJson object in externalMcp. Include the same arguments in the task. " +
+    "Queue a Worker in a local project or managed scratch. Acceptance is not confirmation of execution; report running only when confirmed. Do not retry unconfirmed dispatch before reconciliation. Required project grants block startup pending human approval. Task questions go to the dispatching Bot, which can answer or escalate. Only the human decides approvals. Unobserved results wake the dispatching conversation.",
   parameters: Schema.Struct({
     requestId: RequestId,
     projectId: StartWorkerPayload.fields.projectId,
@@ -456,7 +457,7 @@ const HistoryContextTool = Tool.make(HistoryContextToolName, {
 
 const MatterTool = Tool.make(MatterToolName, {
   description:
-    "List matters explicitly shared with you with all fields null. Pass snapshotId alone to read the approved text. Include progress to propose an addition or next to suggest a replacement. Only one suggestion per share until human review. Never changes the matter text.",
+    "All null: list matters shared with you. snapshotId alone reads the approved text. With progress, propose an addition; with next, a replacement. One proposal per share until human review; never edits the matter.",
   parameters: Schema.Struct({
     snapshotId: Schema.NullOr(Schema.NonEmptyString),
     ...MatterSuggestion.fields,
@@ -476,6 +477,7 @@ const MatterTool = Tool.make(MatterToolName, {
     ThreadManagementService.ThreadManagementService,
     SourceAuthorization.SourceAuthorization,
     SqlClient.SqlClient,
+    OrchestrationEventStore,
   ],
 })
   .annotate(Tool.Title, "Review shared matters")
@@ -486,7 +488,7 @@ const MatterTool = Tool.make(MatterToolName, {
 
 const OrganizeDocumentsTool = Tool.make(OrganizeDocumentsToolName, {
   description:
-    "List your own daily documents with both arguments null. Set a document's logical folder by ID, or clear it with folder null. Never changes paths, contents or sharing.",
+    "Both null: list your daily documents. Set or clear the logical folder by documentId (null clears). Paths, content and sharing stay unchanged.",
   parameters: Schema.Struct({
     documentId: Schema.NullOr(Schema.NonEmptyString),
     folder: Schema.NullOr(Schema.NonEmptyString),

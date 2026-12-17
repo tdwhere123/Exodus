@@ -114,7 +114,7 @@ advertise `shellOlderSettled` keep only the 25 newest settled top-level threads
 (and any tied with the 25th, pinned, snoozed, live, or above a kept child); the
 snapshot's `olderSettled` names that cut and counts the rest per project. Left-out
 rows load on demand and merge behind shell rows
-([thread families](../../packages/client-runtime/src/legacy-ade/thread-shell/threadFamilies.ts)):
+([thread families](../../apps/mobile/src/legacy-ade/threadShell.ts)):
 the family a thread view or a queued message mounts holds every active thread
 sharing the thread's root, so it also brings back an old settled thread opened by
 link; the Settled shelf reads pages below the cut; searches return the rows of
@@ -124,7 +124,7 @@ server first.
 
 The Settled count is local Settled rows, minus local rows below the cut, plus the
 server's counts
-([older settled threads](../../packages/client-runtime/src/legacy-ade/thread-shell/olderSettledThreads.ts)).
+([older settled threads](../../apps/mobile/src/legacy-ade/threadShell.ts)).
 The counts are re-read when a removal or an old row's arrival or change could
 move them, so archiving any thread costs one small read. A shelf lists an older
 row only above the highest page frontier of the environments that can still
@@ -141,14 +141,10 @@ stream, which stops when the last consumer unmounts; hidden mounted routes still
 count. A registry-local cache retains state and its replay cursor for five idle
 minutes so back navigation can resume without another snapshot download.
 
-The desktop app adds one consumer: a
-[keep-alive](../../apps/web/src/state/threads.ts) mounts every thread whose
-session is starting or running, in each enabled environment. Opening a running
-thread then needs no replay. The shell and detail streams are independent, so
-the shell can report a stop before the detail loads or catches up. A stopped
-thread stays mounted until its own stream is live and shows the stop, and the
-stream then closes and saves the settled state.
-Web and mobile do not keep threads alive.
+Desktop selects thread details through
+[the environment adapter](../../apps/web/src/environments/threads.ts);
+their stream and shell state remain independent. A completed shell row does not
+prove that a mounted detail stream has already applied the same event.
 
 Retain state and cursor together only after an update finishes. Cancellation must
 not advance the cached cursor beyond the applied data, and an old scope must not

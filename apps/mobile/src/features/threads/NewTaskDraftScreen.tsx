@@ -5,7 +5,6 @@ import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMar
 import { DraftThreadHeader } from "./DraftThreadHeader";
 import { useComposerAttachmentActions } from "../../state/use-composer-attachment-actions";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
-import { submittedThreadParams } from "./thread-route-state";
 import { ThreadScreenBinding, ThreadScreenFallback } from "./ThreadScreenHost";
 import { draftThreadShell } from "./draft-thread-shell";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -20,7 +19,6 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { pickableProjectGroups } from "@exodus/client-runtime/workspace";
-import { settlePromise, squashAtomCommandFailure } from "@exodus/client-runtime/transport/rpc";
 import {
   CommonActions,
   StackActions,
@@ -36,32 +34,20 @@ import { KeyboardController } from "react-native-keyboard-controller";
 
 import { AuthOrchestrationOperateScope } from "@exodus/contracts/access";
 import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@exodus/contracts/execution";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@exodus/contracts/content";
 import { resolveEnvironmentMachineKind } from "@exodus/contracts/host";
 
 import { ComposerEditor, type ComposerEditorHandle } from "../../components/ComposerEditor";
 import { composerContextImportsAtom } from "../../state/use-composer-drafts";
-import { abortComposerDraftOperations } from "../../state/composerDraftOperations";
-import { composerContextSendBlockReason } from "../../lib/composerContext";
 import { ComposerInlineControl } from "../../components/ComposerToolbar";
-
-import {
-  composerAttachmentUploadBlockReason,
-  composerAttachmentsStillUploading,
-  composerAttachmentUploadsAtom,
-} from "../../state/composer-attachment-uploads";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { threadContextsOutsideEnvironment } from "@exodus/shared/composerContextReferences";
 
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 
 import {
-  clearComposerDraftContent,
   getComposerDraftSnapshot,
   updateComposerDraftSettings,
-  scheduleUnusedComposerAttachmentCleanup,
 } from "../../state/use-composer-drafts";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
 import { useProjectClone } from "../../state/projectClones";
@@ -69,12 +55,6 @@ import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ProjectCloneBanner } from "./ProjectCloneBanner";
-import {
-  describeUnavailableModelSelection,
-  isModelSelectionUnavailable,
-  resolveSelectableModelSelection,
-} from "../../lib/modelOptions";
-import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
 import {
   useRemoteConnections,
   useRemoteEnvironmentRuntime,
@@ -98,7 +78,7 @@ import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 
-import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope } from "../../state/session";
 
 // Below this (keyboard up on iPad, phone landscape) the hero cannot fit above the composer,
 // so the project and environment pickers move into the composer controls instead.
@@ -208,14 +188,6 @@ export function NewTaskDraftScreen(props: {
       : null,
   );
   const projectClone = projectCloneState === "pending" ? null : projectCloneState;
-  const awaitingKnownClone =
-    projectCloneState === "pending" &&
-    props.initialProjectRef?.cloning === true &&
-    selectedProject !== null &&
-    selectedProject.id === props.initialProjectRef.projectId &&
-    selectedProject.environmentId === props.initialProjectRef.environmentId;
-  const cloneBlocksStart =
-    awaitingKnownClone || (projectClone !== null && projectClone.phase !== "done");
   const cancelProjectClone = useAtomCommand(sourceControlEnvironment.cancelProjectClone, {
     reportFailure: false,
   });
@@ -252,29 +224,6 @@ export function NewTaskDraftScreen(props: {
       navigation.dispatch(StackActions.replace("Home"));
     }
   };
-  const uploadStates = useAtomValue(composerAttachmentUploadsAtom);
-  const attachmentBlockReason = selectedProject
-    ? composerAttachmentUploadBlockReason(
-        {
-          environmentId: selectedProject.environmentId,
-          attachments: flow.attachments,
-          connected: environmentConnected,
-          serverConfig: selectedEnvironmentServerConfig,
-          states: uploadStates,
-        },
-        m,
-      )
-    : null;
-  const attachmentsUploading =
-    environmentConnected &&
-    selectedProject !== null &&
-    composerAttachmentsStillUploading({
-      environmentId: selectedProject.environmentId,
-      attachments: flow.attachments,
-      serverConfig: selectedEnvironmentServerConfig,
-      states: uploadStates,
-    });
-  const queuesInsteadOfStarting = !environmentConnected || attachmentsUploading;
   const promptInputRef = useRef<ComposerEditorHandle>(null);
   const loadedBranchesProjectKeyRef = useRef<string | null>(null);
   const [isReturningToProjectPicker, setIsReturningToProjectPicker] = useState(false);
@@ -348,11 +297,6 @@ export function NewTaskDraftScreen(props: {
       ? idleShareImportPhaseAtom
       : incomingShareImports.phaseAtom(shareImportTarget),
   );
-  // Locks on the route, not the target: the target turns null when server config
-  // drops or the project stops matching, while the import keeps writing the draft.
-  const isImportingShare = useAtomValue(
-    flowKey === undefined ? idleShareFlagAtom : incomingShareImports.inFlightAtom(flowKey),
-  );
   const isIncomingShareTransferPending = Boolean(
     incomingShare && shareImportPhase !== "cancelled" && !isIncomingShareAwaitingServerConfig,
   );
@@ -379,10 +323,6 @@ export function NewTaskDraftScreen(props: {
   const preventRemove =
     (isIncomingShareHoldingRoute && !isProjectPickerReturnActive) || flow.submitting;
   usePreventRemove(preventRemove, () => undefined);
-  const isIncomingShareReady =
-    !props.incomingShareId ||
-    (hasImportedIncomingShare && !incomingShare) ||
-    isIncomingShareUnavailable;
   const appliedInitialProjectKeyRef = useRef<string | null>(null);
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- ends the picker return once the project arrives, else replaces the route with the picker next frame
   useEffect(() => {
@@ -579,160 +519,11 @@ export function NewTaskDraftScreen(props: {
     locked: isComposerInteractionLocked,
   });
 
-  async function handleStart(): Promise<
-    import("@exodus/contracts/protocol/identity").MessageId | null
-  > {
-    const selectedProject = flow.selectedProject;
-    const draftKey = flow.draftKey;
-    if (
-      !selectedProject ||
-      !draftKey ||
-      cloneBlocksStart ||
-      !isIncomingShareReady ||
-      isImportingShare ||
-      isComposerInteractionLocked
-    ) {
-      return null;
-    }
-    if (
-      environmentConnected &&
-      !readEnvironmentScope(selectedProject.environmentId, AuthOrchestrationOperateScope)
-    ) {
-      return null;
-    }
-    const draft = getComposerDraftSnapshot(draftKey);
-    if (appAtomRegistry.get(composerContextImportsAtom)[draftKey]) return null;
-    const modelSelection =
-      resolveSelectableModelSelection(
-        selectedEnvironmentServerConfig,
-        draft.modelSelection ?? null,
-        selectedProject.id,
-      ) ?? flow.selectedModel;
-    const workspaceSelection = flow.resolveWorkspaceSelection(draft.workspaceSelection);
-    const workspaceMode = workspaceSelection.mode;
-    const selectedBranchName = workspaceSelection.branch;
-    const initialMessageText = draft.text.trim();
-
-    if (
-      attachmentBlockReason !== null ||
-      !modelSelection ||
-      (initialMessageText.length === 0 && draft.attachments.length === 0) ||
-      flow.submitting ||
-      (workspaceMode === "worktree" && flow.isGitRepo && !selectedBranchName)
-    ) {
-      return null;
-    }
-    if (
-      environmentConnected &&
-      isModelSelectionUnavailable(
-        selectedEnvironmentServerConfig,
-        modelSelection,
-        selectedProject.id,
-      )
-    ) {
-      const { title, detail } = describeUnavailableModelSelection(
-        selectedEnvironmentServerConfig,
-        modelSelection,
-        selectedProject.id,
-      );
-      Dialog.alert(title, detail);
-      return null;
-    }
-    // Recovery may retain over-cap attachments; block send before uploading a turn the server would reject.
-    if (draft.attachments.length > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-      Dialog.alert(
-        gt("Too many attachments"),
-        gt("Remove attachments until there are at most {max}.", {
-          max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-        }),
-      );
-      return null;
-    }
-
-    const contextBlockReason = composerContextSendBlockReason(draft.context);
-    if (contextBlockReason) {
-      Dialog.alert(gt("Too much context"), contextBlockReason);
-      return null;
-    }
-    const strandedThread = threadContextsOutsideEnvironment({
-      text: draft.text,
-      records: draft.context?.records ?? [],
-      environmentId: selectedProject.environmentId,
-      linkedEnvironments: flow.linkedEnvironments,
-    })[0];
-    if (strandedThread) {
-      const owner = flow.environments.find(
-        (environment) => environment.environmentId === strandedThread.environmentId,
-      )?.environmentLabel;
-      Dialog.alert(
-        gt("Attached thread unavailable"),
-        owner === undefined
-          ? gt(
-              '"{title}" is on another machine. Switch back to its machine or remove it from the draft.',
-              { title: strandedThread.title },
-            )
-          : gt(
-              '"{title}" is on another machine. Switch back to {owner} or remove it from the draft.',
-              { title: strandedThread.title, owner },
-            ),
-      );
-      return null;
-    }
-
-    const message = flow.buildPendingTaskMessage(creationMetadata, {
-      currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
-    });
-    if (!message) {
-      return null;
-    }
-    // Persist locally before clearing or leaving the draft; server setup runs on the thread.
-    flow.setSubmitting(true);
-    const queued = await settlePromise(() => enqueueThreadOutboxMessage(message));
-    flow.setSubmitting(false);
-    if (AsyncResult.isFailure(queued)) {
-      const error = squashAtomCommandFailure(queued);
-      Dialog.alert(
-        gt("Could not queue task"),
-        errorDisplayMessage(error, m) ?? gt("The task could not be saved to the outbox."),
-      );
-      return null;
-    }
-    promptInputRef.current?.blur();
-    navigation.dispatch(
-      CommonActions.setParams(
-        submittedThreadParams(String(message.environmentId), String(message.threadId)),
-      ),
-    );
-    // The composer has moved to the submitted thread; a pick still converting
-    // would otherwise resurrect this draft.
-    abortComposerDraftOperations(draftKey);
-    const draftSnapshot = getComposerDraftSnapshot(draftKey);
-    // The queued message owns the attachments now, so the sweep is deferred
-    // until the write confirms it.
-    clearComposerDraftContent(draftKey, {
-      clearModelSelection: true,
-      clearWorkspaceSelection: true,
-      deferAttachmentCleanup: true,
-    });
-    scheduleUnusedComposerAttachmentCleanup(draftSnapshot.attachments);
-    return message.messageId;
-  }
-
   // Keep the current surface until the local draft selection is ready. Publishing
   // an empty loading surface here flashes between two already-cached threads.
   if (!selectedProject) return null;
 
-  const setupBlockReason =
-    isIncomingShareReady && !isImportingShare
-      ? cloneBlocksStart
-        ? gt("Wait for the project clone to finish.")
-        : flow.submitting
-          ? gt("Starting the thread…")
-          : flow.workspaceMode === "worktree" &&
-              (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
-            ? gt("Choose a base branch before creating a worktree.")
-            : null
-      : gt("Wait for shared content to finish importing.");
+  const setupBlockReason = gt("Project drafts cannot send here. Open Main conversation to send.");
   const chooseProject = () => {
     if (isComposerInteractionLocked) {
       return;
@@ -1120,7 +911,7 @@ export function NewTaskDraftScreen(props: {
         onRemoveDraftImage={flow.removeAttachment}
         onStopThread={() => {}}
         onResumeQueue={null}
-        onSendMessage={handleStart}
+        onSendMessage={async () => null}
         offersSideChat={false}
         onSendCommand={async () => null}
         onReconnectEnvironment={() => onReconnectEnvironment(selectedProject.environmentId)}

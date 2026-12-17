@@ -6,6 +6,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeURL from "node:url";
+import { registerProjectInSettings } from "./project-fixture-journey.mjs";
 
 const folderName = "journey-project-files";
 const fileName = "journey-notes.md";
@@ -272,18 +273,8 @@ async function attachSaveUiWitness(page, original, expected) {
   );
 }
 
-async function registerProject(page, workspace) {
-  await page.getByTestId("shell-cluster-settings").click();
-  await page.locator('[data-slot="settings-nav-item"][data-section="projects"]').click();
-  await page.getByRole("button", { name: "Add folder", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add project folder" });
-  await dialog.getByRole("textbox", { name: "Project folder path" }).fill(workspace);
-  await dialog.getByRole("button", { name: "Add folder", exact: true }).click();
-  await dialog.waitFor({ state: "hidden" });
-  await page
-    .locator('[data-slot="project-folder-item"]')
-    .getByText(workspace, { exact: true })
-    .waitFor();
+async function registerProject(page, workspace, markStage) {
+  await registerProjectInSettings(page, workspace, markStage);
   await page.getByRole("button", { name: "Back to workspace", exact: true }).click();
 }
 
@@ -432,7 +423,7 @@ export async function exerciseProjectFiles({ initialLink, openBot, restartHost, 
 
   markStage("files-register-project");
   const { context, page } = await openBot(initialLink, rpc.observe);
-  await registerProject(page, workspace);
+  await registerProject(page, workspace, markStage);
   const explorer = await openFile(page, markStage, "initial");
   markStage("files-initial-preview");
   await assertPreview(explorer, before);

@@ -16,6 +16,7 @@ import { MatterToolName } from "../../../src/access/tool-policy/toolExposurePoli
 import { BotService } from "../../../src/bot/identity/BotService.ts";
 import { makeCommandDispatch } from "../../../src/composition/runtime/CommandDispatch.ts";
 import { EventSinkV2 } from "../../../src/execution/engine/commit/EventSink.ts";
+import { OrchestrationEventStore } from "../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { runDaemonWithOptions } from "../../../src/execution/engine/effects/EffectWorker.ts";
 import { changeMatter, queryMatters } from "../../../src/work/matter/matters.ts";
 import { productionPiLayer } from "../execution/executionRuntime.testkit.ts";
@@ -73,6 +74,8 @@ it.live(
         if (matter.kind !== "open" || !matter.shares[0]) throw new Error("Missing share");
         const snapshotId = matter.shares[0].snapshotId;
         const proposal = { progress: "Forecast checked", next: "Sunday" };
+        const events = yield* OrchestrationEventStore;
+        const beforeProposal = yield* events.latestExodusSequence;
         pi.endpoint.enqueue(
           call("find", { query: MatterToolName }, "tool_search"),
           call("list", { snapshotId: null, progress: null, next: null }),
@@ -112,6 +115,16 @@ it.live(
           text: privateText,
           shares: [{ snapshotId, suggestion: proposal }],
         });
+        const throughSequence = yield* events.latestExodusSequence;
+        const deltas = yield* events.readExodusEventsPage({
+          afterSequence: beforeProposal,
+          throughSequence,
+          limit: 100,
+        });
+        expect(
+          deltas.map(({ event }) => event.change).filter((change) => change.kind === "invalidate"),
+        ).toEqual([{ kind: "invalidate", scope: "matters" }]);
+        expect(JSON.stringify(deltas)).not.toContain(privateText.decisions);
       }).pipe(Effect.provide(productionPiLayer(pi)));
     }).pipe(Effect.provide(piTestServices)),
 );

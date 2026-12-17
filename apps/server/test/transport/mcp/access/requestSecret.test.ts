@@ -36,6 +36,7 @@ import { BotHistoryService } from "../../../../src/conversation/history/BotHisto
 import { RichContentService } from "../../../../src/content/rich/richContentService.ts";
 import * as ThreadManagementService from "../../../../src/execution/engine/threads/ThreadManagementService.ts";
 import { WorkService } from "../../../../src/work/item/workService.ts";
+import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { makeCallerContext } from "../../../../src/transport/mcp/access/callerContext.ts";
 import { makeRequestSecret } from "../../../../src/transport/mcp/access/requestSecret.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
@@ -293,6 +294,7 @@ describe("requestSecret", () => {
               Layer.mock(BotHistoryService)({}),
               Layer.mock(RichContentService)({}),
               Layer.mock(WorkService)({}),
+              Layer.mock(OrchestrationEventStore)({}),
               Layer.succeed(SqlClient.SqlClient, {} as never),
             ),
           ),

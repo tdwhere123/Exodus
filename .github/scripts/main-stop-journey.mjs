@@ -135,7 +135,8 @@ export async function exerciseMainStop({
   const input = () => app.page.locator('[data-slot="composer-input"]');
   const send = () => app.page.locator('[data-slot="composer-send-button"]');
   const stop = () => app.page.getByRole("button", { name: "Stop run", exact: true });
-  const paused = () => app.page.getByText("Stopped · 0 queued paused", { exact: true });
+  const paused = () =>
+    app.page.locator('[data-slot="queue-status"]').getByText("Queue paused", { exact: true });
   const resumeAndSend = () => app.page.getByRole("button", { name: "Resume & send", exact: true });
   const row = (text) => app.timeline.getByText(text, { exact: true });
   const exactlyOne = async (locator) => {

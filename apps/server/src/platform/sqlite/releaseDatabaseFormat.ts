@@ -28,6 +28,10 @@ export const releaseMigrationManifest = [
   [21, "DocumentOrganization"],
   [22, "MatterReceipts"],
   [23, "MatterSuggestions"],
+  [24, "WorkbenchRevisionIntents"],
+  [25, "ObservationCollectorBackoff"],
+  [26, "CalendarEntityOrder"],
+  [27, "ExternalCollectionCoverage"],
 ] as const;
 export const differentProfileMessage =
   "This is not a compatible Exodus release database. Start with a new Exodus profile, or open the original profile with its matching build. No migration or reset was attempted.";

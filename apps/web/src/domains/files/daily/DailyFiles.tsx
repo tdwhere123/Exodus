@@ -1,3 +1,4 @@
+import { createFileDraftSessions, type FileDraftAccess } from "@exodus/client-runtime/workspace";
 import type { DocumentTransferResult } from "@exodus/contracts/content";
 import type { BotId, EnvironmentId, ProjectId } from "@exodus/contracts/protocol/identity";
 import type {
@@ -42,6 +43,7 @@ type Props = {
   bots: readonly Partner[];
   projects: readonly Project[];
   canWrite: boolean;
+  draftAccess: FileDraftAccess;
   execute: (
     input: WorkbenchDocumentCommand,
   ) => Promise<WorkbenchDocumentResult | DocumentTransferResult | null>;
@@ -67,6 +69,10 @@ function readPins(key: string): Pins {
   return { opened: [], favorites: [] };
 }
 
+const documentDraft = createFileDraftSessions(
+  (file: OpenDocument) => file.contents !== file.original,
+);
+
 export function DailyFiles({
   initialBotId,
   environmentId,
@@ -74,6 +80,7 @@ export function DailyFiles({
   bots,
   projects,
   canWrite,
+  draftAccess,
   execute,
   onProject,
 }: Props) {
@@ -101,6 +108,12 @@ export function DailyFiles({
   const root = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
   const inFlight = useRef(false);
+  const mounted = useRef(false);
+  const draftSession = useRef<ReturnType<typeof documentDraft> | null>(null);
+  const detach = useRef<(() => void) | null>(null);
+  const latestRead = useRef<OpenDocument | null>(null);
+  const [comparison, setComparison] = useState<OpenDocument | null>(null);
+  const conflictText = gt("The file already exists or has changed. Your changes were not saved.");
   const dirty = opened !== null && opened.contents !== opened.original;
   const target =
     typeof section === "object" ? bots.find((b) => b.botId === section.botId) : bots[0];
@@ -149,6 +162,48 @@ export function DailyFiles({
       generation.current++;
     };
   }, [visible, inDocument]);
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- release the external draft subscription on unmount; a pending Host save may still rebase the retained draft.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      detach.current?.();
+      detach.current = null;
+      draftSession.current = null;
+      latestRead.current = null;
+    };
+  }, []);
+
+  function leaveDocument() {
+    detach.current?.();
+    detach.current = null;
+    draftSession.current = null;
+    latestRead.current = null;
+    setComparison(null);
+    setOpened(null);
+  }
+
+  async function compareWithCurrent() {
+    const session = draftSession.current;
+    const document = session?.current()?.document;
+    if (!session || !document) return;
+    const current = await execute({ action: "read", documentId: document.documentId }).catch(
+      () => null,
+    );
+    if (
+      current?.kind !== "read" ||
+      current.contents === undefined ||
+      !mounted.current ||
+      session !== draftSession.current ||
+      !session.current() ||
+      current.document.documentId !== document.documentId
+    )
+      return;
+    const comparison = { ...current, contents: current.contents, original: current.contents };
+    latestRead.current = comparison;
+    setComparison(comparison);
+  }
+
   function choose(next: Section) {
     if (dirty || inFlight.current) return;
     setSection(next);
@@ -159,18 +214,26 @@ export function DailyFiles({
     setCreating(false);
     setTitle("");
     setRail("auto");
-    setOpened(null);
+    leaveDocument();
   }
   async function change(input: WorkbenchDocumentCommand) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setMessage("");
+    setComparison(null);
+    const scope = draftAccess.current();
+    const saving = input.action === "edit" ? draftSession.current : null;
     const result = await execute(input).catch(() => null);
     inFlight.current = false;
-    setBusy(false);
+    if (draftAccess.current() !== scope) {
+      if (mounted.current) setBusy(false);
+      return;
+    }
+    if (mounted.current) setBusy(false);
+    if (!mounted.current && (saving === null || result?.kind !== "saved")) return;
     if (result?.kind === "conflict") {
-      setMessage(gt("The file already exists or has changed. Your changes were not saved."));
+      setMessage(conflictText);
       return;
     }
     if (!result || (result.kind !== "read" && result.kind !== "saved")) {
@@ -192,7 +255,35 @@ export function DailyFiles({
       return;
     }
     const { document, digest, mtimeNs } = result;
-    setOpened({ document, digest, mtimeNs, contents, original: contents });
+    const fresh = { document, digest, mtimeNs, contents, original: contents };
+    if (saving) {
+      const retained = saving.current();
+      if (retained) {
+        saving.set({ ...fresh, contents: retained.contents });
+        if (mounted.current) latestRead.current = fresh;
+      }
+      return;
+    }
+    if (scope) {
+      detach.current?.();
+      const session = documentDraft(
+        scope,
+        JSON.stringify([environmentId, document.documentId]),
+        fresh,
+        draftAccess,
+      );
+      draftSession.current = session;
+      latestRead.current = fresh;
+      detach.current = session.attach(setOpened);
+      const retained = session.current();
+      if (retained && retained.contents !== retained.original) {
+        if (digest !== retained.digest || mtimeNs !== retained.mtimeNs) setMessage(conflictText);
+      } else {
+        session.set(fresh);
+      }
+    } else {
+      setOpened(fresh);
+    }
     setCreating(false);
     setTitle("");
     setRail("auto");
@@ -407,9 +498,32 @@ export function DailyFiles({
               file={opened}
               canWrite={canWrite}
               busy={busy}
-              onChange={(contents) => setOpened({ ...opened, contents })}
+              compare={message === conflictText ? compareWithCurrent : undefined}
+              latest={comparison?.contents}
+              onUseLatest={
+                comparison
+                  ? () => {
+                      const draft = draftSession.current?.current();
+                      if (draft)
+                        draftSession.current?.set({ ...comparison, contents: draft.contents });
+                      setMessage("");
+                      setComparison(null);
+                    }
+                  : undefined
+              }
+              onChange={(contents) => {
+                const current = draftSession.current?.current();
+                if (current) draftSession.current?.set({ ...current, contents });
+              }}
+              onDiscard={() => {
+                draftSession.current?.set(
+                  latestRead.current ?? { ...opened, contents: opened.original },
+                );
+                setMessage("");
+                void change({ action: "read", documentId: opened.document.documentId });
+              }}
               onBack={() => {
-                setOpened(null);
+                leaveDocument();
                 setMessage("");
               }}
               favorite={pins.favorites.includes(opened.document.documentId)}

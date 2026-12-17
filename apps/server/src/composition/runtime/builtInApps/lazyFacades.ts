@@ -732,6 +732,10 @@ export const layerLazyWorkflowForge = Layer.effect(
         create: (input) => withForge((f) => f.issues.create(input)),
       },
       pullRequests: {
+        openedPage: (project, after, limit) =>
+          withForge((f) => f.pullRequests.openedPage(project, after, limit)),
+        listPage: (query, cursors) =>
+          withForge((forge) => forge.pullRequests.listPage(query, cursors)),
         list: (query) => withForge((f) => f.pullRequests.list(query)),
         read: (pullRequest) => withForge((f) => f.pullRequests.read(pullRequest)),
         comment: (pullRequest, body) => withForge((f) => f.pullRequests.comment(pullRequest, body)),

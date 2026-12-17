@@ -13,6 +13,7 @@ import {
 import { ObservationFactSink } from "@exodus/observation-core/sink";
 import { BUILTIN_OBSERVATION_SOURCE_KINDS } from "@exodus/observation-core/source";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -49,6 +50,7 @@ import {
 import {
   makePullRequestWaitSweep,
   pullRequestWaitSubscriptionId,
+  writePullRequestCheckGrace,
 } from "../../../src/workflow/observation/pullRequestFeedWait.ts";
 import type { Woke } from "../../../src/workflow/definition/workflow.ts";
 
@@ -119,126 +121,168 @@ const seedWorkflowSubscription = Effect.gen(function* () {
 
 const cursorKey = "workflow-wait:cursor";
 
-it.effect("persists a pull request history gap and leaves the wait open for fresh standing", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(Date.parse(t0));
-    const store = yield* WorkflowStore.WorkflowStore;
-    const feed = yield* ObservationChangeFeed;
-    const sink = yield* ObservationFactSink;
-    const runId = "waiting-for-review";
-    const name = "checks";
-    const url = "https://github.com/example/project/pull/12";
-    const subscriptionId = pullRequestWaitSubscriptionId(runId, name);
-    const sourceKind = BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest;
-    const scope = {
-      consumer: "workflow",
-      consumerId: subscriptionId,
-      subscriptionId,
-      sourceKind,
-    } as const;
-    yield* createSubscriptionInTx({
-      subscriptionId,
-      sourceKind,
-      targetKey: url,
-      credentialScopeKey: "project:review",
-      filterDigest: "workflow-wait",
-      ownerKind: "user_private",
-      ownerId: "user",
-      projectId: null,
-      exclusiveBotId: null,
-      schedule: null,
-      nextDueAt: null,
-      status: "active",
-      createdAt: t0,
-      updatedAt: t0,
-    });
-    yield* store.runStarted({
-      runId,
-      workflow: "review",
-      version: 1,
-      engineTag: "review@1",
-      idempotencyKey: runId,
-      input: {},
-    });
-    yield* store.waitOpened({
-      runId,
-      name,
-      workflow: "review",
-      key: undefined,
-      token: "wait-token",
-      schemaJson: "{}",
-      requestJson: null,
-      watchJson: WorkflowStore.jsonText({
-        kind: "pullRequest",
-        until: "checks",
-        pullRequest: { project: "project", url },
-      }),
-      deadline: "2026-11-27T00:10:00.000Z",
-    });
-    const standing = {
-      state: "open",
-      checks: "passing",
-      mergeability: "mergeable",
-      url,
-    } satisfies PullRequestStanding;
-    const batch = (version: number, at: string): ObservationFactBatch => {
-      const base = makeBatch([], version, at);
-      return {
-        ...base,
+it.effect.each(["history gap", "failed collection", "uninterrupted"] as const)(
+  "keeps a pull request wait tied to continuous observations (%s)",
+  (interruption) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(t0));
+      const store = yield* WorkflowStore.WorkflowStore;
+      const feed = yield* ObservationChangeFeed;
+      const sink = yield* ObservationFactSink;
+      const runId = "waiting-for-review";
+      const name = "checks";
+      const url = "https://github.com/example/project/pull/12";
+      const subscriptionId = pullRequestWaitSubscriptionId(runId, name);
+      const sourceKind = BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest;
+      const scope = {
+        consumer: "workflow",
+        consumerId: subscriptionId,
         subscriptionId,
         sourceKind,
-        nextCursor: { ...base.nextCursor, subscriptionId },
-        coverageInterval: { ...base.coverageInterval, subscriptionId },
-      };
-    };
-    const wakes: Array<typeof Woke.Type> = [];
-    const sweep = yield* makePullRequestWaitSweep({
-      store,
-      forge: unavailable,
-      feed: Option.some(feed),
-      wake: (_wait, value) =>
-        Effect.sync(() => {
-          wakes.push(value);
+      } as const;
+      yield* createSubscriptionInTx({
+        subscriptionId,
+        sourceKind,
+        targetKey: url,
+        credentialScopeKey: "project:review",
+        filterDigest: "workflow-wait",
+        ownerKind: "user_private",
+        ownerId: "user",
+        projectId: null,
+        exclusiveBotId: null,
+        schedule: null,
+        nextDueAt: null,
+        status: "active",
+        createdAt: t0,
+        updatedAt: t0,
+      });
+      yield* store.runStarted({
+        runId,
+        workflow: "review",
+        version: 1,
+        engineTag: "review@1",
+        idempotencyKey: runId,
+        input: {},
+      });
+      yield* store.waitOpened({
+        runId,
+        name,
+        workflow: "review",
+        key: undefined,
+        token: "wait-token",
+        schemaJson: "{}",
+        requestJson: null,
+        watchJson: WorkflowStore.jsonText({
+          kind: "pullRequest",
+          until: "checks",
+          pullRequest: { project: "project", url },
         }),
-    });
-    yield* TestClock.setTime(Date.parse(t1));
-    const historyGap = {
-      reason: "Upstream history expired",
-      gapFromAt: t0,
-      gapThroughAt: t1,
-      detectedAt: t1,
-    };
-    const gap = yield* sink.commit({ ...batch(1, t1), historyGap }, null);
-    const expected = yield* pollObservationFeedStep({
-      scope,
-      afterCursor: null,
-      match: () => false,
-    });
-    assert.equal(expected.kind, "history_gap");
-    yield* sweep;
-    assert.deepEqual(yield* readConsumerCursorInTx(scope), expected.nextCursor);
-    assert.isNull((yield* store.waitAt({ runId, wait: name }))?.woke_json);
-    assert.deepEqual(wakes, []);
+        deadline: "2026-11-27T00:10:00.000Z",
+      });
+      const standing = {
+        state: "open",
+        checks: "passing",
+        mergeability: "mergeable",
+        url,
+      } satisfies PullRequestStanding;
+      const batch = (version: number, at: string): ObservationFactBatch => {
+        const base = makeBatch([], version, at);
+        return {
+          ...base,
+          subscriptionId,
+          sourceKind,
+          nextCursor: { ...base.nextCursor, subscriptionId },
+          coverageInterval: { ...base.coverageInterval, subscriptionId },
+        };
+      };
+      const wakes: Array<typeof Woke.Type> = [];
+      const sweep = yield* makePullRequestWaitSweep({
+        store,
+        forge: unavailable,
+        feed: Option.some(feed),
+        wake: (_wait, value) =>
+          Effect.sync(() => {
+            wakes.push(value);
+          }),
+      });
+      if (interruption !== "history gap") {
+        const start = Date.parse(t0);
+        const noChecks = { ...standing, checks: "none" } as const;
+        let revision: EntityVersion | null = null;
+        for (let index = 0; index < 3; index++) {
+          const now = start + index * 60_000;
+          const at = DateTime.formatIso(DateTime.makeUnsafe(now));
+          yield* TestClock.setTime(now);
+          const result: { readonly cursor: { readonly version: EntityVersion } } =
+            yield* sink.commit(
+              {
+                ...batch(index + 1, at),
+                facts: [
+                  {
+                    dedupeKey: at,
+                    occurredAt: at,
+                    summary: "The same head still has no checks",
+                    payload: { headSha: "stable-head", standing: noChecks },
+                  },
+                ],
+              },
+              revision,
+            );
+          revision = result.cursor.version;
+        }
+        yield* TestClock.setTime(start + 180_000);
+        if (interruption === "failed collection") {
+          const wait = yield* store.waitAt({ runId, wait: name });
+          if (wait === undefined)
+            return yield* Effect.die("Expected the pending pull request wait");
+          yield* writePullRequestCheckGrace(wait, "invalidate");
+        }
+        // The old samples still cover two minutes, but cannot prove continuity across a failure.
+        yield* sweep;
+        assert.deepEqual(
+          wakes,
+          interruption === "uninterrupted" ? [{ expired: false, value: noChecks }] : [],
+        );
+        return;
+      }
+      yield* TestClock.setTime(Date.parse(t1));
+      const historyGap = {
+        reason: "Upstream history expired",
+        gapFromAt: t0,
+        gapThroughAt: t1,
+        detectedAt: t1,
+      };
+      const gap = yield* sink.commit({ ...batch(1, t1), historyGap }, null);
+      const expected = yield* pollObservationFeedStep({
+        scope,
+        afterCursor: null,
+        match: () => false,
+      });
+      assert.equal(expected.kind, "history_gap");
+      yield* sweep;
+      assert.deepEqual(yield* readConsumerCursorInTx(scope), expected.nextCursor);
+      assert.isNull((yield* store.waitAt({ runId, wait: name }))?.woke_json);
+      assert.deepEqual(wakes, []);
 
-    yield* TestClock.setTime(Date.parse(t2));
-    yield* sink.commit(
-      {
-        ...batch(2, t2),
-        facts: [
-          {
-            dedupeKey: "fresh-standing",
-            occurredAt: t2,
-            summary: "Checks passed",
-            payload: { standing },
-          },
-        ],
-      },
-      gap.cursor.version,
-    );
-    yield* sweep;
-    assert.deepEqual(wakes, [{ expired: false, value: standing }]);
-    assert.isUndefined(yield* store.waitAt({ runId, wait: name }));
-  }).pipe(Effect.provide(runtimeLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))),
+      yield* TestClock.setTime(Date.parse(t2));
+      yield* sink.commit(
+        {
+          ...batch(2, t2),
+          facts: [
+            {
+              dedupeKey: "fresh-standing",
+              occurredAt: t2,
+              summary: "Checks passed",
+              payload: { standing },
+            },
+          ],
+        },
+        gap.cursor.version,
+      );
+      yield* sweep;
+      assert.deepEqual(wakes, [{ expired: false, value: standing }]);
+      assert.isUndefined(yield* store.waitAt({ runId, wait: name }));
+    }).pipe(Effect.provide(runtimeLayer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))),
 );
 
 it.effect("publishes a committed workflow milestone through the live fact participant", () =>

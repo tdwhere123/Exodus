@@ -1,5 +1,6 @@
 import { organizeDocuments } from "../../../work/document/documentOrganization.ts";
 import { sharedMatters } from "../../../work/matter/sharedMatters.ts";
+import { OrchestrationEventStore } from "../../../platform/sqlite/OrchestrationEventStore.ts";
 import { OrchestratorMcpFailure } from "@exodus/contracts/protocol/mcp";
 import {
   CreateBotsToolName,
@@ -429,6 +430,11 @@ export const layer = McpToolAccess.toLayer(ExodusToolkit, {
           }),
         )
         .pipe(
+          Effect.tap(() =>
+            input.progress !== null || input.next !== null
+              ? Effect.flatMap(OrchestrationEventStore, (events) => events.notifyExodusCommitted)
+              : Effect.void,
+          ),
           Effect.mapError((error) =>
             isMcpFailure(error) ? error : failWrite("Shared matter unavailable."),
           ),

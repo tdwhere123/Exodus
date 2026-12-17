@@ -147,6 +147,7 @@ export const issuesOpened = (options: {
  * A run for each pull request opened against the project's repository from now on, with the pull
  * request as its payload (`PullRequest`). `query` is free text for the host.
  */
+/** New pull requests, filtered by a literal title substring (case-insensitive). */
 export const pullRequestsOpened = (options: {
   readonly project: string;
   readonly query?: string;

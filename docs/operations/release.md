@@ -350,12 +350,34 @@ executables declared as unpacked by that archive must be present at the matching
 paths below `resources/server.asar.unpacked`. The Windows-native backend reads
 the archive in place through Electron. Packaged Windows builds also ship
 `resources/wsl-runtime.tar.gz` plus its SHA-256 sidecar: the Linux CLI archive
-(`t3-<version>-linux-<arch>.tar.gz`, the same arch as the Windows host) built
+(`exodus-<version>-linux-<arch>.tar.gz`, the same arch as the Windows host) built
 by the Linux desktop job and handed to the Windows desktop build as
 `--wsl-runtime`, copied in verbatim so WSL runs the exact bytes a Linux user
 downloads. WSL verifies and extracts that archive
-into `~/.t3/wsl-runtime/sha256-<archive-digest>` inside the selected distro,
-then reuses it for later launches of the same update.
+into `~/.exodus-release/wsl-cli-runtime/sha256-<archive-digest>` inside the
+selected distro (or `$EXODUS_HOME/wsl-cli-runtime/sha256-<archive-digest>` with
+an explicit home), then reuses it for later launches of the same bytes. The
+unsigned native Windows journey intentionally omits this archive; its result
+does not establish Windows + WSL2 readiness.
+
+For the installed WSL2 witness, use a disposable Windows account and a registered
+WSL2 distribution named `ExodusFixture-…`. Give its login shell an initially
+empty `EXODUS_HOME=/tmp/exodus-fixture-…`. Install the exact candidate with the WSL
+archive, select that distribution explicitly in desktop settings, and launch
+without any production provider credentials. On that Windows host, run
+[`verify-installed-wsl-backend.ps1`](../../.github/scripts/verify-installed-wsl-backend.ps1)
+against the installed directory and the build's independently recorded archive digest.
+Repeat after restarting the app and after installing a changed archive at the
+same app version; the recorded live Linux executable must agree with the
+selected artifact. A wrong or missing sidecar must fail before a WSL Host is
+accepted. A completed conversation, callback, or real provider test is separate
+from this installed backend witness.
+
+Protected local Pi support is owned by the pinned [Host target list](../../pins.json),
+which both the session availability check and launch guard use.
+Windows and Linux ARM64 installers can connect to a supported Host. Protected
+local Pi is not supported there; the Windows WSL2 runtime uses the same architecture
+boundary as the Linux Host. This does not affect supported macOS ARM64 bundles.
 
 Windows keeps JavaScript and package metadata inside `app.asar` and unpacks only
 native libraries and helper executables. Avoid enabling whole-package smart
@@ -374,7 +396,7 @@ break:
 - A Windows build given `--wsl-runtime` omits the WSL archive or SHA-256
   sidecar, or the sidecar digest does not match the emitted archive.
 - The emitted WSL archive is not a Linux CLI release archive: it must unpack to
-  a single `t3-<version>-linux-<arch>` directory holding `t3`, `client/`, and
+  a single `exodus-<version>-linux-<arch>` directory holding `exodus`, `client/`, and
   `node_modules/` with the Linux node-pty binary, and must not carry a loose
   server bundle (`bin.mjs`).
 - The external Windows resource monitor is absent.
@@ -529,3 +551,17 @@ Checklist:
 - Build fails with signing error:
   - Retry with secrets removed to confirm unsigned path still works.
   - Re-check certificate/profile names and tenant/client credentials.
+
+### Recover the saved version of a managed document
+
+A package whose file manifest or checksums are invalid must not be installed.
+When an older archive is consistent internally but lacks a managed
+document, export its captured history without restoring the package:
+
+    exodus backup recover-document --archive old.exodus-backup.tar.gz
+    exodus backup recover-document --archive old.exodus-backup.tar.gz --document DOCUMENT_ID --digest SHA256
+
+The first command lists managed document IDs and captured SHA-256 revisions.
+The second writes only that exact revision to standard output. Save it to a
+**new** file to review it separately. Supply the archive passphrase via
+--passphrase-stdin if encrypted. Neither command edits the live profile.

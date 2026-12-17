@@ -3,7 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { LabPage } from "~/gallery/lab/LabPage";
 import { render } from "../../render";
 
-it("applies the available default to new neighbors without changing open conversations", async () => {
+it("keeps title generation, new-neighbor defaults and existing conversations separate", async () => {
   await page.viewport(1360, 860);
   await using screen = await render(
     <LabPage initial={{ experiment: "collage", variant: "celadon", locale: "zh", timeMs: 8100 }} />,
@@ -11,27 +11,26 @@ it("applies the available default to new neighbors without changing open convers
   );
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   const current = button("选择模型与推理强度");
-  const setting = screen.getByRole("combobox", { name: "默认模型" });
+  const setting = screen.getByRole("combobox", { name: "文本生成模型", exact: true });
   const dialog = page.getByRole("dialog", { name: "新建邻伴" });
   const preset = dialog.getByRole("combobox", { name: "默认模型" });
   await button("设置").click();
-  await button("模型与 Pi 运行时").click();
+  await button("模型与用量").click();
   await setting.click();
   await page.getByRole("option", { name: /Claude Sonnet 5\.5/ }).click();
   await button("返回工作区").click();
   await expect.element(current.getByText("Claude Opus 5.5", { exact: true })).toBeInTheDocument();
 
   await button("创建 Bot").click();
-  await expect.element(preset).toHaveTextContent("Claude Sonnet 5.5");
+  await expect.element(preset).toHaveTextContent("Claude Opus 5.5");
   await preset.click();
-  await expect.element(page.getByRole("option", { name: "Claude Opus 5.5" })).toBeVisible();
   await page.getByRole("option", { name: "Claude Sonnet 5.5" }).click();
   await dialog.getByRole("textbox", { name: "名字" }).fill("小满");
   await dialog.getByRole("button", { name: "创建并见面" }).click();
   await expect.element(current.getByText("Claude Sonnet 5.5", { exact: true })).toBeInTheDocument();
 
   await button("设置").click();
-  await button("模型与 Pi 运行时").click();
+  await button("模型与用量").click();
   await expect.element(setting).toHaveTextContent("Claude Sonnet 5.5");
   await screen.getByTestId("provider-row-anthropic").getByRole("button").first().click();
   await screen.getByRole("switch", { name: "在模型选择器中显示 Claude Sonnet 5.5" }).click();

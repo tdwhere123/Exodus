@@ -14,7 +14,7 @@ async function openDesk(variant: (typeof palettes)[number]) {
 }
 
 async function inviteNeighbors(screen: Screen) {
-  await screen.getByRole("button", { name: "创建 Room" }).click();
+  await screen.getByRole("button", { name: "创建聊天室", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "新建聊天室" });
   const submit = dialog.getByRole("button", { name: "创建聊天室" });
   await dialog.getByRole("textbox", { name: "聊天室名称" }).fill("周末读书会");
@@ -43,7 +43,7 @@ it.each(palettes)(
     await invite("Xi");
     await submit.click();
     await expect.element(draft).toHaveValue("");
-    await expect.element(screen.getByRole("group", { name: "协调者：Mira" })).toBeVisible();
+    await expect.element(screen.getByRole("group", { name: "默认接话人：Mira" })).toBeVisible();
     await draft.fill("@");
     await page.getByRole("option", { name: /所有人/ }).click();
     for (const person of ["Mira", "Ren", "Xi"])
@@ -75,7 +75,7 @@ it.each(palettes)(
     const room = () => screen.container.querySelector("[data-room-chat]");
     const participants = () =>
       Array.from(room()!.querySelectorAll("article"), (node) => node.getAttribute("aria-label"));
-    await expect.element(screen.getByRole("group", { name: "协调者：Mira" })).toBeVisible();
+    await expect.element(screen.getByRole("group", { name: "默认接话人：Mira" })).toBeVisible();
     expect(participants()).toEqual([]);
     const ask = (name: string) => screen.getByRole("button", { name, exact: true }).last().click();
     await ask("Ren");
@@ -92,7 +92,7 @@ it.each(palettes)(
     await expect.element(screen.getByRole("img", { name: "Xi 已回复" })).toBeVisible();
     expect(replyTops()).toEqual(waiting);
     expect(participants()).toEqual(["Ren", "Xi"]);
-    await expect.element(screen.getByRole("group", { name: "协调者：Mira" })).toBeVisible();
+    await expect.element(screen.getByRole("group", { name: "默认接话人：Mira" })).toBeVisible();
     await draft.fill("把两个想法合在一起吧。");
     const followUp = screen.getByRole("button", { name: "接着问 Ren" });
     await followUp.click();
@@ -107,7 +107,7 @@ it.each(palettes)(
     await userEvent.keyboard("{Escape}");
     await remove("Xi");
     await remove("Ren");
-    await expect.element(screen.getByRole("group", { name: "协调者：Mira" })).toBeVisible();
+    await expect.element(screen.getByRole("group", { name: "默认接话人：Mira" })).toBeVisible();
     await draft.click();
     await userEvent.keyboard("{Enter}");
     await expect.poll(participants).toEqual(["Ren", "Xi", "Mira"]);

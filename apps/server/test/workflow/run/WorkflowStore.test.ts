@@ -292,7 +292,7 @@ it.effect("one buffered signal goes to one wait, and a claimed wait keeps what w
         valueJson: "1",
         expiresAt: "2999-01-01T00:00:00.000Z",
       });
-      assert.isUndefined(yield* store.mailNext([{ workflow: "gate", channel: "ready:x" }]));
+      assert.deepEqual(yield* store.mailBatch({ workflow: "gate", channel: "ready:x" }), []);
 
       yield* store.mailPut({
         signalId: "s1",
@@ -307,7 +307,12 @@ it.effect("one buffered signal goes to one wait, and a claimed wait keeps what w
       assert.isDefined(yield* store.waitAt({ runId: "r2", wait: "go" }));
       assert.isTrue(yield* store.signalSeen("s1"));
       // Nor can the id, sent again straight to that wait, claim it: one id wakes one wait.
-      assert.isFalse(yield* store.waitSignalled("r2", "go", woke, "s1"));
+      assert.isFalse(
+        yield* store.waitSignalled("r2", "go", woke, {
+          id: "s1",
+          expiresAt: "2999-01-01T00:00:00.000Z",
+        }),
+      );
       assert.isDefined(yield* store.waitAt({ runId: "r2", wait: "go" }));
       // And a kept copy of an id that already woke a wait straight wakes none: the two sends of a
       // retry that overlapped, one buffered and one delivered.
@@ -320,7 +325,7 @@ it.effect("one buffered signal goes to one wait, and a claimed wait keeps what w
       assert.equal(yield* store.mailDeliver("s1", "r2", "go", woke), "gone");
       assert.isDefined(yield* store.waitAt({ runId: "r2", wait: "go" }));
       // It is dropped, so a wait looking through its mail is not handed it again.
-      assert.isUndefined(yield* store.mailNext([{ workflow: "gate", channel: "ready" }]));
+      assert.deepEqual(yield* store.mailBatch({ workflow: "gate", channel: "ready" }), []);
       // A wait that is already claimed takes no second wake.
       assert.equal(yield* store.mailDeliver("other", "r1", "go", woke), "claimed");
 
@@ -343,9 +348,46 @@ it.effect("one buffered signal goes to one wait, and a claimed wait keeps what w
         expiresAt: "1970-01-31T00:00:00.000Z",
       });
       assert.equal(yield* store.mailDeliver("long", "r3", "go", woke), "delivered");
+      const direct = { id: "direct", expiresAt: "1970-01-31T00:00:00.000Z" };
+      assert.isTrue(yield* store.waitSignalled("r2", "go", woke, direct));
       yield* TestClock.adjust("10 days");
       yield* store.mailExpire;
       assert.isTrue(yield* store.signalSeen("long"));
+      assert.isTrue(yield* store.signalSeen("direct"));
+
+      yield* open("r4");
+      const address = { runId: "r4", wait: "go" };
+      yield* store.mailPut({
+        signalId: "expiring",
+        address,
+        valueJson: '"yes"',
+        expiresAt: "1970-01-11T00:01:01.000Z",
+      });
+      const [old] = yield* store.mailBatch(address);
+      if (!old) return yield* Effect.die("Expected a live buffered signal");
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(yield* store.mailBatch(address), []);
+      yield* store.mailPut({
+        signalId: "next",
+        address,
+        valueJson: '"first"',
+        expiresAt: "1970-01-11T00:02:00.000Z",
+      });
+      // Reusing an expired ID joins the tail and is never ordered by garbage collection.
+      yield* store.mailPut({
+        signalId: old.signalId,
+        address,
+        valueJson: '"replacement"',
+        expiresAt: "1970-01-11T00:02:00.000Z",
+      });
+      assert.equal(yield* store.mailDeliver(old.signalId, "r4", "go", woke, old.expiresAt), "gone");
+      yield* store.mailDelete(old.signalId, old.expiresAt);
+      assert.isDefined(yield* store.waitAt(address));
+      assert.isFalse(yield* store.signalSeen(old.signalId));
+      assert.deepEqual(
+        (yield* store.mailBatch(address)).map((row) => row.valueJson),
+        ['"first"', '"replacement"'],
+      );
     }),
   ),
 );
@@ -462,7 +504,7 @@ it.effect("persists and queries trigger cursor coverage states and stored prefix
       const store = yield* WorkflowStore.WorkflowStore;
       // Legacy plain timestamp entries remain readable as latest_snapshot coverage.
       yield* store.triggerSet("legacy/t1", "2026-01-01T00:00:00.000Z");
-      assert.equal(yield* store.triggerNext("legacy/t1"), "2026-01-01T00:00:00.000Z");
+      assert.equal((yield* store.triggerCursor("legacy/t1"))?.at, "2026-01-01T00:00:00.000Z");
       assert.deepStrictEqual(yield* store.triggerCursorCoverage("legacy/t1"), [
         {
           triggerId: "legacy/t1",
@@ -489,7 +531,7 @@ it.effect("persists and queries trigger cursor coverage states and stored prefix
         observedCount: 100,
         updatedAt: "2026-01-02T01:00:05.000Z",
       });
-      assert.equal(yield* store.triggerNext("triage/issues"), "2026-01-02T01:00:00.000Z");
+      assert.equal((yield* store.triggerCursor("triage/issues"))?.at, "2026-01-02T01:00:00.000Z");
       assert.deepStrictEqual(yield* store.triggerCursorCoverage("triage/issues"), [
         {
           triggerId: "triage/issues",
@@ -507,7 +549,7 @@ it.effect("persists and queries trigger cursor coverage states and stored prefix
 
       yield* store.triggersKeep(["triage/issues"]);
       assert.deepStrictEqual(
-        (yield* store.triggerCursorCoverage()).map((entry) => entry.triggerId),
+        (yield* store.triggerCursorCoverage(undefined)).map((entry) => entry.triggerId),
         ["triage/issues"],
       );
       assert.deepStrictEqual(yield* store.stored(""), []);

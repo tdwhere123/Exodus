@@ -22,10 +22,11 @@ export interface PollObservationCollector<R = never> {
   readonly intervalMs: (subscription: ObservationSubscription) => number | undefined;
   /** `due` collects on every scheduler wake. `interval` waits out the period. */
   readonly pace: "due" | "interval";
+  /** A true result requests a bounded follow-up for already observed work. */
   readonly collect: (
     subscription: ObservationSubscription,
     cursor: ObservationCursor | null,
-  ) => Effect.Effect<void, ObservationCollectorFailed, R>;
+  ) => Effect.Effect<boolean | void, ObservationCollectorFailed, R>;
 }
 
 export interface PushObservationCollector<R = never> {

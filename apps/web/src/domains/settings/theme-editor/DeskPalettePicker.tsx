@@ -119,19 +119,15 @@ export function DeskPalettePicker({
   }
   async function load(source: File) {
     setLoading(true);
+    let theme: ReturnType<typeof importPalette> | false = false;
     try {
-      const theme = source.size <= 65536 && importPalette(await source.text());
-      if (theme) {
-        setDraft(theme);
-        setError(false);
-        return;
-      }
+      theme = source.size <= 65536 && importPalette(await source.text());
     } catch {
       // A file that disappeared after selection is also safe to retry.
-    } finally {
-      setLoading(false);
     }
-    setError(true);
+    setLoading(false);
+    if (theme) setDraft(theme);
+    setError(!theme);
   }
   return (
     <SettingsGroup

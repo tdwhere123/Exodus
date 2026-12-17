@@ -27,7 +27,11 @@ import {
 } from "@exodus/contracts/access";
 import { ThreadId, EnvironmentId, ProviderInstanceId } from "@exodus/contracts/protocol/identity";
 import { ORCHESTRATION_V2_WS_METHODS } from "@exodus/contracts/execution";
-import { WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import { EXODUS_WS_METHODS, WS_METHODS } from "@exodus/contracts/protocol/rpc";
+import {
+  createExodusDispatchCommand,
+  makeCommandEnvelope,
+} from "../../../src/protocol/command/command.ts";
 import type { PeerLinkSummary } from "@exodus/contracts/host";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -97,6 +101,54 @@ describe("command permissions", () => {
       expect(command.requiredScopes()).toEqual([AuthAccessWriteScope]);
     }
   });
+  it.effect("does not dispatch an earlier Main intent on another authenticated socket", () =>
+    Effect.gen(function* () {
+      const registry = yield* setup;
+      registry.set(sessions(env), AsyncResult.success(grant(true)));
+      const envelope = makeCommandEnvelope({
+        requestId: "main-original",
+        command: "bot.create",
+        payload: { name: "Orchid", identityColor: "sage" },
+      });
+      const deliveries: unknown[] = [];
+      const client = {
+        [EXODUS_WS_METHODS.dispatchCommand]: (wire: unknown) =>
+          Effect.sync(() => {
+            deliveries.push(wire);
+          }),
+      };
+      const original = { client } as unknown as RpcSession;
+      const replacement = { client } as unknown as RpcSession;
+      const session = yield* SubscriptionRef.make(Option.some(original));
+      const supervisor = {
+        target: { environmentId: env, label: "target" },
+        session,
+      } as unknown as EnvironmentSupervisor["Service"];
+      const dispatch = createExodusDispatchCommand(
+        Atom.runtime(
+          Layer.succeed(EnvironmentRegistry, {
+            run: (_id, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
+          } as EnvironmentRegistry["Service"]),
+        ),
+      );
+      let sameSubject = true;
+      const send = () =>
+        dispatch
+          .run(registry, {
+            environmentId: env,
+            input: { ...envelope, maySend: (socket) => socket === original && sameSubject },
+          })
+          .pipe(Effect.exit);
+      expect((yield* send())._tag).toBe("Success");
+      sameSubject = false;
+      expect((yield* send())._tag).toBe("Failure");
+      sameSubject = true;
+      yield* SubscriptionRef.set(session, Option.some(replacement));
+      expect((yield* send())._tag).toBe("Failure");
+      expect(deliveries).toEqual([envelope]);
+    }),
+  );
+
   it.effect("requires the destination read grant to refresh providers", () =>
     Effect.gen(function* () {
       const registry = yield* setup;

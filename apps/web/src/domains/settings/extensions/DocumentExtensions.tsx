@@ -389,48 +389,38 @@ function HostPackages({
       busy.current = true;
       setPending(true);
       setError(null);
-      try {
-        const result = await run({ environmentId, input }, { signal });
-        if (signal?.aborted) return null;
-        if (result._tag === "Failure") throw result.cause;
-        const response = result.value;
-        if (response.kind === "rejected") {
-          if (
-            input.action === "discover" ||
-            response.reason === "withdrawn" ||
-            response.reason === "permission_denied" ||
-            response.reason === "conflict"
-          )
-            setCatalog(null);
-          setError(
-            response.reason === "catalog_unavailable"
-              ? gt(
-                  "The registry is unavailable. Check the Host’s local publishing source and try again.",
-                )
-              : gt("The Host declined this request ({reason}).", { reason: response.reason }),
-          );
-        } else if (response.kind === "catalog") setCatalog(response.extensions);
-        return response;
-      } catch {
-        if (!signal?.aborted) {
-          setCatalog(null);
-          setError(gt("Host status unknown. Refresh before making changes."));
-        }
-        return null;
-      } finally {
+      const result = await run({ environmentId, input }, { signal }).catch(() => null);
+      if (signal?.aborted) return null;
+      const response = result?._tag === "Success" ? result.value : null;
+      if (response === null) {
+        setCatalog(null);
+        setError(gt("Host status unknown. Refresh before making changes."));
+      } else if (response.kind === "rejected") {
         if (
-          !signal?.aborted &&
-          input.action !== "list" &&
-          input.action !== "export" &&
-          input.action !== "preview" &&
-          input.action !== "inspect"
+          input.action === "discover" ||
+          response.reason === "withdrawn" ||
+          response.reason === "permission_denied" ||
+          response.reason === "conflict"
         )
-          invalidate();
-        if (!signal?.aborted) {
-          busy.current = false;
-          setPending(false);
-        }
-      }
+          setCatalog(null);
+        setError(
+          response.reason === "catalog_unavailable"
+            ? gt(
+                "The registry is unavailable. Check the Host’s local publishing source and try again.",
+              )
+            : gt("The Host declined this request ({reason}).", { reason: response.reason }),
+        );
+      } else if (response.kind === "catalog") setCatalog(response.extensions);
+      if (
+        input.action !== "list" &&
+        input.action !== "export" &&
+        input.action !== "preview" &&
+        input.action !== "inspect"
+      )
+        invalidate();
+      busy.current = false;
+      setPending(false);
+      return response;
     },
   );
 

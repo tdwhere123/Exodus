@@ -1,3 +1,11 @@
+import { issueReference, noteFor } from "../step/runReferences.ts";
+import {
+  pullRequestReferenceOf,
+  readOpenedPullRequests,
+  type Issue,
+  type PullRequest,
+  type WorkflowForge,
+} from "./WorkflowForge.ts";
 // Workflow trigger observation accounting and schedule cursor coverage.
 import {
   EntityVersion,
@@ -32,7 +40,12 @@ import {
 import * as ProjectService from "../../workspace/project/store/ProjectService.ts";
 import { isProjectPath } from "../definition/options.ts";
 import type { OpenedTrigger, ScheduleTrigger, WebhookTrigger } from "../definition/triggers.ts";
-import { WorkflowInputError, type Workflows } from "../run/Workflows.ts";
+import {
+  analyzeOpenedPoll,
+  initialOpenedCursorCoverage,
+  WorkflowInputError,
+  type Workflows,
+} from "../run/Workflows.ts";
 import type {
   TriggerCoverageMode,
   TriggerCursorCoverageInput,
@@ -382,7 +395,7 @@ export const makeScheduleTriggerSweep = Effect.fn("Workflows.fireSchedules")(fun
     for (const trigger of definition.triggers) {
       if (trigger.kind !== "schedule") continue;
       const id = `${definition.name}/${trigger.id}`;
-      const due = yield* input.store.triggerNext(id);
+      const due = (yield* input.store.triggerCursor(id))?.at;
       const missedFixed =
         due !== undefined && isMissedFixedTimeRun(trigger.schedule, DateTime.makeUnsafe(due), now);
       if (due !== undefined && DateTime.isLessThan(now, DateTime.makeUnsafe(due))) continue;
@@ -430,3 +443,179 @@ export const makeScheduleTriggerSweep = Effect.fn("Workflows.fireSchedules")(fun
     }
   }
 });
+
+const LOOK_EVERY = Duration.minutes(1);
+const LOOK_AT_MOST = 100;
+
+/** Issues and PRs share admitted-run accounting, but keep their own page coverage contracts. */
+export function makeOpenedTriggerSweep(
+  input: Parameters<typeof makeScheduleTriggerSweep>[0] & {
+    readonly forge: WorkflowForge["Service"];
+    readonly record: Effect.Success<ReturnType<typeof makeTriggerAccounting>>["record"];
+  },
+) {
+  const { store, definitions, forge, recordPolled, record, start } = input;
+  // Trackers and hosts count requests, and nothing here is in that much of a hurry.
+  const lookedAt = new Map<string, number>();
+
+  const turnedDown = new Set<string>();
+  const millisOf = (at: string) =>
+    Option.match(DateTime.make(at), { onNone: () => undefined, onSome: DateTime.toEpochMillis });
+  /**
+   * Start a run for each issue or pull request opened since the trigger last looked. The first
+   * look only notes the time, so a workflow never starts on everything that was already there.
+   */
+  return Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const nowIso = DateTime.formatIso(now);
+    for (const definition of definitions) {
+      for (const trigger of definition.triggers) {
+        if (trigger.kind !== "issues" && trigger.kind !== "pullRequests") continue;
+        const id = `${definition.name}/${trigger.id}`;
+        const saved = yield* store.triggerCursor(id);
+        const at = DateTime.toEpochMillis(now);
+        // GitHub emits creation timestamps to whole seconds. Keep the boundary second
+        // inclusive: a PR appearing later in that second must still match the next scan.
+        const openedAt =
+          trigger.kind === "pullRequests"
+            ? DateTime.formatIso(DateTime.makeUnsafe(Math.floor(at / 1000) * 1000))
+            : nowIso;
+        if (saved === undefined) {
+          lookedAt.set(id, at);
+          const coverage = initialOpenedCursorCoverage(openedAt);
+          if (!(yield* recordPolled(definition.name, trigger, coverage))) continue;
+          yield* store.triggerSet(id, openedAt, coverage);
+          continue;
+        }
+        const last = lookedAt.get(id);
+        if (last !== undefined && at - last < Duration.toMillis(LOOK_EVERY)) continue;
+        lookedAt.set(id, at);
+        const prior = millisOf(saved.at) ?? at;
+        const sinceMillis =
+          trigger.kind === "pullRequests" ? Math.floor(prior / 1000) * 1000 : prior;
+        const since =
+          trigger.kind === "pullRequests"
+            ? DateTime.formatIso(DateTime.makeUnsafe(sinceMillis))
+            : saved.at;
+        const throughAt = saved.openedScan?.throughAt ?? (openedAt < since ? since : openedAt);
+        const found =
+          trigger.kind === "issues"
+            ? forge.issues
+                .list({
+                  project: trigger.project,
+                  // Closed again before this look, it was still opened.
+                  state: "all",
+                  sort: "created",
+                  limit: LOOK_AT_MOST,
+                  labels: trigger.labels,
+                  query: trigger.query,
+                })
+                .pipe(Effect.map((entries) => ({ entries, incomplete: undefined, after: null })))
+            : readOpenedPullRequests(
+                forge.pullRequests,
+                trigger.project,
+                trigger.query,
+                sinceMillis,
+                Date.parse(throughAt),
+                saved.openedScan?.after ?? null,
+                LOOK_AT_MOST,
+              );
+        yield* found.pipe(
+          Effect.flatMap(
+            Effect.fnUntraced(function* ({
+              entries,
+              incomplete,
+              after,
+            }: {
+              entries: ReadonlyArray<Issue | PullRequest>;
+              incomplete: boolean | undefined;
+              after: string | null;
+            }) {
+              const analysis = analyzeOpenedPoll(
+                entries,
+                since,
+                sinceMillis,
+                nowIso,
+                LOOK_AT_MOST,
+                incomplete,
+              );
+              if (analysis.saturated) {
+                yield* Effect.logWarning(
+                  "Workflow trigger could not prove full coverage of newly opened items",
+                  { trigger: id, read: entries.length },
+                );
+              }
+              if (analysis.fresh.length === 0 && trigger.kind === "issues") {
+                if (!(yield* record(definition.name, trigger, analysis.emptyCoverage))) return;
+                yield* store.triggerSet(id, since, analysis.emptyCoverage);
+                return;
+              }
+              for (const { entry, created } of analysis.fresh) {
+                // The key is the address, so an issue seen twice is still one run. One the
+                // workflow turns down is passed over, so it does not hold back the ones after it.
+                const key = `trigger:${id}:${entry.url}`;
+                const createdIso = DateTime.formatIso(DateTime.makeUnsafe(created));
+                const coverage = analysis.coverageFor(createdIso);
+                const recorded = yield* record(definition.name, trigger, coverage, {
+                  key,
+                  occurredAt: createdIso,
+                  title: typeof entry.title === "string" ? entry.title : "",
+                  payload: { url: entry.url },
+                });
+                if (!recorded) return;
+                if (
+                  !turnedDown.has(key) &&
+                  (yield* store.runByKey(definition.name, key)) === undefined
+                ) {
+                  yield* start(definition.name, entry, { idempotencyKey: key }, recorded).pipe(
+                    // What started the run is the first thing it touched.
+                    Effect.flatMap(({ runId }) =>
+                      noteFor(
+                        store,
+                        runId,
+                        null,
+                        "tracker" in entry
+                          ? issueReference(entry, entry)
+                          : pullRequestReferenceOf(entry, entry),
+                      ),
+                    ),
+                    Effect.catchTags({
+                      WorkflowInputError: (error) =>
+                        Effect.andThen(
+                          Effect.sync(() => turnedDown.add(key)),
+                          Effect.logWarning("A workflow turned down an item it was started on", {
+                            trigger: id,
+                            item: entry.url,
+                            error,
+                          }),
+                        ),
+                    }),
+                  );
+                }
+                if (trigger.kind === "issues")
+                  yield* store.triggerSet(id, coverage.watermarkAt, coverage);
+              }
+              if (trigger.kind === "pullRequests") {
+                // Only after all witnessed items were admitted can a provider continuation advance.
+                const coverage =
+                  incomplete === false
+                    ? { ...analysis.emptyCoverage, watermarkAt: throughAt, coveredToAt: throughAt }
+                    : analysis.emptyCoverage;
+                if (!(yield* record(definition.name, trigger, coverage))) return;
+                yield* store.triggerSet(
+                  id,
+                  coverage.watermarkAt,
+                  coverage,
+                  after === null ? undefined : { throughAt, after },
+                );
+              }
+            }),
+          ),
+          Effect.catch((error) =>
+            Effect.logWarning("A workflow could not look for new work", { trigger: id, error }),
+          ),
+        );
+      }
+    }
+  }).pipe(Effect.withSpan("Workflows.fireOpened"));
+}

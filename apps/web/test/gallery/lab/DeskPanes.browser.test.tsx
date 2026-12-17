@@ -137,11 +137,19 @@ it("restores minimized views from the shell without covering the composer or rep
   );
   await minimize("本周计划");
   const menu = screen.getByRole("button", { name: "还原窗口 (2)" });
+  const restoreNote = action("阅读笔记");
   await menu.click();
+  await expect.element(restoreNote).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(menu).toHaveFocus();
+  await expect.element(menu).toHaveAttribute("aria-expanded", "false");
+  // Focus returns immediately; the closing popup may still be mounted for its exit motion.
+  await expect
+    .poll(() => document.querySelector('[data-slot="menu-popup"][aria-label="还原窗口"]'))
+    .toBeNull();
   await menu.click();
-  await action("阅读笔记").click();
+  await expect.element(menu).toHaveAttribute("aria-expanded", "true");
+  await restoreNote.click();
   await expect.element(note).toHaveValue("星期五再读");
   expect(note.element()).toBe(original);
   await expect.element(screen.getByRole("button", { name: "还原窗口 本周计划" })).toBeVisible();

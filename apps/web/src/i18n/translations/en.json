@@ -6542,7 +6542,6 @@
   "716ed7381af3e4ba": "This archive does not contain a database to check for project folders.",
   "d83af7acc249d3f0": "No project folders are recorded in this archive.",
   "8fd9f374154b97e4": "Project folders on the selected host",
-  "f6073a1ec1edcf44": "Only the first 500 project folders were checked. Check the remaining folders before restoring.",
   "b51f814599cff031": "Folder exists",
   "5fa0fe28fa8f095e": "Folder missing; add a path mapping",
   "6bca6dc04e2aed82": "Two original folders point to this destination",
@@ -6890,7 +6889,6 @@
   "aa26795ecba5d46b": "Sync temporarily unavailable",
   "752fa31f9a4b7702": "Disconnected",
   "4f132baf504a596e": "Subscription {number}",
-  "a9936c17d429cc0d": "Last successful sync",
   "fc2a1bc6db3ac873": "Some earlier activity could not be retrieved.",
   "bb131215712faa48": "Compact context",
   "7cf7b72a590fef1e": "Compaction requested",
@@ -8156,5 +8154,12 @@
   "53131a26fb5931cb": "Confirm configuration",
   "4e601eec8e52a322": "Configuration accepted. Refresh the service, check discovery, then grant specific tools to a Bot.",
   "95508ac2a81c6d8c": "@tdwhere/do-it-pi · 0.20.0",
-  "3aa99b8752630bca": "SHA-256"
+  "3aa99b8752630bca": "SHA-256",
+  "f980aa3eeb8dec1e": "Catching up",
+  "36cf0b63fa215f90": "Last successful batch",
+  "613d9cfe7b53e863": "All project folders were checked; only the first 500 are shown.",
+  "a1fb0b64cd0cb362": "Other folders to map or reconnect",
+  "4b554ef94711a0ab": "Last complete coverage",
+  "a235ce1a4281dc94": "Compare with the current file",
+  "5fc1e0a2ae727a01": "Use current version as the base"
 }

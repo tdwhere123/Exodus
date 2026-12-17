@@ -19,6 +19,54 @@ function frameBounds(canvas: HTMLCanvasElement) {
   return { x: (box.width - width) / 2, y: (box.height - height) / 2, width, height };
 }
 
+type ProbeOptions = {
+  pending: RefObject<number | null>;
+  queued: RefObject<Point | null>;
+  timeout: RefObject<number | undefined>;
+  response: RefObject<((id: number, element: PreviewStreamElement | null) => void) | null>;
+  inspect: (point: Point, details: boolean) => number | null;
+  capture: (bounds: Bounds, label: string) => void;
+  show: (rect: Bounds | null) => void;
+  fail: () => void;
+};
+
+function createProbe({
+  pending,
+  queued,
+  timeout,
+  response,
+  inspect,
+  capture,
+  show,
+  fail,
+}: ProbeOptions) {
+  return function probe(point: Point, details: boolean) {
+    if (!details && pending.current !== null) {
+      queued.current = point;
+      return;
+    }
+    const request = inspect(point, details);
+    if (request === null) return fail();
+    pending.current = request;
+    window.clearTimeout(timeout.current);
+    timeout.current = window.setTimeout(fail, 4000);
+    response.current = (id, element) => {
+      if (id !== pending.current) return;
+      window.clearTimeout(timeout.current);
+      pending.current = null;
+      if (details) {
+        if (element) capture(element, element.label);
+        else fail();
+        return;
+      }
+      show(element);
+      const next = queued.current;
+      queued.current = null;
+      if (next) probe(next, false);
+    };
+  };
+}
+
 export function PreviewPicker({
   pick,
   canvasRef,
@@ -94,32 +142,6 @@ export function PreviewPicker({
     }, "image/png");
   }
 
-  function probe(point: Point, details: boolean) {
-    if (!details && pending.current !== null) {
-      queued.current = point;
-      return;
-    }
-    const request = inspect(point, details);
-    if (request === null) return pick.fail();
-    pending.current = request;
-    window.clearTimeout(timeout.current);
-    timeout.current = window.setTimeout(pick.fail, 4000);
-    response.current = (id, element) => {
-      if (id !== pending.current) return;
-      window.clearTimeout(timeout.current);
-      pending.current = null;
-      if (details) {
-        if (element) capture(element, element.label);
-        else pick.fail();
-        return;
-      }
-      show(element);
-      const next = queued.current;
-      queued.current = null;
-      if (next) probe(next, false);
-    };
-  }
-
   function clearHover() {
     queued.current = pending.current = null;
     window.clearTimeout(timeout.current);
@@ -129,6 +151,16 @@ export function PreviewPicker({
   function pointer(event: PointerEvent<HTMLDivElement>) {
     const canvas = canvasRef.current;
     if (!canvas || !event.isPrimary || finishing.current) return;
+    const probe = createProbe({
+      pending,
+      queued,
+      timeout,
+      response,
+      inspect,
+      capture,
+      show,
+      fail: pick.fail,
+    });
     const frame = frameBounds(canvas);
     const box = canvas.getBoundingClientRect();
     const x = (event.clientX - box.left - frame.x) / frame.width;

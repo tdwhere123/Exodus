@@ -2,9 +2,9 @@ import { RegistryContext } from "@effect/atom-react";
 import { createEnvironmentQueryAtomFamily } from "@exodus/client-runtime/transport/rpc";
 import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
 import type { MatterQuery, MatterQueryResult, MatterChange } from "@exodus/contracts/work";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Effect from "effect/Effect";
-import { useContext, useEffect } from "react";
+import { useContext } from "react";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { exodusStreams } from "~/environments/exodus";
 import { useAtomCommand } from "~/rpc/atomHooks";
@@ -12,7 +12,15 @@ import { useEnvironmentQuery } from "~/rpc/environmentQuery";
 
 export type OpenMatter = Extract<MatterQueryResult, { kind: "open" }>;
 export type Receipt = Extract<MatterQueryResult, { kind: "receipts" }>["items"][number];
-const revision = Atom.family((_environment: EnvironmentId) => Atom.make(0));
+const localRevision = Atom.family((_environment: EnvironmentId) => Atom.make(0));
+const refreshSignal = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const projection = get(exodusStreams.domainProjection({ environmentId, input: {} }));
+    const projectRevision = AsyncResult.getOrElse(projection, () => null)?.mattersRevision ?? 0;
+    // Primitive keys stay equal when non-matter changes update the shared projection.
+    return `${projectRevision}:${get(localRevision(environmentId))}`;
+  }),
+);
 const execute = Effect.fn("Matter.read")(function* ({
   environmentId,
   input,
@@ -38,7 +46,7 @@ const execute = Effect.fn("Matter.read")(function* ({
 const read = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
   label: "matter:read",
   execute,
-  refreshTrigger: ({ environmentId }) => revision(environmentId),
+  refreshTrigger: ({ environmentId }) => refreshSignal(environmentId),
   idleTtlMs: 0,
 });
 
@@ -48,20 +56,12 @@ export function useMatterRead(environmentId: EnvironmentId, input: MatterQuery |
   );
 }
 
-export function useMatterToolRefresh(environmentId: EnvironmentId, callId: string | undefined) {
-  const registry = useContext(RegistryContext);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- Invalidate mounted RPC reads when the external Pi timeline reports a completed matter tool call.
-  useEffect(() => {
-    if (callId) registry.update(revision(environmentId), (n) => n + 1);
-  }, [callId, environmentId, registry]);
-}
-
 export function useMatterChange(environmentId: EnvironmentId) {
   const registry = useContext(RegistryContext);
   const command = useAtomCommand(exodusStreams.matterChange, { reportFailure: false });
   return async (input: MatterChange) => {
     const result = await command({ environmentId, input });
-    registry.update(revision(environmentId), (n) => n + 1);
+    if (result._tag === "Failure") registry.update(localRevision(environmentId), (n) => n + 1);
     return result._tag === "Success" ? result.value : null;
   };
 }

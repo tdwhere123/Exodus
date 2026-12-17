@@ -40,6 +40,7 @@ export const pullRequestWaitSubscriptionId = (runId: string, name: string) =>
 
 const PullRequestObservation = Schema.Struct({
   standing: PullRequestStanding,
+  headSha: Schema.optionalKey(Schema.String),
   reference: Schema.optionalKey(
     Schema.Struct({
       kind: Schema.String,
@@ -52,7 +53,6 @@ const PullRequestObservation = Schema.Struct({
   ),
 });
 const readStanding = Schema.decodeUnknownOption(PullRequestObservation);
-const decodeStanding = Schema.decodeUnknownEffect(PullRequestObservation);
 const PullRequestWait = Schema.Struct({
   kind: Schema.Literal("pullRequest"),
   until: Schema.Literals(["checks", "merged", "closed"]),
@@ -71,11 +71,66 @@ export const parsePullRequestWait = (json: string | null) => Option.getOrNull(de
 
 type WaitAdvanceError = ObservationFeedError | SqlError | Schema.SchemaError | WorkflowForgeError;
 
+export const PULL_REQUEST_POLL_MS = 60_000;
+const MAX_CHECK_SAMPLE_GAP_MS = 90_000;
+const CheckGrace = Schema.Struct({
+  head: Schema.String,
+  since: Schema.Number,
+  seenAt: Schema.Number,
+});
+type CheckGrace = typeof CheckGrace.Type;
+const CheckState = Schema.Struct({
+  checkGrace: Schema.optionalKey(CheckGrace),
+  checkInvalidatedAt: Schema.optionalKey(Schema.Number),
+});
+const readCheckState = Schema.decodeUnknownOption(Schema.fromJsonString(CheckState));
+const checkStateOf = (watchJson: string | null): typeof CheckState.Type =>
+  Option.getOrElse(readCheckState(watchJson), () => ({}));
+const encodeCheckGrace = Schema.encodeSync(Schema.fromJsonString(CheckGrace));
+
+function observeChecks(
+  previous: CheckGrace | null,
+  until: typeof PullRequestWait.Type.until,
+  standing: PullRequestStanding,
+  head: string | undefined,
+  at: number,
+) {
+  if (standing.state !== "open" || standing.checks !== "none" || !head || until !== "checks")
+    return { next: null, settled: isSettled(until, standing, 0) };
+  if (previous?.head === head && at === previous.seenAt) return { next: previous, settled: false };
+  const since =
+    previous?.head === head &&
+    at >= previous.seenAt &&
+    at - previous.seenAt <= MAX_CHECK_SAMPLE_GAP_MS
+      ? previous.since
+      : at;
+  return { next: { head, since, seenAt: at }, settled: isSettled(until, standing, at - since) };
+}
+
+export const writePullRequestCheckGrace = Effect.fn("WorkflowPullRequestWait.writeGrace")(
+  function* (
+    wait: Pick<WaitRow, "run_id" | "name" | "token">,
+    next: CheckGrace | null | "invalidate",
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const json = next === null || next === "invalidate" ? null : encodeCheckGrace(next);
+    const failedAt = next === "invalidate" ? DateTime.toEpochMillis(yield* DateTime.now) : null;
+    yield* sql`
+    UPDATE workflow_waits SET watch_json =
+      CASE WHEN ${failedAt} IS NOT NULL THEN
+              json_set(json_remove(watch_json, '$.checkGrace'), '$.checkInvalidatedAt', ${failedAt})
+           WHEN ${json} IS NULL THEN json_remove(watch_json, '$.checkGrace')
+           ELSE json_set(watch_json, '$.checkGrace', json(${json})) END
+    WHERE run_id = ${wait.run_id} AND name = ${wait.name} AND token = ${wait.token}
+      AND watch_json IS NOT NULL AND signalled_at IS NULL
+  `;
+  },
+);
+
 function makePullRequestFeedWait(
   store: WorkflowStore["Service"],
   feed: ObservationChangeFeed["Service"],
 ) {
-  const noChecksSince = new Map<string, number>();
   return Effect.fn("WorkflowEngine.consumePullRequestWait")(function* (
     wait: WaitRow,
     watch: typeof PullRequestWait.Type,
@@ -91,35 +146,47 @@ function makePullRequestFeedWait(
     return yield* sql
       .withTransaction(
         Effect.gen(function* () {
+          const [current] = yield* sql<{ watch_json: string }>`
+            SELECT watch_json FROM workflow_waits
+            WHERE run_id = ${wait.run_id} AND name = ${wait.name} AND token = ${wait.token}
+              AND watch_json IS NOT NULL AND signalled_at IS NULL
+          `;
+          if (current === undefined) return;
+          const { checkGrace, checkInvalidatedAt } = checkStateOf(current.watch_json);
           const saved = yield* readConsumerCursorInTx(scope);
           let cursor = saved;
-          let woke: typeof Woke.Type | undefined;
-          const latest: { observation?: typeof PullRequestObservation.Type } = {};
+          const priorGrace = checkGrace ?? null;
+          let grace = priorGrace;
+          let caughtUp = false;
+          const latest: {
+            observation?: typeof PullRequestObservation.Type;
+            at?: number;
+            settled?: boolean;
+          } = {};
           while (true) {
             const step = yield* pollObservationFeedStep({
               scope,
               afterCursor: cursor,
               match: ({ payload, occurredAt }) => {
-                const decoded = readStanding(payload);
-                if (Option.isNone(decoded)) return false;
-                latest.observation = decoded.value;
-                const { standing } = decoded.value;
                 const at = Date.parse(occurredAt);
-                if (standing.checks !== "none") noChecksSince.delete(subscriptionId);
-                else if (!noChecksSince.has(subscriptionId)) noChecksSince.set(subscriptionId, at);
-                return isSettled(
-                  watch.until,
-                  standing,
-                  at - (noChecksSince.get(subscriptionId) ?? at),
-                );
+                if (checkInvalidatedAt !== undefined && at <= checkInvalidatedAt) return false;
+                const decoded = readStanding(payload);
+                if (Option.isNone(decoded)) {
+                  grace = null;
+                  latest.settled = false;
+                  return false;
+                }
+                const { standing, headSha } = decoded.value;
+                const sample = observeChecks(grace, watch.until, standing, headSha, at);
+                grace = sample.next;
+                latest.observation = decoded.value;
+                latest.at = at;
+                latest.settled = sample.settled;
+                // The next unread observation can name a new head or a changed check.
+                return false;
               },
             }).pipe(Effect.provideService(ObservationChangeFeed, feed));
             cursor = step.nextCursor;
-            if (step.kind === "matched") {
-              const { standing } = yield* decodeStanding(step.fact.payload);
-              woke = { expired: false, value: standing };
-              break;
-            }
             if (step.kind === "history_gap") {
               yield* Effect.logWarning(
                 "Workflow pull request wait encountered an observation gap",
@@ -129,18 +196,31 @@ function makePullRequestFeedWait(
                   gap: step.gap,
                 },
               );
-              noChecksSince.delete(subscriptionId);
+              grace = null;
               break;
             }
-            if (!step.hasMore) break;
+            if (step.kind !== "pending" || !step.hasMore) {
+              caughtUp = true;
+              break;
+            }
           }
+          const now = DateTime.toEpochMillis(yield* DateTime.now);
+          const woke =
+            caughtUp &&
+            latest.settled &&
+            latest.observation &&
+            latest.at !== undefined &&
+            now - latest.at <= MAX_CHECK_SAMPLE_GAP_MS
+              ? { expired: false, value: latest.observation.standing }
+              : undefined;
+          if (woke === undefined && grace !== priorGrace)
+            yield* writePullRequestCheckGrace(wait, grace);
           if (cursor === null || cursor.token === saved?.token) return;
           if (woke !== undefined && !(yield* store.waitSignalled(wait.run_id, wait.name, woke)))
             return;
           yield* advanceConsumerCursorInTx(scope, cursor);
           const reference = latest.observation?.reference;
           if (reference !== undefined) yield* noteFor(store, wait.run_id, wait.name, reference);
-          if (woke !== undefined) noChecksSince.delete(subscriptionId);
           return woke;
         }),
       )
@@ -158,7 +238,6 @@ export const makePullRequestWaitSweep = Effect.fn("makePullRequestWaitSweep")(fu
   const { store, forge, wake, feed } = input;
   const consume = Option.map(feed, (service) => makePullRequestFeedWait(store, service));
   const lookedAt = new Map<string, number>();
-  const noChecksSince = new Map<string, number>();
   const poll = Effect.fn("WorkflowEngine.pollPullRequestWait")(function* (
     wait: WaitRow,
     watch: typeof PullRequestWait.Type,
@@ -166,37 +245,52 @@ export const makePullRequestWaitSweep = Effect.fn("makePullRequestWaitSweep")(fu
     const id = pullRequestWaitSubscriptionId(wait.run_id, wait.name);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const last = lookedAt.get(id);
-    if (last !== undefined && now - last < 60_000) return;
+    if (last !== undefined && now - last < PULL_REQUEST_POLL_MS) return;
     lookedAt.set(id, now);
     const detail = yield* forge.pullRequests
       .read(watch.pullRequest)
       .pipe(Effect.provideContext(stepReferences(store, wait.run_id, wait.name)));
     const standing = standingOf(detail);
-    if (standing.checks !== "none") noChecksSince.delete(id);
-    else if (!noChecksSince.has(id)) noChecksSince.set(id, now);
-    if (!isSettled(watch.until, standing, now - (noChecksSince.get(id) ?? now))) return;
+    const before = checkStateOf(wait.watch_json).checkGrace ?? null;
+    const sample = observeChecks(before, watch.until, standing, detail.headSha, now);
+    if (!sample.settled) {
+      if (sample.next !== before) yield* writePullRequestCheckGrace(wait, sample.next);
+      return;
+    }
     const woke = { expired: false, value: standing };
     if (!(yield* store.waitSignalled(wait.run_id, wait.name, woke))) return;
     lookedAt.delete(id);
-    noChecksSince.delete(id);
     return woke;
   });
   return Effect.gen(function* () {
-    for (const wait of yield* store.watches) {
+    const waits = yield* store.watches;
+    const active = new Set<string>(
+      waits.map(({ run_id, name }) => pullRequestWaitSubscriptionId(run_id, name)),
+    );
+    for (const id of lookedAt.keys()) if (!active.has(id)) lookedAt.delete(id);
+    for (const wait of waits) {
       const watch = parsePullRequestWait(wait.watch_json);
       if (watch === null) continue;
       const advance: Effect.Effect<typeof Woke.Type | undefined, WaitAdvanceError> = Option.isSome(
         consume,
       )
         ? consume.value(wait, watch).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-        : poll(wait, watch);
+        : poll(wait, watch).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       const woke = yield* advance.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Workflow pull request wait could not advance", {
             runId: wait.run_id,
             step: wait.name,
             error,
-          }).pipe(Effect.as(undefined)),
+          }).pipe(
+            Effect.andThen(
+              writePullRequestCheckGrace(wait, "invalidate").pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.ignore,
+              ),
+            ),
+            Effect.as(undefined),
+          ),
         ),
       );
       if (woke !== undefined) yield* wake(wait, woke);

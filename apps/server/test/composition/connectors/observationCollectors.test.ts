@@ -1153,11 +1153,11 @@ it.effect.each(["mixed snapshot", "cancel after pagination", "expired sync token
         assert(linked);
         assert.deepEqual(notice.sourceRefs, [linked.sourceRef]);
         assert.notInclude(JSON.stringify(snapshot), "Private reminder fixture");
-        assert.equal(
-          snapshot.events.filter((item) => item.dedupeKey.startsWith("cal:v1:event_created:"))
-            .length,
-          rebuilding ? 3 : 2,
-        );
+        const created = yield* sql`
+          SELECT event_id FROM exodus_observation_events
+          WHERE subscription_id='due' AND json_extract(payload_json, '$.factKind')='event_created'
+        `;
+        assert.equal(created.length, rebuilding ? 3 : 2);
       }).pipe(Effect.provide(harness.layer));
     }),
 );

@@ -2,7 +2,7 @@
   display: grid;
   min-width: 0;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--ex-text-caption);
   & > fieldset:first-child label:first-child {
     flex: 1 1 12rem;
   }
@@ -41,7 +41,7 @@
   height: clamp(265px, 39vh, 520px);
   border-radius: var(--ex-radius-row);
   overflow: clip;
-  font-size: 12px;
+  font-size: var(--ex-text-caption);
   color: var(--ex-text);
   background-image: radial-gradient(
     color-mix(in srgb, var(--ex-text) 8%, transparent) 0.7px,
@@ -152,7 +152,7 @@
   & button > span {
     margin-top: 7px;
     font-weight: 500;
-    font-size: 12px;
+    font-size: var(--ex-text-caption);
   }
   & button > small {
     display: -webkit-box;

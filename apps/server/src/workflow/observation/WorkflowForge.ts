@@ -11,6 +11,8 @@ import {
   type PullRequestAction,
   type PullRequestDetail,
   type PullRequestListState,
+  type PullRequestListCursors,
+  type PullRequestListResult,
   type PullRequestMergeMethod,
   type PullRequestRef,
 } from "@exodus/contracts/workspace";
@@ -226,6 +228,21 @@ export class WorkflowForge extends Context.Service<
       readonly list: (
         query: PullRequestQuery,
       ) => Effect.Effect<ReadonlyArray<PullRequest>, WorkflowForgeError>;
+      readonly openedPage: (
+        project: string,
+        after: string | null,
+        limit: number,
+      ) => Effect.Effect<
+        { readonly entries: ReadonlyArray<PullRequest>; readonly after: string | null } | null,
+        WorkflowForgeError
+      >;
+      readonly listPage: (
+        query: PullRequestQuery,
+        cursors?: PullRequestListCursors,
+      ) => Effect.Effect<
+        Pick<PullRequestListResult, "entries" | "errors" | "nextCursors" | "truncated">,
+        WorkflowForgeError
+      >;
       readonly read: (
         pullRequest: PullRequestAddress,
       ) => Effect.Effect<PullRequestDetail, WorkflowForgeError>;
@@ -266,10 +283,60 @@ export const unavailable = WorkflowForge.of({
   },
   pullRequests: {
     list: missing("Pull requests"),
+    listPage: missing("Pull requests"),
+    openedPage: missing("Pull requests"),
     read: missing("Pull requests"),
     comment: missing("Pull requests"),
     act: missing("Pull requests"),
   },
+});
+
+/** Continue the repository-native creation scan with a fixed upper bound. */
+export const readOpenedPullRequests = Effect.fn("WorkflowForge.readOpenedPullRequests")(function* (
+  forge: WorkflowForge["Service"]["pullRequests"],
+  project: string,
+  query: string | undefined,
+  since: number,
+  through: number,
+  initialAfter: string | null,
+  limit: number,
+) {
+  const entries = new Map<string, PullRequest>();
+  const wanted = (query ?? "").trim().toLowerCase();
+  let after = initialAfter;
+  for (let i = 0; i < 4; i++) {
+    const page = yield* forge.openedPage(project, after, limit);
+    if (page === null) {
+      // Hosts without a creation-order contract can discover events, never prove coverage.
+      // Always revisit the fixed lower bound; edits cannot cause the watermark to skip a PR.
+      const discovery = yield* forge.listPage({ project, state: "all", limit });
+      return {
+        entries: discovery.entries.filter(
+          (entry) =>
+            Date.parse(entry.createdAt) <= through && entry.title.toLowerCase().includes(wanted),
+        ),
+        incomplete: true,
+        after: null,
+      };
+    }
+    let reachedStart = false;
+    for (const entry of page.entries) {
+      const openedAt = Date.parse(entry.createdAt);
+      if (!Number.isFinite(openedAt))
+        return yield* new WorkflowForgeError({
+          reason: "A created pull request has no valid creation time.",
+        });
+      if (openedAt < since) reachedStart = true;
+      else if (openedAt <= through && entry.title.toLowerCase().includes(wanted))
+        entries.set(entry.url, entry);
+    }
+    if (reachedStart || page.after === null)
+      return { entries: [...entries.values()], incomplete: false, after: null };
+    if (page.after === after)
+      return yield* new WorkflowForgeError({ reason: "The creation scan did not advance." });
+    after = page.after;
+  }
+  return { entries: [...entries.values()], incomplete: true, after };
 });
 
 export const layer = Layer.effect(
@@ -377,6 +444,21 @@ export const layer = Layer.effect(
     const pullRequestTouched = (ref: PullRequestRef, seen: PullRequestSeen) =>
       noteReference(pullRequestReferenceOf(ref, seen));
 
+    const listPullRequestPage = Effect.fn("WorkflowForge.listPullRequestPage")(function* (
+      query: PullRequestQuery,
+      cursors?: PullRequestListCursors,
+    ) {
+      return yield* pullRequests
+        .list({
+          projectId: yield* projectIdOf(query.project),
+          state: query.state ?? "open",
+          ...(query.query === undefined ? {} : { query: query.query }),
+          ...(query.limit === undefined ? {} : { limit: query.limit }),
+          ...(cursors === undefined ? {} : { cursors }),
+        })
+        .pipe(Effect.mapError(failed("Could not list pull requests")));
+    });
+
     return WorkflowForge.of({
       issues: {
         list: Effect.fn("WorkflowForge.issues.list")(function* (query) {
@@ -452,15 +534,14 @@ export const layer = Layer.effect(
         }),
       },
       pullRequests: {
+        listPage: listPullRequestPage,
+        openedPage: Effect.fn("WorkflowForge.openedPage")(function* (project, after, limit) {
+          return yield* pullRequests
+            .openedPage({ projectId: yield* projectIdOf(project), after, limit })
+            .pipe(Effect.mapError(failed("Could not continue the pull request creation scan")));
+        }),
         list: Effect.fn("WorkflowForge.pullRequests.list")(function* (query) {
-          const result = yield* pullRequests
-            .list({
-              projectId: yield* projectIdOf(query.project),
-              state: query.state ?? "open",
-              ...(query.query === undefined ? {} : { query: query.query }),
-              ...(query.limit === undefined ? {} : { limit: query.limit }),
-            })
-            .pipe(Effect.mapError(failed("Could not list pull requests")));
+          const result = yield* listPullRequestPage(query);
           const problem = result.errors[0];
           if (result.entries.length === 0 && problem !== undefined) {
             return yield* new WorkflowForgeError({

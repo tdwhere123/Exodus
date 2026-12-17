@@ -32,6 +32,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
 import { verifyHumanOperatePrincipal } from "../../../src/access/session/HumanPrincipal.ts";
@@ -655,7 +656,12 @@ describe("Pinned Pi production driver orchestration", () => {
       ]);
       const { catalog, accepted, otherCwd, otherPath } = yield* writeProjectSkills(pi);
       const skills = [{ name: "approved", path: accepted }];
-      const observed = { model: pi.harness.model, effort: "high", skills };
+      const observed = {
+        model: pi.harness.model,
+        effort: "high",
+        skills,
+        executionLocation: { host: NodeOS.hostname(), cwd: NodeFS.realpathSync(pi.harness.cwd) },
+      };
       const existing = yield* Effect.scoped(
         Effect.gen(function* () {
           const session = yield* launch(pi, { tools: ["read"], catalog });
@@ -706,6 +712,7 @@ describe("Pinned Pi production driver orchestration", () => {
       expect(yield* other.runtime.observeExecution!).toEqual({
         ...observed,
         skills: [{ name: "project-b", path: otherPath }],
+        executionLocation: { host: NodeOS.hostname(), cwd: NodeFS.realpathSync(otherCwd) },
       });
       yield* other.start("Use $approved and $project-b");
       expect(yield* other.settle).toMatchObject({ status: "completed" });

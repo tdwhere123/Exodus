@@ -19,6 +19,7 @@ import {
   EXODUS_EXTERNAL_MCP_METHODS,
   EXODUS_INBOX_NOTIFICATION_METHODS,
   EXODUS_LIFECYCLE_QUERY_METHODS,
+  EXODUS_MATTER_METHODS,
   EXODUS_MILESTONE_DEEP_LINK_METHODS,
   EXODUS_OBSERVATION_QUERY_METHODS,
   EXODUS_OBSERVATION_SOURCE_QUERY_METHODS,
@@ -135,6 +136,7 @@ describe("WebSocket RPC contracts", () => {
       ...Object.values(EXODUS_VOICE_METHODS),
       ...Object.values(EXODUS_LIFECYCLE_QUERY_METHODS),
       ...Object.values(EXODUS_MILESTONE_DEEP_LINK_METHODS),
+      ...Object.values(EXODUS_MATTER_METHODS),
       ...Object.values(WORKSPACE_COLLAB_METHODS),
     ];
 
@@ -167,6 +169,16 @@ describe("WebSocket RPC contracts", () => {
     expect(
       clientRpcRequiredScopes(EXODUS_INBOX_NOTIFICATION_METHODS.setArchived, undefined),
     ).toEqual([AuthOrchestrationOperateScope]);
+  });
+
+  it("requires a read grant for matters and a separate operate grant for changes", () => {
+    expect(clientRpcRequiredScopes(EXODUS_MATTER_METHODS.query, undefined)).toEqual([
+      AuthOrchestrationReadScope,
+    ]);
+    expect(clientRpcRequiredScopes(EXODUS_MATTER_METHODS.change, undefined)).toEqual([
+      AuthOrchestrationOperateScope,
+      AuthOrchestrationReadScope,
+    ]);
   });
 
   it("requires operate scope for both voice methods", () => {

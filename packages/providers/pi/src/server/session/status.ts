@@ -34,7 +34,11 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { unavailablePiSubProvider } from "../auth/authCatalog.ts";
 import { resolvePiAgentDirectories } from "../execution/usage.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "../protocol/mcpInjection.ts";
-import { resolvePiLaunchCommand } from "../protocol/transportGuard.ts";
+import {
+  protectedPiHostUnavailable,
+  resolvePiLaunchCommand,
+  supportsProtectedPiHost,
+} from "../protocol/transportGuard.ts";
 import {
   makePiRpcConnection,
   PiRpcError,
@@ -551,13 +555,23 @@ const makeResultFactory = (
   architecture: string,
 ) => {
   const models = piModelsFromSettings(piSettings.customModels);
-  return (probe: PiStatusProbe, details: PiResultDetails = { models }) =>
-    makePiStatusDraft({
+  const protectedAvailable = supportsProtectedPiHost(platform, architecture);
+  return (probe: PiStatusProbe, details: PiResultDetails = { models }) => ({
+    ...makePiStatusDraft({
       enabled: piSettings.enabled,
       checkedAt,
-      probe: withNativeCapabilityNote(probe, piSettings, platform, architecture),
+      probe:
+        protectedAvailable || !piSettings.enabled
+          ? withNativeCapabilityNote(probe, piSettings, platform, architecture)
+          : {
+              ...probe,
+              status: "error",
+              message: protectedPiHostUnavailable(platform, architecture),
+            },
       ...details,
-    });
+    }),
+    ...(protectedAvailable ? {} : { supportsTextGeneration: false }),
+  });
 };
 
 export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function* (

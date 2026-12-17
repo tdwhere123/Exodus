@@ -19,6 +19,12 @@ export function makeWorkflowSignals(
     function* (address, value, options) {
       // A sender's retry of a signal that already woke a wait is not a second signal.
       if (yield* store.signalSeen(options.id)) return "delivered" as const;
+      const expiresAt = DateTime.formatIso(
+        DateTime.addDuration(
+          yield* DateTime.now,
+          Duration.fromInputUnsafe(options.ttl ?? DEFAULT_SIGNAL_TTL),
+        ),
+      );
       const valueJson = WorkflowStore.jsonText(value);
       const woke = { expired: false, value };
       // One signal per wait: a wait another signal took first sends this one to the next.
@@ -32,19 +38,15 @@ export function makeWorkflowSignals(
             problem: `The value does not fit what ${wait.name} waits for. ${rejectionText(checked.failure)}`,
           });
         }
-        if (yield* store.waitSignalled(wait.run_id, wait.name, woke, options.id)) {
+        if (
+          yield* store.waitSignalled(wait.run_id, wait.name, woke, { id: options.id, expiresAt })
+        ) {
           yield* wake(wait, woke);
           return "delivered" as const;
         }
         // Refused for its id: the same signal, sent again at once, woke a wait.
         if (yield* store.signalSeen(options.id)) return "delivered" as const;
       }
-      const expiresAt = DateTime.formatIso(
-        DateTime.addDuration(
-          yield* DateTime.now,
-          Duration.fromInputUnsafe(options.ttl ?? DEFAULT_SIGNAL_TTL),
-        ),
-      );
       if (yield* store.signalSeen(options.id)) return "delivered" as const;
       yield* store.mailPut({ signalId: options.id, address, valueJson, expiresAt });
       // The wait may have opened and looked for mail between the look above and this write.
@@ -54,13 +56,22 @@ export function makeWorkflowSignals(
         const schema = WorkflowStore.jsonValue(late.schema_json) as Record<string, Schema.Json>;
         // Kept for a wait it fits; this one, the oldest on the channel, is not it.
         if (Result.isFailure(yield* checkOutput(schema, valueJson))) return "buffered" as const;
-        const outcome = yield* store.mailDeliver(options.id, late.run_id, late.name, woke);
+        const outcome = yield* store.mailDeliver(
+          options.id,
+          late.run_id,
+          late.name,
+          woke,
+          expiresAt,
+        );
         if (outcome === "delivered") {
           yield* wake(late, woke);
           return "delivered" as const;
         }
-        // The kept copy went to a wait that opened, or was dropped as already delivered.
-        if (outcome === "gone") return "delivered" as const;
+        // If this copy was replaced or expired, only a committed receipt proves delivery.
+        if (outcome === "gone")
+          return (yield* store.signalSeen(options.id))
+            ? ("delivered" as const)
+            : ("buffered" as const);
       }
     },
   );

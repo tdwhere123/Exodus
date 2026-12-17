@@ -25,6 +25,7 @@ import { GitWorkflowService } from "../../../../src/workspace/source-control/git
 import { TaskFolders } from "../../../../src/workspace/files/fs/TaskFolders.ts";
 import * as McpHttpServer from "../../../../src/transport/mcp/server/McpHttpServer.ts";
 import { PreviewAutomationBroker } from "../../../../src/workspace/preview/session/PreviewAutomationBroker.ts";
+import { OrchestrationEventStore } from "../../../../src/platform/sqlite/OrchestrationEventStore.ts";
 import { OrchestratorV2 } from "../../../../src/execution/engine/commands/router/Orchestrator.ts";
 import { ThreadLinkWrites } from "../../../../src/execution/engine/commands/thread/threadLinks.ts";
 import { ProjectionStoreV2 } from "../../../../src/execution/engine/projection/ProjectionStore.ts";
@@ -76,6 +77,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(SourceAuthorization)({}),
   Layer.succeed(ThreadLinkWrites, () => Effect.die(new Error("Unexpected link write"))),
   Layer.mock(OrchestratorV2)({}),
+  Layer.mock(OrchestrationEventStore)({}),
   Layer.mock(PeerForwarding)({}),
   Layer.mock(PeerLinkRequests)({}),
   Layer.mock(PeerLinks)({}),
@@ -133,17 +135,26 @@ it.effect("only request_secret and send_to_user ask Claude Code to load them up 
 it.effect("agent context matches the committed budget", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
-    const measured = {
-      mcpToolListJsonBytes: utf8Bytes(
-        JSON.stringify(
-          mcp.tools.map(({ tool }) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-          })),
-        ),
-      ),
-    };
+    const catalog = mcp.tools.map(({ tool }) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema,
+    }));
+    const measured = { mcpToolListJsonBytes: utf8Bytes(JSON.stringify(catalog)) };
+    if (
+      (yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "mcp-catalog"
+    ) {
+      const entries = catalog
+        .map((tool) => ({
+          name: tool.name,
+          bytes: utf8Bytes(JSON.stringify(tool)),
+          descriptionBytes: utf8Bytes(tool.description ?? ""),
+        }))
+        .sort((a, b) => b.bytes - a.bytes);
+      yield* Console.info(JSON.stringify({ ...measured, entries })).pipe(
+        Effect.provideService(Console.Console, Console.Console.defaultValue()),
+      );
+    }
 
     if ((yield* Config.String("VITE_EXODUS_BENCH").pipe(Config.withDefault(""))) === "rich-wire") {
       const richTools = mcp.tools

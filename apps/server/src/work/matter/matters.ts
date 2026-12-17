@@ -288,7 +288,11 @@ export const changeMatter = Effect.fn("Matters.change")(function* (
         SchemaError: () => Effect.fail(fault),
         DocumentUnavailable: () => Effect.fail(fault),
       }),
-      Effect.map((value) => ({ value, changes: [], effects: [] })),
+      Effect.map((value) => ({
+        value,
+        changes: [{ kind: "invalidate", scope: "matters" }] as const,
+        effects: [],
+      })),
     ),
   );
   if (receipt.outcome.kind === "error") return yield* Effect.fail(receipt.outcome.error);
@@ -324,13 +328,23 @@ const read = Effect.fn("Matters.read")(function* (
     WHERE ${input.action === "open" ? sql`m.matter_id=${input.matterId}` : input.history ? sql`m.status='completed'` : sql`m.status<>'completed'`}
     ${viewer ? sql`AND EXISTS(SELECT 1 FROM exodus_bots WHERE bot_id=s.bot_id AND lifecycle='active' AND deletion_barrier_at IS NULL)` : sql``}
     ORDER BY m.updated_at DESC,m.matter_id`;
+  const hydrated = yield* Effect.forEach(rows, (row) =>
+    Effect.gen(function* () {
+      const draft = yield* draftFromJson(row.draft);
+      const text = viewer ? yield* textFromJson(row.share) : draft.text;
+      const links = viewer
+        ? (yield* idsFromJson(row.docIds)).filter((id) => draft.documentIds.includes(id))
+        : draft.documentIds;
+      return { row, draft, text, links };
+    }),
+  );
+  // Authorize and stat each distinct output once for this principal/viewer, not
+  // once per matter. The preexisting update order stays the same on every card.
+  const linkedIds = [...new Set(hydrated.flatMap(({ links }) => links))];
+  const references = yield* outputs(principal, baseDir, linkedIds, viewer);
+  const positions = new Map(references.map((ref, index) => [ref.documentId, index]));
   const items: MatterCard[] = [];
-  for (const row of rows) {
-    const draft = yield* draftFromJson(row.draft);
-    const text = viewer ? yield* textFromJson(row.share) : draft.text;
-    const links = viewer
-      ? (yield* idsFromJson(row.docIds)).filter((id) => draft.documentIds.includes(id))
-      : draft.documentIds;
+  for (const { row, draft, text, links } of hydrated) {
     const { matterId, version, status, updatedAt } = row;
     const card = {
       matterId,
@@ -340,7 +354,13 @@ const read = Effect.fn("Matters.read")(function* (
       title: text.title,
       ...(!viewer && row.pending ? { pendingSuggestions: row.pending } : {}),
       questions: text.questions,
-      outputs: yield* outputs(principal, baseDir, links, viewer),
+      outputs: [...new Set(links)]
+        .flatMap((id) => {
+          const index = positions.get(id);
+          return index === undefined ? [] : [index];
+        })
+        .sort((a, b) => a - b)
+        .map((index) => references[index]!),
     };
     if (input.action === "open") {
       const sources = viewer ? [] : yield* usableSources(principal, draft.sources);

@@ -292,15 +292,17 @@ export const grantBotProjectInTx = Effect.fn("JourneyTestkit.grantBotProject")(f
   readonly projectId: ProjectId;
   readonly revision?: number;
   readonly status?: "active" | "revoked";
+  readonly access?: "read" | "work";
   readonly now?: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const at = input.now ?? JOURNEY_TIME;
   yield* sql`
-    INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, revision, created_at, updated_at)
-    VALUES (${input.botId}, ${input.projectId}, ${input.status ?? "active"}, ${input.revision ?? 1}, ${at}, ${at})
+    INSERT INTO exodus_bot_project_grants (bot_id, project_id, status, access, revision, created_at, updated_at)
+    VALUES (${input.botId}, ${input.projectId}, ${input.status ?? "active"}, ${input.access ?? "read"}, ${input.revision ?? 1}, ${at}, ${at})
     ON CONFLICT(bot_id, project_id) DO UPDATE SET
-      status = excluded.status, revision = revision + 1, updated_at = excluded.updated_at
+      status = excluded.status, access = COALESCE(${input.access ?? null}, access),
+      revision = revision + 1, updated_at = excluded.updated_at
   `;
 });
 

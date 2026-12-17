@@ -730,19 +730,27 @@ describe("PiProvider", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("formats PowerShell-compatible Pi login guidance on Windows", () =>
+  it.effect.each(["x64", "arm64"] as const)("reports Pi login availability on Windows/%s", (arch) =>
     Effect.gen(function* () {
       const spawner = yield* piDiscoverySpawner({ models: [] });
       const snapshot = yield* checkPiProviderStatus(settings, {}).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
-      assert.include(
-        snapshot.message ?? "",
-        `$env:PI_CODING_AGENT_DIR="$HOME\\.exodus\\pi\\agent"; pi`,
-      );
+      const powerShell = `$env:PI_CODING_AGENT_DIR="$HOME\\.exodus\\pi\\agent"; pi`;
+      if (arch === "x64") {
+        assert.include(snapshot.message ?? "", powerShell);
+      } else {
+        assert.equal(snapshot.status, "error");
+        assert.include(snapshot.message ?? "", "win32/arm64");
+        assert.notInclude(snapshot.message ?? "", powerShell);
+      }
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(NodeServices.layer, Layer.succeed(HostProcess.Platform, "win32")),
+        Layer.mergeAll(
+          NodeServices.layer,
+          Layer.succeed(HostProcess.Platform, "win32"),
+          Layer.succeed(HostProcess.Architecture, arch),
+        ),
       ),
     ),
   );

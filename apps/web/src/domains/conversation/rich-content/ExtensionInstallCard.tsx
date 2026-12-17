@@ -87,20 +87,19 @@ function AuthorizedRequest({
           ...(decision === "approve" && record.runtime ? { acceptScript: true as const } : {}),
         },
       });
-      if (result._tag === "Failure") throw result.cause;
-      const receipt = result.value;
-      if (receipt.kind === "decision" && receipt.requestId === requestId) {
+      if (result._tag === "Failure") {
+        setError(gt("Decision unknown. Refresh before trying again."));
+      } else if (result.value.kind === "decision" && result.value.requestId === requestId) {
         query.refresh();
       } else {
         setError(gt("The Host declined this decision. Refresh to check the request."));
       }
     } catch {
       setError(gt("Decision unknown. Refresh before trying again."));
-    } finally {
-      invalidate();
-      lock.current = false;
-      setBusy(false);
     }
+    invalidate();
+    lock.current = false;
+    setBusy(false);
   }
   if (!record && query.isPending) return null;
   if (!record || (error && record.status === "pending"))

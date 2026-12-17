@@ -97,20 +97,28 @@ export async function exerciseNativeUserFork({
   NodeAssert.equal(await editor.inputValue(), draft);
   markStage("fork-resume-main");
   await main.locator('[data-slot="composer-send-button"]').click();
-  await timeline.getByText(resumedReply, { exact: true }).waitFor();
+  markStage("fork-resume-main-run");
   const resumed = await waitForProjection(() => {
     const state = readMainStopState(databasePath, conversationId);
     return (
       state?.runs.length === 3 && state.runs.every((run) => run.status === "completed") && state
     );
   });
+  markStage("fork-resume-main-binding");
   NodeAssert.equal(resumed.id, origin.binding.id);
   NodeAssert.equal(resumed.thread, origin.binding.thread);
   NodeAssert.equal(endpoint.requestCount, 4);
+  markStage("fork-resume-main-isolation");
   const mainHistory = JSON.stringify(endpoint.requests[3].body.messages);
   for (const required of [laterPrompt, laterReply, draft])
     NodeAssert.ok(mainHistory.includes(required));
   for (const excluded of [childPrompt, childReply]) NodeAssert.ok(!mainHistory.includes(excluded));
+  const response = timeline.getByText(resumedReply, { exact: true });
+  const latest = page.getByRole("button", { name: "Return to latest", exact: true });
+  markStage("fork-resume-main-visible");
+  await response.or(latest).first().waitFor();
+  if (!(await response.isVisible())) await latest.click();
+  await response.waitFor();
   console.log(
     "PASS: returning kept the Main draft, resumed the same thread, and left Fork turns separate.",
   );

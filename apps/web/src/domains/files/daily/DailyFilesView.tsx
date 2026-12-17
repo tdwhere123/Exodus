@@ -1,12 +1,18 @@
 import { selectActiveBots, selectMainBot } from "@exodus/client-runtime/bot";
 import {
+  AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
 } from "@exodus/contracts/access";
+import type { EnvironmentId } from "@exodus/contracts/protocol/identity";
+import { sessionDeniesScope } from "@exodus/client-runtime/access";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { T } from "gt-react";
 import { useContext } from "react";
-import { useEnvironmentScope } from "~/environments/access";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentSession, sessionHasScope, useEnvironmentScope } from "~/environments/access";
 import { useProjects } from "~/environments/entities";
 import { usePrimaryEnvironmentId } from "~/environments/environments";
 import { useExodusDomainProjection } from "~/environments/exodus";
@@ -17,6 +23,24 @@ import { SpaceStoreContext } from "~/space/spaceStore";
 import { useViewAvailability } from "~/space/layout/useViewAvailability";
 import { PROJECT_FILES_ROOT_PATH, type ViewProps } from "~/space/viewRegistry";
 import { DailyFiles } from "./DailyFiles";
+
+const draftScopes = [
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+] as const;
+const dailyDraftAccess = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): { subject: string | null } | null => {
+    const prior = Option.getOrNull(get.self<{ subject: string | null } | null>());
+    const session = get(environmentSession.sessionStateAtom(environmentId));
+    if (draftScopes.some((scope) => sessionDeniesScope(session, scope))) return null;
+    // A transport outage is not revocation; hide the editor but retain its authorized draft.
+    if (!draftScopes.every((scope) => sessionHasScope(session, scope))) return prior;
+    const subject = AsyncResult.getOrElse(session, () => null)?.localSubjectId ?? null;
+    return prior !== null && prior.subject === subject ? prior : { subject };
+  }),
+);
 
 export default function DailyFilesView({ visible, resource }: ViewProps<"daily-files">) {
   const store = useContext(SpaceStoreContext);
@@ -41,6 +65,7 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
         <T>This connection cannot read documents.</T>
       </p>
     );
+  const authority = dailyDraftAccess(environmentId);
   const main = selectMainBot(state);
   const bots = selectActiveBots(state)
     .filter((b) => b.deletionBarrierAt === null)
@@ -52,6 +77,10 @@ export default function DailyFilesView({ visible, resource }: ViewProps<"daily-f
       environmentId={environmentId}
       visible={visible}
       canWrite={write && operate}
+      draftAccess={{
+        current: () => appAtomRegistry.get(authority),
+        subscribe: (check) => appAtomRegistry.subscribe(authority, check),
+      }}
       bots={bots}
       projects={
         filesEnabled

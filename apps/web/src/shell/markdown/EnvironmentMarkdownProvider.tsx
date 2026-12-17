@@ -213,7 +213,10 @@ export function EnvironmentMarkdownProvider({ children }: { readonly children: R
   }
   const shortcuts: ReadonlyArray<HtmlRenderShortcut> = [...shortcutsByKey.values()];
 
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const markdownHost: MarkdownHostValue = {
+    historyHourCycle:
+      timestampFormat === "12-hour" ? "h12" : timestampFormat === "24-hour" ? "h23" : undefined,
     theme: resolvedTheme,
     diffThemeName: resolveDiffThemeName(resolvedTheme),
     mathEnabled,

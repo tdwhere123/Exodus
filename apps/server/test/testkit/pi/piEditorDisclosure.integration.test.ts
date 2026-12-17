@@ -606,7 +606,7 @@ it.live("limits a personal workbench selection to its owner's single Main questi
         edits: [{ runId: edit.id, beforeDigest: saved.digest }],
       });
       expect(yield* fs.readFileString(file)).toBe("Rewritten.\nAnother line.\nnever-disclose-73");
-      expect(yield* workbenchDocuments(request, principal)).toEqual({ kind: "conflict" });
+      expect(yield* workbenchDocuments(request, principal)).toEqual(applied);
       if (applied.kind !== "revised") return yield* Effect.die(applied);
       const undo = yield* workbenchDocuments({
         action: "undo",

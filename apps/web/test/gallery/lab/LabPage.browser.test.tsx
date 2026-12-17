@@ -226,7 +226,9 @@ describe("design lab", () => {
     await userEvent.click(island);
     await expect.element(screen.getByRole("dialog", { name: "伴侣小卡" })).toBeVisible();
     expect(Math.abs(center(card) - center("[data-ex-activity-column]"))).toBeLessThan(1);
-    expect(screen.container.querySelector('[data-slot="companion-model-row"]')).toBeNull();
+    expect(
+      screen.container.querySelector('[data-slot="companion-card"][data-status="ready"]'),
+    ).toBeNull();
     expect(rect(list).width).toBe(width);
     expect(rect(composer).left).toBe(editor.left);
     expect(rect(composer).top).toBe(editor.top);
@@ -516,11 +518,17 @@ describe("design lab", () => {
     await userEvent.keyboard("3");
     await expect.element(screen.getByTestId("lab-frame-original")).toBeVisible();
     expect(rail()).toBe(getComputedStyle(document.body).getPropertyValue("--ex-rail"));
+    // The split frames must actually be narrower than the sheet breakpoint.
+    await page.viewport(1260, 900);
     await userEvent.keyboard("s");
     const original = screen.getByTestId("lab-frame-original");
+    // A narrow workspace deliberately starts with the sheet hidden.
+    const workbench = original.getByRole("button", { name: "工作台", exact: true });
+    await expect.element(workbench).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(workbench);
     const sheet = original.getByRole("dialog", { name: "资源面板" });
-    const closeSheet = sheet.getByRole("button", { name: "收起面板" });
-    await expect.element(closeSheet).toHaveFocus();
+    await expect.element(sheet).toBeVisible();
+    await expect.poll(() => sheet.element().contains(document.activeElement)).toBe(true);
     // The narrower comparison frame turns its dock into a sheet. Global Lab
     // shortcuts must not run while that workspace owns keyboard focus.
     await userEvent.keyboard("2");
@@ -554,7 +562,7 @@ describe("design lab", () => {
     await userEvent.click(draft);
     await userEvent.keyboard("{Control>},{/Control}");
     const button = (name: string) => screen.getByRole("button", { name, exact: true });
-    await userEvent.click(button("外观与编辑器"));
+    await userEvent.click(button("外观"));
     await userEvent.click(screen.getByRole("radio", { name: "青瓷" }));
     await userEvent.click(screen.getByRole("tab", { name: "适中" }));
     await userEvent.click(button("返回工作区"));
@@ -614,7 +622,7 @@ describe("design lab", () => {
     const left = screen.getByTestId("lab-frame-corner");
     const right = screen.getByTestId("lab-frame-page");
     const button = { name: "伴侣小卡" };
-    const card = '[data-slot="companion-model-row"]';
+    const card = '[data-slot="companion-card"][data-status="ready"]';
     await userEvent.click(left.getByRole("button", button));
     await expect.poll(() => left.element().querySelector(card)).not.toBeNull();
     expect(right.element().querySelector(card)).toBeNull();
@@ -691,7 +699,8 @@ describe("design lab", () => {
     await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "伴侣小卡" }));
     const notes = screen.getByRole("button", { name: "同步设计笔记" });
-    const card = () => screen.container.querySelector('[data-slot="companion-model-row"]');
+    const card = () =>
+      screen.container.querySelector('[data-slot="companion-card"][data-status="ready"]');
     await expect
       .poll(
         () =>

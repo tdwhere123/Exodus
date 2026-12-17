@@ -50,12 +50,10 @@ const DESKTOP_LAUNCH = [
   /^apps\/desktop\/src\/((main|boot|compileCache|serverCompileCache)\.ts$|(app|backend|window)\/)/,
   /^apps\/desktop\/src\/electron\/(ElectronApp|ElectronProtocol|ElectronWindow)\.ts$/,
   /^apps\/web\/src\/((main|AppRoot|appInit)\.tsx|(bootstrap|router)\.ts)$/,
-  /^apps\/web\/src\/.*sidebar/i,
-  /^apps\/server\/src\/((bin|binMain|server)\.ts$|host\/startup\/serverRuntimeStartup\.ts$)/,
-  /^apps\/server\/src\/persistence\/Migrations/,
-  /^apps\/server\/src\/composition\/startup\/migrations/,
-  /^apps\/server\/src\/orchestration-v2\/(reactions\/ThreadSettlementService\.ts$|projection\/)/,
-  /^packages\/contracts\/src\/settings\/settings\.ts$/,
+  /^apps\/web\/src\/shell\/workspace\//,
+  /^apps\/server\/src\/composition\/startup\//,
+  /^apps\/server\/src\/execution\/engine\/(reactions\/ThreadSettlementService\.ts$|projection\/)/,
+  /^packages\/contracts\/src\/host\/settings\//,
   /^scripts\/(distribution\/smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 

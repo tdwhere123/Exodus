@@ -14,6 +14,7 @@
   "pi": {
     "version": "1.10.0",
     "source": "earendil-works/pi@23b38e60d3506a7fefc2b31db65e680f4d7a8350",
+    "protectedHostTargets": ["linux-x64", "win32-x64", "darwin-x64", "darwin-arm64"],
     "artifacts": {
       "linux-x64": {
         "platform": "linux",

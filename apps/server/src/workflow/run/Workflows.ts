@@ -340,6 +340,7 @@ export const analyzeOpenedPoll = <Entry extends { readonly createdAt: string }>(
   sinceMillis: number,
   nowIso: string,
   pageLimit: number,
+  incomplete?: boolean,
 ) => {
   const dated = entries.flatMap((entry) => {
     const created = millisOf(entry.createdAt);
@@ -355,10 +356,12 @@ export const analyzeOpenedPoll = <Entry extends { readonly createdAt: string }>(
     .filter((item) => item.created >= sinceMillis)
     .toSorted((a, b) => a.created - b.created);
   const saturated =
-    entries.length >= pageLimit && (oldestCreated === undefined || oldestCreated >= sinceMillis);
+    incomplete ??
+    (entries.length >= pageLimit && (oldestCreated === undefined || oldestCreated >= sinceMillis));
   const oldestIso =
     oldestCreated === undefined ? null : DateTime.formatIso(DateTime.makeUnsafe(oldestCreated));
-  const coveredFromAt = saturated ? oldestIso : since;
+  // An incomplete updated-order scan proves no contiguous span in creation time.
+  const coveredFromAt = incomplete ? null : saturated ? oldestIso : since;
   const makeCoverage = (
     watermarkAt: string,
     coveredToAt: string | null,
@@ -369,7 +372,13 @@ export const analyzeOpenedPoll = <Entry extends { readonly createdAt: string }>(
     coveredFromAt,
     coveredToAt,
     gapFromAt: saturated ? since : null,
-    gapToAt: saturated ? (oldestIso ?? nowIso) : null,
+    gapToAt: incomplete
+      ? nowIso < since
+        ? since
+        : nowIso
+      : saturated
+        ? (oldestIso ?? nowIso)
+        : null,
     observedCount: entries.length,
     updatedAt: nowIso,
   });
@@ -377,7 +386,8 @@ export const analyzeOpenedPoll = <Entry extends { readonly createdAt: string }>(
     fresh,
     saturated,
     emptyCoverage: makeCoverage(since, saturated ? coveredFromAt : nowIso),
-    coverageFor: (createdIso: string) => makeCoverage(createdIso, createdIso),
+    coverageFor: (createdIso: string) =>
+      incomplete ? makeCoverage(since, null) : makeCoverage(createdIso, createdIso),
   };
 };
 

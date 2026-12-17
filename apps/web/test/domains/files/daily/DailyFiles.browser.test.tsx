@@ -12,6 +12,9 @@ import { render } from "../../../render";
 import { DailyFiles } from "~/domains/files/daily/DailyFiles";
 import "~/index.css";
 
+const draftScope = {};
+const draftAccess = { current: () => draftScope, subscribe: () => () => {} };
+
 const botId = BotId.make("maple");
 const projectId = ProjectId.make("lake");
 const documents: WorkbenchDocument[] = [
@@ -61,6 +64,7 @@ it("keeps a single list of recent documents in read-only mode and filters by com
     <GTProvider locale="zh" translations={{ en: {}, zh }}>
       <div data-exodus-shell="" style={{ width: 728, height: 460 }}>
         <DailyFiles
+          draftAccess={draftAccess}
           {...common}
           canWrite={false}
           bots={partners}
@@ -95,6 +99,7 @@ it("opens only the requested file, remembers it and keeps a conflicting edit", a
     <GTProvider locale="en" translations={{ en: {}, zh }}>
       <div data-exodus-shell="" style={{ width: 800, height: 540 }}>
         <DailyFiles
+          draftAccess={draftAccess}
           {...common}
           environmentId={EnvironmentId.make("daily-read")}
           execute={execute}
@@ -141,6 +146,61 @@ it("opens only the requested file, remembers it and keeps a conflicting edit", a
   await back.click();
 });
 
+it("retains the dirty draft across eviction without silently replacing a newer Host revision", async () => {
+  const environmentId = EnvironmentId.make("daily-draft-eviction");
+  let body = "Morning";
+  let version = revision;
+  const execute = vi.fn(
+    async (input: WorkbenchDocumentCommand): Promise<WorkbenchDocumentResult> => {
+      if (input.action === "list") return { kind: "list", documents };
+      return { kind: "read", document: documents[0]!, contents: body, ...version };
+    },
+  );
+  const pane = (
+    <GTProvider locale="en" translations={{ en: {}, zh }}>
+      <div data-exodus-shell="" style={{ width: 800, height: 540 }}>
+        <DailyFiles
+          draftAccess={draftAccess}
+          {...common}
+          environmentId={environmentId}
+          execute={execute}
+          onProject={vi.fn()}
+        />
+      </div>
+    </GTProvider>
+  );
+  await page.viewport(900, 620);
+  await using screen = await render(pane, { router: false });
+  const notes = screen.getByRole("button", { name: /Notes.md/ });
+  const editor = screen.getByRole("textbox", { name: "Notes.md" });
+  await notes.click();
+  await editor.click();
+  await userEvent.keyboard("{End}!");
+  await expect.element(editor).toHaveTextContent("Morning!");
+  await screen.rerender(null);
+  body = "Updated outside Exodus";
+  version = { digest: "b".repeat(64), mtimeNs: "120" };
+  await screen.rerender(pane);
+  await notes.click();
+  await expect.element(editor).toHaveTextContent("Morning!");
+  await expect
+    .element(
+      screen.getByText("The file already exists or has changed. Your changes were not saved."),
+    )
+    .toBeVisible();
+  const reads = () => execute.mock.calls.filter(([request]) => request.action === "read");
+  expect(reads()).toHaveLength(2);
+  await screen.getByRole("button", { name: "Compare with the current file" }).click();
+  await expect.element(screen.getByText("Updated outside Exodus", { exact: true })).toBeVisible();
+  await expect.element(editor).toHaveTextContent("Morning!");
+  await screen.getByRole("button", { name: "Use current version as the base" }).click();
+  await expect.element(editor).toHaveTextContent("Morning!");
+  expect(execute.mock.calls.some(([request]) => request.action === "edit")).toBe(false);
+  await screen.getByRole("button", { name: "Discard" }).click();
+  await expect.element(editor).toHaveTextContent("Updated outside Exodus");
+  expect(reads()).toHaveLength(4);
+});
+
 it("offers the companion folder without a project in a narrow pane and retries a failed list", async () => {
   let failed = true;
   const execute = vi.fn(
@@ -154,6 +214,7 @@ it("offers the companion folder without a project in a narrow pane and retries a
     <GTProvider locale="en" translations={{ en: {}, zh }}>
       <div data-exodus-shell="" style={{ width: 320, height: 510 }}>
         <DailyFiles
+          draftAccess={draftAccess}
           {...common}
           projects={[]}
           environmentId={EnvironmentId.make("daily-new")}
@@ -213,6 +274,7 @@ it("limits cleanup to managed files and waits for confirmation before permanent 
     <GTProvider locale="en" translations={{ en: {} }}>
       <div data-exodus-shell="" style={{ width: 920, height: 640 }}>
         <DailyFiles
+          draftAccess={draftAccess}
           {...common}
           initialBotId={botId}
           environmentId={EnvironmentId.make("daily-trash")}

@@ -28,6 +28,7 @@ const ExternalCollectionHealth = Schema.Struct({
   subscriptionId: ObservationSubscriptionId,
   state: Schema.Literals([
     "awaiting_sync",
+    "syncing",
     "current",
     "recovered",
     "auth_failed",
@@ -37,6 +38,7 @@ const ExternalCollectionHealth = Schema.Struct({
     "revoked",
   ]),
   lastSuccessAt: Schema.NullOr(ObservationInstant),
+  lastCompleteAt: Schema.optionalKey(ObservationInstant),
   lastFailureAt: Schema.NullOr(ObservationInstant),
   hasHistoryGap: Schema.Boolean,
 });

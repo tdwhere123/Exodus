@@ -22,6 +22,7 @@ it.effect("installs strict observation tables on a fresh database", () =>
       [
         "baselines",
         "changes",
+        "collector_backoff",
         "consumer_cursors",
         "correlations",
         "coverage_intervals",

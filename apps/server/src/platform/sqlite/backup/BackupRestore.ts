@@ -47,10 +47,12 @@ import { assertHomeIsSafe, planBackupFiles, type PlannedFile } from "./layout.ts
 import { readBackupScope, snapshotHasScope, type SpaceRestoreNotice } from "./portableSpace.ts";
 import { DATABASE_NAME, InstallJournal, installTree, isEnoent } from "./restoreInstall.ts";
 import {
-  applyPathRemaps,
+  assertWorkbenchMembers,
   clearClientTrust,
   integrityOk,
   readProjectPaths,
+  readWorkbenchCut,
+  readArchivedWorkbenchVersions,
   vacuumInto,
 } from "./snapshot.ts";
 
@@ -217,12 +219,6 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
       detail: "Including secrets requires a passphrase. The archive was not written.",
     });
   }
-  const planned = await planBackupFiles({
-    baseDir,
-    homeDir: input.homeDir,
-    includePiAgent: input.includePiAgent === true,
-    includeSecrets: purpose === "export" && includeSecrets,
-  });
   const stageRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exodus-backup-"));
   try {
     const staged: Array<{ path: string; sha256: string; bytes: number; stagedPath: string }> = [];
@@ -230,6 +226,7 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
     let recorded: ReadonlyArray<{ id: number; name: string }> = [];
     let spaceLayoutSourceScope: string | undefined;
     let projectPaths: BackupManifest["projectPaths"] = [];
+    let workbench: ReturnType<typeof readWorkbenchCut> | undefined;
     try {
       await NodeFSP.stat(databasePath);
       assertReleaseDatabase(databasePath);
@@ -253,6 +250,7 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
       }
       recorded = migrations;
       projectPaths = readProjectPaths(snapshotPath);
+      workbench = readWorkbenchCut(snapshotPath);
       if (before) {
         const after = await readBackupScope(databasePath);
         if (
@@ -276,8 +274,24 @@ const createBackupArchive = async (input: CreateInput, host: ArchiveHost) => {
         });
       }
     }
+    const planned = await planBackupFiles({
+      baseDir,
+      homeDir: input.homeDir,
+      includePiAgent: input.includePiAgent === true,
+      includeSecrets: purpose === "export" && includeSecrets,
+    });
     for (const file of planned.files) {
       staged.push(await stageCopy(file.sourcePath, `files/${file.relativePath}`, stageRoot));
+    }
+    if (workbench !== undefined) {
+      // A completed write must be wholly before or after this file copy. The immutable
+      // SQLite cut also includes the revision intent, so a write in flight cannot masquerade as old.
+      if (JSON.stringify(readWorkbenchCut(databasePath)) !== JSON.stringify(workbench))
+        throw new BackupError({
+          code: "RESTORE_FAILED",
+          detail: "A document changed while saving this backup. No archive was written; try again.",
+        });
+      assertWorkbenchMembers(workbench, new Set(staged.map(({ path }) => path)));
     }
     let credentialsIncluded = false;
     if (purpose === "rollback") {
@@ -351,7 +365,10 @@ const verifyArchive = async (
     readonly protectedBaseDir?: string;
   },
   platform: NodeJS.Platform,
-): Promise<BackupVerifyResult> => {
+  revision?: { readonly documentId: string; readonly digest: string },
+): Promise<
+  BackupVerifyResult & { readonly salvage?: ReturnType<typeof readArchivedWorkbenchVersions> }
+> => {
   if (isNetworkPath(input.archivePath)) {
     throw new BackupError({ code: "PROTECTED_PATH", detail: "Select a local backup archive." });
   }
@@ -367,7 +384,13 @@ const verifyArchive = async (
   if (input.protectedBaseDir !== undefined) {
     const liveBase = NodePath.resolve(input.protectedBaseDir);
     if (isWithin(liveBase, resolved)) rejectLiveArchive();
-    protectedBases.push(liveBase, await NodeFSP.realpath(liveBase));
+    protectedBases.push(
+      liveBase,
+      await NodeFSP.realpath(liveBase).catch((cause) => {
+        if (isEnoent(cause)) return liveBase;
+        throw cause;
+      }),
+    );
   }
   const localArchive = await NodeFSP.realpath(resolved);
   if (isNetworkPath(localArchive)) {
@@ -388,12 +411,27 @@ const verifyArchive = async (
         detail: "Archive changed during verification.",
       });
     assertManifest(manifest, files, input.buildMigrationHead);
-    if (files.has(DATABASE_MEMBER)) assertReleaseDatabase(NodePath.join(stage, DATABASE_MEMBER));
+    let salvage: ReturnType<typeof readArchivedWorkbenchVersions> | undefined;
+    if (files.has(DATABASE_MEMBER)) {
+      const database = NodePath.join(stage, DATABASE_MEMBER);
+      assertReleaseDatabase(database);
+      if (revision === undefined)
+        assertWorkbenchMembers(readWorkbenchCut(database), new Set(files.keys()));
+      else {
+        if (!integrityOk(database))
+          throw new BackupError({
+            code: "ARCHIVE_INVALID",
+            detail: "The archive database failed its integrity check.",
+          });
+        salvage = readArchivedWorkbenchVersions(database, revision);
+      }
+    }
     if (manifest.credentials.included) {
       await decryptCredentials(NodePath.join(stage, "credentials.enc"), input.passphrase);
     }
     return {
       valid: true,
+      ...(salvage === undefined ? {} : { salvage }),
       ...(digest ? { digest } : {}),
       manifest: { ...summaryOf(manifest), encrypted: opened !== localArchive },
       ...(input.restorePreview === undefined
@@ -414,6 +452,26 @@ const verifyArchive = async (
     await NodeFSP.rm(stage, { recursive: true, force: true });
   }
 };
+
+/** List or read an exact captured revision from a verified archive without installing it. */
+export const salvageBackupDocument = Effect.fn("BackupRestore.salvageDocument")(function* (
+  input: Parameters<typeof verifyArchive>[0] & {
+    readonly revision: NonNullable<Parameters<typeof verifyArchive>[2]>;
+  },
+) {
+  const platform = yield* HostProcess.Platform;
+  const result = yield* Effect.tryPromise({
+    try: () => verifyArchive(input, platform, input.revision),
+    catch: (cause) =>
+      asBackupError(cause, "ARCHIVE_INVALID", "Could not read the archived document history."),
+  });
+  if (!result.salvage)
+    return yield* new BackupError({
+      code: "ARCHIVE_INVALID",
+      detail: "The archive contains no usable document database.",
+    });
+  return result.salvage;
+});
 
 const archiveStamp = async (archivePath: string) => {
   const stat = await NodeFSP.stat(archivePath);
@@ -444,8 +502,11 @@ const stageVerifiedArchive = async (
       stageRoot,
     );
     assertManifest(collected.manifest, collected.files, buildMigrationHead);
-    if (collected.files.has(DATABASE_MEMBER))
-      assertReleaseDatabase(NodePath.join(stageRoot, DATABASE_MEMBER));
+    if (collected.files.has(DATABASE_MEMBER)) {
+      const database = NodePath.join(stageRoot, DATABASE_MEMBER);
+      assertReleaseDatabase(database);
+      assertWorkbenchMembers(readWorkbenchCut(database), new Set(collected.files.keys()));
+    }
     if (collected.manifest.credentials.included) {
       const plain = await decryptCredentials(
         NodePath.join(stageRoot, "credentials.enc"),
@@ -532,7 +593,42 @@ const restoreArchive = async (
   let installed = false;
   let discardRecovery = false;
   let rollbackArchivePath = "";
+  let missingReferences: BackupRestoreResult["missingReferences"];
   try {
+    const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
+    try {
+      await NodeFSP.stat(database);
+      const preview = await previewProjectPaths(
+        database,
+        input.homeDir,
+        input.remap ?? [],
+        [baseDir],
+        host.platform,
+      );
+      missingReferences = preview.missingReferences;
+      if (preview.projects.some(({ status }) => status === "conflict"))
+        throw new BackupError({
+          code: "RESTORE_FAILED",
+          detail: "Resolve conflicting project folder mappings before restoring.",
+        });
+      if (
+        preview.projects.some(
+          ({ status, originalPath, targetPath }) =>
+            status === "unavailable" && originalPath !== targetPath,
+        )
+      )
+        throw new BackupError({
+          code: "RESTORE_FAILED",
+          detail: "Choose valid local folders for the explicit project mappings before restoring.",
+        });
+      clearClientTrust(database);
+    } catch (cause) {
+      if (!isEnoent(cause)) throw cause;
+    }
+    await NodeFSP.rm(
+      NodePath.join(stageRoot, "files", "userdata", "secrets", `${sessionSigningKeyName}.bin`),
+      { force: true },
+    );
     recoveryRoot = await NodeFSP.mkdtemp(
       NodePath.join(NodeOS.tmpdir(), "exodus-restore-recovery-"),
     );
@@ -557,31 +653,26 @@ const restoreArchive = async (
     }
 
     if (input.snapshotRollback) {
-      await createBackupArchive(
-        {
-          baseDir,
-          outputPath: rollbackArchivePath,
-          homeDir: input.homeDir,
-          buildMigrationHead: input.buildMigrationHead,
-          includePiAgent: true,
-          purpose: "rollback",
-        },
-        host,
-      );
-    }
-    const database = NodePath.join(stageRoot, "database", DATABASE_NAME);
-    await NodeFSP.rm(
-      NodePath.join(stageRoot, "files", "userdata", "secrets", `${sessionSigningKeyName}.bin`),
-      { force: true },
-    );
-    try {
-      await NodeFSP.stat(database);
-      clearClientTrust(database);
-      applyPathRemaps(database, input.remap ?? [], (value) =>
-        rejectProtected(value, input.homeDir),
-      );
-    } catch (cause) {
-      if (!isEnoent(cause)) throw cause;
+      try {
+        await createBackupArchive(
+          {
+            baseDir,
+            outputPath: rollbackArchivePath,
+            homeDir: input.homeDir,
+            buildMigrationHead: input.buildMigrationHead,
+            includePiAgent: true,
+            purpose: "rollback",
+          },
+          host,
+        );
+      } catch (cause) {
+        throw new BackupError({
+          code: "RESTORE_FAILED",
+          detail: isBackupError(cause)
+            ? "The destination could not be backed up. Nothing was installed. " + cause.detail
+            : "The destination could not be backed up. Nothing was installed.",
+        });
+      }
     }
     const layoutNotice = await installTree(
       stageRoot,
@@ -600,6 +691,7 @@ const restoreArchive = async (
         input.homeDir,
       ),
       appliedRemaps: [...(input.remap ?? [])],
+      ...(missingReferences === undefined ? {} : { missingReferences }),
       ...(layoutNotice === undefined ? {} : { layoutNotice }),
     };
     return { result, verified };

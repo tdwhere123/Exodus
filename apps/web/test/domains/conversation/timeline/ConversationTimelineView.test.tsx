@@ -55,7 +55,10 @@ vi.mock("~/domains/conversation/timeline/ConversationTimelineContent", async (im
   };
 });
 
-vi.mock("@effect/atom-react", () => ({ useAtomValue: () => [] }));
+vi.mock("@effect/atom-react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@effect/atom-react")>()),
+  useAtomValue: () => [],
+}));
 vi.mock("~/domains/conversation/timeline/timelineQueries", () => ({
   useTimelineQueries: () => ({
     loadBefore: vi.fn(async () => ({ items: [], hasOlder: false })),

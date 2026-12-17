@@ -87,6 +87,7 @@ export interface MarkdownExternalAnchorBridgeProps {
 export const HistoryCitationOrigin = createContext<HistoryLinkTarget | undefined>(undefined);
 
 export interface MarkdownHostValue {
+  readonly historyHourCycle?: "h12" | "h23" | undefined;
   readonly onOpenHistoryLink?:
     | ((target: HistoryLinkTarget, origin?: HistoryLinkTarget) => void)
     | undefined;

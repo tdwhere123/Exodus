@@ -5,7 +5,7 @@ import { parseAssistantCitationHref } from "@exodus/shared/assistantCitations";
 import { parseComposerContextHref } from "@exodus/shared/composerContextReferences";
 import { parseHistoryLinkHref, type HistoryLinkTarget } from "@exodus/shared/historyLinks";
 import { parseThreadLinkHref } from "@exodus/shared/threadLinks";
-import { T } from "gt-react";
+import { T, useLocale } from "gt-react";
 import { motion, useReducedMotion } from "motion/react";
 import { use, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
@@ -13,7 +13,6 @@ import { isMarkdownAlertKind, MarkdownAlertCallout } from "../markdownCalloutAnd
 import { CITATION_ENDS_BLOCK, CITATION_LEADS_BLOCK } from "../pipeline/markdownHast.logic";
 import { HistoryCitationOrigin, type MarkdownHostValue } from "../pipeline/markdownHostContext";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/ui/overlays/tooltip";
-import { useConversationClock } from "../../history/useConversationClock";
 import type {
   HistoryExcerpt,
   HistoryPreview,
@@ -160,11 +159,13 @@ function HistoryPassage({
 function HistoryCitationPreview({
   link,
   read,
+  hourCycle,
 }: {
   readonly link: HistoryLinkTarget;
   readonly read: ReadHistoryPreview;
+  readonly hourCycle: MarkdownHostValue["historyHourCycle"];
 }) {
-  const { locale, hourCycle } = useConversationClock();
+  const locale = useLocale();
   const [preview, setPreview] = useState<HistoryPreview | null>();
   // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- fetch only for the mounted citation and discard late replies on dismissal
   useEffect(() => {
@@ -258,7 +259,7 @@ function MarkdownHistoryLink({
       </TooltipTrigger>
       <TooltipPopup variant="unframed" side="bottom" sideOffset={2} anchor={previewAnchor}>
         <div data-slot="markdown-memory-preview">
-          <HistoryCitationPreview link={link} read={read} />
+          <HistoryCitationPreview link={link} read={read} hourCycle={host?.historyHourCycle} />
         </div>
       </TooltipPopup>
     </Tooltip>

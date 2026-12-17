@@ -56,8 +56,7 @@ operation. Signed environment responses bind the result to the request nonce;
 mint responses also bind the credential to the client proof key. The relay
 verifies those bindings before returning a credential. This prevents a different
 process behind the tunnel from impersonating the linked environment. The checks
-meet in the
-[environment link service](../../apps/server/src/host/connection/relay/CloudLink.ts) and
+are verified by the
 [relay connector](../../infra/relay/src/environments/EnvironmentConnector.ts).
 
 The relay holds the signing authority for mint requests. DPoP protects an honest
@@ -114,7 +113,7 @@ Two cases must retain the tunnel across shutdown. A link installed through a
 client has no startup provisioning path and depends on its stored connector
 token. An update handoff immediately starts a replacement server, and replacing
 the tunnel would add routing propagation delay to every update. These exceptions
-belong to [shutdown handling](../../apps/server/src/host/connection/relay/CloudLink.ts).
+are the historical Host shutdown contract, not a current Host implementation link.
 
 Release and unlink claim the allocation generation before deleting external
 resources. A delayed cleanup must not delete a tunnel reused by a concurrent
@@ -179,32 +178,12 @@ row replaces the default for new environments, and a T3 Chat plan does not
 raise it
 ([limits](../../infra/relay/src/environments/ManagedTunnelLimits.ts)).
 
-## The relay client follows the server's pin
+## Relay client pins
 
-The host runs `cloudflared` pinned by `CLOUDFLARED_VERSION` in
-[`relayClient.ts`](../../packages/shared/src/relay/relayClient.ts), and bumping it there
-(version, URLs, and checksums) is the whole release step. A linked host that
-starts a server with a new pin keeps its connector up on the newest older managed
-release, installs the pinned one in the background, then starts a second
-connector on it for the same tunnel. The old connector stops only after the new
-one registers, so the swap never takes the host off the relay. If the new one
-fails to spawn, the old one keeps serving and the install retries later. A host
-with no relay client installs one first. A `cloudflared` on `PATH` or an explicit `EXODUS_CLOUDFLARED_PATH` is the
-user's choice and is never replaced, since linking asks before downloading.
-
-Once the pinned release registers a connection, managed releases older than the
-pin are deleted except the newest of them. That one, and any newer release, can
-belong to another server sharing the same T3 home, such as a rollback after a
-failed update, which could not run again without it.
-
-The version comes from running `cloudflared version`, not from the folder name.
-Connectors from before `--no-autoupdate` replaced themselves in place, so a
-managed folder can hold another release. Such a binary still runs as a fallback
-while the pin installs. Every binary needs `CLOUDFLARED_MIN_VERSION`, the oldest
-release that accepts every flag the connector is started with and rejects the
-compromised eMudhra intermediates. No binary below it runs, even as a fallback,
-so a host without an eligible one stays off the relay until it has one. Raise it
-whenever a new flag or security fix needs it.
+Older releases shipped a pinned cloudflared client and performed an overlapping
+upgrade. The old Host client module is not part of this tree. The relay operator
+should check the [release pipeline](../../.github/workflows/release.yml) before
+assuming a current Host distribution installs or upgrades that client.
 
 ## OAuth traps
 

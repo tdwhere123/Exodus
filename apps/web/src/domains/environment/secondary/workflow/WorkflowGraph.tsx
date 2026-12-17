@@ -159,7 +159,7 @@ export function WorkflowGraph({
   function open(id: string) {
     const point = points.get(id);
     if (!point) return;
-    previous.current ??= viewport;
+    if (previous.current === null) previous.current = viewport;
     const scale = Math.max(0.94, viewport.scale);
     const narrow = size.width <= 525;
     pan({

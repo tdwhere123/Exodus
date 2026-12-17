@@ -44,7 +44,7 @@ import { act, render } from "../render";
 
 initializeGT({ defaultLocale: "en", locales: ["en"], loadTranslations: async () => ({}) });
 const environmentId = EnvironmentId.make("directory");
-const source = vi.hoisted(() => ({ resolve: vi.fn() }));
+const source = vi.hoisted(() => ({ resolve: vi.fn(), connectedArchiveOwner: false }));
 vi.mock("@exodus/client-runtime/transport/rpc", async (original) => {
   const actual = await original<typeof import("@exodus/client-runtime/transport/rpc")>();
   const { AsyncResult, Atom } = await import("effect/reactivity");
@@ -53,8 +53,17 @@ vi.mock("@exodus/client-runtime/transport/rpc", async (original) => {
   const connections = Atom.family((id: string) =>
     Atom.make(AsyncResult.success([{ phase: "connected" }, Option.some({ id })] as const)),
   );
+  const unarchived = Atom.make(
+    AsyncResult.success({ kind: "visible" as const, entries: [], nextCursor: null }),
+  );
   return {
     ...actual,
+    createEnvironmentQueryAtomFamily: (
+      ...args: Parameters<typeof actual.createEnvironmentQueryAtomFamily>
+    ) =>
+      args[1].label === "observation:inbox-archive"
+        ? () => unarchived
+        : actual.createEnvironmentQueryAtomFamily(...args),
     environmentSessionGenerationAtom: (_runtime: unknown, id: string) => generations(id),
     environmentConnectionAtom: (_runtime: unknown, id: string) => connections(id),
   };
@@ -72,6 +81,22 @@ vi.mock("~/rpc/atomHooks", async (original) => {
       command.label === "environment-data:exodus:resource-ref-open" ? source.resolve : vi.fn(),
   };
 });
+vi.mock("~/environments/access", async (original) => {
+  const actual = await original<typeof import("~/environments/access")>();
+  const { AuthOrchestrationOperateScope } = await import("@exodus/contracts/access");
+  return {
+    ...actual,
+    useEnvironmentScope: (...args: Parameters<typeof actual.useEnvironmentScope>) => {
+      const granted = actual.useEnvironmentScope(...args);
+      return (
+        granted ||
+        (source.connectedArchiveOwner &&
+          args[0] === "directory" &&
+          args[1] === AuthOrchestrationOperateScope)
+      );
+    },
+  };
+});
 vi.mock("~/environments/environments", async (original) => {
   const actual = await original<typeof import("~/environments/environments")>();
   const { Atom } = await import("effect/reactivity");
@@ -85,8 +110,11 @@ vi.mock("~/environments/environments", async (original) => {
       presentationAtom: () => absentPresentation,
     },
     usePrimaryEnvironmentId: () => useAtomValue(primary),
-    // The directory fixture intentionally has no registered Host/archive connection.
-    useEnvironment: () => undefined,
+    // Only the exact-source journey models an archive-capable, connected local owner.
+    useEnvironment: (id: string) =>
+      source.connectedArchiveOwner && id === "directory"
+        ? { connection: { phase: "connected" } }
+        : undefined,
   };
 });
 vi.mock(import("~/domains/work/attention/useAttentionController"));
@@ -545,6 +573,7 @@ it.each(["cold", "hot"] as const)(
     const registry = AtomRegistry.make();
     snapshot = { environmentId, status: "ready", projection, dispatch: vi.fn(async () => true) };
     vi.mocked(openWorkspaceInboxTarget).mockClear();
+    source.connectedArchiveOwner = true;
     try {
       await using screen = await render(<ScopedDirectory registry={registry} />, { router: false });
       await screen.getByRole("button", { name: "Inbox", exact: true }).click({ timeout: 2500 });
@@ -608,6 +637,7 @@ it.each(["cold", "hot"] as const)(
       expect(source.resolve).toHaveBeenCalledTimes(4);
       expect(snapshot.dispatch).not.toHaveBeenCalled();
     } finally {
+      source.connectedArchiveOwner = false;
       registry.dispose();
     }
   },

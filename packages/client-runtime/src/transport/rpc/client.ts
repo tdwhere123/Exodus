@@ -231,7 +231,12 @@ const authorizeRequest = Effect.fn("EnvironmentRpc.authorize")(function* (
 
 export const requestInSession = Effect.fn("EnvironmentRpc.request")(function* <
   TTag extends EnvironmentUnaryRpcTag,
->(session: RpcSession, tag: TTag, input: EnvironmentRpcInput<TTag>, maySend?: () => boolean) {
+>(
+  session: RpcSession,
+  tag: TTag,
+  input: EnvironmentRpcInput<TTag>,
+  maySend?: (session: RpcSession) => boolean,
+) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   yield* Effect.annotateCurrentSpan({
     "environment.id": supervisor.target.environmentId,
@@ -249,16 +254,24 @@ export const requestInSession = Effect.fn("EnvironmentRpc.request")(function* <
   });
   // Caller-local intent can expire while this RPC waits for its lane or permission.
   // Never send it to the peer; once sent, always settle the original response.
-  return yield* Effect.suspend(() =>
-    maySend && !maySend() ? Effect.interrupt : method(input),
-  ).pipe(Effect.ensuring(completeObservation));
+  const send =
+    maySend === undefined
+      ? Effect.suspend(() => method(input))
+      : SubscriptionRef.get(supervisor.session).pipe(
+          Effect.flatMap((active) =>
+            Option.isSome(active) && active.value === session && maySend(session)
+              ? method(input)
+              : Effect.interrupt,
+          ),
+        );
+  return yield* send.pipe(Effect.ensuring(completeObservation));
 });
 
 // The session-bound request owns the existing EnvironmentRpc.request span.
 export const requestGuarded = Effect.fnUntraced(function* <TTag extends EnvironmentUnaryRpcTag>(
   tag: TTag,
   input: EnvironmentRpcInput<TTag>,
-  maySend?: () => boolean,
+  maySend?: (session: RpcSession) => boolean,
 ) {
   return yield* requestInSession(yield* currentSession(), tag, input, maySend);
 });
