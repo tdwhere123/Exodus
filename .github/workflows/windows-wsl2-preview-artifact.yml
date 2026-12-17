@@ -93,6 +93,32 @@ jobs:
           cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target "$linux_target"
           monitor_dir="$RUNNER_TEMP/wsl-monitor"
           install -D "native/resource-monitor/target/$linux_target/release/t3-resource-monitor" "$monitor_dir/linux-x64/t3-resource-monitor"
+          # SEA can only resolve built-ins through ESM. Apply the existing
+          # filesystem-external convention to QuickJS at bundle time only.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('apps/server/vite.config.ts')
+          cfg = p.read_text()
+          needle = '      plugins: [\n'
+          assert cfg.count(needle) == 1
+          plugin = '''        {
+            name: "exodus:preview-sea-quickjs-filesystem-loader",
+            transform(code, id) {
+              if (!packExecutable || !id.endsWith("/src/platform/process/isolatedText.ts")) return;
+              const original = 'import { Intrinsics, QuickJS } from "quickjs-wasi";';
+              const resolve = 'new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))';
+              if (!code.includes(original) || !code.includes(resolve)) throw new Error("Unexpected QuickJS runtime layout");
+              return code.replace(original, [
+                'import { createRequire as createQuickJsRequire } from "node:module";',
+                'const requireQuickJs = createQuickJsRequire(import.meta.url);',
+                'const { Intrinsics, QuickJS } = requireQuickJs("quickjs-wasi");',
+              ].join("\\n")).replace(resolve, 'requireQuickJs.resolve("quickjs-wasi/quickjs.wasm")');
+            },
+          },
+          '''
+          p.write_text(cfg.replace(needle, needle + plugin))
+          PY
+          printf "Preview build adaptation: use filesystem loader for the pinned QuickJS WASI dependency in SEA only.\n"
           node apps/server/scripts/cli.ts build-exe --verbose
           node scripts/distribution/build-cli-archive.ts --platform linux --arch x64 --version "$version" --resource-monitor-dir "$monitor_dir" --output-dir "$RUNNER_TEMP/wsl-dist"
           runtime=("$RUNNER_TEMP"/wsl-dist/exodus-*-linux-x64.tar.gz)
