@@ -9,9 +9,10 @@ import {
 } from "@exodus/contracts/host";
 import { isNetworkPath } from "@exodus/shared/path";
 import { makeProtectedPathPolicy } from "../../filesystem/protectedPath.ts";
-import { isEnoent } from "./restoreInstall.ts";
 import {
   applyPathRemaps,
+  archivedDirectoryIdentity,
+  canonicalArchiveDirectory,
   integrityOk,
   isAbsoluteArchivedPath,
   readProjectPaths,
@@ -70,7 +71,7 @@ const MAX_PREVIEW_PROJECTS = 500;
 type RestorePreview = NonNullable<BackupVerifyResult["restorePreview"]>;
 type ProjectFolder = RestorePreview["projects"][number];
 
-const localProjectFolder = async (
+const localProjectFolder = (
   path: string,
   homeDir: string,
   protectedBases: readonly string[],
@@ -84,22 +85,12 @@ const localProjectFolder = async (
     isNetworkPath(path) ||
     (platform === "win32" && !/^[a-z]:[\\/]/iu.test(path)) ||
     protectedPath(path)
-  ) {
+  )
     return { status: "unavailable" } as const;
-  }
-  try {
-    const real = await NodeFSP.realpath(path);
-    if (isNetworkPath(real) || protectedPath(real)) {
-      return { status: "unavailable" } as const;
-    }
-    return (await NodeFSP.stat(real)).isDirectory()
-      ? ({ status: "present", real } as const)
-      : ({ status: "unavailable" } as const);
-  } catch (cause) {
-    return isEnoent(cause)
-      ? ({ status: "missing" } as const)
-      : ({ status: "unavailable" } as const);
-  }
+  const resolved = canonicalArchiveDirectory(path);
+  if (resolved === null || isNetworkPath(resolved.path) || protectedPath(resolved.path))
+    return { status: "unavailable" } as const;
+  return { status: resolved.present ? "present" : "missing", real: resolved.path } as const;
 };
 
 export const previewProjectPaths = async (
@@ -119,20 +110,37 @@ export const previewProjectPaths = async (
   const archived = readProjectPaths(database);
   // Use the same remapper as offline restore, including longest-prefix precedence.
   // This database belongs to the verifier's private staging directory, not the running host.
-  applyPathRemaps(database, remaps, (value) => rejectProtected(value, homeDir));
+  const missingReferences = new Map<
+    string,
+    NonNullable<RestorePreview["missingReferences"]>[number]
+  >();
+  applyPathRemaps(
+    database,
+    remaps,
+    (value) => rejectProtected(value, homeDir),
+    (kind, originalPath, targetPath) => {
+      if (!isAbsoluteArchivedPath(originalPath)) return;
+      if (localProjectFolder(targetPath, homeDir, protectedBases, platform).status !== "present")
+        missingReferences.set(JSON.stringify([kind, targetPath]), {
+          kind,
+          originalPath,
+          targetPath,
+        });
+    },
+  );
   const mapped = new Map(
     readProjectPaths(database).map((project) => [project.projectId, project.workspaceRoot]),
   );
   const rows: Array<ProjectFolder & { readonly targetKey: string }> = [];
   const originalsByTarget = new Map<string, Set<string>>();
-  for (const project of archived.slice(0, MAX_PREVIEW_PROJECTS)) {
+  for (const project of archived) {
     const originalPath = project.workspaceRoot;
     const targetPath = mapped.get(project.projectId) ?? originalPath;
-    const folder = await localProjectFolder(targetPath, homeDir, protectedBases, platform);
+    const folder = localProjectFolder(targetPath, homeDir, protectedBases, platform);
     const identity = "real" in folder ? folder.real : NodePath.normalize(targetPath);
     const targetKey = platform === "win32" ? identity.toLowerCase() : identity;
     const originals = originalsByTarget.get(targetKey) ?? new Set<string>();
-    originals.add(originalPath);
+    originals.add(archivedDirectoryIdentity(originalPath));
     originalsByTarget.set(targetKey, originals);
     rows.push({
       projectId: project.projectId,
@@ -142,15 +150,22 @@ export const previewProjectPaths = async (
       targetKey,
     });
   }
+  const checked: ProjectFolder[] = rows.map(({ targetKey, ...project }) => ({
+    ...project,
+    status:
+      project.status !== "unavailable" && (originalsByTarget.get(targetKey)?.size ?? 0) > 1
+        ? "conflict"
+        : project.status,
+  }));
+  // Show any installation blocker before normal rows, even past the presentation budget.
+  const blocks = (row: ProjectFolder) =>
+    row.status === "conflict" ||
+    (row.status === "unavailable" && row.targetPath !== row.originalPath);
+  checked.sort((a, b) => Number(blocks(b)) - Number(blocks(a)));
   return {
     databasePresent: true,
-    truncated: archived.length > rows.length,
-    projects: rows.map(({ targetKey, ...project }) => ({
-      ...project,
-      status:
-        project.status !== "unavailable" && (originalsByTarget.get(targetKey)?.size ?? 0) > 1
-          ? "conflict"
-          : project.status,
-    })),
+    missingReferences: [...missingReferences.values()].slice(0, MAX_PREVIEW_PROJECTS),
+    truncated: checked.length > MAX_PREVIEW_PROJECTS,
+    projects: checked.slice(0, MAX_PREVIEW_PROJECTS),
   };
 };

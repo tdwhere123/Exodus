@@ -1,3 +1,9 @@
+import {
+  CALENDAR_DEFAULT_FUTURE_DAYS,
+  CALENDAR_DEFAULT_PAST_DAYS,
+  CALENDAR_DEFAULT_REMINDER_LEAD_MINUTES,
+  type CalendarSubscriptionConfig,
+} from "./definition.ts";
 import type { GoogleProgress } from "./googleProgress.ts";
 import { EntityVersion, Revision } from "@exodus/contracts/protocol/identity";
 import { ObservationInstant } from "@exodus/contracts/observation";
@@ -71,6 +77,7 @@ const CursorState = Schema.Struct({
   ids: Schema.optionalKey(Schema.Array(Schema.Array(Schema.String))),
   tail: Schema.optionalKey(Schema.String),
   at: Schema.optionalKey(Schema.Number),
+  icsExpandedUntil: Schema.optionalKey(Schema.Finite),
   revisions: Schema.optionalKey(
     Schema.Array(Schema.Struct({ key: Schema.String, revision: Schema.String })),
   ),
@@ -102,12 +109,25 @@ const EMPTY_CURSOR: CalendarCursorState = {
   sourceIndex: [],
 };
 
+const legacyEventRevision = (event: CalendarEvent) =>
+  sha256(
+    `${event.startsAt}|${event.endsAt}|${event.cancelled ? 1 : 0}|${event.summary}|${event.location ?? ""}`,
+  ).slice(0, 12);
+
 export function eventRevision(event: CalendarEvent): string {
   return sha256(
-    `${event.startsAt}|${event.endsAt}|${event.cancelled ? 1 : 0}|${event.summary}|${event.location ?? ""}`,
+    JSON.stringify([event.startsAt, event.endsAt, event.cancelled, event.summary, event.location]),
   ).slice(0, 12);
 }
 
+export function calendarWindow(config: CalendarSubscriptionConfig, nowMs: number): CalendarWindow {
+  return {
+    startMs: nowMs - (config.pastDays ?? CALENDAR_DEFAULT_PAST_DAYS) * 86_400_000,
+    endMs: nowMs + (config.futureDays ?? CALENDAR_DEFAULT_FUTURE_DAYS) * 86_400_000,
+    nowMs,
+    reminderLeadMs: (config.reminderLeadMinutes ?? CALENDAR_DEFAULT_REMINDER_LEAD_MINUTES) * 60_000,
+  };
+}
 export function readCalendarCursor(cursor: ObservationCursor | null): CalendarCursorState {
   if (cursor?.cursorToken == null) return EMPTY_CURSOR;
   try {
@@ -199,6 +219,20 @@ function eventStillReminds(
 
 // The host saves this private state alongside the observation commit. Its size
 // is not constrained by the public cursor token, and no identities are rotated.
+const readPersistedCheckpoint = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
+export function calendarCheckpointHasWork(checkpoint: string): boolean {
+  const decoded = readPersistedCheckpoint(checkpoint);
+  if (Option.isNone(decoded)) return false;
+  const state = decodeCalendarCheckpoint(decoded.value);
+  return (
+    state !== undefined &&
+    (state.owedReminders.length > 0 ||
+      (typeof decoded.value === "object" &&
+        decoded.value !== null &&
+        "googleScan" in decoded.value))
+  );
+}
+
 export function encodeCalendarCheckpoint(
   state: CalendarCursorState,
   googleScan?: GoogleProgress,
@@ -209,6 +243,7 @@ export function encodeCalendarCheckpoint(
     etag: state.etag,
     modified: state.modified,
     ctag: state.ctag,
+    ...(state.icsExpandedUntil === undefined ? {} : { icsExpandedUntil: state.icsExpandedUntil }),
     known: state.known,
     reminded: state.reminded,
     owedReminders: state.owedReminders,
@@ -264,13 +299,17 @@ function factFor(
       location: event.location,
       attendees: event.attendees.map((person) => ({ name: person.name })),
     },
-    entityKey: `calendar:${sha256(event.key).slice(0, 48)}`,
-    stateSnapshot: {
-      factKind: kind,
-      revision,
-      cancelled: event.cancelled,
-      startsAt: event.startsAt,
-    },
+    ...(kind !== "upcoming_reminder"
+      ? {
+          entityKey: `calendar:${sha256(event.key).slice(0, 48)}`,
+          stateSnapshot: {
+            factKind: kind,
+            revision,
+            cancelled: event.cancelled,
+            startsAt: event.startsAt,
+          },
+        }
+      : {}),
   };
 }
 
@@ -375,7 +414,6 @@ export function diffCalendarEvents(input: {
   const retired = new Set<string>();
   let owed = false;
   let sweepPending = false;
-  const priorCount = base.size;
   if (!input.read.unchanged) {
     const bySource = new Map<string, string>();
     for (const item of base.values())
@@ -399,7 +437,17 @@ export function diffCalendarEvents(input: {
         prior === undefined &&
         seenRevision === undefined &&
         owedHeld(carriedOwed, event.key, event.startsAt);
-      const needsFact = baselineRevision !== revision && visible && !recoveringOwed;
+      // Existing checkpoints keep the old digest. On first touch, recognize an unchanged legacy
+      // row without hiding separator changes whose previous fields are still available.
+      const matchesLegacy =
+        baselineRevision !== undefined &&
+        baselineRevision !== revision &&
+        baselineRevision === legacyEventRevision(event) &&
+        (prior === undefined ||
+          (prior.summary === tracked.summary && prior.location === tracked.location) ||
+          (prior.summary === "" && prior.location === null));
+      const needsFact =
+        baselineRevision !== revision && !matchesLegacy && visible && !recoveringOwed;
       if (needsFact && facts.length >= input.maxFacts) {
         owed = true;
         const kept =
@@ -528,6 +576,7 @@ export function diffCalendarEvents(input: {
       hrefByKey.delete(key);
     }
   }
+  const changesPending = owed || sweepPending;
   const nextReminded: string[] = [];
   const nextOwed: string[] = [];
   for (const item of base.values()) {
@@ -545,7 +594,7 @@ export function diffCalendarEvents(input: {
       if (due) nextReminded.push(reminder.dedupeKey);
       continue;
     }
-    if (input.deferReminders) {
+    if (input.deferReminders || (input.read.mode === "snapshot" && changesPending)) {
       nextOwed.push(reminder.dedupeKey);
       continue;
     }
@@ -588,8 +637,8 @@ export function diffCalendarEvents(input: {
         ? "cursor_bounded"
         : null;
   const baseline =
-    input.read.mode === "snapshot" && !input.read.unchanged && !owed
-      ? calendarSnapshotWitness(known, input.observedAt, priorCount > 0 || input.read.gap !== null)
+    input.read.mode === "snapshot" && !input.read.unchanged && !changesPending
+      ? calendarSnapshotWitness(known, input.observedAt, input.read.gap !== null)
       : undefined;
   return {
     facts,
@@ -612,6 +661,9 @@ export function diffCalendarEvents(input: {
       ),
       seenRevisions: [...reported].map(([key, revision]) => ({ key, revision })),
       ...(input.previous.pageAt === undefined ? {} : { pageAt: input.previous.pageAt }),
+      ...(input.previous.icsExpandedUntil === undefined
+        ? {}
+        : { icsExpandedUntil: input.previous.icsExpandedUntil }),
     },
     baseline,
     gapReason,
@@ -673,7 +725,16 @@ export function calendarBatch(input: {
   return decodeBatch({
     subscriptionId: input.subscriptionId,
     sourceKind: calendarSourceDefinition.kind,
-    facts: input.facts,
+    // State changes can revisit a prior value. The commit cursor and intra-batch index name the
+    // transition, while its content digest still detects unchanged entries in the producer.
+    facts: input.facts.map((fact, index) =>
+      fact.dedupeKey.startsWith(REMINDER_PREFIX)
+        ? fact
+        : {
+            ...fact,
+            dedupeKey: `cal:v2:${nextVersion}:${index}:${fact.dedupeKey}`,
+          },
+    ),
     nextCursor: {
       ...span,
       cursorToken: input.checkpointToken ?? encodeCalendarCursor(input.next),

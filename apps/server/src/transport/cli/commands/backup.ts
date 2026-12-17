@@ -9,6 +9,7 @@ import {
   createBackup,
   defaultHomeDirectory,
   restoreBackup,
+  salvageBackupDocument,
   verifyBackup,
 } from "../../../platform/sqlite/backup/BackupRestore.ts";
 import { projectLocationFlags, resolveCliConfig } from "../runtime/config.ts";
@@ -193,6 +194,8 @@ const restoreBackupCommand = (buildMigrationHead: number) =>
             "Saved Space layouts were kept, but none was matched to this host. Exodus may open with the default layout.",
           );
         }
+        for (const row of restored.missingReferences ?? [])
+          yield* Console.log("Folder reference to reconnect (" + row.kind + "): " + row.targetPath);
         if (restored.missingProjectPaths.length === 0) {
           yield* Console.log("Every restored project path is present on this machine.");
           return;
@@ -207,6 +210,36 @@ const restoreBackupCommand = (buildMigrationHead: number) =>
     ),
   );
 
+const recoverBackupDocument = (buildMigrationHead: number) =>
+  Command.make("recover-document", {
+    ...projectLocationFlags,
+    archivePath: archiveFlag,
+    documentId: Flag.String("document").pipe(Flag.withDefault("")),
+    digest: Flag.String("digest").pipe(Flag.withDefault("")),
+    passphraseStdin: passphraseStdinFlag,
+  }).pipe(
+    Command.withDescription(
+      "List captured document revisions, or read a specific ID and SHA-256 to stdout. Never installs the archive.",
+    ),
+    Command.withHandler((flags) =>
+      Effect.gen(function* () {
+        const config = yield* resolveCliConfig(flags);
+        const passphrase = flags.passphraseStdin ? yield* readPassphrase : undefined;
+        const result = yield* salvageBackupDocument({
+          archivePath: flags.archivePath,
+          homeDir: defaultHomeDirectory(),
+          buildMigrationHead,
+          protectedBaseDir: config.baseDir,
+          ...(passphrase === undefined ? {} : { passphrase }),
+          revision: { documentId: flags.documentId, digest: flags.digest },
+        });
+        const { contents } = result;
+        if (contents === null) yield* Console.log(result.versions);
+        else yield* Effect.sync(() => process.stdout.write(contents));
+      }).pipe(Effect.catchIf(isBackupError, printExpectedBackupError)),
+    ),
+  );
+
 export const makeBackupCommand = (buildMigrationHead: number) =>
   Command.make("backup").pipe(
     Command.withDescription("Create, verify, or restore a consistent Exodus backup."),
@@ -214,5 +247,6 @@ export const makeBackupCommand = (buildMigrationHead: number) =>
       createBackupCommand(buildMigrationHead),
       verifyBackupCommand(buildMigrationHead),
       restoreBackupCommand(buildMigrationHead),
+      recoverBackupDocument(buildMigrationHead),
     ]),
   );

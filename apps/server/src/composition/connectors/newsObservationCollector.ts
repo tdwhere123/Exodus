@@ -8,16 +8,12 @@ import {
 import {
   NewsSubscriptionConfig,
   canonicalNewsFeedUrl,
-  newsSourceDefinition,
   normalizeNewsFilterDigest,
   normalizeNewsTarget,
   resolveNewsPollIntervalMs,
 } from "@exodus/connector-news/definition";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
-import {
-  defineObservationCollectorDriver,
-  type ObservationCollectorDriver,
-} from "@exodus/observation-core/collector";
+import type { ObservationCollectorDriver } from "@exodus/observation-core/collector";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -41,14 +37,6 @@ const FilterBody = Schema.Struct({
   titleIncludes: Schema.String,
 });
 const decodeFilterBody = Schema.decodeUnknownOption(FilterBody);
-
-const rateLimitUntil = new Map<string, number>();
-
-// The poll interval callback is synchronous and is compared with the scheduler's wall clock.
-function wallClockMs(): number {
-  // @effect-diagnostics-next-line globalDate:off
-  return Date.now();
-}
 
 export function newsCollectionConfig(
   subscription: ObservationSubscription,
@@ -82,22 +70,9 @@ export function newsCollectionConfig(
   return decoded.value;
 }
 
-function rememberNewsBackoff(
-  subscriptionId: string,
-  retryAfterMs: number,
-  nowMs = wallClockMs(),
-): void {
-  const until = nowMs + retryAfterMs;
-  const current = rateLimitUntil.get(subscriptionId) ?? 0;
-  if (until > current) rateLimitUntil.set(subscriptionId, until);
-}
-
 export function newsPollIntervalMs(subscription: ObservationSubscription): number | undefined {
   const config = newsCollectionConfig(subscription);
-  if (config === undefined) return undefined;
-  const poll = resolveNewsPollIntervalMs(config);
-  const remaining = (rateLimitUntil.get(subscription.subscriptionId) ?? 0) - wallClockMs();
-  return remaining > poll ? remaining : poll;
+  return config === undefined ? undefined : resolveNewsPollIntervalMs(config);
 }
 
 function isLiteralLoopback(url: URL): boolean {
@@ -197,20 +172,7 @@ function makeNewsFeedExchange(options?: { readonly permitLoopback?: boolean }): 
 export function makeNewsObservationDriver(options?: {
   readonly permitLoopback?: boolean;
 }): ObservationCollectorDriver<NewsSubscriptionConfig> {
-  const inner = makeNewsCollectorDriver(makeNewsFeedExchange(options));
-  return defineObservationCollectorDriver({
-    definition: newsSourceDefinition,
-    collect: (subscription, cursor, budget) =>
-      inner.collect(subscription, cursor, budget).pipe(
-        Effect.tapError((error) =>
-          Effect.sync(() => {
-            if (error._tag === "rate_limited" && error.retryAfterMs !== undefined) {
-              rememberNewsBackoff(subscription.subscriptionId, error.retryAfterMs);
-            }
-          }),
-        ),
-      ),
-  });
+  return makeNewsCollectorDriver(makeNewsFeedExchange(options));
 }
 
 export const newsCollectorDriver = makeNewsObservationDriver();

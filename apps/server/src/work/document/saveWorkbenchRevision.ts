@@ -16,7 +16,6 @@ import {
   type VerifiedHumanPrincipal,
 } from "../../access/session/HumanPrincipal.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
-import { PROJECT_READ_FILE_MAX_BYTES } from "../../workspace/files/fs/io/WorkspaceFileReader.ts";
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
 import { planReplyEdit } from "./documentReply.ts";
 import { planDocumentRevision } from "./documentRevision.ts";
@@ -27,6 +26,7 @@ import {
   documentRows,
   existing,
   location,
+  validWorkbenchContents,
 } from "./workbenchDocumentCatalog.ts";
 
 type RevisionRequest = Extract<WorkbenchDocumentCommand, { expectedDigest: string }>;
@@ -118,12 +118,7 @@ const planRevision = Effect.fn("Workbench.planRevision")(function* (
     ? planReplyEdit(input, row.ownerBotId, before, principal, row.pendingDigest)
     : planDocumentRevision(input, before);
   if (plan.kind !== "preview") return plan;
-  if (
-    !plan.contents.isWellFormed() ||
-    Buffer.byteLength(plan.contents) > PROJECT_READ_FILE_MAX_BYTES ||
-    plan.contents.includes("\0")
-  )
-    return { kind: "invalid" } as const;
+  if (!validWorkbenchContents(plan.contents)) return { kind: "invalid" } as const;
   if (input.mode.kind === "commit" && plan.contents === before) return conflict;
   return plan;
 });
@@ -235,12 +230,7 @@ export const saveRevision = Effect.fn("Workbench.saveRevision")(function* (
   const preview = input.action !== "edit" && input.mode.kind === "preview";
   if (input.action !== "edit" && input.mode.kind === "commit" && input.mode.editor !== "clean")
     return { kind: "paused" } as const;
-  if (
-    input.action === "edit" &&
-    (!input.contents.isWellFormed() ||
-      Buffer.byteLength(input.contents) > PROJECT_READ_FILE_MAX_BYTES ||
-      input.contents.includes("\0"))
-  )
+  if (input.action === "edit" && !validWorkbenchContents(input.contents))
     return { kind: "invalid" } as const;
   if (
     input.action === "applyReply" &&

@@ -413,6 +413,17 @@ export interface PullRequestProviderApi {
     },
   ) => Effect.Effect<ProviderChangeRequestPage, PullRequestProviderError>;
 
+  /** Repository-native immutable creation ordering, not search or update ordering. */
+  readonly listOpenedChangeRequests?: (
+    input: ProviderRepositoryRef & { readonly limit: number; readonly after: string | null },
+  ) => Effect.Effect<
+    {
+      readonly items: ReadonlyArray<ProviderChangeRequest>;
+      readonly after: string | null;
+    },
+    PullRequestProviderError
+  >;
+
   /** Newest `limit` rows total across repositories, under one cursor boundary. */
   readonly listChangeRequestsAcross?: (input: {
     readonly cwd: string;

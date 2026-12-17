@@ -109,6 +109,8 @@ export interface EnvironmentSourceDefinition<Config = unknown> {
   readonly configVersion: typeof PositiveInt.Type;
   readonly configSchema: Schema.Codec<Config, unknown>;
   readonly supportedCoverageModes: ReadonlyArray<ObservationCoverageMode>;
+  /** Only for a producer whose checkpoint commits in state-change order, regardless of event time. */
+  readonly entityOrder?: "cursor";
   readonly normalizeTarget: (config: Config) => string;
   readonly normalizeFilter: (config: Config) => string;
   readonly describeSource?: (config: Config) => string;

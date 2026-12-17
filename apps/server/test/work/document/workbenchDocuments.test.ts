@@ -112,6 +112,29 @@ it.effect(
     }).pipe(Effect.provide(runtime())),
 );
 
+it.effect("recovers an exact managed document revision without recreating a missing file", () =>
+  Effect.gen(function* () {
+    const { fs, file } = yield* setup();
+    const saved = yield* workbenchDocuments(draft);
+    if (saved.kind !== "saved") return yield* Effect.die(saved);
+    const { documentId } = saved.document;
+    yield* fs.remove(file);
+    expect(yield* workbenchDocuments({ action: "read", documentId }, fileManager)).toEqual({
+      kind: "missing",
+    });
+    const history = yield* workbenchDocuments({ action: "history", documentId }, fileManager);
+    expect(history).toMatchObject({ kind: "history", versions: [{ digest: saved.digest }] });
+    const version = { action: "version", documentId, digest: saved.digest } as const;
+    expect(yield* workbenchDocuments(version, fileManager)).toEqual({
+      kind: "version",
+      digest: saved.digest,
+      contents: draft.contents,
+    });
+    expect(yield* workbenchDocuments(version)).toEqual({ kind: "missing" });
+    expect(yield* fs.exists(file)).toBe(false);
+  }).pipe(Effect.provide(runtime())),
+);
+
 it.effect("checks the saved revision against both concurrent and external edits", () =>
   Effect.gen(function* () {
     const { fs, file } = yield* setup();

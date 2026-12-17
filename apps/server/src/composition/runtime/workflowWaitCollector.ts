@@ -28,15 +28,17 @@ import type { ReferenceInput } from "../../workflow/run/WorkflowStore.ts";
 import {
   parsePullRequestWait,
   pullRequestWaitSubscriptionId,
+  PULL_REQUEST_POLL_MS,
+  writePullRequestCheckGrace,
 } from "../../workflow/observation/pullRequestFeedWait.ts";
 
 interface PendingWatch {
   readonly runId: string;
   readonly name: string;
+  readonly token: string;
   readonly watchJson: string;
 }
 
-const WAIT_POLL_INTERVAL_MS = 60_000;
 const sourceKind = BUILTIN_OBSERVATION_SOURCE_KINDS.pullRequest;
 const parsePullRequestUrl = (url: string) =>
   sourceControlDefinitions.parseChangeRequestUrl(url)?.link;
@@ -86,7 +88,7 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
   const collect = Effect.fn("WorkflowWaitCollector.collect")(function* (row: PendingWatch) {
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
-    const nextPoll = nowMs + WAIT_POLL_INTERVAL_MS;
+    const nextPoll = nowMs + PULL_REQUEST_POLL_MS;
     const watch = parsePullRequestWait(row.watchJson);
     if (watch === null) return nextPoll;
     const sql = yield* SqlClient.SqlClient;
@@ -103,7 +105,7 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
       attempted.get(subscriptionId) ?? -Infinity,
       cursor === undefined ? -Infinity : Date.parse(cursor.lastSyncAt),
     );
-    if (nowMs - last < WAIT_POLL_INTERVAL_MS) return last + WAIT_POLL_INTERVAL_MS;
+    if (nowMs - last < PULL_REQUEST_POLL_MS) return last + PULL_REQUEST_POLL_MS;
     attempted.set(subscriptionId, nowMs);
     const references: ReferenceInput[] = [];
     const detail = yield* forge.pullRequests.read(watch.pullRequest).pipe(
@@ -121,7 +123,7 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
         const [active] = yield* sql`
         SELECT 1 FROM workflow_waits w JOIN workflow_runs r USING (run_id)
         WHERE w.run_id = ${runId} AND w.name = ${name}
-          AND w.watch_json = ${row.watchJson} AND w.signalled_at IS NULL
+          AND w.token = ${row.token} AND w.watch_json IS NOT NULL AND w.signalled_at IS NULL
           AND r.status = 'waiting' AND r.ended_at IS NULL
       `;
         if (active === undefined) return;
@@ -156,6 +158,7 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
             summary: `Pull request #${detail.number} standing`,
             payload: {
               standing: standingOf(detail),
+              ...(detail.headSha === undefined ? {} : { headSha: detail.headSha }),
               ...(reference === undefined
                 ? {}
                 : {
@@ -185,7 +188,7 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
   return Effect.fn("WorkflowWaitCollector.collectOpen")(function* () {
     const sql = yield* SqlClient.SqlClient;
     const watches = yield* sql<PendingWatch>`
-      SELECT w.run_id AS runId, w.name, w.watch_json AS watchJson
+      SELECT w.run_id AS runId, w.name, w.token, w.watch_json AS watchJson
       FROM workflow_waits w JOIN workflow_runs r USING (run_id)
       WHERE w.watch_json IS NOT NULL AND w.signalled_at IS NULL
         AND r.status = 'waiting' AND r.ended_at IS NULL
@@ -205,12 +208,22 @@ export function makeWorkflowWaitCollector(forge: WorkflowForge["Service"]) {
             step: watch.name,
             error,
           }).pipe(
+            Effect.andThen(
+              writePullRequestCheckGrace(
+                {
+                  run_id: watch.runId,
+                  name: watch.name,
+                  token: watch.token,
+                },
+                "invalidate",
+              ).pipe(Effect.ignore),
+            ),
             Effect.andThen(DateTime.now),
             Effect.map((now) =>
               Math.max(
                 DateTime.toEpochMillis(now) + 1_000,
                 (attempted.get(pullRequestWaitSubscriptionId(watch.runId, watch.name)) ??
-                  DateTime.toEpochMillis(now)) + WAIT_POLL_INTERVAL_MS,
+                  DateTime.toEpochMillis(now)) + PULL_REQUEST_POLL_MS,
               ),
             ),
           ),

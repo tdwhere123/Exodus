@@ -558,14 +558,14 @@ export function useThreadComposerState(input: {
     onWillEnqueue?: () => void,
   ) => {
     if (
-      selectedThreadShell &&
-      selectedEnvironmentRuntime?.connectionState === "connected" &&
-      !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope)
+      !selectedThreadShell ||
+      !appAtomRegistry.get(
+        threadEnvironment.startTurn.permissionAtom(selectedThreadShell.environmentId),
+      ) ||
+      (selectedEnvironmentRuntime?.connectionState === "connected" &&
+        !readEnvironmentScope(selectedThreadShell.environmentId, AuthOrchestrationOperateScope))
     )
       return null;
-    if (!selectedThreadShell) {
-      return null;
-    }
     // Before thread creation succeeds, follow-ups could become orphaned and be dropped by the drain.
     if (selectedThreadCreation !== null) {
       return null;

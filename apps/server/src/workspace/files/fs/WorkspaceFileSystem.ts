@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import type { BotId } from "@exodus/contracts/protocol/identity";
 import { ServerConfig } from "../../../platform/config/ServerConfig.ts";
-import { documentDirectory, validDocumentName } from "./documentPath.ts";
+import { documentDirectory, validDocumentName } from "../../../platform/filesystem/documentPath.ts";
 
 import * as Clock from "effect/Clock";
 import type {

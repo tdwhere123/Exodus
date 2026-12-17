@@ -2,7 +2,7 @@ import type { BotId } from "@exodus/contracts/protocol/identity";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { personalDocumentTitle } from "../../access/disclosure/personalDocument.ts";
-import { validDocumentName } from "../../workspace/files/fs/documentPath.ts";
+import { validDocumentName } from "../../platform/filesystem/documentPath.ts";
 
 // A folder is a catalog label. File paths, revision pins and shares never move.
 export const organizeDocuments = Effect.fn("Workbench.organize")(function* (

@@ -1,3 +1,6 @@
+import { symlinksSupported } from "@exodus/shared/testing/symlinks";
+import { documentDirectory } from "../../../src/platform/filesystem/documentPath.ts";
+import { BotId } from "@exodus/contracts/protocol/identity";
 import { makeOfflineRestore } from "../../../src/platform/sqlite/backup/offlineRestore.ts";
 import { makeBackupHistory } from "../../../src/platform/sqlite/backup/backupHistory.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- the backup test reads archive bytes and a live SQLite file.
@@ -29,7 +32,11 @@ import {
 import * as ServerConfig from "../../../src/platform/config/ServerConfig.ts";
 import * as Sqlite from "../../../src/platform/sqlite/Sqlite.ts";
 import { decryptCredentialPackage } from "../../../src/platform/sqlite/backup/credentials.ts";
-import { readArchive, writeArchive } from "../../../src/platform/sqlite/backup/archive.ts";
+import {
+  readArchive,
+  readMember,
+  writeArchive,
+} from "../../../src/platform/sqlite/backup/archive.ts";
 import {
   holdServerOwnershipLock,
   isServerOwnershipHeld,
@@ -38,6 +45,7 @@ import {
 import {
   createBackup,
   restoreBackup as restoreBackupWithLock,
+  salvageBackupDocument,
   verifyBackup,
 } from "../../../src/platform/sqlite/backup/BackupRestore.ts";
 import { integrityOk } from "../../../src/platform/sqlite/backup/snapshot.ts";
@@ -726,6 +734,19 @@ it.effect(
         colliding.restorePreview?.projects.map(({ status }) => status),
         ["conflict", "conflict"],
       );
+      if (symlinksSupported) {
+        const alias = path.join(homeDir, "folder-alias");
+        yield* fs.symlink(presentProject, alias);
+        const absent = path.join(presentProject, "not-created");
+        const aliased = yield* preview([
+          { from: missingProject, to: absent },
+          { from: presentProject, to: path.join(alias, "not-created") },
+        ]);
+        assert.equal(
+          aliased.restorePreview?.projects.filter(({ status }) => status === "conflict").length,
+          2,
+        );
+      }
       const unavailable = yield* preview([{ from: missingProject, to: archivePath }]);
       assert.equal(
         unavailable.restorePreview?.projects.find(
@@ -1696,4 +1717,121 @@ it.effect("defers encrypted import until shutdown and rejects a changed preview"
     yield* offline.finish;
     assert.match((yield* offline.last) ?? "", /CHECKSUM_MISMATCH/);
   }).pipe(Effect.provide(layerDatabaseOwnershipLock.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it.effect.each(["committed", "unfinished"] as const)(
+  "refuses a backup missing a managed document (%s)",
+  (archiveState) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "exodus-workbench-cut-" });
+      const baseDir = NodePath.join(homeDir, "source");
+      yield* seedHome(baseDir, "/missing", "/present");
+      const outputPath = NodePath.join(homeDir, "workbench.tar.gz");
+      const owner = BotId.make("bot-be20");
+      const digest = NodeCrypto.createHash("sha256").update("present").digest("hex");
+      const db = new NodeSqlite.DatabaseSync(NodePath.join(baseDir, "userdata/statev2.sqlite"));
+      try {
+        db.prepare(`INSERT INTO exodus_workbench_documents
+        (document_id,owner_bot_id,title,updated_at) VALUES (?,?,?,?)`).run(
+          "backup-document",
+          owner,
+          "notes.md",
+          "2026-01-01T00:00:00.000Z",
+        );
+        db.prepare(
+          "INSERT INTO exodus_workbench_versions(document_id,digest,contents,captured_at) VALUES(?,?,?,?)",
+        ).run("backup-document", digest, "present", "2026-01-01T00:00:00.000Z");
+      } finally {
+        db.close();
+      }
+      const options = { baseDir, outputPath, homeDir, buildMigrationHead: BUILD_MIGRATION_HEAD };
+      const absent = yield* Effect.flip(createBackup(options));
+      assert.equal(absent.code, "ARCHIVE_INVALID");
+      assert.equal(yield* fs.exists(outputPath), false);
+      const dir = NodePath.join(baseDir, documentDirectory(owner));
+      yield* fs.makeDirectory(dir, { recursive: true });
+      yield* fs.writeFileString(NodePath.join(dir, "notes.md"), "present");
+      yield* createBackup(options);
+      assert.isTrue((yield* verifyBackup({ ...options, archivePath: outputPath })).valid);
+      const destination = NodePath.join(homeDir, "destination");
+      yield* restoreBackup({ ...options, baseDir: destination, archivePath: outputPath });
+      const damaged = NodePath.join(destination, documentDirectory(owner), "notes.md");
+      yield* fs.remove(damaged);
+      const dbPath = NodePath.join(destination, "userdata/statev2.sqlite");
+      const liveBefore = yield* fs.readFile(dbPath);
+      const failed = yield* Effect.flip(
+        restoreBackup({
+          ...options,
+          baseDir: destination,
+          archivePath: outputPath,
+        }),
+      );
+      assert.equal(failed.code, "RESTORE_FAILED");
+      assert.match(failed.detail, /destination could not be backed up/);
+      assert.deepEqual(yield* fs.readFile(dbPath), liveBefore);
+      assert.isFalse(yield* fs.exists(damaged));
+
+      // Model an older writer that included the database but never listed the missing ordinary file.
+      const archivePath = NodePath.join(homeDir, "old-with-history-only.tar.gz");
+      yield* Effect.promise(async () => {
+        const scratch = await NodeFSP.mkdtemp(NodePath.join(homeDir, "old-"));
+        const members: Array<{ archivePath: string; sourcePath: string }> = [];
+        const omitted = "files/" + documentDirectory(owner) + "/notes.md";
+        await readArchive(outputPath, async (member) => {
+          if (member.path === omitted) {
+            await readMember(member, undefined);
+            return;
+          }
+          const target = NodePath.join(scratch, member.path);
+          await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true });
+          await readMember(member, target);
+          members.push({ archivePath: member.path, sourcePath: target });
+        });
+        const manifestPath = NodePath.join(scratch, "manifest.json");
+        const manifest = JSON.parse(await NodeFSP.readFile(manifestPath, "utf8"));
+        manifest.files = manifest.files.filter((entry: { path: string }) => entry.path !== omitted);
+        if (archiveState === "unfinished") {
+          const member = "database/statev2.sqlite";
+          const filename = NodePath.join(scratch, member);
+          const interrupted = new NodeSqlite.DatabaseSync(filename);
+          try {
+            interrupted
+              .prepare("UPDATE exodus_workbench_documents SET pending_digest = ?")
+              .run(digest);
+          } finally {
+            interrupted.close();
+          }
+          const bytes = await NodeFSP.readFile(filename);
+          manifest.files = manifest.files.map((entry: { path: string }) =>
+            entry.path === member
+              ? {
+                  path: member,
+                  bytes: bytes.length,
+                  sha256: NodeCrypto.createHash("sha256").update(bytes).digest("hex"),
+                }
+              : entry,
+          );
+        }
+        await NodeFSP.writeFile(manifestPath, JSON.stringify(manifest));
+        await writeArchive(archivePath, members, 0);
+      });
+      assert.equal(
+        (yield* Effect.flip(verifyBackup({ ...options, archivePath }))).code,
+        "ARCHIVE_INVALID",
+      );
+      const rejectedRestore = yield* restoreBackup({
+        ...options,
+        archivePath,
+        baseDir: destination,
+      }).pipe(Effect.flip);
+      assert.equal(rejectedRestore.code, "ARCHIVE_INVALID");
+      const history = yield* salvageBackupDocument({
+        ...options,
+        archivePath,
+        revision: { documentId: "backup-document", digest },
+      });
+      assert.equal(history.contents, "present");
+      assert.deepEqual(yield* fs.readFile(dbPath), liveBefore);
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

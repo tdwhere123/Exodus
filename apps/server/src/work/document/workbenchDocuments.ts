@@ -25,7 +25,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { readGrant } from "../../access/project-grants/ProjectGrants.ts";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { ExternalLauncher } from "../../platform/process/externalLauncher.ts";
-import { validDocumentName } from "../../workspace/files/fs/documentPath.ts";
+import { validDocumentName } from "../../platform/filesystem/documentPath.ts";
 import { PROJECT_READ_FILE_MAX_BYTES } from "../../workspace/files/fs/io/WorkspaceFileReader.ts";
 import { WorkspaceFileSystem } from "../../workspace/files/fs/WorkspaceFileSystem.ts";
 import { recoverRecordedRevision, saveRevision } from "./saveWorkbenchRevision.ts";
@@ -38,6 +38,7 @@ import {
   inspectFile,
   location,
   rootFor,
+  validWorkbenchContents,
   type Receipt,
 } from "./workbenchDocumentCatalog.ts";
 
@@ -245,12 +246,7 @@ const execute = Effect.fn("Workbench.execute")(function* (
   const { baseDir } = yield* ServerConfig;
   const now = DateTime.formatIso(yield* DateTime.now);
   if (input.action === "delivery") return yield* delivery(input.source, principal);
-  if (
-    "contents" in input &&
-    (!input.contents.isWellFormed() ||
-      Buffer.byteLength(input.contents) > PROJECT_READ_FILE_MAX_BYTES ||
-      input.contents.includes("\0"))
-  )
+  if ("contents" in input && !validWorkbenchContents(input.contents))
     return { kind: "invalid" } as const;
   if (input.action === "create") return yield* createDocument(input, principal);
   const rows = yield* documentRows(input.action === "list" ? undefined : input.documentId);
@@ -288,19 +284,22 @@ const execute = Effect.fn("Workbench.execute")(function* (
   const viewer = input.action === "read" || input.action === "reveal" ? input.botId : undefined;
   const document = yield* audience(row, viewer);
   if (!document) return { kind: "denied" } as const;
+  const history = input.action === "history" || input.action === "version";
   const target = location(baseDir, row);
-  if (!(yield* existing(target))) return { kind: "missing" } as const;
-  if (input.action === "history" || input.action === "version" || input.action === "link") {
-    const id = row.documentId;
-    if (input.action !== "link") return yield* readHistory(input);
+  // The authorized owner can read captured managed versions without the ordinary file.
+  const captured = history && !row.projectId && isVerifiedHumanPrincipal(principal);
+  if (!captured && !(yield* existing(target))) return { kind: "missing" } as const;
+  if (history) return yield* readHistory(input);
+  if (input.action === "link") {
     if (row.pendingDigest) return { kind: "conflict" } as const;
     const original = yield* delivery(input.source, principal);
     if (original.kind !== "delivery") return original;
-    if (original.documentId && original.documentId !== id) return { kind: "conflict" } as const;
+    if (original.documentId && original.documentId !== row.documentId)
+      return { kind: "conflict" } as const;
     const current = yield* files.readFile(target);
     if (current.digest !== original.digest || current.truncated)
       return { kind: "conflict" } as const;
-    yield* capture(id, original.digest, original.contents, now, input.source);
+    yield* capture(row.documentId, original.digest, original.contents, now, input.source);
     return { kind: "ok" } as const;
   }
   if (input.action === "share") {

@@ -1,3 +1,4 @@
+import { observationPollDueAt } from "../../../src/composition/connectors/observationCollectors.ts";
 // @effect-diagnostics nodeBuiltinImport:off - the feed fixture listens on a local loopback socket.
 import * as NodeHttp from "node:http";
 
@@ -470,9 +471,7 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
       createdAt: at,
       updatedAt: at,
     });
-    expect(paced).toBeGreaterThan(15 * 60 * 1_000);
-    expect(paced ?? 0).toBeLessThanOrEqual(7_200_000);
-    expect(7_200_000 - (paced ?? 0)).toBeLessThan(5_000);
+    expect(paced).toBe(15 * 60 * 1_000);
     expect(
       yield* sql<{ events: number }>`
       SELECT count(*) AS events FROM exodus_observation_events WHERE subscription_id = ${subscriptionId}
@@ -481,12 +480,16 @@ it.live("stores one user-private fact, skips a 304, and rejects malformed or ove
   }).pipe(Effect.provide(ledger)),
 );
 
-it.effect("backs off a news poll for at least the Retry-After delay", () =>
-  Effect.sync(() => {
-    const interval = resolveNewsPollIntervalMs(
-      decodeConfig({ feedUrl: "https://example.com/feed.xml" }),
-    );
-    expect(interval).toBe(15 * 60 * 1_000);
-    expect(newsSourceDefinition.trustTier).toBe("external_untrusted");
-  }),
-);
+it("does not reduce the provider deadline on another subscription's early wake", () => {
+  const last = 5_000;
+  const regular = resolveNewsPollIntervalMs(
+    decodeConfig({ feedUrl: "https://example.com/feed.xml" }),
+  );
+  const notBefore = last + 3_600_000;
+  const due = observationPollDueAt(last, regular, notBefore);
+  expect(last + 1_800_000).toBeLessThan(due);
+  expect(notBefore - 1).toBeLessThan(due);
+  expect(due).toBe(notBefore);
+  expect(observationPollDueAt(last, regular)).toBe(last + 900_000);
+  expect(newsSourceDefinition.trustTier).toBe("external_untrusted");
+});

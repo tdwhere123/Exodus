@@ -42,7 +42,6 @@ import {
   type Woke,
   type WorkflowDefinition,
 } from "../definition/workflow.ts";
-import { issueReference, noteFor } from "../step/runReferences.ts";
 import {
   EngineLink,
   forStep,
@@ -52,20 +51,14 @@ import {
   layerRunAgents,
 } from "../step/stepServices.ts";
 import {
+  makeOpenedTriggerSweep,
   makeScheduleTriggerSweep,
   type TriggerAdmission,
   makeTriggerAccounting,
 } from "../observation/triggerAccounting.ts";
 import { WorkflowAgents } from "../step/WorkflowAgents.ts";
+import { unavailable, WorkflowForge } from "../observation/WorkflowForge.ts";
 import {
-  type Issue,
-  type PullRequest,
-  pullRequestReferenceOf,
-  unavailable,
-  WorkflowForge,
-} from "../observation/WorkflowForge.ts";
-import {
-  analyzeOpenedPoll,
   hookId as hookIdOf,
   initialOpenedCursorCoverage,
   readFromStore,
@@ -88,8 +81,6 @@ function constantTimeEquals(left: string, right: string): boolean {
 }
 
 const SWEEP_EVERY = Duration.seconds(15);
-const LOOK_EVERY = Duration.minutes(1);
-const LOOK_AT_MOST = 100;
 const RESUME_LOOK_EVERY = Duration.millis(25);
 const RESUME_LOOKS = 80;
 const END_TRIES = 5;
@@ -134,6 +125,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     },
     pullRequests: {
       list: plain(trackers.pullRequests.list),
+      listPage: plain(trackers.pullRequests.listPage),
+      openedPage: plain(trackers.pullRequests.openedPage),
       read: plain(trackers.pullRequests.read),
       comment: plain(trackers.pullRequests.comment),
       act: plain(trackers.pullRequests.act),
@@ -355,122 +348,14 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     start,
   });
 
-  // Trackers and hosts count requests, and nothing here is in that much of a hurry.
-  const lookedAt = new Map<string, number>();
-  // Said once per engine: the same item is in every look until newer ones push it out.
-  const turnedDown = new Set<string>();
-  const millisOf = (at: string) =>
-    Option.match(DateTime.make(at), { onNone: () => undefined, onSome: DateTime.toEpochMillis });
-  /**
-   * Start a run for each issue or pull request opened since the trigger last looked. The first
-   * look only notes the time, so a workflow never starts on everything that was already there.
-   */
-  const fireOpened = Effect.gen(function* () {
-    const now = yield* DateTime.now;
-    const nowIso = DateTime.formatIso(now);
-    for (const definition of latestDefinitions) {
-      for (const trigger of definition.triggers) {
-        if (trigger.kind !== "issues" && trigger.kind !== "pullRequests") continue;
-        const id = `${definition.name}/${trigger.id}`;
-        const since = yield* store.triggerNext(id);
-        const at = DateTime.toEpochMillis(now);
-        if (since === undefined) {
-          lookedAt.set(id, at);
-          const coverage = initialOpenedCursorCoverage(nowIso);
-          if (!(yield* observations.recordPolled(definition.name, trigger, coverage))) continue;
-          yield* store.triggerSet(id, nowIso, coverage);
-          continue;
-        }
-        const last = lookedAt.get(id);
-        if (last !== undefined && at - last < Duration.toMillis(LOOK_EVERY)) continue;
-        lookedAt.set(id, at);
-        const found =
-          trigger.kind === "issues"
-            ? forge.issues.list({
-                project: trigger.project,
-                // Closed ones too: an item can open and close between two looks.
-                state: "all",
-                sort: "created",
-                limit: LOOK_AT_MOST,
-                labels: trigger.labels,
-                query: trigger.query,
-              })
-            : forge.pullRequests.list({
-                project: trigger.project,
-                state: "all",
-                limit: LOOK_AT_MOST,
-                query: trigger.query,
-              });
-        const sinceMillis = millisOf(since) ?? at;
-        yield* found.pipe(
-          Effect.flatMap(
-            Effect.fnUntraced(function* (entries: ReadonlyArray<Issue | PullRequest>) {
-              const analysis = analyzeOpenedPoll(entries, since, sinceMillis, nowIso, LOOK_AT_MOST);
-              if (analysis.saturated) {
-                yield* Effect.logWarning(
-                  "More new items than one look reads; older ones among them start no run",
-                  { trigger: id, read: entries.length },
-                );
-              }
-              if (analysis.fresh.length === 0) {
-                if (!(yield* observations.record(definition.name, trigger, analysis.emptyCoverage)))
-                  return;
-                yield* store.triggerSet(id, since, analysis.emptyCoverage);
-                return;
-              }
-              for (const { entry, created } of analysis.fresh) {
-                // The key is the address, so an issue seen twice is still one run. One the
-                // workflow turns down is passed over, so it does not hold back the ones after it.
-                const key = `trigger:${id}:${entry.url}`;
-                const createdIso = DateTime.formatIso(DateTime.makeUnsafe(created));
-                const coverage = analysis.coverageFor(createdIso);
-                const recorded = yield* observations.record(definition.name, trigger, coverage, {
-                  key,
-                  occurredAt: createdIso,
-                  title: typeof entry.title === "string" ? entry.title : "",
-                  payload: { url: entry.url },
-                });
-                if (!recorded) return;
-                if (
-                  !turnedDown.has(key) &&
-                  (yield* store.runByKey(definition.name, key)) === undefined
-                ) {
-                  yield* start(definition.name, entry, { idempotencyKey: key }, recorded).pipe(
-                    // What started the run is the first thing it touched.
-                    Effect.flatMap(({ runId }) =>
-                      noteFor(
-                        store,
-                        runId,
-                        null,
-                        "tracker" in entry
-                          ? issueReference(entry, entry)
-                          : pullRequestReferenceOf(entry, entry),
-                      ),
-                    ),
-                    Effect.catchTags({
-                      WorkflowInputError: (error) =>
-                        Effect.andThen(
-                          Effect.sync(() => turnedDown.add(key)),
-                          Effect.logWarning("A workflow turned down an item it was started on", {
-                            trigger: id,
-                            item: entry.url,
-                            error,
-                          }),
-                        ),
-                    }),
-                  );
-                }
-                yield* store.triggerSet(id, createdIso, coverage);
-              }
-            }),
-          ),
-          Effect.catch((error) =>
-            Effect.logWarning("A workflow could not look for new work", { trigger: id, error }),
-          ),
-        );
-      }
-    }
-  }).pipe(Effect.withSpan("Workflows.fireOpened"));
+  const fireOpened = makeOpenedTriggerSweep({
+    store,
+    definitions: latestDefinitions,
+    start,
+    forge,
+    record: observations.record,
+    recordPolled: observations.recordPolled,
+  });
 
   const fireWatches = yield* makePullRequestWaitSweep({
     store,

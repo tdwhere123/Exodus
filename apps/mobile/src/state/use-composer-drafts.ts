@@ -444,8 +444,14 @@ export class ComposerDraftPersistenceError extends Schema.TaggedError<ComposerDr
 
 const isComposerDraftPersistenceError = Schema.is(ComposerDraftPersistenceError);
 
+const MainSendAttempt = Schema.Struct({
+  requestId: Schema.String,
+  expectedVersion: Schema.NullOr(Schema.Number),
+});
+
 export interface ComposerDraft {
   readonly text: string;
+  readonly mainSend?: typeof MainSendAttempt.Type;
   readonly context?: OrchestrationMessageContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
@@ -516,7 +522,6 @@ const ComposerDraftProjectSchema = Schema.Struct({
   createdAt: Schema.String,
 });
 
-// Recovery can exceed send limits; keep payloads reloadable and let send guards request trimming.
 const PersistedComposerContextSchema = Schema.Struct({
   version: Schema.Literal(1),
   records: ForwardCompatibleArray(ComposerContextRecord),
@@ -524,6 +529,7 @@ const PersistedComposerContextSchema = Schema.Struct({
 
 const ComposerDraftSchema = Schema.Struct({
   text: Schema.String,
+  mainSend: Schema.optionalKey(MainSendAttempt),
   context: Schema.optional(PersistedComposerContextSchema),
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   importedShareIds: Schema.optional(Schema.Array(Schema.String)),
@@ -684,28 +690,15 @@ function restoreMissingComposerFileReferences(
   return changed ? { ...draft, text, context: { version: 1, records } } : draft;
 }
 
-function normalizeDraft(draft: ComposerDraft | undefined): ComposerDraft {
-  if (!draft) {
-    return EMPTY_DRAFT;
-  }
-  return {
-    ...draft,
-    text: draft.text,
-    attachments: draft.attachments,
-  };
-}
+const normalizeDraft = (draft: ComposerDraft | undefined) => draft ?? EMPTY_DRAFT;
 
-export function getComposerDraftSnapshot(draftKey: string): ComposerDraft {
-  return normalizeDraft(appAtomRegistry.get(composerDraftsAtom)[draftKey]);
-}
+export const getComposerDraftSnapshot = (draftKey: string): ComposerDraft =>
+  normalizeDraft(appAtomRegistry.get(composerDraftsAtom)[draftKey]);
 
 export function isComposerDraftEmpty(draft: ComposerDraft): boolean {
-  return isEmptyDraft(draft);
-}
-
-function isEmptyDraft(draft: ComposerDraft): boolean {
   return (
     draft.text.length === 0 &&
+    draft.mainSend === undefined &&
     draft.attachments.length === 0 &&
     draft.modelSelection === undefined &&
     draft.runtimeMode === undefined &&
@@ -720,9 +713,8 @@ function withComposerDraft(
   draftKey: string,
   draft: ComposerDraft,
 ): Record<string, ComposerDraft> {
-  if (isEmptyDraft(draft) && draft.project === undefined) {
-    const next = { ...current };
-    delete next[draftKey];
+  if (isComposerDraftEmpty(draft) && draft.project === undefined) {
+    const { [draftKey]: _, ...next } = current;
     return next;
   }
   return { ...current, [draftKey]: draft };
@@ -784,7 +776,9 @@ export function decodePersistedComposerState(value: unknown): {
           ),
         )
         // Retain contentless drafts with import receipts to prevent re-importing native shares after restart.
-        .filter(([, draft]) => !isEmptyDraft(draft) || (draft.importedShareIds?.length ?? 0) > 0)
+        .filter(
+          ([, draft]) => !isComposerDraftEmpty(draft) || (draft.importedShareIds?.length ?? 0) > 0,
+        )
         // Queued-edit sessions are memory-only; persisted drafts would outlive their run association and become unreachable.
         .filter(([key]) => !isQueuedEditDraftKey(key)),
     ),
@@ -854,7 +848,7 @@ async function writePersistedComposerState(
     const file = await getComposerDraftsFile();
     operation = "encode";
     const nonEmptyDrafts = Object.fromEntries(
-      Object.entries(drafts).filter(([, draft]) => !isEmptyDraft(draft)),
+      Object.entries(drafts).filter(([, draft]) => !isComposerDraftEmpty(draft)),
     );
     const document = {
       schemaVersion: COMPOSER_DRAFTS_SCHEMA_VERSION,
@@ -1391,10 +1385,30 @@ export function setStickyComposerModelSelection(modelSelection: ModelSelection):
   schedulePersistComposerState();
 }
 
+export function claimMainSend(draftKey: string, next: typeof MainSendAttempt.Type) {
+  const current = getComposerDraftSnapshot(draftKey);
+  const attempt = current.mainSend ?? next;
+  if (current.mainSend === undefined)
+    updateComposerDrafts((drafts) =>
+      withComposerDraft(drafts, draftKey, { ...current, mainSend: attempt }),
+    );
+  return { text: current.text, ...attempt };
+}
+
+export function settleMainSend(draftKey: string, requestId: string, accepted: boolean) {
+  updateComposerDrafts((drafts) => {
+    const current = normalizeDraft(drafts[draftKey]);
+    if (current.mainSend?.requestId !== requestId) return drafts;
+    const { mainSend: _, ...editable } = current;
+    return withComposerDraft(drafts, draftKey, accepted ? { ...editable, text: "" } : editable);
+  });
+}
+
 export function setComposerDraftText(draftKey: string, value: string): void {
   let removed: ReadonlyArray<DraftComposerAttachment> = [];
   updateComposerDrafts((current) => {
     const existing = normalizeDraft(current[draftKey]);
+    if (existing.mainSend !== undefined) return current;
     const context = referencedComposerContext(value, existing.context);
     const draft = withReferencedContextFiles(existing, value, context);
     removed = existing.attachments.filter((attachment) => !draft.attachments.includes(attachment));
@@ -1642,9 +1656,8 @@ export function setFreshSessionPending(draftKey: string, pending: boolean): void
   updateComposerDraftSettings(draftKey, { freshContext: pending ? true : undefined });
 }
 
-export function isFreshSessionPending(draftKey: string): boolean {
-  return getComposerDraftSnapshot(draftKey).freshContext === true;
-}
+export const isFreshSessionPending = (draftKey: string): boolean =>
+  getComposerDraftSnapshot(draftKey).freshContext === true;
 
 export function subscribeComposerDraftModelReconciliation(input: {
   readonly registry: AtomRegistry.AtomRegistry;
@@ -1741,7 +1754,7 @@ export function clearComposerDraftContentState(
     text: "",
     attachments: [],
   };
-  if (isEmptyDraft(draft)) {
+  if (isComposerDraftEmpty(draft)) {
     const next = { ...current };
     delete next[draftKey];
     return next;
@@ -1758,7 +1771,7 @@ export function restoreComposerDraftSnapshotState(
   snapshot: ComposerDraft,
 ): Record<string, ComposerDraft> {
   const next = { ...current };
-  if (isEmptyDraft(snapshot)) {
+  if (isComposerDraftEmpty(snapshot)) {
     delete next[draftKey];
   } else {
     next[draftKey] = snapshot;
@@ -2222,31 +2235,18 @@ const composerDraftSettingsAtom = Atom.family((draftKey: string) =>
 );
 const EMPTY_DRAFT_SETTINGS_ATOM = Atom.make(EMPTY_DRAFT_SETTINGS);
 
+function useHydratedDraft<A>(atom: Atom.Atom<A>): A {
+  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- hydrate locally persisted composer drafts before first use.
+  useEffect(() => ensureComposerDraftsLoaded(), []);
+  return useAtomValue(atom);
+}
 export function useComposerDraftSettings(draftKey: string | null): ComposerDraftSettings {
-  const settings = useAtomValue(
+  return useHydratedDraft(
     draftKey ? composerDraftSettingsAtom(draftKey) : EMPTY_DRAFT_SETTINGS_ATOM,
   );
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- starts loading persisted composer drafts from native storage on first use
-  useEffect(() => {
-    ensureComposerDraftsLoaded();
-  }, []);
-  return settings;
 }
-
 export function useComposerDraft(draftKey: string | null): ComposerDraft {
-  const draft = useAtomValue(draftKey ? composerDraftAtom(draftKey) : EMPTY_DRAFT_ATOM);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- starts loading persisted composer drafts from native storage on first use
-  useEffect(() => {
-    ensureComposerDraftsLoaded();
-  }, []);
-  return draft;
+  return useHydratedDraft(draftKey ? composerDraftAtom(draftKey) : EMPTY_DRAFT_ATOM);
 }
-
-export function useStickyComposerModelSelection(): ModelSelection | null {
-  const selection = useAtomValue(stickyComposerModelSelectionAtom);
-  // oxlint-disable-next-line exodus/no-unreasoned-state-sync -- starts loading persisted composer drafts from native storage on first use
-  useEffect(() => {
-    ensureComposerDraftsLoaded();
-  }, []);
-  return selection;
-}
+export const useStickyComposerModelSelection = (): ModelSelection | null =>
+  useHydratedDraft(stickyComposerModelSelectionAtom);

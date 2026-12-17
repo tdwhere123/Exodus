@@ -19,15 +19,12 @@ import {
   calendarSubscriptionAdmitted,
   canonicalCalDavUrl,
   CalDavCredentialReference,
-  calendarSourceDefinition,
   resolveCalendarPollIntervalMs,
   type CalendarSubscriptionConfig,
 } from "@exodus/connector-calendar/definition";
+import type { ObservationSubscriptionId } from "@exodus/contracts/protocol/identity";
+import * as SqlClient from "effect/sql/SqlClient";
 import type { ObservationSubscription } from "@exodus/contracts/observation";
-import {
-  defineObservationCollectorDriver,
-  type ObservationCollectorError,
-} from "@exodus/observation-core/collector";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -60,14 +57,16 @@ const GOOGLE_QUERY_KEYS = new Set([
   "timeMax",
   "timeMin",
 ]);
-const rateLimitUntil = new Map<string, number>();
-
-function wallClockMs(): number {
-  // The poll interval is compared with the scheduler's wall clock.
-  // @effect-diagnostics-next-line globalDate:off
-  return Date.now();
-}
-
+export const readCalendarCollectionCheckpoint = Effect.fn("CalendarObservation.readCheckpoint")(
+  function* (subscriptionId: ObservationSubscriptionId, cursorVersion: number) {
+    const sql = yield* SqlClient.SqlClient;
+    const [entry] = yield* sql<{ state: string }>`
+    SELECT state_json AS state FROM exodus_calendar_checkpoints
+    WHERE subscription_id = ${subscriptionId} AND cursor_version = ${cursorVersion}
+  `;
+    return entry?.state ?? null;
+  },
+);
 export function calendarCollectionConfig(
   subscription: ObservationSubscription,
 ): CalendarSubscriptionConfig | undefined {
@@ -76,22 +75,9 @@ export function calendarCollectionConfig(
     : undefined;
 }
 
-function rememberCalendarBackoff(
-  subscriptionId: string,
-  retryAfterMs: number,
-  nowMs = wallClockMs(),
-): void {
-  const until = nowMs + retryAfterMs;
-  const current = rateLimitUntil.get(subscriptionId) ?? 0;
-  if (until > current) rateLimitUntil.set(subscriptionId, until);
-}
-
 export function calendarPollIntervalMs(subscription: ObservationSubscription): number | undefined {
   const config = calendarCollectionConfig(subscription);
-  if (config === undefined) return undefined;
-  const poll = resolveCalendarPollIntervalMs(config);
-  const remaining = (rateLimitUntil.get(subscription.subscriptionId) ?? 0) - wallClockMs();
-  return remaining > poll ? remaining : poll;
+  return config === undefined ? undefined : resolveCalendarPollIntervalMs(config);
 }
 
 function isLiteralLoopback(url: URL): boolean {
@@ -437,26 +423,7 @@ export function makeCalendarObservationDriver(options?: {
         ),
       ),
   };
-  const inner = makeCalendarCollectorDriver(exchange);
-  const rememberBackoff = (subscriptionId: string) => (error: ObservationCollectorError) =>
-    Effect.sync(() => {
-      if (error._tag === "rate_limited" && error.retryAfterMs !== undefined) {
-        rememberCalendarBackoff(subscriptionId, error.retryAfterMs);
-      }
-    });
-  return {
-    ...defineObservationCollectorDriver({
-      definition: calendarSourceDefinition,
-      collect: (subscription, cursor, budget) =>
-        inner
-          .collect(subscription, cursor, budget)
-          .pipe(Effect.tapError(rememberBackoff(subscription.subscriptionId))),
-    }),
-    collectCheckpoint: (...args: Parameters<typeof inner.collectCheckpoint>) =>
-      inner
-        .collectCheckpoint(...args)
-        .pipe(Effect.tapError(rememberBackoff(args[0].subscriptionId))),
-  };
+  return makeCalendarCollectorDriver(exchange);
 }
 
 export const calendarCollectorDriver = makeCalendarObservationDriver();

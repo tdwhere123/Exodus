@@ -26,44 +26,12 @@ operations, so a host whose devices live elsewhere only replaces them.
 SSH hosts forward both endpoints to server loopback. Every proxied request
 also carries the host id; device ids alone are not unique across hosts.
 
-## Expo hosts run billed sessions
+## Registered hosts
 
-An [Expo host](../../apps/server/src/workspace/device/hosts/EasDeviceHost.ts) has no machine:
-each opened device is an Expo Simulators session that bills the Expo account
-until it stops. Every session is created with the host's run and idle limits,
-the host refuses to start past its session limit, and closing the host stops
-its sessions. Sessions it starts are recorded under the state directory and
-stopped by the next server if this one dies; sessions other tools started on
-the same account are never touched.
-
-Each session brings its own preview host (serve-sim, or serve-emu for Android)
-and agent-device daemon, with their own tokens. The proxy asks the host to
-route each request (`DeviceHostReady.upstream`) and adds the session token server-side, so
-clients never hold it. Agent config files are written per device
-(`DeviceOperations.agentEndpoint`), which is why `device_open` opens the
-device before targeting it. Device settings and tools run `simctl` or `adb` on
-the device's machine, which Expo does not expose, so they are unavailable there.
-
-## Simlock hosts lease through the agent-device front
-
-A [Simlock host](../../apps/server/src/workspace/device/hosts/SimlockDeviceHost.ts) (alpha) opens a
-device by running T3's own agent-device CLI against the gateway's agent-device
-front (`connect proxy`, then `open`), not with Simlock's lease HTTP API:
-agent-device cannot adopt a lease it did not allocate. The lease is bound to
-that one agent-device session and to the directory `open` ran in, so
-`agentEndpoint` hands every thread the same session, a `stateDir` holding its
-connection record, and no `--udid`/`--serial` (the gateway refuses selectors).
-Installs work only from that directory; `device_open` names it.
-
-Simlock serves a lease's screen and input to its holder in serve-sim's formats
-on both platforms: AVCC envelopes at `/v1/leases/<id>/stream` and serve-sim's
-input messages at `/v1/leases/<id>/input`, both with the agent token. Clients
-therefore treat a Simlock Android lease like iOS (`serveSimOnly` in the stream
-client), and `upstream` maps serve-sim's `stream.avcc` and `helper/ws` paths to
-those routes. Simlock has no MJPEG, screenshot, or host command routes, so the
-panel offers only input there.
-Leases are renewed while tracked and released at the host's age limit; one a
-crashed server left behind ends on its own one TTL later, so there is no ledger.
+Use the [Host registry](../../apps/server/src/workspace/device/service/DeviceHostRegistry.ts)
+and [catalog](../../apps/server/src/workspace/device/service/DeviceHostCatalog.ts)
+to determine what this revision actually supports. Expo billed sessions and
+Simlock lease hosts are older integrations, not built-in providers in this tree.
 
 ## The hub is never exposed
 
@@ -138,7 +106,7 @@ subagent's context is not isolated.
 The hub vendors two streaming servers with different wire formats. iOS video is
 an HTTP body of AVCC envelopes decoded with WebCodecs, with input on a separate
 binary WebSocket; Android multiplexes SEMU-framed H.264 and JSON gestures over
-one WebSocket. [`DeviceStreamView.tsx`](../../apps/web/src/components/device/DeviceStreamView.tsx)
+one WebSocket. [`DeviceStreamSurface.tsx`](../../apps/web/src/domains/environment/device/DeviceStreamSurface.tsx)
 speaks both so one panel covers both platforms.
 
 WebCodecs is secure-context only, so the viewer probes `isConfigSupported` and falls back to

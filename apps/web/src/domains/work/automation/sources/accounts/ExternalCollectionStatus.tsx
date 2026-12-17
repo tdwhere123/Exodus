@@ -5,6 +5,7 @@ type Collections = NonNullable<ExternalAccountPublic["collections"]>;
 
 const statusLabels = {
   awaiting_sync: msg("Waiting for the next sync"),
+  syncing: msg("Catching up"),
   current: msg("Synced"),
   recovered: msg("Sync resumed"),
   auth_failed: msg("Authorization required"),
@@ -29,8 +30,16 @@ export function ExternalCollectionStatus({ collections }: { readonly collections
           </p>
           {row.lastSuccessAt ? (
             <p className="text-muted-foreground">
-              <T>Last successful sync</T>{" "}
+              <T>Last successful batch</T>{" "}
               <time dateTime={row.lastSuccessAt}>{format.format(new Date(row.lastSuccessAt))}</time>
+            </p>
+          ) : null}
+          {row.lastCompleteAt ? (
+            <p className="text-muted-foreground">
+              <T>Last complete coverage</T>{" "}
+              <time dateTime={row.lastCompleteAt}>
+                {format.format(new Date(row.lastCompleteAt))}
+              </time>
             </p>
           ) : null}
           {row.hasHistoryGap ? (

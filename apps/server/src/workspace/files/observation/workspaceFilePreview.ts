@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- identity checks and bounded reads use one pinned handle.
 import { personalDocumentTitle } from "../../../access/disclosure/personalDocument.ts";
-import { documentDirectory, validDocumentName } from "../fs/documentPath.ts";
+import { documentDirectory, validDocumentName } from "../../../platform/filesystem/documentPath.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

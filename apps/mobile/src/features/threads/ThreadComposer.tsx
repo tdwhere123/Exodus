@@ -728,6 +728,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
       }}
     >
+      {props.sendBlockedReason ? (
+        <Text className="px-4 py-1 text-foreground-muted">{props.sendBlockedReason}</Text>
+      ) : null}
       {/* Use a plain View: Reanimated Animated.View drops experimental_backgroundImage on Android. */}
       <View
         className={

@@ -3,7 +3,8 @@ import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import { use, useMemo, useState } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
+import { Button } from "../../components/ui/Button";
 import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@exodus/client-runtime/execution";
@@ -187,6 +188,27 @@ export function HomeRouteScreen() {
           }}
         />
 
+        {environments.length > 0 ? (
+          <View className="gap-1 px-4 py-1">
+            {environments
+              .filter(
+                ({ environmentId }) =>
+                  selectedEnvironmentId === null || environmentId === selectedEnvironmentId,
+              )
+              .map(({ environmentId, label }) => (
+                <Button
+                  key={environmentId}
+                  size="compact"
+                  label={
+                    environments.length === 1 || selectedEnvironmentId !== null
+                      ? gt("Main conversation")
+                      : gt("Main conversation · {environment}", { environment: label })
+                  }
+                  onPress={() => navigation.navigate("MainConversation", { environmentId })}
+                />
+              ))}
+          </View>
+        ) : null}
         <HomeScreen
           catalogState={catalogState}
           environments={environments}

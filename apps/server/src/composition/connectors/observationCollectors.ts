@@ -1,3 +1,4 @@
+import { calendarCheckpointHasWork } from "@exodus/connector-calendar/collector";
 import { ServerConfig } from "../../platform/config/ServerConfig.ts";
 import { makeSourceExtensions } from "../runtime/sourceExtensions.ts";
 import { makeEditorTranslation } from "../runtime/editorTranslation.ts";
@@ -96,6 +97,7 @@ import {
   calendarCollectionConfig,
   CalendarObservationTransport,
   calendarPollIntervalMs,
+  readCalendarCollectionCheckpoint,
 } from "./calendarObservationCollector.ts";
 import {
   CurrentFileSource,
@@ -130,6 +132,11 @@ export const layerObservationSources = layerFromDefinitions([
 
 const HOST_POLL_INTERVAL_MS = 5_000;
 const FEED_RETRY_MS = 5_000;
+const CATCHUP_INTERVAL_MS = 10_000;
+const CATCHUP_BURST = 6;
+const CATCHUP_COOLDOWN_MS = 60_000;
+export const observationPollDueAt = (last: number, interval: number, notBefore?: number) =>
+  Math.max(last + interval, notBefore ?? -Infinity);
 const budget = { maxFacts: PositiveInt.make(64), timeoutMs: PositiveInt.make(30_000) };
 const hostTransition = makeHostTransitionCollector();
 const decodeOwner = Schema.decodeUnknownEffect(ObservationSubscriptionOwner);
@@ -174,26 +181,57 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
         batch: yield* driver.collect(scope, cursor, budget),
         checkpoint: null,
         calendarDelta: false,
+        continueCollection: false,
       };
     }
-    const [entry] =
+    const checkpoint =
       cursor === null
-        ? []
-        : yield* sql<{ state: string }>`
-      SELECT state_json AS state FROM exodus_calendar_checkpoints
-      WHERE subscription_id = ${sub.subscriptionId} AND cursor_version = ${cursor.version}
-    `;
-    return yield* collectCheckpoint(scope, cursor, budget, entry?.state ?? null, generation);
+        ? null
+        : yield* readCalendarCollectionCheckpoint(sub.subscriptionId, cursor.version);
+    return yield* collectCheckpoint(scope, cursor, budget, checkpoint, generation);
   });
-  const { batch, checkpoint, calendarDelta } = yield* collect.pipe(
+  const { batch, checkpoint, calendarDelta, continueCollection } = yield* collect.pipe(
     Effect.timeout(budget.timeoutMs),
     Effect.tapError((error) =>
-      generation === null
-        ? Effect.void
-        : recordExternalCollectionOutcome(sub, generation, cursor?.version ?? 0, error._tag),
+      sql
+        .withTransaction(
+          Effect.gen(function* () {
+            if (generation !== null)
+              yield* recordExternalCollectionOutcome(
+                sub,
+                generation,
+                cursor?.version ?? 0,
+                error._tag,
+              );
+            if (error._tag !== "rate_limited" || error.retryAfterMs === undefined) return;
+            if (
+              authority !== undefined &&
+              (yield* readExternalCollectionGeneration(sub, authority)) !== generation
+            )
+              return;
+            const notBeforeMs = DateTime.toEpochMillis(yield* DateTime.now) + error.retryAfterMs;
+            yield* sql`
+          INSERT INTO exodus_observation_collector_backoff AS previous
+            (subscription_id, subscription_version, account_generation, not_before_ms)
+          SELECT subscription_id, version, ${generation}, ${notBeforeMs}
+          FROM exodus_observation_subscriptions
+          WHERE subscription_id = ${sub.subscriptionId} AND version = ${sub.version} AND status = 'active'
+          ON CONFLICT (subscription_id) DO UPDATE SET
+            subscription_version = excluded.subscription_version,
+            account_generation = excluded.account_generation,
+            not_before_ms = CASE
+              WHEN previous.subscription_version = excluded.subscription_version
+                AND previous.account_generation IS excluded.account_generation
+              THEN MAX(previous.not_before_ms, excluded.not_before_ms)
+              ELSE excluded.not_before_ms
+            END
+        `;
+          }),
+        )
+        .pipe(Effect.orDie),
     ),
   );
-  yield* sql.withTransaction(
+  return yield* sql.withTransaction(
     Effect.gen(function* () {
       const live = yield* readSubscriptionInTx(sub.subscriptionId);
       if (
@@ -220,6 +258,13 @@ const collectForge = Effect.fn("ObservationCollectors.collectForge")(function* <
               cursor_version = excluded.cursor_version, state_json = excluded.state_json
           `;
         }
+        return (
+          continueCollection ||
+          (definition.kind === mailSourceDefinition.kind &&
+            gmailConfigFromRecord(sub) !== undefined &&
+            batch.nextCursor.coveredThroughAt === null &&
+            batch.nextCursor.cursorToken !== cursor?.cursorToken)
+        );
       }
     }),
   );
@@ -306,7 +351,15 @@ export const layerObservationCollectors = Layer.effectContext(
     const newsDriver = yield* NewsObservationTransport;
     const imapDriver = yield* makeImapObservationCollector();
     const collectWorkflowWaits = makeWorkflowWaitCollector(forge);
-    const attempted = new Map<ObservationSubscriptionId, number>();
+    const attempted = new Map<
+      ObservationSubscriptionId,
+      {
+        version: number;
+        startedAt: number;
+        interval: number;
+        continuations: number;
+      }
+    >();
     const extensions = yield* makeSourceExtensions();
     const executor = yield* DocumentExecutor;
     const translation = yield* makeEditorTranslation(extensions, executor);
@@ -541,16 +594,53 @@ export const layerObservationCollectors = Layer.effectContext(
       if (interval === undefined) return Number.POSITIVE_INFINITY;
       const cursor = yield* readObservationLedgerCursor(sub.subscriptionId);
       const now = DateTime.toEpochMillis(yield* DateTime.now);
-      if (driver.pace === "interval") {
-        const last = Math.max(
-          attempted.get(sub.subscriptionId) ?? -Infinity,
-          cursor === null ? -Infinity : Date.parse(cursor.syncedAt),
-        );
-        if (now - last < interval) return last + interval;
-        attempted.set(sub.subscriptionId, now);
+      if (driver.pace !== "interval") {
+        yield* driver.collect(sub, cursor);
+        return now + interval;
       }
-      yield* driver.collect(sub, cursor);
-      return now + interval;
+      const prior = attempted.get(sub.subscriptionId);
+      const current = prior?.version === sub.version ? prior : undefined;
+      const [backoff] = yield* sql<{ notBefore: number }>`
+        SELECT b.not_before_ms AS notBefore FROM exodus_observation_collector_backoff b
+        WHERE b.subscription_id = ${sub.subscriptionId} AND b.subscription_version = ${sub.version}
+          AND (b.account_generation IS NULL OR EXISTS (
+            SELECT 1 FROM exodus_external_accounts a
+            WHERE a.credential_scope_key = ${sub.credentialScopeKey}
+              AND a.status = 'active' AND a.secret_generation = b.account_generation
+          ))
+      `;
+      const last = Math.max(
+        current?.startedAt ?? -Infinity,
+        cursor === null ? -Infinity : Date.parse(cursor.syncedAt),
+      );
+      const checkpoint =
+        current === undefined &&
+        cursor !== null &&
+        driver.definition.kind === calendarSourceDefinition.kind
+          ? yield* readCalendarCollectionCheckpoint(sub.subscriptionId, cursor.version)
+          : null;
+      const pace =
+        current?.interval ??
+        ((checkpoint && calendarCheckpointHasWork(checkpoint)) ||
+        (cursor !== null &&
+          cursor.coveredThroughAt === null &&
+          driver.definition.kind === mailSourceDefinition.kind &&
+          gmailConfigFromRecord(sub) !== undefined)
+          ? CATCHUP_INTERVAL_MS
+          : interval);
+      const dueAt = observationPollDueAt(last, pace, backoff?.notBefore);
+      if (now < dueAt) return dueAt;
+      const next = { version: sub.version, startedAt: now, interval, continuations: 0 };
+      attempted.set(sub.subscriptionId, next);
+      if (yield* driver.collect(sub, cursor)) {
+        if ((current?.continuations ?? 0) < CATCHUP_BURST) {
+          next.interval = CATCHUP_INTERVAL_MS;
+          next.continuations = (current?.continuations ?? 0) + 1;
+        } else {
+          next.interval = Math.min(interval, CATCHUP_COOLDOWN_MS);
+        }
+      }
+      return DateTime.toEpochMillis(yield* DateTime.now) + next.interval;
     });
 
     const supervisePush = Effect.fn("ObservationCollectors.supervisePush")(function* () {

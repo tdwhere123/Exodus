@@ -104,7 +104,7 @@ const matchesRowFilters = (
   );
 };
 
-const toListEntry = (input: {
+export const toListEntry = (input: {
   readonly project: SupportedProject;
   readonly item: ProviderChangeRequest;
   readonly viewer: string;

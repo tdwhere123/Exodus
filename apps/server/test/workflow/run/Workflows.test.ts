@@ -950,6 +950,9 @@ const asTheServerReads = <A>(answer: () => A) =>
 const fakeForge = () => {
   const open: Array<Issue> = [];
   const openPullRequests: Array<PullRequest> = [];
+  const laterPullRequests: Array<PullRequest> = [];
+  let truncated = false;
+  let canReadPullRequest = true;
   const asked: Array<Parameters<WorkflowForge["Service"]["issues"]["list"]>[0]> = [];
   const askedPullRequests: Array<Parameters<WorkflowForge["Service"]["pullRequests"]["list"]>[0]> =
     [];
@@ -958,15 +961,23 @@ const fakeForge = () => {
     state: "open",
     mergeability: "mergeable",
     url: "https://github.com/me/app/pull/7",
+    headSha: "first",
     checks: [{ name: "test", status: "pending", description: null, url: null }],
   };
   return {
     open,
     openPullRequests,
+    laterPullRequests,
+    markPrTruncated: (value: boolean) => {
+      truncated = value;
+    },
     asked,
     askedPullRequests,
     comments,
     pullRequest,
+    allowPullRequestReads: (value: boolean) => {
+      canReadPullRequest = value;
+    },
     service: WorkflowForge.of({
       ...unavailable,
       pullRequests: {
@@ -976,9 +987,37 @@ const fakeForge = () => {
             askedPullRequests.push(query);
             return openPullRequests.slice(0, query.limit ?? 100);
           }),
+        openedPage: (_project, after, limit) =>
+          asTheServerReads(() => {
+            if (!after)
+              return { entries: openPullRequests.slice(0, limit), after: truncated ? "1" : null };
+            if (laterPullRequests.length > 0) return { entries: laterPullRequests, after: null };
+            return { entries: [], after: String(Number(after) + 1) };
+          }),
+        listPage: (query, cursors) =>
+          asTheServerReads(() => {
+            askedPullRequests.push(query);
+            const entries = (cursors ? laterPullRequests : openPullRequests).slice(
+              0,
+              query.limit ?? 100,
+            );
+            return {
+              entries,
+              errors: [],
+              truncated: cursors === undefined && truncated,
+              nextCursors:
+                cursors === undefined && laterPullRequests.length > 0
+                  ? { "github.com me/app": "1970-01-01T00:30:00.000Z|100|99" }
+                  : {},
+            };
+          }),
         // Only what a wait looks at; the rest of a pull request is the host's business.
         read: () =>
-          asTheServerReads(() => structuredClone(pullRequest)).pipe(
+          Effect.suspend(() =>
+            canReadPullRequest
+              ? asTheServerReads(() => structuredClone(pullRequest))
+              : Effect.fail(new WorkflowForgeError({ reason: "fixture offline" })),
+          ).pipe(
             Effect.tap((read) =>
               noteReference(
                 pullRequestReferenceOf(
@@ -1337,9 +1376,9 @@ it.effect("a signal buffered as its wait opens is still delivered to that wait",
               first = false;
               return Effect.andThen(Deferred.succeed(looked, undefined), Deferred.await(opened));
             }),
-          mailNext: (addresses, passed) =>
-            Effect.tap(real.mailNext(addresses, passed), (mail) =>
-              mail === undefined && !first ? Deferred.succeed(checked, undefined) : Effect.void,
+          mailBatch: (address, after) =>
+            Effect.tap(real.mailBatch(address, after), (mail) =>
+              mail.length === 0 && !first ? Deferred.succeed(checked, undefined) : Effect.void,
             ),
         });
       }),
@@ -1377,10 +1416,10 @@ it.effect("a wait another signal claimed first wakes with that signal's value", 
         const real = yield* WorkflowStore.make;
         return WorkflowStore.WorkflowStore.of({
           ...real,
-          mailDeliver: (signalId, runId, name, woke) =>
+          mailDeliver: (signalId, runId, name, woke, expiry) =>
             Effect.andThen(
               real.waitSignalled(runId, name, { expired: false, value: { merge: true } }),
-              real.mailDeliver(signalId, runId, name, woke),
+              real.mailDeliver(signalId, runId, name, woke, expiry),
             ),
         });
       }),
@@ -1600,7 +1639,7 @@ it.effect(
             { concurrency: "unbounded" },
           );
           yield* workflows.answer(runId, "merge", { choice: "Leave" });
-          assert.isUndefined(yield* kept!.mailNext([{ runId, wait: "merge" }]));
+          assert.deepEqual(yield* kept!.mailBatch({ runId, wait: "merge" }), []);
 
           const land = yield* agents.started(runId, "land/0");
           assert.equal(land.thread, "thread-1");
@@ -1740,7 +1779,7 @@ it.effect(
           const done = yield* workflows.waitFor(first.runId, status("completed"));
           assert.equal(done.result, "2 checks, merge: true");
           // Left for whichever wait on the channel reads it, another version's perhaps.
-          assert.equal((yield* kept!.mailNext([key]))?.signalId, "bad");
+          assert.equal((yield* kept!.mailBatch(key))[0]?.signalId, "bad");
           // The sender retries the signal that was already delivered from the mail.
           assert.equal(yield* workflows.signal(key, { merge: true }, { id: "good" }), "delivered");
 
@@ -2427,6 +2466,44 @@ it.effect("a wait on a pull request ends when its checks have, and says how", ()
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
+it.effect("the check discovery grace starts over on a different PR head", () =>
+  Effect.gen(function* () {
+    const { boot, forge } = yield* harness();
+    forge.pullRequest.checks.length = 0;
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const { runId } = yield* workflows.start(
+          "land",
+          { url: forge.pullRequest.url },
+          { idempotencyKey: "pr-new-head" },
+        );
+        yield* workflows.waitFor(runId, status("waiting"));
+        yield* workflows.sweep;
+        yield* TestClock.adjust("1 minute");
+        yield* workflows.sweep;
+        forge.pullRequest.headSha = "second";
+        yield* TestClock.adjust("1 minute");
+        yield* workflows.sweep;
+        assert.equal((yield* workflows.waitFor(runId, () => true)).status, "waiting");
+        // A long silence is not two minutes of consistent successful observations.
+        forge.allowPullRequestReads(false);
+        yield* TestClock.adjust("30 minutes");
+        yield* workflows.sweep;
+        forge.allowPullRequestReads(true);
+        yield* TestClock.adjust("1 minute");
+        yield* workflows.sweep;
+        assert.equal((yield* workflows.waitFor(runId, () => true)).status, "waiting");
+        for (let sample = 0; sample < 2; sample++) {
+          yield* TestClock.adjust("1 minute");
+          yield* workflows.sweep;
+        }
+        assert.equal((yield* workflows.waitFor(runId, status("completed"))).result, "none");
+      }),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 it.effect("a step or sleep with an option it cannot read says which and what it takes", () =>
   Effect.gen(function* () {
     assert.throws(
@@ -2910,7 +2987,7 @@ it.effect(
           );
 
           // Incremental poll reaching watermark records full_catchup.
-          const t1 = isoAt(125);
+          const t1 = isoAt(10);
           forge.open.unshift(issueAt("inc-1", t1));
           forge.openPullRequests.unshift(pullRequestAt(2, t1));
           yield* TestClock.adjust("1 minute");
@@ -2924,22 +3001,29 @@ it.effect(
           assert.equal(incIssueCursor?.watermarkAt, t1);
           assert.equal(incPrCursor?.coverageMode, "full_catchup");
           assert.isNull(incPrCursor?.gapReason);
-          assert.equal(incPrCursor?.watermarkAt, t1);
+          const prBefore = incPrCursor!.watermarkAt;
+          assert.isAtLeast(Date.parse(prBefore), Date.parse(t1));
+          const satTime = (n: number) =>
+            DateTime.formatIso(DateTime.makeUnsafe(Date.parse(prBefore) + (n + 1) * 10));
 
           // >100 new issues & PRs saturate LOOK_AT_MOST (100) without reaching watermark t1 -> history_gap.
           // Feed newest-100 page (seconds 206..305) while seconds 201..205 were truncated.
           const newestHundredIssues = Array.from({ length: 100 }, (_, i) =>
-            issueAt(`sat-${206 + i}`, isoAt(305 - i)),
+            issueAt(`sat-${206 + i}`, satTime(305 - i)),
           );
           const newestHundredPrs = Array.from({ length: 100 }, (_, i) =>
-            pullRequestAt(206 + i, isoAt(305 - i)),
+            pullRequestAt(206 + i, satTime(305 - i)),
           );
           forge.open.splice(0, forge.open.length, ...newestHundredIssues);
           forge.openPullRequests.splice(0, forge.openPullRequests.length, ...newestHundredPrs);
+          forge.markPrTruncated(true);
           yield* TestClock.adjust("1 minute");
           yield* workflows.sweep;
           const [gapIssueCursor] = yield* workflows.triggerCursorCoverage(triageTriggerId);
           const [gapPrCursor] = yield* workflows.triggerCursorCoverage(prTriggerId);
+          const gapThrough = gapPrCursor!.gapToAt!;
+          assert.isAtLeast(Date.parse(gapThrough), Date.parse(satTime(305)));
+          const afterGap = DateTime.formatIso(DateTime.makeUnsafe(Date.parse(gapThrough) + 1000));
           assert.deepStrictEqual(
             {
               coverageMode: gapIssueCursor?.coverageMode,
@@ -2955,10 +3039,10 @@ it.effect(
               coverageMode: "history_gap",
               gapReason: "poll_page_saturated",
               gapFromAt: t1,
-              gapToAt: isoAt(206),
-              coveredFromAt: isoAt(206),
-              coveredToAt: isoAt(305),
-              watermarkAt: isoAt(305),
+              gapToAt: satTime(206),
+              coveredFromAt: satTime(206),
+              coveredToAt: satTime(305),
+              watermarkAt: satTime(305),
               observedCount: 100,
             },
           );
@@ -2976,16 +3060,16 @@ it.effect(
             {
               coverageMode: "history_gap",
               gapReason: "poll_page_saturated",
-              gapFromAt: t1,
-              gapToAt: isoAt(206),
-              coveredFromAt: isoAt(206),
-              coveredToAt: isoAt(305),
-              watermarkAt: isoAt(305),
+              gapFromAt: prBefore,
+              gapToAt: gapThrough,
+              coveredFromAt: null,
+              coveredToAt: null,
+              watermarkAt: prBefore,
               observedCount: 100,
             },
           );
 
-          // Truncated older items (e.g. 201..205) must never be silently backfilled even when listed later.
+          // Admit verified PRs once, but hold the creation watermark until a full scan.
           const allRuns = yield* workflows.list();
           assert.equal(allRuns.filter((r) => r.workflow === "triage").length, 101);
           assert.equal(allRuns.filter((r) => r.workflow === "prOpened").length, 101);
@@ -3008,17 +3092,26 @@ it.effect(
             })),
           );
 
-          // A subsequent 100-item page that DOES reach the watermark recovers to full_catchup.
+          const [checkpoint] = yield* (yield* SqlClient.SqlClient)<{ data: string }>`
+            SELECT next_at AS data FROM workflow_triggers WHERE trigger_id = ${prTriggerId}
+          `;
+          assert.include(
+            checkpoint?.data ?? "",
+            '"openedScan":{"throughAt":"' + gapThrough + '","after":"4"}',
+          );
+          // The next sweep resumes the persisted creation cursor rather than rereading the front.
+          // An issue page containing its watermark also recovers to full_catchup.
+          forge.laterPullRequests.push(pullRequestAt(201, satTime(201)));
           forge.open.splice(
             0,
             forge.open.length,
-            issueAt("after-gap", isoAt(400)),
+            issueAt("after-gap", afterGap),
             ...newestHundredIssues.slice(0, 99),
           );
           forge.openPullRequests.splice(
             0,
             forge.openPullRequests.length,
-            pullRequestAt(400, isoAt(400)),
+            pullRequestAt(400, afterGap),
             ...newestHundredPrs.slice(0, 99),
           );
           yield* TestClock.adjust("1 minute");
@@ -3029,10 +3122,51 @@ it.effect(
           assert.isNull(recoveredIssue?.gapReason);
           assert.equal(recoveredPr?.coverageMode, "full_catchup");
           assert.isNull(recoveredPr?.gapReason);
+          const runs = (yield* workflows.list()).filter((r) => r.workflow === "prOpened");
+          assert.equal(runs.length, 102);
+          assert.equal(recoveredPr?.watermarkAt, gapThrough);
+          forge.markPrTruncated(false);
+          yield* TestClock.adjust("1 minute");
+          yield* workflows.sweep;
+          assert.equal(
+            (yield* workflows.list()).filter((r) => r.workflow === "prOpened").length,
+            103,
+          );
         }).pipe(Effect.ensuring(clock.open)),
         [triage, prOpened],
       );
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("admits a PR published after a scan in the same provider second only once", () =>
+  Effect.gen(function* () {
+    const { boot, forge, clock } = yield* harness(undefined, true);
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        yield* clock.close;
+        yield* workflows.sweep;
+        yield* TestClock.adjust(60_500);
+        yield* workflows.sweep;
+        const [cursor] = yield* workflows.triggerCursorCoverage(firstTriggerId(prOpened));
+        assert.isDefined(cursor);
+        const boundary = Math.floor(Date.parse(cursor!.updatedAt) / 1000) * 1000;
+        // GitHub stores this PR at the same whole second even though it arrived after the scan.
+        forge.openPullRequests.push(
+          pullRequestAt(42, DateTime.formatIso(DateTime.makeUnsafe(boundary))),
+        );
+        for (let index = 0; index < 2; index++) {
+          yield* TestClock.adjust("1 minute");
+          yield* workflows.sweep;
+          assert.equal(
+            (yield* workflows.list()).filter((run) => run.workflow === "prOpened").length,
+            1,
+          );
+        }
+      }).pipe(Effect.ensuring(clock.open)),
+      [prOpened],
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
 it.effect(

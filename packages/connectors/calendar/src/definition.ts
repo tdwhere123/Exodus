@@ -217,6 +217,7 @@ export function describeCalendarSource(config: CalendarSubscriptionConfig): stri
 
 export const calendarSourceDefinition = defineEnvironmentSource<CalendarSubscriptionConfig>({
   kind: CALENDAR_SOURCE_KIND,
+  entityOrder: "cursor",
   trustTier: "external_untrusted",
   configVersion: PositiveInt.make(1),
   configSchema: CalendarSubscriptionConfig,

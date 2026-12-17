@@ -20,6 +20,9 @@ import "~/index.css";
 import "~/shell/workspaceAppearance.css";
 import "~/space/space.css";
 
+const draftScope = {};
+const draftAccess = { current: () => draftScope, subscribe: () => () => {} };
+
 type Locale = "zh" | "en";
 type Mode = "light" | "dark";
 
@@ -56,6 +59,7 @@ function Recent({ locale }: { locale: Locale }) {
   }));
   return (
     <DailyFiles
+      draftAccess={draftAccess}
       bots={bots}
       visible
       projects={[]}

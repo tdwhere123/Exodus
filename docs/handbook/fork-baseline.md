@@ -33,6 +33,24 @@ T3 `.repos/` (vendored Effect/Alchemy references) was **not imported**
 
 ## Change ledger
 
+### Durable workflows, connector state, and portable documents
+
+The workflow store checks expiry at lookup and claim, remembers directly
+delivered IDs for the signal's TTL, and pages mail in enqueue order. Creation
+watermarks only advance for a complete pull-request read; no-check grace is
+scoped to the head commit. [Current implementation](../../apps/server/src/workflow/run).
+
+Rate-limit deadlines belong to the existing collector scheduler. Calendar
+entity state follows its checked-in cursor order rather than event start time,
+and draft/workbench file lifetimes are not tied to the current visible tab.
+[Scheduler](../../apps/server/src/composition/connectors/observationCollectors.ts) ·
+[Backup validation](../../apps/server/src/platform/sqlite/backup/snapshot.ts).
+
+The native mobile Main text path uses the paired Host's formal command and
+projection; unsupported legacy project sends stay retired. Windows/Linux ARM64
+can ship a client without claiming supported local protected Pi execution.
+Native device and installed WSL2 journeys require separate evidence.
+
 Template for later cards: **file**, **reason**, **call boundary**,
 **regression tests**.
 

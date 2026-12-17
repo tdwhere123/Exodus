@@ -8,6 +8,8 @@ import { RequestId } from "@exodus/contracts/protocol/identity";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../../host/connection/supervisor/registry.ts";
+import { requestGuarded } from "../../transport/rpc/client.ts";
+import type { RpcSession } from "../../transport/rpc/session.ts";
 import { createEnvironmentRpcCommand } from "../../transport/rpc/runtime.ts";
 
 export function createExodusDispatchCommand<R, E>(
@@ -16,6 +18,12 @@ export function createExodusDispatchCommand<R, E>(
   return createEnvironmentRpcCommand(runtime, {
     label: "environment-data:exodus:dispatch",
     tag: EXODUS_WS_METHODS.dispatchCommand,
+    execute: ({
+      maySend,
+      ...envelope
+    }: CommandEnvelope & {
+      readonly maySend?: ((session: RpcSession) => boolean) | undefined;
+    }) => requestGuarded(EXODUS_WS_METHODS.dispatchCommand, envelope, maySend),
   });
 }
 

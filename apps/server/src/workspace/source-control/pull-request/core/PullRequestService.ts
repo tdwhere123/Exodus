@@ -1,3 +1,4 @@
+import { toListEntry } from "./service/PullRequestListRead.ts";
 import {
   PullRequestOperationError,
   type PullRequestActionInput,
@@ -93,6 +94,13 @@ export class PullRequestService extends Context.Service<
     readonly list: PullRequestServiceMethod<
       PullRequestListInput,
       import("@exodus/contracts/workspace").PullRequestListResult
+    >;
+    readonly openedPage: PullRequestServiceMethod<
+      { readonly projectId: ProjectId; readonly after: string | null; readonly limit: number },
+      {
+        readonly entries: ReadonlyArray<import("@exodus/contracts/workspace").PullRequestListEntry>;
+        readonly after: string | null;
+      } | null
     >;
     readonly listStats: PullRequestServiceMethod<
       PullRequestListStatsInput,
@@ -389,6 +397,42 @@ export const make = Effect.gen(function* () {
     routing: viewer.routing,
     routingIdentity: viewer.routingIdentity,
     withRoutingCredential: viewer.withRoutingCredential,
+    openedPage: Effect.fn("PullRequestService.openedPage")(function* (input) {
+      const result = yield* workspace.listWorkspaceProjects({ projectId: input.projectId });
+      const project = result.supported[0];
+      if (
+        !project ||
+        result.supported.length !== 1 ||
+        project.api.listOpenedChangeRequests === undefined
+      )
+        return null;
+      const scope = [project.host, project.repository, project.remote]
+        .map(encodeURIComponent)
+        .join("/");
+      let after = input.after;
+      if (after !== null) {
+        const separator = after.indexOf("\n");
+        after =
+          separator < 0 || after.slice(0, separator) !== scope ? null : after.slice(separator + 1);
+      }
+      const viewerLogin = (yield* viewer.requiredViewerOf(project, "openedPage")) ?? "";
+      const observedAt = yield* Clock.currentTimeMillis;
+      const page = yield* project.api
+        .listOpenedChangeRequests({
+          cwd: project.project.workspaceRoot,
+          host: project.host,
+          repository: project.repository,
+          limit: input.limit,
+          after,
+        })
+        .pipe(Effect.mapError(viewer.toPullRequestError("openedPage")));
+      return {
+        entries: page.items.map((item) =>
+          toListEntry({ project, item, viewer: viewerLogin, observedAt }),
+        ),
+        after: page.after === null ? null : scope + "\n" + page.after,
+      };
+    }),
     list: cached.list,
     filterOptions: listFilter.filterOptions,
     listStats: Effect.fnUntraced(function* (input) {

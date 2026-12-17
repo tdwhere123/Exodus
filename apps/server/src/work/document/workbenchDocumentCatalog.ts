@@ -7,7 +7,13 @@ import type { WorkbenchDocument } from "@exodus/contracts/workspace";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { readGrant } from "../../access/project-grants/ProjectGrants.ts";
-import { documentDirectory } from "../../workspace/files/fs/documentPath.ts";
+import { documentDirectory } from "../../platform/filesystem/documentPath.ts";
+import { PROJECT_READ_FILE_MAX_BYTES } from "../../workspace/files/fs/io/WorkspaceFileReader.ts";
+
+export const validWorkbenchContents = (contents: string) =>
+  contents.isWellFormed() &&
+  !contents.includes("\0") &&
+  Buffer.byteLength(contents) <= PROJECT_READ_FILE_MAX_BYTES;
 
 export type Receipt = Omit<WorkbenchDocument, "sharedWith"> & {
   projectRoot: string | null;

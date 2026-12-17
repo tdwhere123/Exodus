@@ -115,12 +115,13 @@ export const recordExternalCollectionOutcome = Effect.fn("ObservationAuthority.r
     const now = DateTime.formatIso(yield* DateTime.now);
     yield* sql`
       INSERT INTO exodus_external_collection_health AS h (
-        subscription_id, collection_generation, account_generation, last_success_at, last_failure_at, failure
+        subscription_id, collection_generation, account_generation, last_success_at, last_failure_at, failure, last_complete_at
       )
       SELECT s.subscription_id, s.collection_generation, a.secret_generation,
         CASE WHEN ${failure} IS NULL THEN ${now}
              WHEN json_extract(c.coverage_details_json, '$.version') = c.version THEN c.last_sync_at END,
-        CASE WHEN ${failure} IS NOT NULL THEN ${now} END, ${failure}
+        CASE WHEN ${failure} IS NOT NULL THEN ${now} END, ${failure},
+        CASE WHEN ${failure} IS NULL THEN c.covered_through_at END
       FROM exodus_observation_subscriptions s
       JOIN exodus_external_accounts a ON a.credential_scope_key = s.credential_scope_key
       LEFT JOIN exodus_observation_cursors c USING (subscription_id)
@@ -132,11 +133,15 @@ export const recordExternalCollectionOutcome = Effect.fn("ObservationAuthority.r
       ON CONFLICT (subscription_id) DO UPDATE SET
         collection_generation = excluded.collection_generation,
         account_generation = excluded.account_generation,
-        last_success_at = CASE WHEN excluded.failure IS NULL OR h.collection_generation <> excluded.collection_generation
+        last_success_at = CASE WHEN excluded.failure IS NULL OR h.collection_generation <> excluded.collection_generation OR h.account_generation <> excluded.account_generation
           THEN excluded.last_success_at ELSE COALESCE(h.last_success_at, excluded.last_success_at) END,
-        last_failure_at = CASE WHEN excluded.failure IS NOT NULL OR h.collection_generation <> excluded.collection_generation
+        last_failure_at = CASE WHEN excluded.failure IS NOT NULL OR h.collection_generation <> excluded.collection_generation OR h.account_generation <> excluded.account_generation
           THEN excluded.last_failure_at ELSE h.last_failure_at END,
-        failure = excluded.failure
+        failure = excluded.failure,
+        last_complete_at = CASE
+          WHEN h.collection_generation = excluded.collection_generation AND h.account_generation = excluded.account_generation
+          THEN COALESCE(excluded.last_complete_at, h.last_complete_at)
+          ELSE excluded.last_complete_at END
     `;
   },
 );

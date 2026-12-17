@@ -235,23 +235,24 @@ describe("check:changed", () => {
     const packages = readWorkspace();
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;
     for (const file of [
-      "apps/server/src/orchestration-v2/reactions/ThreadSettlementService.ts",
-      "apps/server/src/orchestration-v2/projection/shell/shellQueries.ts",
-      "apps/server/src/persistence/Migrations/001_EngineBaselineV2.ts",
-      "apps/server/src/persistence/Migrations/engine/indexesAndTriggers.ts",
+      "apps/server/src/execution/engine/reactions/ThreadSettlementService.ts",
+      "apps/server/src/execution/engine/projection/ProjectionStore.ts",
+      "apps/server/src/composition/startup/bin.ts",
+      "apps/server/src/composition/startup/binMain.ts",
+      "apps/server/src/composition/startup/server.ts",
+      "apps/server/src/composition/startup/serverRuntimeStartup.ts",
       "apps/server/src/composition/startup/migrations/Migrations.ts",
-      "apps/server/src/composition/startup/migrations/001_EngineBaselineV2.ts",
-      "apps/web/src/components/sidebar/SidebarThreadRow.tsx",
+      "apps/web/src/shell/workspace/useTimelineNavigation.ts",
       "apps/desktop/src/backend/DesktopBackendManager.ts",
       "apps/desktop/src/electron/ElectronProtocol.ts",
-      "packages/contracts/src/settings/settings.ts",
+      "packages/contracts/src/host/settings/settings.ts",
       "scripts/fixtures/desktop-launch/statev2.sqlite",
     ]) {
+      assert.isTrue(NodeFS.existsSync(new URL("../../" + file, import.meta.url)), file);
       assert.isTrue(launches(file), file);
     }
     for (const file of [
-      "apps/server/src/orchestration-v2/reactions/ThreadSettlementService.test.ts",
-      "apps/server/src/orchestration-v2/projection/shell/shellQueries.test.ts",
+      "apps/server/src/execution/engine/projection/ProjectionStore.test.ts",
       "apps/web/src/components/chat/ChatView.tsx",
       "apps/desktop/src/updates/DesktopRemoteUpdates.ts",
       "packages/contracts/src/orchestration.ts",

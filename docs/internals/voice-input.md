@@ -28,10 +28,10 @@ or other client can act on it. The desktop main process runs a
 [Swift helper](../../native/apple-speech/AppleSpeech.swift) that the macOS release
 runners compile; the Speech framework exists only in the macOS SDK.
 
-The [web grant](../../apps/web/src/speech/voiceConsent.ts) lives outside the preferences snapshot so another
+The web grant lives outside the preferences snapshot so another
 window saving unrelated settings cannot resurrect a revoked grant. Each new choice
 gets a distinct grant, even if the destination was previously selected. The
-[web hook](../../apps/web/src/speech/useEnvironmentSpeechInput.ts) binds the
+[web controller](../../apps/web/src/domains/interaction/voice/useBrowserVoiceControl.ts) binds the
 controller to that grant and the selected environment's connection. It requires
 `voiceTranscription` to use the environment's model or `cloudVoiceTranscription`
 to forward audio to the selected provider. Changing the grant or losing the

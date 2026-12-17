@@ -738,163 +738,161 @@ it.effect("retries facts that did not fit in the budget without reporting them t
   }),
 );
 
-it.effect(
-  "keeps an owed reminder across a real poll interval without completing the snapshot",
-  () =>
-    Effect.gen(function* () {
-      const now = DateTime.toEpochMillis(yield* DateTime.now);
-      const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
-      const item = (id: string, uid: string, summary: string, offsetMs: number) => ({
-        id,
-        iCalUID: uid,
-        status: "confirmed",
-        summary,
-        start: { dateTime: at(offsetMs) },
-        end: { dateTime: at(offsetMs + 3_600_000) },
-      });
-      let reads = 0;
-      const fullPage = {
-        items: [
-          item("g-alpha", "uid-alpha", "Alpha", 10 * 60_000),
-          item("g-beta", "uid-beta", "Beta", 2 * 86_400_000),
-          { id: "g-old", iCalUID: "someone-else", status: "cancelled" },
+it.effect("completes snapshot coverage without discarding an owed reminder", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const at = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+    const item = (id: string, uid: string, summary: string, offsetMs: number) => ({
+      id,
+      iCalUID: uid,
+      status: "confirmed",
+      summary,
+      start: { dateTime: at(offsetMs) },
+      end: { dateTime: at(offsetMs + 3_600_000) },
+    });
+    let reads = 0;
+    const fullPage = {
+      items: [
+        item("g-alpha", "uid-alpha", "Alpha", 10 * 60_000),
+        item("g-beta", "uid-beta", "Beta", 2 * 86_400_000),
+        { id: "g-old", iCalUID: "someone-else", status: "cancelled" },
+      ],
+      nextSyncToken: "sync-done",
+    };
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind !== "google") return Effect.die("calendar write was requested");
+        const body =
+          request.query.syncToken === "sync-done"
+            ? { items: [], nextSyncToken: "sync-after" }
+            : reads === 0
+              ? { items: [item("g-old", "uid-old", "Old title", 3 * 86_400_000)] }
+              : fullPage;
+        reads += 1;
+        return Effect.succeed({
+          status: 200,
+          headers: {},
+          body: new TextEncoder().encode(JSON.stringify(body)),
+        });
+      },
+    };
+    const config = decodeConfig({
+      access: "google",
+      accountId: "gcalmain",
+      pollIntervalSeconds: 900,
+      reminderLeadMinutes: 30,
+    });
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(config, "cal-owed-reminder");
+    const seeded = yield* driver.collect(
+      scope,
+      null,
+      decodeBudget({ maxFacts: 2, timeoutMs: 5_000 }),
+    );
+    const heldBack = yield* driver.collect(
+      scope,
+      seeded.nextCursor,
+      decodeBudget({ maxFacts: 2, timeoutMs: 5_000 }),
+    );
+    const held = readCalendarCursor(heldBack.nextCursor);
+    expect(heldBack.baselineSnapshot).toBeUndefined();
+    expect(held.reminded).toEqual([]);
+    expect(held.owedReminders).toHaveLength(1);
+    expect(held.sync).toBeNull();
+    const alpha = held.known.find((entry) => entry.sourceId === "g-alpha");
+    expect(alpha).toBeDefined();
+    if (alpha === undefined) return;
+    const window = {
+      startMs: now - 86_400_000,
+      endMs: now + 14 * 86_400_000,
+      nowMs: now,
+      reminderLeadMs: 30 * 60_000,
+    };
+    const cancelled = diffCalendarEvents({
+      previous: held,
+      read: {
+        mode: "incremental",
+        unchanged: false,
+        events: [
+          {
+            key: "someone-else\t",
+            uid: "someone-else",
+            recurrenceId: null,
+            sourceId: "g-alpha",
+            startsAt: "1970-01-01T00:00:00.000Z",
+            endsAt: "1970-01-01T00:00:00.000Z",
+            allDay: false,
+            summary: "Gone",
+            location: null,
+            cancelled: true,
+            attendees: [],
+          },
         ],
-        nextSyncToken: "sync-done",
-      };
-      const exchange: CalendarReadExchange = {
-        perform: (request) => {
-          if (request.kind !== "google") return Effect.die("calendar write was requested");
-          const body =
-            request.query.syncToken === "sync-done"
-              ? { items: [], nextSyncToken: "sync-after" }
-              : reads === 0
-                ? { items: [item("g-old", "uid-old", "Old title", 3 * 86_400_000)] }
-                : fullPage;
-          reads += 1;
-          return Effect.succeed({
-            status: 200,
-            headers: {},
-            body: new TextEncoder().encode(JSON.stringify(body)),
-          });
-        },
-      };
-      const config = decodeConfig({
-        access: "google",
-        accountId: "gcalmain",
-        pollIntervalSeconds: 900,
-        reminderLeadMinutes: 30,
-      });
-      const driver = makeCalendarCollectorDriver(exchange);
-      const scope = scoped(config, "cal-owed-reminder");
-      const seeded = yield* driver.collect(
-        scope,
-        null,
-        decodeBudget({ maxFacts: 2, timeoutMs: 5_000 }),
-      );
-      const heldBack = yield* driver.collect(
-        scope,
-        seeded.nextCursor,
-        decodeBudget({ maxFacts: 2, timeoutMs: 5_000 }),
-      );
-      const held = readCalendarCursor(heldBack.nextCursor);
-      expect(heldBack.baselineSnapshot).toBeUndefined();
-      expect(held.reminded).toEqual([]);
-      expect(held.owedReminders).toHaveLength(1);
-      expect(held.sync).toBeNull();
-      const alpha = held.known.find((entry) => entry.sourceId === "g-alpha");
-      expect(alpha).toBeDefined();
-      if (alpha === undefined) return;
-      const window = {
-        startMs: now - 86_400_000,
-        endMs: now + 14 * 86_400_000,
-        nowMs: now,
-        reminderLeadMs: 30 * 60_000,
-      };
-      const cancelled = diffCalendarEvents({
-        previous: held,
-        read: {
-          mode: "incremental",
-          unchanged: false,
-          events: [
-            {
-              key: "someone-else\t",
-              uid: "someone-else",
-              recurrenceId: null,
-              sourceId: "g-alpha",
-              startsAt: "1970-01-01T00:00:00.000Z",
-              endsAt: "1970-01-01T00:00:00.000Z",
-              allDay: false,
-              summary: "Gone",
-              location: null,
-              cancelled: true,
-              attendees: [],
-            },
-          ],
-          removedKeys: [],
-          sync: "sync-held",
-          etag: null,
-          modified: null,
-          ctag: null,
-          gap: null,
-        },
-        window,
-        observedAt: heldBack.facts[0]!.occurredAt,
-        maxFacts: 5,
-      });
-      expect(factKinds(cancelled.facts)).toEqual(["event_cancelled"]);
-      expect(cancelled.cursor.owedReminders).toEqual([]);
-      expect(cancelled.cursor.known.some((entry) => entry.sourceId === "g-alpha")).toBe(false);
-      const moved = diffCalendarEvents({
-        previous: held,
-        read: {
-          mode: "incremental",
-          unchanged: false,
-          events: [
-            {
-              key: alpha.key,
-              uid: alpha.key.split("\t")[0] ?? alpha.key,
-              recurrenceId: null,
-              sourceId: "g-alpha",
-              startsAt: at(5 * 86_400_000),
-              endsAt: at(5 * 86_400_000 + 3_600_000),
-              allDay: false,
-              summary: alpha.summary,
-              location: alpha.location,
-              cancelled: false,
-              attendees: [],
-            },
-          ],
-          removedKeys: [],
-          sync: "sync-held",
-          etag: null,
-          modified: null,
-          ctag: null,
-          gap: null,
-        },
-        window,
-        observedAt: heldBack.facts[0]!.occurredAt,
-        maxFacts: 5,
-      });
-      expect(factKinds(moved.facts)).not.toContain("upcoming_reminder");
-      expect(moved.cursor.owedReminders).toEqual([]);
-      yield* TestClock.adjust("15 minutes");
-      const one = decodeBudget({ maxFacts: 1, timeoutMs: 5_000 });
-      const trailing = yield* driver.collect(scope, heldBack.nextCursor, one);
-      expect(factKinds(trailing.facts)).toEqual(["event_cancelled"]);
-      expect(trailing.facts[0]?.summary).toBe("Old title");
-      expect(trailing.baselineSnapshot).toBeUndefined();
-      const stillOwed = readCalendarCursor(trailing.nextCursor);
-      expect(stillOwed.sync).toBeNull();
-      expect(stillOwed.reminded).toEqual([]);
-      expect(stillOwed.owedReminders).toEqual(held.owedReminders);
-      expect(stillOwed.known.map((entry) => entry.sourceId).sort()).toEqual(["g-alpha", "g-beta"]);
-      const delivered = yield* driver.collect(scope, trailing.nextCursor, one);
-      expect(factKinds(delivered.facts)).toEqual(["upcoming_reminder"]);
-      expect(delivered.facts[0]?.summary).toBe("Alpha");
-      expect(readCalendarCursor(delivered.nextCursor).owedReminders).toEqual([]);
-      const again = yield* driver.collect(scope, delivered.nextCursor, one);
-      expect(again.facts).toEqual([]);
-    }),
+        removedKeys: [],
+        sync: "sync-held",
+        etag: null,
+        modified: null,
+        ctag: null,
+        gap: null,
+      },
+      window,
+      observedAt: heldBack.facts[0]!.occurredAt,
+      maxFacts: 5,
+    });
+    expect(factKinds(cancelled.facts)).toEqual(["event_cancelled"]);
+    expect(cancelled.cursor.owedReminders).toEqual([]);
+    expect(cancelled.cursor.known.some((entry) => entry.sourceId === "g-alpha")).toBe(false);
+    const moved = diffCalendarEvents({
+      previous: held,
+      read: {
+        mode: "incremental",
+        unchanged: false,
+        events: [
+          {
+            key: alpha.key,
+            uid: alpha.key.split("\t")[0] ?? alpha.key,
+            recurrenceId: null,
+            sourceId: "g-alpha",
+            startsAt: at(5 * 86_400_000),
+            endsAt: at(5 * 86_400_000 + 3_600_000),
+            allDay: false,
+            summary: alpha.summary,
+            location: alpha.location,
+            cancelled: false,
+            attendees: [],
+          },
+        ],
+        removedKeys: [],
+        sync: "sync-held",
+        etag: null,
+        modified: null,
+        ctag: null,
+        gap: null,
+      },
+      window,
+      observedAt: heldBack.facts[0]!.occurredAt,
+      maxFacts: 5,
+    });
+    expect(factKinds(moved.facts)).not.toContain("upcoming_reminder");
+    expect(moved.cursor.owedReminders).toEqual([]);
+    yield* TestClock.adjust("15 minutes");
+    const one = decodeBudget({ maxFacts: 1, timeoutMs: 5_000 });
+    const trailing = yield* driver.collect(scope, heldBack.nextCursor, one);
+    expect(factKinds(trailing.facts)).toEqual(["event_cancelled"]);
+    expect(trailing.facts[0]?.summary).toBe("Old title");
+    expect(trailing.baselineSnapshot?.replacesPriorBaseline).toBe(false);
+    const stillOwed = readCalendarCursor(trailing.nextCursor);
+    expect(stillOwed.sync).toBeNull();
+    expect(stillOwed.reminded).toEqual([]);
+    expect(stillOwed.owedReminders).toEqual(held.owedReminders);
+    expect(stillOwed.known.map((entry) => entry.sourceId).sort()).toEqual(["g-alpha", "g-beta"]);
+    const delivered = yield* driver.collect(scope, trailing.nextCursor, one);
+    expect(factKinds(delivered.facts)).toEqual(["upcoming_reminder"]);
+    expect(delivered.facts[0]?.summary).toBe("Alpha");
+    expect(readCalendarCursor(delivered.nextCursor).owedReminders).toEqual([]);
+    const again = yield* driver.collect(scope, delivered.nextCursor, one);
+    expect(again.facts).toEqual([]);
+  }),
 );
 
 it.effect("keeps known events and an owed reminder when the cursor token is over the limit", () =>
@@ -2191,7 +2189,7 @@ it.effect("keeps a restartable owed page when the fixed-width id set does not fi
     let cancelled = 0;
     let longCancelled = 0;
     let cursor = editedPoll.nextCursor;
-    const pageBudget = decodeBudget({ maxFacts: 7, timeoutMs: 5_000 });
+    const pageBudget = decodeBudget({ maxFacts: 16, timeoutMs: 5_000 });
     const wanted = new Set(
       items.flatMap((item) => {
         const uid = item.iCalUID;
@@ -2408,6 +2406,7 @@ it.effect("restores a large calendar checkpoint and delivers pending work after 
     );
     expect(factKinds(first.batch.facts)).toEqual(["event_created"]);
     expect(first.batch.nextCursor.cursorToken).toBe("calendar-checkpoint:v1");
+    expect(first.continueCollection).toBe(true);
     expect(first.checkpoint?.length ?? 0).toBeGreaterThan(4096);
     expect([...pageTokenReads]).toEqual([undefined]);
     const missing = yield* Effect.result(
@@ -2421,12 +2420,12 @@ it.effect("restores a large calendar checkpoint and delivers pending work after 
     expect(missing._tag).toBe("Failure");
 
     cancelled = true;
-    yield* TestClock.adjust("15 minutes");
     let cursor = first.batch.nextCursor;
     let checkpoint = first.checkpoint;
     const reminders: string[] = [];
     const cancels: string[] = [];
     for (let i = 0; i < 45 && reminders.length < meetings.length - 1; i += 1) {
+      yield* TestClock.adjust("10 seconds");
       const next = yield* makeCalendarCollectorDriver(exchange).collectCheckpoint(
         scope,
         cursor,
@@ -2449,5 +2448,69 @@ it.effect("restores a large calendar checkpoint and delivers pending work after 
         .sort(),
     );
     expect(cancels).toEqual(["checkpoint-0"]);
+  }),
+);
+
+it.effect("extends an unchanged ICS feed into the moving window and keys distinct edits", () =>
+  Effect.gen(function* () {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const begins = now + 15 * 86_400_000;
+    let version = "initial";
+    let summary = "A|B";
+    let location = "C";
+    const exchange: CalendarReadExchange = {
+      perform: (request) => {
+        if (request.kind === "ics" && request.headers["if-none-match"] === version)
+          return Effect.succeed({
+            status: 304,
+            headers: { etag: version },
+            body: new Uint8Array(),
+          });
+        const lines = [
+          "BEGIN:VCALENDAR",
+          "BEGIN:VEVENT",
+          "UID:window",
+          "DTSTART:" + stamp(begins),
+          "DTEND:" + stamp(begins + 3_600_000),
+          "SUMMARY:" + summary,
+          "LOCATION:" + location,
+          "END:VEVENT",
+          "END:VCALENDAR",
+        ];
+        return Effect.succeed({
+          status: 200,
+          headers: { etag: version },
+          body: new TextEncoder().encode(lines.join("\r\n")),
+        });
+      },
+    };
+    const driver = makeCalendarCollectorDriver(exchange);
+    const scope = scoped(
+      decodeConfig({ access: "ics", feedUrl: "https://example.com/rolling.ics" }),
+    );
+    let batch = yield* driver.collect(scope, null, budget);
+    expect(batch.facts).toEqual([]);
+    yield* TestClock.adjust("2 days");
+    batch = yield* driver.collect(scope, batch.nextCursor, budget);
+    expect(factKinds(batch.facts)).toEqual(["event_created"]);
+    const keys = new Set<string>();
+    for (const [name, place] of [
+      ["A", "B|C"],
+      ["A|B", "C"],
+      ["A", "B|C"],
+    ] as const) {
+      summary = name;
+      location = place;
+      version += "x";
+      batch = yield* driver.collect(scope, batch.nextCursor, budget);
+      expect(factKinds(batch.facts)).toEqual(["event_updated"]);
+      keys.add(batch.facts[0]!.dedupeKey);
+    }
+    expect(keys.size).toBe(3);
+    yield* TestClock.adjust("12 days");
+    yield* TestClock.adjust("23 hours");
+    yield* TestClock.adjust("45 minutes");
+    batch = yield* driver.collect(scope, batch.nextCursor, budget);
+    expect(factKinds(batch.facts)).toEqual(["upcoming_reminder"]);
   }),
 );

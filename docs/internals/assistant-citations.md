@@ -22,9 +22,9 @@ send or show it unexpanded. Adding a field to the link needs a new link version.
 Navigation owns the highlight's lifetime across virtual-row remounts. The source
 row must be fetched, unfolded, mounted, and measured before quote positioning
 takes over from normal timeline scrolling. Remounting must not revive a dismissed
-highlight. The [navigation hash](../../apps/web/src/lib/assistantCitationNavigation.ts)
-uses base64url because router normalization otherwise decodes whitespace and
-source IDs inside the citation URI.
+highlight. [Markdown history links](../../apps/web/src/domains/conversation/markdown/blocks/MarkdownHistoryLink.tsx)
+parse the canonical citation and route to its projected history, rather than
+treating the reference as an ordinary external URL.
 
 Expand citations with the [shared formatter](../../packages/shared/src/orchestration/composer/assistantCitations.ts)
 before dispatch to a provider adapter. Send the saved excerpt without looking up

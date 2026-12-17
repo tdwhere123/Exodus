@@ -19,14 +19,24 @@ export class PiTransportGuardUnavailable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PiTransportGuardUnavailable", {
   reason: Schema.optional(Schema.Literal("native_windows")),
+  platform: Schema.optional(Schema.String),
+  architecture: Schema.optional(Schema.String),
 }) {
   override get message() {
-    return "Pi execution has no supported pinned guard or Run credential.";
+    return this.platform && this.architecture
+      ? protectedPiHostUnavailable(this.platform, this.architecture)
+      : "Pi execution has no supported pinned guard or Run credential.";
   }
 }
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const piPin = pins.pi.artifacts["linux-x64"];
+
+export const supportsProtectedPiHost = (platform: NodeJS.Platform, architecture: string) =>
+  pins.pi.protectedHostTargets.includes(platform + "-" + architecture);
+
+export const protectedPiHostUnavailable = (platform: string, architecture: string) =>
+  `Protected local Pi sessions are not available on ${platform}/${architecture}. Connect to a supported Host.`;
 
 class PiExecutableResolutionError extends Schema.TaggedError<
   PiExecutableResolutionError,
@@ -144,6 +154,9 @@ export const preparePiTransportGuard = Effect.fn("PiTransportGuard.prepare")(fun
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   if (execution === undefined) return yield* new PiTransportGuardUnavailable();
+  if (!supportsProtectedPiHost(platform, architecture)) {
+    return yield* new PiTransportGuardUnavailable({ platform, architecture });
+  }
   // The package JS bytes are shared. The native desktop tier must use the bundled
   // entry, the restricted Host-bridge catalog, and the same signed-off hash set.
   const windows =

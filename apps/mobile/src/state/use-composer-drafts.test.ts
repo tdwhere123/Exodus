@@ -207,6 +207,8 @@ import {
   ComposerDraftPersistenceError,
   composerDraftsAtom,
   composerCloudDraftsAtom,
+  claimMainSend,
+  settleMainSend,
   createNewTaskDraft,
   createComposerDraftContextHistory,
   setComposerDraftContext,
@@ -2148,6 +2150,25 @@ describe("mobile composer drafts", () => {
     });
     retargetNewTaskDraft(key, to);
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
+  });
+
+  it("reopens the exact pending Main send until the Host acknowledges it", async () => {
+    const key = "environment-1:main:fixture";
+    await waitForComposerDraftsLoaded();
+    setComposerDraftText(key, "keep this message");
+    const original = { text: "keep this message", requestId: "first", expectedVersion: 7 };
+    expect(claimMainSend(key, original)).toEqual(original);
+    await flushComposerDrafts();
+    appAtomRegistry.set(composerDraftsAtom, {});
+    resetComposerDraftsLoadState();
+    await waitForComposerDraftsLoaded();
+
+    setComposerDraftText(key, "must not replace the sent text");
+    expect(claimMainSend(key, { requestId: "another", expectedVersion: 9 })).toEqual(original);
+    settleMainSend(key, "another", true);
+    expect(getComposerDraftSnapshot(key).text).toEqual(original.text);
+    settleMainSend(key, "first", true);
+    expect(getComposerDraftSnapshot(key).text).toEqual("");
   });
 
   it("retargets a saved new-task draft only after drafts load", async () => {

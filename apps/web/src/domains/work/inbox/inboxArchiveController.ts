@@ -14,6 +14,7 @@ import type { EnvironmentId, ObservationDeliveryId } from "@exodus/contracts/pro
 import { EXODUS_INBOX_NOTIFICATION_METHODS } from "@exodus/contracts/protocol/rpc";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { useMessages } from "gt-react";
 import { useContext } from "react";
@@ -84,13 +85,37 @@ function ownerScope(environmentId: EnvironmentId | null, generation: number): st
   return JSON.stringify([environmentId, generation]);
 }
 
+const readArchivePage = Effect.fn("InboxArchive.list")(function* ({
+  environmentId,
+  input,
+}: ArchiveReadTarget) {
+  const registry = yield* AtomRegistry.AtomRegistry;
+  if (input.kind !== "visible") return yield* readArchive.run(registry, { environmentId, input });
+  const pages = yield* Effect.forEach(
+    Array.from({ length: Math.ceil(input.targets.length / 128) }, (_, i) =>
+      input.targets.slice(i * 128, (i + 1) * 128),
+    ),
+    (targets) =>
+      readArchive.run(registry, { environmentId, input: { kind: "visible", targets } }).pipe(
+        Effect.result,
+        Effect.map((page) => ({ page, targets })),
+      ),
+    { concurrency: 2 },
+  );
+  const entries: InboxNotificationArchiveEntry[] = [];
+  const unverified = new Set<ObservationDeliveryId>();
+  for (const { page, targets } of pages) {
+    if (Result.isSuccess(page) && page.success.kind === "visible")
+      entries.push(...page.success.entries);
+    else for (const target of targets) unverified.add(target.deliveryId);
+  }
+  return { kind: "visible" as const, entries, nextCursor: null, unverified };
+});
+
 // Archived observations are a guarded read; do not reuse a previous session's query or receipts.
 const guardedArchiveList = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
   label: "observation:inbox-archive",
-  execute: ({ environmentId, input }: ArchiveReadTarget) =>
-    Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
-      readArchive.run(registry, { environmentId, input }),
-    ),
+  execute: (input: ArchiveReadTarget) => readArchivePage(input),
   refreshTrigger: ({ environmentId, input }) =>
     archiveRevision(ownerScope(environmentId, input.generation)),
   idleTtlMs: 0,
@@ -151,7 +176,6 @@ export function useInboxNotificationArchive(
       refs.set(ref.deliveryId, ref);
       subscriptions.set(ref.deliveryId, item.inboxObservationTarget.subscriptionId);
     }
-    if (refs.size >= 128) break;
   }
   const targets = [...refs.values()].sort((a, b) => a.deliveryId.localeCompare(b.deliveryId));
   const query = useEnvironmentQuery(
@@ -164,6 +188,7 @@ export function useInboxNotificationArchive(
   const write = useAtomCommand(setArchived, { reportFailure: false });
   const canArchive = query.isSuccess && query.data?.kind === "visible";
   const verified = new Map<ObservationDeliveryId, InboxNotificationArchiveEntry>();
+  const unverified = query.data && "unverified" in query.data ? query.data.unverified : null;
   if (canArchive && query.data?.kind === "visible") {
     for (const entry of query.data.entries) {
       const ref = refs.get(entry.target.deliveryId);
@@ -179,11 +204,27 @@ export function useInboxNotificationArchive(
   // A verified archived row stops appearing in Inbox only; the Activity Feed is not mutated.
   const visible = activity.filter((item) => {
     const ref = item.inboxNotification;
-    return !ref || (verified.get(ref.deliveryId)?.archivedAt ?? null) === null;
+    if (!ref || !refs.has(ref.deliveryId)) return true;
+    if (target === null) return false;
+    const recent = receipts.get(ref.deliveryId);
+    const recorded = verified.get(ref.deliveryId);
+    if (recorded) return recorded.archivedAt === null;
+    if (canArchive && !unverified?.has(ref.deliveryId)) return true;
+    // An unavailable page is not an unarchived row. Keep other pages and exact recent receipts.
+    return (
+      recent !== undefined &&
+      sameNotification(ref, recent.target) &&
+      subscriptions.get(ref.deliveryId) === recent.subscriptionId &&
+      recent.archivedAt === null
+    );
   });
 
   const save: SaveArchive = async (entry, archived) => {
-    if (target === null || !canArchive || registry.get(generationAtom) !== generation)
+    if (
+      target === null ||
+      !verified.has(entry.target.deliveryId) ||
+      registry.get(generationAtom) !== generation
+    )
       return "failed";
     const result = await write({
       environmentId: target,

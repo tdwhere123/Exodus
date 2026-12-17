@@ -17,7 +17,11 @@ export function DailyDocument({
   canWrite,
   busy,
   onChange,
+  compare,
+  latest,
+  onUseLatest,
   onBack,
+  onDiscard,
   onSave,
   favorite,
   onFavorite,
@@ -26,7 +30,11 @@ export function DailyDocument({
   canWrite: boolean;
   busy: boolean;
   onChange: (value: string) => void;
+  compare?: (() => void) | undefined;
+  latest?: string | undefined;
+  onUseLatest?: (() => void) | undefined;
   onBack: () => void;
+  onDiscard: () => void;
   onSave: () => void;
   favorite: boolean;
   onFavorite: () => void;
@@ -80,12 +88,7 @@ export function DailyDocument({
         </Button>
         {dirty && (
           <>
-            <Button
-              variant="ghost"
-              size="compact"
-              disabled={busy}
-              onClick={() => onChange(file.original)}
-            >
+            <Button variant="ghost" size="compact" disabled={busy} onClick={onDiscard}>
               <T>Discard</T>
             </Button>
             <Button size="compact" disabled={busy || !canWrite} onClick={onSave}>
@@ -94,6 +97,28 @@ export function DailyDocument({
           </>
         )}
       </header>
+      {compare ? (
+        <section className="space-y-2 border-b border-border px-4 py-2">
+          <Button variant="ghost" size="compact" disabled={busy} onClick={compare}>
+            <T>Compare with the current file</T>
+          </Button>
+          {latest === undefined ? null : (
+            <>
+              <pre className="max-h-28 overflow-auto whitespace-pre-wrap text-(length:--ex-text-ui)">
+                {latest}
+              </pre>
+              <Button
+                variant="ghost"
+                size="compact"
+                disabled={!canWrite || busy}
+                onClick={onUseLatest}
+              >
+                <T>Use current version as the base</T>
+              </Button>
+            </>
+          )}
+        </section>
+      ) : null}
       {markdown && !source ? (
         <MarkdownWysiwygHost {...editor} />
       ) : (

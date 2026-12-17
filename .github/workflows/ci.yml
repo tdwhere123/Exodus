@@ -104,6 +104,9 @@ jobs:
       - name: Check unused code
         run: vp run knip:check
 
+      - name: Check relative documentation links
+        run: node scripts/ci/structure-ratchet/check-doc-links.ts
+
       - name: Check repository structure
         env:
           EVENT_NAME: ${{ github.event_name }}

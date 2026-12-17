@@ -135,6 +135,7 @@ const putEntity = Effect.fn("ObservationFactSink.putEntity")(function* (
   entity: ObservationBaselineEntitySnapshot,
   sourceRef: ObservationSourceRevisionRef,
   updatedAt: ObservationInstant,
+  cursorOrdered = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const state = yield* encodeJson(entity.state);
@@ -149,7 +150,7 @@ const putEntity = Effect.fn("ObservationFactSink.putEntity")(function* (
       state_json = excluded.state_json, source_id = excluded.source_id,
       source_revision = excluded.source_revision, observed_at = excluded.observed_at,
       updated_at = excluded.updated_at
-    WHERE excluded.observed_at >= exodus_observation_entities.observed_at
+    WHERE ${cursorOrdered ? 1 : 0} = 1 OR excluded.observed_at >= exodus_observation_entities.observed_at
   `;
 });
 
@@ -203,6 +204,7 @@ const recordFact = Effect.fn("ObservationFactSink.recordFact")(function* (
   owner: SourceOwner,
   committedAt: ObservationInstant,
   replacementCapturedAt: string | null,
+  cursorOrdered: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { dedupeKey } = fact;
@@ -245,17 +247,18 @@ const recordFact = Effect.fn("ObservationFactSink.recordFact")(function* (
   if (
     fact.entityKey !== undefined &&
     fact.stateSnapshot !== undefined &&
-    (replacementCapturedAt === null || fact.occurredAt > replacementCapturedAt)
+    (cursorOrdered || replacementCapturedAt === null || fact.occurredAt > replacementCapturedAt)
   ) {
     yield* putEntity(
       subscriptionId,
       {
         entityKey: fact.entityKey,
         state: fact.stateSnapshot,
-        observedAt: fact.occurredAt,
+        observedAt: cursorOrdered ? (fact.receivedAt ?? committedAt) : fact.occurredAt,
       },
       sourceRef,
       committedAt,
+      cursorOrdered,
     );
   }
   yield* writeCorrelationHints(eventId, fact.correlationHints, committedAt);
@@ -513,9 +516,16 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
       committedAt,
     );
   }
-  const replacementCapturedAt = batch.facts.some(({ stateSnapshot }) => stateSnapshot !== undefined)
-    ? yield* readReplacementTime(subscriptionId, collectionGeneration)
-    : null;
+  // Calendar facts can name a future appointment, not the time its state changed.
+  // Its trusted collector serializes changes (including cancellation) by checkpoint version.
+  const cursorOrdered =
+    registry?.definitions.some(
+      (definition) => definition.kind === sourceKind && definition.entityOrder === "cursor",
+    ) ?? false;
+  const replacementCapturedAt =
+    !cursorOrdered && batch.facts.some(({ stateSnapshot }) => stateSnapshot !== undefined)
+      ? yield* readReplacementTime(subscriptionId, collectionGeneration)
+      : null;
   const recordedFacts = yield* Effect.forEach(batch.facts, (fact) =>
     recordFact(
       subscriptionId,
@@ -524,6 +534,7 @@ const commitBatch = Effect.fn("ObservationFactSink.commitBatch")(function* (
       owner,
       committedAt,
       replacementCapturedAt,
+      cursorOrdered,
     ),
   );
   const recorded = recordedFacts.filter(({ status }) => status === "recorded");
