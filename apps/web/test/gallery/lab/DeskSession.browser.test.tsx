@@ -11,51 +11,54 @@ async function openLab(experiment: string, variant: string) {
   );
 }
 
-// The cold desk renders two full workspaces and switches locale twice in this one journey.
-it(
-  "keeps settings, edited documents and the selected conversation across language and layout changes",
-  { timeout: 30_000 },
-  async () => {
-    await using screen = await openLab("collage", "celadon");
-    const button = (name: string) => screen.getByRole("button", { name, exact: true });
-    const queue = screen.getByRole("tab", { name: "排队发送" });
-    const note = screen.getByRole("tab", { name: "阅读笔记", exact: true });
-    const plan = screen.getByRole("tab", { name: "本周计划", exact: true });
-    await expect.element(note).toBeVisible();
-    await expect.element(plan).toBeVisible();
-    await button("设置").click();
-    await button("通用").click();
-    await queue.click();
-    await button("返回工作区").click();
-    await screen.getByRole("textbox", { name: "笔记正文" }).fill("湖边随笔");
-    await screen.getByRole("checkbox", { name: /合并重复/ }).click();
-    await screen.getByRole("button", { name: /^Ren/ }).click();
-    await screen.getByRole("textbox", { name: "消息输入框" }).fill("问问 Ren");
-    await screen.getByTestId("lab-option-en").click();
-    const desk = screen.getByTestId("lab-frame-celadon");
-    await expect.element(desk.getByText("Where should I start tomorrow?")).toBeVisible();
-    await expect.element(desk.getByRole("tab", { name: "Reading notes" })).toBeVisible();
-    await expect.element(desk.getByRole("tab", { name: "Weekly plan" })).toBeVisible();
-    await expect.element(desk.getByRole("textbox", { name: "Note text" })).toHaveValue("湖边随笔");
-    await screen.getByTestId("lab-option-split").click();
-    await expect.element(screen.getByTestId("lab-frame-original")).toBeVisible();
-    await expect
-      .element(desk.getByRole("textbox", { name: "Message composer" }))
-      .toHaveValue("问问 Ren");
-    await expect.element(desk.getByRole("checkbox", { name: /Merge duplicate/ })).toBeChecked();
-    await screen.getByTestId("lab-option-single").click();
-    await screen.getByTestId("lab-option-zh").click();
-    await expect.element(note).toBeVisible();
-    await expect.element(plan).toBeVisible();
-    await expect.element(screen.getByRole("textbox", { name: "笔记正文" })).toHaveValue("湖边随笔");
-    await expect
-      .element(screen.getByRole("textbox", { name: "消息输入框" }))
-      .toHaveValue("问问 Ren");
-    await button("设置").click();
-    await button("通用").click();
-    await expect.element(queue).toHaveAttribute("aria-selected", "true");
-  },
-);
+it("keeps the Queue setting across language and layout changes", async () => {
+  await using screen = await openLab("collage", "celadon");
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  const queue = screen.getByRole("tab", { name: "排队发送" });
+  await button("设置").click();
+  await button("通用").click();
+  await queue.click();
+  await expect.element(queue).toHaveAttribute("aria-selected", "true");
+  await button("返回工作区").click();
+  await screen.getByTestId("lab-option-en").click();
+  await screen.getByTestId("lab-option-split").click();
+  await expect.element(screen.getByTestId("lab-frame-original")).toBeVisible();
+  await screen.getByTestId("lab-option-single").click();
+  await screen.getByTestId("lab-option-zh").click();
+  await button("设置").click();
+  await button("通用").click();
+  await expect.element(queue).toHaveAttribute("aria-selected", "true");
+});
+
+it("keeps edited documents and the selected conversation across language and layout changes", async () => {
+  await using screen = await openLab("collage", "celadon");
+  const note = screen.getByRole("tab", { name: "阅读笔记", exact: true });
+  const plan = screen.getByRole("tab", { name: "本周计划", exact: true });
+  await expect.element(note).toBeVisible();
+  await expect.element(plan).toBeVisible();
+  await screen.getByRole("textbox", { name: "笔记正文" }).fill("湖边随笔");
+  await screen.getByRole("checkbox", { name: /合并重复/ }).click();
+  await screen.getByRole("button", { name: /^Ren/ }).click();
+  await screen.getByRole("textbox", { name: "消息输入框" }).fill("问问 Ren");
+  await screen.getByTestId("lab-option-en").click();
+  const desk = screen.getByTestId("lab-frame-celadon");
+  await expect.element(desk.getByText("Where should I start tomorrow?")).toBeVisible();
+  await expect.element(desk.getByRole("tab", { name: "Reading notes" })).toBeVisible();
+  await expect.element(desk.getByRole("tab", { name: "Weekly plan" })).toBeVisible();
+  await expect.element(desk.getByRole("textbox", { name: "Note text" })).toHaveValue("湖边随笔");
+  await screen.getByTestId("lab-option-split").click();
+  await expect.element(screen.getByTestId("lab-frame-original")).toBeVisible();
+  await expect
+    .element(desk.getByRole("textbox", { name: "Message composer" }))
+    .toHaveValue("问问 Ren");
+  await expect.element(desk.getByRole("checkbox", { name: /Merge duplicate/ })).toBeChecked();
+  await screen.getByTestId("lab-option-single").click();
+  await screen.getByTestId("lab-option-zh").click();
+  await expect.element(note).toBeVisible();
+  await expect.element(plan).toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "笔记正文" })).toHaveValue("湖边随笔");
+  await expect.element(screen.getByRole("textbox", { name: "消息输入框" })).toHaveValue("问问 Ren");
+});
 
 it("isolates independently created neighbors with the same local ID and retains the primary desk", async () => {
   await using screen = await openLab("work-log", "nightfall");
